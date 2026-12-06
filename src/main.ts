@@ -1,14 +1,13 @@
 import "@xterm/xterm/css/xterm.css";
 import "./styles.css";
 import { invoke } from "@tauri-apps/api/core";
-import { LogicalPosition } from "@tauri-apps/api/dpi";
-import { Menu } from "@tauri-apps/api/menu";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { BrowserView, suppressBrowsers, syncBrowsers } from "./browser";
 import { icons } from "./icons";
+import { type MenuEntry, closeMenu, openMenu } from "./menu";
 import { TermView } from "./terminal";
 import { type Account, type UsageState, fetchUsage, renderUsageCard } from "./usage";
 
@@ -50,6 +49,7 @@ interface SavedWorkspace {
 }
 
 const STORE = "wmux.state.v1";
+const USAGE_STORE = "wmux.usage.v1";
 const win = getCurrentWindow();
 
 let accounts: Account[] = [];
@@ -183,19 +183,15 @@ function tabName(tab: Tab): string {
 
 const findWs = (id: unknown) => workspaces.find((w) => w.id === Number(id));
 
-// ---------- Kontextmenüs (nativ, damit sie über eingebetteten Browsern liegen) ----------
+// ---------- Kontextmenüs ----------
 
-type MenuEntry = { text: string; action: () => void; enabled?: boolean; accelerator?: string } | "-";
+/** Letzte Zeigerposition, damit Menüs dort aufgehen, wo geklickt wurde */
+let pointer = { x: 0, y: 0 };
+window.addEventListener("pointerdown", (e) => (pointer = { x: e.clientX, y: e.clientY }), true);
+window.addEventListener("contextmenu", (e) => (pointer = { x: e.clientX, y: e.clientY }), true);
 
-async function popup(items: MenuEntry[], at?: { x: number; y: number }) {
-  const menu = await Menu.new({
-    items: items.map((i) =>
-      i === "-"
-        ? { item: "Separator" as const }
-        : { text: i.text, enabled: i.enabled ?? true, accelerator: i.accelerator, action: () => i.action() },
-    ),
-  });
-  await menu.popup(at ? new LogicalPosition(at.x, at.y) : undefined);
+function popup(items: MenuEntry[], at?: { x: number; y: number }) {
+  openMenu(items, at ?? pointer);
 }
 
 // ---------- Workspaces, Tabs, Bereiche ----------
@@ -477,37 +473,46 @@ function addTab(ws: Workspace) {
 function wsMenu(ws: Workspace) {
   const others = workspaces.filter((w) => w !== ws && !w.pinned);
   popup([
-    { text: "Umbenennen", accelerator: "Ctrl+Shift+R", action: () => startRenameWs(ws) },
-    { text: ws.pinned ? "Lösen" : "Anheften", action: () => togglePin(ws) },
+    { text: "Umbenennen", icon: icons.pencil, hint: "Strg+⇧+R", action: () => startRenameWs(ws) },
+    { text: ws.pinned ? "Lösen" : "Anheften", icon: ws.pinned ? icons.pinOff : icons.pinMenu, action: () => togglePin(ws) },
     "-",
-    { text: "Neuer Tab", action: () => (activate(ws), addTab(ws)) },
-    { text: "Im Explorer zeigen", action: () => revealItemInDir(wsCwd(ws)).catch(() => {}) },
+    { text: "Neuer Tab", icon: icons.plusMenu, action: () => (activate(ws), addTab(ws)) },
+    { text: "Im Explorer zeigen", icon: icons.folderOpen, action: () => revealItemInDir(wsCwd(ws)).catch(() => {}) },
     ...(accounts.length > 1
-      ? accounts.map<MenuEntry>((a) => ({
-          text: `Neue Shells mit ${a.name}${a.id === ws.accountId ? "  ✓" : ""}`,
-          action: () => {
-            ws.accountId = a.id;
-            scheduleRender();
-            scheduleSave();
-          },
-        }))
+      ? [
+          "-" as const,
+          ...accounts.map<MenuEntry>((a) => ({
+            text: `Neue Shells mit ${a.name}`,
+            icon: a.id === ws.accountId ? icons.check : "",
+            action: () => {
+              ws.accountId = a.id;
+              scheduleRender();
+              scheduleSave();
+            },
+          })),
+        ]
       : []),
     "-",
-    { text: "Andere schließen", enabled: others.length > 0, action: () => others.forEach((w) => closeWorkspace(w, false)) },
-    { text: "Schließen", action: () => closeWorkspace(ws) },
+    {
+      text: "Andere schließen",
+      enabled: others.length > 0,
+      action: () => others.forEach((w) => closeWorkspace(w, false)),
+    },
+    { text: "Schließen", icon: icons.closeMenu, danger: true, action: () => closeWorkspace(ws) },
   ]);
 }
 
 function tabMenu(ws: Workspace, tab: Tab) {
   const others = ws.tabs.filter((t) => t !== tab);
   popup([
-    { text: "Umbenennen", action: () => startRenameTab(ws, tab) },
-    { text: "Rechts teilen", action: () => (showTab(ws, tab), split("row", ws)) },
-    { text: "Unten teilen", action: () => (showTab(ws, tab), split("col", ws)) },
-    { text: "Browser daneben", action: () => (showTab(ws, tab), openBrowser(ws)) },
+    { text: "Umbenennen", icon: icons.pencil, action: () => startRenameTab(ws, tab) },
+    "-",
+    { text: "Rechts teilen", icon: icons.splitRightMenu, action: () => (showTab(ws, tab), split("row", ws)) },
+    { text: "Unten teilen", icon: icons.splitDownMenu, action: () => (showTab(ws, tab), split("col", ws)) },
+    { text: "Browser daneben", icon: icons.globeMenu, action: () => (showTab(ws, tab), openBrowser(ws)) },
     "-",
     { text: "Andere Tabs schließen", enabled: others.length > 0, action: () => others.forEach((t) => closeTab(ws, t)) },
-    { text: "Tab schließen", action: () => closeTab(ws, tab) },
+    { text: "Tab schließen", icon: icons.closeMenu, danger: true, action: () => closeTab(ws, tab) },
   ]);
 }
 
@@ -515,16 +520,16 @@ function termMenu(ws: Workspace, v: TermView) {
   focusPane(ws, v);
   const sel = v.term.hasSelection();
   popup([
-    { text: "Kopieren", accelerator: "Ctrl+Shift+C", enabled: sel, action: () => v.copySelection() },
-    { text: "Einfügen", accelerator: "Ctrl+V", action: () => v.paste() },
-    { text: "Alles auswählen", action: () => v.term.selectAll() },
-    { text: "Leeren", action: () => v.term.clear() },
+    { text: "Kopieren", icon: icons.copy, hint: "Strg+⇧+C", enabled: sel, action: () => v.copySelection() },
+    { text: "Einfügen", icon: icons.paste, hint: "Strg+V", action: () => v.paste() },
+    { text: "Alles auswählen", icon: icons.selectAll, action: () => v.term.selectAll() },
+    { text: "Leeren", icon: icons.eraser, action: () => v.term.clear() },
     "-",
-    { text: "Rechts teilen", accelerator: "Ctrl+Shift+D", action: () => split("row", ws, v) },
-    { text: "Unten teilen", accelerator: "Ctrl+Shift+E", action: () => split("col", ws, v) },
-    { text: "Browser daneben", accelerator: "Ctrl+Shift+G", action: () => openBrowser(ws) },
+    { text: "Rechts teilen", icon: icons.splitRightMenu, hint: "Strg+⇧+D", action: () => split("row", ws, v) },
+    { text: "Unten teilen", icon: icons.splitDownMenu, hint: "Strg+⇧+E", action: () => split("col", ws, v) },
+    { text: "Browser daneben", icon: icons.globeMenu, hint: "Strg+⇧+G", action: () => openBrowser(ws) },
     "-",
-    { text: "Bereich schließen", accelerator: "Ctrl+Shift+W", action: () => closeView(ws, v) },
+    { text: "Bereich schließen", icon: icons.closeMenu, hint: "Strg+⇧+W", danger: true, action: () => closeView(ws, v) },
   ]);
 }
 
@@ -569,13 +574,13 @@ function render() {
     const path = shortPath(wsCwd(ws));
     const label =
       renamingWs === ws.id
-        ? `<input class="rename" value="${esc(name)}" />`
+        ? `<input class="input rename" value="${esc(name)}" />`
         : `<span class="ws-name">${esc(name)}</span>`;
     html += `<div class="ws-item${ws === active ? " active" : ""}${ws.pinned ? " pinned" : ""}" data-ws="${ws.id}">
       <div class="ws-line">${dot}${label}
         ${ws.pinned ? `<span class="pin" title="Angeheftet">${icons.pin}</span>` : ""}
         ${multi && acc ? `<span class="acc">${esc(acc.name.replace("Claude ", "c"))}</span>` : ""}
-        ${ws.pinned ? "" : `<button class="ws-close" data-close-ws="${ws.id}" title="Schließen">${icons.close}</button>`}
+        ${ws.pinned ? "" : `<button class="xb ws-close" data-close-ws="${ws.id}" title="Schließen">${icons.close}</button>`}
       </div>
       ${path !== name ? `<div class="ws-path">${esc(path)}</div>` : ""}
     </div>`;
@@ -606,11 +611,11 @@ function render() {
         const n = views(t.root).length;
         const label =
           renamingTab === t.id
-            ? `<input class="rename" value="${esc(tabName(t))}" />`
+            ? `<input class="input rename" value="${esc(tabName(t))}" />`
             : `<span class="tab-name">${esc(tabName(t))}</span>`;
         return `<div class="tab${t === active!.activeTab ? " active" : ""}" data-tab="${t.id}" title="${esc(tabName(t))}">
-          ${ico}${label}${n > 1 ? `<span class="panes">${n}</span>` : ""}
-          <button class="tab-close" data-close-tab="${t.id}">${icons.close}</button>
+          ${ico}${label}${n > 1 ? `<span class="count">${n}</span>` : ""}
+          <button class="xb tab-close" data-close-tab="${t.id}">${icons.close}</button>
         </div>`;
       })
       .join("");
@@ -752,13 +757,15 @@ function newMenu(anchor: HTMLElement) {
   popup(
     [
       ...accounts.map<MenuEntry>((a) => ({
-        text: `Neuer Workspace · ${a.name}${a.subscription ? ` (${a.subscription})` : ""}`,
+        text: `Neuer Workspace · ${a.name}`,
+        icon: icons.plusMenu,
+        hint: a.subscription ?? undefined,
         action: () => createWorkspace({ cwd: home, accountId: a.id }),
       })),
       "-",
-      { text: "Ordner öffnen…", accelerator: "Ctrl+Shift+O", action: () => pickFolder() },
-      { text: "Neuer Tab", accelerator: "Ctrl+Shift+T", action: () => action("new-tab") },
-      { text: "Browser öffnen", accelerator: "Ctrl+Shift+G", action: () => openBrowser() },
+      { text: "Ordner öffnen…", icon: icons.folderOpen, hint: "Strg+⇧+O", action: () => pickFolder() },
+      { text: "Neuer Tab", icon: icons.terminalMenu, hint: "Strg+⇧+T", action: () => action("new-tab") },
+      { text: "Browser öffnen", icon: icons.globeMenu, hint: "Strg+⇧+G", action: () => openBrowser() },
     ],
     { x: r.left, y: r.bottom + 4 },
   );
@@ -793,8 +800,8 @@ function showHelp() {
     ["Klick / Strg+Klick auf Link", "In wmux / im Standardbrowser"],
     ["Umschalt+Enter", "Neue Zeile in Claude"],
   ];
-  overlay.innerHTML = `<div class="help"><h2>Tastenkürzel</h2>${rows
-    .map(([k, d]) => `<div class="row"><kbd>${k}</kbd><span>${d}</span></div>`)
+  overlay.innerHTML = `<div class="dialog help"><h2>Tastenkürzel</h2>${rows
+    .map(([k, d]) => `<div class="row"><kbd class="kbd">${k}</kbd><span>${d}</span></div>`)
     .join("")}<p class="muted">Rechtsklick auf Workspaces, Tabs und Terminals öffnet ein Menü. Doppelklick benennt um, Mittelklick schließt.</p></div>`;
   setOverlay(true);
 }
@@ -945,6 +952,7 @@ window.addEventListener(
     if (fn) {
       e.preventDefault();
       e.stopPropagation();
+      closeMenu();
       fn();
     }
   },
@@ -955,10 +963,14 @@ window.addEventListener(
 
 async function refreshUsage(acc: Account) {
   const prev = usage.get(acc.id);
+  // Nach 429 zehn Minuten Pause, sonst verlängert jede weitere Abfrage die Sperre
+  if (prev?.limitedAt && Date.now() - prev.limitedAt < 10 * 60_000) return;
   usage.set(acc.id, { ...prev, loading: true });
   scheduleRender();
   usage.set(acc.id, await fetchUsage(acc, prev));
   scheduleRender();
+  const ok = Object.fromEntries([...usage].filter(([, s]) => s.data).map(([id, s]) => [id, { data: s.data, fetchedAt: s.fetchedAt }]));
+  localStorage.setItem(USAGE_STORE, JSON.stringify(ok));
 }
 
 // ---------- Speichern / Laden ----------
@@ -1002,7 +1014,15 @@ async function boot() {
   for (const w of list) createWorkspace({ ...w, activate: false });
   activate(workspaces[Math.min(saved.active ?? 0, workspaces.length - 1)]);
 
-  accounts.forEach(refreshUsage);
+  // Letzte Limits sofort zeigen und nur neu abfragen, wenn sie älter als eine Minute sind:
+  // jedes Neuladen sofort abzufragen führt sonst schnell zu 429 (Zu viele Abfragen).
+  try {
+    for (const [id, st] of Object.entries(JSON.parse(localStorage.getItem(USAGE_STORE) ?? "{}") as Record<string, UsageState>)) usage.set(id, st);
+  } catch {}
+  for (const a of accounts) {
+    const u = usage.get(a.id);
+    if (!u?.fetchedAt || Date.now() - u.fetchedAt > 60_000) refreshUsage(a);
+  }
   setInterval(() => accounts.forEach(refreshUsage), 3 * 60_000);
   setInterval(scheduleRender, 30_000);
 

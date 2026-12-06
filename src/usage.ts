@@ -22,6 +22,8 @@ export interface UsageState {
   data?: Usage;
   error?: string;
   fetchedAt?: number;
+  /** Zeitpunkt einer Abweisung wegen zu vieler Abfragen (429), für die Pause */
+  limitedAt?: number;
   loading?: boolean;
 }
 
@@ -31,7 +33,9 @@ export async function fetchUsage(acc: Account, prev?: UsageState): Promise<Usage
     return { data, fetchedAt: Date.now() };
   } catch (e) {
     // alte Werte behalten, Fehler nur dazuschreiben
-    return { data: prev?.data, fetchedAt: prev?.fetchedAt, error: String(e) };
+    const error = String(e);
+    const limitedAt = error.includes("Zu viele") ? Date.now() : undefined;
+    return { data: prev?.data, fetchedAt: prev?.fetchedAt, error, limitedAt };
   }
 }
 
