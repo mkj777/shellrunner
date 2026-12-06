@@ -28,7 +28,7 @@ pub struct WslInfo {
     fix: Option<String>,
 }
 
-fn wsl(args: &[&str]) -> std::io::Result<Output> {
+pub(crate) fn wsl(args: &[&str]) -> std::io::Result<Output> {
     let mut cmd = Command::new("wsl.exe");
     cmd.args(args)
         .stdin(Stdio::null())

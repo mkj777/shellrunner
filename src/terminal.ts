@@ -36,6 +36,8 @@ export type ShellSpec = { kind: "wsl"; distro: string } | { kind: "gitbash" } | 
 
 export interface TermOptions {
   cwd: string;
+  /** WSL: tmux session to attach to or create; the shell then survives app restarts */
+  session?: string;
   configDir: string | null;
   shell: ShellSpec;
   fontSize: number;
@@ -266,6 +268,11 @@ export class TermView {
     return t;
   }
 
+  /** tmux session behind this terminal, if it survives restarts */
+  get session(): string | undefined {
+    return this.opts.session;
+  }
+
   get exitedAlready() {
     return this.exited;
   }
@@ -307,6 +314,7 @@ export class TermView {
           rows: this.term.rows,
           configDir: this.opts.configDir,
           shell: this.opts.shell,
+          session: this.opts.session ?? null,
         },
         onData: ch,
       });

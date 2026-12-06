@@ -43,11 +43,26 @@ interface Workspace {
   el: HTMLDivElement;
 }
 
+type SavedNode =
+  | { kind: "term"; cwd: string; session?: string }
+  | { kind: "browser"; cwd: string; url: string }
+  | { kind: "split"; dir: "row" | "col"; ratio: number; a: SavedNode; b: SavedNode };
+
+interface SavedTab {
+  customName: string | null;
+  root: SavedNode;
+  /** Index of the active pane in views(root) */
+  active: number;
+}
+
 interface SavedWorkspace {
   customName: string | null;
   pinned?: boolean;
   accountId: string;
   cwd: string;
+  /** Since 0.1.2: tabs with their panes and tmux sessions */
+  tabs?: SavedTab[];
+  activeTab?: number;
 }
 
 const STORE = "wmux.state.v1";
@@ -83,6 +98,10 @@ let sidebarWidth = 270;
 let renamingWs: number | null = null;
 let renamingTab: number | null = null;
 let notifyAllowed = false;
+/** WSL terminals run in tmux sessions and survive restarts and updates */
+let persistent = false;
+
+const newSessionName = () => `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
 // ---------- Skeleton ----------
 
@@ -282,10 +301,11 @@ function focusPane(ws: Workspace, view: Pane) {
   }
 }
 
-function newTerm(ws: Workspace, cwd: string): TermView {
+function newTerm(ws: Workspace, cwd: string, session?: string): TermView {
   const acc = accountOf(ws);
   const view: TermView = new TermView({
     cwd,
+    session: persistent ? (session ?? newSessionName()) : undefined,
     // WSL: linuxConfigDir (null = ~/.claude in Linux); Windows shells: default account without CLAUDE_CONFIG_DIR
     configDir: !acc ? null : shellKind === "wsl" ? acc.linuxConfigDir : acc.isDefault ? null : acc.configDir,
     shell: shellKind === "wsl" && wsl.distro ? { kind: "wsl", distro: wsl.distro } : { kind: shellKind === "wsl" ? "powershell" : shellKind },
@@ -312,14 +332,28 @@ function newBrowser(ws: Workspace, url: string, cwd: string): BrowserView {
   return view;
 }
 
-function newTab(ws: Workspace, cwd: string): Tab {
+function newTab(ws: Workspace, cwd: string, saved?: SavedTab): Tab {
   const el = document.createElement("div");
   el.className = "tab-stage";
-  const view = newTerm(ws, cwd);
-  const tab: Tab = { id: nextId++, customName: null, root: { kind: "leaf", view }, active: view, el };
+  const root: PaneNode = saved ? buildNode(ws, saved.root) : { kind: "leaf", view: newTerm(ws, cwd) };
+  const all = views(root);
+  const tab: Tab = { id: nextId++, customName: saved?.customName ?? null, root, active: all[saved?.active ?? 0] ?? all[0], el };
   ws.el.appendChild(el);
   layoutTab(tab);
+  markActivePane(tab);
   return tab;
+}
+
+function buildNode(ws: Workspace, n: SavedNode): PaneNode {
+  if (n.kind === "split") return { kind: "split", dir: n.dir, ratio: n.ratio, a: buildNode(ws, n.a), b: buildNode(ws, n.b) };
+  if (n.kind === "browser") return { kind: "leaf", view: newBrowser(ws, n.url, n.cwd) };
+  return { kind: "leaf", view: newTerm(ws, n.cwd, n.session) };
+}
+
+function saveNode(n: PaneNode): SavedNode {
+  if (n.kind === "split") return { kind: "split", dir: n.dir, ratio: n.ratio, a: saveNode(n.a), b: saveNode(n.b) };
+  const v = n.view;
+  return v.kind === "browser" ? { kind: "browser", cwd: v.cwd, url: v.url } : { kind: "term", cwd: v.cwd, session: v.session };
 }
 
 function createWorkspace(opts: {
@@ -328,6 +362,8 @@ function createWorkspace(opts: {
   customName?: string | null;
   pinned?: boolean;
   activate?: boolean;
+  tabs?: SavedTab[];
+  activeTab?: number;
 }) {
   const el = document.createElement("div");
   el.className = "ws-stage";
@@ -341,9 +377,9 @@ function createWorkspace(opts: {
     activeTab: null!,
     el,
   };
-  const tab = newTab(ws, opts.cwd ?? home);
-  ws.tabs.push(tab);
-  ws.activeTab = tab;
+  if (opts.tabs?.length) for (const t of opts.tabs) ws.tabs.push(newTab(ws, opts.cwd ?? home, t));
+  else ws.tabs.push(newTab(ws, opts.cwd ?? home));
+  ws.activeTab = ws.tabs[Math.min(opts.activeTab ?? 0, ws.tabs.length - 1)];
   workspaces.push(ws);
   sortPinned();
   if (opts.activate !== false) activate(ws);
@@ -622,6 +658,7 @@ function notify(ws: Workspace, view: TermView, kind: "done" | "input", title: st
 
 let renderQueued = false;
 function scheduleRender() {
+  scheduleSave();
   if (renderQueued) return;
   renderQueued = true;
   requestAnimationFrame(() => {
@@ -1253,6 +1290,8 @@ function saveState() {
       pinned: w.pinned,
       accountId: w.accountId,
       cwd: wsCwd(w),
+      tabs: w.tabs.map<SavedTab>((t) => ({ customName: t.customName, root: saveNode(t.root), active: Math.max(0, views(t.root).indexOf(t.active)) })),
+      activeTab: Math.max(0, w.tabs.indexOf(w.activeTab)),
     })),
   };
   localStorage.setItem(STORE, JSON.stringify(data));
@@ -1262,10 +1301,13 @@ function scheduleSave() {
   saveTimer = window.setTimeout(saveState, 400);
 }
 
-/** Installing an update quits wslmux and ends every terminal: ask while Claude runs anywhere, then save */
+/**
+ * Installing an update restarts wslmux. Terminals in tmux keep running and get attached again;
+ * only ask when Claude runs in a terminal that would end (no tmux, or not WSL).
+ */
 function confirmRestart(): boolean {
-  const claude = workspaces.some((ws) => allViews(ws).some((v) => v.isClaude));
-  if (claude && !confirm("Installing the update restarts wslmux and ends all terminals. Claude is still running. Install now?")) return false;
+  const claude = workspaces.some((ws) => allViews(ws).some((v) => v.kind === "term" && v.isClaude && !v.session));
+  if (claude && !confirm("Installing the update restarts wslmux. Claude runs in a terminal that will end (no tmux). Install now?")) return false;
   saveState();
   return true;
 }
@@ -1285,6 +1327,13 @@ async function boot() {
   try {
     saved = JSON.parse(localStorage.getItem(STORE) ?? "{}");
   } catch {}
+  // Terminals that kept running in tmux (after an update, a restart or a reload)
+  const tmux =
+    shellKind === "wsl" && wsl.distro
+      ? await invoke<{ available: boolean; sessions: { name: string; path: string }[] }>("tmux_sessions", { distro: wsl.distro }).catch(() => null)
+      : null;
+  persistent = !!tmux?.available;
+  window.addEventListener("beforeunload", saveState);
   sidebarHidden = !!saved.sidebarHidden;
   sidebarWidth = saved.sidebarWidth ?? sidebarWidth;
 
@@ -1292,6 +1341,13 @@ async function boot() {
     ? saved.workspaces
     : [{ customName: null, accountId: accounts[0]?.id ?? "", cwd: startDir() }];
   for (const w of list) createWorkspace({ ...w, activate: false });
+  // Sessions no saved pane knows (e.g. created right before a crash): show them instead of
+  // leaving agents running unseen
+  const known = new Set(workspaces.flatMap((w) => allViews(w)).map((v) => (v.kind === "term" ? v.session : undefined)));
+  for (const s of tmux?.sessions ?? []) {
+    if (known.has(s.name)) continue;
+    createWorkspace({ activate: false, cwd: s.path, tabs: [{ customName: null, active: 0, root: { kind: "term", cwd: s.path, session: s.name } }] });
+  }
   activate(workspaces[Math.min(saved.active ?? 0, workspaces.length - 1)]);
 
   // Limits load once on start. Show the last known ones right away and only refetch when they

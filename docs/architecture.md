@@ -15,7 +15,7 @@ Window "main" (frameless, transparent, 12 px rounding via CSS)
 | --- | --- |
 | `wsl.rs` | Checks whether WSL2 is usable (`wsl -l -v`), picks the default distro (skipping docker-desktop, podman-machine, rancher-desktop) and finds the Linux home folder with its UNC path. |
 | `shells.rs` | Finds Git Bash (default install locations, otherwise next to `git.exe`) and PowerShell; `shell_env` tells the UI what is available. |
-| `pty.rs` | Terminals via ConPTY (`portable-pty`). The UI picks WSL2, otherwise Git Bash, otherwise PowerShell; Rust resolves the program paths itself. WSL: `wsl.exe -d <distro> --exec sh -c …` changes to the folder (Windows paths via `wslpath`) and starts `bash -l`; variables reach Linux through `WSLENV`. bash reports the folder via OSC 7 (`PROMPT_COMMAND`), which also sets `CLAUDE_CONFIG_DIR` back to the workspace's account in case `~/.bashrc` overwrote it, PowerShell via OSC 9;9. Output goes as raw bytes over a Tauri channel, process exit as the `pty-exit` event. |
+| `pty.rs` | Terminals via ConPTY (`portable-pty`). In WSL each pane runs in its own tmux session (`tmux -L wslmux new-session -A`, invisible config: no prefix, no status bar, no alternate screen, title and passthrough on), so it outlives the app; on attach the session's history is printed first, so the scrollback is back too. `pty_kill` ends the session, quitting only detaches; `tmux_sessions` lists what still runs. The UI picks WSL2, otherwise Git Bash, otherwise PowerShell; Rust resolves the program paths itself. WSL: `wsl.exe -d <distro> --exec sh -c …` changes to the folder (Windows paths via `wslpath`) and starts `bash -l`; variables reach Linux through `WSLENV`. bash reports the folder via OSC 7 (`PROMPT_COMMAND`), which also sets `CLAUDE_CONFIG_DIR` back to the workspace's account in case `~/.bashrc` overwrote it, PowerShell via OSC 9;9. Output goes as raw bytes over a Tauri channel, process exit as the `pty-exit` event. |
 | `accounts.rs` | Finds Claude accounts (`.claude`, `.claude2`, `.claude-*`) in the WSL home and the Windows home, creates the folder for a new one (`.claude-<name>`), fetches limits and reads the statusline's `wslmux-limits.json`. In WSL an account gets its `CLAUDE_CONFIG_DIR` as a Linux path; if it is only logged in on Windows, via `/mnt/<drive>/…`. |
 | `browser.rs` | Creates, moves, shows and closes browser WebViews. Navigation and title go back as events. |
 
@@ -42,8 +42,10 @@ accept calls from the `main` WebView.
 - **Workspace:** name (custom or Claude's title), account, pinned, tabs.
 - **Tab:** tree of panes. A leaf is a `TermView` or `BrowserView`, a node is a split
   (`row`/`col`) with a ratio.
-- **Saved** in `localStorage`: name, account, pinned state and folder per workspace.
-  On start every workspace gets a fresh terminal in its folder.
+- **Saved** in `localStorage`: name, account, pinned state, tabs and the tree of panes per
+  workspace, with each terminal's folder and tmux session and each browser's URL. On start
+  terminals attach to their tmux session again (a new one if it ended). Dev builds run on
+  another origin and tmux socket, so they never touch the installed app's state or sessions.
 
 ### Waiting terminals
 

@@ -19,6 +19,8 @@ pub fn run() {
             pty::pty_resize,
             pty::pty_kill,
             pty::pty_kill_all,
+            pty::tmux_sessions,
+            pty::tmux_kill,
             shells::shell_env,
             accounts::list_accounts,
             accounts::fetch_usage,

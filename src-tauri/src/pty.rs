@@ -1,5 +1,9 @@
 //! Pseudo terminals via ConPTY (portable-pty). Output goes as raw bytes over a
 //! Tauri channel, process exit as the `pty-exit` event.
+//!
+//! WSL terminals run inside a tmux session each (own socket, own config), so shells and
+//! agents keep running when wslmux quits, updates or reloads; the next start attaches again.
+//! Closing a pane ends its session; quitting the app only detaches.
 
 use base64::Engine;
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
@@ -18,6 +22,51 @@ struct Session {
     writer: Box<dyn Write + Send>,
     master: Box<dyn MasterPty + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
+    /// tmux session behind this terminal: (distro, session name)
+    tmux: Option<(String, String)>,
+}
+
+/// tmux socket: dev builds get their own, so they never touch the installed app's sessions
+const TMUX_SOCKET: &str = if cfg!(debug_assertions) {
+    "wslmux-dev"
+} else {
+    "wslmux"
+};
+
+/// tmux as an invisible layer: no prefix key, no status bar, no alternate screen (so
+/// xterm.js keeps its scrollback), window title = pane title (Claude's spinner), bells and
+/// passthrough (OSC 7, notifications) reach wslmux. Loaded on every attach.
+const TMUX_CONF: &str = "set -g prefix None
+set -g prefix2 None
+unbind -a
+set -g status off
+set -g mouse off
+set -g escape-time 0
+set -g history-limit 20000
+set -g set-titles on
+set -g set-titles-string '#{?#{==:#{pane_title},#{host}},,#{pane_title}}'
+set -g allow-passthrough on
+set -g bell-action any
+set -g visual-bell off
+set -g monitor-bell on
+set -g focus-events on
+set -g set-clipboard on
+set -g default-terminal tmux-256color
+set -as terminal-features ',xterm-256color:RGB'
+set -g terminal-overrides ',*:smcup@:rmcup@'
+set -g update-environment ''
+set -g window-size latest
+set -g aggressive-resize on
+set-environment -gu CLAUDE_CONFIG_DIR
+set-environment -gu WSLMUX_ACCOUNT
+set-environment -gu WSLMUX_HUSH";
+
+fn valid_session(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
 }
 
 #[derive(Default)]
@@ -47,6 +96,8 @@ pub struct SpawnArgs {
     /// The account's CLAUDE_CONFIG_DIR: a Linux path in WSL, otherwise a Windows path.
     /// None = default (~/.claude)
     config_dir: Option<String>,
+    /// WSL only: tmux session to attach to or create, so the shell outlives the app
+    session: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -70,6 +121,24 @@ fi
 # Remember the workspace's account: rc files often export CLAUDE_CONFIG_DIR themselves,
 # so PROMPT_COMMAND sets it back after they ran
 [ -n "$CLAUDE_CONFIG_DIR" ] && export WSLMUX_ACCOUNT="$CLAUDE_CONFIG_DIR"
+s="$2"
+if [ -n "$s" ] && command -v tmux >/dev/null 2>&1; then
+  c="$HOME/.config/wslmux/tmux.conf"
+  mkdir -p "${c%/*}" && printf '%s\n' "$WSLMUX_TMUX_CONF" > "$c"
+  t() { tmux -L "$WSLMUX_SOCKET" -f "$c" "$@"; }
+  if t has-session -t "=$s" 2>/dev/null; then
+    # Attach again: first print the session's history into the new terminal's scrollback
+    t source-file "$c" 2>/dev/null
+    t capture-pane -p -e -J -S -20000 -E -1 -t "=$s:" 2>/dev/null
+    n=$(stty size 2>/dev/null | cut -d' ' -f1); i=0
+    while [ "$i" -lt "${n:-0}" ]; do echo; i=$((i+1)); done
+  fi
+  set -- new-session -A -s "$s" -c "$PWD"
+  for v in PROMPT_COMMAND TERM_PROGRAM COLORTERM WSLMUX_ACCOUNT WSLMUX_HUSH CLAUDE_CONFIG_DIR; do
+    eval "x=\${$v-}"; [ -n "$x" ] && set -- "$@" -e "$v=$x"
+  done
+  exec tmux -L "$WSLMUX_SOCKET" -f "$c" "$@" bash -l
+fi
 exec bash -l"#;
 
 /// bash (WSL, Git Bash): reports the folder via OSC 7 after every prompt and keeps the
@@ -77,7 +146,7 @@ exec bash -l"#;
 /// Before the first prompt of a WSL shell that printed Ubuntu's sudo notice (WSLMUX_HUSH), it clears
 /// the screen once. The UI already filters the notice out; clearing also removes it from ConPTY's
 /// buffer, so a repaint after a resize cannot bring it back.
-const PROMPT_COMMAND: &str = r#"[ -n "$WSLMUX_ACCOUNT" ] && export CLAUDE_CONFIG_DIR="$WSLMUX_ACCOUNT"; [ -n "$WSLMUX_HUSH" ] && { unset WSLMUX_HUSH; printf '\033[H\033[2J\033[3J'; }; printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-localhost}" "$PWD""#;
+const PROMPT_COMMAND: &str = r#"[ -n "$WSLMUX_ACCOUNT" ] && export CLAUDE_CONFIG_DIR="$WSLMUX_ACCOUNT"; [ -n "$WSLMUX_HUSH" ] && { unset WSLMUX_HUSH; printf '\033[H\033[2J\033[3J'; }; if [ -n "$TMUX" ]; then printf '\033Ptmux;\033\033]7;file://%s%s\007\033\\' "${HOSTNAME:-localhost}" "$PWD"; else printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-localhost}" "$PWD"; fi"#;
 
 /// PowerShell: reports the folder via OSC 9;9 after every prompt (like Windows Terminal)
 const PWSH_INIT: &str = r#"
@@ -149,9 +218,22 @@ fn build_command(args: &SpawnArgs) -> Result<CommandBuilder, String> {
                 WSL_START,
                 "wslmux",
                 cwd.unwrap_or("~"),
+                args.session
+                    .as_deref()
+                    .filter(|s| valid_session(s))
+                    .unwrap_or(""),
             ]);
+            cmd.env("WSLMUX_SOCKET", TMUX_SOCKET);
+            cmd.env("WSLMUX_TMUX_CONF", TMUX_CONF);
             // WSL passes these variables through to Linux
-            let mut wslenv = vec!["TERM", "COLORTERM", "TERM_PROGRAM", "PROMPT_COMMAND"];
+            let mut wslenv = vec![
+                "TERM",
+                "COLORTERM",
+                "TERM_PROGRAM",
+                "PROMPT_COMMAND",
+                "WSLMUX_SOCKET",
+                "WSLMUX_TMUX_CONF",
+            ];
             if args
                 .config_dir
                 .as_deref()
@@ -246,6 +328,10 @@ pub fn pty_spawn(
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
 
+    let tmux = match (&args.shell, &args.session) {
+        (Shell::Wsl { distro }, Some(s)) if valid_session(s) => Some((distro.clone(), s.clone())),
+        _ => None,
+    };
     let id = state.next_id.fetch_add(1, Ordering::Relaxed) + 1;
     state.sessions.lock().unwrap().insert(
         id,
@@ -253,6 +339,7 @@ pub fn pty_spawn(
             writer,
             master: pair.master,
             killer,
+            tmux,
         },
     );
 
@@ -309,15 +396,101 @@ pub fn pty_resize(state: State<'_, PtyState>, id: u32, cols: u16, rows: u16) -> 
         .map_err(|e| e.to_string())
 }
 
+/// Ends a terminal for good: its tmux session too, not only the attached client
 #[tauri::command]
-pub fn pty_kill(state: State<'_, PtyState>, id: u32) {
+pub async fn pty_kill(state: State<'_, PtyState>, id: u32) -> Result<(), String> {
+    let tmux = state
+        .sessions
+        .lock()
+        .unwrap()
+        .get(&id)
+        .and_then(|s| s.tmux.clone());
+    if let Some((distro, name)) = tmux {
+        kill_tmux(&distro, &name);
+    }
     if let Some(s) = state.sessions.lock().unwrap().get_mut(&id) {
         let _ = s.killer.kill();
     }
+    Ok(())
 }
 
-/// On UI start: end the shells of an earlier session (e.g. after a reload),
-/// so nothing keeps running unseen. Only the main UI may do this.
+fn kill_tmux(distro: &str, name: &str) {
+    if valid_distro(distro) && valid_session(name) {
+        let target = format!("={name}");
+        let _ = crate::wsl::wsl(&[
+            "-d",
+            distro,
+            "--exec",
+            "tmux",
+            "-L",
+            TMUX_SOCKET,
+            "kill-session",
+            "-t",
+            &target,
+        ]);
+    }
+}
+
+#[derive(Serialize)]
+pub struct TmuxSession {
+    name: String,
+    /// Folder of the session's active pane
+    path: String,
+}
+
+#[derive(Serialize)]
+pub struct TmuxState {
+    /// tmux is installed, so WSL terminals survive restarts
+    available: bool,
+    sessions: Vec<TmuxSession>,
+}
+
+/// Which tmux sessions of wslmux are still running (e.g. after an update or restart)
+#[tauri::command]
+pub async fn tmux_sessions(distro: String) -> TmuxState {
+    let none = TmuxState {
+        available: false,
+        sessions: Vec::new(),
+    };
+    if !valid_distro(&distro) {
+        return none;
+    }
+    let script = format!(
+        "command -v tmux >/dev/null 2>&1 || exit 3; tmux -L {TMUX_SOCKET} ls -F '#{{session_name}}\t#{{pane_current_path}}' 2>/dev/null; exit 0"
+    );
+    let Ok(out) = crate::wsl::wsl(&["-d", &distro, "--exec", "sh", "-c", &script]) else {
+        return none;
+    };
+    if out.status.code() != Some(0) {
+        return none;
+    }
+    let sessions = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| {
+            let (name, path) = l.split_once('\t')?;
+            valid_session(name).then(|| TmuxSession {
+                name: name.to_string(),
+                path: path.to_string(),
+            })
+        })
+        .collect();
+    TmuxState {
+        available: true,
+        sessions,
+    }
+}
+
+/// Ends tmux sessions nobody shows any more
+#[tauri::command]
+pub async fn tmux_kill(distro: String, names: Vec<String>) {
+    for n in names {
+        kill_tmux(&distro, &n);
+    }
+}
+
+/// On UI start: detach the terminals of an earlier page (e.g. after a reload). Their tmux
+/// sessions keep running and get attached again; shells without tmux end.
+/// Only the main UI may do this.
 #[tauri::command]
 pub fn pty_kill_all(state: State<'_, PtyState>, webview: tauri::Webview) {
     if webview.label() != "main" {
@@ -341,5 +514,13 @@ mod tests {
         assert_eq!(from_drvfs("/mnt/d"), Some(PathBuf::from(r"D:\")));
         assert_eq!(from_drvfs("/mnt/wsl/x"), None);
         assert_eq!(from_drvfs("/home/max"), None);
+    }
+
+    #[test]
+    fn session_names_are_safe() {
+        assert!(valid_session("p-lx3k2a_9"));
+        assert!(!valid_session(""));
+        assert!(!valid_session("a;rm -rf"));
+        assert!(!valid_session("a b"));
     }
 }

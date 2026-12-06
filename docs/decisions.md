@@ -11,7 +11,7 @@
 - 2026-12-06 Context menus as our own HTML component in the app's design instead of native Windows menus; covered browsers are hidden meanwhile.
 - 2026-12-06 Design system of tokens (styles/tokens.css) and components (styles/components.css); no hard-coded colors in the layout.
 - 2026-12-06 Tauri permissions only for the main WebView, not for browser panes.
-- 2026-12-06 Reloading the UI ends old shells and browsers instead of reattaching them.
+- 2026-12-06 Reloading the UI ends old browsers. WSL terminals are attached again (see the tmux decision); shells without tmux end.
 - 2026-12-06 Commit messages in Conventional Commits format.
 - 2026-12-06 Sidebar top bar only has: toggle sidebar, new workspace, settings on the right. Bell, back/forward, help and refresh removed; keyboard shortcuts are listed in the settings.
 - 2026-12-06 Waiting terminals are counted per terminal (done = the title spinner stops, needs an answer = bell/OSC 9/OSC 777) and shown as a red number on the workspace; cleared on focus or typing.
@@ -28,3 +28,4 @@
 - 2026-12-06 Project, UI, code comments and docs in English.
 - 2026-12-06 Terminal font matches Windows Terminal (Cascadia Mono 16 px, line height 1.2); the cell width is rounded to the nearest device pixel via letterSpacing, because xterm rounds it down and letters crowd at fractional scaling.
 - 2026-12-06 Renamed from wmux to wslmux. The bundle identifier (dev.wmux.app) and the localStorage keys stay, so installed apps keep their data and get updates.
+- 2026-12-06 WSL terminals run in one tmux session per pane (socket `wslmux`, dev builds `wslmux-dev`), so shells and agents keep running while wslmux quits, updates or reloads; the next start attaches again and restores tabs and splits. Closing a pane ends its session; sessions no saved pane knows open as their own workspace. tmux over an own Windows daemon, because the installer could not replace a running daemon and tmux already keeps the screen. Without tmux, terminals end with the app as before.

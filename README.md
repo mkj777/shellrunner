@@ -10,7 +10,7 @@ One window for many Claude Code sessions on Windows: workspaces in the sidebar, 
 - Tabs and split panes with terminals (bash in WSL2) and an embedded browser; links from the terminal open right next to it
 - 5-hour and 7-day limits for several Claude accounts; add and log in to accounts from the app, and each workspace works with its own account
 - Notices when Claude is done or needs an answer: a red number on the workspace and a Windows notification
-- Workspaces survive restarts, and the app updates itself
+- Terminals and agents keep running when wslmux restarts or updates (tmux in WSL), and the app updates itself
 
 ## Installation
 
@@ -21,6 +21,7 @@ Requirements:
 - Windows 10 (build 19041 or later) or Windows 11 with WebView2 (included in Windows 11)
 - Recommended: WSL2 with a Linux distro, e.g. Ubuntu (`wsl --install` in PowerShell as administrator). Without it, wslmux shows what to do on start and uses Git Bash or PowerShell until then.
 - [Claude Code](https://claude.com/claude-code) inside WSL; wslmux offers to install it when you add an account
+- tmux inside WSL (preinstalled on Ubuntu), so terminals survive restarts and updates; without it they end with the app
 
 First start: wslmux finds accounts you are already logged in to (`~/.claude`, `~/.claude2`, `~/.claude-*`). To add one, click **Add account** in the sidebar or in the settings, give it a name and log in in the workspace that opens.
 
