@@ -1,0 +1,269 @@
+import { Terminal } from "@xterm/xterm";
+import { FitAddon } from "@xterm/addon-fit";
+import { WebLinksAddon } from "@xterm/addon-web-links";
+import { WebglAddon } from "@xterm/addon-webgl";
+import { invoke, Channel } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { openUrl } from "@tauri-apps/plugin-opener";
+
+export const theme = {
+  background: "#1e1e1e",
+  foreground: "#d6d6d6",
+  cursor: "#d6d6d6",
+  cursorAccent: "#1e1e1e",
+  selectionBackground: "#3a4a63",
+  black: "#1e1e1e",
+  red: "#f27474",
+  green: "#7dd47d",
+  yellow: "#f0c454",
+  blue: "#6ab0f3",
+  magenta: "#c792ea",
+  cyan: "#66d9d9",
+  white: "#d6d6d6",
+  brightBlack: "#7a7a7a",
+  brightRed: "#ff8a8a",
+  brightGreen: "#94e494",
+  brightYellow: "#ffd76e",
+  brightBlue: "#86c1ff",
+  brightMagenta: "#d7a8ff",
+  brightCyan: "#7ee8e8",
+  brightWhite: "#ffffff",
+};
+
+export interface TermOptions {
+  cwd: string;
+  configDir: string | null;
+  isAppShortcut: (e: KeyboardEvent) => boolean;
+  onChange: () => void;
+  onNotify: (title: string | null, body: string | null) => void;
+  onExit: () => void;
+  onFocus: () => void;
+}
+
+const SPINNER = /^[⠀-⣿✳✻✽✶✢·*•◐◓◑◒]+\s*/u;
+
+const byPty = new Map<number, TermView>();
+listen<{ id: number }>("pty-exit", (e) => byPty.get(e.payload.id)?.handleExit());
+
+let uid = 0;
+
+export class TermView {
+  readonly uid = ++uid;
+  readonly el: HTMLDivElement;
+  readonly term: Terminal;
+  private fit = new FitAddon();
+  private ptyId: number | null = null;
+  private opened = false;
+  private exited = false;
+  private pending = "";
+  private rawTitle = "";
+  /** Aktuelles Verzeichnis, gemeldet per OSC 9;9 / OSC 7 */
+  cwd: string;
+  /** Claude arbeitet gerade (Spinner im Fenstertitel) */
+  busy = false;
+  /** Claude Code läuft in diesem Terminal (✳ im Titel) */
+  isClaude = false;
+
+  constructor(private opts: TermOptions) {
+    this.cwd = opts.cwd;
+    this.el = document.createElement("div");
+    this.el.className = "term";
+    this.term = new Terminal({
+      fontFamily: '"Cascadia Mono", "JetBrains Mono", Consolas, monospace',
+      fontSize: 13,
+      lineHeight: 1.22,
+      cursorBlink: true,
+      cursorStyle: "bar",
+      allowProposedApi: true,
+      scrollback: 20000,
+      theme,
+      windowsPty: { backend: "conpty", buildNumber: 26100 },
+    });
+    this.term.loadAddon(this.fit);
+    this.term.loadAddon(new WebLinksAddon((_e, uri) => openUrl(uri)));
+
+    this.term.onTitleChange((t) => {
+      this.rawTitle = t;
+      this.isClaude = /^[⠀-⣿✳✻✽✶✢]/u.test(t);
+      this.busy = /^[⠀-⣿]/u.test(t);
+      this.opts.onChange();
+    });
+    this.term.onBell(() => this.opts.onNotify(null, null));
+    this.term.onData((d) => this.send(d));
+
+    const parser = this.term.parser;
+    parser.registerOscHandler(9, (data) => {
+      if (data.startsWith("9;")) {
+        this.cwd = data.slice(2).replace(/^"|"$/g, "");
+        this.opts.onChange();
+      } else if (!data.startsWith("4;")) {
+        this.opts.onNotify(null, data);
+      }
+      return true;
+    });
+    parser.registerOscHandler(777, (data) => {
+      const [kind, title, ...body] = data.split(";");
+      if (kind === "notify") this.opts.onNotify(title ?? null, body.join(";") || null);
+      return true;
+    });
+    parser.registerOscHandler(7, (data) => {
+      try {
+        const p = decodeURIComponent(new URL(data).pathname).replace(/^\/([A-Za-z]:)/, "$1");
+        this.cwd = p.replace(/\//g, "\\");
+        this.opts.onChange();
+      } catch {}
+      return true;
+    });
+
+    this.term.attachCustomKeyEventHandler((e) => this.handleKey(e));
+    this.el.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      if (this.term.hasSelection()) {
+        writeText(this.term.getSelection());
+        this.term.clearSelection();
+      } else this.paste();
+    });
+    this.el.addEventListener("focusin", () => this.opts.onFocus());
+
+    new ResizeObserver(() => this.scheduleFit()).observe(this.el);
+  }
+
+  /** Titel ohne Spinner, oder leer wenn nur der Pfad der Shell drinsteht */
+  get title(): string {
+    const t = this.rawTitle.replace(SPINNER, "").trim();
+    if (!t || /\.exe$/i.test(t) || /^[A-Za-z]:\\/.test(t) || /^Administrator:/.test(t)) return "";
+    return t;
+  }
+
+  get exitedAlready() {
+    return this.exited;
+  }
+
+  /** Wird aufgerufen, sobald das Element im DOM hängt */
+  mount() {
+    if (this.opened) {
+      this.scheduleFit();
+      return;
+    }
+    this.opened = true;
+    this.term.open(this.el);
+    try {
+      const gl = new WebglAddon();
+      gl.onContextLoss(() => gl.dispose());
+      this.term.loadAddon(gl);
+    } catch {
+      /* DOM-Renderer als Rückfall */
+    }
+    this.fitNow();
+    this.spawn();
+  }
+
+  private async spawn() {
+    const ch = new Channel<ArrayBuffer | number[] | string>();
+    ch.onmessage = (msg) => {
+      if (typeof msg === "string") this.term.write(msg);
+      else if (msg instanceof ArrayBuffer) this.term.write(new Uint8Array(msg));
+      else this.term.write(Uint8Array.from(msg));
+    };
+    try {
+      this.ptyId = await invoke<number>("pty_spawn", {
+        args: {
+          cwd: this.cwd,
+          cols: this.term.cols,
+          rows: this.term.rows,
+          configDir: this.opts.configDir,
+        },
+        onData: ch,
+      });
+      byPty.set(this.ptyId, this);
+      if (this.pending) {
+        this.send(this.pending);
+        this.pending = "";
+      }
+      this.fitNow();
+    } catch (err) {
+      this.term.write(`\r\n\x1b[31m${err}\x1b[0m\r\n`);
+    }
+  }
+
+  send(data: string) {
+    if (this.exited) return;
+    if (this.ptyId == null) {
+      this.pending += data;
+      return;
+    }
+    invoke("pty_write", { id: this.ptyId, data }).catch(() => {});
+  }
+
+  private fitQueued = false;
+  scheduleFit() {
+    if (this.fitQueued) return;
+    this.fitQueued = true;
+    requestAnimationFrame(() => {
+      this.fitQueued = false;
+      this.fitNow();
+    });
+  }
+
+  private fitNow() {
+    if (!this.opened || this.el.offsetWidth === 0 || this.el.offsetHeight === 0) return;
+    const before = `${this.term.cols}x${this.term.rows}`;
+    this.fit.fit();
+    if (this.ptyId != null && before !== `${this.term.cols}x${this.term.rows}`) {
+      invoke("pty_resize", { id: this.ptyId, cols: this.term.cols, rows: this.term.rows }).catch(() => {});
+    }
+  }
+
+  focus() {
+    this.term.focus();
+  }
+
+  private async paste() {
+    const text = await readText().catch(() => "");
+    if (text) this.term.paste(text);
+    else this.send("\x16"); // kein Text: Ctrl+V durchreichen (z. B. Bild für Claude)
+  }
+
+  private handleKey(e: KeyboardEvent): boolean {
+    if (this.opts.isAppShortcut(e)) return false;
+    const ctrl = e.ctrlKey && !e.altKey && !e.metaKey;
+    const key = e.key.toLowerCase();
+    if (ctrl && key === "c" && (e.shiftKey || this.term.hasSelection())) {
+      if (e.type === "keydown" && this.term.hasSelection()) {
+        writeText(this.term.getSelection());
+        this.term.clearSelection();
+      }
+      return false;
+    }
+    if (ctrl && key === "v") {
+      if (e.type === "keydown") {
+        e.preventDefault();
+        this.paste();
+      }
+      return false;
+    }
+    // Shift+Enter = Zeilenumbruch in Claude Code
+    if (e.key === "Enter" && e.shiftKey && !e.ctrlKey && !e.altKey) {
+      if (e.type === "keydown") this.send("\x1b\r");
+      return false;
+    }
+    return true;
+  }
+
+  handleExit() {
+    this.exited = true;
+    if (this.ptyId != null) byPty.delete(this.ptyId);
+    this.opts.onExit();
+  }
+
+  dispose() {
+    if (this.ptyId != null && !this.exited) {
+      byPty.delete(this.ptyId);
+      invoke("pty_kill", { id: this.ptyId }).catch(() => {});
+    }
+    this.exited = true;
+    this.term.dispose();
+    this.el.remove();
+  }
+}
