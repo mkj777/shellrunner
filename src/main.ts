@@ -628,14 +628,12 @@ function render() {
 
   usageEl.innerHTML = accounts.map((a) => renderUsageCard(a, usage.get(a.id))).join("");
 
-  const multi = accounts.length > 1;
   let html = "";
   workspaces.forEach((ws, i) => {
     if (i > 0 && workspaces[i - 1].pinned && !ws.pinned) html += `<div class="ws-sep"></div>`;
     const busy = allViews(ws).some((v) => v.busy);
     const dot = busy ? `<span class="dot busy"></span>` : "";
     const count = attentionCount(ws);
-    const acc = accountOf(ws);
     const name = wsName(ws);
     const path = shortPath(wsCwd(ws));
     const label =
@@ -645,7 +643,6 @@ function render() {
     html += `<div class="ws-item${ws === active ? " active" : ""}${ws.pinned ? " pinned" : ""}" data-ws="${ws.id}">
       <div class="ws-line">${dot}${label}
         ${ws.pinned ? `<span class="pin" title="Pinned">${icons.pin}</span>` : ""}
-        ${multi && acc ? `<span class="acc">${esc(acc.name.replace("Claude ", "c"))}</span>` : ""}
         ${count ? `<span class="badge danger" title="${count} terminal${count > 1 ? "s" : ""} waiting for you">${count}</span>` : ""}
         ${ws.pinned ? "" : `<button class="xb ws-close" data-close-ws="${ws.id}" title="Close">${icons.close}</button>`}
       </div>
