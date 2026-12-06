@@ -35,7 +35,8 @@ const TMUX_SOCKET: &str = if cfg!(debug_assertions) {
 
 /// tmux as an invisible layer: no prefix key, no status bar, no alternate screen (so
 /// xterm.js keeps its scrollback), window title = pane title (Claude's spinner), bells and
-/// passthrough (OSC 7, notifications) reach wslmux. Loaded on every attach.
+/// passthrough (OSC 7, notifications) reach wslmux. Claude Code drops to 256 colors inside tmux
+/// unless CLAUDE_CODE_TMUX_TRUECOLOR is set. Loaded on every attach.
 const TMUX_CONF: &str = "set -g prefix None
 set -g prefix2 None
 unbind -a
@@ -52,14 +53,15 @@ set -g monitor-bell on
 set -g focus-events on
 set -g set-clipboard on
 set -g default-terminal tmux-256color
-set -as terminal-features ',xterm-256color:RGB'
+set -as terminal-features ',xterm-256color:RGB:usstyle:strikethrough:overline:hyperlinks:sync'
 set -g terminal-overrides ',*:smcup@:rmcup@'
 set -g update-environment ''
 set -g window-size latest
 set -g aggressive-resize on
 set-environment -gu CLAUDE_CONFIG_DIR
 set-environment -gu WSLMUX_ACCOUNT
-set-environment -gu WSLMUX_HUSH";
+set-environment -gu WSLMUX_HUSH
+set-environment -g CLAUDE_CODE_TMUX_TRUECOLOR 1";
 
 fn valid_session(name: &str) -> bool {
     !name.is_empty()
@@ -147,9 +149,11 @@ exec bash -l"#;
 /// the screen once. The UI already filters the notice out; clearing also removes it from ConPTY's
 /// buffer, so a repaint after a resize cannot bring it back.
 /// It also sets wslmux's look after ~/.bashrc ran: a plain prompt in the style of zsh on macOS
-/// ("max@host /full/path$ ", title "user@host: path" so wslmux knows no program runs) and
-/// `ls` without colors (on /mnt/c every folder looks world-writable and got a green background).
-const PROMPT_COMMAND: &str = r#"PS1='\[\e]0;\u@\h: \w\a\]\u@\h \w\$ '; export LS_COLORS='rs=0:di=0:ln=0:mh=0:pi=0:so=0:do=0:bd=0:cd=0:or=0:mi=0:su=0:sg=0:ca=0:tw=0:ow=0:st=0:ex=0'; [ -n "$WSLMUX_ACCOUNT" ] && export CLAUDE_CONFIG_DIR="$WSLMUX_ACCOUNT"; [ -n "$WSLMUX_HUSH" ] && { unset WSLMUX_HUSH; printf '\033[H\033[2J\033[3J'; }; if [ -n "$TMUX" ]; then printf '\033Ptmux;\033\033]7;file://%s%s\007\033\\' "${HOSTNAME:-localhost}" "$PWD"; else printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-localhost}" "$PWD"; fi"#;
+/// ("max@host /full/path$ " in white, the typed command a little darker (#b9b9be, reset by PS0
+/// before it runs), output white again; title "user@host: path" so wslmux knows no program
+/// runs) and `ls` without colors (on /mnt/c every folder looks world-writable and got a green
+/// background).
+const PROMPT_COMMAND: &str = r#"PS1='\[\e]0;\u@\h: \w\a\]\[\e[0m\]\u@\h \w\$ \[\e[38;2;185;185;190m\]'; PS0='\e[0m'; export LS_COLORS='rs=0:di=0:ln=0:mh=0:pi=0:so=0:do=0:bd=0:cd=0:or=0:mi=0:su=0:sg=0:ca=0:tw=0:ow=0:st=0:ex=0'; [ -n "$WSLMUX_ACCOUNT" ] && export CLAUDE_CONFIG_DIR="$WSLMUX_ACCOUNT"; [ -n "$WSLMUX_HUSH" ] && { unset WSLMUX_HUSH; printf '\033[H\033[2J\033[3J'; }; if [ -n "$TMUX" ]; then printf '\033Ptmux;\033\033]7;file://%s%s\007\033\\' "${HOSTNAME:-localhost}" "$PWD"; else printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-localhost}" "$PWD"; fi"#;
 
 /// PowerShell: reports the folder via OSC 9;9 after every prompt (like Windows Terminal)
 const PWSH_INIT: &str = r#"
