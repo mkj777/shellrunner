@@ -800,10 +800,6 @@ tabsEl.addEventListener("contextmenu", (e) => {
 });
 $(".tabbar").addEventListener("contextmenu", (e) => e.preventDefault());
 
-usageEl.addEventListener("click", (e) => {
-  const acc = accounts.find((a) => a.id === (e.target as HTMLElement).closest<HTMLElement>("[data-acc]")?.dataset.acc);
-  if (acc) refreshUsage(acc);
-});
 
 // Suppress the WebView's default context menu everywhere else
 document.addEventListener("contextmenu", (e) => {
