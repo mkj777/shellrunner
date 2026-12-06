@@ -132,6 +132,22 @@ class SudoHintFilter {
   }
 }
 
+const FONT = '"Cascadia Mono", "JetBrains Mono", Consolas, monospace';
+let measureCtx: CanvasRenderingContext2D | null = null;
+
+/**
+ * xterm rounds the cell width down to whole device pixels. At 125 % scaling a 13 px
+ * Cascadia Mono glyph is 9.52 px wide but gets a 9 px cell, so letters crowd together.
+ * Returns the letterSpacing (in device pixels) that rounds to the nearest pixel instead.
+ */
+function cellRounding(fontSize: number): number {
+  measureCtx ??= document.createElement("canvas").getContext("2d");
+  if (!measureCtx) return 0;
+  measureCtx.font = `${fontSize}px ${FONT}`;
+  const w = measureCtx.measureText("W").width * window.devicePixelRatio;
+  return w - Math.floor(w) >= 0.5 ? 1 : 0;
+}
+
 const byPty = new Map<number, TermView>();
 listen<{ id: number }>("pty-exit", (e) => byPty.get(e.payload.id)?.handleExit());
 
@@ -163,9 +179,9 @@ export class TermView {
     this.el = document.createElement("div");
     this.el.className = "pane term";
     this.term = new Terminal({
-      fontFamily: '"Cascadia Mono", "JetBrains Mono", Consolas, monospace',
+      fontFamily: FONT,
       fontSize: opts.fontSize,
-      lineHeight: 1.22,
+      lineHeight: 1.2,
       cursorBlink: true,
       cursorStyle: "bar",
       allowProposedApi: true,
@@ -325,6 +341,7 @@ export class TermView {
   }
 
   private fitNow() {
+    this.snapCells();
     if (!this.opened || this.el.offsetWidth === 0 || this.el.offsetHeight === 0) return;
     const before = `${this.term.cols}x${this.term.rows}`;
     this.fit.fit();
@@ -345,7 +362,14 @@ export class TermView {
 
   setFontSize(px: number) {
     this.term.options.fontSize = px;
+    this.snapCells();
     this.scheduleFit();
+  }
+
+  /** Round the cell width to the nearest device pixel (see cellRounding) */
+  snapCells() {
+    const ls = cellRounding(this.term.options.fontSize ?? 16);
+    if (this.term.options.letterSpacing !== ls) this.term.options.letterSpacing = ls;
   }
 
   copySelection() {

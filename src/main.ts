@@ -893,7 +893,7 @@ function showSettings() {
   mountUpdateSetting($("[data-update-row]"));
 }
 
-const FONT_SIZES = [11, 12, 13, 14, 15, 16, 18];
+const FONT_SIZES = [12, 13, 14, 15, 16, 17, 18, 20];
 
 function setFontSize(px: number) {
   settings.fontSize = px;

@@ -12,11 +12,17 @@ export interface Settings {
 }
 
 const KEY = "wmux.settings.v1";
-const defaults: Settings = { fontSize: 13, startDir: "", notifications: true, wslHintDismissed: false };
+const defaults: Settings = { fontSize: 16, startDir: "", notifications: true, wslHintDismissed: false };
 
 export const settings: Settings = (() => {
   try {
-    return { ...defaults, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}");
+    // 13 px was the default before 0.1.1; the new default matches Windows Terminal (12 pt = 16 px)
+    if (!stored.fontV2) {
+      if (stored.fontSize === 13) delete stored.fontSize;
+      stored.fontV2 = true;
+    }
+    return { ...defaults, ...stored };
   } catch {
     return { ...defaults };
   }

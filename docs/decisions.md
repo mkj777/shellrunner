@@ -23,3 +23,4 @@
 - 2026-12-06 Auto-update via tauri-plugin-updater with GitHub releases (latest.json); installs only on click. Releases only from tags via CI, actions pinned by SHA, signing key only in the `release` environment.
 - 2026-12-06 Select fields, tooltips and the folder input as our own components in the app's design; no native `<select>` or `title` tooltips.
 - 2026-12-06 Project, UI, code comments and docs in English.
+- 2026-12-06 Terminal font matches Windows Terminal (Cascadia Mono 16 px, line height 1.2); the cell width is rounded to the nearest device pixel via letterSpacing, because xterm rounds it down and letters crowd at fractional scaling.
