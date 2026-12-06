@@ -1,48 +1,47 @@
 # wmux
 
-Terminal-Multiplexer für Claude Code unter Windows, nach dem Vorbild von cmux auf macOS.
-Tauri 2 (Rust) mit ConPTY und xterm.js.
+Ein Fenster für viele Claude-Code-Sitzungen unter Windows: Workspaces in der Seitenleiste, Terminals und Browser nebeneinander, die Limits aller Claude-Accounts immer im Blick.
 
-- **Workspaces** in der Seitenleiste, jeder mit Tabs und geteilten Bereichen
-- **Claude-Limits** (5 h / 7 Tage) für jeden Account: `~/.claude` = Claude 1, `~/.claude2` = Claude 2, `~/.claude-xyz` = Claude xyz
-- Ein Workspace gehört zu einem Account: seine Shells bekommen das passende `CLAUDE_CONFIG_DIR`
-- Titel des Workspaces kommt von Claude Code (✳-Titel), der Pfad per OSC 9;9 aus PowerShell
-- Benachrichtigungen (Bell, OSC 9, OSC 777) markieren den Workspace und zeigen einen Windows-Toast, wenn wmux nicht im Vordergrund ist
-- Workspaces (Name, Ordner, Account) bleiben über Neustarts erhalten
+![wmux](docs/screenshot.png)
 
-## Entwickeln
+## Features
+
+- Workspaces in der Seitenleiste, benannt nach der Claude-Sitzung, mit Ordner, Anheften und Rechtsklick-Menü
+- Tabs und geteilte Bereiche mit Terminals (PowerShell) und eingebettetem Browser; Links aus dem Terminal öffnen direkt daneben
+- 5-Stunden- und 7-Tage-Limits für mehrere Claude-Accounts (`~/.claude`, `~/.claude2`, …), jeder Workspace arbeitet mit seinem Account
+- Hinweis, wenn Claude fertig ist oder wartet: Punkt in der Seitenleiste und Windows-Benachrichtigung
+- Workspaces bleiben über Neustarts erhalten
+
+## Installation
+
+Installer unter [Releases](../../releases) herunterladen und ausführen.
+
+Voraussetzungen: Windows 10 (1809 oder neuer) oder Windows 11 mit WebView2 (bei Windows 11 schon dabei). Für die Limits muss [Claude Code](https://claude.com/claude-code) im jeweiligen Account angemeldet sein.
+
+## Entwicklung
+
+Voraussetzungen: Rust 1.98 (stable), Node.js 24, pnpm 11, Visual Studio Build Tools mit „Desktopentwicklung mit C++“.
 
 ```powershell
 pnpm install
 pnpm tauri dev
 ```
 
-## Installer bauen
+Prüfen:
 
 ```powershell
-pnpm tauri build   # src-tauri/target/release/bundle/nsis/wmux_*_x64-setup.exe
+pnpm typecheck
+cd src-tauri; cargo clippy --all-targets -- -D warnings; cargo test
 ```
 
-## Tastenkürzel
+## Build
 
-| Kürzel | Aktion |
-| --- | --- |
-| Strg+Umschalt+N | Neuer Workspace |
-| Strg+Umschalt+O | Workspace aus Ordner |
-| Strg+Umschalt+T | Neuer Tab |
-| Strg+Umschalt+D / E | Rechts / unten teilen |
-| Strg+Umschalt+W | Bereich, Tab oder Workspace schließen |
-| Strg+Tab | Nächster Tab |
-| Strg+1 … 9 | Workspace wechseln |
-| Strg+Umschalt+↑ / ↓ | Vorheriger / nächster Workspace |
-| Strg+Umschalt+R | Workspace umbenennen (auch Doppelklick) |
-| Strg+Umschalt+B | Seitenleiste ein/aus |
-| Strg+Umschalt+C / V, Rechtsklick | Kopieren / Einfügen |
-| Umschalt+Enter | Neue Zeile in Claude Code |
+```powershell
+pnpm tauri build
+```
 
-## Limits
+Der Installer liegt danach unter `src-tauri\target\release\bundle\nsis\wmux_<version>_x64-setup.exe`, ein MSI unter `bundle\msi\`.
 
-wmux liest den Access-Token aus `.credentials.json` des Accounts und fragt
-`api.anthropic.com/api/oauth/usage` ab (derselbe Endpunkt wie `/usage` in Claude Code).
-Den Token erneuert wmux nie selbst. Ist er abgelaufen, reicht es, `claude` in diesem
-Account kurz zu starten.
+## Danke
+
+Vorbild ist cmux für macOS. Icons von [Lucide](https://lucide.dev), Terminal von [xterm.js](https://xtermjs.org), gebaut mit [Tauri](https://tauri.app).
