@@ -250,7 +250,9 @@ pub async fn create_account(
         (Some(unc), Some(h)) => (PathBuf::from(unc), Some(format!("{h}/{id}"))),
         _ => {
             let home = home()?;
-            let linux = linux_home.as_ref().and_then(|_| drvfs_path(&home.join(&id)));
+            let linux = linux_home
+                .as_ref()
+                .and_then(|_| drvfs_path(&home.join(&id)));
             (home, linux)
         }
     };
@@ -258,7 +260,8 @@ pub async fn create_account(
     if dir.join(".credentials.json").is_file() {
         return Err("An account with this name exists already".into());
     }
-    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     Ok(NewAccount {
         id,
         config_dir: dir.to_string_lossy().into_owned(),
@@ -273,7 +276,10 @@ mod tests {
     #[test]
     fn account_folder_names() {
         assert_eq!(folder_for("Work").as_deref(), Some(".claude-work"));
-        assert_eq!(folder_for("  My Team 2! ").as_deref(), Some(".claude-my-team-2"));
+        assert_eq!(
+            folder_for("  My Team 2! ").as_deref(),
+            Some(".claude-my-team-2")
+        );
         assert!(is_config_dir(&folder_for("Work").unwrap()));
         assert_eq!(folder_for("!!"), None);
     }
