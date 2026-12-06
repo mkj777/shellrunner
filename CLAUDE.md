@@ -17,3 +17,4 @@
 ## Arbeitsweise
 
 - Commit-Messages im Conventional-Commits-Format (feat:, fix:, refactor:, style:, chore:, docs:, ...).
+- shadcn und radixui für UI Komponenten nutzen wo man applien kann, sonst in dem stil selbst bauen.
