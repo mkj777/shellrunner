@@ -91,7 +91,7 @@ export function renderUsageCard(acc: Account, st?: UsageState): string {
   const five = st?.data?.fiveHour?.utilization;
   const dot = five == null ? "grey" : level(five);
   const meta = st?.loading && !st.data ? "loading…" : ago(st?.fetchedAt);
-  return `<div class="card${st?.loading ? " loading" : ""}">
+  return `<div class="card${st?.loading ? " loading" : ""}" data-acc="${esc(acc.id)}" title="Click to refresh">
     <div class="card-head"><span class="dot ${dot}"></span><span class="card-name">${esc(acc.name)}</span><span class="card-meta">${meta}</span></div>
     ${row("5h", st?.data?.fiveHour)}
     ${row("7d", st?.data?.sevenDay)}

@@ -6,6 +6,7 @@
   --color-bg-canvas: #1e1e1e;        /* terminal, main area */
   --color-bg-sidebar: #232325;       /* sidebar, active tab */
   --color-bg-raised: #2b2b2e;        /* cards */
+  --color-bg-raised-hover: #303034;
   --color-bg-overlay: #2c2c2f;       /* menus, dialogs */
   --color-bg-input: #1b1b1d;
   --color-bg-hover: #2e2e31;

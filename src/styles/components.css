@@ -108,6 +108,7 @@
   background: var(--color-bg-raised);
   transition: opacity var(--duration-base);
 }
+.card:hover { background: var(--color-bg-raised-hover); }
 
 /* ---------- Context menu ---------- */
 .menu {
