@@ -1145,8 +1145,8 @@ async function boot() {
   for (const w of list) createWorkspace({ ...w, activate: false });
   activate(workspaces[Math.min(saved.active ?? 0, workspaces.length - 1)]);
 
-  // Show the last known limits right away and only refetch when they are older than a minute:
-  // fetching on every reload quickly leads to 429 (too many requests).
+  // Limits load once on start. Show the last known ones right away and only refetch when they
+  // are older than a minute: fetching on every reload quickly leads to 429 (too many requests).
   try {
     for (const [id, st] of Object.entries(JSON.parse(localStorage.getItem(USAGE_STORE) ?? "{}") as Record<string, UsageState>)) usage.set(id, st);
   } catch {}
@@ -1154,17 +1154,12 @@ async function boot() {
     const u = usage.get(a.id);
     if (!u?.fetchedAt || Date.now() - u.fetchedAt > 60_000) refreshUsage(a);
   }
-  setInterval(() => accounts.forEach(refreshUsage), 3 * 60_000);
   setInterval(scheduleRender, 30_000);
 
   window.addEventListener("focus", () => {
     if (active) {
       active.activeTab.active.kind === "term" && active.activeTab.active.clearAttention();
       scheduleRender();
-    }
-    for (const a of accounts) {
-      const u = usage.get(a.id);
-      if (!u?.fetchedAt || Date.now() - u.fetchedAt > 60_000) refreshUsage(a);
     }
   });
 
