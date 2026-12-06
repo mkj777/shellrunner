@@ -155,6 +155,21 @@ listen<{ id: number }>("pty-exit", (e) => byPty.get(e.payload.id)?.handleExit())
 
 let uid = 0;
 
+/** C:\a\b → /mnt/c/a/b (WSL) or /c/a/b (Git Bash); \\wsl.localhost\<distro>\x → /x in WSL */
+export function shellPath(p: string, kind: ShellSpec["kind"]): string {
+  if (kind === "powershell") return p;
+  const unc = p.match(/^\\\\(?:wsl\.localhost|wsl\$)\\[^\\]+(\\.*)?$/i);
+  if (unc && kind === "wsl") return (unc[1] ?? "\\").replace(/\\/g, "/");
+  const drive = p.match(/^([A-Za-z]):(\\.*)?$/);
+  if (drive) return `${kind === "wsl" ? "/mnt" : ""}/${drive[1].toLowerCase()}${(drive[2] ?? "").replace(/\\/g, "/")}`;
+  return p.replace(/\\/g, "/");
+}
+
+function quotePath(p: string, kind: ShellSpec["kind"]): string {
+  if (kind === "powershell") return /[\s'`$&()@{};,]/.test(p) ? `'${p.replace(/'/g, "''")}'` : p;
+  return /^[\w@%+=:,./-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`;
+}
+
 export class TermView {
   readonly kind = "term" as const;
   readonly uid = ++uid;
@@ -384,6 +399,14 @@ export class TermView {
     if (!this.term.hasSelection()) return;
     writeText(this.term.getSelection());
     this.term.clearSelection();
+  }
+
+  /** Files dropped from Explorer: paste their paths the way this shell spells them, quoted */
+  dropPaths(paths: string[]) {
+    const kind = this.opts.shell.kind;
+    const text = paths.map((p) => quotePath(shellPath(p, kind), kind)).join(" ");
+    if (text) this.term.paste(text + " ");
+    this.focus();
   }
 
   async paste() {

@@ -2,6 +2,7 @@ import "@xterm/xterm/css/xterm.css";
 import "./styles.css";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -241,6 +242,16 @@ function views(node: PaneNode): Pane[] {
 function allViews(ws: Workspace): Pane[] {
   return ws.tabs.flatMap((t) => views(t.root));
 }
+
+// Files dragged from Explorer onto a terminal: Tauri reports the drop with paths
+getCurrentWebview().onDragDropEvent((e) => {
+  if (e.payload.type !== "drop" || !active || !e.payload.paths.length) return;
+  const x = e.payload.position.x / devicePixelRatio;
+  const y = e.payload.position.y / devicePixelRatio;
+  const el = document.elementFromPoint(x, y)?.closest(".term");
+  const view = allViews(active).find((v): v is TermView => v instanceof TermView && v.el === el);
+  view?.dropPaths(e.payload.paths);
+});
 
 function accountOf(ws: Workspace): Account | undefined {
   return [...allAccounts, ...pendingAccounts].find((a) => a.id === ws.accountId) ?? accounts[0];

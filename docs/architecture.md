@@ -27,7 +27,7 @@ accept calls from the `main` WebView.
 | File | Purpose |
 | --- | --- |
 | `main.ts` | State (workspaces → tabs → tree of panes), rendering, keyboard shortcuts, persistence |
-| `terminal.ts` | `TermView`: xterm.js plus PTY, title, notifications (bell, OSC 9, OSC 777), copy and paste; hides Ubuntu's sudo notice when a shell starts |
+| `terminal.ts` | `TermView`: xterm.js plus PTY, title, notifications (bell, OSC 9, OSC 777), copy and paste, files dropped from Explorer (Tauri's drag-drop event; paths pasted in the shell's spelling, e.g. `/mnt/c/…` in WSL, quoted); hides Ubuntu's sudo notice when a shell starts |
 | `browser.ts` | `BrowserView`: address bar and the placeholder the native WebView is laid over |
 | `menu.ts` | Context menu in the app's design, also used as the list of select fields |
 | `tooltip.ts` | Tooltips in the app's design instead of native `title` tooltips |

@@ -195,7 +195,7 @@ button { font: inherit; color: inherit; }
 .pane { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; background: var(--color-bg-canvas); }
 .tab-stage.multi .pane { overflow: hidden; }
 
-.term { padding: var(--space-3) var(--space-2) var(--space-2) var(--space-5); transition: opacity var(--duration-fast); }
+.term { padding: var(--space-3) var(--space-2) var(--space-5) var(--space-5); transition: opacity var(--duration-fast); }
 .term.dim { opacity: .75; }
 .term .xterm { height: 100%; }
 .term .xterm-viewport { background: transparent !important; }
