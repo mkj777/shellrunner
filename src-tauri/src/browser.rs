@@ -146,3 +146,13 @@ pub fn browser_close(app: AppHandle, label: String) {
         let _ = wv.close();
     }
 }
+
+/// Beim Start der Oberfläche: Browser einer früheren Sitzung (z. B. nach Neuladen) entfernen
+#[tauri::command]
+pub fn browser_close_all(app: AppHandle) {
+    for (label, wv) in app.webviews() {
+        if label != "main" {
+            let _ = wv.close();
+        }
+    }
+}

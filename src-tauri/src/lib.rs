@@ -24,6 +24,7 @@ pub fn run() {
             browser::browser_action,
             browser::browser_focus,
             browser::browser_close,
+            browser::browser_close_all,
         ])
         .run(tauri::generate_context!())
         .expect("wmux konnte nicht starten");

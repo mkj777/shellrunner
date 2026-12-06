@@ -983,6 +983,7 @@ function scheduleSave() {
 }
 
 async function boot() {
+  await invoke("browser_close_all").catch(() => {});
   [home, accounts] = await Promise.all([
     invoke<string>("home_dir").catch(() => "C:\\"),
     invoke<Account[]>("list_accounts").catch(() => []),
