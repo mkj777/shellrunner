@@ -8,7 +8,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { BrowserView, suppressBrowsers, syncBrowsers } from "./browser";
 import { icons } from "./icons";
 import { saveSettings, settings } from "./settings";
-import { startUpdateChecks } from "./update";
+import { mountUpdateSetting, startUpdateChecks } from "./update";
 import { initTooltips } from "./tooltip";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { type MenuEntry, closeMenu, menuOpen, openMenu } from "./menu";
@@ -881,10 +881,13 @@ function showSettings() {
     <div class="section-title">Notifications</div>
     <label class="field"><span>Windows notification when a terminal is done or needs an answer</span>
       <input type="checkbox" class="toggle" data-setting="notifications"${settings.notifications ? " checked" : ""} /></label>
+    <div class="section-title">Updates</div>
+    <div class="field" data-update-row><span data-update-label>wmux</span><button type="button" class="btn" data-update-btn>Check for updates</button></div>
     <div class="section-title">Keyboard shortcuts</div>
     <div class="shortcuts">${SHORTCUTS.map(([k, d]) => `<div class="row"><kbd class="kbd">${k}</kbd><span>${d}</span></div>`).join("")}</div>
   </div>`;
   setOverlay(true);
+  mountUpdateSetting($("[data-update-row]"));
 }
 
 const FONT_SIZES = [11, 12, 13, 14, 15, 16, 18];

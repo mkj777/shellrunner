@@ -33,7 +33,7 @@ accept calls from the `main` WebView.
 | `tooltip.ts` | Tooltips in the app's design instead of native `title` tooltips |
 | `usage.ts` | Usage limit cards |
 | `settings.ts` | Settings (font size, start folder, notifications) in localStorage |
-| `update.ts` | Auto-update: checks on start and every 6 hours, notice at the bottom of the sidebar, installs on click |
+| `update.ts` | Auto-update: checks on start and every 6 hours, notice at the bottom of the sidebar, installs on click; the settings have a "Check for updates" button that becomes "Install x.y.z" |
 | `icons.ts` | Lucide icons as SVG strings |
 | `styles/` | Design system, see `design-system.md` |
 
