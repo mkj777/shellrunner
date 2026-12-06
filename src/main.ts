@@ -17,7 +17,7 @@ import { type Account, type UsageState, fetchUsage, renderUsageCard } from "./us
 
 type ResizeDirection = Parameters<ReturnType<typeof getCurrentWindow>["startResizeDragging"]>[0];
 
-// ---------- Modell ----------
+// ---------- Model ----------
 
 type Pane = TermView | BrowserView;
 
@@ -56,7 +56,7 @@ const win = getCurrentWindow();
 
 let accounts: Account[] = [];
 const usage = new Map<string, UsageState>();
-/** Linux-Home in WSL, z. B. /home/max */
+/** Home folder: Linux home in WSL (e.g. /home/max), otherwise the Windows user folder */
 let home = "~";
 
 interface WslInfo {
@@ -68,7 +68,7 @@ interface WslInfo {
   fix: string | null;
 }
 let wsl: WslInfo = { ok: false, distro: null, home: null, uncHome: null, problem: null, fix: null };
-/** WSL2 mit bash, sonst Git Bash, sonst PowerShell */
+/** WSL2 with bash, otherwise Git Bash, otherwise PowerShell */
 let shellKind: ShellSpec["kind"] = "powershell";
 const workspaces: Workspace[] = [];
 let active: Workspace | null = null;
@@ -79,7 +79,7 @@ let renamingWs: number | null = null;
 let renamingTab: number | null = null;
 let notifyAllowed = false;
 
-// ---------- Grundgerüst ----------
+// ---------- Skeleton ----------
 
 const app = document.getElementById("app")!;
 app.innerHTML = `
@@ -89,13 +89,13 @@ app.innerHTML = `
   <div class="resize sw" data-dir="SouthWest"></div><div class="resize se" data-dir="SouthEast"></div>
   <aside class="sidebar">
     <div class="side-top" data-tauri-drag-region>
-      <button class="ib" data-act="toggle-sidebar" title="Seitenleiste (Strg+Umschalt+B)">${icons.sidebar}</button>
+      <button class="ib" data-act="toggle-sidebar" title="Sidebar (Ctrl+Shift+B)">${icons.sidebar}</button>
       <span class="plus-group">
-        <button class="ib" data-act="new-ws" title="Neuer Workspace (Strg+Umschalt+N)">${icons.plus}</button>
-        <button class="ib narrow" data-act="new-menu" title="Weitere Optionen">${icons.chevron}</button>
+        <button class="ib" data-act="new-ws" title="New workspace (Ctrl+Shift+N)">${icons.plus}</button>
+        <button class="ib narrow" data-act="new-menu" title="More options">${icons.chevron}</button>
       </span>
       <div class="grow" data-tauri-drag-region></div>
-      <button class="ib" data-act="settings" title="Einstellungen (Strg+,)">${icons.settings}</button>
+      <button class="ib" data-act="settings" title="Settings (Ctrl+,)">${icons.settings}</button>
     </div>
     <div class="usage"></div>
     <div class="ws-list"></div>
@@ -104,26 +104,26 @@ app.innerHTML = `
   </aside>
   <main class="main">
     <header class="header" data-tauri-drag-region>
-      <button class="ib show-sidebar" data-act="toggle-sidebar" title="Seitenleiste">${icons.sidebar}</button>
+      <button class="ib show-sidebar" data-act="toggle-sidebar" title="Sidebar">${icons.sidebar}</button>
       <div class="title-wrap" data-tauri-drag-region>
         <span class="folder">${icons.folder}</span>
         <span class="ws-title" data-tauri-drag-region></span>
       </div>
       <div class="grow" data-tauri-drag-region></div>
       <div class="winctl">
-        <button data-act="min" title="Minimieren">${icons.winMin}</button>
-        <button data-act="max" class="max" title="Maximieren">${icons.winMax}</button>
-        <button data-act="close" class="close" title="Schließen">${icons.winClose}</button>
+        <button data-act="min" title="Minimize">${icons.winMin}</button>
+        <button data-act="max" class="max" title="Maximize">${icons.winMax}</button>
+        <button data-act="close" class="close" title="Close">${icons.winClose}</button>
       </div>
     </header>
     <div class="tabbar">
       <div class="tabs"></div>
-      <button class="ib sm add-tab" data-act="new-tab" title="Neuer Tab (Strg+Umschalt+T)">${icons.plus}</button>
+      <button class="ib sm add-tab" data-act="new-tab" title="New tab (Ctrl+Shift+T)">${icons.plus}</button>
       <div class="grow"></div>
-      <button class="ib sm" data-act="new-tab" title="Neues Terminal (Strg+Umschalt+T)">${icons.terminal}</button>
-      <button class="ib sm" data-act="browser" title="Browser öffnen (Strg+Umschalt+G)">${icons.globe}</button>
-      <button class="ib sm" data-act="split-right" title="Rechts teilen (Strg+Umschalt+D)">${icons.splitRight}</button>
-      <button class="ib sm" data-act="split-down" title="Unten teilen (Strg+Umschalt+E)">${icons.splitDown}</button>
+      <button class="ib sm" data-act="new-tab" title="New terminal (Ctrl+Shift+T)">${icons.terminal}</button>
+      <button class="ib sm" data-act="browser" title="Open browser (Ctrl+Shift+G)">${icons.globe}</button>
+      <button class="ib sm" data-act="split-right" title="Split right (Ctrl+Shift+D)">${icons.splitRight}</button>
+      <button class="ib sm" data-act="split-down" title="Split down (Ctrl+Shift+E)">${icons.splitDown}</button>
     </div>
     <div class="stage"></div>
   </main>
@@ -138,12 +138,12 @@ const tabsEl = $(".tabs");
 const stage = $(".stage");
 const overlay = $(".overlay");
 
-// ---------- Hilfen ----------
+// ---------- Helpers ----------
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-/** Pfad mit / als Trenner und ~ für das Home (Linux-Home in WSL, sonst Windows-Benutzerordner) */
+/** Path with / as separator and ~ for the home folder */
 function tildePath(p: string): string {
   const s = p.replace(/\\/g, "/").replace(/\/+$/, "") || "/";
   const h = home.replace(/\\/g, "/").replace(/\/+$/, "");
@@ -168,7 +168,7 @@ function leaf(p: string): string {
   return parts[parts.length - 1] ?? s;
 }
 
-/** Pfad für den Windows-Explorer: Linux-Pfade aus WSL werden zu \\wsl.localhost\Distro\… */
+/** Path for Windows Explorer: Linux paths from WSL become \\wsl.localhost\Distro\… */
 function toWindowsPath(p: string): string {
   if (p === "~") p = home;
   if (!p.startsWith("/") || !wsl.distro) return p;
@@ -177,7 +177,7 @@ function toWindowsPath(p: string): string {
   return wslRoot() + p.replace(/\//g, "\\");
 }
 
-/** UNC-Wurzel der Distribution, wie wslpath sie liefert (\\wsl.localhost\… oder auf älteren Systemen \\wsl$\…) */
+/** UNC root of the distro as reported by wslpath (\\wsl.localhost\… or \\wsl$\… on older systems) */
 function wslRoot(): string {
   const tail = (wsl.home ?? "").replace(/\//g, "\\");
   if (wsl.uncHome && tail && wsl.uncHome.toLowerCase().endsWith(tail.toLowerCase())) {
@@ -188,22 +188,22 @@ function wslRoot(): string {
 
 const SHELL_NAMES: Record<ShellSpec["kind"], string> = { wsl: "WSL2", gitbash: "Git Bash", powershell: "PowerShell" };
 
-/** Hinweis, wenn WSL2 fehlt oder nicht startet. Wer ihn ignoriert, arbeitet mit Git Bash oder PowerShell weiter. */
+/** Shown when WSL2 is missing or does not start. Users who dismiss it keep working with Git Bash or PowerShell. */
 function showWslHint() {
-  overlay.innerHTML = `<div class="dialog" role="alertdialog" aria-label="WSL2 fehlt">
-    <div class="dialog-head"><h2>WSL2 empfohlen</h2><button class="ib sm" data-close-dialog title="Schließen">${icons.close}</button></div>
-    <p>${esc(wsl.problem ?? "WSL2 ist nicht bereit.")}</p>
-    <p>Claude Code und andere Agenten arbeiten unter Linux am zuverlässigsten, deshalb startet wmux Terminals am liebsten in WSL2 mit bash.
-    Bis dahin nutzt wmux <strong>${SHELL_NAMES[shellKind]}</strong>.</p>
+  overlay.innerHTML = `<div class="dialog" role="alertdialog" aria-label="WSL2 missing">
+    <div class="dialog-head"><h2>WSL2 recommended</h2><button class="ib sm" data-close-dialog title="Close">${icons.close}</button></div>
+    <p>${esc(wsl.problem ?? "WSL2 is not ready.")}</p>
+    <p>Claude Code and other agents work most reliably on Linux, so wmux prefers to run terminals in WSL2 with bash.
+    Until then wmux uses <strong>${SHELL_NAMES[shellKind]}</strong>.</p>
     ${
       wsl.fix
-        ? `<div class="section-title">So geht's</div>
-    <p>PowerShell als Administrator öffnen und ausführen:</p>
-    <div class="field"><kbd class="kbd">${esc(wsl.fix)}</kbd><button class="ib sm" data-copy-fix title="Befehl kopieren">${icons.copy}</button></div>
-    <p class="muted">Danach Windows neu starten, falls verlangt, und wmux neu öffnen.</p>`
+        ? `<div class="section-title">How to fix</div>
+    <p>Open PowerShell as administrator and run:</p>
+    <div class="field"><kbd class="kbd">${esc(wsl.fix)}</kbd><button class="ib sm" data-copy-fix title="Copy command">${icons.copy}</button></div>
+    <p class="muted">Then restart Windows if asked, and reopen wmux.</p>`
         : ""
     }
-    <div class="dialog-actions"><button class="btn" data-dismiss-wsl>Ignorieren</button><button class="btn primary" data-close-dialog>Später</button></div>
+    <div class="dialog-actions"><button class="btn" data-dismiss-wsl>Don't show again</button><button class="btn primary" data-close-dialog>Later</button></div>
   </div>`;
   setOverlay(true);
 }
@@ -249,9 +249,9 @@ function tabName(tab: Tab): string {
 
 const findWs = (id: unknown) => workspaces.find((w) => w.id === Number(id));
 
-// ---------- Kontextmenüs ----------
+// ---------- Context menus ----------
 
-/** Letzte Zeigerposition, damit Menüs dort aufgehen, wo geklickt wurde */
+/** Last pointer position, so menus open where the user clicked */
 let pointer = { x: 0, y: 0 };
 window.addEventListener("pointerdown", (e) => (pointer = { x: e.clientX, y: e.clientY }), true);
 window.addEventListener("contextmenu", (e) => (pointer = { x: e.clientX, y: e.clientY }), true);
@@ -260,7 +260,7 @@ function popup(items: MenuEntry[], at?: { x: number; y: number }) {
   openMenu(items, at ?? pointer);
 }
 
-// ---------- Workspaces, Tabs, Bereiche ----------
+// ---------- Workspaces, tabs, panes ----------
 
 function wsChanged(_ws: Workspace) {
   scheduleRender();
@@ -281,7 +281,7 @@ function newTerm(ws: Workspace, cwd: string): TermView {
   const acc = accountOf(ws);
   const view: TermView = new TermView({
     cwd,
-    // WSL: linuxConfigDir (null = ~/.claude in Linux); Windows-Shells: Standard-Account ohne CLAUDE_CONFIG_DIR
+    // WSL: linuxConfigDir (null = ~/.claude in Linux); Windows shells: default account without CLAUDE_CONFIG_DIR
     configDir: !acc ? null : shellKind === "wsl" ? acc.linuxConfigDir : acc.isDefault ? null : acc.configDir,
     shell: shellKind === "wsl" && wsl.distro ? { kind: "wsl", distro: wsl.distro } : { kind: shellKind === "wsl" ? "powershell" : shellKind },
     fontSize: settings.fontSize,
@@ -422,7 +422,7 @@ function markActivePane(tab: Tab) {
   }
 }
 
-/** Neuen Bereich neben `target` einsetzen */
+/** Insert a new pane next to `target` */
 function insertPane(ws: Workspace, tab: Tab, target: Pane, view: Pane, dir: "row" | "col") {
   const replace = (node: PaneNode): PaneNode => {
     if (node.kind === "leaf")
@@ -448,7 +448,7 @@ function openBrowser(ws = active, url = "about:blank") {
   insertPane(ws, tab, tab.active, newBrowser(ws, url, tab.active.cwd), "row");
 }
 
-/** Link aus einem Terminal: im Browser-Bereich desselben Tabs öffnen, sonst rechts daneben */
+/** Link from a terminal: open it in the tab's browser pane, otherwise in a new one to the right */
 function openLink(ws: Workspace, from: Pane, uri: string) {
   const tab = ws.tabs.find((t) => views(t.root).includes(from)) ?? ws.activeTab;
   const existing = views(tab.root).find((v): v is BrowserView => v.kind === "browser");
@@ -490,7 +490,7 @@ function closeTab(ws: Workspace, tab: Tab, alreadyDisposed = false) {
 
 function closeWorkspace(ws: Workspace, ask = true) {
   const all = allViews(ws);
-  if (ask && all.some((v) => v.isClaude) && !confirm(`„${wsName(ws)}“ schließen? Claude läuft dort noch.`)) return;
+  if (ask && all.some((v) => v.isClaude) && !confirm(`Close "${wsName(ws)}"? Claude is still running there.`)) return;
   for (const v of all) v.dispose();
   removeWorkspace(ws);
 }
@@ -525,21 +525,21 @@ function addTab(ws: Workspace) {
   showTab(ws, tab);
 }
 
-// ---------- Kontextmenüs der einzelnen Elemente ----------
+// ---------- Context menus per element ----------
 
 function wsMenu(ws: Workspace) {
   const others = workspaces.filter((w) => w !== ws && !w.pinned);
   popup([
-    { text: "Umbenennen", icon: icons.pencil, hint: "Strg+⇧+R", action: () => startRenameWs(ws) },
-    { text: ws.pinned ? "Lösen" : "Anheften", icon: ws.pinned ? icons.pinOff : icons.pinMenu, action: () => togglePin(ws) },
+    { text: "Rename", icon: icons.pencil, hint: "Ctrl+⇧+R", action: () => startRenameWs(ws) },
+    { text: ws.pinned ? "Unpin" : "Pin", icon: ws.pinned ? icons.pinOff : icons.pinMenu, action: () => togglePin(ws) },
     "-",
-    { text: "Neuer Tab", icon: icons.plusMenu, action: () => (activate(ws), addTab(ws)) },
-    { text: "Im Explorer zeigen", icon: icons.folderOpen, action: () => revealItemInDir(toWindowsPath(wsCwd(ws))).catch(() => {}) },
+    { text: "New tab", icon: icons.plusMenu, action: () => (activate(ws), addTab(ws)) },
+    { text: "Show in Explorer", icon: icons.folderOpen, action: () => revealItemInDir(toWindowsPath(wsCwd(ws))).catch(() => {}) },
     ...(accounts.length > 1
       ? [
           "-" as const,
           ...accounts.map<MenuEntry>((a) => ({
-            text: `Neue Shells mit ${a.name}`,
+            text: `New shells use ${a.name}`,
             icon: a.id === ws.accountId ? icons.check : "",
             action: () => {
               ws.accountId = a.id;
@@ -551,25 +551,25 @@ function wsMenu(ws: Workspace) {
       : []),
     "-",
     {
-      text: "Andere schließen",
+      text: "Close others",
       enabled: others.length > 0,
       action: () => others.forEach((w) => closeWorkspace(w, false)),
     },
-    { text: "Schließen", icon: icons.closeMenu, danger: true, action: () => closeWorkspace(ws) },
+    { text: "Close", icon: icons.closeMenu, danger: true, action: () => closeWorkspace(ws) },
   ]);
 }
 
 function tabMenu(ws: Workspace, tab: Tab) {
   const others = ws.tabs.filter((t) => t !== tab);
   popup([
-    { text: "Umbenennen", icon: icons.pencil, action: () => startRenameTab(ws, tab) },
+    { text: "Rename", icon: icons.pencil, action: () => startRenameTab(ws, tab) },
     "-",
-    { text: "Rechts teilen", icon: icons.splitRightMenu, action: () => (showTab(ws, tab), split("row", ws)) },
-    { text: "Unten teilen", icon: icons.splitDownMenu, action: () => (showTab(ws, tab), split("col", ws)) },
-    { text: "Browser daneben", icon: icons.globeMenu, action: () => (showTab(ws, tab), openBrowser(ws)) },
+    { text: "Split right", icon: icons.splitRightMenu, action: () => (showTab(ws, tab), split("row", ws)) },
+    { text: "Split down", icon: icons.splitDownMenu, action: () => (showTab(ws, tab), split("col", ws)) },
+    { text: "Browser alongside", icon: icons.globeMenu, action: () => (showTab(ws, tab), openBrowser(ws)) },
     "-",
-    { text: "Andere Tabs schließen", enabled: others.length > 0, action: () => others.forEach((t) => closeTab(ws, t)) },
-    { text: "Tab schließen", icon: icons.closeMenu, danger: true, action: () => closeTab(ws, tab) },
+    { text: "Close other tabs", enabled: others.length > 0, action: () => others.forEach((t) => closeTab(ws, t)) },
+    { text: "Close tab", icon: icons.closeMenu, danger: true, action: () => closeTab(ws, tab) },
   ]);
 }
 
@@ -577,27 +577,27 @@ function termMenu(ws: Workspace, v: TermView) {
   focusPane(ws, v);
   const sel = v.term.hasSelection();
   popup([
-    { text: "Kopieren", icon: icons.copy, hint: "Strg+⇧+C", enabled: sel, action: () => v.copySelection() },
-    { text: "Einfügen", icon: icons.paste, hint: "Strg+V", action: () => v.paste() },
-    { text: "Alles auswählen", icon: icons.selectAll, action: () => v.term.selectAll() },
-    { text: "Leeren", icon: icons.eraser, action: () => v.term.clear() },
+    { text: "Copy", icon: icons.copy, hint: "Ctrl+⇧+C", enabled: sel, action: () => v.copySelection() },
+    { text: "Paste", icon: icons.paste, hint: "Ctrl+V", action: () => v.paste() },
+    { text: "Select all", icon: icons.selectAll, action: () => v.term.selectAll() },
+    { text: "Clear", icon: icons.eraser, action: () => v.term.clear() },
     "-",
-    { text: "Rechts teilen", icon: icons.splitRightMenu, hint: "Strg+⇧+D", action: () => split("row", ws, v) },
-    { text: "Unten teilen", icon: icons.splitDownMenu, hint: "Strg+⇧+E", action: () => split("col", ws, v) },
-    { text: "Browser daneben", icon: icons.globeMenu, hint: "Strg+⇧+G", action: () => openBrowser(ws) },
+    { text: "Split right", icon: icons.splitRightMenu, hint: "Ctrl+⇧+D", action: () => split("row", ws, v) },
+    { text: "Split down", icon: icons.splitDownMenu, hint: "Ctrl+⇧+E", action: () => split("col", ws, v) },
+    { text: "Browser alongside", icon: icons.globeMenu, hint: "Ctrl+⇧+G", action: () => openBrowser(ws) },
     "-",
-    { text: "Bereich schließen", icon: icons.closeMenu, hint: "Strg+⇧+W", danger: true, action: () => closeView(ws, v) },
+    { text: "Close pane", icon: icons.closeMenu, hint: "Ctrl+⇧+W", danger: true, action: () => closeView(ws, v) },
   ]);
 }
 
-// ---------- Benachrichtigungen ----------
+// ---------- Notifications ----------
 
-/** Terminals, die fertig sind oder eine Antwort brauchen; Zahl im roten Kreis in der Seitenleiste */
+/** Terminals that are done or need an answer; the number in the red badge in the sidebar */
 function attentionCount(ws: Workspace): number {
   return allViews(ws).filter((v) => v.kind === "term" && v.attention).length;
 }
 
-/** Ein Terminal meldet sich. Wer gerade hinsieht (aktiver Bereich, Fenster im Vordergrund), wird nicht markiert. */
+/** A terminal reports in. Not flagged if the user is looking at it (active pane, window in front). */
 function notify(ws: Workspace, view: TermView, kind: "done" | "input", title: string | null, body: string | null) {
   const focused = document.hasFocus();
   const watching = focused && ws === active && ws.activeTab.active === view;
@@ -605,7 +605,7 @@ function notify(ws: Workspace, view: TermView, kind: "done" | "input", title: st
   view.attention = true;
   scheduleRender();
   if (!focused && notifyAllowed && settings.notifications) {
-    const fallback = kind === "done" ? "Claude ist fertig" : "Claude braucht eine Antwort";
+    const fallback = kind === "done" ? "Claude is done" : "Claude needs an answer";
     sendNotification({ title: title || wsName(ws), body: body || fallback });
   }
 }
@@ -644,10 +644,10 @@ function render() {
         : `<span class="ws-name">${esc(name)}</span>`;
     html += `<div class="ws-item${ws === active ? " active" : ""}${ws.pinned ? " pinned" : ""}" data-ws="${ws.id}">
       <div class="ws-line">${dot}${label}
-        ${ws.pinned ? `<span class="pin" title="Angeheftet">${icons.pin}</span>` : ""}
+        ${ws.pinned ? `<span class="pin" title="Pinned">${icons.pin}</span>` : ""}
         ${multi && acc ? `<span class="acc">${esc(acc.name.replace("Claude ", "c"))}</span>` : ""}
-        ${count ? `<span class="badge danger" title="${count} Terminal${count > 1 ? "s" : ""} warten auf dich">${count}</span>` : ""}
-        ${ws.pinned ? "" : `<button class="xb ws-close" data-close-ws="${ws.id}" title="Schließen">${icons.close}</button>`}
+        ${count ? `<span class="badge danger" title="${count} terminal${count > 1 ? "s" : ""} waiting for you">${count}</span>` : ""}
+        ${ws.pinned ? "" : `<button class="xb ws-close" data-close-ws="${ws.id}" title="Close">${icons.close}</button>`}
       </div>
       ${path !== name ? `<div class="ws-path">${esc(path)}</div>` : ""}
     </div>`;
@@ -693,7 +693,7 @@ function focusRenameInput(root: HTMLElement) {
   }
 }
 
-// ---------- Umbenennen ----------
+// ---------- Renaming ----------
 
 function startRenameWs(ws: Workspace) {
   renamingWs = ws.id;
@@ -737,7 +737,7 @@ for (const root of [wsList, tabsEl]) {
   });
 }
 
-// ---------- Interaktion ----------
+// ---------- Interaction ----------
 
 wsList.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
@@ -766,8 +766,8 @@ wsList.addEventListener("contextmenu", (e) => {
   if (ws) wsMenu(ws);
   else
     popup([
-      { text: "Neuer Workspace", action: () => action("new-ws") },
-      { text: "Ordner öffnen…", action: () => pickFolder() },
+      { text: "New workspace", action: () => action("new-ws") },
+      { text: "Open folder…", action: () => pickFolder() },
     ]);
 });
 
@@ -808,7 +808,7 @@ usageEl.addEventListener("click", (e) => {
   if (acc) refreshUsage(acc);
 });
 
-// Standard-Kontextmenü des WebViews überall sonst unterdrücken
+// Suppress the WebView's default context menu everywhere else
 document.addEventListener("contextmenu", (e) => {
   if (!(e.target as HTMLElement).closest("input")) e.preventDefault();
 });
@@ -818,22 +818,22 @@ function newMenu(anchor: HTMLElement) {
   popup(
     [
       ...accounts.map<MenuEntry>((a) => ({
-        text: `Neuer Workspace · ${a.name}`,
+        text: `New workspace · ${a.name}`,
         icon: icons.plusMenu,
         hint: a.subscription ?? undefined,
         action: () => createWorkspace({ cwd: startDir(), accountId: a.id }),
       })),
       "-",
-      { text: "Ordner öffnen…", icon: icons.folderOpen, hint: "Strg+⇧+O", action: () => pickFolder() },
-      { text: "Neuer Tab", icon: icons.terminalMenu, hint: "Strg+⇧+T", action: () => action("new-tab") },
-      { text: "Browser öffnen", icon: icons.globeMenu, hint: "Strg+⇧+G", action: () => openBrowser() },
+      { text: "Open folder…", icon: icons.folderOpen, hint: "Ctrl+⇧+O", action: () => pickFolder() },
+      { text: "New tab", icon: icons.terminalMenu, hint: "Ctrl+⇧+T", action: () => action("new-tab") },
+      { text: "Open browser", icon: icons.globeMenu, hint: "Ctrl+⇧+G", action: () => openBrowser() },
     ],
     { x: r.left, y: r.bottom + 4 },
   );
 }
 
 async function pickFolder() {
-  const dir = await openDialog({ directory: true, multiple: false, title: "Ordner für den Workspace" });
+  const dir = await openDialog({ directory: true, multiple: false, title: "Folder for the workspace" });
   if (typeof dir === "string") createWorkspace({ cwd: dir });
 }
 
@@ -847,41 +847,41 @@ overlay.addEventListener("click", (e) => {
 });
 
 const SHORTCUTS: [string, string][] = [
-  ["Strg+Umschalt+N", "Neuer Workspace"],
-  ["Strg+Umschalt+O", "Workspace aus Ordner"],
-  ["Strg+Umschalt+T", "Neuer Tab"],
-  ["Strg+Umschalt+G", "Browser daneben"],
-  ["Strg+Umschalt+D / E", "Rechts / unten teilen"],
-  ["Strg+Umschalt+W", "Bereich / Tab schließen"],
-  ["Strg+Tab", "Nächster Tab"],
-  ["Strg+1 … 9", "Workspace wechseln"],
-  ["Strg+Umschalt+↑ / ↓", "Vorheriger / nächster Workspace"],
-  ["Strg+Umschalt+R", "Workspace umbenennen"],
-  ["Strg+Umschalt+B", "Seitenleiste ein/aus"],
-  ["Strg+,", "Einstellungen"],
-  ["Strg+Umschalt+C / V", "Kopieren / Einfügen"],
-  ["Strg+Klick auf Link", "Im Standardbrowser öffnen"],
-  ["Umschalt+Enter", "Neue Zeile in Claude"],
+  ["Ctrl+Shift+N", "New workspace"],
+  ["Ctrl+Shift+O", "Workspace from folder"],
+  ["Ctrl+Shift+T", "New tab"],
+  ["Ctrl+Shift+G", "Browser alongside"],
+  ["Ctrl+Shift+D / E", "Split right / down"],
+  ["Ctrl+Shift+W", "Close pane / tab"],
+  ["Ctrl+Tab", "Next tab"],
+  ["Ctrl+1 … 9", "Switch workspace"],
+  ["Ctrl+Shift+↑ / ↓", "Previous / next workspace"],
+  ["Ctrl+Shift+R", "Rename workspace"],
+  ["Ctrl+Shift+B", "Toggle sidebar"],
+  ["Ctrl+,", "Settings"],
+  ["Ctrl+Shift+C / V", "Copy / paste"],
+  ["Ctrl+click on link", "Open in default browser"],
+  ["Shift+Enter", "New line in Claude"],
 ];
 
-/** Startordner neuer Workspaces aus den Einstellungen, sonst das Home */
+/** Start folder for new workspaces from the settings, otherwise the home folder */
 function startDir(): string {
   return settings.startDir.trim() || home;
 }
 
 function showSettings() {
-  overlay.innerHTML = `<div class="dialog settings" role="dialog" aria-label="Einstellungen">
-    <div class="dialog-head"><h2>Einstellungen</h2><button class="ib sm" data-close-dialog title="Schließen">${icons.close}</button></div>
+  overlay.innerHTML = `<div class="dialog settings" role="dialog" aria-label="Settings">
+    <div class="dialog-head"><h2>Settings</h2><button class="ib sm" data-close-dialog title="Close">${icons.close}</button></div>
     <div class="section-title">Terminal</div>
-    <label class="field"><span>Schriftgröße</span>
+    <label class="field"><span>Font size</span>
       <button type="button" class="select-trigger" data-pick-font aria-haspopup="menu"><span>${settings.fontSize} px</span>${icons.chevronDown}</button></label>
-    <label class="field" title="Neue Workspaces starten hier; leer = Home"><span>Startordner</span>
+    <label class="field" title="New workspaces start here; empty = home folder"><span>Start folder</span>
       <span class="input-group"><input data-setting="startDir" spellcheck="false" placeholder="${esc(home)}" value="${esc(settings.startDir)}" />
-      <button type="button" data-pick-start title="Ordner wählen">${icons.folderOpen}</button></span></label>
-    <div class="section-title">Benachrichtigungen</div>
-    <label class="field"><span>Windows-Benachrichtigung, wenn ein Terminal fertig ist oder eine Antwort braucht</span>
+      <button type="button" data-pick-start title="Choose folder">${icons.folderOpen}</button></span></label>
+    <div class="section-title">Notifications</div>
+    <label class="field"><span>Windows notification when a terminal is done or needs an answer</span>
       <input type="checkbox" class="toggle" data-setting="notifications"${settings.notifications ? " checked" : ""} /></label>
-    <div class="section-title">Tastenkürzel</div>
+    <div class="section-title">Keyboard shortcuts</div>
     <div class="shortcuts">${SHORTCUTS.map(([k, d]) => `<div class="row"><kbd class="kbd">${k}</kbd><span>${d}</span></div>`).join("")}</div>
   </div>`;
   setOverlay(true);
@@ -916,7 +916,7 @@ overlay.addEventListener("click", (e) => {
 overlay.addEventListener("click", async (e) => {
   if (!(e.target as HTMLElement).closest("[data-pick-start]")) return;
   e.preventDefault();
-  const dir = await openDialog({ directory: true, multiple: false, title: "Startordner für neue Workspaces" });
+  const dir = await openDialog({ directory: true, multiple: false, title: "Start folder for new workspaces" });
   if (typeof dir !== "string") return;
   settings.startDir = dir;
   saveSettings();
@@ -1008,7 +1008,7 @@ $(".side-resize").addEventListener("pointerdown", (e) => {
   h.addEventListener("pointerup", up);
 });
 
-// ---------- Tastenkürzel ----------
+// ---------- Keyboard shortcuts ----------
 
 function shortcutFor(e: KeyboardEvent): (() => void) | null {
   if (e.altKey || e.metaKey || !e.ctrlKey) return null;
@@ -1074,11 +1074,11 @@ window.addEventListener(
   true,
 );
 
-// ---------- Limits ----------
+// ---------- Usage limits ----------
 
 async function refreshUsage(acc: Account) {
   const prev = usage.get(acc.id);
-  // Nach 429 zehn Minuten Pause, sonst verlängert jede weitere Abfrage die Sperre
+  // After a 429, pause for ten minutes; every further request would extend the block
   if (prev?.limitedAt && Date.now() - prev.limitedAt < 10 * 60_000) return;
   usage.set(acc.id, { ...prev, loading: true });
   scheduleRender();
@@ -1088,7 +1088,7 @@ async function refreshUsage(acc: Account) {
   localStorage.setItem(USAGE_STORE, JSON.stringify(ok));
 }
 
-// ---------- Speichern / Laden ----------
+// ---------- Save / load ----------
 
 let saveTimer = 0;
 function scheduleSave() {
@@ -1133,8 +1133,8 @@ async function boot() {
   for (const w of list) createWorkspace({ ...w, activate: false });
   activate(workspaces[Math.min(saved.active ?? 0, workspaces.length - 1)]);
 
-  // Letzte Limits sofort zeigen und nur neu abfragen, wenn sie älter als eine Minute sind:
-  // jedes Neuladen sofort abzufragen führt sonst schnell zu 429 (Zu viele Abfragen).
+  // Show the last known limits right away and only refetch when they are older than a minute:
+  // fetching on every reload quickly leads to 429 (too many requests).
   try {
     for (const [id, st] of Object.entries(JSON.parse(localStorage.getItem(USAGE_STORE) ?? "{}") as Record<string, UsageState>)) usage.set(id, st);
   } catch {}

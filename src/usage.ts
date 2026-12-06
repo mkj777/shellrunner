@@ -4,7 +4,7 @@ export interface Account {
   id: string;
   name: string;
   configDir: string;
-  /** CLAUDE_CONFIG_DIR in WSL; null = Linux-Standard (~/.claude) */
+  /** CLAUDE_CONFIG_DIR in WSL; null = Linux default (~/.claude) */
   linuxConfigDir: string | null;
   isDefault: boolean;
   subscription: string | null;
@@ -24,7 +24,7 @@ export interface UsageState {
   data?: Usage;
   error?: string;
   fetchedAt?: number;
-  /** Zeitpunkt einer Abweisung wegen zu vieler Abfragen (429), für die Pause */
+  /** When a request was rejected as too many requests (429), for the pause */
   limitedAt?: number;
   loading?: boolean;
 }
@@ -34,9 +34,9 @@ export async function fetchUsage(acc: Account, prev?: UsageState): Promise<Usage
     const data = await invoke<Usage>("fetch_usage", { configDir: acc.configDir });
     return { data, fetchedAt: Date.now() };
   } catch (e) {
-    // alte Werte behalten, Fehler nur dazuschreiben
+    // keep the old values, only add the error
     const error = String(e);
-    const limitedAt = error.includes("Zu viele") ? Date.now() : undefined;
+    const limitedAt = error.includes("Too many requests") ? Date.now() : undefined;
     return { data: prev?.data, fetchedAt: prev?.fetchedAt, error, limitedAt };
   }
 }
@@ -52,22 +52,22 @@ function level(pct: number): string {
 function ago(ts?: number): string {
   if (!ts) return "";
   const m = Math.floor((Date.now() - ts) / 60_000);
-  if (m < 1) return "gerade eben";
-  if (m < 60) return `vor ${m} min`;
-  return `vor ${Math.floor(m / 60)} h`;
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  return `${Math.floor(m / 60)} h ago`;
 }
 
 function resetIn(iso: string | null): string {
   if (!iso) return "";
   const ms = new Date(iso).getTime() - Date.now();
-  if (!(ms > 0)) return "Reset gleich";
+  if (!(ms > 0)) return "Resets soon";
   const min = Math.round(ms / 60_000);
   const d = Math.floor(min / 1440);
   const h = Math.floor((min % 1440) / 60);
   const m = min % 60;
-  if (d > 0) return `Reset in ${d} T ${h} h`;
-  if (h > 0) return `Reset in ${h} h ${m} min`;
-  return `Reset in ${m} min`;
+  if (d > 0) return `Resets in ${d} d ${h} h`;
+  if (h > 0) return `Resets in ${h} h ${m} min`;
+  return `Resets in ${m} min`;
 }
 
 function bar(pct: number): string {
@@ -90,8 +90,8 @@ function row(label: string, w: UsageWindow | null | undefined): string {
 export function renderUsageCard(acc: Account, st?: UsageState): string {
   const five = st?.data?.fiveHour?.utilization;
   const dot = five == null ? "grey" : level(five);
-  const meta = st?.loading && !st.data ? "lädt…" : ago(st?.fetchedAt);
-  return `<div class="card${st?.loading ? " loading" : ""}" data-acc="${esc(acc.id)}" title="Klicken zum Aktualisieren">
+  const meta = st?.loading && !st.data ? "loading…" : ago(st?.fetchedAt);
+  return `<div class="card${st?.loading ? " loading" : ""}" data-acc="${esc(acc.id)}" title="Click to refresh">
     <div class="card-head"><span class="dot ${dot}"></span><span class="card-name">${esc(acc.name)}</span><span class="card-meta">${meta}</span></div>
     ${row("5h", st?.data?.fiveHour)}
     ${row("7d", st?.data?.sevenDay)}

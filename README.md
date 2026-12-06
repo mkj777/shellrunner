@@ -1,37 +1,37 @@
 # wmux
 
-Ein Fenster für viele Claude-Code-Sitzungen unter Windows: Workspaces in der Seitenleiste, Terminals und Browser nebeneinander, die Limits aller Claude-Accounts immer im Blick.
+One window for many Claude Code sessions on Windows: workspaces in the sidebar, terminals and browsers side by side, and the limits of all your Claude accounts always in view.
 
 ![wmux](docs/screenshot.png)
 
 ## Features
 
-- Workspaces in der Seitenleiste, benannt nach der Claude-Sitzung, mit Ordner, Anheften und Rechtsklick-Menü
-- Tabs und geteilte Bereiche mit Terminals (bash in WSL2) und eingebettetem Browser; Links aus dem Terminal öffnen direkt daneben
-- 5-Stunden- und 7-Tage-Limits für mehrere Claude-Accounts (`~/.claude`, `~/.claude2`, …), jeder Workspace arbeitet mit seinem Account
-- Sieht, wenn Claude fertig ist oder eine Antwort braucht: rote Zahl am Workspace und Windows-Benachrichtigung
-- Workspaces bleiben über Neustarts erhalten
+- Workspaces in the sidebar, named after the Claude session, with folder, pinning and a right-click menu
+- Tabs and split panes with terminals (bash in WSL2) and an embedded browser; links from the terminal open right next to it
+- 5-hour and 7-day limits for several Claude accounts (`~/.claude`, `~/.claude2`, …); each workspace works with its own account
+- Notices when Claude is done or needs an answer: a red number on the workspace and a Windows notification
+- Workspaces survive restarts, and the app updates itself
 
 ## Installation
 
-Installer unter [Releases](../../releases) herunterladen und ausführen.
+Download the installer from [Releases](../../releases) and run it.
 
-Voraussetzungen:
+Requirements:
 
-- Windows 10 (Build 19041 oder neuer) oder Windows 11 mit WebView2 (bei Windows 11 schon dabei)
-- Empfohlen: WSL2 mit einer Linux-Distribution, z. B. Ubuntu (`wsl --install` in einer PowerShell als Administrator). Fehlt es, zeigt wmux beim Start, was zu tun ist, und nimmt bis dahin Git Bash oder PowerShell.
-- [Claude Code](https://claude.com/claude-code) in WSL installiert und angemeldet; für die Limits je Account
+- Windows 10 (build 19041 or later) or Windows 11 with WebView2 (included in Windows 11)
+- Recommended: WSL2 with a Linux distro, e.g. Ubuntu (`wsl --install` in PowerShell as administrator). Without it, wmux shows what to do on start and uses Git Bash or PowerShell until then.
+- [Claude Code](https://claude.com/claude-code) installed and logged in inside WSL; for the limits, per account
 
-## Entwicklung
+## Development
 
-Voraussetzungen: Rust 1.98 (stable), Node.js 24, pnpm 11, Visual Studio Build Tools mit „Desktopentwicklung mit C++“.
+Prerequisites: Rust 1.98 (stable), Node.js 24, pnpm 11, Visual Studio Build Tools with "Desktop development with C++".
 
 ```powershell
 pnpm install
 pnpm tauri dev
 ```
 
-Prüfen:
+Checks:
 
 ```powershell
 pnpm typecheck
@@ -44,17 +44,17 @@ cd src-tauri; cargo clippy --all-targets -- -D warnings; cargo test
 pnpm tauri build
 ```
 
-Der Installer liegt danach unter `src-tauri\target\release\bundle\nsis\wmux_<version>_x64-setup.exe`, ein MSI unter `bundle\msi\`. Für die Update-Signatur müssen `TAURI_SIGNING_PRIVATE_KEY` und `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` gesetzt sein.
+The installer ends up in `src-tauri\target\release\bundle\nsis\wmux_<version>_x64-setup.exe`, an MSI in `bundle\msi\`. For the update signature, `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` must be set.
 
-Release: Version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` und `package.json` erhöhen, committen, dann
+Release: bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, commit, then
 
 ```powershell
 git tag v0.2.0
 git push origin v0.2.0
 ```
 
-Die Pipeline prüft, baut, signiert und veröffentlicht den Release. Installierte Apps bieten das Update danach selbst an.
+The pipeline checks, builds, signs and publishes the release. Installed apps then offer the update themselves.
 
-## Danke
+## Thanks
 
-Vorbild ist cmux für macOS. Icons von [Lucide](https://lucide.dev), Terminal von [xterm.js](https://xtermjs.org), gebaut mit [Tauri](https://tauri.app).
+Inspired by cmux for macOS. Icons by [Lucide](https://lucide.dev), terminal by [xterm.js](https://xtermjs.org), built with [Tauri](https://tauri.app).

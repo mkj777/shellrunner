@@ -1,4 +1,4 @@
-/* wmux Layout. Verwendet nur Tokens (styles/tokens.css) und Komponenten (styles/components.css). */
+/* wmux layout. Uses only tokens (styles/tokens.css) and components (styles/components.css). */
 @import "./styles/tokens.css";
 @import "./styles/components.css";
 
@@ -18,7 +18,7 @@ button { font: inherit; color: inherit; }
 .muted { color: var(--color-text-muted); }
 .hidden { display: none !important; }
 
-/* ---------- Fenster ---------- */
+/* ---------- Window ---------- */
 #app {
   position: relative;
   display: flex;
@@ -39,7 +39,7 @@ button { font: inherit; color: inherit; }
 .resize.ne { top: 0; right: 0; cursor: nesw-resize; } .resize.sw { bottom: 0; left: 0; cursor: nesw-resize; }
 #app.maximized .resize { display: none; }
 
-/* ---------- Seitenleiste ---------- */
+/* ---------- Sidebar ---------- */
 .sidebar {
   position: relative;
   display: flex;
@@ -101,7 +101,7 @@ button { font: inherit; color: inherit; }
 
 .side-resize { position: absolute; top: 0; right: -3px; z-index: var(--z-sidebar-resize); width: 6px; height: 100%; cursor: col-resize; }
 
-/* ---------- Kopfzeile ---------- */
+/* ---------- Header ---------- */
 .main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 
 .header {
@@ -175,14 +175,14 @@ button { font: inherit; color: inherit; }
 .term-ico svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 .add-tab { margin-left: var(--space-2); }
 
-/* ---------- Bereiche ---------- */
+/* ---------- Panes ---------- */
 .stage { position: relative; flex: 1; min-height: 0; border-top: 1px solid var(--color-border-subtle); }
 .ws-stage, .tab-stage { position: absolute; inset: 0; display: none; }
 .ws-stage.visible, .tab-stage.visible { display: flex; }
 .split { display: flex; min-width: 0; min-height: 0; }
 .split.row { flex-direction: row; }
 .split.col { flex-direction: column; }
-/* Nur eine feine Linie zwischen angrenzenden Bereichen; der Griff ist unsichtbar breiter */
+/* Only a thin line between adjacent panes; the drag handle is invisibly wider */
 .divider { position: relative; z-index: var(--z-divider); flex: none; background: var(--color-divider); }
 .split.row > .divider { width: 1px; cursor: col-resize; }
 .split.col > .divider { height: 1px; cursor: row-resize; }
@@ -200,7 +200,7 @@ button { font: inherit; color: inherit; }
 .term .xterm-viewport::-webkit-scrollbar { width: 10px; }
 .term .xterm-viewport::-webkit-scrollbar-thumb { border: 3px solid var(--color-bg-canvas); border-radius: 5px; background: var(--color-bg-track); }
 .term .xterm-viewport::-webkit-scrollbar-track { background: transparent; }
-/* Hinweis auf ein Update, unten in der Seitenleiste */
+/* Update notice at the bottom of the sidebar */
 .update-bar {
   display: flex;
   align-items: center;
@@ -217,8 +217,8 @@ button { font: inherit; color: inherit; }
 .ws-list::-webkit-scrollbar { width: 6px; }
 .ws-list::-webkit-scrollbar-thumb { border-radius: 3px; background: var(--color-bg-track); }
 
-/* Browser: der Platzhalter wird vom nativen WebView überdeckt.
-   Den Abstand zu den Fensterkanten (runde Ecken, Griffe) hält BrowserView.rect() frei. */
+/* Browser: the placeholder is covered by the native WebView.
+   BrowserView.rect() keeps the gap to the window edges (rounded corners, handles). */
 .browser { display: flex; flex-direction: column; }
 .b-bar {
   display: flex;
@@ -235,7 +235,6 @@ button { font: inherit; color: inherit; }
 .b-surface { flex: 1; min-height: 0; background: var(--color-bg-canvas); }
 .spinning svg { animation: spin 1s linear infinite; }
 
-/* ---------- Hilfe ---------- */
-/* ---------- Einstellungen ---------- */
+/* ---------- Settings ---------- */
 .settings { width: 480px; max-height: calc(100vh - 80px); overflow-y: auto; }
 .shortcuts .row { display: flex; justify-content: space-between; gap: var(--space-7); padding: var(--space-2) 0; }

@@ -1,4 +1,4 @@
-// Alle Icons kommen aus Lucide (https://lucide.dev), hier nur als SVG-Strings aufbereitet.
+// All icons come from Lucide (https://lucide.dev), only turned into SVG strings here.
 import {
   ArrowLeft,
   ArrowRight,
@@ -30,7 +30,7 @@ import {
 
 interface Opts {
   size?: number;
-  /** Strichstärke in echten Pixeln, unabhängig von der Größe (wie Lucides absoluteStrokeWidth) */
+  /** Stroke width in real pixels, independent of size (like Lucide's absoluteStrokeWidth) */
   stroke?: number;
   fill?: string;
   color?: string;
@@ -66,7 +66,7 @@ export const icons = {
   pin: svg(Pin, { size: 12, stroke: 1.2 }),
   settings: svg(Settings),
   refresh: svg(RefreshCw, { size: 13, stroke: 1.3 }),
-  // Kontextmenü
+  // Context menu
   copy: svg(Copy, { size: 15 }),
   paste: svg(ClipboardPaste, { size: 15 }),
   selectAll: svg(TextSelect, { size: 15 }),
@@ -82,7 +82,7 @@ export const icons = {
   plusMenu: svg(Plus, { size: 15 }),
   terminalMenu: svg(SquareTerminal, { size: 15 }),
   closeMenu: svg(X, { size: 15 }),
-  // Fenstersteuerung: 1 px Strich wie bei Windows 11
+  // Window controls: 1 px stroke like Windows 11
   winMin: svg(Minus, { size: 16, stroke: 1 }),
   winMax: svg(Square, { size: 14, stroke: 1 }),
   winRestore: svg(Copy, { size: 14, stroke: 1 }),

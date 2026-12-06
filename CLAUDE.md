@@ -1,19 +1,20 @@
 ## Docs
 
-- Doku liegt nur in /docs: architecture.md, design-system.md, decisions.md
-- Keine neuen .md-Dateien anlegen. Bestehende aktualisieren.
-- Entscheidungen als eine Zeile mit Datum in decisions.md
+- Docs live only in /docs: architecture.md, design-system.md, decisions.md
+- Do not create new .md files. Update the existing ones.
+- Record decisions as one dated line in decisions.md
+- Project, UI, code comments and docs are in English.
 
-## README soll nur folgendes enthalten:
+## The README contains only:
 
-1. Name und ein Satz, was es ist. Was es löst, nicht wie es intern funktioniert.
-2. Screenshot oder GIF. Bei einer App mit UI ist das der stärkste Teil der ganzen README.
-3. Features: Drei bis sechs Stichpunkte, nur was wirklich drin ist, nichts Geplantes.
-4. Installation für User: Link zur DMG bzw. zu den Releases, Systemanforderungen.
-5. Entwicklung: Voraussetzungen (Rust, Node, pnpm mit Versionen) und dann die Befehle zum Kopieren.
-6. Build: Wie man einen Release baut.
-7. Optional, dankessagungen etc.
+1. Name and one sentence on what it is. What it solves, not how it works internally.
+2. Screenshot or GIF. For an app with a UI this is the strongest part of the whole README.
+3. Features: three to six bullet points, only what is actually in, nothing planned.
+4. Installation for users: link to the DMG or the releases, system requirements.
+5. Development: prerequisites (Rust, Node, pnpm with versions), then the commands to copy.
+6. Build: how to build a release.
+7. Optional: acknowledgements etc.
 
-## Arbeitsweise
+## Way of working
 
-- Commit-Messages im Conventional-Commits-Format (feat:, fix:, refactor:, style:, chore:, docs:, ...).
+- Commit messages in Conventional Commits format (feat:, fix:, refactor:, style:, chore:, docs:, ...).

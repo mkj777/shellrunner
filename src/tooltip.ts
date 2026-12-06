@@ -1,7 +1,7 @@
-// Tooltips im App-Design (Komponente .tooltip) statt der nativen title-Tooltips.
-// Elemente behalten im Markup ihr title-Attribut. Beim ersten Hover wandert es nach
-// data-tip, damit der Browser keinen eigenen Tooltip zeigt. Eingebettete Browser sind native
-// Fenster über dem HTML: liegt darunter einer, weicht der Tooltip nach oben aus.
+// Tooltips in the app's design (component .tooltip) instead of native title tooltips.
+// Elements keep their title attribute in the markup. On first hover it moves to data-tip,
+// so the browser shows no tooltip of its own. Embedded browsers are native windows above
+// the HTML: if one lies below the element, the tooltip goes above instead.
 
 const DELAY = 450;
 const GAP = 6;
@@ -20,7 +20,7 @@ function tipFor(el: HTMLElement): string {
   return el.dataset.tip ?? "";
 }
 
-/** Läge der Tooltip unter dem Element auf einem eingebetteten Browser? */
+/** Would the tooltip below the element overlap an embedded browser? */
 function overBrowser(r: DOMRect, y: number, t: DOMRect): boolean {
   const x0 = r.left + r.width / 2 - t.width / 2;
   return [...document.querySelectorAll(".b-surface")].some((s) => {
@@ -48,7 +48,7 @@ function show(el: HTMLElement) {
   tip.style.visibility = "hidden";
   document.body.appendChild(tip);
 
-  // Unter dem Element, mittig; ohne Platz darüber. Immer im Fenster.
+  // Below the element, centered; above it if there is no room. Always inside the window.
   const r = el.getBoundingClientRect();
   const t = tip.getBoundingClientRect();
   let y = r.bottom + GAP;
@@ -65,7 +65,7 @@ export function initTooltips() {
     if (el === target) return;
     hide();
     if (!el) return;
-    tipFor(el); // title sofort entfernen, sonst zeigt der Browser seinen Tooltip
+    tipFor(el); // remove title right away, or the browser shows its own tooltip
     target = el;
     timer = window.setTimeout(() => target === el && show(el), DELAY);
   });

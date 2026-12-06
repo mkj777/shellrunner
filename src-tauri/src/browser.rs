@@ -1,7 +1,7 @@
-//! Eingebetteter Browser: je Browser-Bereich ein eigenes WebView2 als Kind des
-//! Hauptfensters. Die Oberfläche meldet Position und Größe des Platzhalters,
-//! Navigation und Seitentitel gehen als Events zurück.
-//! Fremde Seiten bekommen keine Rechte: die Capability gilt nur für lokale Inhalte.
+//! Embedded browser: one WebView2 per browser pane, as a child of the main window.
+//! The UI reports the position and size of the placeholder; navigation and page
+//! title go back as events.
+//! Web pages get no permissions: the capability only applies to the main webview.
 
 use serde::Serialize;
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
@@ -21,18 +21,16 @@ struct TitlePayload {
 }
 
 fn parse(url: &str) -> Result<Url, String> {
-    let u: Url = url
-        .parse()
-        .map_err(|_| format!("Ungültige Adresse: {url}"))?;
+    let u: Url = url.parse().map_err(|_| format!("Invalid address: {url}"))?;
     match u.scheme() {
         "http" | "https" | "about" | "file" => Ok(u),
-        s => Err(format!("Schema „{s}“ wird nicht unterstützt")),
+        s => Err(format!("Scheme \"{s}\" is not supported")),
     }
 }
 
 fn webview(app: &AppHandle, label: &str) -> Result<Webview, String> {
     app.get_webview(label)
-        .ok_or_else(|| "Browser nicht gefunden".into())
+        .ok_or_else(|| "Browser not found".into())
 }
 
 #[tauri::command]
@@ -74,7 +72,7 @@ pub async fn browser_open(
                 },
             );
         })
-        // Links mit target=_blank im selben Bereich öffnen statt in einem Popup-Fenster
+        // Open target=_blank links in the same pane instead of a popup window
         .on_new_window(move |url, _features| {
             if let Some(wv) = a3.get_webview(&l3) {
                 let _ = wv.navigate(url);
@@ -128,7 +126,7 @@ pub fn browser_action(app: AppHandle, label: String, action: String) -> Result<(
         "back" => "history.back()",
         "forward" => "history.forward()",
         "reload" => "location.reload()",
-        _ => return Err("Unbekannte Aktion".into()),
+        _ => return Err("Unknown action".into()),
     };
     webview(&app, &label)?.eval(js).map_err(|e| e.to_string())
 }
@@ -147,11 +145,11 @@ pub fn browser_close(app: AppHandle, label: String) {
     }
 }
 
-/// Beim Start der Oberfläche: Browser einer früheren Sitzung (z. B. nach Neuladen) entfernen
+/// On UI start: remove browsers of an earlier session (e.g. after a reload)
 #[tauri::command]
 pub fn browser_close_all(app: AppHandle, webview: Webview) {
-    // Nur die Hauptoberfläche räumt auf: lädt ein Browser-Bereich wmux selbst
-    // (z. B. localhost:1430), darf dessen Start nicht alle Browser schließen.
+    // Only the main UI cleans up: if a browser pane loads wmux itself
+    // (e.g. localhost:1430), its start must not close all browsers.
     if webview.label() != "main" {
         return;
     }

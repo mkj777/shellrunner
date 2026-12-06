@@ -1,5 +1,5 @@
-//! Pseudo-Terminals über ConPTY (portable-pty). Ausgabe läuft als Rohbytes
-//! über einen Tauri-Channel, das Prozessende als Event `pty-exit`.
+//! Pseudo terminals via ConPTY (portable-pty). Output goes as raw bytes over a
+//! Tauri channel, process exit as the `pty-exit` event.
 
 use base64::Engine;
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
@@ -26,8 +26,8 @@ pub struct PtyState {
     next_id: AtomicU32,
 }
 
-/// Welche Shell ein Terminal bekommt. Reihenfolge der Wahl (in der Oberfläche):
-/// WSL2 mit bash, sonst Git Bash, sonst PowerShell. Programmpfade sucht Rust selbst.
+/// Which shell a terminal gets. Order of preference (chosen in the UI):
+/// WSL2 with bash, otherwise Git Bash, otherwise PowerShell. Rust looks up the program paths itself.
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Shell {
@@ -39,13 +39,13 @@ pub enum Shell {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpawnArgs {
-    /// Startverzeichnis; in WSL auch als Windows-Pfad (wird per wslpath umgerechnet)
+    /// Start folder; in WSL also as a Windows path (converted with wslpath)
     cwd: Option<String>,
     cols: u16,
     rows: u16,
     shell: Shell,
-    /// CLAUDE_CONFIG_DIR des Accounts: in WSL ein Linux-Pfad, sonst ein Windows-Pfad.
-    /// None = Standard (~/.claude)
+    /// The account's CLAUDE_CONFIG_DIR: a Linux path in WSL, otherwise a Windows path.
+    /// None = default (~/.claude)
     config_dir: Option<String>,
 }
 
@@ -55,8 +55,8 @@ struct ExitPayload {
     code: Option<u32>,
 }
 
-/// WSL: ins gewünschte Verzeichnis wechseln (Windows-Pfade per wslpath) und bash als Login-Shell starten.
-/// Gibt es das Verzeichnis nicht mehr, bleibt die Shell im Home, statt sofort zu beenden.
+/// WSL: change to the requested folder (Windows paths via wslpath) and start bash as a login shell.
+/// If the folder no longer exists, the shell stays in the home folder instead of exiting right away.
 const WSL_START: &str = r#"d="$1"
 case "$d" in
   [A-Za-z]:*|\\\\*) d="$(wslpath -u "$d" 2>/dev/null)" ;;
@@ -64,10 +64,10 @@ esac
 [ -n "$d" ] && cd "$d" 2>/dev/null
 exec bash -l"#;
 
-/// bash (WSL, Git Bash): meldet nach jedem Prompt das Verzeichnis per OSC 7
+/// bash (WSL, Git Bash): reports the folder via OSC 7 after every prompt
 const PROMPT_COMMAND: &str = r#"printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-localhost}" "$PWD""#;
 
-/// PowerShell: meldet nach jedem Prompt das Verzeichnis per OSC 9;9 (wie Windows Terminal)
+/// PowerShell: reports the folder via OSC 9;9 after every prompt (like Windows Terminal)
 const PWSH_INIT: &str = r#"
 $global:__wmuxPrompt = $function:prompt
 function global:prompt {
@@ -94,7 +94,7 @@ fn encode_ps(script: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(utf16)
 }
 
-/// WSL-Pfad auf einem Windows-Laufwerk (/mnt/c/…) als Windows-Pfad (C:\…)
+/// WSL path on a Windows drive (/mnt/c/…) as a Windows path (C:\…)
 fn from_drvfs(path: &str) -> Option<PathBuf> {
     let rest = path.strip_prefix("/mnt/")?;
     let mut chars = rest.chars();
@@ -110,8 +110,8 @@ fn from_drvfs(path: &str) -> Option<PathBuf> {
     )))
 }
 
-/// Windows-Startverzeichnis: vorhandener Ordner, sonst das Benutzerverzeichnis.
-/// Gespeicherte Workspaces aus WSL unter /mnt/<Laufwerk> starten so auch ohne WSL in ihrem Ordner.
+/// Windows start folder: the folder if it exists, otherwise the user folder.
+/// This way saved WSL workspaces under /mnt/<drive> open in their folder even without WSL.
 fn windows_cwd(cwd: Option<&str>) -> Option<PathBuf> {
     cwd.map(|c| from_drvfs(c).unwrap_or_else(|| PathBuf::from(c)))
         .filter(|p| p.is_dir())
@@ -123,7 +123,7 @@ fn build_command(args: &SpawnArgs) -> Result<CommandBuilder, String> {
     let mut cmd = match &args.shell {
         Shell::Wsl { distro } => {
             if !valid_distro(distro) {
-                return Err(format!("Ungültige WSL-Distribution: {distro}"));
+                return Err(format!("Invalid WSL distro: {distro}"));
             }
             let mut cmd = CommandBuilder::new("wsl.exe");
             cmd.args([
@@ -138,7 +138,7 @@ fn build_command(args: &SpawnArgs) -> Result<CommandBuilder, String> {
                 "wmux",
                 cwd.unwrap_or("~"),
             ]);
-            // Diese Variablen reicht WSL nach Linux durch
+            // WSL passes these variables through to Linux
             let mut wslenv = vec!["TERM", "COLORTERM", "TERM_PROGRAM", "PROMPT_COMMAND"];
             if args
                 .config_dir
@@ -160,10 +160,10 @@ fn build_command(args: &SpawnArgs) -> Result<CommandBuilder, String> {
             cmd
         }
         Shell::Gitbash => {
-            let bash = shells::git_bash().ok_or("Git Bash wurde nicht gefunden")?;
+            let bash = shells::git_bash().ok_or("Git Bash not found")?;
             let mut cmd = CommandBuilder::new(bash);
             cmd.args(["--login", "-i"]);
-            // Sonst wechselt /etc/profile von Git Bash ins Home
+            // Otherwise Git Bash's /etc/profile changes to the home folder
             cmd.env("CHERE_INVOKING", "1");
             if let Some(dir) = windows_cwd(cwd) {
                 cmd.cwd(dir);
@@ -189,7 +189,7 @@ fn build_command(args: &SpawnArgs) -> Result<CommandBuilder, String> {
     cmd.env("COLORTERM", "truecolor");
     cmd.env("TERM_PROGRAM", "wmux");
     cmd.env("PROMPT_COMMAND", PROMPT_COMMAND);
-    // Ein von wmux geerbter Wert soll nie durchrutschen: nur der des Accounts zählt
+    // Never pass through a value wmux inherited: only the account's value counts
     let account_dir = match (&args.shell, args.config_dir.as_deref()) {
         (Shell::Wsl { .. }, Some(dir)) if dir.starts_with('/') => Some(dir),
         (Shell::Gitbash | Shell::Powershell, Some(dir)) if PathBuf::from(dir).is_dir() => Some(dir),
@@ -222,12 +222,12 @@ pub fn pty_spawn(
             pixel_width: 0,
             pixel_height: 0,
         })
-        .map_err(|e| format!("PTY konnte nicht geöffnet werden: {e}"))?;
+        .map_err(|e| format!("Could not open PTY: {e}"))?;
 
     let mut child = pair
         .slave
         .spawn_command(cmd)
-        .map_err(|e| format!("{shell_name} konnte nicht gestartet werden: {e}"))?;
+        .map_err(|e| format!("Could not start {shell_name}: {e}"))?;
     drop(pair.slave);
 
     let killer = child.clone_killer();
@@ -261,8 +261,8 @@ pub fn pty_spawn(
         }
     });
 
-    // ConPTY liefert beim Prozessende kein EOF, solange der Master lebt:
-    // deshalb auf das Kind warten und dann die Sitzung (und damit den Master) freigeben.
+    // ConPTY sends no EOF on process exit while the master is alive:
+    // so wait for the child, then drop the session (and with it the master).
     let sessions = state.sessions.clone();
     std::thread::spawn(move || {
         let code = child.wait().ok().map(|s| s.exit_code());
@@ -276,7 +276,7 @@ pub fn pty_spawn(
 #[tauri::command]
 pub fn pty_write(state: State<'_, PtyState>, id: u32, data: String) -> Result<(), String> {
     let mut sessions = state.sessions.lock().unwrap();
-    let s = sessions.get_mut(&id).ok_or("Sitzung beendet")?;
+    let s = sessions.get_mut(&id).ok_or("Session ended")?;
     s.writer
         .write_all(data.as_bytes())
         .and_then(|_| s.writer.flush())
@@ -286,7 +286,7 @@ pub fn pty_write(state: State<'_, PtyState>, id: u32, data: String) -> Result<()
 #[tauri::command]
 pub fn pty_resize(state: State<'_, PtyState>, id: u32, cols: u16, rows: u16) -> Result<(), String> {
     let sessions = state.sessions.lock().unwrap();
-    let s = sessions.get(&id).ok_or("Sitzung beendet")?;
+    let s = sessions.get(&id).ok_or("Session ended")?;
     s.master
         .resize(PtySize {
             rows: rows.max(2),
@@ -304,8 +304,8 @@ pub fn pty_kill(state: State<'_, PtyState>, id: u32) {
     }
 }
 
-/// Beim Start der Oberfläche: Shells einer früheren Sitzung (z. B. nach Neuladen) beenden,
-/// damit dort nichts unsichtbar weiterläuft. Nur die Hauptoberfläche darf das.
+/// On UI start: end the shells of an earlier session (e.g. after a reload),
+/// so nothing keeps running unseen. Only the main UI may do this.
 #[tauri::command]
 pub fn pty_kill_all(state: State<'_, PtyState>, webview: tauri::Webview) {
     if webview.label() != "main" {

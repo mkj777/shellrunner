@@ -1,6 +1,6 @@
-// Kontextmenü im App-Design (Komponente .menu aus styles/components.css).
-// Eingebettete Browser sind native Fenster und lägen darüber: solange das Menü offen ist,
-// werden die Browser ausgeblendet, die es überdeckt.
+// Context menu in the app's design (component .menu in styles/components.css).
+// Embedded browsers are native windows and would sit on top: while the menu is open,
+// the browsers it covers are hidden.
 
 import { setOccluder } from "./browser";
 
@@ -21,7 +21,7 @@ export function closeMenu() {
   current?.close();
 }
 
-/** width: Menü genau so breit wie sein Auslöser (Auswahlfelder) */
+/** width: menu exactly as wide as its trigger (select fields) */
 export function openMenu(items: MenuEntry[], at: { x: number; y: number; width?: number }) {
   closeMenu();
   const el = document.createElement("div");
@@ -101,7 +101,7 @@ export function openMenu(items: MenuEntry[], at: { x: number; y: number; width?:
   window.addEventListener("blur", onBlur);
   window.addEventListener("resize", onBlur);
 
-  // Erst unsichtbar einhängen, messen, dann im Fenster halten
+  // Attach invisibly, measure, then keep it inside the window
   el.style.visibility = "hidden";
   document.body.appendChild(el);
   const { width, height } = el.getBoundingClientRect();

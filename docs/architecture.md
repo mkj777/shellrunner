@@ -1,82 +1,80 @@
-# Architektur
+# Architecture
 
-wmux ist eine Tauri-2-App: ein Rust-Prozess mit einem WebView2-Fenster. Die Oberfläche ist
-TypeScript ohne Framework, die Terminals sind xterm.js.
+wmux is a Tauri 2 app: one Rust process with a WebView2 window. The UI is TypeScript without
+a framework; the terminals are xterm.js.
 
 ```
-Fenster "main" (ohne Rahmen, transparent, 12 px Rundung per CSS)
-├── WebView "main": Oberfläche (src/)
-└── WebViews "b…": je ein eingebetteter Browser-Bereich, als Kind des Fensters
+Window "main" (frameless, transparent, 12 px rounding via CSS)
+├── WebView "main": the UI (src/)
+└── WebViews "b…": one per embedded browser pane, as children of the window
 ```
 
 ## Rust (`src-tauri/src`)
 
-| Datei | Aufgabe |
+| File | Purpose |
 | --- | --- |
-| `wsl.rs` | Prüft, ob WSL2 nutzbar ist (`wsl -l -v`), wählt die Standard-Distribution (ohne docker-desktop, podman-machine, rancher-desktop) und ermittelt das Linux-Home samt UNC-Pfad. |
-| `shells.rs` | Findet Git Bash (Standard-Installationsorte, sonst neben `git.exe`) und PowerShell; `shell_env` meldet der Oberfläche, was es gibt. |
-| `pty.rs` | Terminals über ConPTY (`portable-pty`). Die Oberfläche wählt WSL2, sonst Git Bash, sonst PowerShell; Programmpfade bestimmt Rust selbst. WSL: `wsl.exe -d <Distro> --exec sh -c …` wechselt ins Verzeichnis (Windows-Pfade per `wslpath`) und startet `bash -l`, Variablen gehen über `WSLENV` nach Linux. bash meldet das Verzeichnis per OSC 7 (`PROMPT_COMMAND`), PowerShell per OSC 9;9. Ausgabe als Rohbytes über einen Tauri-Channel, Ende als Event `pty-exit`. |
-| `accounts.rs` | Findet Claude-Accounts (`.claude`, `.claude2`, `.claude-*`) im WSL-Home und im Windows-Home und fragt deren Limits ab. In WSL bekommt ein Account sein `CLAUDE_CONFIG_DIR` als Linux-Pfad; ist er nur unter Windows angemeldet, über `/mnt/<Laufwerk>/…`. |
-| `browser.rs` | Legt Browser-WebViews an, verschiebt, zeigt und schließt sie. Navigation und Titel gehen als Events zurück. |
+| `wsl.rs` | Checks whether WSL2 is usable (`wsl -l -v`), picks the default distro (skipping docker-desktop, podman-machine, rancher-desktop) and finds the Linux home folder with its UNC path. |
+| `shells.rs` | Finds Git Bash (default install locations, otherwise next to `git.exe`) and PowerShell; `shell_env` tells the UI what is available. |
+| `pty.rs` | Terminals via ConPTY (`portable-pty`). The UI picks WSL2, otherwise Git Bash, otherwise PowerShell; Rust resolves the program paths itself. WSL: `wsl.exe -d <distro> --exec sh -c …` changes to the folder (Windows paths via `wslpath`) and starts `bash -l`; variables reach Linux through `WSLENV`. bash reports the folder via OSC 7 (`PROMPT_COMMAND`), PowerShell via OSC 9;9. Output goes as raw bytes over a Tauri channel, process exit as the `pty-exit` event. |
+| `accounts.rs` | Finds Claude accounts (`.claude`, `.claude2`, `.claude-*`) in the WSL home and the Windows home and fetches their limits. In WSL an account gets its `CLAUDE_CONFIG_DIR` as a Linux path; if it is only logged in on Windows, via `/mnt/<drive>/…`. |
+| `browser.rs` | Creates, moves, shows and closes browser WebViews. Navigation and title go back as events. |
 
-Aufräumbefehle (`browser_close_all`, `pty_kill_all`) laufen beim Start der Oberfläche und
-nehmen nur Aufrufe aus der WebView `main` an.
+The cleanup commands (`browser_close_all`, `pty_kill_all`) run when the UI starts and only
+accept calls from the `main` WebView.
 
-## Oberfläche (`src`)
+## UI (`src`)
 
-| Datei | Aufgabe |
+| File | Purpose |
 | --- | --- |
-| `main.ts` | Zustand (Workspaces → Tabs → Baum aus Bereichen), Rendering, Tastenkürzel, Speichern |
-| `terminal.ts` | `TermView`: xterm.js plus PTY, Titel, Benachrichtigungen (Bell, OSC 9, OSC 777), Kopieren und Einfügen; blendet Ubuntus sudo-Hinweis beim Shell-Start aus |
-| `browser.ts` | `BrowserView`: Adressleiste und Platzhalter, über den das native WebView gelegt wird |
-| `menu.ts` | Kontextmenü im App-Design, auch als Liste für Auswahlfelder |
-| `tooltip.ts` | Tooltips im App-Design statt der nativen `title`-Tooltips |
-| `usage.ts` | Limits-Karten |
-| `settings.ts` | Einstellungen (Schriftgröße, Startordner, Benachrichtigungen) in localStorage |
-| `update.ts` | Auto-Update: prüft beim Start und alle 6 Stunden, Hinweis unten in der Seitenleiste, installiert auf Klick |
-| `icons.ts` | Lucide-Icons als SVG-Strings |
-| `styles/` | Design-System, siehe `design-system.md` |
+| `main.ts` | State (workspaces → tabs → tree of panes), rendering, keyboard shortcuts, persistence |
+| `terminal.ts` | `TermView`: xterm.js plus PTY, title, notifications (bell, OSC 9, OSC 777), copy and paste; hides Ubuntu's sudo notice when a shell starts |
+| `browser.ts` | `BrowserView`: address bar and the placeholder the native WebView is laid over |
+| `menu.ts` | Context menu in the app's design, also used as the list of select fields |
+| `tooltip.ts` | Tooltips in the app's design instead of native `title` tooltips |
+| `usage.ts` | Usage limit cards |
+| `settings.ts` | Settings (font size, start folder, notifications) in localStorage |
+| `update.ts` | Auto-update: checks on start and every 6 hours, notice at the bottom of the sidebar, installs on click |
+| `icons.ts` | Lucide icons as SVG strings |
+| `styles/` | Design system, see `design-system.md` |
 
-### Datenmodell
+### Data model
 
-- **Workspace:** Name (eigener oder Claude-Titel), Account, angeheftet, Tabs.
-- **Tab:** Baum aus Bereichen. Ein Blatt ist `TermView` oder `BrowserView`, ein Knoten
-  ist eine Teilung (`row`/`col`) mit Verhältnis.
-- **Gespeichert** in `localStorage`: je Workspace Name, Account, angeheftet und Verzeichnis.
-  Beim Start bekommt jeder Workspace ein frisches Terminal in seinem Verzeichnis.
+- **Workspace:** name (custom or Claude's title), account, pinned, tabs.
+- **Tab:** tree of panes. A leaf is a `TermView` or `BrowserView`, a node is a split
+  (`row`/`col`) with a ratio.
+- **Saved** in `localStorage`: name, account, pinned state and folder per workspace.
+  On start every workspace gets a fresh terminal in its folder.
 
-### Wartende Terminals
+### Waiting terminals
 
-Jedes `TermView` hat ein Flag `attention`. Es wird gesetzt, wenn Claude fertig wird (der
-Braille-Spinner im Fenstertitel verschwindet) oder sich per Bell, OSC 9 oder OSC 777 meldet,
-außer der Nutzer schaut gerade auf genau dieses Terminal. Gelöscht wird es beim Fokussieren
-oder bei einer Eingabe. Die Seitenleiste zeigt je Workspace die Zahl der Terminals mit Flag.
-Ist wmux nicht im Vordergrund, kommt zusätzlich eine Windows-Benachrichtigung.
+Every `TermView` has an `attention` flag. It is set when Claude finishes (the braille spinner
+in the window title disappears) or signals via bell, OSC 9 or OSC 777, unless the user is
+looking at exactly that terminal. It is cleared on focus or input. The sidebar shows the
+number of flagged terminals per workspace. If wmux is not in front, a Windows notification
+is shown as well.
 
-### Browser über HTML
+### Browsers above the HTML
 
-Ein natives WebView liegt immer über dem HTML. `BrowserView.sync()` hält es deckungsgleich
-mit seinem Platzhalter, blendet es aus, wenn der Bereich unsichtbar ist, ein Dialog offen ist
-oder ein Menü es überdeckt, und lässt an Fensterkanten 4 px frei (runde Ecken, Griffe zum
-Größenändern).
+A native WebView always sits above the HTML. `BrowserView.sync()` keeps it aligned with its
+placeholder, hides it when the pane is invisible, a dialog is open or a menu covers it, and
+leaves 4 px free at the window edges (rounded corners, resize handles).
 
-### Limits
+### Usage limits
 
-`fetch_usage` liest den Access-Token aus `.credentials.json` und fragt
-`api.anthropic.com/api/oauth/usage` ab, denselben Endpunkt wie `/usage` in Claude Code.
-wmux erneuert den Token nie selbst, damit es Claude Code nicht den Refresh-Token wegrotiert.
+`fetch_usage` reads the access token from `.credentials.json` and queries
+`api.anthropic.com/api/oauth/usage`, the same endpoint `/usage` in Claude Code uses.
+wmux never refreshes the token itself, so it never rotates Claude Code's refresh token away.
 
-## Updates und Releases
+## Updates and releases
 
-Ein Tag `v<version>` startet `.github/workflows/release.yml`: Version prüfen, Typprüfung,
-Clippy, Tests, Bauen mit `tauri-action`, Installer und `latest.json` mit dem privaten
-Schlüssel aus der Umgebung `release` signieren, als Entwurf hochladen, Smoke-Test (die App
-muss 20 s laufen), dann veröffentlichen. Die App fragt
-`releases/latest/download/latest.json` ab und prüft die Signatur gegen den öffentlichen
-Schlüssel in `tauri.conf.json`. Zurückrollen: den Release löschen oder wieder zum Entwurf
-machen, dann gilt der vorherige als `latest`.
+A tag `v<version>` starts `.github/workflows/release.yml`: check the version, typecheck,
+Clippy, tests, build with `tauri-action`, sign the installers and `latest.json` with the
+private key from the `release` environment, upload as a draft, smoke test (the app must run
+for 20 s), then publish. The app fetches `releases/latest/download/latest.json` and verifies
+the signature against the public key in `tauri.conf.json`. Rollback: delete the release or
+turn it back into a draft; the previous one then counts as `latest`.
 
-## Rechte
+## Permissions
 
-`src-tauri/capabilities/default.json` gilt nur für die WebView `main`. Seiten in
-Browser-Bereichen haben keinen Zugriff auf Tauri-Befehle.
+`src-tauri/capabilities/default.json` applies only to the `main` WebView. Pages in browser
+panes have no access to Tauri commands.

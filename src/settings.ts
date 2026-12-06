@@ -1,13 +1,13 @@
-// Einstellungen, gespeichert in localStorage.
+// Settings, stored in localStorage.
 
 export interface Settings {
-  /** Schriftgröße der Terminals in px */
+  /** Terminal font size in px */
   fontSize: number;
-  /** Ordner, in dem neue Workspaces starten; leer = Home */
+  /** Folder new workspaces start in; empty = home folder */
   startDir: string;
-  /** Windows-Benachrichtigung, wenn ein Terminal fertig ist oder eine Antwort braucht */
+  /** Windows notification when a terminal is done or needs an answer */
   notifications: boolean;
-  /** Hinweis auf fehlendes WSL2 dauerhaft ausgeblendet */
+  /** Missing-WSL2 notice dismissed for good */
   wslHintDismissed: boolean;
 }
 

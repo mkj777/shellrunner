@@ -1,23 +1,25 @@
-# Entscheidungen
+# Decisions
 
-- 2026-12-06 Tauri 2 mit Rust und TypeScript ohne Framework; Terminals mit xterm.js über ConPTY (portable-pty).
-- 2026-12-06 Fenster ohne Windows-Rahmen, transparent, 12 px Rundung per CSS wie macOS; Fenstersteuerung im Windows-Stil rechts oben.
-- 2026-12-06 Limits über den OAuth-Usage-Endpunkt von Claude Code; wmux liest den Token nur und erneuert ihn nie.
-- 2026-12-06 Ein Workspace gehört zu einem Account; seine Shells bekommen das passende CLAUDE_CONFIG_DIR.
-- 2026-12-06 Browser-Bereiche als native Kind-WebViews statt iframe, weil viele Seiten das Einbetten per iframe verbieten.
-- 2026-12-06 Klick auf Link öffnet in wmux, Strg+Klick im Standardbrowser.
-- 2026-12-06 Geteilte Bereiche ohne Abstand und Rundung, nur eine 1-px-Linie dazwischen.
-- 2026-12-06 Nur Lucide-Icons, keine selbst gezeichneten.
-- 2026-12-06 Kontextmenüs als eigene HTML-Komponente im App-Design statt nativer Windows-Menüs; überdeckte Browser werden solange ausgeblendet.
-- 2026-12-06 Design-System aus Tokens (styles/tokens.css) und Bausteinen (styles/components.css); im Layout keine festen Farben.
-- 2026-12-06 Tauri-Rechte nur für die WebView main, nicht für Browser-Bereiche.
-- 2026-12-06 Beim Neuladen der Oberfläche werden alte Shells und Browser beendet statt wieder angehängt.
-- 2026-12-06 Commit-Messages im Conventional-Commits-Format.
-- 2026-12-06 Seitenleiste oben nur noch: Seitenleiste ein/aus, Neuer Workspace, Einstellungen rechts. Glocke, Zurück/Vor, Hilfe und Aktualisieren entfernt; Tastenkürzel stehen in den Einstellungen.
-- 2026-12-06 Wartende Terminals werden pro Terminal gezählt (fertig = Spinner im Titel hört auf, Antwort nötig = Bell/OSC 9/OSC 777) und als rote Zahl am Workspace gezeigt; gelöscht beim Fokussieren oder Tippen.
-- 2026-12-06 Einstellungen (Schriftgröße, Shell, Benachrichtigungen) in localStorage.
-- 2026-12-06 Limits zwischengespeichert; nach 429 zehn Minuten keine Abfrage.
-- 2026-12-06 Terminals laufen in WSL2 mit bash, weil Agenten dort am zuverlässigsten arbeiten. Fehlt WSL2, zeigt wmux einen Hinweis mit Befehl (dauerhaft ignorierbar) und nimmt Git Bash, ohne Git Bash PowerShell. Auswahl der Shell in den Einstellungen entfernt.
-- 2026-12-06 Startordner neuer Workspaces einstellbar (leer = Home); Tabs und Teilungen bleiben im Ordner ihres Workspace.
-- 2026-12-06 Ubuntus sudo-Hinweis beim Start einer WSL-Shell wird in den ersten Sekunden aus der Ausgabe gefiltert, statt ~/.sudo_as_admin_successful anzulegen.
-- 2026-12-06 Auto-Update über tauri-plugin-updater mit GitHub-Releases (latest.json); installiert nur auf Klick. Releases nur per Tag aus CI, Actions per SHA gepinnt, Signaturschlüssel nur in der Umgebung `release`.
+- 2026-12-06 Tauri 2 with Rust and framework-free TypeScript; terminals with xterm.js over ConPTY (portable-pty).
+- 2026-12-06 Window without the Windows frame, transparent, 12 px rounding via CSS like macOS; Windows-style window controls at the top right.
+- 2026-12-06 Limits via Claude Code's OAuth usage endpoint; wmux only reads the token and never refreshes it.
+- 2026-12-06 A workspace belongs to one account; its shells get the matching CLAUDE_CONFIG_DIR.
+- 2026-12-06 Browser panes as native child WebViews instead of iframes, because many sites forbid being embedded in an iframe.
+- 2026-12-06 Clicking a link opens it in wmux, Ctrl+click in the default browser.
+- 2026-12-06 Split panes without gaps or rounding, only a 1 px line between them.
+- 2026-12-06 Lucide icons only, no hand-drawn ones.
+- 2026-12-06 Context menus as our own HTML component in the app's design instead of native Windows menus; covered browsers are hidden meanwhile.
+- 2026-12-06 Design system of tokens (styles/tokens.css) and components (styles/components.css); no hard-coded colors in the layout.
+- 2026-12-06 Tauri permissions only for the main WebView, not for browser panes.
+- 2026-12-06 Reloading the UI ends old shells and browsers instead of reattaching them.
+- 2026-12-06 Commit messages in Conventional Commits format.
+- 2026-12-06 Sidebar top bar only has: toggle sidebar, new workspace, settings on the right. Bell, back/forward, help and refresh removed; keyboard shortcuts are listed in the settings.
+- 2026-12-06 Waiting terminals are counted per terminal (done = the title spinner stops, needs an answer = bell/OSC 9/OSC 777) and shown as a red number on the workspace; cleared on focus or typing.
+- 2026-12-06 Settings (font size, notifications) stored in localStorage.
+- 2026-12-06 Limits cached; after a 429 no requests for ten minutes.
+- 2026-12-06 Terminals run in WSL2 with bash, because agents work most reliably there. Without WSL2, wmux shows a notice with the fix command (can be dismissed for good) and uses Git Bash, or PowerShell if Git Bash is missing. Shell choice removed from the settings.
+- 2026-12-06 Start folder for new workspaces is configurable (empty = home); tabs and splits stay in their workspace's folder.
+- 2026-12-06 Ubuntu's sudo notice when a WSL shell starts is filtered from the output during the first seconds, instead of creating ~/.sudo_as_admin_successful.
+- 2026-12-06 Auto-update via tauri-plugin-updater with GitHub releases (latest.json); installs only on click. Releases only from tags via CI, actions pinned by SHA, signing key only in the `release` environment.
+- 2026-12-06 Select fields, tooltips and the folder input as our own components in the app's design; no native `<select>` or `title` tooltips.
+- 2026-12-06 Project, UI, code comments and docs in English.

@@ -15,13 +15,13 @@ const byLabel = new Map<string, BrowserView>();
 listen<{ label: string; url: string; loading: boolean }>("browser-nav", (e) => byLabel.get(e.payload.label)?.setUrl(e.payload.url, e.payload.loading));
 listen<{ label: string; title: string }>("browser-title", (e) => byLabel.get(e.payload.label)?.setTitle(e.payload.title));
 
-/** Solange true (z. B. Hilfe-Overlay offen), werden alle Browser ausgeblendet */
+/** While true (e.g. a dialog is open), all browsers are hidden */
 let suppressed = false;
 export function suppressBrowsers(on: boolean) {
   suppressed = on;
   for (const b of byLabel.values()) b.sync();
 }
-/** Fläche eines HTML-Elements über den Browsern (z. B. Kontextmenü): überdeckte Browser ausblenden */
+/** Area of an HTML element above the browsers (e.g. a context menu): hide the browsers it covers */
 let occluder: DOMRect | null = null;
 export function setOccluder(r: DOMRect | null) {
   occluder = r;
@@ -32,7 +32,7 @@ export function syncBrowsers() {
 }
 window.addEventListener("resize", syncBrowsers);
 
-/** Eingabe aus der Adresszeile in eine URL verwandeln */
+/** Turn address bar input into a URL */
 export function toUrl(input: string): string {
   const s = input.trim();
   if (!s) return "about:blank";
@@ -70,12 +70,12 @@ export class BrowserView {
     this.el.className = "pane browser";
     this.el.innerHTML = `
       <div class="b-bar">
-        <button class="ib sm" data-b="back" title="Zurück">${icons.back}</button>
-        <button class="ib sm" data-b="forward" title="Vor">${icons.forward}</button>
-        <button class="ib sm" data-b="reload" title="Neu laden">${icons.refresh}</button>
-        <input class="input b-url" spellcheck="false" placeholder="Adresse oder Suche" />
-        <button class="ib sm" data-b="external" title="Im Standardbrowser öffnen">${icons.external}</button>
-        <button class="ib sm" data-b="close" title="Browser schließen">${icons.close}</button>
+        <button class="ib sm" data-b="back" title="Back">${icons.back}</button>
+        <button class="ib sm" data-b="forward" title="Forward">${icons.forward}</button>
+        <button class="ib sm" data-b="reload" title="Reload">${icons.refresh}</button>
+        <input class="input b-url" spellcheck="false" placeholder="Address or search" />
+        <button class="ib sm" data-b="external" title="Open in default browser">${icons.external}</button>
+        <button class="ib sm" data-b="close" title="Close browser">${icons.close}</button>
       </div>
       <div class="b-surface"></div>`;
     this.surface = this.el.querySelector(".b-surface")!;
@@ -120,15 +120,15 @@ export class BrowserView {
 
   private rect() {
     const r = this.surface.getBoundingClientRect();
-    // Das native WebView ist eckig und liegt über dem HTML: an jeder Fensterkante etwas
-    // Platz lassen, damit es nicht über die runden Ecken ragt und die Griffe zum
-    // Größenändern frei bleiben (maximiert gibt es weder Rundung noch Griffe).
+    // The native WebView is square and sits above the HTML: leave some room at every window
+    // edge so it does not cover the rounded corners and the resize handles stay free
+    // (maximized windows have neither).
     const framed = !document.getElementById("app")?.classList.contains("maximized");
     const inset = (atEdge: boolean) => (framed && atEdge ? 4 : 0);
     const left = inset(r.left <= 2);
     const right = inset(r.right >= window.innerWidth - 2);
     const bottom = inset(r.bottom >= window.innerHeight - 2);
-    // 0 statt 1 als Untergrenze, damit sync() einen zusammengeschobenen Bereich ausblendet
+    // 0 instead of 1 as the minimum, so sync() hides a collapsed pane
     return { x: r.left + left, y: r.top, w: Math.max(0, r.width - left - right), h: Math.max(0, r.height - bottom) };
   }
 
@@ -151,7 +151,7 @@ export class BrowserView {
     }
   }
 
-  /** Native WebView an die Position des Platzhalters bringen bzw. ein-/ausblenden */
+  /** Move the native WebView onto its placeholder, or show/hide it */
   sync() {
     if (!this.created || this.disposed) return;
     const r = this.rect();

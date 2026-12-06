@@ -31,7 +31,7 @@ export const theme = {
   brightWhite: "#ffffff",
 };
 
-/** Shell für pty_spawn: WSL2 mit bash, sonst Git Bash, sonst PowerShell */
+/** Shell for pty_spawn: WSL2 with bash, otherwise Git Bash, otherwise PowerShell */
 export type ShellSpec = { kind: "wsl"; distro: string } | { kind: "gitbash" } | { kind: "powershell" };
 
 export interface TermOptions {
@@ -41,7 +41,7 @@ export interface TermOptions {
   fontSize: number;
   isAppShortcut: (e: KeyboardEvent) => boolean;
   onChange: () => void;
-  /** done: Claude ist fertig geworden; input: Claude (oder ein anderes Programm) meldet sich per Bell/OSC */
+  /** done: Claude finished; input: Claude (or another program) signals via bell/OSC */
   onNotify: (kind: "done" | "input", title: string | null, body: string | null) => void;
   onExit: () => void;
   onFocus: () => void;
@@ -52,16 +52,16 @@ export interface TermOptions {
 const SPINNER = /^[⠀-⣿✳✻✽✶✢·*•◐◓◑◒]+\s*/u;
 
 const SUDO_MARK = 'To run a command as administrator (user "root")';
-/** Der Hinweis samt Leerzeile danach. ConPTY schreibt die Zeilenumbrüche am Ende als Cursor-Sprung (ESC[<Zeile>;1H). */
+/** The notice plus the blank line after it. ConPTY writes the trailing line breaks as a cursor jump (ESC[<row>;1H). */
 const SUDO_HINT =
   /To run a command as administrator \(user "root"\), use "sudo <command>"\.\r?\nSee "man sudo_root" for details\.(?:\r?\n(?:\r?\n)?|\x1b\[(\d+);1H)/;
-/** Der Hinweis belegt drei Zeilen (zwei Text, eine leer) */
+/** The notice takes three rows (two of text, one blank) */
 const SUDO_ROWS = 3;
 
 /**
- * Blendet den Hinweis aus, den Ubuntus /etc/bash.bashrc beim Start jeder Shell zeigt
- * ("To run a command as administrator …"). Filtert nur die ersten Sekunden einer
- * WSL-Shell und hält dabei höchstens den Teil zurück, der der Anfang des Hinweises sein kann.
+ * Hides the notice Ubuntu's /etc/bash.bashrc prints when a shell starts
+ * ("To run a command as administrator …"). Only filters the first seconds of a
+ * WSL shell and holds back at most the part that could be the start of the notice.
  */
 class SudoHintFilter {
   active = true;
@@ -77,14 +77,14 @@ class SudoHintFilter {
     this.buf += typeof data === "string" ? data : this.decoder.decode(data, { stream: true });
     const m = SUDO_HINT.exec(this.buf);
     if (m) {
-      // Cursor-Sprung um die entfernten Zeilen nach oben verschieben
+      // Move the cursor jump up by the removed rows
       const row = m[1] ? Number(m[1]) - SUDO_ROWS : 0;
       const jump = row > 1 ? `\x1b[${row};1H` : m[1] ? "\x1b[1;1H" : "";
       this.buf = this.buf.slice(0, m.index) + jump + this.buf.slice(m.index + m[0].length);
       this.finish();
       return;
     }
-    // Ab dem Anfang des Hinweises (oder einem möglichen Anfang am Ende) zurückhalten
+    // Hold back from the start of the notice (or a possible start at the end)
     let hold = this.buf.indexOf(SUDO_MARK);
     if (hold < 0) {
       hold = this.buf.length;
@@ -127,13 +127,13 @@ export class TermView {
   private exited = false;
   private pending = "";
   private rawTitle = "";
-  /** Aktuelles Verzeichnis, gemeldet per OSC 9;9 / OSC 7 */
+  /** Current directory, reported via OSC 9;9 / OSC 7 */
   cwd: string;
-  /** Claude arbeitet gerade (Spinner im Fenstertitel) */
+  /** Claude is working (spinner in the window title) */
   busy = false;
-  /** Claude Code läuft in diesem Terminal (✳ im Titel) */
+  /** Claude Code runs in this terminal (✳ in the title) */
   isClaude = false;
-  /** Wartet auf den Nutzer: fertig oder braucht eine Antwort. Wird beim Hinsehen/Tippen gelöscht. */
+  /** Waiting for the user: done or needs an answer. Cleared on focus or typing. */
   attention = false;
 
   constructor(private opts: TermOptions) {
@@ -158,7 +158,7 @@ export class TermView {
       this.rawTitle = t;
       const wasBusy = this.busy;
       this.isClaude = /^[⠀-⣿✳✻✽✶✢]/u.test(t);
-      // Claude Code zeigt im Titel einen Braille-Spinner, solange es arbeitet
+      // Claude Code shows a braille spinner in the title while it works
       this.busy = /^[⠀-⣿]/u.test(t);
       this.opts.onChange();
       if (wasBusy && !this.busy) this.opts.onNotify("done", null, null);
@@ -185,10 +185,10 @@ export class TermView {
       return true;
     });
     parser.registerOscHandler(7, (data) => {
-      // WSL meldet Linux-Pfade (/home/max/projekt) und bleibt dabei.
-      // Git Bash meldet /c/Users/…, das wird wieder ein Windows-Pfad.
-      // PROMPT_COMMAND schickt $PWD unkodiert: kein new URL, sonst würden # und ? zu Fragment/Query
-      // und ein % ließe decodeURIComponent scheitern.
+      // WSL reports Linux paths (/home/max/project) and keeps them.
+      // Git Bash reports /c/Users/…, which becomes a Windows path again.
+      // PROMPT_COMMAND sends $PWD unencoded: no new URL, or # and ? would become fragment/query,
+      // and a % would make decodeURIComponent throw.
       const m = data.match(/^file:\/\/[^/]*(\/.*)$/s);
       if (!m) return true;
       let p = m[1];
@@ -211,10 +211,10 @@ export class TermView {
     new ResizeObserver(() => this.scheduleFit()).observe(this.el);
   }
 
-  /** Titel ohne Spinner, oder leer wenn nur der Pfad der Shell drinsteht */
+  /** Title without spinner, or empty if it only holds the shell's path */
   get title(): string {
     const t = this.rawTitle.replace(SPINNER, "").trim();
-    // Shell-Titel sind kein Name: Pfad einer .exe (PowerShell), Windows-Pfad, „user@host: pfad“ (bash),
+    // Shell titles are not names: path of an .exe (PowerShell), Windows path, "user@host: path" (bash),
     // MINGW64:/c/… (Git Bash)
     if (
       !t ||
@@ -232,7 +232,7 @@ export class TermView {
     return this.exited;
   }
 
-  /** Wird aufgerufen, sobald das Element im DOM hängt */
+  /** Called once the element is in the DOM */
   mount() {
     if (this.opened) {
       this.scheduleFit();
@@ -245,7 +245,7 @@ export class TermView {
       gl.onContextLoss(() => gl.dispose());
       this.term.loadAddon(gl);
     } catch {
-      /* DOM-Renderer als Rückfall */
+      /* DOM renderer as fallback */
     }
     this.fitNow();
     this.spawn();
@@ -333,7 +333,7 @@ export class TermView {
   async paste() {
     const text = await readText().catch(() => "");
     if (text) this.term.paste(text);
-    else this.send("\x16"); // kein Text: Ctrl+V durchreichen (z. B. Bild für Claude)
+    else this.send("\x16"); // no text: pass Ctrl+V through (e.g. an image for Claude)
   }
 
   private handleKey(e: KeyboardEvent): boolean {
@@ -354,7 +354,7 @@ export class TermView {
       }
       return false;
     }
-    // Shift+Enter = Zeilenumbruch in Claude Code
+    // Shift+Enter = new line in Claude Code
     if (e.key === "Enter" && e.shiftKey && !e.ctrlKey && !e.altKey) {
       if (e.type === "keydown") this.send("\x1b\r");
       return false;

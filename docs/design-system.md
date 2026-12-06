@@ -1,94 +1,99 @@
-# Design-System
+# Design system
 
-wmux sieht aus wie ein dunkles macOS-Fenster mit Windows-Fenstersteuerung: ruhige Grautöne,
-eine Akzentfarbe, feine 1-px-Linien statt Kästen. Alles Sichtbare baut auf drei Dateien auf:
+wmux looks like a dark macOS window with Windows window controls: calm grays, one accent
+color, thin 1 px lines instead of boxes. Everything visible builds on three files:
 
-| Datei | Inhalt |
+| File | Contents |
 | --- | --- |
-| `src/styles/tokens.css` | Tokens: Farben, Abstände, Radien, Schrift, Maße, Tiefe, Bewegung, Ebenen |
-| `src/styles/components.css` | Wiederverwendbare Bausteine |
-| `src/styles.css` | Layout der App, nur mit Tokens und Bausteinen |
+| `src/styles/tokens.css` | Tokens: colors, spacing, radii, type, sizes, depth, motion, layers |
+| `src/styles/components.css` | Reusable components |
+| `src/styles.css` | App layout, using only tokens and components |
 
-Neue Werte kommen zuerst als Token dazu. Im Layout stehen keine festen Farben.
+New values are added as tokens first. The layout contains no hard-coded colors.
 
-## Grundsätze
+## Principles
 
-- **Flach:** Bereiche werden durch 1-px-Linien getrennt, nicht durch Abstände oder Karten.
-  Karten gibt es nur für die Limits in der Seitenleiste.
-- **Eine Akzentfarbe:** Blau für Auswahl, Fokus und eingeschaltete Schalter. Grün, Gelb und Rot
-  für Limits, Rot zusätzlich für die Zahl wartender Terminals, Orange nur für „Claude arbeitet“.
-- **Fenster:** 12 px Radius, 1 px Rand. Maximiert ohne Rundung und Rand.
-- **Icons:** nur [Lucide](https://lucide.dev) über `src/icons.ts`. Strichstärke wird in echten
-  Pixeln angegeben, damit kleine Icons scharf bleiben. Keine selbst gezeichneten Icons.
+- **Flat:** panes are separated by 1 px lines, not by gaps or cards. Cards are only used for
+  the limits in the sidebar.
+- **One accent color:** blue for selection, focus and toggles that are on. Green, yellow and
+  red for limits, red also for the number of waiting terminals, orange only for "Claude is
+  working".
+- **Window:** 12 px radius, 1 px border. Maximized without rounding or border.
+- **Icons:** only [Lucide](https://lucide.dev) via `src/icons.ts`. Stroke width is given in
+  real pixels so small icons stay sharp. No hand-drawn icons.
+- **No native controls:** no `<select>`, no `title` tooltips, no native menus. The app's own
+  components replace them.
 
 ## Tokens
 
-### Farben
+### Colors
 
-| Token | Wert | Verwendung |
+| Token | Value | Use |
 | --- | --- | --- |
-| `--color-bg-canvas` | `#1e1e1e` | Terminal, Hauptfläche |
-| `--color-bg-sidebar` | `#232325` | Seitenleiste, aktiver Tab, Browserleiste |
-| `--color-bg-raised` | `#2b2b2e` | Karten |
-| `--color-bg-overlay` | `#2c2c2f` | Menüs, Dialoge |
-| `--color-bg-input` | `#1b1b1d` | Eingabefelder |
-| `--color-bg-hover` | `#2e2e31` | Hover in Listen und auf Knöpfen |
-| `--color-bg-selected` | `#353538` | Aktiver Workspace, Menüpunkt unter dem Zeiger |
-| `--color-border-subtle` | `#333336` | Linien zwischen Leisten |
-| `--color-border-overlay` | `#424246` | Rand und Trenner in Menüs und Dialogen |
-| `--color-divider` | `rgba(255,255,255,.1)` | Linie zwischen geteilten Bereichen |
+| `--color-bg-canvas` | `#1e1e1e` | Terminal, main area |
+| `--color-bg-sidebar` | `#232325` | Sidebar, active tab, browser bar |
+| `--color-bg-raised` | `#2b2b2e` | Cards |
+| `--color-bg-overlay` | `#2c2c2f` | Menus, dialogs, tooltips |
+| `--color-bg-input` | `#1b1b1d` | Inputs, select fields |
+| `--color-bg-hover` | `#2e2e31` | Hover in lists and on buttons |
+| `--color-bg-selected` | `#353538` | Active workspace, menu item under the pointer |
+| `--color-border-subtle` | `#333336` | Lines between bars |
+| `--color-border-overlay` | `#424246` | Borders and separators in menus, dialogs and fields |
+| `--color-divider` | `rgba(255,255,255,.1)` | Line between split panes |
 | `--color-text` | `#e6e6e8` | Text |
-| `--color-text-secondary` | `#b9b9be` | Icons in Ruhe |
-| `--color-text-muted` | `#8e8e93` | Pfade, Zeiten, inaktive Tabs |
-| `--color-text-faint` | `#5a5a5f` | Deaktiviert, Tastenkürzel im Menü |
-| `--color-accent` | `#3d8bfd` | Auswahl, Fokus, ungelesen |
-| `--color-success` / `-warning` / `-danger` | `#3fb950` / `#f0b232` / `#f0605a` | Limits unter 50 %, 50–84 %, ab 85 %; danger auch für Schließen im Menü |
-| `--color-claude` | `#d97757` | Claude arbeitet (✳, pulsierender Punkt) |
+| `--color-text-secondary` | `#b9b9be` | Icons at rest |
+| `--color-text-muted` | `#8e8e93` | Paths, times, inactive tabs |
+| `--color-text-faint` | `#5a5a5f` | Disabled, shortcuts in menus |
+| `--color-accent` | `#3d8bfd` | Selection, focus, unread |
+| `--color-success` / `-warning` / `-danger` | `#3fb950` / `#f0b232` / `#f0605a` | Limits below 50 %, 50–84 %, from 85 %; danger also for close in menus |
+| `--color-claude` | `#d97757` | Claude is working (✳, pulsing dot) |
 
-### Abstände, Radien, Schrift, Maße
+### Spacing, radii, type, sizes
 
-- **Abstände:** 2-px-Raster, `--space-1` (2 px) bis `--space-8` (20 px).
-- **Radien:** `--radius-xs` 4 px (Zähler, Kürzel), `-sm` 6 px (Knöpfe, Eingaben, Menüpunkte),
-  `-md` 8 px (Listeneinträge, Menüs), `-lg` 10 px (Karten), `-window` 12 px.
-- **Schrift:** `--font-ui` Segoe UI Variable, `--font-mono` Cascadia Mono.
-  Größen von `--text-2xs` (10,5 px) bis `--text-xl` (15 px), Grundgröße `--text-md` 13 px.
-- **Maße:** Titelleiste 36 px, Tab-Leiste 30 px, Icon-Knopf 28 px bzw. 24 px klein, Menüpunkt 28 px.
-- **Tiefe:** nur `--shadow-overlay`, für Menüs und Dialoge.
-- **Bewegung:** `--duration-fast` 120 ms (Menü, Abdunkeln), `--duration-base` 200 ms.
+- **Spacing:** 2 px grid, `--space-1` (2 px) to `--space-8` (20 px).
+- **Radii:** `--radius-xs` 4 px (counters, key hints), `-sm` 6 px (buttons, inputs, menu
+  items, tooltips), `-md` 8 px (list items, menus), `-lg` 10 px (cards), `-window` 12 px.
+- **Type:** `--font-ui` Segoe UI Variable, `--font-mono` Cascadia Mono.
+  Sizes from `--text-2xs` (10.5 px) to `--text-xl` (15 px), base size `--text-md` 13 px.
+- **Sizes:** title bar 36 px, tab bar 30 px, icon button 28 px or 24 px small, menu item 28 px,
+  fields 28 px.
+- **Depth:** only `--shadow-overlay`, for menus, dialogs and tooltips.
+- **Motion:** `--duration-fast` 120 ms (menu, tooltip, backdrop), `--duration-base` 200 ms.
+- **Layers:** overlay 90, menu 100, tooltip 110.
 
-## Bausteine
+## Components
 
-| Klasse | Zweck |
+| Class | Purpose |
 | --- | --- |
-| `.ib`, `.ib.sm`, `.ib.narrow` | Icon-Knopf ohne Hintergrund, Hover hellt auf |
-| `.btn`, `.btn.primary` | Textknopf in Dialogen; primary = Akzentfarbe, höchstens einer pro Dialog |
-| `.dialog-actions` | Knopfleiste rechts unten im Dialog |
-| `.xb` | Kleiner Schließen-Knopf in Listen und Tabs |
-| `.input` | Eingabefeld, Fokus mit Akzentrand |
-| `.kbd` | Tastenkürzel |
-| `.badge.danger` | Rote Zahl am Workspace: so viele Terminals sind fertig oder brauchen eine Antwort |
-| `.count` | Kleine Zahl im Text (Anzahl Bereiche im Tab) |
-| `.dot` + `green`/`amber`/`red`/`grey`/`unread`/`busy` | Statuspunkt |
-| `.card` | Karte, nur für Limits |
-| `.menu`, `.menu-item`, `.menu-sep` | Kontextmenü, siehe unten |
-| `.overlay`, `.dialog`, `.dialog-head` | Abgedunkelter Hintergrund mit Dialog und Kopfzeile mit Schließen |
-| `.section-title` | Abschnittsüberschrift im Dialog, Großbuchstaben, gedämpft |
-| `.field` | Zeile aus Beschriftung links und Bedienelement rechts |
-| `.select-trigger` | Auswahl: Knopf mit Wert und Chevron; die Liste ist das Kontextmenü mit Häkchen am gewählten Wert. Kein natives `<select>`. |
-| `.toggle` | Schalter (Checkbox), an = Akzentfarbe |
-| `.input-group` | Eingabe mit angesetztem Knopf in einem Rahmen, z. B. Pfad und „Ordner wählen“ |
-| `.tooltip` | Tooltip im Stil der Menüs. Elemente bekommen einfach ein `title`; `src/tooltip.ts` zeigt es nach 450 ms unter dem Element (über eingebetteten Browsern darüber). Keine nativen Tooltips. |
-| `.update-bar` | Hinweis auf ein Update unten in der Seitenleiste, mit `.btn.primary.sm` |
+| `.ib`, `.ib.sm`, `.ib.narrow` | Icon button without background, hover lightens |
+| `.btn`, `.btn.primary`, `.btn.sm` | Text button in dialogs; primary = accent color, at most one per dialog |
+| `.dialog-actions` | Button row at the bottom right of a dialog |
+| `.xb` | Small close button in lists and tabs |
+| `.input` | Input, accent border on focus |
+| `.kbd` | Keyboard shortcut |
+| `.badge.danger` | Red number on a workspace: this many terminals are done or need an answer |
+| `.count` | Small number in text (number of panes in a tab) |
+| `.dot` + `green`/`amber`/`red`/`grey`/`unread`/`busy` | Status dot |
+| `.card` | Card, only for limits |
+| `.menu`, `.menu-item`, `.menu-sep` | Context menu, see below |
+| `.overlay`, `.dialog`, `.dialog-head` | Dimmed backdrop with dialog and a header with close button |
+| `.section-title` | Section heading in a dialog, uppercase, muted |
+| `.field` | Row with a label on the left and a control on the right |
+| `.select-trigger` | Select: button with value and chevron; the list is the context menu, as wide as the trigger, with a check mark on the current value |
+| `.toggle` | Switch (checkbox), on = accent color |
+| `.input-group` | Input with an attached button in one border, e.g. path and "choose folder" |
+| `.tooltip` | Tooltip in the style of menus. Elements simply get a `title`; `src/tooltip.ts` shows it after 450 ms below the element (above it when an embedded browser lies below) |
+| `.update-bar` | Update notice at the bottom of the sidebar, with `.btn.primary.sm` |
 
-### Kontextmenü
+### Context menu
 
-`openMenu(items, { x, y })` aus `src/menu.ts`. Ein Eintrag hat Text, optional ein
-Lucide-Icon (15 px), einen Hinweis rechts (Tastenkürzel), `enabled` und `danger`.
-`"-"` ist ein Trenner. Das Menü bleibt im Fenster, geht per Pfeiltasten, Enter und Esc
-und schließt bei Klick daneben oder wenn das Fenster den Fokus verliert.
+`openMenu(items, { x, y, width? })` from `src/menu.ts`. An item has text, optionally a
+Lucide icon (15 px), a hint on the right (shortcut), `enabled` and `danger`. `"-"` is a
+separator. The menu stays inside the window, works with arrow keys, Enter and Esc, and
+closes on a click outside or when the window loses focus.
 
-Reihenfolge der Einträge: Bearbeiten (Umbenennen, Kopieren …) → Anordnen (Teilen, Browser)
-→ Schließen. Zerstörende Einträge stehen unten und sind `danger`.
+Order of items: edit (rename, copy …) → arrange (split, browser) → close. Destructive items
+go last and are `danger`.
 
-Eingebettete Browser sind native Fenster über dem HTML. Solange ein Menü offen ist,
-werden die Browser ausgeblendet, die es überdeckt.
+Embedded browsers are native windows above the HTML. While a menu is open, the browsers it
+covers are hidden.

@@ -39,5 +39,5 @@ jobs:
         working-directory: src-tauri
       - run: cargo test
         working-directory: src-tauri
-      # Produktions-Build ohne Installer: braucht keinen Signaturschlüssel
+      # Production build without installers: needs no signing key
       - run: pnpm tauri build --no-bundle
