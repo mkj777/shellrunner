@@ -1,7 +1,8 @@
 name: Release
 
 # A release is only made from a tag v<version> on main that matches the version in tauri.conf.json.
-# Flow: check → build and sign → upload as draft → smoke test → publish → live check.
+# Flow: check tag → CI was green for this commit → build and sign → upload as draft → smoke test
+# → publish → live check. Lint, typecheck and tests are not repeated: CI ran them on this commit.
 # Only publishing makes the update visible to installed apps (releases/latest).
 # Rollback: delete the broken release or turn it back into a draft; releases/latest then
 # points to the previous one and the apps stay there.
@@ -23,6 +24,8 @@ jobs:
     environment: release
     permissions:
       contents: write
+      # read the CI result of the tagged commit
+      actions: read
     env:
       # Tag names go into scripts only as an environment variable, never as ${{ }} in run:
       TAG: ${{ github.ref_name }}
@@ -39,8 +42,6 @@ jobs:
           node-version: 24
           cache: pnpm
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
@@ -53,12 +54,21 @@ jobs:
           $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           if ("v$version" -ne $env:TAG) { throw "Tag $env:TAG does not match version $version" }
 
+      - name: CI passed for this commit
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Waits while CI still runs (e.g. tag pushed right after the commit), at most 20 minutes
+          for ($i = 0; $i -lt 60; $i++) {
+            $runs = @(gh run list --repo $env:GITHUB_REPOSITORY --workflow ci.yml --commit $env:GITHUB_SHA --json status,conclusion | ConvertFrom-Json)
+            if ($runs | Where-Object conclusion -eq 'success') { exit 0 }
+            if ($runs.Count -gt 0 -and -not ($runs | Where-Object status -ne 'completed')) { throw "CI failed for $env:GITHUB_SHA" }
+            Start-Sleep -Seconds 20
+          }
+          throw "No successful CI run for $env:GITHUB_SHA"
+
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: cargo clippy --all-targets -- -D warnings
-        working-directory: src-tauri
-      - run: cargo test
-        working-directory: src-tauri
 
       - name: Build, sign, upload as draft
         id: build

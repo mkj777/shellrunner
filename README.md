@@ -58,7 +58,7 @@ cd src-tauri; cargo clippy --all-targets -- -D warnings; cargo test
 pnpm tauri build
 ```
 
-The installer ends up in `src-tauri\target\release\bundle\nsis\wslmux_<version>_x64-setup.exe`, an MSI in `bundle\msi\`. For the update signature, `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` must be set.
+The installer ends up in `src-tauri\target\release\bundle\nsis\wslmux_<version>_x64-setup.exe`. For the update signature, `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` must be set.
 
 Release: bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, commit, then
 
