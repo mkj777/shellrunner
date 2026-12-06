@@ -299,7 +299,12 @@ export class TermView {
       return;
     }
     this.opened = true;
-    this.term.open(this.el);
+    // xterm's fit measures its parent including padding, so the padding sits on .term and
+    // xterm gets an inner box of exactly the space it may use
+    const body = document.createElement("div");
+    body.className = "term-body";
+    this.el.appendChild(body);
+    this.term.open(body);
     try {
       const gl = new WebglAddon();
       gl.onContextLoss(() => gl.dispose());

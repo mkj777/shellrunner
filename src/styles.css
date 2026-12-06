@@ -197,6 +197,7 @@ button { font: inherit; color: inherit; }
 
 .term { padding: var(--space-3) var(--space-2) var(--space-5) var(--space-5); transition: opacity var(--duration-fast); }
 .term.dim { opacity: .75; }
+.term-body { height: 100%; overflow: hidden; }
 .term .xterm { height: 100%; }
 .term .xterm-viewport { background: transparent !important; }
 /* No scrollbar: the wheel still scrolls, and Claude scrolls its own view */
