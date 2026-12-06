@@ -1,0 +1,156 @@
+/* wmux Komponenten. Bausteine, die an mehreren Stellen vorkommen. Doku: docs/design-system.md */
+
+/* ---------- Icon-Knopf ---------- */
+.ib {
+  display: inline-grid;
+  place-items: center;
+  position: relative;
+  width: var(--size-control);
+  height: var(--size-control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: default;
+}
+.ib:hover:not(:disabled) { background: var(--color-bg-hover); color: var(--color-text); }
+.ib:disabled { color: var(--color-text-faint); }
+.ib.sm { width: var(--size-control-sm); height: var(--size-control-sm); }
+.ib.sm svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+.ib.narrow { width: 16px; margin-left: calc(-1 * var(--space-2)); }
+
+/* Kleiner Schließen-Knopf in Listen und Tabs */
+.xb {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--color-text-muted);
+}
+.xb:hover { background: var(--color-bg-control-hover); color: var(--color-text); }
+
+/* ---------- Eingabe ---------- */
+.input {
+  min-width: 0;
+  padding: 1px var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-input);
+  color: var(--color-text);
+  font: inherit;
+  outline: none;
+  user-select: text;
+}
+.input:focus { border-color: var(--color-accent); }
+
+/* ---------- Kleine Anzeigen ---------- */
+.kbd {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-xs);
+  background: var(--color-bg-track);
+  font: var(--text-xs) var(--font-mono);
+  white-space: nowrap;
+}
+.badge {
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+  font-size: 9.5px;
+  font-weight: var(--weight-bold);
+  line-height: 14px;
+  text-align: center;
+}
+.count {
+  padding: 0 5px;
+  border-radius: var(--radius-xs);
+  background: var(--color-bg-track);
+  color: var(--color-text-muted);
+  font-size: var(--text-2xs);
+}
+.dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.dot.green { background: var(--color-success); }
+.dot.amber { background: var(--color-warning); }
+.dot.red { background: var(--color-danger); }
+.dot.grey { background: var(--color-text-faint); }
+.dot.unread { background: var(--color-accent); }
+.dot.busy { background: var(--color-claude); animation: pulse 1.2s ease-in-out infinite; }
+
+/* ---------- Karte ---------- */
+.card {
+  padding: 9px var(--space-6) var(--space-5);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-raised);
+  transition: opacity var(--duration-base);
+}
+.card:hover { background: var(--color-bg-raised-hover); }
+
+/* ---------- Kontextmenü ---------- */
+.menu {
+  position: fixed;
+  z-index: var(--z-menu);
+  min-width: 220px;
+  max-width: 360px;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border-overlay);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-overlay);
+  box-shadow: var(--shadow-overlay);
+  font-size: var(--text-md);
+  outline: none;
+  animation: menu-in var(--duration-fast) var(--ease-out);
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  height: var(--size-menu-item);
+  padding: 0 var(--space-4) 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  text-align: left;
+}
+.menu-icon { display: grid; place-items: center; width: var(--size-icon); color: var(--color-text-muted); flex: none; }
+.menu-label { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.menu-hint { margin-left: var(--space-7); color: var(--color-text-faint); font-size: var(--text-xs); }
+.menu-item.active:not(:disabled) { background: var(--color-bg-selected); }
+.menu-item.active:not(:disabled) .menu-icon { color: var(--color-text); }
+.menu-item.danger .menu-icon, .menu-item.danger .menu-label { color: var(--color-danger); }
+.menu-item:disabled { color: var(--color-text-faint); }
+.menu-item:disabled .menu-icon { color: var(--color-text-faint); }
+.menu-sep { height: 1px; margin: var(--space-2) var(--space-3); background: var(--color-border-overlay); }
+
+/* ---------- Dialog ---------- */
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-overlay);
+  display: grid;
+  place-items: center;
+  background: var(--color-bg-backdrop);
+}
+.dialog {
+  width: 420px;
+  padding: 18px 22px;
+  border: 1px solid var(--color-border-overlay);
+  border-radius: var(--radius-window);
+  background: var(--color-bg-overlay);
+  box-shadow: var(--shadow-overlay);
+}
+.dialog h2 { margin: 0 0 var(--space-6); font-size: var(--text-xl); }
+.dialog p { margin: var(--space-6) 0 0; font-size: var(--text-sm); }
+
+/* ---------- Bewegung ---------- */
+@keyframes pulse { 50% { opacity: .35; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes menu-in { from { opacity: 0; transform: translateY(-2px) scale(.98); } }

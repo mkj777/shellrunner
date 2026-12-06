@@ -21,6 +21,12 @@ export function suppressBrowsers(on: boolean) {
   suppressed = on;
   for (const b of byLabel.values()) b.sync();
 }
+/** Fläche eines HTML-Elements über den Browsern (z. B. Kontextmenü): überdeckte Browser ausblenden */
+let occluder: DOMRect | null = null;
+export function setOccluder(r: DOMRect | null) {
+  occluder = r;
+  for (const b of byLabel.values()) b.sync();
+}
 export function syncBrowsers() {
   for (const b of byLabel.values()) b.sync();
 }
@@ -67,7 +73,7 @@ export class BrowserView {
         <button class="ib sm" data-b="back" title="Zurück">${icons.back}</button>
         <button class="ib sm" data-b="forward" title="Vor">${icons.forward}</button>
         <button class="ib sm" data-b="reload" title="Neu laden">${icons.refresh}</button>
-        <input class="b-url" spellcheck="false" placeholder="Adresse oder Suche" />
+        <input class="input b-url" spellcheck="false" placeholder="Adresse oder Suche" />
         <button class="ib sm" data-b="external" title="Im Standardbrowser öffnen">${icons.external}</button>
         <button class="ib sm" data-b="close" title="Browser schließen">${icons.close}</button>
       </div>
@@ -149,7 +155,8 @@ export class BrowserView {
   sync() {
     if (!this.created || this.disposed) return;
     const r = this.rect();
-    const visible = !suppressed && this.el.isConnected && this.surface.offsetParent !== null && r.w > 0 && r.h > 0;
+    const covered = !!occluder && occluder.left < r.x + r.w && occluder.right > r.x && occluder.top < r.y + r.h && occluder.bottom > r.y;
+    const visible = !suppressed && !covered && this.el.isConnected && this.surface.offsetParent !== null && r.w > 0 && r.h > 0;
     if (visible) {
       const key = `${r.x},${r.y},${r.w},${r.h}`;
       if (key !== this.lastRect) {

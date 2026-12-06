@@ -1,0 +1,94 @@
+/* wmux Design-Tokens. Einzige Quelle für Farben, Abstände, Radien, Schrift und Tiefe.
+   Komponenten und Layout verwenden nur diese Variablen. Doku: docs/design-system.md */
+
+:root {
+  /* Flächen, von hinten nach vorn */
+  --color-bg-canvas: #1e1e1e;        /* Terminal, Hauptfläche */
+  --color-bg-sidebar: #232325;       /* Seitenleiste, aktiver Tab */
+  --color-bg-raised: #2b2b2e;        /* Karten */
+  --color-bg-raised-hover: #303034;
+  --color-bg-overlay: #2c2c2f;       /* Menüs, Dialoge */
+  --color-bg-input: #1b1b1d;
+  --color-bg-hover: #2e2e31;
+  --color-bg-hover-subtle: rgba(255, 255, 255, .04);
+  --color-bg-selected: #353538;
+  --color-bg-control-hover: #45454a; /* kleine Schließen-Knöpfe */
+  --color-bg-track: #3a3a3e;         /* leere Balken, Zähler */
+  --color-bg-backdrop: rgba(0, 0, 0, .45);
+
+  /* Linien */
+  --color-border-subtle: #333336;    /* Trennlinien zwischen Leisten */
+  --color-border-window: #3a3a3d;    /* Fensterrand */
+  --color-border-overlay: #424246;   /* Rand von Menüs und Dialogen */
+  --color-divider: rgba(255, 255, 255, .1); /* zwischen geteilten Bereichen */
+
+  /* Text */
+  --color-text: #e6e6e8;
+  --color-text-secondary: #b9b9be;
+  --color-text-muted: #8e8e93;
+  --color-text-faint: #5a5a5f;
+  --color-text-on-accent: #ffffff;
+
+  /* Bedeutung */
+  --color-accent: #3d8bfd;           /* Auswahl, Fokus, ungelesen */
+  --color-success: #3fb950;          /* Limit < 50 % */
+  --color-warning: #f0b232;          /* Limit 50–84 % */
+  --color-danger: #f0605a;           /* Limit ab 85 %, Löschen */
+  --color-claude: #d97757;           /* Claude arbeitet */
+  --color-window-close: #c42b1c;     /* Windows-Schließen-Rot */
+
+  /* Abstände: 2-px-Raster */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 10px;
+  --space-6: 12px;
+  --space-7: 16px;
+  --space-8: 20px;
+
+  /* Radien */
+  --radius-xs: 4px;   /* Zähler, Kürzel */
+  --radius-sm: 6px;   /* kleine Knöpfe, Eingaben, Menüpunkte */
+  --radius-md: 8px;   /* Listeneinträge, Menüs */
+  --radius-lg: 10px;  /* Karten */
+  --radius-window: 12px;
+
+  /* Schrift */
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+  --text-2xs: 10.5px;
+  --text-xs: 11.5px;
+  --text-sm: 12.5px;
+  --text-md: 13px;
+  --text-lg: 13.5px;
+  --text-xl: 15px;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* Maße */
+  --size-titlebar: 36px;
+  --size-tabbar: 30px;
+  --size-control: 28px;
+  --size-control-sm: 24px;
+  --size-menu-item: 28px;
+  --size-icon: 16px;
+  --size-icon-sm: 14px;
+
+  /* Tiefe */
+  --shadow-overlay: 0 12px 32px rgba(0, 0, 0, .45), 0 2px 6px rgba(0, 0, 0, .3);
+
+  /* Bewegung */
+  --duration-fast: .12s;
+  --duration-base: .2s;
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+
+  /* Ebenen */
+  --z-divider: 2;
+  --z-sidebar-resize: 5;
+  --z-window-resize: 50;
+  --z-overlay: 90;
+  --z-menu: 100;
+}
