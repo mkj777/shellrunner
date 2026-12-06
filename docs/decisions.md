@@ -2,10 +2,10 @@
 
 - 2026-12-06 Tauri 2 with Rust and framework-free TypeScript; terminals with xterm.js over ConPTY (portable-pty).
 - 2026-12-06 Window without the Windows frame, transparent, 12 px rounding via CSS like macOS; Windows-style window controls at the top right.
-- 2026-12-06 Limits via Claude Code's OAuth usage endpoint; wmux only reads the token and never refreshes it.
+- 2026-12-06 Limits via Claude Code's OAuth usage endpoint; wslmux only reads the token and never refreshes it.
 - 2026-12-06 A workspace belongs to one account; its shells get the matching CLAUDE_CONFIG_DIR.
 - 2026-12-06 Browser panes as native child WebViews instead of iframes, because many sites forbid being embedded in an iframe.
-- 2026-12-06 Clicking a link opens it in wmux, Ctrl+click in the default browser.
+- 2026-12-06 Clicking a link opens it in wslmux, Ctrl+click in the default browser.
 - 2026-12-06 Split panes without gaps or rounding, only a 1 px line between them.
 - 2026-12-06 Lucide icons only, no hand-drawn ones.
 - 2026-12-06 Context menus as our own HTML component in the app's design instead of native Windows menus; covered browsers are hidden meanwhile.
@@ -17,13 +17,14 @@
 - 2026-12-06 Waiting terminals are counted per terminal (done = the title spinner stops, needs an answer = bell/OSC 9/OSC 777) and shown as a red number on the workspace; cleared on focus or typing.
 - 2026-12-06 Settings (font size, notifications) stored in localStorage.
 - 2026-12-06 Limits cached; after a 429 no requests for ten minutes. Limits load on start, on click, and when Claude finishes a turn in a workspace of that account (at most once a minute); no periodic API refresh.
-- 2026-12-06 Live limits come from the statusline: it writes Claude Code's rate_limits to wmux-limits.json in the account folder, wmux reads that file (free) and only falls back to the API.
-- 2026-12-06 Accounts are added in the app (name → ~/.claude-<name>, workspace with claude for the login), renamed and hidden in the settings; wmux never deletes an account folder.
+- 2026-12-06 Live limits come from the statusline: it writes Claude Code's rate_limits to wslmux-limits.json in the account folder, wslmux reads that file (free) and only falls back to the API.
+- 2026-12-06 Accounts are added in the app (name → ~/.claude-<name>, workspace with claude for the login), renamed and hidden in the settings; wslmux never deletes an account folder.
 - 2026-12-06 The workspace's CLAUDE_CONFIG_DIR is set again before every prompt, because rc files often export their own.
-- 2026-12-06 Terminals run in WSL2 with bash, because agents work most reliably there. Without WSL2, wmux shows a notice with the fix command (can be dismissed for good) and uses Git Bash, or PowerShell if Git Bash is missing. Shell choice removed from the settings.
+- 2026-12-06 Terminals run in WSL2 with bash, because agents work most reliably there. Without WSL2, wslmux shows a notice with the fix command (can be dismissed for good) and uses Git Bash, or PowerShell if Git Bash is missing. Shell choice removed from the settings.
 - 2026-12-06 Start folder for new workspaces is configurable (empty = home); tabs and splits stay in their workspace's folder.
 - 2026-12-06 Ubuntu's sudo notice when a WSL shell starts is filtered from the output, and the first prompt clears the screen once when the notice was printed (so a ConPTY repaint cannot bring it back), instead of creating ~/.sudo_as_admin_successful.
 - 2026-12-06 Auto-update via tauri-plugin-updater with GitHub releases (latest.json); installs only on click. Releases only from tags via CI, actions pinned by SHA, signing key only in the `release` environment.
 - 2026-12-06 Select fields, tooltips and the folder input as our own components in the app's design; no native `<select>` or `title` tooltips.
 - 2026-12-06 Project, UI, code comments and docs in English.
 - 2026-12-06 Terminal font matches Windows Terminal (Cascadia Mono 16 px, line height 1.2); the cell width is rounded to the nearest device pixel via letterSpacing, because xterm rounds it down and letters crowd at fractional scaling.
+- 2026-12-06 Renamed from wmux to wslmux. The bundle identifier (dev.wmux.app) and the localStorage keys stay, so installed apps keep their data and get updates.

@@ -148,7 +148,7 @@ pub fn browser_close(app: AppHandle, label: String) {
 /// On UI start: remove browsers of an earlier session (e.g. after a reload)
 #[tauri::command]
 pub fn browser_close_all(app: AppHandle, webview: Webview) {
-    // Only the main UI cleans up: if a browser pane loads wmux itself
+    // Only the main UI cleans up: if a browser pane loads wslmux itself
     // (e.g. localhost:1430), its start must not close all browsers.
     if webview.label() != "main" {
         return;

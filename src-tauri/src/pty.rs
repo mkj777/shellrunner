@@ -63,31 +63,31 @@ case "$d" in
 esac
 [ -n "$d" ] && cd "$d" 2>/dev/null
 # Ubuntu's /etc/bash.bashrc prints a sudo notice under exactly these conditions;
-# WMUX_HUSH makes the first prompt clear it (see PROMPT_COMMAND)
+# WSLMUX_HUSH makes the first prompt clear it (see PROMPT_COMMAND)
 if [ ! -e "$HOME/.sudo_as_admin_successful" ] && [ ! -e "$HOME/.hushlogin" ] && [ -x /usr/bin/sudo ]; then
-  case " $(groups 2>/dev/null) " in *" admin "*|*" sudo "*) export WMUX_HUSH=1 ;; esac
+  case " $(groups 2>/dev/null) " in *" admin "*|*" sudo "*) export WSLMUX_HUSH=1 ;; esac
 fi
 # Remember the workspace's account: rc files often export CLAUDE_CONFIG_DIR themselves,
 # so PROMPT_COMMAND sets it back after they ran
-[ -n "$CLAUDE_CONFIG_DIR" ] && export WMUX_ACCOUNT="$CLAUDE_CONFIG_DIR"
+[ -n "$CLAUDE_CONFIG_DIR" ] && export WSLMUX_ACCOUNT="$CLAUDE_CONFIG_DIR"
 exec bash -l"#;
 
 /// bash (WSL, Git Bash): reports the folder via OSC 7 after every prompt and keeps the
-/// workspace's account (WMUX_ACCOUNT) in CLAUDE_CONFIG_DIR, even if ~/.bashrc overwrote it.
-/// Before the first prompt of a WSL shell that printed Ubuntu's sudo notice (WMUX_HUSH), it clears
+/// workspace's account (WSLMUX_ACCOUNT) in CLAUDE_CONFIG_DIR, even if ~/.bashrc overwrote it.
+/// Before the first prompt of a WSL shell that printed Ubuntu's sudo notice (WSLMUX_HUSH), it clears
 /// the screen once. The UI already filters the notice out; clearing also removes it from ConPTY's
 /// buffer, so a repaint after a resize cannot bring it back.
-const PROMPT_COMMAND: &str = r#"[ -n "$WMUX_ACCOUNT" ] && export CLAUDE_CONFIG_DIR="$WMUX_ACCOUNT"; [ -n "$WMUX_HUSH" ] && { unset WMUX_HUSH; printf '\033[H\033[2J\033[3J'; }; printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-localhost}" "$PWD""#;
+const PROMPT_COMMAND: &str = r#"[ -n "$WSLMUX_ACCOUNT" ] && export CLAUDE_CONFIG_DIR="$WSLMUX_ACCOUNT"; [ -n "$WSLMUX_HUSH" ] && { unset WSLMUX_HUSH; printf '\033[H\033[2J\033[3J'; }; printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-localhost}" "$PWD""#;
 
 /// PowerShell: reports the folder via OSC 9;9 after every prompt (like Windows Terminal)
 const PWSH_INIT: &str = r#"
-$global:__wmuxPrompt = $function:prompt
+$global:__wslmuxPrompt = $function:prompt
 function global:prompt {
   $loc = $executionContext.SessionState.Path.CurrentLocation
   if ($loc.Provider.Name -eq 'FileSystem') {
     [Console]::Write("$([char]27)]9;9;`"$($loc.ProviderPath)`"$([char]27)\")
   }
-  & $global:__wmuxPrompt
+  & $global:__wslmuxPrompt
 }
 "#;
 
@@ -147,7 +147,7 @@ fn build_command(args: &SpawnArgs) -> Result<CommandBuilder, String> {
                 "sh",
                 "-c",
                 WSL_START,
-                "wmux",
+                "wslmux",
                 cwd.unwrap_or("~"),
             ]);
             // WSL passes these variables through to Linux
@@ -199,9 +199,9 @@ fn build_command(args: &SpawnArgs) -> Result<CommandBuilder, String> {
 
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
-    cmd.env("TERM_PROGRAM", "wmux");
+    cmd.env("TERM_PROGRAM", "wslmux");
     cmd.env("PROMPT_COMMAND", PROMPT_COMMAND);
-    // Never pass through a value wmux inherited: only the account's value counts
+    // Never pass through a value wslmux inherited: only the account's value counts
     let account_dir = match (&args.shell, args.config_dir.as_deref()) {
         (Shell::Wsl { .. }, Some(dir)) if dir.starts_with('/') => Some(dir),
         (Shell::Gitbash | Shell::Powershell, Some(dir)) if PathBuf::from(dir).is_dir() => Some(dir),

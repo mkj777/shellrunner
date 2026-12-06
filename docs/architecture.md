@@ -1,6 +1,6 @@
 # Architecture
 
-wmux is a Tauri 2 app: one Rust process with a WebView2 window. The UI is TypeScript without
+wslmux is a Tauri 2 app: one Rust process with a WebView2 window. The UI is TypeScript without
 a framework; the terminals are xterm.js.
 
 ```
@@ -16,7 +16,7 @@ Window "main" (frameless, transparent, 12 px rounding via CSS)
 | `wsl.rs` | Checks whether WSL2 is usable (`wsl -l -v`), picks the default distro (skipping docker-desktop, podman-machine, rancher-desktop) and finds the Linux home folder with its UNC path. |
 | `shells.rs` | Finds Git Bash (default install locations, otherwise next to `git.exe`) and PowerShell; `shell_env` tells the UI what is available. |
 | `pty.rs` | Terminals via ConPTY (`portable-pty`). The UI picks WSL2, otherwise Git Bash, otherwise PowerShell; Rust resolves the program paths itself. WSL: `wsl.exe -d <distro> --exec sh -c …` changes to the folder (Windows paths via `wslpath`) and starts `bash -l`; variables reach Linux through `WSLENV`. bash reports the folder via OSC 7 (`PROMPT_COMMAND`), which also sets `CLAUDE_CONFIG_DIR` back to the workspace's account in case `~/.bashrc` overwrote it, PowerShell via OSC 9;9. Output goes as raw bytes over a Tauri channel, process exit as the `pty-exit` event. |
-| `accounts.rs` | Finds Claude accounts (`.claude`, `.claude2`, `.claude-*`) in the WSL home and the Windows home, creates the folder for a new one (`.claude-<name>`), fetches limits and reads the statusline's `wmux-limits.json`. In WSL an account gets its `CLAUDE_CONFIG_DIR` as a Linux path; if it is only logged in on Windows, via `/mnt/<drive>/…`. |
+| `accounts.rs` | Finds Claude accounts (`.claude`, `.claude2`, `.claude-*`) in the WSL home and the Windows home, creates the folder for a new one (`.claude-<name>`), fetches limits and reads the statusline's `wslmux-limits.json`. In WSL an account gets its `CLAUDE_CONFIG_DIR` as a Linux path; if it is only logged in on Windows, via `/mnt/<drive>/…`. |
 | `browser.rs` | Creates, moves, shows and closes browser WebViews. Navigation and title go back as events. |
 
 The cleanup commands (`browser_close_all`, `pty_kill_all`) run when the UI starts and only
@@ -50,7 +50,7 @@ accept calls from the `main` WebView.
 Every `TermView` has an `attention` flag. It is set when Claude finishes (the braille spinner
 in the window title disappears) or signals via bell, OSC 9 or OSC 777, unless the user is
 looking at exactly that terminal. It is cleared on focus or input. The sidebar shows the
-number of flagged terminals per workspace. If wmux is not in front, a Windows notification
+number of flagged terminals per workspace. If wslmux is not in front, a Windows notification
 is shown as well.
 
 ### Browsers above the HTML
@@ -63,10 +63,10 @@ leaves 4 px free at the window edges (rounded corners, resize handles).
 
 `fetch_usage` reads the access token from `.credentials.json` and queries
 `api.anthropic.com/api/oauth/usage`, the same endpoint `/usage` in Claude Code uses.
-wmux never refreshes the token itself, so it never rotates Claude Code's refresh token away.
+wslmux never refreshes the token itself, so it never rotates Claude Code's refresh token away.
 Claude Code also passes the limits to the statusline. A statusline that writes them to
-`<config dir>/wmux-limits.json` (`{"at": <unix seconds>, "rate_limits": {…}}`) feeds wmux
-without any request: wmux reads that file on start, every 15 seconds and after each Claude
+`<config dir>/wslmux-limits.json` (`{"at": <unix seconds>, "rate_limits": {…}}`) feeds wslmux
+without any request: wslmux reads that file on start, every 15 seconds and after each Claude
 turn. The API is asked on start and on click when the file is missing or older than a minute,
 and after a turn when there is no fresh file, at most once a minute per account; after a 429
 there are no requests for ten minutes.
@@ -75,8 +75,8 @@ there are no requests for ten minutes.
 
 Accounts come from the config folders. "Add account" creates `~/.claude-<name>` (in WSL),
 opens a workspace for it and starts `claude` there with `CLAUDE_CONFIG_DIR` set; if Claude
-Code is missing, the shell asks to install it first. wmux looks for the new credentials every
-3 seconds until the login is done. Names and hidden accounts are wmux settings; folders are
+Code is missing, the shell asks to install it first. wslmux looks for the new credentials every
+3 seconds until the login is done. Names and hidden accounts are wslmux settings; folders are
 never deleted.
 
 ## Updates and releases

@@ -1,8 +1,8 @@
-# wmux
+# wslmux
 
 One window for many Claude Code sessions on Windows: workspaces in the sidebar, terminals and browsers side by side, and the limits of all your Claude accounts always in view.
 
-![wmux](docs/screenshot.png)
+![wslmux](docs/screenshot.png)
 
 ## Features
 
@@ -19,19 +19,19 @@ Download the installer from [Releases](../../releases) and run it.
 Requirements:
 
 - Windows 10 (build 19041 or later) or Windows 11 with WebView2 (included in Windows 11)
-- Recommended: WSL2 with a Linux distro, e.g. Ubuntu (`wsl --install` in PowerShell as administrator). Without it, wmux shows what to do on start and uses Git Bash or PowerShell until then.
-- [Claude Code](https://claude.com/claude-code) inside WSL; wmux offers to install it when you add an account
+- Recommended: WSL2 with a Linux distro, e.g. Ubuntu (`wsl --install` in PowerShell as administrator). Without it, wslmux shows what to do on start and uses Git Bash or PowerShell until then.
+- [Claude Code](https://claude.com/claude-code) inside WSL; wslmux offers to install it when you add an account
 
-First start: wmux finds accounts you are already logged in to (`~/.claude`, `~/.claude2`, `~/.claude-*`). To add one, click **Add account** in the sidebar or in the settings, give it a name and log in in the workspace that opens.
+First start: wslmux finds accounts you are already logged in to (`~/.claude`, `~/.claude2`, `~/.claude-*`). To add one, click **Add account** in the sidebar or in the settings, give it a name and log in in the workspace that opens.
 
-Live limits: Claude Code passes the current limits to your statusline. If your statusline script writes them to `wmux-limits.json` in the account's folder, wmux reads them from there instead of asking the API. In a Python statusline:
+Live limits: Claude Code passes the current limits to your statusline. If your statusline script writes them to `wslmux-limits.json` in the account's folder, wslmux reads them from there instead of asking the API. In a Python statusline:
 
 ```python
 import json, os, sys, time
 data = json.load(sys.stdin)
 if data.get("rate_limits"):
     cfg = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
-    with open(os.path.join(cfg, "wmux-limits.json"), "w") as f:
+    with open(os.path.join(cfg, "wslmux-limits.json"), "w") as f:
         json.dump({"at": int(time.time()), "rate_limits": data["rate_limits"]}, f)
 ```
 
@@ -57,7 +57,7 @@ cd src-tauri; cargo clippy --all-targets -- -D warnings; cargo test
 pnpm tauri build
 ```
 
-The installer ends up in `src-tauri\target\release\bundle\nsis\wmux_<version>_x64-setup.exe`, an MSI in `bundle\msi\`. For the update signature, `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` must be set.
+The installer ends up in `src-tauri\target\release\bundle\nsis\wslmux_<version>_x64-setup.exe`, an MSI in `bundle\msi\`. For the update signature, `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` must be set.
 
 Release: bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, commit, then
 

@@ -1,11 +1,11 @@
 [package]
-name = "wmux"
+name = "wslmux"
 version = "0.1.1"
 description = "Terminal multiplexer for Claude Code on Windows"
 edition = "2021"
 
 [lib]
-name = "wmux_lib"
+name = "wslmux_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

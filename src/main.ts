@@ -198,14 +198,14 @@ function showWslHint() {
   overlay.innerHTML = `<div class="dialog" role="alertdialog" aria-label="WSL2 missing">
     <div class="dialog-head"><h2>WSL2 recommended</h2><button class="ib sm" data-close-dialog title="Close">${icons.close}</button></div>
     <p>${esc(wsl.problem ?? "WSL2 is not ready.")}</p>
-    <p>Claude Code and other agents work most reliably on Linux, so wmux prefers to run terminals in WSL2 with bash.
-    Until then wmux uses <strong>${SHELL_NAMES[shellKind]}</strong>.</p>
+    <p>Claude Code and other agents work most reliably on Linux, so wslmux prefers to run terminals in WSL2 with bash.
+    Until then wslmux uses <strong>${SHELL_NAMES[shellKind]}</strong>.</p>
     ${
       wsl.fix
         ? `<div class="section-title">How to fix</div>
     <p>Open PowerShell as administrator and run:</p>
     <div class="field"><kbd class="kbd">${esc(wsl.fix)}</kbd><button class="ib sm" data-copy-fix title="Copy command">${icons.copy}</button></div>
-    <p class="muted">Then restart Windows if asked, and reopen wmux.</p>`
+    <p class="muted">Then restart Windows if asked, and reopen wslmux.</p>`
         : ""
     }
     <div class="dialog-actions"><button class="btn" data-dismiss-wsl>Don't show again</button><button class="btn primary" data-close-dialog>Later</button></div>
@@ -663,7 +663,7 @@ function render() {
 
   if (active) {
     $(".ws-title").textContent = wsName(active);
-    document.title = `${wsName(active)} – wmux`;
+    document.title = `${wsName(active)} – wslmux`;
 
     tabsEl.innerHTML = active.tabs
       .map((t) => {
@@ -891,7 +891,7 @@ function showSettings() {
     ${accountRows()}
     <div class="field"><span class="muted">Rename an account or hide it from the sidebar</span><button type="button" class="btn" data-add-account>Add account</button></div>
     <div class="section-title">Updates</div>
-    <div class="field" data-update-row><span data-update-label>wmux</span><button type="button" class="btn" data-update-btn>Check for updates</button></div>
+    <div class="field" data-update-row><span data-update-label>wslmux</span><button type="button" class="btn" data-update-btn>Check for updates</button></div>
     <div class="section-title">Keyboard shortcuts</div>
     <div class="shortcuts">${SHORTCUTS.map(([k, d]) => `<div class="row"><kbd class="kbd">${k}</kbd><span>${d}</span></div>`).join("")}</div>
   </div>`;
@@ -1146,7 +1146,7 @@ async function loadAccounts() {
 function showAddAccount() {
   overlay.innerHTML = `<div class="dialog" role="dialog" aria-label="Add account">
     <div class="dialog-head"><h2>Add Claude account</h2><button class="ib sm" data-close-dialog title="Close">${icons.close}</button></div>
-    <p>wmux opens a workspace for the new account and starts Claude Code there. Log in with
+    <p>wslmux opens a workspace for the new account and starts Claude Code there. Log in with
       <kbd class="kbd">/login</kbd> if it does not ask by itself; the limits show up in the sidebar once you are in.</p>
     <label class="field"><span>Name</span><input class="input" data-account-name spellcheck="false" placeholder="Work" /></label>
     <p class="muted" data-account-error hidden></p>
@@ -1262,10 +1262,10 @@ function scheduleSave() {
   saveTimer = window.setTimeout(saveState, 400);
 }
 
-/** Installing an update quits wmux and ends every terminal: ask while Claude runs anywhere, then save */
+/** Installing an update quits wslmux and ends every terminal: ask while Claude runs anywhere, then save */
 function confirmRestart(): boolean {
   const claude = workspaces.some((ws) => allViews(ws).some((v) => v.isClaude));
-  if (claude && !confirm("Installing the update restarts wmux and ends all terminals. Claude is still running. Install now?")) return false;
+  if (claude && !confirm("Installing the update restarts wslmux and ends all terminals. Claude is still running. Install now?")) return false;
   saveState();
   return true;
 }

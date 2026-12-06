@@ -12,7 +12,7 @@ const SIX_HOURS = 6 * 60 * 60 * 1000;
 let found: Update | null = null;
 let installing = false;
 let sidebar: HTMLElement | null = null;
-/** Installing quits wmux and ends every terminal, so the app may ask first */
+/** Installing quits wslmux and ends every terminal, so the app may ask first */
 let confirmInstall: () => boolean = () => true;
 /** Everyone who shows the update state (sidebar notice, settings row) */
 const listeners = new Set<(status: string | null) => void>();
@@ -54,7 +54,7 @@ async function install() {
       }
       if (e.event === "Finished") setStatus("Installing …");
     });
-    // On Windows the installer usually quits wmux itself; otherwise restart here
+    // On Windows the installer usually quits wslmux itself; otherwise restart here
     await relaunch();
   } catch (err) {
     installing = false;
@@ -65,7 +65,7 @@ async function install() {
 function renderSidebar() {
   if (!sidebar || !found) return;
   const host = sidebar;
-  host.innerHTML = `<span class="update-text">wmux ${found.version} is available</span>
+  host.innerHTML = `<span class="update-text">wslmux ${found.version} is available</span>
     <button class="btn primary sm" data-install>Install</button>`;
   host.hidden = false;
   const btn = host.querySelector<HTMLButtonElement>("[data-install]")!;
@@ -85,7 +85,7 @@ export async function mountUpdateSetting(row: HTMLElement) {
 
   const show = (status?: string) => {
     if (!row.isConnected) return;
-    label.textContent = status ?? (version ? `wmux ${version}` : "wmux");
+    label.textContent = status ?? (version ? `wslmux ${version}` : "wslmux");
     btn.disabled = installing;
     btn.classList.toggle("primary", !!found);
     btn.textContent = found ? `Install ${found.version}` : "Check for updates";
@@ -99,7 +99,7 @@ export async function mountUpdateSetting(row: HTMLElement) {
     btn.disabled = true;
     btn.textContent = "Checking …";
     try {
-      show((await checkForUpdate()) ? undefined : `wmux ${version} is up to date`);
+      show((await checkForUpdate()) ? undefined : `wslmux ${version} is up to date`);
     } catch {
       show("Could not check for updates");
     }
