@@ -50,7 +50,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgyNEZGNTdENUVBMjZCOUIKUldTYmE2SmVmZlZQZ2tYdE5Ybk5CUHRZUmxnVWtuMnc0MTUvUG9HWlkyVUF4eVU0THVZeTdoTnYK",
       "endpoints": [
-        "https://github.com/mkj777/wmux/releases/latest/download/latest.json"
+        "https://github.com/mkj777/wslmux/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"
