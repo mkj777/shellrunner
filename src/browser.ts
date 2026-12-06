@@ -114,7 +114,12 @@ export class BrowserView {
 
   private rect() {
     const r = this.surface.getBoundingClientRect();
-    return { x: r.left, y: r.top, w: r.width, h: r.height };
+    // Das native WebView ist eckig: an der unteren Fensterkante etwas Platz lassen,
+    // damit es nicht über die runde Fensterecke ragt (maximiert gibt es keine Rundung).
+    const rounded = !document.getElementById("app")?.classList.contains("maximized");
+    const atCorner = rounded && r.bottom >= window.innerHeight - 2 && r.right >= window.innerWidth - 2;
+    const inset = atCorner ? 4 : 0;
+    return { x: r.left, y: r.top, w: Math.max(1, r.width - inset), h: Math.max(1, r.height - inset) };
   }
 
   private async create() {

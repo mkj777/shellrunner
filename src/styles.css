@@ -292,13 +292,16 @@ input.rename {
 .stage { flex: 1; position: relative; min-height: 0; border-top: 1px solid var(--line); }
 .ws-stage, .tab-stage { position: absolute; inset: 0; display: none; }
 .ws-stage.visible, .tab-stage.visible { display: flex; }
-.tab-stage.multi { padding: 6px; }
 .split { display: flex; min-width: 0; min-height: 0; }
 .split.row { flex-direction: row; }
 .split.col { flex-direction: column; }
-.divider { flex: none; z-index: 2; }
-.split.row > .divider { width: 6px; cursor: col-resize; }
-.split.col > .divider { height: 6px; cursor: row-resize; }
+/* Nur eine feine Linie zwischen angrenzenden Bereichen; der Griff ist unsichtbar breiter */
+.divider { flex: none; z-index: 2; position: relative; background: rgba(255, 255, 255, .1); }
+.split.row > .divider { width: 1px; cursor: col-resize; }
+.split.col > .divider { height: 1px; cursor: row-resize; }
+.divider::before { content: ""; position: absolute; inset: 0; }
+.split.row > .divider::before { left: -3px; right: -3px; }
+.split.col > .divider::before { top: -3px; bottom: -3px; }
 
 .pane {
   flex: 1 1 0;
@@ -307,13 +310,7 @@ input.rename {
   position: relative;
   background: var(--bg-term);
 }
-.tab-stage.multi .pane {
-  border: 1px solid rgba(255, 255, 255, .08);
-  border-radius: 8px;
-  overflow: hidden;
-  transition: border-color .15s;
-}
-.tab-stage.multi .pane.focused { border-color: rgba(255, 255, 255, .2); }
+.tab-stage.multi .pane { overflow: hidden; }
 
 .term { padding: 6px 4px 4px 10px; transition: opacity .15s; }
 .term.dim { opacity: .75; }
@@ -353,8 +350,7 @@ input.rename {
   user-select: text;
 }
 .b-url:focus { border-color: var(--accent); }
-.b-surface { flex: 1; min-height: 0; margin: 0 4px 4px; background: #fff; border-radius: 0 0 6px 6px; }
-.tab-stage.multi .b-surface { margin: 0 3px 3px; border-radius: 0 0 5px 5px; }
+.b-surface { flex: 1; min-height: 0; background: var(--bg-term); }
 .spinning svg { animation: spin 1s linear infinite; }
 /* ---------- Menü, Hilfe ---------- */
 .hidden { display: none !important; }
