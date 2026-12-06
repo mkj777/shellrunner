@@ -84,10 +84,10 @@ never deleted.
 ## Updates and releases
 
 A tag `v<version>` starts `.github/workflows/release.yml`: check that the tag is on `main` and
-matches the version, check that CI passed for exactly this commit (lint, typecheck and tests are
-not run a second time), build the NSIS installer with `tauri-action`, sign it
+matches the version, build the NSIS installer with `tauri-action` while CI still runs, sign it
 with the private key from the `release` environment (their signatures go into `latest.json`),
-upload as a draft, smoke test (the app must run for 20 s), publish, then check that
+upload as a draft, smoke test (the app must run for 20 s), wait until CI passed for exactly this
+commit (lint, typecheck and tests are not run a second time; if CI fails, the draft stays), publish, then check that
 `releases/latest/download/latest.json` serves the new version. The app fetches `releases/latest/download/latest.json` and verifies
 the signature against the public key in `tauri.conf.json`. Rollback: delete the release or
 turn it back into a draft; the previous one then counts as `latest`.
