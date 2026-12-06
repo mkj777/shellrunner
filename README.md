@@ -44,7 +44,16 @@ cd src-tauri; cargo clippy --all-targets -- -D warnings; cargo test
 pnpm tauri build
 ```
 
-Der Installer liegt danach unter `src-tauri\target\release\bundle\nsis\wmux_<version>_x64-setup.exe`, ein MSI unter `bundle\msi\`.
+Der Installer liegt danach unter `src-tauri\target\release\bundle\nsis\wmux_<version>_x64-setup.exe`, ein MSI unter `bundle\msi\`. Für die Update-Signatur müssen `TAURI_SIGNING_PRIVATE_KEY` und `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` gesetzt sein.
+
+Release: Version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` und `package.json` erhöhen, committen, dann
+
+```powershell
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+Die Pipeline prüft, baut, signiert und veröffentlicht den Release. Installierte Apps bieten das Update danach selbst an.
 
 ## Danke
 

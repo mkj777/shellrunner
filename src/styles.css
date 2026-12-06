@@ -200,6 +200,20 @@ button { font: inherit; color: inherit; }
 .term .xterm-viewport::-webkit-scrollbar { width: 10px; }
 .term .xterm-viewport::-webkit-scrollbar-thumb { border: 3px solid var(--color-bg-canvas); border-radius: 5px; background: var(--color-bg-track); }
 .term .xterm-viewport::-webkit-scrollbar-track { background: transparent; }
+/* Hinweis auf ein Update, unten in der Seitenleiste */
+.update-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin: 0 var(--space-4) var(--space-4);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-raised);
+  font-size: var(--text-sm);
+}
+.update-bar[hidden] { display: none; }
+.update-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .ws-list::-webkit-scrollbar { width: 6px; }
 .ws-list::-webkit-scrollbar-thumb { border-radius: 3px; background: var(--color-bg-track); }
 

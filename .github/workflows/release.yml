@@ -1,0 +1,81 @@
+name: Release
+
+# Ein Release entsteht nur aus einem Tag v<version>, der zur Version in tauri.conf.json passt.
+# Ablauf: prüfen → bauen und signieren → als Entwurf hochladen → Smoke-Test → veröffentlichen.
+# Erst das Veröffentlichen macht das Update für installierte Apps sichtbar (releases/latest).
+# Zurückrollen: den kaputten Release löschen oder wieder als Entwurf markieren, dann zeigt
+# releases/latest auf den vorherigen und die Apps bleiben dort.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+
+      - name: Tag passt zur App-Version
+        shell: pwsh
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ("v$version" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} passt nicht zu Version $version" }
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: cargo clippy --all-targets -- -D warnings
+        working-directory: src-tauri
+      - run: cargo test
+        working-directory: src-tauri
+
+      - name: Bauen, signieren, als Entwurf hochladen
+        id: build
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: wmux ${{ github.ref_name }}
+          releaseDraft: true
+          generateReleaseNotes: true
+          uploadUpdaterJson: true
+          updaterJsonPreferNsis: true
+
+      - name: Smoke-Test (App startet und bleibt 20 s offen)
+        shell: pwsh
+        run: |
+          $p = Start-Process src-tauri/target/release/wmux.exe -PassThru
+          Start-Sleep -Seconds 20
+          if ($p.HasExited) { throw "wmux ist beim Start beendet worden (Exit $($p.ExitCode))" }
+          Stop-Process -Id $p.Id -Force
+
+      - name: Veröffentlichen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "${{ github.ref_name }}" --draft=false --latest
