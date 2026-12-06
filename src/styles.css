@@ -323,7 +323,7 @@ input.rename {
 .ws-list::-webkit-scrollbar-thumb { background: #3c3c40; border-radius: 3px; }
 
 /* Browser: der Platzhalter wird vom nativen WebView überdeckt.
-   4 px Abstand halten das eckige WebView innerhalb der runden Fensterecke. */
+   Den Abstand zu den Fensterkanten (runde Ecken, Griffe) hält BrowserView.rect() frei. */
 .browser { display: flex; flex-direction: column; }
 .b-bar {
   display: flex;

@@ -149,7 +149,12 @@ pub fn browser_close(app: AppHandle, label: String) {
 
 /// Beim Start der Oberfläche: Browser einer früheren Sitzung (z. B. nach Neuladen) entfernen
 #[tauri::command]
-pub fn browser_close_all(app: AppHandle) {
+pub fn browser_close_all(app: AppHandle, webview: Webview) {
+    // Nur die Hauptoberfläche räumt auf: lädt ein Browser-Bereich wmux selbst
+    // (z. B. localhost:1430), darf dessen Start nicht alle Browser schließen.
+    if webview.label() != "main" {
+        return;
+    }
     for (label, wv) in app.webviews() {
         if label != "main" {
             let _ = wv.close();
