@@ -74,8 +74,11 @@ Neue Werte kommen zuerst als Token dazu. Im Layout stehen keine festen Farben.
 | `.overlay`, `.dialog`, `.dialog-head` | Abgedunkelter Hintergrund mit Dialog und Kopfzeile mit Schließen |
 | `.section-title` | Abschnittsüberschrift im Dialog, Großbuchstaben, gedämpft |
 | `.field` | Zeile aus Beschriftung links und Bedienelement rechts |
-| `.select` | Auswahlliste im Stil von `.input` |
+| `.select-trigger` | Auswahl: Knopf mit Wert und Chevron; die Liste ist das Kontextmenü mit Häkchen am gewählten Wert. Kein natives `<select>`. |
 | `.toggle` | Schalter (Checkbox), an = Akzentfarbe |
+| `.input-group` | Eingabe mit angesetztem Knopf in einem Rahmen, z. B. Pfad und „Ordner wählen“ |
+| `.tooltip` | Tooltip im Stil der Menüs. Elemente bekommen einfach ein `title`; `src/tooltip.ts` zeigt es nach 450 ms unter dem Element (über eingebetteten Browsern darüber). Keine nativen Tooltips. |
+| `.update-bar` | Hinweis auf ein Update unten in der Seitenleiste, mit `.btn.primary.sm` |
 
 ### Kontextmenü
 

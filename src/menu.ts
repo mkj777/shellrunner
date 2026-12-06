@@ -21,10 +21,12 @@ export function closeMenu() {
   current?.close();
 }
 
-export function openMenu(items: MenuEntry[], at: { x: number; y: number }) {
+/** width: Menü genau so breit wie sein Auslöser (Auswahlfelder) */
+export function openMenu(items: MenuEntry[], at: { x: number; y: number; width?: number }) {
   closeMenu();
   const el = document.createElement("div");
   el.className = "menu";
+  if (at.width) el.style.minWidth = el.style.width = `${at.width}px`;
   el.tabIndex = -1;
   el.setAttribute("role", "menu");
 

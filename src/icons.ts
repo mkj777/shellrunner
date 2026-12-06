@@ -53,6 +53,7 @@ export const icons = {
   sidebar: svg(PanelLeft),
   plus: svg(Plus),
   chevron: svg(ChevronDown, { size: 12, stroke: 1.3 }),
+  chevronDown: svg(ChevronDown, { size: 14 }),
   back: svg(ArrowLeft),
   forward: svg(ArrowRight),
   folder: svg(Folder, { size: 17, stroke: 1.2, fill: "#4aa3f0", color: "#4aa3f0" }),

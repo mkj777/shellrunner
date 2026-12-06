@@ -8,6 +8,8 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { BrowserView, suppressBrowsers, syncBrowsers } from "./browser";
 import { icons } from "./icons";
 import { saveSettings, settings } from "./settings";
+import { startUpdateChecks } from "./update";
+import { initTooltips } from "./tooltip";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { type MenuEntry, closeMenu, openMenu } from "./menu";
 import { type ShellSpec, TermView } from "./terminal";
@@ -97,6 +99,7 @@ app.innerHTML = `
     </div>
     <div class="usage"></div>
     <div class="ws-list"></div>
+    <div class="update-bar" hidden></div>
     <div class="side-resize"></div>
   </aside>
   <main class="main">
@@ -871,24 +874,48 @@ function showSettings() {
     <div class="dialog-head"><h2>Einstellungen</h2><button class="ib sm" data-close-dialog title="Schließen">${icons.close}</button></div>
     <div class="section-title">Terminal</div>
     <label class="field"><span>Schriftgröße</span>
-      <select class="input select" data-setting="fontSize">${[11, 12, 13, 14, 15, 16, 18]
-        .map((n) => `<option value="${n}"${n === settings.fontSize ? " selected" : ""}>${n} px</option>`)
-        .join("")}</select></label>
+      <button type="button" class="select-trigger" data-pick-font aria-haspopup="menu"><span>${settings.fontSize} px</span>${icons.chevronDown}</button></label>
     <label class="field" title="Neue Workspaces starten hier; leer = Home"><span>Startordner</span>
-      <span class="field-row"><input class="input" data-setting="startDir" spellcheck="false" placeholder="${esc(home)}" value="${esc(settings.startDir)}" />
-      <button class="ib sm" data-pick-start title="Ordner wählen">${icons.folderOpen}</button></span></label>
+      <span class="input-group"><input data-setting="startDir" spellcheck="false" placeholder="${esc(home)}" value="${esc(settings.startDir)}" />
+      <button type="button" data-pick-start title="Ordner wählen">${icons.folderOpen}</button></span></label>
     <div class="section-title">Benachrichtigungen</div>
     <label class="field"><span>Windows-Benachrichtigung, wenn ein Terminal fertig ist oder eine Antwort braucht</span>
       <input type="checkbox" class="toggle" data-setting="notifications"${settings.notifications ? " checked" : ""} /></label>
     <div class="section-title">Tastenkürzel</div>
     <div class="shortcuts">${SHORTCUTS.map(([k, d]) => `<div class="row"><kbd class="kbd">${k}</kbd><span>${d}</span></div>`).join("")}</div>
-    <p class="muted">Rechtsklick auf Workspaces, Tabs und Terminals öffnet ein Menü. Doppelklick benennt um, Mittelklick schließt.</p>
   </div>`;
   setOverlay(true);
 }
 
+const FONT_SIZES = [11, 12, 13, 14, 15, 16, 18];
+
+function setFontSize(px: number) {
+  settings.fontSize = px;
+  saveSettings();
+  for (const ws of workspaces) for (const v of allViews(ws)) if (v.kind === "term") v.setFontSize(px);
+}
+
+overlay.addEventListener("click", (e) => {
+  const trigger = (e.target as HTMLElement).closest<HTMLElement>("[data-pick-font]");
+  if (!trigger) return;
+  e.preventDefault();
+  const r = trigger.getBoundingClientRect();
+  openMenu(
+    FONT_SIZES.map<MenuEntry>((n) => ({
+      text: `${n} px`,
+      icon: n === settings.fontSize ? icons.check : "",
+      action: () => {
+        setFontSize(n);
+        trigger.querySelector("span")!.textContent = `${n} px`;
+      },
+    })),
+    { x: r.left, y: r.bottom + 4, width: r.width },
+  );
+});
+
 overlay.addEventListener("click", async (e) => {
   if (!(e.target as HTMLElement).closest("[data-pick-start]")) return;
+  e.preventDefault();
   const dir = await openDialog({ directory: true, multiple: false, title: "Startordner für neue Workspaces" });
   if (typeof dir !== "string") return;
   settings.startDir = dir;
@@ -900,10 +927,6 @@ overlay.addEventListener("click", async (e) => {
 overlay.addEventListener("change", (e) => {
   const el = e.target as HTMLInputElement | HTMLSelectElement;
   switch (el.dataset.setting) {
-    case "fontSize":
-      settings.fontSize = Number(el.value);
-      for (const ws of workspaces) for (const v of allViews(ws)) if (v.kind === "term") v.setFontSize(settings.fontSize);
-      break;
     case "notifications":
       settings.notifications = (el as HTMLInputElement).checked;
       break;
@@ -1094,6 +1117,8 @@ async function boot() {
   home = (shellKind === "wsl" ? wsl.home : env?.windowsHome) ?? "~";
   accounts = await invoke<Account[]>("list_accounts", { wslUncHome: wsl.uncHome, wslHome: wsl.home }).catch(() => []);
   if (!wsl.ok && !settings.wslHintDismissed) showWslHint();
+  initTooltips();
+  startUpdateChecks($(".update-bar"));
 
   let saved: { sidebarHidden?: boolean; sidebarWidth?: number; active?: number; workspaces?: SavedWorkspace[] } = {};
   try {

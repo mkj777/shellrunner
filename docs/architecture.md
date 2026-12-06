@@ -29,9 +29,11 @@ nehmen nur Aufrufe aus der WebView `main` an.
 | `main.ts` | Zustand (Workspaces → Tabs → Baum aus Bereichen), Rendering, Tastenkürzel, Speichern |
 | `terminal.ts` | `TermView`: xterm.js plus PTY, Titel, Benachrichtigungen (Bell, OSC 9, OSC 777), Kopieren und Einfügen; blendet Ubuntus sudo-Hinweis beim Shell-Start aus |
 | `browser.ts` | `BrowserView`: Adressleiste und Platzhalter, über den das native WebView gelegt wird |
-| `menu.ts` | Kontextmenü im App-Design |
+| `menu.ts` | Kontextmenü im App-Design, auch als Liste für Auswahlfelder |
+| `tooltip.ts` | Tooltips im App-Design statt der nativen `title`-Tooltips |
 | `usage.ts` | Limits-Karten |
 | `settings.ts` | Einstellungen (Schriftgröße, Startordner, Benachrichtigungen) in localStorage |
+| `update.ts` | Auto-Update: prüft beim Start und alle 6 Stunden, Hinweis unten in der Seitenleiste, installiert auf Klick |
 | `icons.ts` | Lucide-Icons als SVG-Strings |
 | `styles/` | Design-System, siehe `design-system.md` |
 
@@ -63,6 +65,16 @@ Größenändern).
 `fetch_usage` liest den Access-Token aus `.credentials.json` und fragt
 `api.anthropic.com/api/oauth/usage` ab, denselben Endpunkt wie `/usage` in Claude Code.
 wmux erneuert den Token nie selbst, damit es Claude Code nicht den Refresh-Token wegrotiert.
+
+## Updates und Releases
+
+Ein Tag `v<version>` startet `.github/workflows/release.yml`: Version prüfen, Typprüfung,
+Clippy, Tests, Bauen mit `tauri-action`, Installer und `latest.json` mit dem privaten
+Schlüssel aus der Umgebung `release` signieren, als Entwurf hochladen, Smoke-Test (die App
+muss 20 s laufen), dann veröffentlichen. Die App fragt
+`releases/latest/download/latest.json` ab und prüft die Signatur gegen den öffentlichen
+Schlüssel in `tauri.conf.json`. Zurückrollen: den Release löschen oder wieder zum Entwurf
+machen, dann gilt der vorherige als `latest`.
 
 ## Rechte
 
