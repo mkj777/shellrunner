@@ -1,6 +1,6 @@
 [package]
 name = "wmux"
-version = "0.1.0"
+version = "0.1.1"
 description = "Terminal multiplexer for Claude Code on Windows"
 edition = "2021"
 
