@@ -1,34 +1,39 @@
 import "@xterm/xterm/css/xterm.css";
 import "./styles.css";
 import { invoke } from "@tauri-apps/api/core";
+import { LogicalPosition } from "@tauri-apps/api/dpi";
+import { Menu } from "@tauri-apps/api/menu";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-type ResizeDirection = Parameters<ReturnType<typeof getCurrentWindow>["startResizeDragging"]>[0];
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import {
-  isPermissionGranted,
-  requestPermission,
-  sendNotification,
-} from "@tauri-apps/plugin-notification";
+import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { BrowserView, suppressBrowsers, syncBrowsers } from "./browser";
 import { icons } from "./icons";
 import { TermView } from "./terminal";
 import { type Account, type UsageState, fetchUsage, renderUsageCard } from "./usage";
 
+type ResizeDirection = Parameters<ReturnType<typeof getCurrentWindow>["startResizeDragging"]>[0];
+
 // ---------- Modell ----------
 
+type Pane = TermView | BrowserView;
+
 type PaneNode =
-  | { kind: "term"; view: TermView }
+  | { kind: "leaf"; view: Pane }
   | { kind: "split"; dir: "row" | "col"; ratio: number; a: PaneNode; b: PaneNode };
 
 interface Tab {
   id: number;
+  customName: string | null;
   root: PaneNode;
-  active: TermView;
+  active: Pane;
   el: HTMLDivElement;
 }
 
 interface Workspace {
   id: number;
   customName: string | null;
+  pinned: boolean;
   accountId: string;
   tabs: Tab[];
   activeTab: Tab;
@@ -39,6 +44,7 @@ interface Workspace {
 
 interface SavedWorkspace {
   customName: string | null;
+  pinned?: boolean;
   accountId: string;
   cwd: string;
 }
@@ -56,7 +62,8 @@ let historyPos = -1;
 let nextId = 1;
 let sidebarHidden = false;
 let sidebarWidth = 270;
-let renaming: number | null = null;
+let renamingWs: number | null = null;
+let renamingTab: number | null = null;
 let notifyAllowed = false;
 
 // ---------- Grundgerüst ----------
@@ -105,15 +112,15 @@ app.innerHTML = `
     </header>
     <div class="tabbar">
       <div class="tabs"></div>
-      <button class="ib add-tab" data-act="new-tab" title="Neuer Tab (Strg+Umschalt+T)">${icons.plus}</button>
+      <button class="ib sm add-tab" data-act="new-tab" title="Neuer Tab (Strg+Umschalt+T)">${icons.plus}</button>
       <div class="grow"></div>
-      <button class="ib" data-act="new-tab" title="Neues Terminal (Strg+Umschalt+T)">${icons.terminal}</button>
-      <button class="ib" data-act="split-right" title="Rechts teilen (Strg+Umschalt+D)">${icons.splitRight}</button>
-      <button class="ib" data-act="split-down" title="Unten teilen (Strg+Umschalt+E)">${icons.splitDown}</button>
+      <button class="ib sm" data-act="new-tab" title="Neues Terminal (Strg+Umschalt+T)">${icons.terminal}</button>
+      <button class="ib sm" data-act="browser" title="Browser öffnen (Strg+Umschalt+G)">${icons.globe}</button>
+      <button class="ib sm" data-act="split-right" title="Rechts teilen (Strg+Umschalt+D)">${icons.splitRight}</button>
+      <button class="ib sm" data-act="split-down" title="Unten teilen (Strg+Umschalt+E)">${icons.splitDown}</button>
     </div>
     <div class="stage"></div>
   </main>
-  <div class="menu hidden"></div>
   <div class="overlay hidden"></div>
 `;
 
@@ -123,7 +130,6 @@ const usageEl = $(".usage");
 const wsList = $(".ws-list");
 const tabsEl = $(".tabs");
 const stage = $(".stage");
-const menu = $(".menu");
 const overlay = $(".overlay");
 
 // ---------- Hilfen ----------
@@ -145,8 +151,12 @@ function leaf(p: string): string {
   return parts[parts.length - 1] ?? p;
 }
 
-function views(node: PaneNode): TermView[] {
-  return node.kind === "term" ? [node.view] : [...views(node.a), ...views(node.b)];
+function views(node: PaneNode): Pane[] {
+  return node.kind === "leaf" ? [node.view] : [...views(node.a), ...views(node.b)];
+}
+
+function allViews(ws: Workspace): Pane[] {
+  return ws.tabs.flatMap((t) => views(t.root));
 }
 
 function accountOf(ws: Workspace): Account | undefined {
@@ -159,41 +169,77 @@ function wsCwd(ws: Workspace): string {
 
 function wsName(ws: Workspace): string {
   if (ws.customName) return ws.customName;
-  for (const v of [ws.activeTab.active, ...ws.tabs.flatMap((t) => views(t.root))]) {
+  for (const v of [ws.activeTab.active, ...allViews(ws)]) {
     if (v.isClaude && v.title) return v.title;
   }
-  return ws.activeTab.active.title || leaf(wsCwd(ws));
+  const a = ws.activeTab.active;
+  return (a.kind === "term" && a.title) || leaf(wsCwd(ws));
 }
 
 function tabName(tab: Tab): string {
-  return tab.active.title || leaf(tab.active.cwd);
+  const claude = [tab.active, ...views(tab.root)].find((v) => v.isClaude && v.title);
+  return tab.customName || claude?.title || tab.active.title || leaf(tab.active.cwd);
 }
 
-// ---------- Workspaces, Tabs, Panes ----------
+const findWs = (id: unknown) => workspaces.find((w) => w.id === Number(id));
 
-function newView(ws: Workspace, cwd: string): TermView {
+// ---------- Kontextmenüs (nativ, damit sie über eingebetteten Browsern liegen) ----------
+
+type MenuEntry = { text: string; action: () => void; enabled?: boolean; accelerator?: string } | "-";
+
+async function popup(items: MenuEntry[], at?: { x: number; y: number }) {
+  const menu = await Menu.new({
+    items: items.map((i) =>
+      i === "-"
+        ? { item: "Separator" as const }
+        : { text: i.text, enabled: i.enabled ?? true, accelerator: i.accelerator, action: () => i.action() },
+    ),
+  });
+  await menu.popup(at ? new LogicalPosition(at.x, at.y) : undefined);
+}
+
+// ---------- Workspaces, Tabs, Bereiche ----------
+
+function wsChanged(ws: Workspace) {
+  const busy = allViews(ws).some((v) => v.busy);
+  if (ws.wasBusy && !busy && (ws !== active || !document.hasFocus())) ws.unread++;
+  ws.wasBusy = busy;
+  scheduleRender();
+  scheduleSave();
+}
+
+function focusPane(ws: Workspace, view: Pane) {
+  const tab = ws.tabs.find((t) => views(t.root).includes(view));
+  if (tab && tab.active !== view) {
+    tab.active = view;
+    markActivePane(tab);
+    scheduleRender();
+  }
+}
+
+function newTerm(ws: Workspace, cwd: string): TermView {
   const acc = accountOf(ws);
   const view: TermView = new TermView({
     cwd,
     configDir: acc && !acc.isDefault ? acc.configDir : null,
     isAppShortcut,
-    onChange: () => {
-      const busy = ws.tabs.some((t) => views(t.root).some((v) => v.busy));
-      if (ws.wasBusy && !busy && (ws !== active || !document.hasFocus())) ws.unread++;
-      ws.wasBusy = busy;
-      scheduleRender();
-      scheduleSave();
-    },
+    onChange: () => wsChanged(ws),
     onNotify: (title, body) => notify(ws, title, body),
     onExit: () => closeView(ws, view),
-    onFocus: () => {
-      const tab = ws.tabs.find((t) => views(t.root).includes(view));
-      if (tab && tab.active !== view) {
-        tab.active = view;
-        markActivePane(tab);
-        scheduleRender();
-      }
-    },
+    onFocus: () => focusPane(ws, view),
+    onLink: (uri) => openLink(ws, view, uri),
+    onContextMenu: (v) => termMenu(ws, v),
+  });
+  return view;
+}
+
+function newBrowser(ws: Workspace, url: string, cwd: string): BrowserView {
+  const view: BrowserView = new BrowserView({
+    url,
+    cwd,
+    onChange: () => scheduleRender(),
+    onFocus: () => focusPane(ws, view),
+    onClose: () => closeView(ws, view),
   });
   return view;
 }
@@ -201,22 +247,27 @@ function newView(ws: Workspace, cwd: string): TermView {
 function newTab(ws: Workspace, cwd: string): Tab {
   const el = document.createElement("div");
   el.className = "tab-stage";
-  const tab: Tab = { id: nextId++, root: null!, active: null!, el };
-  const view = newView(ws, cwd);
-  tab.root = { kind: "term", view };
-  tab.active = view;
+  const view = newTerm(ws, cwd);
+  const tab: Tab = { id: nextId++, customName: null, root: { kind: "leaf", view }, active: view, el };
   ws.el.appendChild(el);
   layoutTab(tab);
   return tab;
 }
 
-function createWorkspace(opts: { cwd?: string; accountId?: string; customName?: string | null; activate?: boolean }) {
+function createWorkspace(opts: {
+  cwd?: string;
+  accountId?: string;
+  customName?: string | null;
+  pinned?: boolean;
+  activate?: boolean;
+}) {
   const el = document.createElement("div");
   el.className = "ws-stage";
   stage.appendChild(el);
   const ws: Workspace = {
     id: nextId++,
     customName: opts.customName ?? null,
+    pinned: !!opts.pinned,
     accountId: opts.accountId ?? active?.accountId ?? accounts[0]?.id ?? "",
     tabs: [],
     activeTab: null!,
@@ -228,9 +279,22 @@ function createWorkspace(opts: { cwd?: string; accountId?: string; customName?: 
   ws.tabs.push(tab);
   ws.activeTab = tab;
   workspaces.push(ws);
+  sortPinned();
   if (opts.activate !== false) activate(ws);
   scheduleSave();
   return ws;
+}
+
+function sortPinned() {
+  const sorted = [...workspaces.filter((w) => w.pinned), ...workspaces.filter((w) => !w.pinned)];
+  workspaces.splice(0, workspaces.length, ...sorted);
+}
+
+function togglePin(ws: Workspace) {
+  ws.pinned = !ws.pinned;
+  sortPinned();
+  scheduleRender();
+  scheduleSave();
 }
 
 function activate(ws: Workspace, fromHistory = false) {
@@ -258,7 +322,7 @@ function showTab(ws: Workspace, tab: Tab) {
 
 function layoutTab(tab: Tab) {
   const build = (node: PaneNode): HTMLElement => {
-    if (node.kind === "term") return node.view.el;
+    if (node.kind === "leaf") return node.view.el;
     const box = document.createElement("div");
     box.className = `split ${node.dir}`;
     const a = build(node.a);
@@ -272,11 +336,11 @@ function layoutTab(tab: Tab) {
       div.setPointerCapture(e.pointerId);
       const rect = box.getBoundingClientRect();
       const move = (ev: PointerEvent) => {
-        const r =
-          node.dir === "row" ? (ev.clientX - rect.left) / rect.width : (ev.clientY - rect.top) / rect.height;
+        const r = node.dir === "row" ? (ev.clientX - rect.left) / rect.width : (ev.clientY - rect.top) / rect.height;
         node.ratio = Math.min(0.85, Math.max(0.15, r));
         a.style.flex = `${node.ratio} 1 0`;
         b.style.flex = `${1 - node.ratio} 1 0`;
+        syncBrowsers();
       };
       const up = () => {
         div.removeEventListener("pointermove", move);
@@ -291,25 +355,23 @@ function layoutTab(tab: Tab) {
   const rootEl = build(tab.root);
   rootEl.style.flex = "1 1 0";
   tab.el.replaceChildren(rootEl);
+  tab.el.classList.toggle("multi", tab.root.kind === "split");
   markActivePane(tab);
 }
 
 function markActivePane(tab: Tab) {
   const all = views(tab.root);
-  for (const v of all) v.el.classList.toggle("dim", all.length > 1 && v !== tab.active);
+  for (const v of all) {
+    v.el.classList.toggle("dim", all.length > 1 && v !== tab.active && v.kind === "term");
+    v.el.classList.toggle("focused", all.length > 1 && v === tab.active);
+  }
 }
 
-function split(dir: "row" | "col") {
-  const ws = active;
-  if (!ws) return;
-  const tab = ws.activeTab;
-  const target = tab.active;
-  const view = newView(ws, target.cwd);
+/** Neuen Bereich neben `target` einsetzen */
+function insertPane(ws: Workspace, tab: Tab, target: Pane, view: Pane, dir: "row" | "col") {
   const replace = (node: PaneNode): PaneNode => {
-    if (node.kind === "term")
-      return node.view === target
-        ? { kind: "split", dir, ratio: 0.5, a: node, b: { kind: "term", view } }
-        : node;
+    if (node.kind === "leaf")
+      return node.view === target ? { kind: "split", dir, ratio: 0.5, a: node, b: { kind: "leaf", view } } : node;
     return { ...node, a: replace(node.a), b: replace(node.b) };
   };
   tab.root = replace(tab.root);
@@ -318,19 +380,43 @@ function split(dir: "row" | "col") {
   showTab(ws, tab);
 }
 
-function closeView(ws: Workspace, view: TermView) {
+function split(dir: "row" | "col", ws = active, target?: Pane) {
+  if (!ws) return;
+  const tab = ws.activeTab;
+  const t = target ?? tab.active;
+  insertPane(ws, tab, t, newTerm(ws, t.cwd), dir);
+}
+
+function openBrowser(ws = active, url = "about:blank") {
+  if (!ws) return;
+  const tab = ws.activeTab;
+  insertPane(ws, tab, tab.active, newBrowser(ws, url, tab.active.cwd), "row");
+}
+
+/** Link aus einem Terminal: im Browser-Bereich desselben Tabs öffnen, sonst rechts daneben */
+function openLink(ws: Workspace, from: Pane, uri: string) {
+  const tab = ws.tabs.find((t) => views(t.root).includes(from)) ?? ws.activeTab;
+  const existing = views(tab.root).find((v): v is BrowserView => v.kind === "browser");
+  if (existing) {
+    existing.navigate(uri);
+    return;
+  }
+  insertPane(ws, tab, from, newBrowser(ws, uri, from.cwd), "row");
+}
+
+function closeView(ws: Workspace, view: Pane) {
   const tab = ws.tabs.find((t) => views(t.root).includes(view));
   if (!tab) return;
   view.dispose();
-  if (tab.root.kind === "term") return closeTab(ws, tab, true);
+  if (tab.root.kind === "leaf") return closeTab(ws, tab, true);
   const remove = (node: PaneNode): PaneNode => {
-    if (node.kind === "term") return node;
-    if (node.a.kind === "term" && node.a.view === view) return node.b;
-    if (node.b.kind === "term" && node.b.view === view) return node.a;
+    if (node.kind === "leaf") return node;
+    if (node.a.kind === "leaf" && node.a.view === view) return node.b;
+    if (node.b.kind === "leaf" && node.b.view === view) return node.a;
     return { ...node, a: remove(node.a), b: remove(node.b) };
   };
   tab.root = remove(tab.root);
-  tab.active = views(tab.root)[0];
+  tab.active = views(tab.root).find((v) => v.kind === "term") ?? views(tab.root)[0];
   layoutTab(tab);
   if (ws === active && ws.activeTab === tab) showTab(ws, tab);
   scheduleRender();
@@ -339,6 +425,7 @@ function closeView(ws: Workspace, view: TermView) {
 function closeTab(ws: Workspace, tab: Tab, alreadyDisposed = false) {
   if (!alreadyDisposed) for (const v of views(tab.root)) v.dispose();
   const idx = ws.tabs.indexOf(tab);
+  if (idx < 0) return;
   ws.tabs.splice(idx, 1);
   tab.el.remove();
   if (ws.tabs.length === 0) return removeWorkspace(ws);
@@ -346,9 +433,9 @@ function closeTab(ws: Workspace, tab: Tab, alreadyDisposed = false) {
   scheduleRender();
 }
 
-function closeWorkspace(ws: Workspace) {
-  const all = ws.tabs.flatMap((t) => views(t.root));
-  if (all.some((v) => v.isClaude) && !confirm(`„${wsName(ws)}“ schließen? Claude läuft dort noch.`)) return;
+function closeWorkspace(ws: Workspace, ask = true) {
+  const all = allViews(ws);
+  if (ask && all.some((v) => v.isClaude) && !confirm(`„${wsName(ws)}“ schließen? Claude läuft dort noch.`)) return;
   for (const v of all) v.dispose();
   removeWorkspace(ws);
 }
@@ -379,6 +466,68 @@ function closeActivePane() {
   else closeWorkspace(active);
 }
 
+function addTab(ws: Workspace) {
+  const tab = newTab(ws, wsCwd(ws));
+  ws.tabs.push(tab);
+  showTab(ws, tab);
+}
+
+// ---------- Kontextmenüs der einzelnen Elemente ----------
+
+function wsMenu(ws: Workspace) {
+  const others = workspaces.filter((w) => w !== ws && !w.pinned);
+  popup([
+    { text: "Umbenennen", accelerator: "Ctrl+Shift+R", action: () => startRenameWs(ws) },
+    { text: ws.pinned ? "Lösen" : "Anheften", action: () => togglePin(ws) },
+    "-",
+    { text: "Neuer Tab", action: () => (activate(ws), addTab(ws)) },
+    { text: "Im Explorer zeigen", action: () => revealItemInDir(wsCwd(ws)).catch(() => {}) },
+    ...(accounts.length > 1
+      ? accounts.map<MenuEntry>((a) => ({
+          text: `Neue Shells mit ${a.name}${a.id === ws.accountId ? "  ✓" : ""}`,
+          action: () => {
+            ws.accountId = a.id;
+            scheduleRender();
+            scheduleSave();
+          },
+        }))
+      : []),
+    "-",
+    { text: "Andere schließen", enabled: others.length > 0, action: () => others.forEach((w) => closeWorkspace(w, false)) },
+    { text: "Schließen", action: () => closeWorkspace(ws) },
+  ]);
+}
+
+function tabMenu(ws: Workspace, tab: Tab) {
+  const others = ws.tabs.filter((t) => t !== tab);
+  popup([
+    { text: "Umbenennen", action: () => startRenameTab(ws, tab) },
+    { text: "Rechts teilen", action: () => (showTab(ws, tab), split("row", ws)) },
+    { text: "Unten teilen", action: () => (showTab(ws, tab), split("col", ws)) },
+    { text: "Browser daneben", action: () => (showTab(ws, tab), openBrowser(ws)) },
+    "-",
+    { text: "Andere Tabs schließen", enabled: others.length > 0, action: () => others.forEach((t) => closeTab(ws, t)) },
+    { text: "Tab schließen", action: () => closeTab(ws, tab) },
+  ]);
+}
+
+function termMenu(ws: Workspace, v: TermView) {
+  focusPane(ws, v);
+  const sel = v.term.hasSelection();
+  popup([
+    { text: "Kopieren", accelerator: "Ctrl+Shift+C", enabled: sel, action: () => v.copySelection() },
+    { text: "Einfügen", accelerator: "Ctrl+V", action: () => v.paste() },
+    { text: "Alles auswählen", action: () => v.term.selectAll() },
+    { text: "Leeren", action: () => v.term.clear() },
+    "-",
+    { text: "Rechts teilen", accelerator: "Ctrl+Shift+D", action: () => split("row", ws, v) },
+    { text: "Unten teilen", accelerator: "Ctrl+Shift+E", action: () => split("col", ws, v) },
+    { text: "Browser daneben", accelerator: "Ctrl+Shift+G", action: () => openBrowser(ws) },
+    "-",
+    { text: "Bereich schließen", accelerator: "Ctrl+Shift+W", action: () => closeView(ws, v) },
+  ]);
+}
+
 // ---------- Benachrichtigungen ----------
 
 function notify(ws: Workspace, title: string | null, body: string | null) {
@@ -407,34 +556,32 @@ function render() {
   app.classList.toggle("sidebar-hidden", sidebarHidden);
   sidebar.style.width = `${sidebarWidth}px`;
 
-  // Limits
   usageEl.innerHTML = accounts.map((a) => renderUsageCard(a, usage.get(a.id))).join("");
 
-  // Workspace-Liste
   const multi = accounts.length > 1;
-  wsList.innerHTML = workspaces
-    .map((ws) => {
-      const busy = ws.tabs.some((t) => views(t.root).some((v) => v.busy));
-      const dot = busy ? `<span class="dot busy"></span>` : ws.unread ? `<span class="dot unread"></span>` : "";
-      const acc = accountOf(ws);
-      const label =
-        renaming === ws.id
-          ? `<input class="rename" value="${esc(wsName(ws))}" />`
-          : `<span class="ws-name">${esc(wsName(ws))}</span>`;
-      return `<div class="ws-item${ws === active ? " active" : ""}" data-ws="${ws.id}">
-        <div class="ws-line">${dot}${label}
-          ${multi && acc ? `<span class="acc">${esc(acc.name.replace("Claude ", "c"))}</span>` : ""}
-          <button class="ws-close" data-close-ws="${ws.id}" title="Schließen">${icons.close}</button>
-        </div>
-        ${shortPath(wsCwd(ws)) !== wsName(ws) ? `<div class="ws-path">${esc(shortPath(wsCwd(ws)))}</div>` : ""}
-      </div>`;
-    })
-    .join("");
-  const input = wsList.querySelector<HTMLInputElement>("input.rename");
-  if (input && document.activeElement !== input) {
-    input.focus();
-    input.select();
-  }
+  let html = "";
+  workspaces.forEach((ws, i) => {
+    if (i > 0 && workspaces[i - 1].pinned && !ws.pinned) html += `<div class="ws-sep"></div>`;
+    const busy = allViews(ws).some((v) => v.busy);
+    const dot = busy ? `<span class="dot busy"></span>` : ws.unread ? `<span class="dot unread"></span>` : "";
+    const acc = accountOf(ws);
+    const name = wsName(ws);
+    const path = shortPath(wsCwd(ws));
+    const label =
+      renamingWs === ws.id
+        ? `<input class="rename" value="${esc(name)}" />`
+        : `<span class="ws-name">${esc(name)}</span>`;
+    html += `<div class="ws-item${ws === active ? " active" : ""}${ws.pinned ? " pinned" : ""}" data-ws="${ws.id}">
+      <div class="ws-line">${dot}${label}
+        ${ws.pinned ? `<span class="pin" title="Angeheftet">${icons.pin}</span>` : ""}
+        ${multi && acc ? `<span class="acc">${esc(acc.name.replace("Claude ", "c"))}</span>` : ""}
+        ${ws.pinned ? "" : `<button class="ws-close" data-close-ws="${ws.id}" title="Schließen">${icons.close}</button>`}
+      </div>
+      ${path !== name ? `<div class="ws-path">${esc(path)}</div>` : ""}
+    </div>`;
+  });
+  wsList.innerHTML = html;
+  focusRenameInput(wsList);
 
   const unread = workspaces.reduce((n, w) => n + (w.unread ? 1 : 0), 0);
   const badge = $(".bell .badge");
@@ -443,152 +590,197 @@ function render() {
   $<HTMLButtonElement>('[data-act="back"]').disabled = historyPos <= 0;
   $<HTMLButtonElement>('[data-act="forward"]').disabled = historyPos >= history.length - 1;
 
-  if (!active) return;
-  $(".ws-title").textContent = wsName(active);
-  document.title = `${wsName(active)} – wmux`;
+  if (active) {
+    $(".ws-title").textContent = wsName(active);
+    document.title = `${wsName(active)} – wmux`;
 
-  tabsEl.innerHTML = active.tabs
-    .map((t) => {
-      const v = t.active;
-      const ico = v.isClaude ? `<span class="claude-ico${v.busy ? " spin" : ""}">✳</span>` : `<span class="term-ico">${icons.terminal}</span>`;
-      const n = views(t.root).length;
-      return `<div class="tab${t === active!.activeTab ? " active" : ""}" data-tab="${t.id}" title="${esc(tabName(t))}">
-        ${ico}<span class="tab-name">${esc(tabName(t))}</span>${n > 1 ? `<span class="panes">${n}</span>` : ""}
-        <button class="tab-close" data-close-tab="${t.id}">${icons.close}</button>
-      </div>`;
-    })
-    .join("");
+    tabsEl.innerHTML = active.tabs
+      .map((t) => {
+        const v = t.active;
+        const ico =
+          v.kind === "browser"
+            ? `<span class="term-ico">${icons.globe}</span>`
+            : v.isClaude
+              ? `<span class="claude-ico${v.busy ? " spin" : ""}">✳</span>`
+              : `<span class="term-ico">${icons.terminal}</span>`;
+        const n = views(t.root).length;
+        const label =
+          renamingTab === t.id
+            ? `<input class="rename" value="${esc(tabName(t))}" />`
+            : `<span class="tab-name">${esc(tabName(t))}</span>`;
+        return `<div class="tab${t === active!.activeTab ? " active" : ""}" data-tab="${t.id}" title="${esc(tabName(t))}">
+          ${ico}${label}${n > 1 ? `<span class="panes">${n}</span>` : ""}
+          <button class="tab-close" data-close-tab="${t.id}">${icons.close}</button>
+        </div>`;
+      })
+      .join("");
+    focusRenameInput(tabsEl);
+  }
+  syncBrowsers();
 }
 
-// ---------- Interaktion ----------
-
-function startRename(ws: Workspace) {
-  renaming = ws.id;
-  if (sidebarHidden) {
-    sidebarHidden = false;
+function focusRenameInput(root: HTMLElement) {
+  const input = root.querySelector<HTMLInputElement>("input.rename");
+  if (input && document.activeElement !== input) {
+    input.focus();
+    input.select();
   }
+}
+
+// ---------- Umbenennen ----------
+
+function startRenameWs(ws: Workspace) {
+  renamingWs = ws.id;
+  sidebarHidden = false;
+  scheduleRender();
+}
+
+function startRenameTab(ws: Workspace, tab: Tab) {
+  if (ws !== active) activate(ws);
+  renamingTab = tab.id;
   scheduleRender();
 }
 
 function finishRename(value: string | null) {
-  const ws = workspaces.find((w) => w.id === renaming);
-  renaming = null;
-  if (ws && value !== null) {
-    const v = value.trim();
-    ws.customName = v ? v : null;
-    scheduleSave();
+  const v = value?.trim();
+  if (renamingWs !== null && value !== null) {
+    const ws = findWs(renamingWs);
+    if (ws) ws.customName = v || null;
   }
+  if (renamingTab !== null && value !== null) {
+    const tab = workspaces.flatMap((w) => w.tabs).find((t) => t.id === renamingTab);
+    if (tab) tab.customName = v || null;
+  }
+  renamingWs = renamingTab = null;
+  scheduleSave();
   scheduleRender();
   active?.activeTab.active.focus();
 }
 
-wsList.addEventListener("focusout", (e) => {
-  const t = e.target as HTMLElement;
-  if (t.matches("input.rename")) finishRename((t as HTMLInputElement).value);
-});
-wsList.addEventListener("keydown", (e) => {
-  const t = e.target as HTMLInputElement;
-  if (!t.matches("input.rename")) return;
-  if (e.key === "Enter") t.blur();
-  if (e.key === "Escape") {
-    renaming = null;
-    finishRename(null);
-  }
-});
+for (const root of [wsList, tabsEl]) {
+  root.addEventListener("focusout", (e) => {
+    const t = e.target as HTMLInputElement;
+    if (t.matches("input.rename") && (renamingWs !== null || renamingTab !== null)) finishRename(t.value);
+  });
+  root.addEventListener("keydown", (e) => {
+    const t = e.target as HTMLInputElement;
+    if (!t.matches("input.rename")) return;
+    e.stopPropagation();
+    if (e.key === "Enter") t.blur();
+    if (e.key === "Escape") finishRename(null);
+  });
+}
+
+// ---------- Interaktion ----------
 
 wsList.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
   const close = t.closest<HTMLElement>("[data-close-ws]");
   if (close) {
-    const ws = workspaces.find((w) => w.id === Number(close.dataset.closeWs));
+    const ws = findWs(close.dataset.closeWs);
     if (ws) closeWorkspace(ws);
     return;
   }
   if (t.matches("input")) return;
-  const item = t.closest<HTMLElement>("[data-ws]");
-  const ws = item && workspaces.find((w) => w.id === Number(item.dataset.ws));
+  const ws = findWs(t.closest<HTMLElement>("[data-ws]")?.dataset.ws);
   if (ws) activate(ws);
 });
 wsList.addEventListener("dblclick", (e) => {
-  const item = (e.target as HTMLElement).closest<HTMLElement>("[data-ws]");
-  const ws = item && workspaces.find((w) => w.id === Number(item.dataset.ws));
-  if (ws) startRename(ws);
+  const ws = findWs((e.target as HTMLElement).closest<HTMLElement>("[data-ws]")?.dataset.ws);
+  if (ws) startRenameWs(ws);
 });
 wsList.addEventListener("auxclick", (e) => {
   if (e.button !== 1) return;
-  const item = (e.target as HTMLElement).closest<HTMLElement>("[data-ws]");
-  const ws = item && workspaces.find((w) => w.id === Number(item.dataset.ws));
-  if (ws) closeWorkspace(ws);
+  const ws = findWs((e.target as HTMLElement).closest<HTMLElement>("[data-ws]")?.dataset.ws);
+  if (ws && !ws.pinned) closeWorkspace(ws);
 });
+wsList.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  const ws = findWs((e.target as HTMLElement).closest<HTMLElement>("[data-ws]")?.dataset.ws);
+  if (ws) wsMenu(ws);
+  else
+    popup([
+      { text: "Neuer Workspace", action: () => action("new-ws") },
+      { text: "Ordner öffnen…", action: () => pickFolder() },
+    ]);
+});
+
 $(".ws-title").addEventListener("dblclick", (e) => {
   e.stopPropagation();
-  if (active) startRename(active);
+  if (active) startRenameWs(active);
 });
+
+function tabFromEvent(e: Event): Tab | undefined {
+  const id = Number((e.target as HTMLElement).closest<HTMLElement>("[data-tab]")?.dataset.tab);
+  return active?.tabs.find((x) => x.id === id);
+}
 
 tabsEl.addEventListener("click", (e) => {
-  if (!active) return;
-  const t = e.target as HTMLElement;
-  const close = t.closest<HTMLElement>("[data-close-tab]");
-  const id = Number((close ?? t.closest<HTMLElement>("[data-tab]"))?.dataset[close ? "closeTab" : "tab"]);
-  const tab = active.tabs.find((x) => x.id === id);
+  if (!active || (e.target as HTMLElement).matches("input")) return;
+  const tab = tabFromEvent(e);
   if (!tab) return;
-  if (close) closeTab(active, tab);
+  if ((e.target as HTMLElement).closest("[data-close-tab]")) closeTab(active, tab);
   else showTab(active, tab);
 });
-tabsEl.addEventListener("auxclick", (e) => {
-  if (e.button !== 1 || !active) return;
-  const id = Number((e.target as HTMLElement).closest<HTMLElement>("[data-tab]")?.dataset.tab);
-  const tab = active.tabs.find((x) => x.id === id);
-  if (tab) closeTab(active, tab);
+tabsEl.addEventListener("dblclick", (e) => {
+  const tab = tabFromEvent(e);
+  if (tab && active) startRenameTab(active, tab);
 });
+tabsEl.addEventListener("auxclick", (e) => {
+  const tab = tabFromEvent(e);
+  if (e.button === 1 && tab && active) closeTab(active, tab);
+});
+tabsEl.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  const tab = tabFromEvent(e);
+  if (tab && active) tabMenu(active, tab);
+});
+$(".tabbar").addEventListener("contextmenu", (e) => e.preventDefault());
 
 usageEl.addEventListener("click", (e) => {
-  const id = (e.target as HTMLElement).closest<HTMLElement>("[data-acc]")?.dataset.acc;
-  const acc = accounts.find((a) => a.id === id);
+  const acc = accounts.find((a) => a.id === (e.target as HTMLElement).closest<HTMLElement>("[data-acc]")?.dataset.acc);
   if (acc) refreshUsage(acc);
 });
 
-function openMenu(anchor: HTMLElement) {
-  const r = anchor.getBoundingClientRect();
-  const items = [
-    ...accounts.map(
-      (a) => `<button data-menu="ws:${esc(a.id)}">Neuer Workspace · ${esc(a.name)}${a.subscription ? ` <span class="muted">${esc(a.subscription)}</span>` : ""}</button>`,
-    ),
-    `<div class="sep"></div>`,
-    `<button data-menu="folder">Ordner öffnen…</button>`,
-    `<button data-menu="tab">Neuer Tab</button>`,
-  ];
-  menu.innerHTML = items.join("");
-  menu.style.left = `${r.left}px`;
-  menu.style.top = `${r.bottom + 4}px`;
-  menu.classList.remove("hidden");
-}
-
-menu.addEventListener("click", async (e) => {
-  const cmd = (e.target as HTMLElement).closest<HTMLElement>("[data-menu]")?.dataset.menu;
-  menu.classList.add("hidden");
-  if (!cmd) return;
-  if (cmd.startsWith("ws:")) createWorkspace({ cwd: home, accountId: cmd.slice(3) });
-  else if (cmd === "tab") action("new-tab");
-  else if (cmd === "folder") pickFolder();
+// Standard-Kontextmenü des WebViews überall sonst unterdrücken
+document.addEventListener("contextmenu", (e) => {
+  if (!(e.target as HTMLElement).closest("input")) e.preventDefault();
 });
+
+function newMenu(anchor: HTMLElement) {
+  const r = anchor.getBoundingClientRect();
+  popup(
+    [
+      ...accounts.map<MenuEntry>((a) => ({
+        text: `Neuer Workspace · ${a.name}${a.subscription ? ` (${a.subscription})` : ""}`,
+        action: () => createWorkspace({ cwd: home, accountId: a.id }),
+      })),
+      "-",
+      { text: "Ordner öffnen…", accelerator: "Ctrl+Shift+O", action: () => pickFolder() },
+      { text: "Neuer Tab", accelerator: "Ctrl+Shift+T", action: () => action("new-tab") },
+      { text: "Browser öffnen", accelerator: "Ctrl+Shift+G", action: () => openBrowser() },
+    ],
+    { x: r.left, y: r.bottom + 4 },
+  );
+}
 
 async function pickFolder() {
   const dir = await openDialog({ directory: true, multiple: false, title: "Ordner für den Workspace" });
   if (typeof dir === "string") createWorkspace({ cwd: dir });
 }
 
-document.addEventListener("pointerdown", (e) => {
-  if (!menu.classList.contains("hidden") && !menu.contains(e.target as Node)) menu.classList.add("hidden");
-});
-
-overlay.addEventListener("click", () => overlay.classList.add("hidden"));
+function setOverlay(open: boolean) {
+  overlay.classList.toggle("hidden", !open);
+  suppressBrowsers(open);
+}
+overlay.addEventListener("click", () => setOverlay(false));
 
 function showHelp() {
   const rows: [string, string][] = [
     ["Strg+Umschalt+N", "Neuer Workspace"],
     ["Strg+Umschalt+O", "Workspace aus Ordner"],
     ["Strg+Umschalt+T", "Neuer Tab"],
+    ["Strg+Umschalt+G", "Browser daneben"],
     ["Strg+Umschalt+D", "Rechts teilen"],
     ["Strg+Umschalt+E", "Unten teilen"],
     ["Strg+Umschalt+W", "Bereich / Tab schließen"],
@@ -598,13 +790,13 @@ function showHelp() {
     ["Strg+Umschalt+R", "Workspace umbenennen"],
     ["Strg+Umschalt+B", "Seitenleiste ein/aus"],
     ["Strg+Umschalt+C / V", "Kopieren / Einfügen"],
-    ["Rechtsklick", "Kopieren (mit Auswahl) / Einfügen"],
+    ["Klick / Strg+Klick auf Link", "In wmux / im Standardbrowser"],
     ["Umschalt+Enter", "Neue Zeile in Claude"],
   ];
   overlay.innerHTML = `<div class="help"><h2>Tastenkürzel</h2>${rows
     .map(([k, d]) => `<div class="row"><kbd>${k}</kbd><span>${d}</span></div>`)
-    .join("")}<p class="muted">Doppelklick auf einen Workspace benennt ihn um, Mittelklick schließt.</p></div>`;
-  overlay.classList.remove("hidden");
+    .join("")}<p class="muted">Rechtsklick auf Workspaces, Tabs und Terminals öffnet ein Menü. Doppelklick benennt um, Mittelklick schließt.</p></div>`;
+  setOverlay(true);
 }
 
 function action(act: string, el?: HTMLElement) {
@@ -623,28 +815,23 @@ function action(act: string, el?: HTMLElement) {
       createWorkspace({ cwd: active ? wsCwd(active) : home });
       break;
     case "new-menu":
-      if (el) openMenu(el);
+      if (el) newMenu(el);
       break;
     case "back":
-      if (historyPos > 0) {
-        historyPos--;
-        const ws = workspaces.find((w) => w.id === history[historyPos]);
-        if (ws) activate(ws, true);
-      }
+    case "forward": {
+      const d = act === "back" ? -1 : 1;
+      const pos = historyPos + d;
+      if (pos < 0 || pos >= history.length) break;
+      historyPos = pos;
+      const ws = findWs(history[pos]);
+      if (ws) activate(ws, true);
       break;
-    case "forward":
-      if (historyPos < history.length - 1) {
-        historyPos++;
-        const ws = workspaces.find((w) => w.id === history[historyPos]);
-        if (ws) activate(ws, true);
-      }
-      break;
+    }
     case "new-tab":
-      if (active) {
-        const tab = newTab(active, wsCwd(active));
-        active.tabs.push(tab);
-        showTab(active, tab);
-      }
+      if (active) addTab(active);
+      break;
+    case "browser":
+      openBrowser();
       break;
     case "split-right":
       split("row");
@@ -675,7 +862,6 @@ app.addEventListener("click", (e) => {
   if (btn) action(btn.dataset.act!, btn);
 });
 
-// Fensterränder zum Größe ändern
 app.querySelectorAll<HTMLElement>(".resize").forEach((h) =>
   h.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || app.classList.contains("maximized")) return;
@@ -684,13 +870,13 @@ app.querySelectorAll<HTMLElement>(".resize").forEach((h) =>
   }),
 );
 
-// Breite der Seitenleiste ziehen
 $(".side-resize").addEventListener("pointerdown", (e) => {
   const h = e.currentTarget as HTMLElement;
   h.setPointerCapture(e.pointerId);
   const move = (ev: PointerEvent) => {
     sidebarWidth = Math.min(480, Math.max(200, ev.clientX - sidebar.getBoundingClientRect().left));
     sidebar.style.width = `${sidebarWidth}px`;
+    syncBrowsers();
   };
   const up = () => {
     h.removeEventListener("pointermove", move);
@@ -711,11 +897,12 @@ function shortcutFor(e: KeyboardEvent): (() => void) | null {
       n: () => action("new-ws"),
       o: () => pickFolder(),
       t: () => action("new-tab"),
+      g: () => openBrowser(),
       d: () => action("split-right"),
       e: () => action("split-down"),
       w: () => closeActivePane(),
       b: () => action("toggle-sidebar"),
-      r: () => active && startRename(active),
+      r: () => active && startRenameWs(active),
       arrowup: () => cycleWorkspace(-1),
       arrowdown: () => cycleWorkspace(1),
       tab: () => cycleTab(-1),
@@ -750,10 +937,10 @@ window.addEventListener(
   "keydown",
   (e) => {
     if (e.key === "Escape" && !overlay.classList.contains("hidden")) {
-      overlay.classList.add("hidden");
+      setOverlay(false);
       return;
     }
-    if ((e.target as HTMLElement).matches?.("input.rename")) return;
+    if ((e.target as HTMLElement).matches?.("input")) return;
     const fn = shortcutFor(e);
     if (fn) {
       e.preventDefault();
@@ -786,6 +973,7 @@ function scheduleSave() {
       active: active ? workspaces.indexOf(active) : 0,
       workspaces: workspaces.map<SavedWorkspace>((w) => ({
         customName: w.customName,
+        pinned: w.pinned,
         accountId: w.accountId,
         cwd: wsCwd(w),
       })),
@@ -807,7 +995,9 @@ async function boot() {
   sidebarHidden = !!saved.sidebarHidden;
   sidebarWidth = saved.sidebarWidth ?? sidebarWidth;
 
-  const list = saved.workspaces?.length ? saved.workspaces : [{ customName: null, accountId: accounts[0]?.id ?? "", cwd: home }];
+  const list = saved.workspaces?.length
+    ? saved.workspaces
+    : [{ customName: null, accountId: accounts[0]?.id ?? "", cwd: home }];
   for (const w of list) createWorkspace({ ...w, activate: false });
   activate(workspaces[Math.min(saved.active ?? 0, workspaces.length - 1)]);
 
@@ -830,6 +1020,7 @@ async function boot() {
     const max = await win.isMaximized();
     app.classList.toggle("maximized", max);
     $('[data-act="max"]').innerHTML = max ? icons.winRestore : icons.winMax;
+    syncBrowsers();
   };
   win.onResized(syncMax);
   syncMax();

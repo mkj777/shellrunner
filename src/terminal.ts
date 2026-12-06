@@ -39,6 +39,8 @@ export interface TermOptions {
   onNotify: (title: string | null, body: string | null) => void;
   onExit: () => void;
   onFocus: () => void;
+  onLink: (uri: string, e: MouseEvent) => void;
+  onContextMenu: (view: TermView) => void;
 }
 
 const SPINNER = /^[⠀-⣿✳✻✽✶✢·*•◐◓◑◒]+\s*/u;
@@ -49,6 +51,7 @@ listen<{ id: number }>("pty-exit", (e) => byPty.get(e.payload.id)?.handleExit())
 let uid = 0;
 
 export class TermView {
+  readonly kind = "term" as const;
   readonly uid = ++uid;
   readonly el: HTMLDivElement;
   readonly term: Terminal;
@@ -68,7 +71,7 @@ export class TermView {
   constructor(private opts: TermOptions) {
     this.cwd = opts.cwd;
     this.el = document.createElement("div");
-    this.el.className = "term";
+    this.el.className = "pane term";
     this.term = new Terminal({
       fontFamily: '"Cascadia Mono", "JetBrains Mono", Consolas, monospace',
       fontSize: 13,
@@ -81,7 +84,7 @@ export class TermView {
       windowsPty: { backend: "conpty", buildNumber: 26100 },
     });
     this.term.loadAddon(this.fit);
-    this.term.loadAddon(new WebLinksAddon((_e, uri) => openUrl(uri)));
+    this.term.loadAddon(new WebLinksAddon((e, uri) => (e.ctrlKey ? openUrl(uri) : this.opts.onLink(uri, e))));
 
     this.term.onTitleChange((t) => {
       this.rawTitle = t;
@@ -119,10 +122,7 @@ export class TermView {
     this.term.attachCustomKeyEventHandler((e) => this.handleKey(e));
     this.el.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      if (this.term.hasSelection()) {
-        writeText(this.term.getSelection());
-        this.term.clearSelection();
-      } else this.paste();
+      this.opts.onContextMenu(this);
     });
     this.el.addEventListener("focusin", () => this.opts.onFocus());
 
@@ -219,7 +219,13 @@ export class TermView {
     this.term.focus();
   }
 
-  private async paste() {
+  copySelection() {
+    if (!this.term.hasSelection()) return;
+    writeText(this.term.getSelection());
+    this.term.clearSelection();
+  }
+
+  async paste() {
     const text = await readText().catch(() => "");
     if (text) this.term.paste(text);
     else this.send("\x16"); // kein Text: Ctrl+V durchreichen (z. B. Bild für Claude)

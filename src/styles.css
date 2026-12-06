@@ -70,6 +70,8 @@ button { font: inherit; color: inherit; }
 .ib:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
 .ib:disabled { color: var(--faint); }
 .ib.narrow { width: 16px; margin-left: -4px; }
+.ib.sm { width: 24px; height: 24px; border-radius: 6px; }
+.ib.sm svg { width: 14px; height: 14px; }
 
 /* ---------- Seitenleiste ---------- */
 .sidebar {
@@ -87,8 +89,8 @@ button { font: inherit; color: inherit; }
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 46px;
-  padding: 0 10px;
+  height: 36px;
+  padding: 0 8px;
   flex: none;
 }
 .plus-group { display: inline-flex; align-items: center; }
@@ -170,6 +172,8 @@ button { font: inherit; color: inherit; }
 .ws-item.active .ws-name { font-weight: 500; }
 .ws-path { color: var(--muted); font-size: 12px; margin-top: 1px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .acc { color: var(--faint); font-size: 11px; font-weight: 600; }
+.pin { display: grid; color: var(--muted); }
+.ws-sep { height: 1px; background: var(--line); margin: 6px 4px; }
 .ws-close {
   display: none;
   width: 18px; height: 18px;
@@ -204,7 +208,7 @@ input.rename {
 .header {
   display: flex;
   align-items: stretch;
-  height: 46px;
+  height: 36px;
   flex: none;
   border-bottom: 1px solid var(--line);
   padding-left: 6px;
@@ -224,16 +228,16 @@ input.rename {
 .folder { display: grid; flex: none; pointer-events: none; }
 .ws-title {
   font-weight: 650;
-  font-size: 14.5px;
+  font-size: 13.5px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.winctl { display: flex; align-self: flex-start; }
+.winctl { display: flex; align-self: stretch; }
 .winctl button {
   width: 46px;
-  height: 34px;
+  height: 100%;
   border: 0;
   background: transparent;
   color: #cfcfd3;
@@ -248,26 +252,27 @@ input.rename {
 .tabbar {
   display: flex;
   align-items: center;
-  height: 38px;
+  height: 30px;
   flex: none;
-  padding-right: 10px;
+  padding-right: 8px;
   gap: 2px;
 }
 .tabs { display: flex; height: 100%; min-width: 0; overflow: hidden; }
 .tab {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   height: 100%;
-  padding: 0 8px 0 14px;
-  max-width: 260px;
-  min-width: 120px;
+  padding: 0 6px 0 12px;
+  max-width: 240px;
+  min-width: 110px;
   color: var(--muted);
   border-right: 1px solid var(--line);
 }
 .tab:hover { color: var(--text); background: rgba(255, 255, 255, .025); }
 .tab.active { color: var(--text); background: #232325; }
-.tab-name { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
+.tab-name { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12.5px; }
+.tab input.rename { font-size: 12.5px; padding: 0 4px; }
 .panes { font-size: 10.5px; color: var(--muted); background: #3a3a3e; border-radius: 4px; padding: 0 5px; }
 .claude-ico { color: var(--claude); font-size: 15px; line-height: 1; }
 .claude-ico.spin { display: inline-block; animation: spin 2.4s linear infinite; }
@@ -283,30 +288,35 @@ input.rename {
 .tab-close:hover { background: #45454a; color: var(--text); }
 .add-tab { margin-left: 4px; }
 
-/* ---------- Terminals ---------- */
+/* ---------- Bereiche ---------- */
 .stage { flex: 1; position: relative; min-height: 0; border-top: 1px solid var(--line); }
 .ws-stage, .tab-stage { position: absolute; inset: 0; display: none; }
 .ws-stage.visible, .tab-stage.visible { display: flex; }
+.tab-stage.multi { padding: 6px; }
 .split { display: flex; min-width: 0; min-height: 0; }
 .split.row { flex-direction: row; }
 .split.col { flex-direction: column; }
-.divider { flex: none; background: var(--line); z-index: 2; }
-.split.row > .divider { width: 1px; cursor: col-resize; box-shadow: 0 0 0 3px transparent; }
-.split.col > .divider { height: 1px; cursor: row-resize; }
-.split > .divider::after { content: ""; position: relative; display: block; }
-.split.row > .divider { padding: 0 2px; margin: 0 -2px; background-clip: content-box; }
-.split.col > .divider { padding: 2px 0; margin: -2px 0; background-clip: content-box; }
+.divider { flex: none; z-index: 2; }
+.split.row > .divider { width: 6px; cursor: col-resize; }
+.split.col > .divider { height: 6px; cursor: row-resize; }
 
-.term {
+.pane {
   flex: 1 1 0;
   min-width: 0;
   min-height: 0;
-  padding: 6px 4px 4px 10px;
-  background: var(--bg-term);
   position: relative;
-  transition: opacity .15s;
+  background: var(--bg-term);
 }
-.term.dim { opacity: .72; }
+.tab-stage.multi .pane {
+  border: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 8px;
+  overflow: hidden;
+  transition: border-color .15s;
+}
+.tab-stage.multi .pane.focused { border-color: rgba(255, 255, 255, .2); }
+
+.term { padding: 6px 4px 4px 10px; transition: opacity .15s; }
+.term.dim { opacity: .75; }
 .term .xterm { height: 100%; }
 .term .xterm-viewport { background: transparent !important; }
 .term .xterm-viewport::-webkit-scrollbar { width: 10px; }
@@ -315,31 +325,39 @@ input.rename {
 .ws-list::-webkit-scrollbar { width: 6px; }
 .ws-list::-webkit-scrollbar-thumb { background: #3c3c40; border-radius: 3px; }
 
+/* Browser: der Platzhalter wird vom nativen WebView überdeckt.
+   4 px Abstand halten das eckige WebView innerhalb der runden Fensterecke. */
+.browser { display: flex; flex-direction: column; }
+.b-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 0 6px;
+  flex: none;
+  background: #252527;
+  border-bottom: 1px solid var(--line);
+}
+.b-url {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  margin: 0 6px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: #1b1b1d;
+  color: var(--text);
+  font: 12px var(--ui);
+  outline: none;
+  user-select: text;
+}
+.b-url:focus { border-color: var(--accent); }
+.b-surface { flex: 1; min-height: 0; margin: 0 4px 4px; background: #fff; border-radius: 0 0 6px 6px; }
+.tab-stage.multi .b-surface { margin: 0 3px 3px; border-radius: 0 0 5px 5px; }
+.spinning svg { animation: spin 1s linear infinite; }
 /* ---------- Menü, Hilfe ---------- */
 .hidden { display: none !important; }
-.menu {
-  position: fixed;
-  z-index: 100;
-  min-width: 230px;
-  padding: 5px;
-  background: #2c2c2f;
-  border: 1px solid #424246;
-  border-radius: 10px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
-}
-.menu button {
-  display: block;
-  width: 100%;
-  text-align: left;
-  padding: 6px 10px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-}
-.menu button:hover { background: var(--accent); color: #fff; }
-.menu button:hover .muted { color: #dfe9ff; }
-.menu .sep { height: 1px; background: #424246; margin: 4px 6px; }
-
 .overlay {
   position: absolute;
   inset: 0;

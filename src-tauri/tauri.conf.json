@@ -23,7 +23,8 @@
         "decorations": false,
         "transparent": true,
         "shadow": false,
-        "resizable": true
+        "resizable": true,
+        "theme": "Dark"
       }
     ],
     "security": {

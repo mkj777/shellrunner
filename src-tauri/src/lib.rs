@@ -1,4 +1,5 @@
 mod accounts;
+mod browser;
 mod pty;
 
 pub fn run() {
@@ -16,6 +17,13 @@ pub fn run() {
             accounts::list_accounts,
             accounts::fetch_usage,
             accounts::home_dir,
+            browser::browser_open,
+            browser::browser_bounds,
+            browser::browser_visible,
+            browser::browser_navigate,
+            browser::browser_action,
+            browser::browser_focus,
+            browser::browser_close,
         ])
         .run(tauri::generate_context!())
         .expect("wmux konnte nicht starten");
