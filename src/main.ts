@@ -13,7 +13,7 @@ import { initTooltips } from "./tooltip";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { type MenuEntry, closeMenu, menuOpen, openMenu } from "./menu";
 import { type ShellSpec, TermView } from "./terminal";
-import { type Account, type UsageState, fetchUsage, renderUsageCard } from "./usage";
+import { type Account, type UsageState, fetchUsage, renderNoAccount, renderUsageCard, statuslineUsage } from "./usage";
 
 type ResizeDirection = Parameters<ReturnType<typeof getCurrentWindow>["startResizeDragging"]>[0];
 
@@ -54,7 +54,12 @@ const STORE = "wmux.state.v1";
 const USAGE_STORE = "wmux.usage.v1";
 const win = getCurrentWindow();
 
+/** Visible accounts (sidebar, menus) */
 let accounts: Account[] = [];
+/** All accounts, including hidden ones, which workspaces may still use */
+let allAccounts: Account[] = [];
+/** Accounts being added: folder exists, login still running */
+const pendingAccounts: Account[] = [];
 const usage = new Map<string, UsageState>();
 /** Home folder: Linux home in WSL (e.g. /home/max), otherwise the Windows user folder */
 let home = "~";
@@ -226,7 +231,7 @@ function allViews(ws: Workspace): Pane[] {
 }
 
 function accountOf(ws: Workspace): Account | undefined {
-  return accounts.find((a) => a.id === ws.accountId) ?? accounts[0];
+  return [...allAccounts, ...pendingAccounts].find((a) => a.id === ws.accountId) ?? accounts[0];
 }
 
 function wsCwd(ws: Workspace): string {
@@ -599,12 +604,9 @@ function attentionCount(ws: Workspace): number {
 
 /** A terminal reports in. Not flagged if the user is looking at it (active pane, window in front). */
 function notify(ws: Workspace, view: TermView, kind: "done" | "input", title: string | null, body: string | null) {
-  // Claude finished a turn: this account's limits changed, so refresh them (at most once a minute)
+  // Claude finished a turn: this account's limits changed
   const acc = accountOf(ws);
-  if (kind === "done" && acc) {
-    const u = usage.get(acc.id);
-    if (!u?.loading && (!u?.fetchedAt || Date.now() - u.fetchedAt > 60_000)) refreshUsage(acc);
-  }
+  if (kind === "done" && acc) afterTurn(acc);
   const focused = document.hasFocus();
   const watching = focused && ws === active && ws.activeTab.active === view;
   if (watching) return;
@@ -632,7 +634,7 @@ function render() {
   app.classList.toggle("sidebar-hidden", sidebarHidden);
   sidebar.style.width = `${sidebarWidth}px`;
 
-  usageEl.innerHTML = accounts.map((a) => renderUsageCard(a, usage.get(a.id))).join("");
+  usageEl.innerHTML = accounts.length ? accounts.map((a) => renderUsageCard(a, usage.get(a.id))).join("") : renderNoAccount();
 
   let html = "";
   workspaces.forEach((ws, i) => {
@@ -807,6 +809,7 @@ tabsEl.addEventListener("contextmenu", (e) => {
 $(".tabbar").addEventListener("contextmenu", (e) => e.preventDefault());
 
 usageEl.addEventListener("click", (e) => {
+  if ((e.target as HTMLElement).closest("[data-add-account]")) return showAddAccount();
   const acc = accounts.find((a) => a.id === (e.target as HTMLElement).closest<HTMLElement>("[data-acc]")?.dataset.acc);
   if (acc) refreshUsage(acc);
 });
@@ -884,6 +887,9 @@ function showSettings() {
     <div class="section-title">Notifications</div>
     <label class="field"><span>Windows notification when a terminal is done or needs an answer</span>
       <input type="checkbox" class="toggle" data-setting="notifications"${settings.notifications ? " checked" : ""} /></label>
+    <div class="section-title">Claude accounts</div>
+    ${accountRows()}
+    <div class="field"><span class="muted">Rename an account or hide it from the sidebar</span><button type="button" class="btn" data-add-account>Add account</button></div>
     <div class="section-title">Updates</div>
     <div class="field" data-update-row><span data-update-label>wmux</span><button type="button" class="btn" data-update-btn>Check for updates</button></div>
     <div class="section-title">Keyboard shortcuts</div>
@@ -1096,9 +1102,142 @@ async function refreshUsage(acc: Account) {
   scheduleRender();
   usage.set(acc.id, await fetchUsage(acc, prev));
   scheduleRender();
+  storeUsage();
+}
+
+/** Reads the limits the statusline wrote; true if they were newer than what is shown */
+async function readStatusline(acc: Account): Promise<boolean> {
+  const got = statuslineUsage(await invoke("read_statusline_limits", { configDir: acc.configDir }).catch(() => null));
+  const prev = usage.get(acc.id);
+  if (!got || (prev?.fetchedAt && prev.fetchedAt >= got.fetchedAt)) return false;
+  usage.set(acc.id, { ...got, limitedAt: prev?.limitedAt });
+  scheduleRender();
+  storeUsage();
+  return true;
+}
+
+/**
+ * After a Claude turn: take the limits from the statusline file (no API request). Without a
+ * statusline that writes them, ask the API instead, at most once a minute per account.
+ */
+async function afterTurn(acc: Account) {
+  // the statusline runs right after the turn; give it a moment
+  await new Promise((r) => setTimeout(r, 1500));
+  if (await readStatusline(acc)) return;
+  const u = usage.get(acc.id);
+  if (!u?.loading && (!u?.fetchedAt || Date.now() - u.fetchedAt > 60_000)) refreshUsage(acc);
+}
+
+function storeUsage() {
   const ok = Object.fromEntries([...usage].filter(([, s]) => s.data).map(([id, s]) => [id, { data: s.data, fetchedAt: s.fetchedAt }]));
   localStorage.setItem(USAGE_STORE, JSON.stringify(ok));
 }
+
+// ---------- Accounts ----------
+
+async function loadAccounts() {
+  const list = await invoke<Account[]>("list_accounts", { wslUncHome: wsl.uncHome, wslHome: wsl.home }).catch(() => []);
+  allAccounts = list.map((a) => ({ ...a, name: settings.accountNames[a.id] || a.name }));
+  accounts = allAccounts.filter((a) => !settings.hiddenAccounts.includes(a.id));
+  for (let i = pendingAccounts.length - 1; i >= 0; i--) if (allAccounts.some((a) => a.id === pendingAccounts[i].id)) pendingAccounts.splice(i, 1);
+  scheduleRender();
+}
+
+function showAddAccount() {
+  overlay.innerHTML = `<div class="dialog" role="dialog" aria-label="Add account">
+    <div class="dialog-head"><h2>Add Claude account</h2><button class="ib sm" data-close-dialog title="Close">${icons.close}</button></div>
+    <p>wmux opens a workspace for the new account and starts Claude Code there. Log in with
+      <kbd class="kbd">/login</kbd> if it does not ask by itself; the limits show up in the sidebar once you are in.</p>
+    <label class="field"><span>Name</span><input class="input" data-account-name spellcheck="false" placeholder="Work" /></label>
+    <p class="muted" data-account-error hidden></p>
+    <div class="dialog-actions"><button class="btn" data-close-dialog>Cancel</button><button class="btn primary" data-create-account>Add and log in</button></div>
+  </div>`;
+  setOverlay(true);
+  overlay.querySelector<HTMLInputElement>("[data-account-name]")!.focus();
+}
+
+/** Bash: install Claude Code first if it is missing (asks), then start it */
+const START_CLAUDE =
+  "clear; command -v claude >/dev/null 2>&1 || { printf '\\nClaude Code is not installed yet. Install it now (curl -fsSL https://claude.ai/install.sh | bash)? [y/N] '; read a; [ \"$a\" = y ] && curl -fsSL https://claude.ai/install.sh | bash && export PATH=\"$HOME/.local/bin:$PATH\"; }; claude\r";
+
+async function createAccount() {
+  const input = overlay.querySelector<HTMLInputElement>("[data-account-name]");
+  const errEl = overlay.querySelector<HTMLElement>("[data-account-error]");
+  const name = input?.value.trim() ?? "";
+  if (!input || !errEl) return;
+  if (!name) return input.focus();
+  try {
+    const made = await invoke<{ id: string; configDir: string; linuxConfigDir: string | null }>("create_account", {
+      name,
+      wslUncHome: wsl.uncHome,
+      wslHome: wsl.home,
+    });
+    settings.accountNames[made.id] = name;
+    settings.hiddenAccounts = settings.hiddenAccounts.filter((id) => id !== made.id);
+    saveSettings();
+    if (!pendingAccounts.some((a) => a.id === made.id))
+      pendingAccounts.push({ ...made, name, isDefault: false, subscription: null });
+    setOverlay(false);
+    const ws = createWorkspace({ cwd: startDir(), accountId: made.id, customName: name });
+    const view = ws.activeTab.active;
+    if (view.kind === "term") view.send(shellKind === "powershell" ? "claude\r" : START_CLAUDE);
+    waitForLogin(made.id);
+  } catch (e) {
+    errEl.textContent = String(e);
+    errEl.hidden = false;
+  }
+}
+
+/** Looks for the new account's credentials every few seconds until the login is done */
+function waitForLogin(id: string) {
+  const started = Date.now();
+  const timer = setInterval(async () => {
+    await loadAccounts();
+    const acc = allAccounts.find((a) => a.id === id);
+    if (acc) {
+      clearInterval(timer);
+      refreshUsage(acc);
+    } else if (Date.now() - started > 30 * 60_000) clearInterval(timer);
+  }, 3000);
+}
+
+overlay.addEventListener("click", (e) => {
+  const t = e.target as HTMLElement;
+  if (t.closest("[data-create-account]")) createAccount();
+  if (t.closest("[data-add-account]")) showAddAccount();
+});
+overlay.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.target as HTMLElement).matches("[data-account-name]")) createAccount();
+});
+
+function accountRows(): string {
+  if (!allAccounts.length) return `<p class="muted">No account yet.</p>`;
+  return allAccounts
+    .map(
+      (a) => `<div class="field account-row"><input class="input" data-account-rename="${esc(a.id)}" spellcheck="false" value="${esc(a.name)}" title="${esc(a.id)}${a.subscription ? ` · ${esc(a.subscription)}` : ""}" />
+      <input type="checkbox" class="toggle" data-account-show="${esc(a.id)}" title="Show in the sidebar"${settings.hiddenAccounts.includes(a.id) ? "" : " checked"} /></div>`,
+    )
+    .join("");
+}
+
+overlay.addEventListener("input", (e) => {
+  const el = e.target as HTMLInputElement;
+  const id = el.dataset.accountRename;
+  if (!id) return;
+  const name = el.value.trim();
+  if (name) settings.accountNames[id] = name;
+  else delete settings.accountNames[id];
+  saveSettings();
+  loadAccounts();
+});
+overlay.addEventListener("change", (e) => {
+  const el = e.target as HTMLInputElement;
+  const id = el.dataset.accountShow;
+  if (!id) return;
+  settings.hiddenAccounts = el.checked ? settings.hiddenAccounts.filter((x) => x !== id) : [...settings.hiddenAccounts, id];
+  saveSettings();
+  loadAccounts();
+});
 
 // ---------- Save / load ----------
 
@@ -1137,7 +1276,7 @@ async function boot() {
   if (env) wsl = env.wsl;
   shellKind = wsl.ok ? "wsl" : env?.gitBash ? "gitbash" : "powershell";
   home = (shellKind === "wsl" ? wsl.home : env?.windowsHome) ?? "~";
-  accounts = await invoke<Account[]>("list_accounts", { wslUncHome: wsl.uncHome, wslHome: wsl.home }).catch(() => []);
+  await loadAccounts();
   if (!wsl.ok && !settings.wslHintDismissed) showWslHint();
   initTooltips();
   startUpdateChecks($(".update-bar"), confirmRestart);
@@ -1160,10 +1299,14 @@ async function boot() {
   try {
     for (const [id, st] of Object.entries(JSON.parse(localStorage.getItem(USAGE_STORE) ?? "{}") as Record<string, UsageState>)) usage.set(id, st);
   } catch {}
+  // The statusline file costs no request: prefer it, ask the API only when it is missing or old
   for (const a of accounts) {
+    await readStatusline(a);
     const u = usage.get(a.id);
     if (!u?.fetchedAt || Date.now() - u.fetchedAt > 60_000) refreshUsage(a);
   }
+  // While Claude runs, the statusline keeps the file fresh; reading it is free
+  setInterval(() => accounts.forEach(readStatusline), 15_000);
   setInterval(scheduleRender, 30_000);
 
   window.addEventListener("focus", () => {

@@ -41,6 +41,35 @@ export async function fetchUsage(acc: Account, prev?: UsageState): Promise<Usage
   }
 }
 
+interface StatuslineWindow {
+  used_percentage?: number;
+  /** Unix seconds */
+  resets_at?: number;
+}
+
+/**
+ * Limits from `wmux-limits.json`, which the statusline writes from the JSON Claude Code
+ * passes it: `{"at": <unix seconds>, "rate_limits": {"five_hour": …, "seven_day": …}}`.
+ */
+export function statuslineUsage(v: unknown): { data: Usage; fetchedAt: number } | null {
+  const o = v as { at?: number; rate_limits?: { five_hour?: StatuslineWindow; seven_day?: StatuslineWindow } } | null;
+  if (!o?.at || !o.rate_limits) return null;
+  const win = (w?: StatuslineWindow): UsageWindow | null =>
+    w && typeof w.used_percentage === "number"
+      ? { utilization: w.used_percentage, resetsAt: w.resets_at ? new Date(w.resets_at * 1000).toISOString() : null }
+      : null;
+  return { data: { fiveHour: win(o.rate_limits.five_hour), sevenDay: win(o.rate_limits.seven_day) }, fetchedAt: o.at * 1000 };
+}
+
+/** Sidebar without any account: explain and offer to add one */
+export function renderNoAccount(): string {
+  return `<div class="card empty">
+    <div class="card-name">No Claude account yet</div>
+    <div class="card-hint">Add one and log in to see its limits here.</div>
+    <button class="btn primary sm" data-add-account>Add account</button>
+  </div>`;
+}
+
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 function level(pct: number): string {

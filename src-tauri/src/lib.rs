@@ -22,6 +22,8 @@ pub fn run() {
             shells::shell_env,
             accounts::list_accounts,
             accounts::fetch_usage,
+            accounts::read_statusline_limits,
+            accounts::create_account,
             browser::browser_open,
             browser::browser_bounds,
             browser::browser_visible,

@@ -66,6 +66,9 @@ button { font: inherit; color: inherit; }
 .card-head { display: flex; align-items: center; gap: 7px; margin-bottom: var(--space-3); }
 .card-name { font-size: var(--text-lg); font-weight: var(--weight-semibold); }
 .card-meta { margin-left: auto; color: var(--color-text-muted); font-size: var(--text-xs); }
+.card.empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+.card.empty:hover { background: var(--color-bg-raised); }
+.card-hint { color: var(--color-text-muted); font-size: var(--text-sm); margin-bottom: var(--space-2); }
 .card-err { margin-top: var(--space-3); color: var(--color-text-muted); font-size: 11px; }
 
 .u-row { display: flex; align-items: baseline; gap: var(--space-3); margin-top: var(--space-2); font-size: var(--text-xs); }
@@ -235,5 +238,7 @@ button { font: inherit; color: inherit; }
 .spinning svg { animation: spin 1s linear infinite; }
 
 /* ---------- Settings ---------- */
-.settings { width: 480px; max-height: calc(100vh - 80px); overflow-y: auto; }
+.account-row .input { flex: 1; }
+.field > span.muted { color: var(--color-text-muted); font-size: var(--text-sm); }
+.settings { width: 480px; max-height: calc(100vh - 80px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--color-border-overlay) transparent; }
 .shortcuts .row { display: flex; justify-content: space-between; gap: var(--space-7); padding: var(--space-2) 0; }

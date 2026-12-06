@@ -9,10 +9,14 @@ export interface Settings {
   notifications: boolean;
   /** Missing-WSL2 notice dismissed for good */
   wslHintDismissed: boolean;
+  /** Own names for accounts, by account id (config folder name) */
+  accountNames: Record<string, string>;
+  /** Accounts hidden from the sidebar and menus */
+  hiddenAccounts: string[];
 }
 
 const KEY = "wmux.settings.v1";
-const defaults: Settings = { fontSize: 16, startDir: "", notifications: true, wslHintDismissed: false };
+const defaults: Settings = { fontSize: 16, startDir: "", notifications: true, wslHintDismissed: false, accountNames: {}, hiddenAccounts: [] };
 
 export const settings: Settings = (() => {
   try {

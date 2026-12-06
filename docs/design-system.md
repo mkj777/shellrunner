@@ -75,7 +75,7 @@ New values are added as tokens first. The layout contains no hard-coded colors.
 | `.badge.danger` | Red number on a workspace: this many terminals are done or need an answer |
 | `.count` | Small number in text (number of panes in a tab) |
 | `.dot` + `green`/`amber`/`red`/`grey`/`unread`/`busy` | Status dot |
-| `.card` | Card, only for limits |
+| `.card`, `.card.empty` | Card, only for limits; `empty` with "Add account" when there is no account |
 | `.menu`, `.menu-item`, `.menu-sep` | Context menu, see below |
 | `.overlay`, `.dialog`, `.dialog-head` | Dimmed backdrop with dialog and a header with close button |
 | `.section-title` | Section heading in a dialog, uppercase, muted |

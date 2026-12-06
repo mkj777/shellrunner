@@ -203,9 +203,80 @@ pub async fn fetch_usage(config_dir: String) -> Result<Usage, String> {
     })
 }
 
+/// Limits as Claude Code last passed them to the statusline, if the statusline writes them
+/// to `wmux-limits.json` in the config folder: `{"at": <unix seconds>, "rate_limits": {…}}`.
+/// Costs no API request, so it can be read as often as needed.
+#[tauri::command]
+pub async fn read_statusline_limits(config_dir: String) -> Option<Value> {
+    let text = std::fs::read_to_string(Path::new(&config_dir).join(STATUSLINE_FILE)).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+const STATUSLINE_FILE: &str = "wmux-limits.json";
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewAccount {
+    id: String,
+    config_dir: String,
+    linux_config_dir: Option<String>,
+}
+
+/// Folder name for a new account: ".claude-" plus the name in lowercase letters, digits and dashes
+fn folder_for(name: &str) -> Option<String> {
+    let mut slug = String::new();
+    for c in name.trim().chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c.to_ascii_lowercase());
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    let slug = slug.trim_end_matches('-');
+    (!slug.is_empty()).then(|| format!(".claude-{slug}"))
+}
+
+/// Creates the config folder for a new account (in WSL when available, otherwise in the
+/// Windows home). Claude Code fills it when the user logs in with CLAUDE_CONFIG_DIR set to it.
+#[tauri::command]
+pub async fn create_account(
+    name: String,
+    wsl_unc_home: Option<String>,
+    wsl_home: Option<String>,
+) -> Result<NewAccount, String> {
+    let id = folder_for(&name).ok_or("Use letters or digits in the name")?;
+    let linux_home = wsl_home.filter(|h| h.starts_with('/'));
+    let (base, linux) = match (wsl_unc_home.filter(|u| u.starts_with(r"\\")), &linux_home) {
+        (Some(unc), Some(h)) => (PathBuf::from(unc), Some(format!("{h}/{id}"))),
+        _ => {
+            let home = home()?;
+            let linux = linux_home.as_ref().and_then(|_| drvfs_path(&home.join(&id)));
+            (home, linux)
+        }
+    };
+    let dir = base.join(&id);
+    if dir.join(".credentials.json").is_file() {
+        return Err("An account with this name exists already".into());
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    Ok(NewAccount {
+        id,
+        config_dir: dir.to_string_lossy().into_owned(),
+        linux_config_dir: linux,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn account_folder_names() {
+        assert_eq!(folder_for("Work").as_deref(), Some(".claude-work"));
+        assert_eq!(folder_for("  My Team 2! ").as_deref(), Some(".claude-my-team-2"));
+        assert!(is_config_dir(&folder_for("Work").unwrap()));
+        assert_eq!(folder_for("!!"), None);
+    }
 
     #[test]
     fn windows_paths_map_to_mnt() {

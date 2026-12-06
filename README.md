@@ -8,7 +8,7 @@ One window for many Claude Code sessions on Windows: workspaces in the sidebar, 
 
 - Workspaces in the sidebar, named after the Claude session, with folder, pinning and a right-click menu
 - Tabs and split panes with terminals (bash in WSL2) and an embedded browser; links from the terminal open right next to it
-- 5-hour and 7-day limits for several Claude accounts (`~/.claude`, `~/.claude2`, …); each workspace works with its own account
+- 5-hour and 7-day limits for several Claude accounts; add and log in to accounts from the app, and each workspace works with its own account
 - Notices when Claude is done or needs an answer: a red number on the workspace and a Windows notification
 - Workspaces survive restarts, and the app updates itself
 
@@ -20,7 +20,20 @@ Requirements:
 
 - Windows 10 (build 19041 or later) or Windows 11 with WebView2 (included in Windows 11)
 - Recommended: WSL2 with a Linux distro, e.g. Ubuntu (`wsl --install` in PowerShell as administrator). Without it, wmux shows what to do on start and uses Git Bash or PowerShell until then.
-- [Claude Code](https://claude.com/claude-code) installed and logged in inside WSL; for the limits, per account
+- [Claude Code](https://claude.com/claude-code) inside WSL; wmux offers to install it when you add an account
+
+First start: wmux finds accounts you are already logged in to (`~/.claude`, `~/.claude2`, `~/.claude-*`). To add one, click **Add account** in the sidebar or in the settings, give it a name and log in in the workspace that opens.
+
+Live limits: Claude Code passes the current limits to your statusline. If your statusline script writes them to `wmux-limits.json` in the account's folder, wmux reads them from there instead of asking the API. In a Python statusline:
+
+```python
+import json, os, sys, time
+data = json.load(sys.stdin)
+if data.get("rate_limits"):
+    cfg = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    with open(os.path.join(cfg, "wmux-limits.json"), "w") as f:
+        json.dump({"at": int(time.time()), "rate_limits": data["rate_limits"]}, f)
+```
 
 ## Development
 
