@@ -146,7 +146,10 @@ exec bash -l"#;
 /// Before the first prompt of a WSL shell that printed Ubuntu's sudo notice (WSLMUX_HUSH), it clears
 /// the screen once. The UI already filters the notice out; clearing also removes it from ConPTY's
 /// buffer, so a repaint after a resize cannot bring it back.
-const PROMPT_COMMAND: &str = r#"[ -n "$WSLMUX_ACCOUNT" ] && export CLAUDE_CONFIG_DIR="$WSLMUX_ACCOUNT"; [ -n "$WSLMUX_HUSH" ] && { unset WSLMUX_HUSH; printf '\033[H\033[2J\033[3J'; }; if [ -n "$TMUX" ]; then printf '\033Ptmux;\033\033]7;file://%s%s\007\033\\' "${HOSTNAME:-localhost}" "$PWD"; else printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-localhost}" "$PWD"; fi"#;
+/// It also sets wslmux's look after ~/.bashrc ran: a plain prompt in the style of zsh on macOS
+/// ("max@host /full/path$ ", title "user@host: path" so wslmux knows no program runs) and
+/// `ls` without colors (on /mnt/c every folder looks world-writable and got a green background).
+const PROMPT_COMMAND: &str = r#"PS1='\[\e]0;\u@\h: \w\a\]\u@\h \w\$ '; export LS_COLORS='rs=0:di=0:ln=0:mh=0:pi=0:so=0:do=0:bd=0:cd=0:or=0:mi=0:su=0:sg=0:ca=0:tw=0:ow=0:st=0:ex=0'; [ -n "$WSLMUX_ACCOUNT" ] && export CLAUDE_CONFIG_DIR="$WSLMUX_ACCOUNT"; [ -n "$WSLMUX_HUSH" ] && { unset WSLMUX_HUSH; printf '\033[H\033[2J\033[3J'; }; if [ -n "$TMUX" ]; then printf '\033Ptmux;\033\033]7;file://%s%s\007\033\\' "${HOSTNAME:-localhost}" "$PWD"; else printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-localhost}" "$PWD"; fi"#;
 
 /// PowerShell: reports the folder via OSC 9;9 after every prompt (like Windows Terminal)
 const PWSH_INIT: &str = r#"
