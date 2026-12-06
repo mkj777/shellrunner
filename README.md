@@ -7,7 +7,7 @@ Ein Fenster für viele Claude-Code-Sitzungen unter Windows: Workspaces in der Se
 ## Features
 
 - Workspaces in der Seitenleiste, benannt nach der Claude-Sitzung, mit Ordner, Anheften und Rechtsklick-Menü
-- Tabs und geteilte Bereiche mit Terminals (PowerShell) und eingebettetem Browser; Links aus dem Terminal öffnen direkt daneben
+- Tabs und geteilte Bereiche mit Terminals (bash in WSL2) und eingebettetem Browser; Links aus dem Terminal öffnen direkt daneben
 - 5-Stunden- und 7-Tage-Limits für mehrere Claude-Accounts (`~/.claude`, `~/.claude2`, …), jeder Workspace arbeitet mit seinem Account
 - Sieht, wenn Claude fertig ist oder eine Antwort braucht: rote Zahl am Workspace und Windows-Benachrichtigung
 - Workspaces bleiben über Neustarts erhalten
@@ -16,7 +16,11 @@ Ein Fenster für viele Claude-Code-Sitzungen unter Windows: Workspaces in der Se
 
 Installer unter [Releases](../../releases) herunterladen und ausführen.
 
-Voraussetzungen: Windows 10 (1809 oder neuer) oder Windows 11 mit WebView2 (bei Windows 11 schon dabei). Für die Limits muss [Claude Code](https://claude.com/claude-code) im jeweiligen Account angemeldet sein.
+Voraussetzungen:
+
+- Windows 10 (Build 19041 oder neuer) oder Windows 11 mit WebView2 (bei Windows 11 schon dabei)
+- Empfohlen: WSL2 mit einer Linux-Distribution, z. B. Ubuntu (`wsl --install` in einer PowerShell als Administrator). Fehlt es, zeigt wmux beim Start, was zu tun ist, und nimmt bis dahin Git Bash oder PowerShell.
+- [Claude Code](https://claude.com/claude-code) in WSL installiert und angemeldet; für die Limits je Account
 
 ## Entwicklung
 

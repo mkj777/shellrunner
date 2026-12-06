@@ -61,6 +61,8 @@ Neue Werte kommen zuerst als Token dazu. Im Layout stehen keine festen Farben.
 | Klasse | Zweck |
 | --- | --- |
 | `.ib`, `.ib.sm`, `.ib.narrow` | Icon-Knopf ohne Hintergrund, Hover hellt auf |
+| `.btn`, `.btn.primary` | Textknopf in Dialogen; primary = Akzentfarbe, höchstens einer pro Dialog |
+| `.dialog-actions` | Knopfleiste rechts unten im Dialog |
 | `.xb` | Kleiner Schließen-Knopf in Listen und Tabs |
 | `.input` | Eingabefeld, Fokus mit Akzentrand |
 | `.kbd` | Tastenkürzel |

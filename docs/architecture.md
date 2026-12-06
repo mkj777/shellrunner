@@ -13,8 +13,10 @@ Fenster "main" (ohne Rahmen, transparent, 12 px Rundung per CSS)
 
 | Datei | Aufgabe |
 | --- | --- |
-| `pty.rs` | Shells über ConPTY (`portable-pty`). Ausgabe als Rohbytes über einen Tauri-Channel, Ende als Event `pty-exit`. PowerShell bekommt einen Prompt-Hook, der das Verzeichnis per OSC 9;9 meldet. |
-| `accounts.rs` | Findet Claude-Accounts (`~/.claude`, `~/.claude2`, `~/.claude-*`) und fragt deren Limits ab. |
+| `wsl.rs` | Prüft, ob WSL2 nutzbar ist (`wsl -l -v`), wählt die Standard-Distribution (ohne docker-desktop, podman-machine, rancher-desktop) und ermittelt das Linux-Home samt UNC-Pfad. |
+| `shells.rs` | Findet Git Bash (Standard-Installationsorte, sonst neben `git.exe`) und PowerShell; `shell_env` meldet der Oberfläche, was es gibt. |
+| `pty.rs` | Terminals über ConPTY (`portable-pty`). Die Oberfläche wählt WSL2, sonst Git Bash, sonst PowerShell; Programmpfade bestimmt Rust selbst. WSL: `wsl.exe -d <Distro> --exec sh -c …` wechselt ins Verzeichnis (Windows-Pfade per `wslpath`) und startet `bash -l`, Variablen gehen über `WSLENV` nach Linux. bash meldet das Verzeichnis per OSC 7 (`PROMPT_COMMAND`), PowerShell per OSC 9;9. Ausgabe als Rohbytes über einen Tauri-Channel, Ende als Event `pty-exit`. |
+| `accounts.rs` | Findet Claude-Accounts (`.claude`, `.claude2`, `.claude-*`) im WSL-Home und im Windows-Home und fragt deren Limits ab. In WSL bekommt ein Account sein `CLAUDE_CONFIG_DIR` als Linux-Pfad; ist er nur unter Windows angemeldet, über `/mnt/<Laufwerk>/…`. |
 | `browser.rs` | Legt Browser-WebViews an, verschiebt, zeigt und schließt sie. Navigation und Titel gehen als Events zurück. |
 
 Aufräumbefehle (`browser_close_all`, `pty_kill_all`) laufen beim Start der Oberfläche und
@@ -29,7 +31,7 @@ nehmen nur Aufrufe aus der WebView `main` an.
 | `browser.ts` | `BrowserView`: Adressleiste und Platzhalter, über den das native WebView gelegt wird |
 | `menu.ts` | Kontextmenü im App-Design |
 | `usage.ts` | Limits-Karten |
-| `settings.ts` | Einstellungen (Schriftgröße, Shell, Benachrichtigungen) in localStorage |
+| `settings.ts` | Einstellungen (Schriftgröße, Benachrichtigungen) in localStorage |
 | `icons.ts` | Lucide-Icons als SVG-Strings |
 | `styles/` | Design-System, siehe `design-system.md` |
 

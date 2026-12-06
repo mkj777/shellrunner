@@ -31,10 +31,13 @@ export const theme = {
   brightWhite: "#ffffff",
 };
 
+/** Shell für pty_spawn: WSL2 mit bash, sonst Git Bash, sonst PowerShell */
+export type ShellSpec = { kind: "wsl"; distro: string } | { kind: "gitbash" } | { kind: "powershell" };
+
 export interface TermOptions {
   cwd: string;
   configDir: string | null;
-  shell: string | null;
+  shell: ShellSpec;
   fontSize: number;
   isAppShortcut: (e: KeyboardEvent) => boolean;
   onChange: () => void;
@@ -122,11 +125,19 @@ export class TermView {
       return true;
     });
     parser.registerOscHandler(7, (data) => {
+      // WSL meldet Linux-Pfade (/home/max/projekt) und bleibt dabei.
+      // Git Bash meldet /c/Users/…, das wird wieder ein Windows-Pfad.
+      // PROMPT_COMMAND schickt $PWD unkodiert: kein new URL, sonst würden # und ? zu Fragment/Query
+      // und ein % ließe decodeURIComponent scheitern.
+      const m = data.match(/^file:\/\/[^/]*(\/.*)$/s);
+      if (!m) return true;
+      let p = m[1];
       try {
-        const p = decodeURIComponent(new URL(data).pathname).replace(/^\/([A-Za-z]:)/, "$1");
-        this.cwd = p.replace(/\//g, "\\");
-        this.opts.onChange();
+        p = decodeURIComponent(p);
       } catch {}
+      const drive = this.opts.shell.kind === "wsl" ? null : p.match(/^\/([A-Za-z])(?::)?(\/.*)?$/s);
+      this.cwd = drive ? `${drive[1].toUpperCase()}:${(drive[2] ?? "/").replace(/\//g, "\\")}` : p;
+      this.opts.onChange();
       return true;
     });
 
@@ -143,7 +154,17 @@ export class TermView {
   /** Titel ohne Spinner, oder leer wenn nur der Pfad der Shell drinsteht */
   get title(): string {
     const t = this.rawTitle.replace(SPINNER, "").trim();
-    if (!t || /\.exe$/i.test(t) || /^[A-Za-z]:\\/.test(t) || /^Administrator:/.test(t)) return "";
+    // Shell-Titel sind kein Name: Pfad einer .exe (PowerShell), Windows-Pfad, „user@host: pfad“ (bash),
+    // MINGW64:/c/… (Git Bash)
+    if (
+      !t ||
+      /\.exe$/i.test(t) ||
+      /^[A-Za-z]:\\/.test(t) ||
+      /^Administrator:/.test(t) ||
+      /^[^\s@]+@[^\s:]+:/.test(t) ||
+      /^(MINGW|MSYS|UCRT|CLANG)\w*:/.test(t)
+    )
+      return "";
     return t;
   }
 

@@ -7,9 +7,10 @@ import { isPermissionGranted, requestPermission, sendNotification } from "@tauri
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { BrowserView, suppressBrowsers, syncBrowsers } from "./browser";
 import { icons } from "./icons";
-import { type ShellChoice, saveSettings, settings, shellCommand } from "./settings";
+import { saveSettings, settings } from "./settings";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { type MenuEntry, closeMenu, openMenu } from "./menu";
-import { TermView } from "./terminal";
+import { type ShellSpec, TermView } from "./terminal";
 import { type Account, type UsageState, fetchUsage, renderUsageCard } from "./usage";
 
 type ResizeDirection = Parameters<ReturnType<typeof getCurrentWindow>["startResizeDragging"]>[0];
@@ -53,7 +54,20 @@ const win = getCurrentWindow();
 
 let accounts: Account[] = [];
 const usage = new Map<string, UsageState>();
-let home = "C:\\";
+/** Linux-Home in WSL, z. B. /home/max */
+let home = "~";
+
+interface WslInfo {
+  ok: boolean;
+  distro: string | null;
+  home: string | null;
+  uncHome: string | null;
+  problem: string | null;
+  fix: string | null;
+}
+let wsl: WslInfo = { ok: false, distro: null, home: null, uncHome: null, problem: null, fix: null };
+/** WSL2 mit bash, sonst Git Bash, sonst PowerShell */
+let shellKind: ShellSpec["kind"] = "powershell";
 const workspaces: Workspace[] = [];
 let active: Workspace | null = null;
 let nextId = 1;
@@ -126,20 +140,80 @@ const overlay = $(".overlay");
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
+/** Pfad mit / als Trenner und ~ für das Home (Linux-Home in WSL, sonst Windows-Benutzerordner) */
+function tildePath(p: string): string {
+  const s = p.replace(/\\/g, "/").replace(/\/+$/, "") || "/";
+  const h = home.replace(/\\/g, "/").replace(/\/+$/, "");
+  const windows = /^[A-Za-z]:/.test(h);
+  const same = (a: string, b: string) => (windows ? a.toLowerCase() === b.toLowerCase() : a === b);
+  if (same(s, h)) return "~";
+  if (h !== "~" && same(s.slice(0, h.length + 1), h + "/")) return "~" + s.slice(h.length);
+  return s;
+}
+
 function shortPath(p: string): string {
-  let s = p.replace(/\//g, "\\");
-  if (s.toLowerCase().startsWith(home.toLowerCase())) s = "~" + s.slice(home.length);
-  const parts = s.split("\\").filter(Boolean);
-  if (parts.length <= 3) return parts.join("/") || s;
+  const s = tildePath(p);
+  const parts = s.split("/").filter(Boolean);
+  if (parts.length <= 3) return s;
   return ".../" + parts.slice(-3).join("/");
 }
 
 function leaf(p: string): string {
-  const parts = p.replace(/\//g, "\\").split("\\").filter(Boolean);
-  if (p.replace(/\\$/, "").toLowerCase() === home.toLowerCase()) return "~";
-  return parts[parts.length - 1] ?? p;
+  const s = tildePath(p);
+  if (s === "~") return "~";
+  const parts = s.split("/").filter(Boolean);
+  return parts[parts.length - 1] ?? s;
 }
 
+/** Pfad für den Windows-Explorer: Linux-Pfade aus WSL werden zu \\wsl.localhost\Distro\… */
+function toWindowsPath(p: string): string {
+  if (p === "~") p = home;
+  if (!p.startsWith("/") || !wsl.distro) return p;
+  const m = p.match(/^\/mnt\/([a-z])(\/.*)?$/);
+  if (m) return `${m[1].toUpperCase()}:${(m[2] ?? "\\").replace(/\//g, "\\")}`;
+  return wslRoot() + p.replace(/\//g, "\\");
+}
+
+/** UNC-Wurzel der Distribution, wie wslpath sie liefert (\\wsl.localhost\… oder auf älteren Systemen \\wsl$\…) */
+function wslRoot(): string {
+  const tail = (wsl.home ?? "").replace(/\//g, "\\");
+  if (wsl.uncHome && tail && wsl.uncHome.toLowerCase().endsWith(tail.toLowerCase())) {
+    return wsl.uncHome.slice(0, -tail.length);
+  }
+  return `\\\\wsl.localhost\\${wsl.distro}`;
+}
+
+const SHELL_NAMES: Record<ShellSpec["kind"], string> = { wsl: "WSL2", gitbash: "Git Bash", powershell: "PowerShell" };
+
+/** Hinweis, wenn WSL2 fehlt oder nicht startet. Wer ihn ignoriert, arbeitet mit Git Bash oder PowerShell weiter. */
+function showWslHint() {
+  overlay.innerHTML = `<div class="dialog" role="alertdialog" aria-label="WSL2 fehlt">
+    <div class="dialog-head"><h2>WSL2 empfohlen</h2><button class="ib sm" data-close-dialog title="Schließen">${icons.close}</button></div>
+    <p>${esc(wsl.problem ?? "WSL2 ist nicht bereit.")}</p>
+    <p>Claude Code und andere Agenten arbeiten unter Linux am zuverlässigsten, deshalb startet wmux Terminals am liebsten in WSL2 mit bash.
+    Bis dahin nutzt wmux <strong>${SHELL_NAMES[shellKind]}</strong>.</p>
+    ${
+      wsl.fix
+        ? `<div class="section-title">So geht's</div>
+    <p>PowerShell als Administrator öffnen und ausführen:</p>
+    <div class="field"><kbd class="kbd">${esc(wsl.fix)}</kbd><button class="ib sm" data-copy-fix title="Befehl kopieren">${icons.copy}</button></div>
+    <p class="muted">Danach Windows neu starten, falls verlangt, und wmux neu öffnen.</p>`
+        : ""
+    }
+    <div class="dialog-actions"><button class="btn" data-dismiss-wsl>Ignorieren</button><button class="btn primary" data-close-dialog>Später</button></div>
+  </div>`;
+  setOverlay(true);
+}
+
+overlay.addEventListener("click", (e) => {
+  const t = e.target as HTMLElement;
+  if (t.closest("[data-copy-fix]") && wsl.fix) writeText(wsl.fix);
+  if (t.closest("[data-dismiss-wsl]")) {
+    settings.wslHintDismissed = true;
+    saveSettings();
+    setOverlay(false);
+  }
+});
 function views(node: PaneNode): Pane[] {
   return node.kind === "leaf" ? [node.view] : [...views(node.a), ...views(node.b)];
 }
@@ -204,8 +278,9 @@ function newTerm(ws: Workspace, cwd: string): TermView {
   const acc = accountOf(ws);
   const view: TermView = new TermView({
     cwd,
-    configDir: acc && !acc.isDefault ? acc.configDir : null,
-    shell: shellCommand(),
+    // WSL: linuxConfigDir (null = ~/.claude in Linux); Windows-Shells: Standard-Account ohne CLAUDE_CONFIG_DIR
+    configDir: !acc ? null : shellKind === "wsl" ? acc.linuxConfigDir : acc.isDefault ? null : acc.configDir,
+    shell: shellKind === "wsl" && wsl.distro ? { kind: "wsl", distro: wsl.distro } : { kind: shellKind === "wsl" ? "powershell" : shellKind },
     fontSize: settings.fontSize,
     isAppShortcut,
     onChange: () => wsChanged(ws),
@@ -456,7 +531,7 @@ function wsMenu(ws: Workspace) {
     { text: ws.pinned ? "Lösen" : "Anheften", icon: ws.pinned ? icons.pinOff : icons.pinMenu, action: () => togglePin(ws) },
     "-",
     { text: "Neuer Tab", icon: icons.plusMenu, action: () => (activate(ws), addTab(ws)) },
-    { text: "Im Explorer zeigen", icon: icons.folderOpen, action: () => revealItemInDir(wsCwd(ws)).catch(() => {}) },
+    { text: "Im Explorer zeigen", icon: icons.folderOpen, action: () => revealItemInDir(toWindowsPath(wsCwd(ws))).catch(() => {}) },
     ...(accounts.length > 1
       ? [
           "-" as const,
@@ -787,22 +862,12 @@ const SHORTCUTS: [string, string][] = [
 ];
 
 function showSettings() {
-  const shells: [ShellChoice, string][] = [
-    ["auto", "Automatisch"],
-    ["pwsh", "PowerShell 7"],
-    ["powershell", "Windows PowerShell"],
-    ["cmd", "Eingabeaufforderung"],
-  ];
   overlay.innerHTML = `<div class="dialog settings" role="dialog" aria-label="Einstellungen">
     <div class="dialog-head"><h2>Einstellungen</h2><button class="ib sm" data-close-dialog title="Schließen">${icons.close}</button></div>
     <div class="section-title">Terminal</div>
     <label class="field"><span>Schriftgröße</span>
       <select class="input select" data-setting="fontSize">${[11, 12, 13, 14, 15, 16, 18]
         .map((n) => `<option value="${n}"${n === settings.fontSize ? " selected" : ""}>${n} px</option>`)
-        .join("")}</select></label>
-    <label class="field"><span>Shell für neue Terminals</span>
-      <select class="input select" data-setting="shell">${shells
-        .map(([v, t]) => `<option value="${v}"${v === settings.shell ? " selected" : ""}>${t}</option>`)
         .join("")}</select></label>
     <div class="section-title">Benachrichtigungen</div>
     <label class="field"><span>Windows-Benachrichtigung, wenn ein Terminal fertig ist oder eine Antwort braucht</span>
@@ -820,9 +885,6 @@ overlay.addEventListener("change", (e) => {
     case "fontSize":
       settings.fontSize = Number(el.value);
       for (const ws of workspaces) for (const v of allViews(ws)) if (v.kind === "term") v.setFontSize(settings.fontSize);
-      break;
-    case "shell":
-      settings.shell = el.value as ShellChoice;
       break;
     case "notifications":
       settings.notifications = (el as HTMLInputElement).checked;
@@ -1005,10 +1067,12 @@ function scheduleSave() {
 
 async function boot() {
   await Promise.all([invoke("browser_close_all"), invoke("pty_kill_all")]).catch(() => {});
-  [home, accounts] = await Promise.all([
-    invoke<string>("home_dir").catch(() => "C:\\"),
-    invoke<Account[]>("list_accounts").catch(() => []),
-  ]);
+  const env = await invoke<{ wsl: WslInfo; gitBash: boolean; windowsHome: string }>("shell_env").catch(() => null);
+  if (env) wsl = env.wsl;
+  shellKind = wsl.ok ? "wsl" : env?.gitBash ? "gitbash" : "powershell";
+  home = (shellKind === "wsl" ? wsl.home : env?.windowsHome) ?? "~";
+  accounts = await invoke<Account[]>("list_accounts", { wslUncHome: wsl.uncHome, wslHome: wsl.home }).catch(() => []);
+  if (!wsl.ok && !settings.wslHintDismissed) showWslHint();
 
   let saved: { sidebarHidden?: boolean; sidebarWidth?: number; active?: number; workspaces?: SavedWorkspace[] } = {};
   try {

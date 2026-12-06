@@ -17,3 +17,4 @@
 - 2026-12-06 Wartende Terminals werden pro Terminal gezählt (fertig = Spinner im Titel hört auf, Antwort nötig = Bell/OSC 9/OSC 777) und als rote Zahl am Workspace gezeigt; gelöscht beim Fokussieren oder Tippen.
 - 2026-12-06 Einstellungen (Schriftgröße, Shell, Benachrichtigungen) in localStorage.
 - 2026-12-06 Limits zwischengespeichert; nach 429 zehn Minuten keine Abfrage.
+- 2026-12-06 Terminals laufen in WSL2 mit bash, weil Agenten dort am zuverlässigsten arbeiten. Fehlt WSL2, zeigt wmux einen Hinweis mit Befehl (dauerhaft ignorierbar) und nimmt Git Bash, ohne Git Bash PowerShell. Auswahl der Shell in den Einstellungen entfernt.

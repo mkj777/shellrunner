@@ -4,6 +4,8 @@ export interface Account {
   id: string;
   name: string;
   configDir: string;
+  /** CLAUDE_CONFIG_DIR in WSL; null = Linux-Standard (~/.claude) */
+  linuxConfigDir: string | null;
   isDefault: boolean;
   subscription: string | null;
 }

@@ -1,6 +1,8 @@
 mod accounts;
 mod browser;
 mod pty;
+mod shells;
+mod wsl;
 
 pub fn run() {
     tauri::Builder::default()
@@ -15,9 +17,9 @@ pub fn run() {
             pty::pty_resize,
             pty::pty_kill,
             pty::pty_kill_all,
+            shells::shell_env,
             accounts::list_accounts,
             accounts::fetch_usage,
-            accounts::home_dir,
             browser::browser_open,
             browser::browser_bounds,
             browser::browser_visible,
