@@ -19,7 +19,7 @@
 - 2026-12-06 Limits cached; after a 429 no requests for ten minutes.
 - 2026-12-06 Terminals run in WSL2 with bash, because agents work most reliably there. Without WSL2, wmux shows a notice with the fix command (can be dismissed for good) and uses Git Bash, or PowerShell if Git Bash is missing. Shell choice removed from the settings.
 - 2026-12-06 Start folder for new workspaces is configurable (empty = home); tabs and splits stay in their workspace's folder.
-- 2026-12-06 Ubuntu's sudo notice when a WSL shell starts is filtered from the output during the first seconds, instead of creating ~/.sudo_as_admin_successful.
+- 2026-12-06 Ubuntu's sudo notice when a WSL shell starts is filtered from the output, and the first prompt clears the screen once when the notice was printed (so a ConPTY repaint cannot bring it back), instead of creating ~/.sudo_as_admin_successful.
 - 2026-12-06 Auto-update via tauri-plugin-updater with GitHub releases (latest.json); installs only on click. Releases only from tags via CI, actions pinned by SHA, signing key only in the `release` environment.
 - 2026-12-06 Select fields, tooltips and the folder input as our own components in the app's design; no native `<select>` or `title` tooltips.
 - 2026-12-06 Project, UI, code comments and docs in English.

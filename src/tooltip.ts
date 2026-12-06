@@ -10,14 +10,27 @@ const MARGIN = 6;
 let tip: HTMLDivElement | null = null;
 let target: HTMLElement | null = null;
 let timer = 0;
+/** Where the pointer entered the target, to find it again after a re-render */
+let pointer = { x: 0, y: 0 };
 
 function tipFor(el: HTMLElement): string {
   const title = el.getAttribute("title");
   if (title !== null) {
     el.dataset.tip = title;
     el.removeAttribute("title");
+    // Icon-only buttons would lose their accessible name together with the title
+    if (!el.hasAttribute("aria-label") && !el.textContent?.trim()) el.setAttribute("aria-label", title);
   }
   return el.dataset.tip ?? "";
+}
+
+function tipTarget(node: EventTarget | null): HTMLElement | null {
+  return node instanceof Element ? node.closest<HTMLElement>("[title], [data-tip]") : null;
+}
+
+function at(el: HTMLElement, p: { x: number; y: number }): boolean {
+  const r = el.getBoundingClientRect();
+  return p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom;
 }
 
 /** Would the tooltip below the element overlap an embedded browser? */
@@ -39,8 +52,14 @@ function hide() {
 }
 
 function show(el: HTMLElement) {
+  // Sidebar and tabs are re-rendered often (e.g. while Claude works): take the new element with the same text
+  if (!el.isConnected) {
+    const now = tipTarget(document.elementFromPoint(pointer.x, pointer.y));
+    if (!now || tipFor(now) !== el.dataset.tip) return;
+    el = target = now;
+  }
   const text = tipFor(el);
-  if (!text || !el.isConnected || document.querySelector(".menu")) return;
+  if (!text || document.querySelector(".menu")) return;
   tip = document.createElement("div");
   tip.className = "tooltip";
   tip.setAttribute("role", "tooltip");
@@ -61,13 +80,19 @@ function show(el: HTMLElement) {
 
 export function initTooltips() {
   document.addEventListener("pointerover", (e) => {
-    const el = (e.target as HTMLElement).closest<HTMLElement>("[title], [data-tip]");
+    const el = tipTarget(e.target);
     if (el === target) return;
+    // The same tooltip on a re-rendered element in the same spot: keep the running timer or the visible tooltip
+    if (el && target && !target.isConnected && tipFor(el) === target.dataset.tip && at(el, pointer)) {
+      target = el;
+      return;
+    }
     hide();
     if (!el) return;
     tipFor(el); // remove title right away, or the browser shows its own tooltip
     target = el;
-    timer = window.setTimeout(() => target === el && show(el), DELAY);
+    pointer = { x: e.clientX, y: e.clientY };
+    timer = window.setTimeout(() => target && show(target), DELAY);
   });
   document.addEventListener("pointerdown", hide, true);
   document.addEventListener("keydown", hide, true);

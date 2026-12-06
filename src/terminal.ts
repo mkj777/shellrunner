@@ -57,11 +57,14 @@ const SUDO_HINT =
   /To run a command as administrator \(user "root"\), use "sudo <command>"\.\r?\nSee "man sudo_root" for details\.(?:\r?\n(?:\r?\n)?|\x1b\[(\d+);1H)/;
 /** The notice takes three rows (two of text, one blank) */
 const SUDO_ROWS = 3;
+/** The notice with its line breaks is at most ~115 characters; more without a match means it is something else */
+const SUDO_MAX = 128;
 
 /**
  * Hides the notice Ubuntu's /etc/bash.bashrc prints when a shell starts
  * ("To run a command as administrator …"). Only filters the first seconds of a
  * WSL shell and holds back at most the part that could be the start of the notice.
+ * Afterwards it only decodes, so a character split across chunks stays intact.
  */
 class SudoHintFilter {
   active = true;
@@ -74,7 +77,12 @@ class SudoHintFilter {
   }
 
   push(data: string | ArrayBuffer | Uint8Array) {
-    this.buf += typeof data === "string" ? data : this.decoder.decode(data, { stream: true });
+    const text = typeof data === "string" ? data : this.decoder.decode(data, { stream: true });
+    if (!this.active) {
+      if (text) this.write(text);
+      return;
+    }
+    this.buf += text;
     const m = SUDO_HINT.exec(this.buf);
     if (m) {
       // Move the cursor jump up by the removed rows
@@ -86,6 +94,11 @@ class SudoHintFilter {
     }
     // Hold back from the start of the notice (or a possible start at the end)
     let hold = this.buf.indexOf(SUDO_MARK);
+    if (hold >= 0 && this.buf.length - hold > SUDO_MAX) {
+      // Starts like the notice but does not match (e.g. split by escape sequences): stop holding back
+      this.finish();
+      return;
+    }
     if (hold < 0) {
       hold = this.buf.length;
       for (let n = Math.min(SUDO_MARK.length - 1, this.buf.length); n > 0; n--) {
@@ -101,11 +114,19 @@ class SudoHintFilter {
     }
   }
 
+  /** Terminal closed: drop what is held back and stop the timer */
+  cancel() {
+    this.active = false;
+    clearTimeout(this.timer);
+    this.buf = "";
+  }
+
   private finish() {
     if (!this.active) return;
     this.active = false;
     clearTimeout(this.timer);
-    const rest = this.buf + this.decoder.decode();
+    // The decoder may still hold the start of a character; later chunks go through it too
+    const rest = this.buf;
     this.buf = "";
     if (rest) this.write(rest);
   }
@@ -126,6 +147,7 @@ export class TermView {
   private opened = false;
   private exited = false;
   private pending = "";
+  private hush: SudoHintFilter | null = null;
   private rawTitle = "";
   /** Current directory, reported via OSC 9;9 / OSC 7 */
   cwd: string;
@@ -254,9 +276,11 @@ export class TermView {
   private async spawn() {
     const ch = new Channel<ArrayBuffer | number[] | string>();
     const hush = this.opts.shell.kind === "wsl" ? new SudoHintFilter((s) => this.term.write(s)) : null;
+    this.hush = hush;
     ch.onmessage = (msg) => {
       const data = typeof msg === "string" || msg instanceof ArrayBuffer ? msg : Uint8Array.from(msg);
-      if (hush?.active) hush.push(data);
+      // WSL: always through the filter; after its first seconds it only decodes
+      if (hush) hush.push(data);
       else this.term.write(typeof data === "string" ? data : new Uint8Array(data));
     };
     try {
@@ -374,6 +398,7 @@ export class TermView {
       invoke("pty_kill", { id: this.ptyId }).catch(() => {});
     }
     this.exited = true;
+    this.hush?.cancel();
     this.term.dispose();
     this.el.remove();
   }

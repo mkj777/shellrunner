@@ -206,7 +206,7 @@
 }
 .select-trigger svg { flex: none; color: var(--color-text-muted); }
 .select-trigger:hover { background: var(--color-bg-hover); }
-.select-trigger:focus-visible { outline: none; border-color: var(--color-accent); box-shadow: 0 0 0 2px rgba(61, 139, 253, .25); }
+.select-trigger:focus-visible { outline: none; border-color: var(--color-accent); box-shadow: 0 0 0 2px var(--color-accent-ring); }
 
 /* Input with an attached button, e.g. path + choose folder */
 .input-group {
@@ -219,7 +219,7 @@
   background: var(--color-bg-input);
   overflow: hidden;
 }
-.input-group:focus-within { border-color: var(--color-accent); box-shadow: 0 0 0 2px rgba(61, 139, 253, .25); }
+.input-group:focus-within { border-color: var(--color-accent); box-shadow: 0 0 0 2px var(--color-accent-ring); }
 .input-group input {
   flex: 1;
   min-width: 0;

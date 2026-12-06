@@ -67,10 +67,11 @@ wmux never refreshes the token itself, so it never rotates Claude Code's refresh
 
 ## Updates and releases
 
-A tag `v<version>` starts `.github/workflows/release.yml`: check the version, typecheck,
-Clippy, tests, build with `tauri-action`, sign the installers and `latest.json` with the
-private key from the `release` environment, upload as a draft, smoke test (the app must run
-for 20 s), then publish. The app fetches `releases/latest/download/latest.json` and verifies
+A tag `v<version>` starts `.github/workflows/release.yml`: check that the tag is on `main` and
+matches the version, typecheck, Clippy, tests, build with `tauri-action`, sign the installers
+with the private key from the `release` environment (their signatures go into `latest.json`),
+upload as a draft, smoke test (the app must run for 20 s), publish, then check that
+`releases/latest/download/latest.json` serves the new version. The app fetches `releases/latest/download/latest.json` and verifies
 the signature against the public key in `tauri.conf.json`. Rollback: delete the release or
 turn it back into a draft; the previous one then counts as `latest`.
 

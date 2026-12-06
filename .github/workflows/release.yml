@@ -1,7 +1,7 @@
 name: Release
 
-# A release is only made from a tag v<version> that matches the version in tauri.conf.json.
-# Flow: check → build and sign → upload as draft → smoke test → publish.
+# A release is only made from a tag v<version> on main that matches the version in tauri.conf.json.
+# Flow: check → build and sign → upload as draft → smoke test → publish → live check.
 # Only publishing makes the update visible to installed apps (releases/latest).
 # Rollback: delete the broken release or turn it back into a draft; releases/latest then
 # points to the previous one and the apps stay there.
@@ -23,8 +23,14 @@ jobs:
     environment: release
     permissions:
       contents: write
+    env:
+      # Tag names go into scripts only as an environment variable, never as ${{ }} in run:
+      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history, so the tag can be checked against main
+          fetch-depth: 0
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11
@@ -39,11 +45,13 @@ jobs:
         with:
           workspaces: src-tauri
 
-      - name: Tag matches app version
+      - name: Tag is on main and matches app version
         shell: pwsh
         run: |
+          git merge-base --is-ancestor HEAD origin/main
+          if ($LASTEXITCODE -ne 0) { throw "Tag $env:TAG is not on main" }
           $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
-          if ("v$version" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} does not match version $version" }
+          if ("v$version" -ne $env:TAG) { throw "Tag $env:TAG does not match version $version" }
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
@@ -78,4 +86,17 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit "${{ github.ref_name }}" --draft=false --latest
+        run: gh release edit "$env:TAG" --draft=false --latest
+
+      - name: Live check (installed apps see the new version)
+        shell: pwsh
+        run: |
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/latest.json"
+          $want = $env:TAG -replace '^v', ''
+          for ($i = 0; $i -lt 10; $i++) {
+            try {
+              if (((Invoke-RestMethod $url).version -replace '^v', '') -eq $want) { exit 0 }
+            } catch {}
+            Start-Sleep -Seconds 15
+          }
+          throw "latest.json does not serve $env:TAG. Rollback: turn the release back into a draft."

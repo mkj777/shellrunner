@@ -62,10 +62,18 @@ case "$d" in
   [A-Za-z]:*|\\\\*) d="$(wslpath -u "$d" 2>/dev/null)" ;;
 esac
 [ -n "$d" ] && cd "$d" 2>/dev/null
+# Ubuntu's /etc/bash.bashrc prints a sudo notice under exactly these conditions;
+# WMUX_HUSH makes the first prompt clear it (see PROMPT_COMMAND)
+if [ ! -e "$HOME/.sudo_as_admin_successful" ] && [ ! -e "$HOME/.hushlogin" ] && [ -x /usr/bin/sudo ]; then
+  case " $(groups 2>/dev/null) " in *" admin "*|*" sudo "*) export WMUX_HUSH=1 ;; esac
+fi
 exec bash -l"#;
 
-/// bash (WSL, Git Bash): reports the folder via OSC 7 after every prompt
-const PROMPT_COMMAND: &str = r#"printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-localhost}" "$PWD""#;
+/// bash (WSL, Git Bash): reports the folder via OSC 7 after every prompt.
+/// Before the first prompt of a WSL shell that printed Ubuntu's sudo notice (WMUX_HUSH), it clears
+/// the screen once. The UI already filters the notice out; clearing also removes it from ConPTY's
+/// buffer, so a repaint after a resize cannot bring it back.
+const PROMPT_COMMAND: &str = r#"[ -n "$WMUX_HUSH" ] && { unset WMUX_HUSH; printf '\033[H\033[2J\033[3J'; }; printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-localhost}" "$PWD""#;
 
 /// PowerShell: reports the folder via OSC 9;9 after every prompt (like Windows Terminal)
 const PWSH_INIT: &str = r#"

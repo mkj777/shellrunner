@@ -31,6 +31,7 @@
 
   /* Meaning */
   --color-accent: #3d8bfd;           /* selection, focus, unread */
+  --color-accent-ring: rgba(61, 139, 253, .25); /* focus ring around fields */
   --color-success: #3fb950;          /* limit < 50 % */
   --color-warning: #f0b232;          /* limit 50–84 % */
   --color-danger: #f0605a;           /* limit from 85 %, delete */

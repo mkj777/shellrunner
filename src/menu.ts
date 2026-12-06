@@ -21,6 +21,10 @@ export function closeMenu() {
   current?.close();
 }
 
+export function menuOpen(): boolean {
+  return current !== null;
+}
+
 /** width: menu exactly as wide as its trigger (select fields) */
 export function openMenu(items: MenuEntry[], at: { x: number; y: number; width?: number }) {
   closeMenu();

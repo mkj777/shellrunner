@@ -11,7 +11,7 @@ import { saveSettings, settings } from "./settings";
 import { startUpdateChecks } from "./update";
 import { initTooltips } from "./tooltip";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { type MenuEntry, closeMenu, openMenu } from "./menu";
+import { type MenuEntry, closeMenu, menuOpen, openMenu } from "./menu";
 import { type ShellSpec, TermView } from "./terminal";
 import { type Account, type UsageState, fetchUsage, renderUsageCard } from "./usage";
 
@@ -930,12 +930,17 @@ overlay.addEventListener("change", (e) => {
     case "notifications":
       settings.notifications = (el as HTMLInputElement).checked;
       break;
-    case "startDir":
-      settings.startDir = el.value.trim();
-      break;
     default:
       return;
   }
+  saveSettings();
+});
+
+// Start folder is saved while typing: Escape closes the dialog without a change event
+overlay.addEventListener("input", (e) => {
+  const el = e.target as HTMLInputElement;
+  if (el.dataset.setting !== "startDir") return;
+  settings.startDir = el.value.trim();
   saveSettings();
 });
 function action(act: string, el?: HTMLElement) {
@@ -1058,7 +1063,8 @@ function cycleTab(d: number) {
 window.addEventListener(
   "keydown",
   (e) => {
-    if (e.key === "Escape" && !overlay.classList.contains("hidden")) {
+    // With a menu open (e.g. the font size list), Escape only closes the menu
+    if (e.key === "Escape" && !overlay.classList.contains("hidden") && !menuOpen()) {
       setOverlay(false);
       return;
     }
@@ -1091,22 +1097,32 @@ async function refreshUsage(acc: Account) {
 // ---------- Save / load ----------
 
 let saveTimer = 0;
+function saveState() {
+  clearTimeout(saveTimer);
+  const data = {
+    sidebarHidden,
+    sidebarWidth,
+    active: active ? workspaces.indexOf(active) : 0,
+    workspaces: workspaces.map<SavedWorkspace>((w) => ({
+      customName: w.customName,
+      pinned: w.pinned,
+      accountId: w.accountId,
+      cwd: wsCwd(w),
+    })),
+  };
+  localStorage.setItem(STORE, JSON.stringify(data));
+}
 function scheduleSave() {
   clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => {
-    const data = {
-      sidebarHidden,
-      sidebarWidth,
-      active: active ? workspaces.indexOf(active) : 0,
-      workspaces: workspaces.map<SavedWorkspace>((w) => ({
-        customName: w.customName,
-        pinned: w.pinned,
-        accountId: w.accountId,
-        cwd: wsCwd(w),
-      })),
-    };
-    localStorage.setItem(STORE, JSON.stringify(data));
-  }, 400);
+  saveTimer = window.setTimeout(saveState, 400);
+}
+
+/** Installing an update quits wmux and ends every terminal: ask while Claude runs anywhere, then save */
+function confirmRestart(): boolean {
+  const claude = workspaces.some((ws) => allViews(ws).some((v) => v.isClaude));
+  if (claude && !confirm("Installing the update restarts wmux and ends all terminals. Claude is still running. Install now?")) return false;
+  saveState();
+  return true;
 }
 
 async function boot() {
@@ -1118,7 +1134,7 @@ async function boot() {
   accounts = await invoke<Account[]>("list_accounts", { wslUncHome: wsl.uncHome, wslHome: wsl.home }).catch(() => []);
   if (!wsl.ok && !settings.wslHintDismissed) showWslHint();
   initTooltips();
-  startUpdateChecks($(".update-bar"));
+  startUpdateChecks($(".update-bar"), confirmRestart);
 
   let saved: { sidebarHidden?: boolean; sidebarWidth?: number; active?: number; workspaces?: SavedWorkspace[] } = {};
   try {

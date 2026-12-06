@@ -7,7 +7,8 @@ import { relaunch } from "@tauri-apps/plugin-process";
 
 const SIX_HOURS = 6 * 60 * 60 * 1000;
 
-export function startUpdateChecks(host: HTMLElement) {
+/** confirmInstall: installing quits wmux and ends every terminal, so the app may ask first */
+export function startUpdateChecks(host: HTMLElement, confirmInstall: () => boolean) {
   if (import.meta.env.DEV) return;
   let shown: Update | null = null;
 
@@ -16,19 +17,20 @@ export function startUpdateChecks(host: HTMLElement) {
     const update = await check().catch(() => null);
     if (!update) return;
     shown = update;
-    render(host, update);
+    render(host, update, confirmInstall);
   };
   run();
   setInterval(run, SIX_HOURS);
 }
 
-function render(host: HTMLElement, update: Update) {
+function render(host: HTMLElement, update: Update, confirmInstall: () => boolean) {
   host.innerHTML = `<span class="update-text">wmux ${update.version} is available</span>
     <button class="btn primary sm" data-install>Install</button>`;
   host.hidden = false;
   const btn = host.querySelector<HTMLButtonElement>("[data-install]")!;
   const text = host.querySelector<HTMLElement>(".update-text")!;
   btn.addEventListener("click", async () => {
+    if (!confirmInstall()) return;
     btn.disabled = true;
     let total = 0;
     let done = 0;

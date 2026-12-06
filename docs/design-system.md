@@ -45,6 +45,7 @@ New values are added as tokens first. The layout contains no hard-coded colors.
 | `--color-text-muted` | `#8e8e93` | Paths, times, inactive tabs |
 | `--color-text-faint` | `#5a5a5f` | Disabled, shortcuts in menus |
 | `--color-accent` | `#3d8bfd` | Selection, focus, unread |
+| `--color-accent-ring` | `rgba(61,139,253,.25)` | Focus ring around select fields and input groups |
 | `--color-success` / `-warning` / `-danger` | `#3fb950` / `#f0b232` / `#f0605a` | Limits below 50 %, 50–84 %, from 85 %; danger also for close in menus |
 | `--color-claude` | `#d97757` | Claude is working (✳, pulsing dot) |
 
