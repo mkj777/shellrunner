@@ -16,7 +16,7 @@
 - 2026-12-06 Sidebar top bar only has: toggle sidebar, new workspace, settings on the right. Bell, back/forward, help and refresh removed; keyboard shortcuts are listed in the settings.
 - 2026-12-06 Waiting terminals are counted per terminal (done = the title spinner stops, needs an answer = bell/OSC 9/OSC 777) and shown as a red number on the workspace; cleared on focus or typing.
 - 2026-12-06 Settings (font size, notifications) stored in localStorage.
-- 2026-12-06 Limits cached; after a 429 no requests for ten minutes. Limits load only on start (no periodic refresh, no refresh on click or focus).
+- 2026-12-06 Limits cached; after a 429 no requests for ten minutes. Limits load on start and when Claude finishes a turn in a workspace of that account (at most once a minute); no periodic refresh.
 - 2026-12-06 Terminals run in WSL2 with bash, because agents work most reliably there. Without WSL2, wmux shows a notice with the fix command (can be dismissed for good) and uses Git Bash, or PowerShell if Git Bash is missing. Shell choice removed from the settings.
 - 2026-12-06 Start folder for new workspaces is configurable (empty = home); tabs and splits stay in their workspace's folder.
 - 2026-12-06 Ubuntu's sudo notice when a WSL shell starts is filtered from the output, and the first prompt clears the screen once when the notice was printed (so a ConPTY repaint cannot bring it back), instead of creating ~/.sudo_as_admin_successful.

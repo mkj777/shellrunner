@@ -64,6 +64,8 @@ leaves 4 px free at the window edges (rounded corners, resize handles).
 `fetch_usage` reads the access token from `.credentials.json` and queries
 `api.anthropic.com/api/oauth/usage`, the same endpoint `/usage` in Claude Code uses.
 wmux never refreshes the token itself, so it never rotates Claude Code's refresh token away.
+Limits load on start and whenever Claude finishes a turn in a workspace of that account,
+at most once a minute per account; after a 429 there are no requests for ten minutes.
 
 ## Updates and releases
 

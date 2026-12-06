@@ -599,6 +599,12 @@ function attentionCount(ws: Workspace): number {
 
 /** A terminal reports in. Not flagged if the user is looking at it (active pane, window in front). */
 function notify(ws: Workspace, view: TermView, kind: "done" | "input", title: string | null, body: string | null) {
+  // Claude finished a turn: this account's limits changed, so refresh them (at most once a minute)
+  const acc = accountOf(ws);
+  if (kind === "done" && acc) {
+    const u = usage.get(acc.id);
+    if (!u?.loading && (!u?.fetchedAt || Date.now() - u.fetchedAt > 60_000)) refreshUsage(acc);
+  }
   const focused = document.hasFocus();
   const watching = focused && ws === active && ws.activeTab.active === view;
   if (watching) return;
