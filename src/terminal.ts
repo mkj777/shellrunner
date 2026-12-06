@@ -34,9 +34,12 @@ export const theme = {
 export interface TermOptions {
   cwd: string;
   configDir: string | null;
+  shell: string | null;
+  fontSize: number;
   isAppShortcut: (e: KeyboardEvent) => boolean;
   onChange: () => void;
-  onNotify: (title: string | null, body: string | null) => void;
+  /** done: Claude ist fertig geworden; input: Claude (oder ein anderes Programm) meldet sich per Bell/OSC */
+  onNotify: (kind: "done" | "input", title: string | null, body: string | null) => void;
   onExit: () => void;
   onFocus: () => void;
   onLink: (uri: string, e: MouseEvent) => void;
@@ -67,6 +70,8 @@ export class TermView {
   busy = false;
   /** Claude Code läuft in diesem Terminal (✳ im Titel) */
   isClaude = false;
+  /** Wartet auf den Nutzer: fertig oder braucht eine Antwort. Wird beim Hinsehen/Tippen gelöscht. */
+  attention = false;
 
   constructor(private opts: TermOptions) {
     this.cwd = opts.cwd;
@@ -74,7 +79,7 @@ export class TermView {
     this.el.className = "pane term";
     this.term = new Terminal({
       fontFamily: '"Cascadia Mono", "JetBrains Mono", Consolas, monospace',
-      fontSize: 13,
+      fontSize: opts.fontSize,
       lineHeight: 1.22,
       cursorBlink: true,
       cursorStyle: "bar",
@@ -88,12 +93,18 @@ export class TermView {
 
     this.term.onTitleChange((t) => {
       this.rawTitle = t;
+      const wasBusy = this.busy;
       this.isClaude = /^[⠀-⣿✳✻✽✶✢]/u.test(t);
+      // Claude Code zeigt im Titel einen Braille-Spinner, solange es arbeitet
       this.busy = /^[⠀-⣿]/u.test(t);
       this.opts.onChange();
+      if (wasBusy && !this.busy) this.opts.onNotify("done", null, null);
     });
-    this.term.onBell(() => this.opts.onNotify(null, null));
-    this.term.onData((d) => this.send(d));
+    this.term.onBell(() => this.opts.onNotify("input", null, null));
+    this.term.onData((d) => {
+      this.clearAttention();
+      this.send(d);
+    });
 
     const parser = this.term.parser;
     parser.registerOscHandler(9, (data) => {
@@ -101,13 +112,13 @@ export class TermView {
         this.cwd = data.slice(2).replace(/^"|"$/g, "");
         this.opts.onChange();
       } else if (!data.startsWith("4;")) {
-        this.opts.onNotify(null, data);
+        this.opts.onNotify("input", null, data);
       }
       return true;
     });
     parser.registerOscHandler(777, (data) => {
       const [kind, title, ...body] = data.split(";");
-      if (kind === "notify") this.opts.onNotify(title ?? null, body.join(";") || null);
+      if (kind === "notify") this.opts.onNotify("input", title ?? null, body.join(";") || null);
       return true;
     });
     parser.registerOscHandler(7, (data) => {
@@ -173,6 +184,7 @@ export class TermView {
           cols: this.term.cols,
           rows: this.term.rows,
           configDir: this.opts.configDir,
+          shell: this.opts.shell,
         },
         onData: ch,
       });
@@ -217,6 +229,17 @@ export class TermView {
 
   focus() {
     this.term.focus();
+  }
+
+  clearAttention() {
+    if (!this.attention) return;
+    this.attention = false;
+    this.opts.onChange();
+  }
+
+  setFontSize(px: number) {
+    this.term.options.fontSize = px;
+    this.scheduleFit();
   }
 
   copySelection() {

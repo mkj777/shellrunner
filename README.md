@@ -9,7 +9,7 @@ Ein Fenster für viele Claude-Code-Sitzungen unter Windows: Workspaces in der Se
 - Workspaces in der Seitenleiste, benannt nach der Claude-Sitzung, mit Ordner, Anheften und Rechtsklick-Menü
 - Tabs und geteilte Bereiche mit Terminals (PowerShell) und eingebettetem Browser; Links aus dem Terminal öffnen direkt daneben
 - 5-Stunden- und 7-Tage-Limits für mehrere Claude-Accounts (`~/.claude`, `~/.claude2`, …), jeder Workspace arbeitet mit seinem Account
-- Hinweis, wenn Claude fertig ist oder wartet: Punkt in der Seitenleiste und Windows-Benachrichtigung
+- Sieht, wenn Claude fertig ist oder eine Antwort braucht: rote Zahl am Workspace und Windows-Benachrichtigung
 - Workspaces bleiben über Neustarts erhalten
 
 ## Installation

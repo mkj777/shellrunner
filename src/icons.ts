@@ -2,7 +2,6 @@
 import {
   ArrowLeft,
   ArrowRight,
-  Bell,
   Check,
   ClipboardPaste,
   Eraser,
@@ -11,7 +10,6 @@ import {
   PinOff,
   TextSelect,
   ChevronDown,
-  CircleHelp,
   Columns2,
   Copy,
   ExternalLink,
@@ -23,6 +21,7 @@ import {
   Plus,
   RefreshCw,
   Rows2,
+  Settings,
   Square,
   SquareTerminal,
   X,
@@ -52,7 +51,6 @@ function svg(node: IconNode, { size = 16, stroke = 1.4, fill = "none", color = "
 
 export const icons = {
   sidebar: svg(PanelLeft),
-  bell: svg(Bell),
   plus: svg(Plus),
   chevron: svg(ChevronDown, { size: 12, stroke: 1.3 }),
   back: svg(ArrowLeft),
@@ -65,7 +63,7 @@ export const icons = {
   globe: svg(Globe),
   external: svg(ExternalLink, { size: 14 }),
   pin: svg(Pin, { size: 12, stroke: 1.2 }),
-  help: svg(CircleHelp),
+  settings: svg(Settings),
   refresh: svg(RefreshCw, { size: 13, stroke: 1.3 }),
   // Kontextmenü
   copy: svg(Copy, { size: 15 }),

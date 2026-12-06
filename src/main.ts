@@ -7,6 +7,7 @@ import { isPermissionGranted, requestPermission, sendNotification } from "@tauri
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { BrowserView, suppressBrowsers, syncBrowsers } from "./browser";
 import { icons } from "./icons";
+import { type ShellChoice, saveSettings, settings, shellCommand } from "./settings";
 import { type MenuEntry, closeMenu, openMenu } from "./menu";
 import { TermView } from "./terminal";
 import { type Account, type UsageState, fetchUsage, renderUsageCard } from "./usage";
@@ -36,8 +37,6 @@ interface Workspace {
   accountId: string;
   tabs: Tab[];
   activeTab: Tab;
-  unread: number;
-  wasBusy: boolean;
   el: HTMLDivElement;
 }
 
@@ -57,8 +56,6 @@ const usage = new Map<string, UsageState>();
 let home = "C:\\";
 const workspaces: Workspace[] = [];
 let active: Workspace | null = null;
-let history: number[] = [];
-let historyPos = -1;
 let nextId = 1;
 let sidebarHidden = false;
 let sidebarWidth = 270;
@@ -77,23 +74,15 @@ app.innerHTML = `
   <aside class="sidebar">
     <div class="side-top" data-tauri-drag-region>
       <button class="ib" data-act="toggle-sidebar" title="Seitenleiste (Strg+Umschalt+B)">${icons.sidebar}</button>
-      <button class="ib bell" data-act="bell" title="Zum nächsten ungelesenen Workspace">${icons.bell}<span class="badge"></span></button>
       <span class="plus-group">
         <button class="ib" data-act="new-ws" title="Neuer Workspace (Strg+Umschalt+N)">${icons.plus}</button>
         <button class="ib narrow" data-act="new-menu" title="Weitere Optionen">${icons.chevron}</button>
       </span>
-      <button class="ib" data-act="back" title="Zurück">${icons.back}</button>
-      <button class="ib" data-act="forward" title="Vor">${icons.forward}</button>
       <div class="grow" data-tauri-drag-region></div>
+      <button class="ib" data-act="settings" title="Einstellungen (Strg+,)">${icons.settings}</button>
     </div>
     <div class="usage"></div>
     <div class="ws-list"></div>
-    <div class="side-foot">
-      <button class="ib" data-act="help" title="Tastenkürzel">${icons.help}</button>
-      <button class="ib" data-act="refresh-usage" title="Limits aktualisieren">${icons.refresh}</button>
-      <div class="grow"></div>
-      <span class="foot-label">wmux</span>
-    </div>
     <div class="side-resize"></div>
   </aside>
   <main class="main">
@@ -196,16 +185,14 @@ function popup(items: MenuEntry[], at?: { x: number; y: number }) {
 
 // ---------- Workspaces, Tabs, Bereiche ----------
 
-function wsChanged(ws: Workspace) {
-  const busy = allViews(ws).some((v) => v.busy);
-  if (ws.wasBusy && !busy && (ws !== active || !document.hasFocus())) ws.unread++;
-  ws.wasBusy = busy;
+function wsChanged(_ws: Workspace) {
   scheduleRender();
   scheduleSave();
 }
 
 function focusPane(ws: Workspace, view: Pane) {
   const tab = ws.tabs.find((t) => views(t.root).includes(view));
+  if (view.kind === "term") view.clearAttention();
   if (tab && tab.active !== view) {
     tab.active = view;
     markActivePane(tab);
@@ -218,9 +205,11 @@ function newTerm(ws: Workspace, cwd: string): TermView {
   const view: TermView = new TermView({
     cwd,
     configDir: acc && !acc.isDefault ? acc.configDir : null,
+    shell: shellCommand(),
+    fontSize: settings.fontSize,
     isAppShortcut,
     onChange: () => wsChanged(ws),
-    onNotify: (title, body) => notify(ws, title, body),
+    onNotify: (kind, title, body) => notify(ws, view, kind, title, body),
     onExit: () => closeView(ws, view),
     onFocus: () => focusPane(ws, view),
     onLink: (uri) => openLink(ws, view, uri),
@@ -267,8 +256,6 @@ function createWorkspace(opts: {
     accountId: opts.accountId ?? active?.accountId ?? accounts[0]?.id ?? "",
     tabs: [],
     activeTab: null!,
-    unread: 0,
-    wasBusy: false,
     el,
   };
   const tab = newTab(ws, opts.cwd ?? home);
@@ -293,14 +280,8 @@ function togglePin(ws: Workspace) {
   scheduleSave();
 }
 
-function activate(ws: Workspace, fromHistory = false) {
-  if (!fromHistory && active !== ws) {
-    history = history.slice(0, historyPos + 1).filter((id) => id !== ws.id);
-    history.push(ws.id);
-    historyPos = history.length - 1;
-  }
+function activate(ws: Workspace) {
   active = ws;
-  ws.unread = 0;
   for (const w of workspaces) w.el.classList.toggle("visible", w === ws);
   showTab(ws, ws.activeTab);
   scheduleSave();
@@ -441,8 +422,6 @@ function removeWorkspace(ws: Workspace) {
   if (idx < 0) return;
   workspaces.splice(idx, 1);
   ws.el.remove();
-  history = history.filter((id) => id !== ws.id);
-  historyPos = Math.min(historyPos, history.length - 1);
   if (workspaces.length === 0) {
     active = null;
     createWorkspace({ cwd: home });
@@ -535,13 +514,21 @@ function termMenu(ws: Workspace, v: TermView) {
 
 // ---------- Benachrichtigungen ----------
 
-function notify(ws: Workspace, title: string | null, body: string | null) {
+/** Terminals, die fertig sind oder eine Antwort brauchen; Zahl im roten Kreis in der Seitenleiste */
+function attentionCount(ws: Workspace): number {
+  return allViews(ws).filter((v) => v.kind === "term" && v.attention).length;
+}
+
+/** Ein Terminal meldet sich. Wer gerade hinsieht (aktiver Bereich, Fenster im Vordergrund), wird nicht markiert. */
+function notify(ws: Workspace, view: TermView, kind: "done" | "input", title: string | null, body: string | null) {
   const focused = document.hasFocus();
-  if (ws === active && focused) return;
-  ws.unread++;
+  const watching = focused && ws === active && ws.activeTab.active === view;
+  if (watching) return;
+  view.attention = true;
   scheduleRender();
-  if (!focused && notifyAllowed) {
-    sendNotification({ title: title || wsName(ws), body: body || "Claude wartet auf dich" });
+  if (!focused && notifyAllowed && settings.notifications) {
+    const fallback = kind === "done" ? "Claude ist fertig" : "Claude braucht eine Antwort";
+    sendNotification({ title: title || wsName(ws), body: body || fallback });
   }
 }
 
@@ -568,7 +555,8 @@ function render() {
   workspaces.forEach((ws, i) => {
     if (i > 0 && workspaces[i - 1].pinned && !ws.pinned) html += `<div class="ws-sep"></div>`;
     const busy = allViews(ws).some((v) => v.busy);
-    const dot = busy ? `<span class="dot busy"></span>` : ws.unread ? `<span class="dot unread"></span>` : "";
+    const dot = busy ? `<span class="dot busy"></span>` : "";
+    const count = attentionCount(ws);
     const acc = accountOf(ws);
     const name = wsName(ws);
     const path = shortPath(wsCwd(ws));
@@ -580,6 +568,7 @@ function render() {
       <div class="ws-line">${dot}${label}
         ${ws.pinned ? `<span class="pin" title="Angeheftet">${icons.pin}</span>` : ""}
         ${multi && acc ? `<span class="acc">${esc(acc.name.replace("Claude ", "c"))}</span>` : ""}
+        ${count ? `<span class="badge danger" title="${count} Terminal${count > 1 ? "s" : ""} warten auf dich">${count}</span>` : ""}
         ${ws.pinned ? "" : `<button class="xb ws-close" data-close-ws="${ws.id}" title="Schließen">${icons.close}</button>`}
       </div>
       ${path !== name ? `<div class="ws-path">${esc(path)}</div>` : ""}
@@ -588,12 +577,6 @@ function render() {
   wsList.innerHTML = html;
   focusRenameInput(wsList);
 
-  const unread = workspaces.reduce((n, w) => n + (w.unread ? 1 : 0), 0);
-  const badge = $(".bell .badge");
-  badge.textContent = unread ? String(unread) : "";
-  badge.classList.toggle("on", unread > 0);
-  $<HTMLButtonElement>('[data-act="back"]').disabled = historyPos <= 0;
-  $<HTMLButtonElement>('[data-act="forward"]').disabled = historyPos >= history.length - 1;
 
   if (active) {
     $(".ws-title").textContent = wsName(active);
@@ -780,32 +763,75 @@ function setOverlay(open: boolean) {
   overlay.classList.toggle("hidden", !open);
   suppressBrowsers(open);
 }
-overlay.addEventListener("click", () => setOverlay(false));
+overlay.addEventListener("click", (e) => {
+  const t = e.target as HTMLElement;
+  if (t === overlay || t.closest("[data-close-dialog]")) setOverlay(false);
+});
 
-function showHelp() {
-  const rows: [string, string][] = [
-    ["Strg+Umschalt+N", "Neuer Workspace"],
-    ["Strg+Umschalt+O", "Workspace aus Ordner"],
-    ["Strg+Umschalt+T", "Neuer Tab"],
-    ["Strg+Umschalt+G", "Browser daneben"],
-    ["Strg+Umschalt+D", "Rechts teilen"],
-    ["Strg+Umschalt+E", "Unten teilen"],
-    ["Strg+Umschalt+W", "Bereich / Tab schließen"],
-    ["Strg+Tab", "Nächster Tab"],
-    ["Strg+1 … 9", "Workspace wechseln"],
-    ["Strg+Umschalt+↑ / ↓", "Vorheriger / nächster Workspace"],
-    ["Strg+Umschalt+R", "Workspace umbenennen"],
-    ["Strg+Umschalt+B", "Seitenleiste ein/aus"],
-    ["Strg+Umschalt+C / V", "Kopieren / Einfügen"],
-    ["Klick / Strg+Klick auf Link", "In wmux / im Standardbrowser"],
-    ["Umschalt+Enter", "Neue Zeile in Claude"],
+const SHORTCUTS: [string, string][] = [
+  ["Strg+Umschalt+N", "Neuer Workspace"],
+  ["Strg+Umschalt+O", "Workspace aus Ordner"],
+  ["Strg+Umschalt+T", "Neuer Tab"],
+  ["Strg+Umschalt+G", "Browser daneben"],
+  ["Strg+Umschalt+D / E", "Rechts / unten teilen"],
+  ["Strg+Umschalt+W", "Bereich / Tab schließen"],
+  ["Strg+Tab", "Nächster Tab"],
+  ["Strg+1 … 9", "Workspace wechseln"],
+  ["Strg+Umschalt+↑ / ↓", "Vorheriger / nächster Workspace"],
+  ["Strg+Umschalt+R", "Workspace umbenennen"],
+  ["Strg+Umschalt+B", "Seitenleiste ein/aus"],
+  ["Strg+,", "Einstellungen"],
+  ["Strg+Umschalt+C / V", "Kopieren / Einfügen"],
+  ["Strg+Klick auf Link", "Im Standardbrowser öffnen"],
+  ["Umschalt+Enter", "Neue Zeile in Claude"],
+];
+
+function showSettings() {
+  const shells: [ShellChoice, string][] = [
+    ["auto", "Automatisch"],
+    ["pwsh", "PowerShell 7"],
+    ["powershell", "Windows PowerShell"],
+    ["cmd", "Eingabeaufforderung"],
   ];
-  overlay.innerHTML = `<div class="dialog help"><h2>Tastenkürzel</h2>${rows
-    .map(([k, d]) => `<div class="row"><kbd class="kbd">${k}</kbd><span>${d}</span></div>`)
-    .join("")}<p class="muted">Rechtsklick auf Workspaces, Tabs und Terminals öffnet ein Menü. Doppelklick benennt um, Mittelklick schließt.</p></div>`;
+  overlay.innerHTML = `<div class="dialog settings" role="dialog" aria-label="Einstellungen">
+    <div class="dialog-head"><h2>Einstellungen</h2><button class="ib sm" data-close-dialog title="Schließen">${icons.close}</button></div>
+    <div class="section-title">Terminal</div>
+    <label class="field"><span>Schriftgröße</span>
+      <select class="input select" data-setting="fontSize">${[11, 12, 13, 14, 15, 16, 18]
+        .map((n) => `<option value="${n}"${n === settings.fontSize ? " selected" : ""}>${n} px</option>`)
+        .join("")}</select></label>
+    <label class="field"><span>Shell für neue Terminals</span>
+      <select class="input select" data-setting="shell">${shells
+        .map(([v, t]) => `<option value="${v}"${v === settings.shell ? " selected" : ""}>${t}</option>`)
+        .join("")}</select></label>
+    <div class="section-title">Benachrichtigungen</div>
+    <label class="field"><span>Windows-Benachrichtigung, wenn ein Terminal fertig ist oder eine Antwort braucht</span>
+      <input type="checkbox" class="toggle" data-setting="notifications"${settings.notifications ? " checked" : ""} /></label>
+    <div class="section-title">Tastenkürzel</div>
+    <div class="shortcuts">${SHORTCUTS.map(([k, d]) => `<div class="row"><kbd class="kbd">${k}</kbd><span>${d}</span></div>`).join("")}</div>
+    <p class="muted">Rechtsklick auf Workspaces, Tabs und Terminals öffnet ein Menü. Doppelklick benennt um, Mittelklick schließt.</p>
+  </div>`;
   setOverlay(true);
 }
 
+overlay.addEventListener("change", (e) => {
+  const el = e.target as HTMLInputElement | HTMLSelectElement;
+  switch (el.dataset.setting) {
+    case "fontSize":
+      settings.fontSize = Number(el.value);
+      for (const ws of workspaces) for (const v of allViews(ws)) if (v.kind === "term") v.setFontSize(settings.fontSize);
+      break;
+    case "shell":
+      settings.shell = el.value as ShellChoice;
+      break;
+    case "notifications":
+      settings.notifications = (el as HTMLInputElement).checked;
+      break;
+    default:
+      return;
+  }
+  saveSettings();
+});
 function action(act: string, el?: HTMLElement) {
   switch (act) {
     case "toggle-sidebar":
@@ -813,27 +839,12 @@ function action(act: string, el?: HTMLElement) {
       scheduleRender();
       scheduleSave();
       break;
-    case "bell": {
-      const ws = workspaces.find((w) => w.unread);
-      if (ws) activate(ws);
-      break;
-    }
     case "new-ws":
       createWorkspace({ cwd: active ? wsCwd(active) : home });
       break;
     case "new-menu":
       if (el) newMenu(el);
       break;
-    case "back":
-    case "forward": {
-      const d = act === "back" ? -1 : 1;
-      const pos = historyPos + d;
-      if (pos < 0 || pos >= history.length) break;
-      historyPos = pos;
-      const ws = findWs(history[pos]);
-      if (ws) activate(ws, true);
-      break;
-    }
     case "new-tab":
       if (active) addTab(active);
       break;
@@ -846,11 +857,8 @@ function action(act: string, el?: HTMLElement) {
     case "split-down":
       split("col");
       break;
-    case "help":
-      showHelp();
-      break;
-    case "refresh-usage":
-      accounts.forEach(refreshUsage);
+    case "settings":
+      showSettings();
       break;
     case "min":
       win.minimize();
@@ -917,6 +925,7 @@ function shortcutFor(e: KeyboardEvent): (() => void) | null {
     return map[k] ?? null;
   }
   if (k === "tab") return () => cycleTab(1);
+  if (k === ",") return () => showSettings();
   if (/^[1-9]$/.test(e.key)) {
     const ws = workspaces[Number(e.key) - 1];
     return ws ? () => activate(ws) : null;
@@ -1028,7 +1037,7 @@ async function boot() {
 
   window.addEventListener("focus", () => {
     if (active) {
-      active.unread = 0;
+      active.activeTab.active.kind === "term" && active.activeTab.active.clearAttention();
       scheduleRender();
     }
     for (const a of accounts) {

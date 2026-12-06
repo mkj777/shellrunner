@@ -13,3 +13,7 @@
 - 2026-12-06 Tauri-Rechte nur für die WebView main, nicht für Browser-Bereiche.
 - 2026-12-06 Beim Neuladen der Oberfläche werden alte Shells und Browser beendet statt wieder angehängt.
 - 2026-12-06 Commit-Messages im Conventional-Commits-Format.
+- 2026-12-06 Seitenleiste oben nur noch: Seitenleiste ein/aus, Neuer Workspace, Einstellungen rechts. Glocke, Zurück/Vor, Hilfe und Aktualisieren entfernt; Tastenkürzel stehen in den Einstellungen.
+- 2026-12-06 Wartende Terminals werden pro Terminal gezählt (fertig = Spinner im Titel hört auf, Antwort nötig = Bell/OSC 9/OSC 777) und als rote Zahl am Workspace gezeigt; gelöscht beim Fokussieren oder Tippen.
+- 2026-12-06 Einstellungen (Schriftgröße, Shell, Benachrichtigungen) in localStorage.
+- 2026-12-06 Limits zwischengespeichert; nach 429 zehn Minuten keine Abfrage.

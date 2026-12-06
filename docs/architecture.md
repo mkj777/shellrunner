@@ -29,6 +29,7 @@ nehmen nur Aufrufe aus der WebView `main` an.
 | `browser.ts` | `BrowserView`: Adressleiste und Platzhalter, über den das native WebView gelegt wird |
 | `menu.ts` | Kontextmenü im App-Design |
 | `usage.ts` | Limits-Karten |
+| `settings.ts` | Einstellungen (Schriftgröße, Shell, Benachrichtigungen) in localStorage |
 | `icons.ts` | Lucide-Icons als SVG-Strings |
 | `styles/` | Design-System, siehe `design-system.md` |
 
@@ -39,6 +40,14 @@ nehmen nur Aufrufe aus der WebView `main` an.
   ist eine Teilung (`row`/`col`) mit Verhältnis.
 - **Gespeichert** in `localStorage`: je Workspace Name, Account, angeheftet und Verzeichnis.
   Beim Start bekommt jeder Workspace ein frisches Terminal in seinem Verzeichnis.
+
+### Wartende Terminals
+
+Jedes `TermView` hat ein Flag `attention`. Es wird gesetzt, wenn Claude fertig wird (der
+Braille-Spinner im Fenstertitel verschwindet) oder sich per Bell, OSC 9 oder OSC 777 meldet,
+außer der Nutzer schaut gerade auf genau dieses Terminal. Gelöscht wird es beim Fokussieren
+oder bei einer Eingabe. Die Seitenleiste zeigt je Workspace die Zahl der Terminals mit Flag.
+Ist wmux nicht im Vordergrund, kommt zusätzlich eine Windows-Benachrichtigung.
 
 ### Browser über HTML
 

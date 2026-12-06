@@ -15,8 +15,8 @@ Neue Werte kommen zuerst als Token dazu. Im Layout stehen keine festen Farben.
 
 - **Flach:** Bereiche werden durch 1-px-Linien getrennt, nicht durch Abstände oder Karten.
   Karten gibt es nur für die Limits in der Seitenleiste.
-- **Eine Akzentfarbe:** Blau für Auswahl, Fokus und Ungelesenes. Grün, Gelb und Rot nur für
-  Limits, Orange nur für „Claude arbeitet“.
+- **Eine Akzentfarbe:** Blau für Auswahl, Fokus und eingeschaltete Schalter. Grün, Gelb und Rot
+  für Limits, Rot zusätzlich für die Zahl wartender Terminals, Orange nur für „Claude arbeitet“.
 - **Fenster:** 12 px Radius, 1 px Rand. Maximiert ohne Rundung und Rand.
 - **Icons:** nur [Lucide](https://lucide.dev) über `src/icons.ts`. Strichstärke wird in echten
   Pixeln angegeben, damit kleine Icons scharf bleiben. Keine selbst gezeichneten Icons.
@@ -64,12 +64,16 @@ Neue Werte kommen zuerst als Token dazu. Im Layout stehen keine festen Farben.
 | `.xb` | Kleiner Schließen-Knopf in Listen und Tabs |
 | `.input` | Eingabefeld, Fokus mit Akzentrand |
 | `.kbd` | Tastenkürzel |
-| `.badge` | Zahl auf einem Icon (ungelesene Workspaces) |
+| `.badge.danger` | Rote Zahl am Workspace: so viele Terminals sind fertig oder brauchen eine Antwort |
 | `.count` | Kleine Zahl im Text (Anzahl Bereiche im Tab) |
 | `.dot` + `green`/`amber`/`red`/`grey`/`unread`/`busy` | Statuspunkt |
 | `.card` | Karte, nur für Limits |
 | `.menu`, `.menu-item`, `.menu-sep` | Kontextmenü, siehe unten |
-| `.overlay`, `.dialog` | Abgedunkelter Hintergrund mit Dialog |
+| `.overlay`, `.dialog`, `.dialog-head` | Abgedunkelter Hintergrund mit Dialog und Kopfzeile mit Schließen |
+| `.section-title` | Abschnittsüberschrift im Dialog, Großbuchstaben, gedämpft |
+| `.field` | Zeile aus Beschriftung links und Bedienelement rechts |
+| `.select` | Auswahlliste im Stil von `.input` |
+| `.toggle` | Schalter (Checkbox), an = Akzentfarbe |
 
 ### Kontextmenü
 
