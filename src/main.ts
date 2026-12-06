@@ -37,6 +37,8 @@ interface Tab {
 interface Workspace {
   id: number;
   customName: string | null;
+  /** Automatic name, fixed once the workspace gets a second tab; until then it follows the first tab */
+  name: string | null;
   pinned: boolean;
   accountId: string;
   tabs: Tab[];
@@ -58,6 +60,7 @@ interface SavedTab {
 
 interface SavedWorkspace {
   customName: string | null;
+  name?: string | null;
   pinned?: boolean;
   accountId: string;
   cwd: string;
@@ -261,13 +264,9 @@ function wsCwd(ws: Workspace): string {
   return ws.activeTab.active.cwd;
 }
 
+/** Never depends on which tab is active: custom name, else the fixed name, else the first tab's */
 function wsName(ws: Workspace): string {
-  if (ws.customName) return ws.customName;
-  for (const v of [ws.activeTab.active, ...allViews(ws)]) {
-    if (v.isClaude && v.title) return v.title;
-  }
-  const a = ws.activeTab.active;
-  return (a.kind === "term" && a.title) || leaf(wsCwd(ws));
+  return ws.customName || ws.name || tabName(ws.tabs[0]);
 }
 
 function tabName(tab: Tab): string {
@@ -364,6 +363,7 @@ function createWorkspace(opts: {
   cwd?: string;
   accountId?: string;
   customName?: string | null;
+  name?: string | null;
   pinned?: boolean;
   activate?: boolean;
   tabs?: SavedTab[];
@@ -375,6 +375,7 @@ function createWorkspace(opts: {
   const ws: Workspace = {
     id: nextId++,
     customName: opts.customName ?? null,
+    name: opts.name ?? null,
     pinned: !!opts.pinned,
     accountId: opts.accountId ?? active?.accountId ?? accounts[0]?.id ?? "",
     tabs: [],
@@ -526,6 +527,7 @@ function closeTab(ws: Workspace, tab: Tab, alreadyDisposed = false) {
   if (!alreadyDisposed) for (const v of views(tab.root)) v.dispose();
   const idx = ws.tabs.indexOf(tab);
   if (idx < 0) return;
+  if (idx === 0) ws.name ??= tabName(tab); // the name came from this tab; keep it
   ws.tabs.splice(idx, 1);
   tab.el.remove();
   if (ws.tabs.length === 0) return removeWorkspace(ws);
@@ -565,6 +567,7 @@ function closeActivePane() {
 }
 
 function addTab(ws: Workspace) {
+  ws.name ??= tabName(ws.tabs[0]);
   const tab = newTab(ws, wsCwd(ws));
   ws.tabs.push(tab);
   showTab(ws, tab);
@@ -1291,6 +1294,7 @@ function saveState() {
     active: active ? workspaces.indexOf(active) : 0,
     workspaces: workspaces.map<SavedWorkspace>((w) => ({
       customName: w.customName,
+      name: w.name,
       pinned: w.pinned,
       accountId: w.accountId,
       cwd: wsCwd(w),

@@ -39,7 +39,9 @@ accept calls from the `main` WebView.
 
 ### Data model
 
-- **Workspace:** name (custom or Claude's title), account, pinned, tabs.
+- **Workspace:** name, account, pinned, tabs. The name is the custom one, else the first tab's
+  name (Claude's title or folder) until a second tab opens; from then on it stays fixed, so
+  switching tabs never renames the workspace.
 - **Tab:** tree of panes. A leaf is a `TermView` or `BrowserView`, a node is a split
   (`row`/`col`) with a ratio.
 - **Saved** in `localStorage`: name, account, pinned state, tabs and the tree of panes per

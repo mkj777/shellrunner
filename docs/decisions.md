@@ -33,3 +33,4 @@
 - 2026-12-06 tmux config sets CLAUDE_CODE_TMUX_TRUECOLOR, because Claude Code otherwise drops to 256 colors inside tmux (its orange turned pink), and enables usstyle and hyperlinks, so styled underlines and links survive tmux.
 - 2026-12-06 Release pipeline no longer repeats lint, typecheck and tests; it builds alongside CI and requires a green CI run for the tagged commit before publishing. Only the NSIS installer is built (no MSI); the updater uses it anyway.
 - 2026-12-06 Terminals have no scrollbar (the wheel still scrolls); sidebar items show only the workspace name, no folder; one weekly forecast for all accounts together instead of one per account.
+- 2026-12-06 A workspace's name no longer follows the active tab: it follows the first tab until a second tab opens, then stays fixed unless renamed.
