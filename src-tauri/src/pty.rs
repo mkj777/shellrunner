@@ -67,13 +67,17 @@ esac
 if [ ! -e "$HOME/.sudo_as_admin_successful" ] && [ ! -e "$HOME/.hushlogin" ] && [ -x /usr/bin/sudo ]; then
   case " $(groups 2>/dev/null) " in *" admin "*|*" sudo "*) export WMUX_HUSH=1 ;; esac
 fi
+# Remember the workspace's account: rc files often export CLAUDE_CONFIG_DIR themselves,
+# so PROMPT_COMMAND sets it back after they ran
+[ -n "$CLAUDE_CONFIG_DIR" ] && export WMUX_ACCOUNT="$CLAUDE_CONFIG_DIR"
 exec bash -l"#;
 
-/// bash (WSL, Git Bash): reports the folder via OSC 7 after every prompt.
+/// bash (WSL, Git Bash): reports the folder via OSC 7 after every prompt and keeps the
+/// workspace's account (WMUX_ACCOUNT) in CLAUDE_CONFIG_DIR, even if ~/.bashrc overwrote it.
 /// Before the first prompt of a WSL shell that printed Ubuntu's sudo notice (WMUX_HUSH), it clears
 /// the screen once. The UI already filters the notice out; clearing also removes it from ConPTY's
 /// buffer, so a repaint after a resize cannot bring it back.
-const PROMPT_COMMAND: &str = r#"[ -n "$WMUX_HUSH" ] && { unset WMUX_HUSH; printf '\033[H\033[2J\033[3J'; }; printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-localhost}" "$PWD""#;
+const PROMPT_COMMAND: &str = r#"[ -n "$WMUX_ACCOUNT" ] && export CLAUDE_CONFIG_DIR="$WMUX_ACCOUNT"; [ -n "$WMUX_HUSH" ] && { unset WMUX_HUSH; printf '\033[H\033[2J\033[3J'; }; printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-localhost}" "$PWD""#;
 
 /// PowerShell: reports the folder via OSC 9;9 after every prompt (like Windows Terminal)
 const PWSH_INIT: &str = r#"
