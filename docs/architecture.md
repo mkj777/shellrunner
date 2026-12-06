@@ -31,7 +31,7 @@ accept calls from the `main` WebView.
 | `browser.ts` | `BrowserView`: address bar and the placeholder the native WebView is laid over |
 | `menu.ts` | Context menu in the app's design, also used as the list of select fields |
 | `tooltip.ts` | Tooltips in the app's design instead of native `title` tooltips |
-| `usage.ts` | Usage limit cards |
+| `usage.ts` | Usage limit cards and the weekly forecast above them |
 | `settings.ts` | Settings (font size, start folder, notifications) in localStorage |
 | `update.ts` | Auto-update: checks on start and every 6 hours, notice at the bottom of the sidebar, installs on click; the settings have a "Check for updates" button that becomes "Install x.y.z" |
 | `icons.ts` | Lucide icons as SVG strings |
@@ -72,6 +72,10 @@ without any request: wslmux reads that file on start, every 15 seconds and after
 turn. The API is asked on start and on click when the file is missing or older than a minute,
 and after a turn when there is no fresh file, at most once a minute per account; after a 429
 there are no requests for ten minutes.
+
+Above the cards one line estimates when the 7-day limit of all accounts together runs out:
+each account burns at the pace of its current window so far (counted as at least 6 hours), the
+remaining shares are pooled, and if that lasts past the first account's reset it says so.
 
 ### Accounts
 

@@ -62,6 +62,7 @@ button { font: inherit; color: inherit; }
 .plus-group { display: inline-flex; align-items: center; }
 
 .usage { display: flex; flex-direction: column; flex: none; gap: var(--space-4); padding: var(--space-1) var(--space-4) var(--space-5); }
+.forecast { color: var(--color-text-muted); font-size: var(--text-xs); padding: 0 var(--space-1); }
 .card.loading { opacity: .75; }
 .card-head { display: flex; align-items: center; gap: 7px; margin-bottom: var(--space-3); }
 .card-name { font-size: var(--text-lg); font-weight: var(--weight-semibold); }
@@ -94,7 +95,6 @@ button { font: inherit; color: inherit; }
 .ws-line { display: flex; align-items: center; gap: 7px; min-height: 20px; }
 .ws-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-lg); }
 .ws-item.active .ws-name { font-weight: var(--weight-medium); }
-.ws-path { margin-top: 1px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--color-text-muted); font-size: 12px; }
 .pin { display: grid; color: var(--color-text-muted); }
 .ws-sep { height: 1px; margin: var(--space-3) var(--space-2); background: var(--color-border-subtle); }
 .ws-close { display: none; }
@@ -199,9 +199,9 @@ button { font: inherit; color: inherit; }
 .term.dim { opacity: .75; }
 .term .xterm { height: 100%; }
 .term .xterm-viewport { background: transparent !important; }
-.term .xterm-viewport::-webkit-scrollbar { width: 10px; }
-.term .xterm-viewport::-webkit-scrollbar-thumb { border: 3px solid var(--color-bg-canvas); border-radius: 5px; background: var(--color-bg-track); }
-.term .xterm-viewport::-webkit-scrollbar-track { background: transparent; }
+/* No scrollbar: the wheel still scrolls, and Claude scrolls its own view */
+.term .xterm-scrollable-element > .scrollbar { display: none !important; }
+.term .xterm-viewport { scrollbar-width: none; }
 /* Update notice at the bottom of the sidebar */
 .update-bar {
   display: flex;

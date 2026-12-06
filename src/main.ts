@@ -13,7 +13,7 @@ import { initTooltips } from "./tooltip";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { type MenuEntry, closeMenu, menuOpen, openMenu } from "./menu";
 import { type ShellSpec, TermView } from "./terminal";
-import { type Account, type UsageState, fetchUsage, renderNoAccount, renderUsageCard, statuslineUsage } from "./usage";
+import { type Account, type UsageState, fetchUsage, renderForecast, renderNoAccount, renderUsageCard, statuslineUsage, weeklyForecast } from "./usage";
 
 type ResizeDirection = Parameters<ReturnType<typeof getCurrentWindow>["startResizeDragging"]>[0];
 
@@ -176,13 +176,6 @@ function tildePath(p: string): string {
   if (same(s, h)) return "~";
   if (h !== "~" && same(s.slice(0, h.length + 1), h + "/")) return "~" + s.slice(h.length);
   return s;
-}
-
-function shortPath(p: string): string {
-  const s = tildePath(p);
-  const parts = s.split("/").filter(Boolean);
-  if (parts.length <= 3) return s;
-  return ".../" + parts.slice(-3).join("/");
 }
 
 function leaf(p: string): string {
@@ -671,7 +664,9 @@ function render() {
   app.classList.toggle("sidebar-hidden", sidebarHidden);
   sidebar.style.width = `${sidebarWidth}px`;
 
-  usageEl.innerHTML = accounts.length ? accounts.map((a) => renderUsageCard(a, usage.get(a.id))).join("") : renderNoAccount();
+  usageEl.innerHTML = accounts.length
+    ? renderForecast(weeklyForecast(accounts.map((a) => usage.get(a.id)))) + accounts.map((a) => renderUsageCard(a, usage.get(a.id))).join("")
+    : renderNoAccount();
 
   let html = "";
   workspaces.forEach((ws, i) => {
@@ -680,7 +675,6 @@ function render() {
     const dot = busy ? `<span class="dot busy"></span>` : "";
     const count = attentionCount(ws);
     const name = wsName(ws);
-    const path = shortPath(wsCwd(ws));
     const label =
       renamingWs === ws.id
         ? `<input class="input rename" value="${esc(name)}" />`
@@ -691,7 +685,6 @@ function render() {
         ${count ? `<span class="badge danger" title="${count} terminal${count > 1 ? "s" : ""} waiting for you">${count}</span>` : ""}
         ${ws.pinned ? "" : `<button class="xb ws-close" data-close-ws="${ws.id}" title="Close">${icons.close}</button>`}
       </div>
-      ${path !== name ? `<div class="ws-path">${esc(path)}</div>` : ""}
     </div>`;
   });
   wsList.innerHTML = html;

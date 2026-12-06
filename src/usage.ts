@@ -116,6 +116,44 @@ function row(label: string, w: UsageWindow | null | undefined): string {
   return `<div class="u-row"><span class="u-label">${label}</span><span class="u-pct">${pct}%</span><span class="u-reset">${resetIn(w.resetsAt)}</span></div>${bar(pct)}`;
 }
 
+const WEEK = 7 * 86_400_000;
+/** Below this much of the week, usage so far says little about the pace */
+const MIN_ELAPSED = 6 * 3_600_000;
+
+/**
+ * When the 7-day limit of all accounts together runs out at the current pace: each account
+ * burns its weekly share at the rate it used so far in its window; the remaining shares are
+ * pooled. Null without data, or when it lasts until the first account resets.
+ */
+export function weeklyForecast(states: (UsageState | undefined)[], now = Date.now()): string | null {
+  let remaining = 0;
+  let rate = 0;
+  let firstReset = Infinity;
+  for (const st of states) {
+    const w = st?.data?.sevenDay;
+    if (!w || w.utilization == null || !w.resetsAt) continue;
+    const reset = new Date(w.resetsAt).getTime();
+    if (!(reset > now)) continue;
+    const elapsed = Math.max(MIN_ELAPSED, now - (reset - WEEK));
+    remaining += Math.max(0, 100 - w.utilization);
+    rate += w.utilization / elapsed;
+    firstReset = Math.min(firstReset, reset);
+  }
+  if (firstReset === Infinity) return null;
+  if (remaining <= 0) return "Weekly limit used up";
+  if (rate <= 0) return "Weekly limit lasts until reset";
+  const empty = now + remaining / rate;
+  if (empty >= firstReset) return "Weekly limit lasts until reset";
+  const h = (empty - now) / 3_600_000;
+  if (h < 24) return `Weekly limit empty in ~${Math.max(1, Math.round(h))} h`;
+  const at = new Date(empty).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  return `Weekly limit empty ~${at.replace(",", "")}`;
+}
+
+export function renderForecast(text: string | null): string {
+  return text ? `<div class="forecast" title="Estimate for all accounts together, at the pace of this week so far">${esc(text)}</div>` : "";
+}
+
 export function renderUsageCard(acc: Account, st?: UsageState): string {
   const five = st?.data?.fiveHour?.utilization;
   const dot = five == null ? "grey" : level(five);
