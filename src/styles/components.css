@@ -169,6 +169,9 @@
 .section-title { margin: var(--space-8) 0 var(--space-4); color: var(--color-text-muted); font-size: var(--text-xs); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: .05em; }
 .field { display: flex; align-items: center; justify-content: space-between; gap: var(--space-7); min-height: 32px; }
 .field > span { color: var(--color-text); }
+/* Eingabe mit Knopf daneben, z. B. Pfad + Ordner wählen */
+.field-row { display: flex; align-items: center; gap: var(--space-2); flex: 0 1 260px; min-width: 0; }
+.field-row .input { flex: 1; height: 26px; border-color: var(--color-border-overlay); }
 
 /* Auswahlliste im Stil von .input */
 .select { height: 26px; padding: 0 var(--space-4); border-color: var(--color-border-overlay); color-scheme: dark; }

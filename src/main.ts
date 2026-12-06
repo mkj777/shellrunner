@@ -499,7 +499,7 @@ function removeWorkspace(ws: Workspace) {
   ws.el.remove();
   if (workspaces.length === 0) {
     active = null;
-    createWorkspace({ cwd: home });
+    createWorkspace({ cwd: startDir() });
   } else if (active === ws) {
     active = null;
     activate(workspaces[Math.min(idx, workspaces.length - 1)]);
@@ -818,7 +818,7 @@ function newMenu(anchor: HTMLElement) {
         text: `Neuer Workspace · ${a.name}`,
         icon: icons.plusMenu,
         hint: a.subscription ?? undefined,
-        action: () => createWorkspace({ cwd: home, accountId: a.id }),
+        action: () => createWorkspace({ cwd: startDir(), accountId: a.id }),
       })),
       "-",
       { text: "Ordner öffnen…", icon: icons.folderOpen, hint: "Strg+⇧+O", action: () => pickFolder() },
@@ -861,6 +861,11 @@ const SHORTCUTS: [string, string][] = [
   ["Umschalt+Enter", "Neue Zeile in Claude"],
 ];
 
+/** Startordner neuer Workspaces aus den Einstellungen, sonst das Home */
+function startDir(): string {
+  return settings.startDir.trim() || home;
+}
+
 function showSettings() {
   overlay.innerHTML = `<div class="dialog settings" role="dialog" aria-label="Einstellungen">
     <div class="dialog-head"><h2>Einstellungen</h2><button class="ib sm" data-close-dialog title="Schließen">${icons.close}</button></div>
@@ -869,6 +874,9 @@ function showSettings() {
       <select class="input select" data-setting="fontSize">${[11, 12, 13, 14, 15, 16, 18]
         .map((n) => `<option value="${n}"${n === settings.fontSize ? " selected" : ""}>${n} px</option>`)
         .join("")}</select></label>
+    <label class="field" title="Neue Workspaces starten hier; leer = Home"><span>Startordner</span>
+      <span class="field-row"><input class="input" data-setting="startDir" spellcheck="false" placeholder="${esc(home)}" value="${esc(settings.startDir)}" />
+      <button class="ib sm" data-pick-start title="Ordner wählen">${icons.folderOpen}</button></span></label>
     <div class="section-title">Benachrichtigungen</div>
     <label class="field"><span>Windows-Benachrichtigung, wenn ein Terminal fertig ist oder eine Antwort braucht</span>
       <input type="checkbox" class="toggle" data-setting="notifications"${settings.notifications ? " checked" : ""} /></label>
@@ -879,6 +887,16 @@ function showSettings() {
   setOverlay(true);
 }
 
+overlay.addEventListener("click", async (e) => {
+  if (!(e.target as HTMLElement).closest("[data-pick-start]")) return;
+  const dir = await openDialog({ directory: true, multiple: false, title: "Startordner für neue Workspaces" });
+  if (typeof dir !== "string") return;
+  settings.startDir = dir;
+  saveSettings();
+  const input = overlay.querySelector<HTMLInputElement>('[data-setting="startDir"]');
+  if (input) input.value = dir;
+});
+
 overlay.addEventListener("change", (e) => {
   const el = e.target as HTMLInputElement | HTMLSelectElement;
   switch (el.dataset.setting) {
@@ -888,6 +906,9 @@ overlay.addEventListener("change", (e) => {
       break;
     case "notifications":
       settings.notifications = (el as HTMLInputElement).checked;
+      break;
+    case "startDir":
+      settings.startDir = el.value.trim();
       break;
     default:
       return;
@@ -902,7 +923,7 @@ function action(act: string, el?: HTMLElement) {
       scheduleSave();
       break;
     case "new-ws":
-      createWorkspace({ cwd: active ? wsCwd(active) : home });
+      createWorkspace({ cwd: startDir() });
       break;
     case "new-menu":
       if (el) newMenu(el);
@@ -1083,7 +1104,7 @@ async function boot() {
 
   const list = saved.workspaces?.length
     ? saved.workspaces
-    : [{ customName: null, accountId: accounts[0]?.id ?? "", cwd: home }];
+    : [{ customName: null, accountId: accounts[0]?.id ?? "", cwd: startDir() }];
   for (const w of list) createWorkspace({ ...w, activate: false });
   activate(workspaces[Math.min(saved.active ?? 0, workspaces.length - 1)]);
 

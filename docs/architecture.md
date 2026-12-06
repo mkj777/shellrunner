@@ -27,11 +27,11 @@ nehmen nur Aufrufe aus der WebView `main` an.
 | Datei | Aufgabe |
 | --- | --- |
 | `main.ts` | Zustand (Workspaces → Tabs → Baum aus Bereichen), Rendering, Tastenkürzel, Speichern |
-| `terminal.ts` | `TermView`: xterm.js plus PTY, Titel, Benachrichtigungen (Bell, OSC 9, OSC 777), Kopieren und Einfügen |
+| `terminal.ts` | `TermView`: xterm.js plus PTY, Titel, Benachrichtigungen (Bell, OSC 9, OSC 777), Kopieren und Einfügen; blendet Ubuntus sudo-Hinweis beim Shell-Start aus |
 | `browser.ts` | `BrowserView`: Adressleiste und Platzhalter, über den das native WebView gelegt wird |
 | `menu.ts` | Kontextmenü im App-Design |
 | `usage.ts` | Limits-Karten |
-| `settings.ts` | Einstellungen (Schriftgröße, Benachrichtigungen) in localStorage |
+| `settings.ts` | Einstellungen (Schriftgröße, Startordner, Benachrichtigungen) in localStorage |
 | `icons.ts` | Lucide-Icons als SVG-Strings |
 | `styles/` | Design-System, siehe `design-system.md` |
 

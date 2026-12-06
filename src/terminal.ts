@@ -51,6 +51,66 @@ export interface TermOptions {
 
 const SPINNER = /^[⠀-⣿✳✻✽✶✢·*•◐◓◑◒]+\s*/u;
 
+const SUDO_MARK = 'To run a command as administrator (user "root")';
+/** Der Hinweis samt Leerzeile danach. ConPTY schreibt die Zeilenumbrüche am Ende als Cursor-Sprung (ESC[<Zeile>;1H). */
+const SUDO_HINT =
+  /To run a command as administrator \(user "root"\), use "sudo <command>"\.\r?\nSee "man sudo_root" for details\.(?:\r?\n(?:\r?\n)?|\x1b\[(\d+);1H)/;
+/** Der Hinweis belegt drei Zeilen (zwei Text, eine leer) */
+const SUDO_ROWS = 3;
+
+/**
+ * Blendet den Hinweis aus, den Ubuntus /etc/bash.bashrc beim Start jeder Shell zeigt
+ * ("To run a command as administrator …"). Filtert nur die ersten Sekunden einer
+ * WSL-Shell und hält dabei höchstens den Teil zurück, der der Anfang des Hinweises sein kann.
+ */
+class SudoHintFilter {
+  active = true;
+  private buf = "";
+  private decoder = new TextDecoder();
+  private timer: number;
+
+  constructor(private write: (s: string) => void) {
+    this.timer = window.setTimeout(() => this.finish(), 5000);
+  }
+
+  push(data: string | ArrayBuffer | Uint8Array) {
+    this.buf += typeof data === "string" ? data : this.decoder.decode(data, { stream: true });
+    const m = SUDO_HINT.exec(this.buf);
+    if (m) {
+      // Cursor-Sprung um die entfernten Zeilen nach oben verschieben
+      const row = m[1] ? Number(m[1]) - SUDO_ROWS : 0;
+      const jump = row > 1 ? `\x1b[${row};1H` : m[1] ? "\x1b[1;1H" : "";
+      this.buf = this.buf.slice(0, m.index) + jump + this.buf.slice(m.index + m[0].length);
+      this.finish();
+      return;
+    }
+    // Ab dem Anfang des Hinweises (oder einem möglichen Anfang am Ende) zurückhalten
+    let hold = this.buf.indexOf(SUDO_MARK);
+    if (hold < 0) {
+      hold = this.buf.length;
+      for (let n = Math.min(SUDO_MARK.length - 1, this.buf.length); n > 0; n--) {
+        if (SUDO_MARK.startsWith(this.buf.slice(-n))) {
+          hold = this.buf.length - n;
+          break;
+        }
+      }
+    }
+    if (hold > 0) {
+      this.write(this.buf.slice(0, hold));
+      this.buf = this.buf.slice(hold);
+    }
+  }
+
+  private finish() {
+    if (!this.active) return;
+    this.active = false;
+    clearTimeout(this.timer);
+    const rest = this.buf + this.decoder.decode();
+    this.buf = "";
+    if (rest) this.write(rest);
+  }
+}
+
 const byPty = new Map<number, TermView>();
 listen<{ id: number }>("pty-exit", (e) => byPty.get(e.payload.id)?.handleExit());
 
@@ -193,10 +253,11 @@ export class TermView {
 
   private async spawn() {
     const ch = new Channel<ArrayBuffer | number[] | string>();
+    const hush = this.opts.shell.kind === "wsl" ? new SudoHintFilter((s) => this.term.write(s)) : null;
     ch.onmessage = (msg) => {
-      if (typeof msg === "string") this.term.write(msg);
-      else if (msg instanceof ArrayBuffer) this.term.write(new Uint8Array(msg));
-      else this.term.write(Uint8Array.from(msg));
+      const data = typeof msg === "string" || msg instanceof ArrayBuffer ? msg : Uint8Array.from(msg);
+      if (hush?.active) hush.push(data);
+      else this.term.write(typeof data === "string" ? data : new Uint8Array(data));
     };
     try {
       this.ptyId = await invoke<number>("pty_spawn", {

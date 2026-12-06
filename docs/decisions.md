@@ -18,3 +18,5 @@
 - 2026-12-06 Einstellungen (Schriftgröße, Shell, Benachrichtigungen) in localStorage.
 - 2026-12-06 Limits zwischengespeichert; nach 429 zehn Minuten keine Abfrage.
 - 2026-12-06 Terminals laufen in WSL2 mit bash, weil Agenten dort am zuverlässigsten arbeiten. Fehlt WSL2, zeigt wmux einen Hinweis mit Befehl (dauerhaft ignorierbar) und nimmt Git Bash, ohne Git Bash PowerShell. Auswahl der Shell in den Einstellungen entfernt.
+- 2026-12-06 Startordner neuer Workspaces einstellbar (leer = Home); Tabs und Teilungen bleiben im Ordner ihres Workspace.
+- 2026-12-06 Ubuntus sudo-Hinweis beim Start einer WSL-Shell wird in den ersten Sekunden aus der Ausgabe gefiltert, statt ~/.sudo_as_admin_successful anzulegen.

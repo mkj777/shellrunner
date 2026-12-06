@@ -3,6 +3,8 @@
 export interface Settings {
   /** Schriftgröße der Terminals in px */
   fontSize: number;
+  /** Ordner, in dem neue Workspaces starten; leer = Home */
+  startDir: string;
   /** Windows-Benachrichtigung, wenn ein Terminal fertig ist oder eine Antwort braucht */
   notifications: boolean;
   /** Hinweis auf fehlendes WSL2 dauerhaft ausgeblendet */
@@ -10,7 +12,7 @@ export interface Settings {
 }
 
 const KEY = "wmux.settings.v1";
-const defaults: Settings = { fontSize: 13, notifications: true, wslHintDismissed: false };
+const defaults: Settings = { fontSize: 13, startDir: "", notifications: true, wslHintDismissed: false };
 
 export const settings: Settings = (() => {
   try {
