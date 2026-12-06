@@ -14,6 +14,7 @@ pub fn run() {
             pty::pty_write,
             pty::pty_resize,
             pty::pty_kill,
+            pty::pty_kill_all,
             accounts::list_accounts,
             accounts::fetch_usage,
             accounts::home_dir,

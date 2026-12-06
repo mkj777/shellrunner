@@ -210,3 +210,15 @@ pub fn pty_kill(state: State<'_, PtyState>, id: u32) {
         let _ = s.killer.kill();
     }
 }
+
+/// Beim Start der Oberfläche: Shells einer früheren Sitzung (z. B. nach Neuladen) beenden,
+/// damit dort nichts unsichtbar weiterläuft. Nur die Hauptoberfläche darf das.
+#[tauri::command]
+pub fn pty_kill_all(state: State<'_, PtyState>, webview: tauri::Webview) {
+    if webview.label() != "main" {
+        return;
+    }
+    for s in state.sessions.lock().unwrap().values_mut() {
+        let _ = s.killer.kill();
+    }
+}
