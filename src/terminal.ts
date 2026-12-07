@@ -153,6 +153,24 @@ function cellRounding(fontSize: number): number {
 const byPty = new Map<number, TermView>();
 listen<{ id: number }>("pty-exit", (e) => byPty.get(e.payload.id)?.handleExit());
 
+// Cell metrics change without the pane resizing when the font finishes loading or the window
+// moves to a screen with another scale: refit, or xterm and the PTY end up with different sizes
+const refitAll = () => byPty.forEach((v) => v.scheduleFit());
+document.fonts.addEventListener("loadingdone", refitAll);
+(function watchScale() {
+  matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
+    "change",
+    () => {
+      refitAll();
+      watchScale();
+    },
+    { once: true },
+  );
+})();
+
+/** Size of the last pane that could be measured: hidden panes start their shell with it */
+let lastSize = { cols: 80, rows: 24 };
+
 let uid = 0;
 
 /** C:\a\b → /mnt/c/a/b (WSL) or /c/a/b (Git Bash); \\wsl.localhost\<distro>\x → /x in WSL */
@@ -177,6 +195,8 @@ export class TermView {
   readonly term: Terminal;
   private fit = new FitAddon();
   private ptyId: number | null = null;
+  /** cols x rows the PTY has right now (spawned with or last resized to) */
+  private ptySize = "";
   private opened = false;
   private exited = false;
   private pending = "";
@@ -313,6 +333,8 @@ export class TermView {
       /* DOM renderer as fallback */
     }
     this.fitNow();
+    // A pane in a hidden tab cannot be measured; 80x24 would shrink a running Claude session
+    if (this.el.offsetWidth === 0) this.term.resize(lastSize.cols, lastSize.rows);
     this.spawn();
   }
 
@@ -327,17 +349,20 @@ export class TermView {
       else this.term.write(typeof data === "string" ? data : new Uint8Array(data));
     };
     try {
+      const cols = this.term.cols;
+      const rows = this.term.rows;
       this.ptyId = await invoke<number>("pty_spawn", {
         args: {
           cwd: this.cwd,
-          cols: this.term.cols,
-          rows: this.term.rows,
+          cols,
+          rows,
           configDir: this.opts.configDir,
           shell: this.opts.shell,
           session: this.opts.session ?? null,
         },
         onData: ch,
       });
+      this.ptySize = `${cols}x${rows}`;
       byPty.set(this.ptyId, this);
       if (this.pending) {
         this.send(this.pending);
@@ -371,11 +396,17 @@ export class TermView {
   private fitNow() {
     this.snapCells();
     if (!this.opened || this.el.offsetWidth === 0 || this.el.offsetHeight === 0) return;
-    const before = `${this.term.cols}x${this.term.rows}`;
     this.fit.fit();
-    if (this.ptyId != null && before !== `${this.term.cols}x${this.term.rows}`) {
-      invoke("pty_resize", { id: this.ptyId, cols: this.term.cols, rows: this.term.rows }).catch(() => {});
-    }
+    lastSize = { cols: this.term.cols, rows: this.term.rows };
+    this.syncPtySize();
+  }
+
+  /** Tell the PTY whenever its size differs from xterm's, also for fits done while it was still starting */
+  private syncPtySize() {
+    const size = `${this.term.cols}x${this.term.rows}`;
+    if (this.ptyId == null || size === this.ptySize) return;
+    this.ptySize = size;
+    invoke("pty_resize", { id: this.ptyId, cols: this.term.cols, rows: this.term.rows }).catch(() => {});
   }
 
   focus() {
