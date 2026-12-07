@@ -1025,10 +1025,10 @@ overlay.addEventListener("click", (e) => {
   const kinds: ShellSpec["kind"][] = ["wsl", "gitbash", "pwsh", "powershell", "cmd"];
   openMenu(
     kinds.map<MenuEntry>((k) => ({
-      text: SHELL_NAMES[k],
+      // Missing shells stay in the list, greyed out, so it is clear they exist as a choice
+      text: shellsAvailable[k] ? SHELL_NAMES[k] : `${SHELL_NAMES[k].replace(/ \(not recommended\)$/, "")} (not installed)`,
       selected: k === shellKind,
       enabled: shellsAvailable[k],
-      hint: shellsAvailable[k] ? undefined : "not installed",
       action: () => {
         settings.shell = k;
         saveSettings();
