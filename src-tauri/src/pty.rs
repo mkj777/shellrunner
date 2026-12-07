@@ -161,16 +161,34 @@ exec bash -l"#;
 /// background).
 const PROMPT_COMMAND: &str = r#"PS1='\[\e]0;\u@\h: \w\a\]\[\e[0m\]\u@\h \w\$ \[\e[38;2;160;160;166m\]'; PS0='\e[0m'; export LS_COLORS='rs=0:di=0:ln=0:mh=0:pi=0:so=0:do=0:bd=0:cd=0:or=0:mi=0:su=0:sg=0:ca=0:tw=0:ow=0:st=0:ex=0'; [ -n "$WINMUX_ACCOUNT" ] && export CLAUDE_CONFIG_DIR="$WINMUX_ACCOUNT"; [ -n "$WINMUX_HUSH" ] && { unset WINMUX_HUSH; printf '\033[H\033[2J\033[3J'; }; if [ -n "$TMUX" ]; then printf '\033Ptmux;\033\033]7;file://%s%s\007\033\\' "${HOSTNAME:-localhost}" "$PWD"; else printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-localhost}" "$PWD"; fi"#;
 
-/// PowerShell: reports the folder via OSC 9;9 after every prompt (like Windows Terminal)
+/// PowerShell: reports the folder via OSC 9;9 after every prompt (like Windows Terminal) and
+/// sets the same look as bash, after the profile ran: "PS C:path> " in white, the typed command
+/// a little darker (#a0a0a6, all PSReadLine token colors), output white (PowerShell 7's colored
+/// folders and table headers off). Errors and warnings keep their colors.
 const PWSH_INIT: &str = r#"
-$global:__winmuxPrompt = $function:prompt
 function global:prompt {
   $loc = $executionContext.SessionState.Path.CurrentLocation
   if ($loc.Provider.Name -eq 'FileSystem') {
     [Console]::Write("$([char]27)]9;9;`"$($loc.ProviderPath)`"$([char]27)\")
   }
-  & $global:__winmuxPrompt
+  "$([char]27)[0mPS $loc$('>' * ($nestedPromptLevel + 1)) "
 }
+if (Get-Module PSReadLine) {
+  $t = "$([char]27)[38;2;160;160;166m"
+  $c = @{ Default = $t; Command = $t; Parameter = $t; Operator = $t; Variable = $t; String = $t; Number = $t; Type = $t; Member = $t; Keyword = $t; Comment = $t; ContinuationPrompt = $t }
+  if ((Get-Module PSReadLine).Version -ge [version]'2.0') { $c.Emphasis = $t }
+  Set-PSReadLineOption -Colors $c
+}
+if ($PSStyle) {
+  $PSStyle.Formatting.TableHeader = ''
+  $PSStyle.Formatting.CustomTableHeaderLabel = ''
+  $PSStyle.Formatting.FormatAccent = ''
+  $PSStyle.FileInfo.Directory = ''
+  $PSStyle.FileInfo.SymbolicLink = ''
+  $PSStyle.FileInfo.Executable = ''
+  $PSStyle.FileInfo.Extension.Clear()
+}
+Remove-Variable t, c -ErrorAction SilentlyContinue
 "#;
 
 fn valid_distro(name: &str) -> bool {
