@@ -986,16 +986,16 @@ function showSettings() {
   overlay.innerHTML = `<div class="dialog settings" role="dialog" aria-label="Settings">
     <div class="dialog-head"><h2>Settings</h2><button class="ib sm" data-close-dialog title="Close">${icons.close}</button></div>
     <div class="section-title">Terminal</div>
-    <label class="field"><span>Shell for new terminals</span>
-      <button type="button" class="select-trigger" data-pick-shell aria-haspopup="menu">${shellChoice(shellKind)}${icons.chevronDown}</button></label>
-    <label class="field"><span>Font size</span>
-      <button type="button" class="select-trigger" data-pick-font aria-haspopup="menu"><span>${settings.fontSize} px</span>${icons.chevronDown}</button></label>
-    <label class="field" title="New workspaces start here; empty = home folder"><span>Start folder</span>
-      <span class="input-group"><input data-setting="startDir" spellcheck="false" placeholder="${esc(home)}" value="${esc(settings.startDir)}" />
-      <button type="button" data-pick-start title="Choose folder">${icons.folderOpen}</button></span></label>
+    <div class="field"><span>Shell for new terminals</span>
+      <button type="button" class="select-trigger" data-pick-shell aria-haspopup="menu" aria-label="Shell for new terminals">${shellChoice(shellKind)}${icons.chevronDown}</button></div>
+    <div class="field"><span>Font size</span>
+      <button type="button" class="select-trigger" data-pick-font aria-haspopup="menu" aria-label="Font size"><span>${settings.fontSize} px</span>${icons.chevronDown}</button></div>
+    <div class="field"><span title="New workspaces start here; empty = home folder">Start folder</span>
+      <span class="input-group"><input data-setting="startDir" spellcheck="false" aria-label="Start folder" placeholder="${esc(home)}" value="${esc(settings.startDir)}" />
+      <button type="button" data-pick-start title="Choose folder">${icons.folderOpen}</button></span></div>
     <div class="section-title">Notifications</div>
-    <label class="field"><span>Windows notification when a terminal is done or needs an answer</span>
-      <input type="checkbox" class="toggle" data-setting="notifications"${settings.notifications ? " checked" : ""} /></label>
+    <div class="field"><span>Windows notification when a terminal is done or needs an answer</span>
+      <input type="checkbox" class="toggle" data-setting="notifications" aria-label="Windows notifications"${settings.notifications ? " checked" : ""} /></div>
     <div class="section-title">Claude accounts</div>
     ${accountRows()}
     <div class="field"><span class="muted">Rename an account or hide it from the sidebar</span><button type="button" class="btn" data-add-account>Add account</button></div>
@@ -1283,7 +1283,7 @@ function showAddAccount() {
     <div class="dialog-head"><h2>Add Claude account</h2><button class="ib sm" data-close-dialog title="Close">${icons.close}</button></div>
     <p>wslmux opens a workspace for the new account and starts Claude Code there. Log in with
       <kbd class="kbd">/login</kbd> if it does not ask by itself; the limits show up in the sidebar once you are in.</p>
-    <label class="field"><span>Name</span><input class="input" data-account-name spellcheck="false" placeholder="Work" /></label>
+    <div class="field"><span>Name</span><input class="input" data-account-name spellcheck="false" aria-label="Account name" placeholder="Work" /></div>
     <p class="muted" data-account-error hidden></p>
     <div class="dialog-actions"><button class="btn" data-close-dialog>Cancel</button><button class="btn primary" data-create-account>Add and log in</button></div>
   </div>`;
