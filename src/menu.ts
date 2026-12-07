@@ -115,8 +115,8 @@ export function openMenu(items: MenuEntry[], at: { x: number; y: number; width?:
   // Attach invisibly, measure, then keep it inside the window
   el.style.visibility = "hidden";
   document.body.appendChild(el);
-  // Layout size, not getBoundingClientRect: the opening animation scales the menu, which would
-  // measure it too small and shift it once the animation ends
+  // Layout size, not getBoundingClientRect: a transform (e.g. in the opening animation) would
+  // change the measured size and shift the menu once it ends
   const width = el.offsetWidth;
   const height = el.offsetHeight;
   const margin = 6;
