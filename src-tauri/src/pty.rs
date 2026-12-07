@@ -77,14 +77,15 @@ pub struct PtyState {
     next_id: AtomicU32,
 }
 
-/// Which shell a terminal gets. Order of preference (chosen in the UI):
-/// WSL2 with bash, otherwise Git Bash, otherwise PowerShell. Rust looks up the program paths itself.
+/// Which shell a terminal gets, chosen in the settings (automatic: WSL2 with bash, otherwise Git
+/// Bash, otherwise PowerShell). Rust looks up the program paths itself.
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Shell {
     Wsl { distro: String },
     Gitbash,
     Powershell,
+    Cmd,
 }
 
 #[derive(Deserialize)]
@@ -271,6 +272,19 @@ fn build_command(args: &SpawnArgs) -> Result<CommandBuilder, String> {
             }
             cmd
         }
+        Shell::Cmd => {
+            let mut cmd = CommandBuilder::new(shells::cmd());
+            // Reports the folder like PowerShell (OSC 9;9), then the usual "C:\path>"
+            cmd.env("PROMPT", "$e]9;9;$P$e\\$P$G");
+            // cmd cannot start in a UNC folder (\\wsl.localhost\…): it would fall back to C:\Windows
+            if let Some(dir) = windows_cwd(cwd).filter(|d| !d.to_string_lossy().starts_with("\\\\"))
+            {
+                cmd.cwd(dir);
+            } else if let Some(home) = dirs::home_dir() {
+                cmd.cwd(home);
+            }
+            cmd
+        }
         Shell::Powershell => {
             let mut cmd = CommandBuilder::new(shells::powershell());
             cmd.args([
@@ -293,7 +307,11 @@ fn build_command(args: &SpawnArgs) -> Result<CommandBuilder, String> {
     // Never pass through a value wslmux inherited: only the account's value counts
     let account_dir = match (&args.shell, args.config_dir.as_deref()) {
         (Shell::Wsl { .. }, Some(dir)) if dir.starts_with('/') => Some(dir),
-        (Shell::Gitbash | Shell::Powershell, Some(dir)) if PathBuf::from(dir).is_dir() => Some(dir),
+        (Shell::Gitbash | Shell::Powershell | Shell::Cmd, Some(dir))
+            if PathBuf::from(dir).is_dir() =>
+        {
+            Some(dir)
+        }
         _ => None,
     };
     match account_dir {
@@ -315,6 +333,7 @@ pub fn pty_spawn(
         Shell::Wsl { .. } => "WSL",
         Shell::Gitbash => "Git Bash",
         Shell::Powershell => "PowerShell",
+        Shell::Cmd => "cmd",
     };
     let pair = native_pty_system()
         .openpty(PtySize {

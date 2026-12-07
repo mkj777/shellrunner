@@ -13,10 +13,12 @@ export interface Settings {
   accountNames: Record<string, string>;
   /** Accounts hidden from the sidebar and menus */
   hiddenAccounts: string[];
+  /** Shell for new terminals; auto = WSL2, otherwise Git Bash, otherwise PowerShell */
+  shell: "auto" | "wsl" | "gitbash" | "powershell" | "cmd";
 }
 
 const KEY = "wmux.settings.v1";
-const defaults: Settings = { fontSize: 16, startDir: "", notifications: true, wslHintDismissed: false, accountNames: {}, hiddenAccounts: [] };
+const defaults: Settings = { fontSize: 16, startDir: "", notifications: true, wslHintDismissed: false, accountNames: {}, hiddenAccounts: [], shell: "auto" };
 
 export const settings: Settings = (() => {
   try {
