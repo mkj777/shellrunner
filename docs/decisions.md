@@ -43,3 +43,4 @@
 - 2026-12-07 Settings rows are plain containers, not <label>: only the control itself reacts to a click, not the whole row.
 - 2026-12-07 Renamed from wslmux to winmux. Kept internal so nothing running or saved is lost: bundle id dev.wmux.app, localStorage keys wmux.*, tmux sockets wslmux/wslmux-dev, ~/.config/wslmux and the WSLMUX_* variables. The statusline file is winmux-limits.json; wslmux-limits.json is still read. Menus open with a fade only.
 - 2026-12-07 No installer step to remove the old wslmux after the rename: there is a single install, cleaned up by hand.
+- 2026-12-07 All internal names follow winmux too (bundle id dev.winmux.app, localStorage winmux.*, tmux sockets winmux/winmux-dev, ~/.config/winmux, WINMUX_* variables); the old install was removed first, so nothing had to be kept. Only winmux-limits.json is read.

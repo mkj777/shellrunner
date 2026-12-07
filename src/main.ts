@@ -69,10 +69,10 @@ interface SavedWorkspace {
   activeTab?: number;
 }
 
-const STORE = "wmux.state.v1";
-const USAGE_STORE = "wmux.usage.v1";
+const STORE = "winmux.state.v1";
+const USAGE_STORE = "winmux.usage.v1";
 /** Visible accounts of the last start, so their cards show before the account list is loaded */
-const ACCOUNTS_STORE = "wmux.accounts.v1";
+const ACCOUNTS_STORE = "winmux.accounts.v1";
 const win = getCurrentWindow();
 
 /** Visible accounts (sidebar, menus) */

@@ -26,12 +26,11 @@ struct Session {
     tmux: Option<(String, String)>,
 }
 
-/// tmux socket: dev builds get their own, so they never touch the installed app's sessions.
-/// Still named after wslmux (the app's old name): renaming it would lose every running session.
+/// tmux socket: dev builds get their own, so they never touch the installed app's sessions
 const TMUX_SOCKET: &str = if cfg!(debug_assertions) {
-    "wslmux-dev"
+    "winmux-dev"
 } else {
-    "wslmux"
+    "winmux"
 };
 
 /// tmux as an invisible layer: no prefix key, no status bar, no alternate screen (so
@@ -60,8 +59,8 @@ set -g update-environment ''
 set -g window-size latest
 set -g aggressive-resize on
 set-environment -gu CLAUDE_CONFIG_DIR
-set-environment -gu WSLMUX_ACCOUNT
-set-environment -gu WSLMUX_HUSH
+set-environment -gu WINMUX_ACCOUNT
+set-environment -gu WINMUX_HUSH
 set-environment -g CLAUDE_CODE_TMUX_TRUECOLOR 1";
 
 fn valid_session(name: &str) -> bool {
@@ -123,18 +122,18 @@ case "$d" in
 esac
 [ -n "$d" ] && cd "$d" 2>/dev/null
 # Ubuntu's /etc/bash.bashrc prints a sudo notice under exactly these conditions;
-# WSLMUX_HUSH makes the first prompt clear it (see PROMPT_COMMAND)
+# WINMUX_HUSH makes the first prompt clear it (see PROMPT_COMMAND)
 if [ ! -e "$HOME/.sudo_as_admin_successful" ] && [ ! -e "$HOME/.hushlogin" ] && [ -x /usr/bin/sudo ]; then
-  case " $(groups 2>/dev/null) " in *" admin "*|*" sudo "*) export WSLMUX_HUSH=1 ;; esac
+  case " $(groups 2>/dev/null) " in *" admin "*|*" sudo "*) export WINMUX_HUSH=1 ;; esac
 fi
 # Remember the workspace's account: rc files often export CLAUDE_CONFIG_DIR themselves,
 # so PROMPT_COMMAND sets it back after they ran
-[ -n "$CLAUDE_CONFIG_DIR" ] && export WSLMUX_ACCOUNT="$CLAUDE_CONFIG_DIR"
+[ -n "$CLAUDE_CONFIG_DIR" ] && export WINMUX_ACCOUNT="$CLAUDE_CONFIG_DIR"
 s="$2"
 if [ -n "$s" ] && command -v tmux >/dev/null 2>&1; then
-  c="$HOME/.config/wslmux/tmux.conf"
-  mkdir -p "${c%/*}" && printf '%s\n' "$WSLMUX_TMUX_CONF" > "$c"
-  t() { tmux -L "$WSLMUX_SOCKET" -f "$c" "$@"; }
+  c="$HOME/.config/winmux/tmux.conf"
+  mkdir -p "${c%/*}" && printf '%s\n' "$WINMUX_TMUX_CONF" > "$c"
+  t() { tmux -L "$WINMUX_SOCKET" -f "$c" "$@"; }
   if t has-session -t "=$s" 2>/dev/null; then
     # Attach again: first print the session's history into the new terminal's scrollback
     t source-file "$c" 2>/dev/null
@@ -143,16 +142,16 @@ if [ -n "$s" ] && command -v tmux >/dev/null 2>&1; then
     while [ "$i" -lt "${n:-0}" ]; do echo; i=$((i+1)); done
   fi
   set -- new-session -A -s "$s" -c "$PWD"
-  for v in PROMPT_COMMAND TERM_PROGRAM COLORTERM WSLMUX_ACCOUNT WSLMUX_HUSH CLAUDE_CONFIG_DIR; do
+  for v in PROMPT_COMMAND TERM_PROGRAM COLORTERM WINMUX_ACCOUNT WINMUX_HUSH CLAUDE_CONFIG_DIR; do
     eval "x=\${$v-}"; [ -n "$x" ] && set -- "$@" -e "$v=$x"
   done
-  exec tmux -L "$WSLMUX_SOCKET" -f "$c" "$@" bash -l
+  exec tmux -L "$WINMUX_SOCKET" -f "$c" "$@" bash -l
 fi
 exec bash -l"#;
 
 /// bash (WSL, Git Bash): reports the folder via OSC 7 after every prompt and keeps the
-/// workspace's account (WSLMUX_ACCOUNT) in CLAUDE_CONFIG_DIR, even if ~/.bashrc overwrote it.
-/// Before the first prompt of a WSL shell that printed Ubuntu's sudo notice (WSLMUX_HUSH), it clears
+/// workspace's account (WINMUX_ACCOUNT) in CLAUDE_CONFIG_DIR, even if ~/.bashrc overwrote it.
+/// Before the first prompt of a WSL shell that printed Ubuntu's sudo notice (WINMUX_HUSH), it clears
 /// the screen once. The UI already filters the notice out; clearing also removes it from ConPTY's
 /// buffer, so a repaint after a resize cannot bring it back.
 /// It also sets winmux's look after ~/.bashrc ran: a plain prompt in the style of zsh on macOS
@@ -160,7 +159,7 @@ exec bash -l"#;
 /// before it runs), output white again; title "user@host: path" so winmux knows no program
 /// runs) and `ls` without colors (on /mnt/c every folder looks world-writable and got a green
 /// background).
-const PROMPT_COMMAND: &str = r#"PS1='\[\e]0;\u@\h: \w\a\]\[\e[0m\]\u@\h \w\$ \[\e[38;2;160;160;166m\]'; PS0='\e[0m'; export LS_COLORS='rs=0:di=0:ln=0:mh=0:pi=0:so=0:do=0:bd=0:cd=0:or=0:mi=0:su=0:sg=0:ca=0:tw=0:ow=0:st=0:ex=0'; [ -n "$WSLMUX_ACCOUNT" ] && export CLAUDE_CONFIG_DIR="$WSLMUX_ACCOUNT"; [ -n "$WSLMUX_HUSH" ] && { unset WSLMUX_HUSH; printf '\033[H\033[2J\033[3J'; }; if [ -n "$TMUX" ]; then printf '\033Ptmux;\033\033]7;file://%s%s\007\033\\' "${HOSTNAME:-localhost}" "$PWD"; else printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-localhost}" "$PWD"; fi"#;
+const PROMPT_COMMAND: &str = r#"PS1='\[\e]0;\u@\h: \w\a\]\[\e[0m\]\u@\h \w\$ \[\e[38;2;160;160;166m\]'; PS0='\e[0m'; export LS_COLORS='rs=0:di=0:ln=0:mh=0:pi=0:so=0:do=0:bd=0:cd=0:or=0:mi=0:su=0:sg=0:ca=0:tw=0:ow=0:st=0:ex=0'; [ -n "$WINMUX_ACCOUNT" ] && export CLAUDE_CONFIG_DIR="$WINMUX_ACCOUNT"; [ -n "$WINMUX_HUSH" ] && { unset WINMUX_HUSH; printf '\033[H\033[2J\033[3J'; }; if [ -n "$TMUX" ]; then printf '\033Ptmux;\033\033]7;file://%s%s\007\033\\' "${HOSTNAME:-localhost}" "$PWD"; else printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-localhost}" "$PWD"; fi"#;
 
 /// PowerShell: reports the folder via OSC 9;9 after every prompt (like Windows Terminal)
 const PWSH_INIT: &str = r#"
@@ -237,16 +236,16 @@ fn build_command(args: &SpawnArgs) -> Result<CommandBuilder, String> {
                     .filter(|s| valid_session(s))
                     .unwrap_or(""),
             ]);
-            cmd.env("WSLMUX_SOCKET", TMUX_SOCKET);
-            cmd.env("WSLMUX_TMUX_CONF", TMUX_CONF);
+            cmd.env("WINMUX_SOCKET", TMUX_SOCKET);
+            cmd.env("WINMUX_TMUX_CONF", TMUX_CONF);
             // WSL passes these variables through to Linux
             let mut wslenv = vec![
                 "TERM",
                 "COLORTERM",
                 "TERM_PROGRAM",
                 "PROMPT_COMMAND",
-                "WSLMUX_SOCKET",
-                "WSLMUX_TMUX_CONF",
+                "WINMUX_SOCKET",
+                "WINMUX_TMUX_CONF",
             ];
             if args
                 .config_dir

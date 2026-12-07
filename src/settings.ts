@@ -17,7 +17,7 @@ export interface Settings {
   shell: "auto" | "wsl" | "gitbash" | "pwsh" | "powershell" | "cmd";
 }
 
-const KEY = "wmux.settings.v1";
+const KEY = "winmux.settings.v1";
 const defaults: Settings = { fontSize: 16, startDir: "", notifications: true, wslHintDismissed: false, accountNames: {}, hiddenAccounts: [], shell: "auto" };
 
 export const settings: Settings = (() => {

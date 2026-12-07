@@ -206,24 +206,13 @@ pub async fn fetch_usage(config_dir: String) -> Result<Usage, String> {
 /// Limits as Claude Code last passed them to the statusline, if the statusline writes them
 /// to `winmux-limits.json` in the config folder: `{"at": <unix seconds>, "rate_limits": {…}}`.
 /// Costs no API request, so it can be read as often as needed.
-/// If both file names exist, the newer content (higher `at`) wins, so a stale file left over
-/// under one name never hides a fresh one under the other.
 #[tauri::command]
 pub async fn read_statusline_limits(config_dir: String) -> Option<Value> {
-    let dir = Path::new(&config_dir);
-    STATUSLINE_FILES
-        .iter()
-        .filter_map(|f| std::fs::read_to_string(dir.join(f)).ok())
-        .filter_map(|text| serde_json::from_str::<Value>(&text).ok())
-        .max_by(|a, b| at(a).total_cmp(&at(b)))
+    let text = std::fs::read_to_string(Path::new(&config_dir).join(STATUSLINE_FILE)).ok()?;
+    serde_json::from_str(&text).ok()
 }
 
-fn at(v: &Value) -> f64 {
-    v.get("at").and_then(Value::as_f64).unwrap_or(0.0)
-}
-
-/// The second name is from before the rename to winmux, so older statuslines keep working
-const STATUSLINE_FILES: [&str; 2] = ["winmux-limits.json", "wslmux-limits.json"];
+const STATUSLINE_FILE: &str = "winmux-limits.json";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
