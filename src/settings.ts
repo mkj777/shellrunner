@@ -13,8 +13,8 @@ export interface Settings {
   accountNames: Record<string, string>;
   /** Accounts hidden from the sidebar and menus */
   hiddenAccounts: string[];
-  /** Shell for new terminals; auto = WSL2, otherwise Git Bash, otherwise PowerShell */
-  shell: "auto" | "wsl" | "gitbash" | "powershell" | "cmd";
+  /** Shell for new terminals; auto (nothing chosen yet) = WSL2, otherwise Git Bash, otherwise PowerShell */
+  shell: "auto" | "wsl" | "gitbash" | "pwsh" | "powershell" | "cmd";
 }
 
 const KEY = "wmux.settings.v1";

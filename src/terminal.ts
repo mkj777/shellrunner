@@ -32,7 +32,7 @@ export const theme = {
 };
 
 /** Shell for pty_spawn: WSL2 with bash, otherwise Git Bash, otherwise PowerShell */
-export type ShellSpec = { kind: "wsl"; distro: string } | { kind: "gitbash" } | { kind: "powershell" } | { kind: "cmd" };
+export type ShellSpec = { kind: "wsl"; distro: string } | { kind: "gitbash" } | { kind: "pwsh" } | { kind: "powershell" } | { kind: "cmd" };
 
 export interface TermOptions {
   cwd: string;
@@ -175,7 +175,7 @@ let uid = 0;
 
 /** C:\a\b → /mnt/c/a/b (WSL) or /c/a/b (Git Bash); \\wsl.localhost\<distro>\x → /x in WSL */
 export function shellPath(p: string, kind: ShellSpec["kind"]): string {
-  if (kind === "powershell" || kind === "cmd") return p;
+  if (kind === "pwsh" || kind === "powershell" || kind === "cmd") return p;
   const unc = p.match(/^\\\\(?:wsl\.localhost|wsl\$)\\[^\\]+(\\.*)?$/i);
   if (unc && kind === "wsl") return (unc[1] ?? "\\").replace(/\\/g, "/");
   const drive = p.match(/^([A-Za-z]):(\\.*)?$/);
@@ -185,7 +185,7 @@ export function shellPath(p: string, kind: ShellSpec["kind"]): string {
 
 function quotePath(p: string, kind: ShellSpec["kind"]): string {
   if (kind === "cmd") return /[\s&()^|<>%!,;=]/.test(p) ? `"${p}"` : p;
-  if (kind === "powershell") return /[\s'`$&()@{};,]/.test(p) ? `'${p.replace(/'/g, "''")}'` : p;
+  if (kind === "pwsh" || kind === "powershell") return /[\s'`$&()@{};,]/.test(p) ? `'${p.replace(/'/g, "''")}'` : p;
   return /^[\w@%+=:,./-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`;
 }
 

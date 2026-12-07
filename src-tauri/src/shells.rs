@@ -41,11 +41,6 @@ pub fn pwsh() -> Option<PathBuf> {
     })
 }
 
-/// PowerShell 7, otherwise Windows PowerShell 5
-pub fn powershell() -> PathBuf {
-    pwsh().unwrap_or_else(|| PathBuf::from("powershell.exe"))
-}
-
 /// cmd.exe from %ComSpec%
 pub fn cmd() -> PathBuf {
     std::env::var_os("ComSpec")

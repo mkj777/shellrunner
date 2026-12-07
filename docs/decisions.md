@@ -38,3 +38,4 @@
 - 2026-12-07 Sidebar width and the last known accounts and limits are applied before anything asynchronous, so nothing shifts on start.
 - 2026-12-07 Weekly estimate is its own "This week" card above the accounts; no error text under the cards (tooltip only); every account refreshes every 5 minutes.
 - 2026-12-07 Shell for new terminals is a setting (auto, WSL2, Git Bash, PowerShell 7 or 5, cmd); PowerShell 5 and cmd are marked not recommended. Saved per pane.
+- 2026-12-07 Shell setting without an "automatic" entry; PowerShell 7 and 5 are separate choices. Select fields highlight the current value instead of a check mark. The "This week" card became a frame around the account cards with one sentence on whether the weekly limit lasts.

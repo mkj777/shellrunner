@@ -121,25 +121,19 @@ const WEEK = 7 * 86_400_000;
 const MIN_ELAPSED = 6 * 3_600_000;
 
 export interface WeekForecast {
-  /** Share of the pooled weekly limit used so far */
-  pct: number;
-  /** When it runs out, or that it lasts */
   text: string;
   /** green: lasts until a reset, amber: runs out before, red: within a day or used up */
   level: "green" | "amber" | "red";
-  accounts: number;
 }
 
 /**
- * When the 7-day limit of all accounts together runs out at the current pace: each account
+ * Whether the 7-day limit of all accounts together lasts at the current pace: each account
  * burns its weekly share at the rate it used so far in its window; the remaining shares are
  * pooled. It "lasts" when that is after the first account's reset. Null without data.
  */
 export function weeklyForecast(states: (UsageState | undefined)[], now = Date.now()): WeekForecast | null {
   let remaining = 0;
-  let used = 0;
   let rate = 0;
-  let n = 0;
   let firstReset = Infinity;
   for (const st of states) {
     const w = st?.data?.sevenDay;
@@ -148,33 +142,23 @@ export function weeklyForecast(states: (UsageState | undefined)[], now = Date.no
     if (!(reset > now)) continue;
     const elapsed = Math.max(MIN_ELAPSED, now - (reset - WEEK));
     remaining += Math.max(0, 100 - w.utilization);
-    used += Math.min(100, w.utilization);
     rate += w.utilization / elapsed;
     firstReset = Math.min(firstReset, reset);
-    n++;
   }
-  if (!n) return null;
-  const pct = used / n;
-  const base = { pct, accounts: n };
-  if (remaining <= 0) return { ...base, text: "Used up", level: "red" };
+  if (firstReset === Infinity) return null;
+  if (remaining <= 0) return { text: "You have hit your limit", level: "red" };
   const empty = rate > 0 ? now + remaining / rate : Infinity;
-  if (empty >= firstReset) return { ...base, text: "Lasts until reset", level: "green" };
-  const h = (empty - now) / 3_600_000;
-  if (h < 24) return { ...base, text: `Runs out in ~${Math.max(1, Math.round(h))} h`, level: "red" };
-  const at = new Date(empty).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
-  return { ...base, text: `Runs out ~${at.replace(",", "")}`, level: "amber" };
+  if (empty >= firstReset) return { text: "You will have room to spare until your reset", level: "green" };
+  const d = new Date(empty);
+  const sameDay = d.toDateString() === new Date(now).toDateString();
+  const at = d.toLocaleString("en-GB", sameDay ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  return { text: `You will hit your limit at ${at.replace(",", "")}`, level: empty - now < 86_400_000 ? "red" : "amber" };
 }
 
-/** Card above the accounts: the weekly limit of all of them together and how long it lasts */
-export function renderForecast(f: WeekForecast | null): string {
-  if (!f) return "";
-  const pct = Math.round(f.pct);
-  return `<div class="card week" title="Estimate at the pace of this week so far">
-    <div class="card-head"><span class="dot ${f.level}"></span><span class="card-name">This week</span><span class="card-meta">${f.accounts > 1 ? `${f.accounts} accounts` : ""}</span></div>
-    <div class="week-text ${f.level}">${esc(f.text)}</div>
-    <div class="u-row"><span class="u-label">7d</span><span class="u-pct">${pct}%</span><span class="u-reset">${f.accounts > 1 ? "of all accounts" : ""}</span></div>
-    ${bar(pct)}
-  </div>`;
+/** Frame around the account cards, with one line on whether the weekly limit lasts */
+export function renderLimits(f: WeekForecast | null, cards: string): string {
+  const note = f ? `<div class="limits-note ${f.level}" title="Estimate for all accounts together, at this week's pace">${esc(f.text)}</div>` : "";
+  return `<div class="limits">${note}${cards}</div>`;
 }
 
 export function renderUsageCard(acc: Account, st?: UsageState): string {

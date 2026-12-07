@@ -160,6 +160,8 @@
 .menu-hint { margin-left: var(--space-7); color: var(--color-text-faint); font-size: var(--text-xs); }
 .menu-item.active:not(:disabled) { background: var(--color-bg-selected); }
 .menu-item.active:not(:disabled) .menu-icon { color: var(--color-text); }
+.menu-item.selected { color: var(--color-accent); font-weight: var(--weight-semibold); }
+.menu-item.selected:not(.active) { background: rgba(61,139,253,.12); }
 .menu-item.danger .menu-icon, .menu-item.danger .menu-label { color: var(--color-danger); }
 .menu-item:disabled { color: var(--color-text-faint); }
 .menu-item:disabled .menu-icon { color: var(--color-text-faint); }

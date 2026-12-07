@@ -8,13 +8,13 @@ import { isPermissionGranted, requestPermission, sendNotification } from "@tauri
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { BrowserView, suppressBrowsers, syncBrowsers } from "./browser";
 import { icons } from "./icons";
-import { type Settings, saveSettings, settings } from "./settings";
+import { saveSettings, settings } from "./settings";
 import { mountUpdateSetting, startUpdateChecks } from "./update";
 import { initTooltips } from "./tooltip";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { type MenuEntry, closeMenu, menuOpen, openMenu } from "./menu";
 import { type ShellSpec, TermView } from "./terminal";
-import { type Account, type UsageState, fetchUsage, renderForecast, renderNoAccount, renderUsageCard, statuslineUsage, weeklyForecast } from "./usage";
+import { type Account, type UsageState, fetchUsage, renderLimits, renderNoAccount, renderUsageCard, statuslineUsage, weeklyForecast } from "./usage";
 
 type ResizeDirection = Parameters<ReturnType<typeof getCurrentWindow>["startResizeDragging"]>[0];
 
@@ -97,8 +97,7 @@ let wsl: WslInfo = { ok: false, distro: null, home: null, uncHome: null, problem
 /** Shell for new terminals: the one chosen in the settings if available, otherwise WSL2 with bash, Git Bash, PowerShell */
 let shellKind: ShellSpec["kind"] = "powershell";
 /** What this machine has */
-let shellsAvailable: Record<ShellSpec["kind"], boolean> = { wsl: false, gitbash: false, powershell: true, cmd: true };
-let pwsh7 = false;
+let shellsAvailable: Record<ShellSpec["kind"], boolean> = { wsl: false, gitbash: false, pwsh: false, powershell: true, cmd: true };
 let windowsHome = "~";
 const workspaces: Workspace[] = [];
 let active: Workspace | null = null;
@@ -228,11 +227,17 @@ function wslRoot(): string {
   return `\\\\wsl.localhost\\${wsl.distro}`;
 }
 
-const SHELL_NAMES: Record<ShellSpec["kind"], string> = { wsl: "WSL2", gitbash: "Git Bash", powershell: "PowerShell", cmd: "Command Prompt" };
+const SHELL_NAMES: Record<ShellSpec["kind"], string> = {
+  wsl: "WSL2 (bash)",
+  gitbash: "Git Bash",
+  pwsh: "PowerShell 7",
+  powershell: "PowerShell 5 (not recommended)",
+  cmd: "Command Prompt (not recommended)",
+};
 
 /** Order wslmux picks a shell in when nothing (available) is chosen */
 function autoShell(): ShellSpec["kind"] {
-  return shellsAvailable.wsl ? "wsl" : shellsAvailable.gitbash ? "gitbash" : "powershell";
+  return shellsAvailable.wsl ? "wsl" : shellsAvailable.gitbash ? "gitbash" : shellsAvailable.pwsh ? "pwsh" : "powershell";
 }
 
 function pickShell() {
@@ -241,13 +246,6 @@ function pickShell() {
   home = (shellKind === "wsl" ? wsl.home : windowsHome) ?? "~";
 }
 
-function shellLabel(kind: Settings["shell"]): string {
-  if (kind === "auto") return `Automatic (${SHELL_NAMES[autoShell()]})`;
-  if (kind === "wsl") return "WSL2 (bash)";
-  if (kind === "powershell") return pwsh7 ? "PowerShell 7" : "PowerShell 5 (not recommended)";
-  if (kind === "cmd") return "Command Prompt (not recommended)";
-  return SHELL_NAMES[kind];
-}
 
 /** Shown when WSL2 is missing or does not start. Users who dismiss it keep working with Git Bash or PowerShell. */
 function showWslHint() {
@@ -720,7 +718,7 @@ function scheduleRender() {
 
 function renderUsage() {
   usageEl.innerHTML = accounts.length
-    ? renderForecast(weeklyForecast(accounts.map((a) => usage.get(a.id)))) + accounts.map((a) => renderUsageCard(a, usage.get(a.id))).join("")
+    ? renderLimits(weeklyForecast(accounts.map((a) => usage.get(a.id))), accounts.map((a) => renderUsageCard(a, usage.get(a.id))).join(""))
     : renderNoAccount();
 }
 
@@ -972,7 +970,7 @@ function showSettings() {
     <div class="dialog-head"><h2>Settings</h2><button class="ib sm" data-close-dialog title="Close">${icons.close}</button></div>
     <div class="section-title">Terminal</div>
     <label class="field"><span>Shell for new terminals</span>
-      <button type="button" class="select-trigger" data-pick-shell aria-haspopup="menu"><span>${esc(shellLabel(settings.shell))}</span>${icons.chevronDown}</button></label>
+      <button type="button" class="select-trigger" data-pick-shell aria-haspopup="menu"><span>${esc(SHELL_NAMES[shellKind])}</span>${icons.chevronDown}</button></label>
     <label class="field"><span>Font size</span>
       <button type="button" class="select-trigger" data-pick-font aria-haspopup="menu"><span>${settings.fontSize} px</span>${icons.chevronDown}</button></label>
     <label class="field" title="New workspaces start here; empty = home folder"><span>Start folder</span>
@@ -1009,7 +1007,7 @@ overlay.addEventListener("click", (e) => {
   openMenu(
     FONT_SIZES.map<MenuEntry>((n) => ({
       text: `${n} px`,
-      icon: n === settings.fontSize ? icons.check : "",
+      selected: n === settings.fontSize,
       action: () => {
         setFontSize(n);
         trigger.querySelector("span")!.textContent = `${n} px`;
@@ -1024,18 +1022,18 @@ overlay.addEventListener("click", (e) => {
   if (!trigger) return;
   e.preventDefault();
   const r = trigger.getBoundingClientRect();
-  const kinds: Settings["shell"][] = ["auto", "wsl", "gitbash", "powershell", "cmd"];
+  const kinds: ShellSpec["kind"][] = ["wsl", "gitbash", "pwsh", "powershell", "cmd"];
   openMenu(
     kinds.map<MenuEntry>((k) => ({
-      text: shellLabel(k),
-      icon: k === settings.shell ? icons.check : "",
-      enabled: k === "auto" || shellsAvailable[k],
-      hint: k !== "auto" && !shellsAvailable[k] ? "not installed" : undefined,
+      text: SHELL_NAMES[k],
+      selected: k === shellKind,
+      enabled: shellsAvailable[k],
+      hint: shellsAvailable[k] ? undefined : "not installed",
       action: () => {
         settings.shell = k;
         saveSettings();
         pickShell();
-        trigger.querySelector("span")!.textContent = shellLabel(k);
+        trigger.querySelector("span")!.textContent = SHELL_NAMES[shellKind];
       },
     })),
     { x: r.left, y: r.bottom + 4, width: r.width },
@@ -1298,7 +1296,7 @@ async function createAccount() {
     setOverlay(false);
     const ws = createWorkspace({ cwd: startDir(), accountId: made.id, customName: name });
     const view = ws.activeTab.active;
-    if (view.kind === "term") view.send(view.shellKind === "powershell" || view.shellKind === "cmd" ? "claude\r" : START_CLAUDE);
+    if (view.kind === "term") view.send(view.shellKind === "wsl" || view.shellKind === "gitbash" ? START_CLAUDE : "claude\r");
     waitForLogin(made.id);
   } catch (e) {
     errEl.textContent = String(e);
@@ -1398,8 +1396,7 @@ async function boot() {
   await Promise.all([invoke("browser_close_all"), invoke("pty_kill_all")]).catch(() => {});
   const env = await invoke<{ wsl: WslInfo; gitBash: boolean; pwsh: boolean; windowsHome: string }>("shell_env").catch(() => null);
   if (env) wsl = env.wsl;
-  shellsAvailable = { wsl: wsl.ok && !!wsl.distro, gitbash: !!env?.gitBash, powershell: true, cmd: true };
-  pwsh7 = !!env?.pwsh;
+  shellsAvailable = { wsl: wsl.ok && !!wsl.distro, gitbash: !!env?.gitBash, pwsh: !!env?.pwsh, powershell: true, cmd: true };
   windowsHome = env?.windowsHome ?? "~";
   pickShell();
   await loadAccounts();

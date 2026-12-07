@@ -14,8 +14,8 @@ Window "main" (frameless, transparent, 12 px rounding via CSS)
 | File | Purpose |
 | --- | --- |
 | `wsl.rs` | Checks whether WSL2 is usable (`wsl -l -v`), picks the default distro (skipping docker-desktop, podman-machine, rancher-desktop) and finds the Linux home folder with its UNC path. |
-| `shells.rs` | Finds Git Bash (default install locations, otherwise next to `git.exe`), PowerShell 7 (`pwsh.exe`, else Windows PowerShell 5) and cmd (`%ComSpec%`); `shell_env` tells the UI what is available. |
-| `pty.rs` | Terminals via ConPTY (`portable-pty`). In WSL each pane runs in its own tmux session (`tmux -L wslmux new-session -A`, invisible config: no prefix, no status bar, no alternate screen, title and passthrough on), so it outlives the app; on attach the session's history is printed first, so the scrollback is back too. `pty_kill` ends the session, quitting only detaches; `tmux_sessions` lists what still runs. The shell comes from the settings (automatic: WSL2, otherwise Git Bash, otherwise PowerShell) and is saved per pane; a pane with a tmux session always comes back as WSL. Rust resolves the program paths itself. cmd reports its folder via OSC 9;9 in `PROMPT` and never starts in a UNC folder. WSL: `wsl.exe -d <distro> --exec sh -c …` changes to the folder (Windows paths via `wslpath`) and starts `bash -l`; variables reach Linux through `WSLENV`. bash reports the folder via OSC 7 (`PROMPT_COMMAND`), which also sets `CLAUDE_CONFIG_DIR` back to the workspace's account in case `~/.bashrc` overwrote it and sets a white prompt, slightly darker typed input and colorless `ls`, PowerShell via OSC 9;9. Output goes as raw bytes over a Tauri channel, process exit as the `pty-exit` event. |
+| `shells.rs` | Finds Git Bash (default install locations, otherwise next to `git.exe`), PowerShell 7 (`pwsh.exe`), Windows PowerShell 5 and cmd (`%ComSpec%`); `shell_env` tells the UI what is available. |
+| `pty.rs` | Terminals via ConPTY (`portable-pty`). In WSL each pane runs in its own tmux session (`tmux -L wslmux new-session -A`, invisible config: no prefix, no status bar, no alternate screen, title and passthrough on), so it outlives the app; on attach the session's history is printed first, so the scrollback is back too. `pty_kill` ends the session, quitting only detaches; `tmux_sessions` lists what still runs. The shell comes from the settings (until one is chosen: WSL2, otherwise Git Bash, otherwise PowerShell 7, otherwise 5) and is saved per pane; a pane with a tmux session always comes back as WSL. Rust resolves the program paths itself. cmd reports its folder via OSC 9;9 in `PROMPT` and never starts in a UNC folder. WSL: `wsl.exe -d <distro> --exec sh -c …` changes to the folder (Windows paths via `wslpath`) and starts `bash -l`; variables reach Linux through `WSLENV`. bash reports the folder via OSC 7 (`PROMPT_COMMAND`), which also sets `CLAUDE_CONFIG_DIR` back to the workspace's account in case `~/.bashrc` overwrote it and sets a white prompt, slightly darker typed input and colorless `ls`, PowerShell via OSC 9;9. Output goes as raw bytes over a Tauri channel, process exit as the `pty-exit` event. |
 | `accounts.rs` | Finds Claude accounts (`.claude`, `.claude2`, `.claude-*`) in the WSL home and the Windows home, creates the folder for a new one (`.claude-<name>`), fetches limits and reads the statusline's `wslmux-limits.json`. In WSL an account gets its `CLAUDE_CONFIG_DIR` as a Linux path; if it is only logged in on Windows, via `/mnt/<drive>/…`. |
 | `browser.rs` | Creates, moves, shows and closes browser WebViews. Navigation and title go back as events. |
 
@@ -79,8 +79,9 @@ file is missing or older than a minute, and after a turn when there is no fresh 
 once a minute per account; after a 429 there are no requests for ten minutes. A failed request
 keeps the last values and only shows in the card's tooltip.
 
-Above the accounts, the "This week" card shows the pooled 7-day limit of all accounts and
-estimates when it runs out:
+The account cards sit in one frame whose first line says whether the 7-day limit of all
+accounts together lasts ("You will have room to spare until your reset" or "You will hit your
+limit at …"):
 each account burns at the pace of its current window so far (counted as at least 6 hours), the
 remaining shares are pooled, and if that lasts past the first account's reset it says so.
 

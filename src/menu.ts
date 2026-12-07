@@ -12,6 +12,8 @@ export type MenuEntry =
       hint?: string;
       enabled?: boolean;
       danger?: boolean;
+      /** The current value in a select field: highlighted instead of a check mark */
+      selected?: boolean;
     }
   | "-";
 
@@ -35,6 +37,8 @@ export function openMenu(items: MenuEntry[], at: { x: number; y: number; width?:
   el.setAttribute("role", "menu");
 
   const buttons: HTMLButtonElement[] = [];
+  // Lists without icons (select fields) get no empty icon column
+  const anyIcon = items.some((i) => i !== "-" && i.icon);
   for (const item of items) {
     if (item === "-") {
       if (el.lastElementChild && !el.lastElementChild.classList.contains("menu-sep")) {
@@ -43,10 +47,10 @@ export function openMenu(items: MenuEntry[], at: { x: number; y: number; width?:
       continue;
     }
     const b = document.createElement("button");
-    b.className = `menu-item${item.danger ? " danger" : ""}`;
+    b.className = `menu-item${item.danger ? " danger" : ""}${item.selected ? " selected" : ""}`;
     b.setAttribute("role", "menuitem");
     b.disabled = item.enabled === false;
-    b.innerHTML = `<span class="menu-icon">${item.icon ?? ""}</span><span class="menu-label"></span>${
+    b.innerHTML = `${anyIcon ? `<span class="menu-icon">${item.icon ?? ""}</span>` : ""}<span class="menu-label"></span>${
       item.hint ? `<span class="menu-hint"></span>` : ""
     }`;
     b.querySelector(".menu-label")!.textContent = item.text;

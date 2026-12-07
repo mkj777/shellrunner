@@ -82,8 +82,13 @@ pub struct PtyState {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Shell {
-    Wsl { distro: String },
+    Wsl {
+        distro: String,
+    },
     Gitbash,
+    /// PowerShell 7
+    Pwsh,
+    /// Windows PowerShell 5
     Powershell,
     Cmd,
 }
@@ -285,8 +290,12 @@ fn build_command(args: &SpawnArgs) -> Result<CommandBuilder, String> {
             }
             cmd
         }
-        Shell::Powershell => {
-            let mut cmd = CommandBuilder::new(shells::powershell());
+        Shell::Pwsh | Shell::Powershell => {
+            let exe = match args.shell {
+                Shell::Pwsh => shells::pwsh().ok_or("PowerShell 7 not found")?,
+                _ => PathBuf::from("powershell.exe"),
+            };
+            let mut cmd = CommandBuilder::new(exe);
             cmd.args([
                 "-NoLogo",
                 "-NoExit",
@@ -307,7 +316,7 @@ fn build_command(args: &SpawnArgs) -> Result<CommandBuilder, String> {
     // Never pass through a value wslmux inherited: only the account's value counts
     let account_dir = match (&args.shell, args.config_dir.as_deref()) {
         (Shell::Wsl { .. }, Some(dir)) if dir.starts_with('/') => Some(dir),
-        (Shell::Gitbash | Shell::Powershell | Shell::Cmd, Some(dir))
+        (Shell::Gitbash | Shell::Pwsh | Shell::Powershell | Shell::Cmd, Some(dir))
             if PathBuf::from(dir).is_dir() =>
         {
             Some(dir)
@@ -332,6 +341,7 @@ pub fn pty_spawn(
     let shell_name = match &args.shell {
         Shell::Wsl { .. } => "WSL",
         Shell::Gitbash => "Git Bash",
+        Shell::Pwsh => "PowerShell 7",
         Shell::Powershell => "PowerShell",
         Shell::Cmd => "cmd",
     };
