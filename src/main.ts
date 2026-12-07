@@ -8,7 +8,7 @@ import { isPermissionGranted, requestPermission, sendNotification } from "@tauri
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { BrowserView, suppressBrowsers, syncBrowsers } from "./browser";
 import { icons } from "./icons";
-import { saveSettings, settings } from "./settings";
+import { type Settings, saveSettings, settings } from "./settings";
 import { mountUpdateSetting, startUpdateChecks } from "./update";
 import { initTooltips } from "./tooltip";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
@@ -47,7 +47,7 @@ interface Workspace {
 }
 
 type SavedNode =
-  | { kind: "term"; cwd: string; session?: string }
+  | { kind: "term"; cwd: string; session?: string; shell?: ShellSpec["kind"] }
   | { kind: "browser"; cwd: string; url: string }
   | { kind: "split"; dir: "row" | "col"; ratio: number; a: SavedNode; b: SavedNode };
 
@@ -71,6 +71,8 @@ interface SavedWorkspace {
 
 const STORE = "wmux.state.v1";
 const USAGE_STORE = "wmux.usage.v1";
+/** Visible accounts of the last start, so their cards show before the account list is loaded */
+const ACCOUNTS_STORE = "wmux.accounts.v1";
 const win = getCurrentWindow();
 
 /** Visible accounts (sidebar, menus) */
@@ -92,8 +94,12 @@ interface WslInfo {
   fix: string | null;
 }
 let wsl: WslInfo = { ok: false, distro: null, home: null, uncHome: null, problem: null, fix: null };
-/** WSL2 with bash, otherwise Git Bash, otherwise PowerShell */
+/** Shell for new terminals: the one chosen in the settings if available, otherwise WSL2 with bash, Git Bash, PowerShell */
 let shellKind: ShellSpec["kind"] = "powershell";
+/** What this machine has */
+let shellsAvailable: Record<ShellSpec["kind"], boolean> = { wsl: false, gitbash: false, powershell: true, cmd: true };
+let pwsh7 = false;
+let windowsHome = "~";
 const workspaces: Workspace[] = [];
 let active: Workspace | null = null;
 let nextId = 1;
@@ -166,6 +172,21 @@ const tabsEl = $(".tabs");
 const stage = $(".stage");
 const overlay = $(".overlay");
 
+// Before anything asynchronous: sidebar width and the last known accounts and limits, so
+// nothing shifts while wslmux starts (and no terminal starts at a width it is about to lose)
+(() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE) ?? "{}") as { sidebarHidden?: boolean; sidebarWidth?: number };
+    sidebarHidden = !!saved.sidebarHidden;
+    sidebarWidth = saved.sidebarWidth ?? sidebarWidth;
+    accounts = allAccounts = JSON.parse(localStorage.getItem(ACCOUNTS_STORE) ?? "[]") as Account[];
+    for (const [id, st] of Object.entries(JSON.parse(localStorage.getItem(USAGE_STORE) ?? "{}") as Record<string, UsageState>)) usage.set(id, st);
+  } catch {}
+  app.classList.toggle("sidebar-hidden", sidebarHidden);
+  sidebar.style.width = `${sidebarWidth}px`;
+  renderUsage();
+})();
+
 // ---------- Helpers ----------
 
 const esc = (s: string) =>
@@ -207,7 +228,26 @@ function wslRoot(): string {
   return `\\\\wsl.localhost\\${wsl.distro}`;
 }
 
-const SHELL_NAMES: Record<ShellSpec["kind"], string> = { wsl: "WSL2", gitbash: "Git Bash", powershell: "PowerShell" };
+const SHELL_NAMES: Record<ShellSpec["kind"], string> = { wsl: "WSL2", gitbash: "Git Bash", powershell: "PowerShell", cmd: "Command Prompt" };
+
+/** Order wslmux picks a shell in when nothing (available) is chosen */
+function autoShell(): ShellSpec["kind"] {
+  return shellsAvailable.wsl ? "wsl" : shellsAvailable.gitbash ? "gitbash" : "powershell";
+}
+
+function pickShell() {
+  const want = settings.shell;
+  shellKind = want !== "auto" && shellsAvailable[want] ? want : autoShell();
+  home = (shellKind === "wsl" ? wsl.home : windowsHome) ?? "~";
+}
+
+function shellLabel(kind: Settings["shell"]): string {
+  if (kind === "auto") return `Automatic (${SHELL_NAMES[autoShell()]})`;
+  if (kind === "wsl") return "WSL2 (bash)";
+  if (kind === "powershell") return pwsh7 ? "PowerShell 7" : "PowerShell 5 (not recommended)";
+  if (kind === "cmd") return "Command Prompt (not recommended)";
+  return SHELL_NAMES[kind];
+}
 
 /** Shown when WSL2 is missing or does not start. Users who dismiss it keep working with Git Bash or PowerShell. */
 function showWslHint() {
@@ -304,14 +344,18 @@ function focusPane(ws: Workspace, view: Pane) {
   }
 }
 
-function newTerm(ws: Workspace, cwd: string, session?: string): TermView {
+function newTerm(ws: Workspace, cwd: string, session?: string, kind: ShellSpec["kind"] = shellKind): TermView {
   const acc = accountOf(ws);
+  // A pane with a tmux session is a WSL terminal, whatever the setting says now
+  if (session && shellsAvailable.wsl) kind = "wsl";
+  if (!shellsAvailable[kind]) kind = shellKind;
+  const isWsl = kind === "wsl" && !!wsl.distro;
   const view: TermView = new TermView({
     cwd,
-    session: persistent ? (session ?? newSessionName()) : undefined,
+    session: isWsl && persistent ? (session ?? newSessionName()) : undefined,
     // WSL: linuxConfigDir (null = ~/.claude in Linux); Windows shells: default account without CLAUDE_CONFIG_DIR
-    configDir: !acc ? null : shellKind === "wsl" ? acc.linuxConfigDir : acc.isDefault ? null : acc.configDir,
-    shell: shellKind === "wsl" && wsl.distro ? { kind: "wsl", distro: wsl.distro } : { kind: shellKind === "wsl" ? "powershell" : shellKind },
+    configDir: !acc ? null : isWsl ? acc.linuxConfigDir : acc.isDefault ? null : acc.configDir,
+    shell: isWsl ? { kind: "wsl", distro: wsl.distro! } : { kind: kind === "wsl" ? "powershell" : kind },
     fontSize: settings.fontSize,
     isAppShortcut,
     onChange: () => wsChanged(ws),
@@ -350,13 +394,13 @@ function newTab(ws: Workspace, cwd: string, saved?: SavedTab): Tab {
 function buildNode(ws: Workspace, n: SavedNode): PaneNode {
   if (n.kind === "split") return { kind: "split", dir: n.dir, ratio: n.ratio, a: buildNode(ws, n.a), b: buildNode(ws, n.b) };
   if (n.kind === "browser") return { kind: "leaf", view: newBrowser(ws, n.url, n.cwd) };
-  return { kind: "leaf", view: newTerm(ws, n.cwd, n.session) };
+  return { kind: "leaf", view: newTerm(ws, n.cwd, n.session, n.shell) };
 }
 
 function saveNode(n: PaneNode): SavedNode {
   if (n.kind === "split") return { kind: "split", dir: n.dir, ratio: n.ratio, a: saveNode(n.a), b: saveNode(n.b) };
   const v = n.view;
-  return v.kind === "browser" ? { kind: "browser", cwd: v.cwd, url: v.url } : { kind: "term", cwd: v.cwd, session: v.session };
+  return v.kind === "browser" ? { kind: "browser", cwd: v.cwd, url: v.url } : { kind: "term", cwd: v.cwd, session: v.session, shell: v.shellKind };
 }
 
 function createWorkspace(opts: {
@@ -674,13 +718,17 @@ function scheduleRender() {
   });
 }
 
+function renderUsage() {
+  usageEl.innerHTML = accounts.length
+    ? renderForecast(weeklyForecast(accounts.map((a) => usage.get(a.id)))) + accounts.map((a) => renderUsageCard(a, usage.get(a.id))).join("")
+    : renderNoAccount();
+}
+
 function render() {
   app.classList.toggle("sidebar-hidden", sidebarHidden);
   sidebar.style.width = `${sidebarWidth}px`;
 
-  usageEl.innerHTML = accounts.length
-    ? renderForecast(weeklyForecast(accounts.map((a) => usage.get(a.id)))) + accounts.map((a) => renderUsageCard(a, usage.get(a.id))).join("")
-    : renderNoAccount();
+  renderUsage();
 
   let html = "";
   workspaces.forEach((ws, i) => {
@@ -923,6 +971,8 @@ function showSettings() {
   overlay.innerHTML = `<div class="dialog settings" role="dialog" aria-label="Settings">
     <div class="dialog-head"><h2>Settings</h2><button class="ib sm" data-close-dialog title="Close">${icons.close}</button></div>
     <div class="section-title">Terminal</div>
+    <label class="field"><span>Shell for new terminals</span>
+      <button type="button" class="select-trigger" data-pick-shell aria-haspopup="menu"><span>${esc(shellLabel(settings.shell))}</span>${icons.chevronDown}</button></label>
     <label class="field"><span>Font size</span>
       <button type="button" class="select-trigger" data-pick-font aria-haspopup="menu"><span>${settings.fontSize} px</span>${icons.chevronDown}</button></label>
     <label class="field" title="New workspaces start here; empty = home folder"><span>Start folder</span>
@@ -963,6 +1013,29 @@ overlay.addEventListener("click", (e) => {
       action: () => {
         setFontSize(n);
         trigger.querySelector("span")!.textContent = `${n} px`;
+      },
+    })),
+    { x: r.left, y: r.bottom + 4, width: r.width },
+  );
+});
+
+overlay.addEventListener("click", (e) => {
+  const trigger = (e.target as HTMLElement).closest<HTMLElement>("[data-pick-shell]");
+  if (!trigger) return;
+  e.preventDefault();
+  const r = trigger.getBoundingClientRect();
+  const kinds: Settings["shell"][] = ["auto", "wsl", "gitbash", "powershell", "cmd"];
+  openMenu(
+    kinds.map<MenuEntry>((k) => ({
+      text: shellLabel(k),
+      icon: k === settings.shell ? icons.check : "",
+      enabled: k === "auto" || shellsAvailable[k],
+      hint: k !== "auto" && !shellsAvailable[k] ? "not installed" : undefined,
+      action: () => {
+        settings.shell = k;
+        saveSettings();
+        pickShell();
+        trigger.querySelector("span")!.textContent = shellLabel(k);
       },
     })),
     { x: r.left, y: r.bottom + 4, width: r.width },
@@ -1183,6 +1256,7 @@ async function loadAccounts() {
   const list = await invoke<Account[]>("list_accounts", { wslUncHome: wsl.uncHome, wslHome: wsl.home }).catch(() => []);
   allAccounts = list.map((a) => ({ ...a, name: settings.accountNames[a.id] || a.name }));
   accounts = allAccounts.filter((a) => !settings.hiddenAccounts.includes(a.id));
+  localStorage.setItem(ACCOUNTS_STORE, JSON.stringify(accounts));
   for (let i = pendingAccounts.length - 1; i >= 0; i--) if (allAccounts.some((a) => a.id === pendingAccounts[i].id)) pendingAccounts.splice(i, 1);
   scheduleRender();
 }
@@ -1224,7 +1298,7 @@ async function createAccount() {
     setOverlay(false);
     const ws = createWorkspace({ cwd: startDir(), accountId: made.id, customName: name });
     const view = ws.activeTab.active;
-    if (view.kind === "term") view.send(shellKind === "powershell" ? "claude\r" : START_CLAUDE);
+    if (view.kind === "term") view.send(view.shellKind === "powershell" || view.shellKind === "cmd" ? "claude\r" : START_CLAUDE);
     waitForLogin(made.id);
   } catch (e) {
     errEl.textContent = String(e);
@@ -1322,12 +1396,14 @@ function confirmRestart(): boolean {
 
 async function boot() {
   await Promise.all([invoke("browser_close_all"), invoke("pty_kill_all")]).catch(() => {});
-  const env = await invoke<{ wsl: WslInfo; gitBash: boolean; windowsHome: string }>("shell_env").catch(() => null);
+  const env = await invoke<{ wsl: WslInfo; gitBash: boolean; pwsh: boolean; windowsHome: string }>("shell_env").catch(() => null);
   if (env) wsl = env.wsl;
-  shellKind = wsl.ok ? "wsl" : env?.gitBash ? "gitbash" : "powershell";
-  home = (shellKind === "wsl" ? wsl.home : env?.windowsHome) ?? "~";
+  shellsAvailable = { wsl: wsl.ok && !!wsl.distro, gitbash: !!env?.gitBash, powershell: true, cmd: true };
+  pwsh7 = !!env?.pwsh;
+  windowsHome = env?.windowsHome ?? "~";
+  pickShell();
   await loadAccounts();
-  if (!wsl.ok && !settings.wslHintDismissed) showWslHint();
+  if (!wsl.ok && (settings.shell === "auto" || settings.shell === "wsl") && !settings.wslHintDismissed) showWslHint();
   initTooltips();
   startUpdateChecks($(".update-bar"), confirmRestart);
 
@@ -1337,14 +1413,11 @@ async function boot() {
   } catch {}
   // Terminals that kept running in tmux (after an update, a restart or a reload)
   const tmux =
-    shellKind === "wsl" && wsl.distro
+    shellsAvailable.wsl
       ? await invoke<{ available: boolean; sessions: { name: string; path: string }[] }>("tmux_sessions", { distro: wsl.distro }).catch(() => null)
       : null;
   persistent = !!tmux?.available;
   window.addEventListener("beforeunload", saveState);
-  sidebarHidden = !!saved.sidebarHidden;
-  sidebarWidth = saved.sidebarWidth ?? sidebarWidth;
-
   const list = saved.workspaces?.length
     ? saved.workspaces
     : [{ customName: null, accountId: accounts[0]?.id ?? "", cwd: startDir() }];
@@ -1371,9 +1444,19 @@ async function boot() {
   }
   // While Claude runs, the statusline keeps the file fresh; reading it is free
   setInterval(() => accounts.forEach(readStatusline), 15_000);
+  // Every 5 minutes every account is brought up to date: from its statusline file if that is
+  // fresh, otherwise from the API (accounts nobody uses right now)
+  setInterval(async () => {
+    for (const a of accounts) {
+      await readStatusline(a);
+      const u = usage.get(a.id);
+      if (!u?.loading && (!u?.fetchedAt || Date.now() - u.fetchedAt > 4 * 60_000)) refreshUsage(a);
+    }
+  }, 5 * 60_000);
   setInterval(scheduleRender, 30_000);
 
   window.addEventListener("focus", () => {
+    accounts.forEach(readStatusline);
     if (active) {
       active.activeTab.active.kind === "term" && active.activeTab.active.clearAttention();
       scheduleRender();

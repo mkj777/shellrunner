@@ -34,3 +34,7 @@
 - 2026-12-06 Release pipeline no longer repeats lint, typecheck and tests; it builds alongside CI and requires a green CI run for the tagged commit before publishing. Only the NSIS installer is built (no MSI); the updater uses it anyway.
 - 2026-12-06 Terminals have no scrollbar (the wheel still scrolls); sidebar items show only the workspace name, no folder; one weekly forecast for all accounts together instead of one per account.
 - 2026-12-06 A workspace's name no longer follows the active tab: it follows the first tab until a second tab opens, then stays fixed unless renamed.
+- 2026-12-07 The PTY size is tracked and synced after every fit: a fit while the shell was starting never reached it, so Claude drew for another width and garbled.
+- 2026-12-07 Sidebar width and the last known accounts and limits are applied before anything asynchronous, so nothing shifts on start.
+- 2026-12-07 Weekly estimate is its own "This week" card above the accounts; no error text under the cards (tooltip only); every account refreshes every 5 minutes.
+- 2026-12-07 Shell for new terminals is a setting (auto, WSL2, Git Bash, PowerShell 7 or 5, cmd); PowerShell 5 and cmd are marked not recommended. Saved per pane.

@@ -19,7 +19,7 @@ Download the installer from [Releases](../../releases) and run it.
 Requirements:
 
 - Windows 10 (build 19041 or later) or Windows 11 with WebView2 (included in Windows 11)
-- Recommended: WSL2 with a Linux distro, e.g. Ubuntu (`wsl --install` in PowerShell as administrator). Without it, wslmux shows what to do on start and uses Git Bash or PowerShell until then.
+- Recommended: WSL2 with a Linux distro, e.g. Ubuntu (`wsl --install` in PowerShell as administrator). Without it, wslmux shows what to do on start and uses Git Bash or PowerShell until then. The shell for new terminals can also be chosen in the settings (WSL2, Git Bash, PowerShell, Command Prompt).
 - [Claude Code](https://claude.com/claude-code) inside WSL; wslmux offers to install it when you add an account
 - tmux inside WSL (preinstalled on Ubuntu), so terminals survive restarts and updates; without it they end with the app
 

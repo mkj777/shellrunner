@@ -120,14 +120,26 @@ const WEEK = 7 * 86_400_000;
 /** Below this much of the week, usage so far says little about the pace */
 const MIN_ELAPSED = 6 * 3_600_000;
 
+export interface WeekForecast {
+  /** Share of the pooled weekly limit used so far */
+  pct: number;
+  /** When it runs out, or that it lasts */
+  text: string;
+  /** green: lasts until a reset, amber: runs out before, red: within a day or used up */
+  level: "green" | "amber" | "red";
+  accounts: number;
+}
+
 /**
  * When the 7-day limit of all accounts together runs out at the current pace: each account
  * burns its weekly share at the rate it used so far in its window; the remaining shares are
- * pooled. Null without data, or when it lasts until the first account resets.
+ * pooled. It "lasts" when that is after the first account's reset. Null without data.
  */
-export function weeklyForecast(states: (UsageState | undefined)[], now = Date.now()): string | null {
+export function weeklyForecast(states: (UsageState | undefined)[], now = Date.now()): WeekForecast | null {
   let remaining = 0;
+  let used = 0;
   let rate = 0;
+  let n = 0;
   let firstReset = Infinity;
   for (const st of states) {
     const w = st?.data?.sevenDay;
@@ -136,32 +148,44 @@ export function weeklyForecast(states: (UsageState | undefined)[], now = Date.no
     if (!(reset > now)) continue;
     const elapsed = Math.max(MIN_ELAPSED, now - (reset - WEEK));
     remaining += Math.max(0, 100 - w.utilization);
+    used += Math.min(100, w.utilization);
     rate += w.utilization / elapsed;
     firstReset = Math.min(firstReset, reset);
+    n++;
   }
-  if (firstReset === Infinity) return null;
-  if (remaining <= 0) return "Weekly limit used up";
-  if (rate <= 0) return "Weekly limit lasts until reset";
-  const empty = now + remaining / rate;
-  if (empty >= firstReset) return "Weekly limit lasts until reset";
+  if (!n) return null;
+  const pct = used / n;
+  const base = { pct, accounts: n };
+  if (remaining <= 0) return { ...base, text: "Used up", level: "red" };
+  const empty = rate > 0 ? now + remaining / rate : Infinity;
+  if (empty >= firstReset) return { ...base, text: "Lasts until reset", level: "green" };
   const h = (empty - now) / 3_600_000;
-  if (h < 24) return `Weekly limit empty in ~${Math.max(1, Math.round(h))} h`;
+  if (h < 24) return { ...base, text: `Runs out in ~${Math.max(1, Math.round(h))} h`, level: "red" };
   const at = new Date(empty).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
-  return `Weekly limit empty ~${at.replace(",", "")}`;
+  return { ...base, text: `Runs out ~${at.replace(",", "")}`, level: "amber" };
 }
 
-export function renderForecast(text: string | null): string {
-  return text ? `<div class="forecast" title="Estimate for all accounts together, at the pace of this week so far">${esc(text)}</div>` : "";
+/** Card above the accounts: the weekly limit of all of them together and how long it lasts */
+export function renderForecast(f: WeekForecast | null): string {
+  if (!f) return "";
+  const pct = Math.round(f.pct);
+  return `<div class="card week" title="Estimate at the pace of this week so far">
+    <div class="card-head"><span class="dot ${f.level}"></span><span class="card-name">This week</span><span class="card-meta">${f.accounts > 1 ? `${f.accounts} accounts` : ""}</span></div>
+    <div class="week-text ${f.level}">${esc(f.text)}</div>
+    <div class="u-row"><span class="u-label">7d</span><span class="u-pct">${pct}%</span><span class="u-reset">${f.accounts > 1 ? "of all accounts" : ""}</span></div>
+    ${bar(pct)}
+  </div>`;
 }
 
 export function renderUsageCard(acc: Account, st?: UsageState): string {
   const five = st?.data?.fiveHour?.utilization;
   const dot = five == null ? "grey" : level(five);
   const meta = st?.loading && !st.data ? "loading…" : ago(st?.fetchedAt);
-  return `<div class="card${st?.loading ? " loading" : ""}" data-acc="${esc(acc.id)}" title="Click to refresh">
+  // No text below the limits: a failed refresh only shows in the tooltip, the last values stay
+  const tip = st?.error ? `${st.error} · Click to refresh` : "Click to refresh";
+  return `<div class="card${st?.loading ? " loading" : ""}" data-acc="${esc(acc.id)}" title="${esc(tip)}">
     <div class="card-head"><span class="dot ${dot}"></span><span class="card-name">${esc(acc.name)}</span><span class="card-meta">${meta}</span></div>
     ${row("5h", st?.data?.fiveHour)}
     ${row("7d", st?.data?.sevenDay)}
-    ${st?.error ? `<div class="card-err">${esc(st.error)}</div>` : ""}
   </div>`;
 }
