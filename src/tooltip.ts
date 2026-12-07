@@ -59,7 +59,8 @@ function show(el: HTMLElement) {
     el = target = now;
   }
   const text = tipFor(el);
-  if (!text || document.querySelector(".menu")) return;
+  // While a menu is open only its own items get tooltips
+  if (!text || (document.querySelector(".menu") && !el.closest(".menu"))) return;
   tip = document.createElement("div");
   tip.className = "tooltip";
   tip.setAttribute("role", "tooltip");

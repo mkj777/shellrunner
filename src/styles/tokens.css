@@ -36,6 +36,7 @@
   --color-warning: #f0b232;          /* limit 50–84 % */
   --color-danger: #f0605a;           /* limit from 85 %, delete */
   --color-claude: #d97757;           /* Claude is working */
+  --color-caution: #f08a3e;          /* works, but not recommended (warning sign) */
   --color-window-close: #c42b1c;     /* Windows close red */
 
   /* Spacing: 2 px grid */

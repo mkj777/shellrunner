@@ -231,9 +231,26 @@ const SHELL_NAMES: Record<ShellSpec["kind"], string> = {
   wsl: "WSL2 (bash)",
   gitbash: "Git Bash",
   pwsh: "PowerShell 7",
-  powershell: "PowerShell 5 (not recommended)",
-  cmd: "Command Prompt (not recommended)",
+  powershell: "PowerShell 5",
+  cmd: "Command Prompt",
 };
+
+/** Shells that work but are not recommended: orange warning sign, the reason on hover */
+const SHELL_WARNING: Partial<Record<ShellSpec["kind"], string>> = {
+  powershell: "Not recommended: old Windows PowerShell; Claude Code works better in WSL2 or PowerShell 7",
+  cmd: "Not recommended: Claude Code works better in WSL2 or PowerShell 7",
+};
+
+/** Green check or orange warning sign in front of a shell name */
+function shellMark(kind: ShellSpec["kind"]): string {
+  return SHELL_WARNING[kind] ? `<span class="warn-mark">${icons.warn}</span>` : `<span class="ok-mark">${icons.check}</span>`;
+}
+
+/** Shell name with its mark, for the select field */
+function shellChoice(kind: ShellSpec["kind"]): string {
+  const warning = SHELL_WARNING[kind];
+  return `<span class="shell-choice"${warning ? ` title="${esc(warning)}"` : ""}>${shellMark(kind)}${esc(SHELL_NAMES[kind])}</span>`;
+}
 
 /** Order wslmux picks a shell in when nothing (available) is chosen */
 function autoShell(): ShellSpec["kind"] {
@@ -970,7 +987,7 @@ function showSettings() {
     <div class="dialog-head"><h2>Settings</h2><button class="ib sm" data-close-dialog title="Close">${icons.close}</button></div>
     <div class="section-title">Terminal</div>
     <label class="field"><span>Shell for new terminals</span>
-      <button type="button" class="select-trigger" data-pick-shell aria-haspopup="menu"><span>${esc(SHELL_NAMES[shellKind])}</span>${icons.chevronDown}</button></label>
+      <button type="button" class="select-trigger" data-pick-shell aria-haspopup="menu">${shellChoice(shellKind)}${icons.chevronDown}</button></label>
     <label class="field"><span>Font size</span>
       <button type="button" class="select-trigger" data-pick-font aria-haspopup="menu"><span>${settings.fontSize} px</span>${icons.chevronDown}</button></label>
     <label class="field" title="New workspaces start here; empty = home folder"><span>Start folder</span>
@@ -1026,14 +1043,16 @@ overlay.addEventListener("click", (e) => {
   openMenu(
     kinds.map<MenuEntry>((k) => ({
       // Missing shells stay in the list, greyed out, so it is clear they exist as a choice
-      text: shellsAvailable[k] ? SHELL_NAMES[k] : `${SHELL_NAMES[k].replace(/ \(not recommended\)$/, "")} (not installed)`,
+      text: shellsAvailable[k] ? SHELL_NAMES[k] : `${SHELL_NAMES[k]} (not installed)`,
+      icon: shellsAvailable[k] ? shellMark(k) : "",
+      tip: shellsAvailable[k] ? SHELL_WARNING[k] : undefined,
       selected: k === shellKind,
       enabled: shellsAvailable[k],
       action: () => {
         settings.shell = k;
         saveSettings();
         pickShell();
-        trigger.querySelector("span")!.textContent = SHELL_NAMES[shellKind];
+        trigger.querySelector(".shell-choice")!.outerHTML = shellChoice(shellKind);
       },
     })),
     { x: r.left, y: r.bottom + 4, width: r.width },

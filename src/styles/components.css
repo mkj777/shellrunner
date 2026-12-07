@@ -207,6 +207,12 @@
   font-size: var(--text-md);
 }
 .select-trigger svg { flex: none; color: var(--color-text-muted); }
+/* Marks in front of a choice: fine (green) or works but not recommended (orange, reason on hover) */
+.ok-mark, .warn-mark { display: inline-grid; place-items: center; flex: none; }
+.ok-mark, .ok-mark svg, .select-trigger .ok-mark svg, .menu-item .ok-mark svg { color: var(--color-success); }
+.warn-mark, .warn-mark svg, .select-trigger .warn-mark svg, .menu-item .warn-mark svg { color: var(--color-caution); }
+.menu-item:disabled .ok-mark svg, .menu-item:disabled .warn-mark svg { color: var(--color-text-faint); }
+.shell-choice { display: inline-flex; align-items: center; gap: var(--space-3); }
 .select-trigger:hover { background: var(--color-bg-hover); }
 .select-trigger:focus-visible { outline: none; border-color: var(--color-accent); box-shadow: 0 0 0 2px var(--color-accent-ring); }
 

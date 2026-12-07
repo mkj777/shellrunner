@@ -14,6 +14,8 @@ export type MenuEntry =
       danger?: boolean;
       /** The current value in a select field: highlighted instead of a check mark */
       selected?: boolean;
+      /** Tooltip on hover */
+      tip?: string;
     }
   | "-";
 
@@ -27,12 +29,12 @@ export function menuOpen(): boolean {
   return current !== null;
 }
 
-/** width: menu exactly as wide as its trigger (select fields) */
+/** width: menu at least as wide as its trigger (select fields); wider options grow it to the left */
 export function openMenu(items: MenuEntry[], at: { x: number; y: number; width?: number }) {
   closeMenu();
   const el = document.createElement("div");
   el.className = "menu";
-  if (at.width) el.style.minWidth = el.style.width = `${at.width}px`;
+  if (at.width) el.style.minWidth = `${at.width}px`;
   el.tabIndex = -1;
   el.setAttribute("role", "menu");
 
@@ -50,6 +52,7 @@ export function openMenu(items: MenuEntry[], at: { x: number; y: number; width?:
     b.className = `menu-item${item.danger ? " danger" : ""}${item.selected ? " selected" : ""}`;
     b.setAttribute("role", "menuitem");
     b.disabled = item.enabled === false;
+    if (item.tip) b.title = item.tip;
     b.innerHTML = `${anyIcon ? `<span class="menu-icon">${item.icon ?? ""}</span>` : ""}<span class="menu-label"></span>${
       item.hint ? `<span class="menu-hint"></span>` : ""
     }`;
@@ -114,7 +117,9 @@ export function openMenu(items: MenuEntry[], at: { x: number; y: number; width?:
   document.body.appendChild(el);
   const { width, height } = el.getBoundingClientRect();
   const margin = 6;
-  const x = Math.min(at.x, window.innerWidth - width - margin);
+  // A menu wider than its trigger keeps its right edge under the trigger's right edge
+  const left = at.width && width > at.width ? at.x + at.width - width : at.x;
+  const x = Math.min(left, window.innerWidth - width - margin);
   const y = at.y + height > window.innerHeight - margin ? Math.max(margin, at.y - height) : at.y;
   el.style.left = `${Math.max(margin, x)}px`;
   el.style.top = `${y}px`;

@@ -48,6 +48,7 @@ New values are added as tokens first. The layout contains no hard-coded colors.
 | `--color-accent-ring` | `rgba(61,139,253,.25)` | Focus ring around select fields and input groups |
 | `--color-success` / `-warning` / `-danger` | `#3fb950` / `#f0b232` / `#f0605a` | Limits below 50 %, 50–84 %, from 85 %; danger also for close in menus |
 | `--color-claude` | `#d97757` | Claude is working (✳, pulsing dot) |
+| `--color-caution` | `#f08a3e` | Warning sign on a choice that works but is not recommended |
 
 ### Spacing, radii, type, sizes
 
@@ -77,6 +78,7 @@ New values are added as tokens first. The layout contains no hard-coded colors.
 | `.dot` + `green`/`amber`/`red`/`grey`/`unread`/`busy` | Status dot |
 | `.card`, `.card.empty` | Card, only for limits; `empty` with "Add account" when there is no account |
 | `.limits`, `.limits-note` | Frame around the account cards; the note on top says whether the weekly limit lasts, amber or red when it runs out before a reset |
+| `.ok-mark`, `.warn-mark` | Green check or orange warning sign in front of a choice (e.g. shells); the warning's reason shows on hover |
 | `.menu`, `.menu-item`, `.menu-sep` | Context menu, see below; in select fields the current value is `.selected` (accent color) instead of a check mark |
 | `.overlay`, `.dialog`, `.dialog-head` | Dimmed backdrop with dialog and a header with close button |
 | `.section-title` | Section heading in a dialog, uppercase, muted |

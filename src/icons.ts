@@ -9,6 +9,7 @@ import {
   Pencil,
   PinOff,
   TextSelect,
+  TriangleAlert,
   ChevronDown,
   Columns2,
   Copy,
@@ -76,6 +77,8 @@ export const icons = {
   pinOff: svg(PinOff, { size: 15 }),
   folderOpen: svg(FolderOpen, { size: 15 }),
   check: svg(Check, { size: 15 }),
+  /** Choice that works but is not recommended (colored via .warn-mark) */
+  warn: svg(TriangleAlert, { size: 14, stroke: 1.4 }),
   splitRightMenu: svg(Columns2, { size: 15 }),
   splitDownMenu: svg(Rows2, { size: 15 }),
   globeMenu: svg(Globe, { size: 15 }),
