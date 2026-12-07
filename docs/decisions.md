@@ -41,3 +41,4 @@
 - 2026-12-07 Shell setting without an "automatic" entry; PowerShell 7 and 5 are separate choices. Select fields highlight the current value instead of a check mark. The "This week" card became a frame around the account cards with one sentence on whether the weekly limit lasts.
 - 2026-12-07 Shells are marked with a green check or an orange warning sign (PowerShell 5, cmd) instead of "(not recommended)" in the name; the reason shows on hover. Menus can show tooltips on their own items.
 - 2026-12-07 Settings rows are plain containers, not <label>: only the control itself reacts to a click, not the whole row.
+- 2026-12-07 Renamed from wslmux to winmux. Kept internal so nothing running or saved is lost: bundle id dev.wmux.app, localStorage keys wmux.*, tmux sockets wslmux/wslmux-dev, ~/.config/wslmux and the WSLMUX_* variables. The statusline file is winmux-limits.json; wslmux-limits.json is still read. Menus open with a fade only.

@@ -36,5 +36,5 @@ pub fn run() {
             browser::browser_close_all,
         ])
         .run(tauri::generate_context!())
-        .expect("wslmux failed to start");
+        .expect("winmux failed to start");
 }

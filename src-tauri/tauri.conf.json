@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "wslmux",
+  "productName": "winmux",
   "version": "0.1.32",
   "identifier": "dev.wmux.app",
   "build": {
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "wslmux",
+        "title": "winmux",
         "width": 1400,
         "height": 860,
         "minWidth": 720,
@@ -49,7 +49,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgyNEZGNTdENUVBMjZCOUIKUldTYmE2SmVmZlZQZ2tYdE5Ybk5CUHRZUmxnVWtuMnc0MTUvUG9HWlkyVUF4eVU0THVZeTdoTnYK",
       "endpoints": [
-        "https://github.com/mkj777/wslmux/releases/latest/download/latest.json"
+        "https://github.com/mkj777/winmux/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

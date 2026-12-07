@@ -1,4 +1,4 @@
-//! WSL2: wslmux prefers to run terminals as bash in the default distro.
+//! WSL2: winmux prefers to run terminals as bash in the default distro.
 //! Checks whether WSL2 is usable and finds the Linux home folder.
 
 use serde::Serialize;
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 const INTERNAL: [&str; 3] = ["docker-desktop", "podman-machine", "rancher-desktop"];
 
 /// How long a call to wsl.exe may take (including a cold start of the VM).
-/// If the WSL service hangs, wslmux still starts, then with Git Bash or PowerShell.
+/// If the WSL service hangs, winmux still starts, then with Git Bash or PowerShell.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Serialize, Clone, Default)]
@@ -143,7 +143,7 @@ fn detect() -> WslInfo {
     };
     if d.version != "2" {
         return problem(
-            &format!("\"{}\" still runs on WSL 1. wslmux needs WSL2.", d.name),
+            &format!("\"{}\" still runs on WSL 1. winmux needs WSL2.", d.name),
             &format!("wsl --set-version {} 2", d.name),
         );
     }

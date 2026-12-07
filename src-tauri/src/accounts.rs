@@ -2,7 +2,7 @@
 //! and their usage limits (5 h / 7 days).
 //!
 //! The limits come from the same endpoint Claude Code uses for /usage.
-//! wslmux only reads the access token from `.credentials.json` and never refreshes it:
+//! winmux only reads the access token from `.credentials.json` and never refreshes it:
 //! that is left to Claude Code, so the two never rotate each other's refresh token away.
 
 use serde::Serialize;
@@ -183,7 +183,7 @@ pub async fn fetch_usage(config_dir: String) -> Result<Usage, String> {
         .get(USAGE_URL)
         .bearer_auth(token)
         .header("anthropic-beta", "oauth-2025-04-20")
-        .header("User-Agent", "wslmux")
+        .header("User-Agent", "winmux")
         .timeout(std::time::Duration::from_secs(15))
         .send()
         .await
@@ -204,15 +204,19 @@ pub async fn fetch_usage(config_dir: String) -> Result<Usage, String> {
 }
 
 /// Limits as Claude Code last passed them to the statusline, if the statusline writes them
-/// to `wslmux-limits.json` in the config folder: `{"at": <unix seconds>, "rate_limits": {…}}`.
+/// to `winmux-limits.json` in the config folder: `{"at": <unix seconds>, "rate_limits": {…}}`.
 /// Costs no API request, so it can be read as often as needed.
 #[tauri::command]
 pub async fn read_statusline_limits(config_dir: String) -> Option<Value> {
-    let text = std::fs::read_to_string(Path::new(&config_dir).join(STATUSLINE_FILE)).ok()?;
+    let dir = Path::new(&config_dir);
+    let text = STATUSLINE_FILES
+        .iter()
+        .find_map(|f| std::fs::read_to_string(dir.join(f)).ok())?;
     serde_json::from_str(&text).ok()
 }
 
-const STATUSLINE_FILE: &str = "wslmux-limits.json";
+/// The second name is from before the rename to winmux, so older statuslines keep working
+const STATUSLINE_FILES: [&str; 2] = ["winmux-limits.json", "wslmux-limits.json"];
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

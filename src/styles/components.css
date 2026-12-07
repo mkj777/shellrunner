@@ -1,4 +1,4 @@
-/* wslmux components: building blocks used in more than one place. Docs: docs/design-system.md */
+/* winmux components: building blocks used in more than one place. Docs: docs/design-system.md */
 
 /* ---------- Icon button ---------- */
 .ib {
@@ -283,4 +283,4 @@
 /* ---------- Motion ---------- */
 @keyframes pulse { 50% { opacity: .35; } }
 @keyframes spin { to { transform: rotate(360deg); } }
-@keyframes menu-in { from { opacity: 0; transform: translateY(-2px) scale(.98); } }
+@keyframes menu-in { from { opacity: 0; } } /* fade only: a moving or scaling menu makes its icons jump */

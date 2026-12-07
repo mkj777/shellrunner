@@ -115,7 +115,10 @@ export function openMenu(items: MenuEntry[], at: { x: number; y: number; width?:
   // Attach invisibly, measure, then keep it inside the window
   el.style.visibility = "hidden";
   document.body.appendChild(el);
-  const { width, height } = el.getBoundingClientRect();
+  // Layout size, not getBoundingClientRect: the opening animation scales the menu, which would
+  // measure it too small and shift it once the animation ends
+  const width = el.offsetWidth;
+  const height = el.offsetHeight;
   const margin = 6;
   // A menu wider than its trigger keeps its right edge under the trigger's right edge
   const left = at.width && width > at.width ? at.x + at.width - width : at.x;

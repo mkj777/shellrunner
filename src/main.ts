@@ -172,7 +172,7 @@ const stage = $(".stage");
 const overlay = $(".overlay");
 
 // Before anything asynchronous: sidebar width and the last known accounts and limits, so
-// nothing shifts while wslmux starts (and no terminal starts at a width it is about to lose)
+// nothing shifts while winmux starts (and no terminal starts at a width it is about to lose)
 (() => {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE) ?? "{}") as { sidebarHidden?: boolean; sidebarWidth?: number };
@@ -252,7 +252,7 @@ function shellChoice(kind: ShellSpec["kind"]): string {
   return `<span class="shell-choice"${warning ? ` title="${esc(warning)}"` : ""}>${shellMark(kind)}${esc(SHELL_NAMES[kind])}</span>`;
 }
 
-/** Order wslmux picks a shell in when nothing (available) is chosen */
+/** Order winmux picks a shell in when nothing (available) is chosen */
 function autoShell(): ShellSpec["kind"] {
   return shellsAvailable.wsl ? "wsl" : shellsAvailable.gitbash ? "gitbash" : shellsAvailable.pwsh ? "pwsh" : "powershell";
 }
@@ -269,14 +269,14 @@ function showWslHint() {
   overlay.innerHTML = `<div class="dialog" role="alertdialog" aria-label="WSL2 missing">
     <div class="dialog-head"><h2>WSL2 recommended</h2><button class="ib sm" data-close-dialog title="Close">${icons.close}</button></div>
     <p>${esc(wsl.problem ?? "WSL2 is not ready.")}</p>
-    <p>Claude Code and other agents work most reliably on Linux, so wslmux prefers to run terminals in WSL2 with bash.
-    Until then wslmux uses <strong>${SHELL_NAMES[shellKind]}</strong>.</p>
+    <p>Claude Code and other agents work most reliably on Linux, so winmux prefers to run terminals in WSL2 with bash.
+    Until then winmux uses <strong>${SHELL_NAMES[shellKind]}</strong>.</p>
     ${
       wsl.fix
         ? `<div class="section-title">How to fix</div>
     <p>Open PowerShell as administrator and run:</p>
     <div class="field"><kbd class="kbd">${esc(wsl.fix)}</kbd><button class="ib sm" data-copy-fix title="Copy command">${icons.copy}</button></div>
-    <p class="muted">Then restart Windows if asked, and reopen wslmux.</p>`
+    <p class="muted">Then restart Windows if asked, and reopen winmux.</p>`
         : ""
     }
     <div class="dialog-actions"><button class="btn" data-dismiss-wsl>Don't show again</button><button class="btn primary" data-close-dialog>Later</button></div>
@@ -770,7 +770,7 @@ function render() {
 
   if (active) {
     $(".ws-title").textContent = wsName(active);
-    document.title = `${wsName(active)} – wslmux`;
+    document.title = `${wsName(active)} – winmux`;
 
     tabsEl.innerHTML = active.tabs
       .map((t) => {
@@ -1000,7 +1000,7 @@ function showSettings() {
     ${accountRows()}
     <div class="field"><span class="muted">Rename an account or hide it from the sidebar</span><button type="button" class="btn" data-add-account>Add account</button></div>
     <div class="section-title">Updates</div>
-    <div class="field" data-update-row><span data-update-label>wslmux</span><button type="button" class="btn" data-update-btn>Check for updates</button></div>
+    <div class="field" data-update-row><span data-update-label>winmux</span><button type="button" class="btn" data-update-btn>Check for updates</button></div>
     <div class="section-title">Keyboard shortcuts</div>
     <div class="shortcuts">${SHORTCUTS.map(([k, d]) => `<div class="row"><kbd class="kbd">${k}</kbd><span>${d}</span></div>`).join("")}</div>
   </div>`;
@@ -1281,7 +1281,7 @@ async function loadAccounts() {
 function showAddAccount() {
   overlay.innerHTML = `<div class="dialog" role="dialog" aria-label="Add account">
     <div class="dialog-head"><h2>Add Claude account</h2><button class="ib sm" data-close-dialog title="Close">${icons.close}</button></div>
-    <p>wslmux opens a workspace for the new account and starts Claude Code there. Log in with
+    <p>winmux opens a workspace for the new account and starts Claude Code there. Log in with
       <kbd class="kbd">/login</kbd> if it does not ask by itself; the limits show up in the sidebar once you are in.</p>
     <div class="field"><span>Name</span><input class="input" data-account-name spellcheck="false" aria-label="Account name" placeholder="Work" /></div>
     <p class="muted" data-account-error hidden></p>
@@ -1401,12 +1401,12 @@ function scheduleSave() {
 }
 
 /**
- * Installing an update restarts wslmux. Terminals in tmux keep running and get attached again;
+ * Installing an update restarts winmux. Terminals in tmux keep running and get attached again;
  * only ask when Claude runs in a terminal that would end (no tmux, or not WSL).
  */
 function confirmRestart(): boolean {
   const claude = workspaces.some((ws) => allViews(ws).some((v) => v.kind === "term" && v.isClaude && !v.session));
-  if (claude && !confirm("Installing the update restarts wslmux. Claude runs in a terminal that will end (no tmux). Install now?")) return false;
+  if (claude && !confirm("Installing the update restarts winmux. Claude runs in a terminal that will end (no tmux). Install now?")) return false;
   saveState();
   return true;
 }

@@ -1,6 +1,6 @@
 # Architecture
 
-wslmux is a Tauri 2 app: one Rust process with a WebView2 window. The UI is TypeScript without
+winmux is a Tauri 2 app: one Rust process with a WebView2 window. The UI is TypeScript without
 a framework; the terminals are xterm.js.
 
 ```
@@ -16,7 +16,7 @@ Window "main" (frameless, transparent, 12 px rounding via CSS)
 | `wsl.rs` | Checks whether WSL2 is usable (`wsl -l -v`), picks the default distro (skipping docker-desktop, podman-machine, rancher-desktop) and finds the Linux home folder with its UNC path. |
 | `shells.rs` | Finds Git Bash (default install locations, otherwise next to `git.exe`), PowerShell 7 (`pwsh.exe`), Windows PowerShell 5 and cmd (`%ComSpec%`); `shell_env` tells the UI what is available. |
 | `pty.rs` | Terminals via ConPTY (`portable-pty`). In WSL each pane runs in its own tmux session (`tmux -L wslmux new-session -A`, invisible config: no prefix, no status bar, no alternate screen, title and passthrough on), so it outlives the app; on attach the session's history is printed first, so the scrollback is back too. `pty_kill` ends the session, quitting only detaches; `tmux_sessions` lists what still runs. The shell comes from the settings (until one is chosen: WSL2, otherwise Git Bash, otherwise PowerShell 7, otherwise 5) and is saved per pane; a pane with a tmux session always comes back as WSL. Rust resolves the program paths itself. cmd reports its folder via OSC 9;9 in `PROMPT` and never starts in a UNC folder. WSL: `wsl.exe -d <distro> --exec sh -c …` changes to the folder (Windows paths via `wslpath`) and starts `bash -l`; variables reach Linux through `WSLENV`. bash reports the folder via OSC 7 (`PROMPT_COMMAND`), which also sets `CLAUDE_CONFIG_DIR` back to the workspace's account in case `~/.bashrc` overwrote it and sets a white prompt, slightly darker typed input and colorless `ls`, PowerShell via OSC 9;9. Output goes as raw bytes over a Tauri channel, process exit as the `pty-exit` event. |
-| `accounts.rs` | Finds Claude accounts (`.claude`, `.claude2`, `.claude-*`) in the WSL home and the Windows home, creates the folder for a new one (`.claude-<name>`), fetches limits and reads the statusline's `wslmux-limits.json`. In WSL an account gets its `CLAUDE_CONFIG_DIR` as a Linux path; if it is only logged in on Windows, via `/mnt/<drive>/…`. |
+| `accounts.rs` | Finds Claude accounts (`.claude`, `.claude2`, `.claude-*`) in the WSL home and the Windows home, creates the folder for a new one (`.claude-<name>`), fetches limits and reads the statusline's `winmux-limits.json`. In WSL an account gets its `CLAUDE_CONFIG_DIR` as a Linux path; if it is only logged in on Windows, via `/mnt/<drive>/…`. |
 | `browser.rs` | Creates, moves, shows and closes browser WebViews. Navigation and title go back as events. |
 
 The cleanup commands (`browser_close_all`, `pty_kill_all`) run when the UI starts and only
@@ -45,7 +45,7 @@ accept calls from the `main` WebView.
 - **Tab:** tree of panes. A leaf is a `TermView` or `BrowserView`, a node is a split
   (`row`/`col`) with a ratio.
 - **Before anything asynchronous** the UI applies the saved sidebar width and renders the
-  last known accounts and limits, so nothing shifts while wslmux starts.
+  last known accounts and limits, so nothing shifts while winmux starts.
 - **Saved** in `localStorage`: name, account, pinned state, tabs and the tree of panes per
   workspace, with each terminal's folder and tmux session and each browser's URL. On start
   terminals attach to their tmux session again (a new one if it ended). Dev builds run on
@@ -56,7 +56,7 @@ accept calls from the `main` WebView.
 Every `TermView` has an `attention` flag. It is set when Claude finishes (the braille spinner
 in the window title disappears) or signals via bell, OSC 9 or OSC 777, unless the user is
 looking at exactly that terminal. It is cleared on focus or input. The sidebar shows the
-number of flagged terminals per workspace. If wslmux is not in front, a Windows notification
+number of flagged terminals per workspace. If winmux is not in front, a Windows notification
 is shown as well.
 
 ### Browsers above the HTML
@@ -69,10 +69,10 @@ leaves 4 px free at the window edges (rounded corners, resize handles).
 
 `fetch_usage` reads the access token from `.credentials.json` and queries
 `api.anthropic.com/api/oauth/usage`, the same endpoint `/usage` in Claude Code uses.
-wslmux never refreshes the token itself, so it never rotates Claude Code's refresh token away.
+winmux never refreshes the token itself, so it never rotates Claude Code's refresh token away.
 Claude Code also passes the limits to the statusline. A statusline that writes them to
-`<config dir>/wslmux-limits.json` (`{"at": <unix seconds>, "rate_limits": {…}}`) feeds wslmux
-without any request: wslmux reads that file on start, every 15 seconds and after each Claude
+`<config dir>/winmux-limits.json` (`{"at": <unix seconds>, "rate_limits": {…}}`) feeds winmux
+without any request: winmux reads that file on start, every 15 seconds and after each Claude
 turn and when the window gets focus. Every 5 minutes each account is brought up to date: from
 its file if fresh, otherwise from the API. The API is also asked on start and on click when the
 file is missing or older than a minute, and after a turn when there is no fresh file, at most
@@ -89,8 +89,8 @@ remaining shares are pooled, and if that lasts past the first account's reset it
 
 Accounts come from the config folders. "Add account" creates `~/.claude-<name>` (in WSL),
 opens a workspace for it and starts `claude` there with `CLAUDE_CONFIG_DIR` set; if Claude
-Code is missing, the shell asks to install it first. wslmux looks for the new credentials every
-3 seconds until the login is done. Names and hidden accounts are wslmux settings; folders are
+Code is missing, the shell asks to install it first. winmux looks for the new credentials every
+3 seconds until the login is done. Names and hidden accounts are winmux settings; folders are
 never deleted.
 
 ## Updates and releases

@@ -1,6 +1,6 @@
 # Design system
 
-wslmux looks like a dark macOS window with Windows window controls: calm grays, one accent
+winmux looks like a dark macOS window with Windows window controls: calm grays, one accent
 color, thin 1 px lines instead of boxes. Everything visible builds on three files:
 
 | File | Contents |

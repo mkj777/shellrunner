@@ -2,7 +2,7 @@
 //! Tauri channel, process exit as the `pty-exit` event.
 //!
 //! WSL terminals run inside a tmux session each (own socket, own config), so shells and
-//! agents keep running when wslmux quits, updates or reloads; the next start attaches again.
+//! agents keep running when winmux quits, updates or reloads; the next start attaches again.
 //! Closing a pane ends its session; quitting the app only detaches.
 
 use base64::Engine;
@@ -26,7 +26,8 @@ struct Session {
     tmux: Option<(String, String)>,
 }
 
-/// tmux socket: dev builds get their own, so they never touch the installed app's sessions
+/// tmux socket: dev builds get their own, so they never touch the installed app's sessions.
+/// Still named after wslmux (the app's old name): renaming it would lose every running session.
 const TMUX_SOCKET: &str = if cfg!(debug_assertions) {
     "wslmux-dev"
 } else {
@@ -35,7 +36,7 @@ const TMUX_SOCKET: &str = if cfg!(debug_assertions) {
 
 /// tmux as an invisible layer: no prefix key, no status bar, no alternate screen (so
 /// xterm.js keeps its scrollback), window title = pane title (Claude's spinner), bells and
-/// passthrough (OSC 7, notifications) reach wslmux. Claude Code drops to 256 colors inside tmux
+/// passthrough (OSC 7, notifications) reach winmux. Claude Code drops to 256 colors inside tmux
 /// unless CLAUDE_CODE_TMUX_TRUECOLOR is set. Loaded on every attach.
 const TMUX_CONF: &str = "set -g prefix None
 set -g prefix2 None
@@ -154,22 +155,22 @@ exec bash -l"#;
 /// Before the first prompt of a WSL shell that printed Ubuntu's sudo notice (WSLMUX_HUSH), it clears
 /// the screen once. The UI already filters the notice out; clearing also removes it from ConPTY's
 /// buffer, so a repaint after a resize cannot bring it back.
-/// It also sets wslmux's look after ~/.bashrc ran: a plain prompt in the style of zsh on macOS
+/// It also sets winmux's look after ~/.bashrc ran: a plain prompt in the style of zsh on macOS
 /// ("max@host /full/path$ " in white, the typed command a little darker (#a0a0a6, reset by PS0
-/// before it runs), output white again; title "user@host: path" so wslmux knows no program
+/// before it runs), output white again; title "user@host: path" so winmux knows no program
 /// runs) and `ls` without colors (on /mnt/c every folder looks world-writable and got a green
 /// background).
 const PROMPT_COMMAND: &str = r#"PS1='\[\e]0;\u@\h: \w\a\]\[\e[0m\]\u@\h \w\$ \[\e[38;2;160;160;166m\]'; PS0='\e[0m'; export LS_COLORS='rs=0:di=0:ln=0:mh=0:pi=0:so=0:do=0:bd=0:cd=0:or=0:mi=0:su=0:sg=0:ca=0:tw=0:ow=0:st=0:ex=0'; [ -n "$WSLMUX_ACCOUNT" ] && export CLAUDE_CONFIG_DIR="$WSLMUX_ACCOUNT"; [ -n "$WSLMUX_HUSH" ] && { unset WSLMUX_HUSH; printf '\033[H\033[2J\033[3J'; }; if [ -n "$TMUX" ]; then printf '\033Ptmux;\033\033]7;file://%s%s\007\033\\' "${HOSTNAME:-localhost}" "$PWD"; else printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-localhost}" "$PWD"; fi"#;
 
 /// PowerShell: reports the folder via OSC 9;9 after every prompt (like Windows Terminal)
 const PWSH_INIT: &str = r#"
-$global:__wslmuxPrompt = $function:prompt
+$global:__winmuxPrompt = $function:prompt
 function global:prompt {
   $loc = $executionContext.SessionState.Path.CurrentLocation
   if ($loc.Provider.Name -eq 'FileSystem') {
     [Console]::Write("$([char]27)]9;9;`"$($loc.ProviderPath)`"$([char]27)\")
   }
-  & $global:__wslmuxPrompt
+  & $global:__winmuxPrompt
 }
 "#;
 
@@ -229,7 +230,7 @@ fn build_command(args: &SpawnArgs) -> Result<CommandBuilder, String> {
                 "sh",
                 "-c",
                 WSL_START,
-                "wslmux",
+                "winmux",
                 cwd.unwrap_or("~"),
                 args.session
                     .as_deref()
@@ -311,9 +312,9 @@ fn build_command(args: &SpawnArgs) -> Result<CommandBuilder, String> {
 
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
-    cmd.env("TERM_PROGRAM", "wslmux");
+    cmd.env("TERM_PROGRAM", "winmux");
     cmd.env("PROMPT_COMMAND", PROMPT_COMMAND);
-    // Never pass through a value wslmux inherited: only the account's value counts
+    // Never pass through a value winmux inherited: only the account's value counts
     let account_dir = match (&args.shell, args.config_dir.as_deref()) {
         (Shell::Wsl { .. }, Some(dir)) if dir.starts_with('/') => Some(dir),
         (Shell::Gitbash | Shell::Pwsh | Shell::Powershell | Shell::Cmd, Some(dir))
@@ -481,7 +482,7 @@ pub struct TmuxState {
     sessions: Vec<TmuxSession>,
 }
 
-/// Which tmux sessions of wslmux are still running (e.g. after an update or restart)
+/// Which tmux sessions of winmux are still running (e.g. after an update or restart)
 #[tauri::command]
 pub async fn tmux_sessions(distro: String) -> TmuxState {
     let none = TmuxState {
