@@ -1,6 +1,6 @@
 [package]
 name = "winmux"
-version = "0.1.32"
+version = "0.1.33"
 description = "Terminal multiplexer for Claude Code on Windows"
 edition = "2021"
 
