@@ -170,5 +170,31 @@ pub fn with(text: &str, table: &str, name: &str, value: Option<&Value>) -> Resul
         Some(_) => return Err("it is not a table".into()),
         None => drop(parent.remove(name)),
     }
-    Ok(document.to_string())
+    let mut out = document.to_string();
+    if text.contains("\r\n") {
+        out = out.replace("\r\n", "\n").replace('\n', "\r\n");
+    }
+    if text.starts_with('\u{feff}') {
+        out.insert(0, '\u{feff}');
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn windows_line_ends_and_the_byte_order_mark_stay() {
+        let text = "\u{feff}# notes\r\nmodel = \"a\"\r\n\r\n[tui]\r\ntheme = \"x\"\r\n";
+        let value = json!({"command": "npx"});
+        let new = with(text, "mcp_servers", "docs", Some(&value)).unwrap();
+        assert!(new.starts_with(text), "{new:?}");
+        assert!(!new.replace("\r\n", "").contains('\n'), "{new:?}");
+        assert_eq!(
+            with(&new, "mcp_servers", "docs", Some(&value)).unwrap(),
+            new
+        );
+    }
 }

@@ -480,27 +480,35 @@ fn put_codex(file: &Path, area: &str, name: &str, content: Option<&[u8]>) -> Res
     } else {
         file.to_path_buf()
     };
-    let old = match std::fs::read_to_string(&file) {
-        Ok(text) => text,
-        Err(_) if gone(&file) => String::new(),
-        Err(e) => return Err(e.to_string()),
-    };
-    let new = codex_config::with(&old, table, name, value.as_ref())?;
-    if new == old {
-        return Ok(());
-    }
-    if !old.is_empty() {
-        let backups = crate::paths::state_dir().join("sync-backup");
-        keep(&backups, "codex-config.toml", old.as_bytes())?;
-    }
-    std::fs::create_dir_all(file.parent().ok_or("No folder")?).map_err(|e| e.to_string())?;
-    let tmp = file.with_extension(format!("shellrunner-{}.tmp", bus::unique()));
-    std::fs::write(&tmp, new)
-        .and_then(|_| std::fs::rename(&tmp, &file))
-        .map_err(|e| {
+    for _ in 0..5 {
+        let before = modified(&file);
+        let old = match std::fs::read_to_string(&file) {
+            Ok(text) => text,
+            Err(_) if gone(&file) => String::new(),
+            Err(e) => return Err(e.to_string()),
+        };
+        let new = codex_config::with(&old, table, name, value.as_ref())?;
+        if new == old {
+            return Ok(());
+        }
+        if !old.is_empty() {
+            let backups = crate::paths::state_dir().join("sync-backup");
+            keep(&backups, "codex-config.toml", old.as_bytes())?;
+        }
+        std::fs::create_dir_all(file.parent().ok_or("No folder")?).map_err(|e| e.to_string())?;
+        let tmp = file.with_extension(format!("shellrunner-{}.tmp", bus::unique()));
+        std::fs::write(&tmp, new).map_err(|e| e.to_string())?;
+        if modified(&file) != before {
+            let _ = std::fs::remove_file(&tmp);
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            continue;
+        }
+        return std::fs::rename(&tmp, &file).map_err(|e| {
             let _ = std::fs::remove_file(&tmp);
             e.to_string()
-        })
+        });
+    }
+    Err("config.toml kept changing, left alone".into())
 }
 
 /// Applies a change to the default account and to every other account that
