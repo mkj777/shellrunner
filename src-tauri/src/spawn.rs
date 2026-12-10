@@ -18,6 +18,7 @@ fn command(program: &Path) -> Command {
         .env_remove("SHELLRUNNER_PANE")
         .env_remove("SHELLRUNNER_BUS")
         .env_remove("CLAUDE_CONFIG_DIR")
+        .env_remove("NO_COLOR")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());

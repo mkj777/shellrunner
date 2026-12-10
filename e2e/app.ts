@@ -76,6 +76,7 @@ export class App {
       SHELLRUNNER_DATA: join(this.root, "data"),
       SHELLRUNNER_HOME: this.home,
       SHELLRUNNER_NO_PROFILE: "1",
+      NO_COLOR: "1",
       SHELLRUNNER_REMOTE_BIND: "127.0.0.1",
       SHELLRUNNER_PEERS: PEER,
       SHELLRUNNER_USAGE_URL: `${this.limits}/usage`,

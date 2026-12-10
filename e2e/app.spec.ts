@@ -64,6 +64,8 @@ test("a new terminal runs PowerShell and takes input", async () => {
   await app.expectScreen(tab, "work>");
   await app.type('"sum=$(40+2)"');
   await app.expectScreen(tab, "sum=42");
+  await app.type('"color=[$env:NO_COLOR]"');
+  await app.expectScreen(tab, "color=[]");
 });
 
 test("terminals outlive the window with their scrollback", async () => {
