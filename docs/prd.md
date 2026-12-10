@@ -240,7 +240,7 @@ where it was.
 **Description:** As a user, I want my phone to reach shellrunner, and nobody else.
 
 **Acceptance Criteria:**
-- [ ] Remote access is off until switched on in the settings
+- [ ] Remote access is off until switched on in the settings or a computer is added
 - [ ] The session host listens only on the computer's Tailscale address; without Tailscale it says so
       and listens nowhere
 - [ ] A device is paired by scanning a QR code on the computer; the code works once and expires

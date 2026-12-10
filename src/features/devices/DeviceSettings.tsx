@@ -95,7 +95,7 @@ export function DeviceSettings() {
             <TextField aria-label="Pairing code" inputMode="numeric" className="flex-1" placeholder="6-digit code of the other computer" value={code} onChange={(e) => setCode(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
             <Button onClick={add}>Add computer</Button>
           </div>
-          <p className="m-0 py-2 text-sm text-ink-muted">Both computers can then use each other's terminals and compare their setups, including MCP servers and their keys. Nothing is copied until you pick it. Remote access is switched on here for that.</p>
+          <p className="m-0 py-2 text-sm text-ink-muted">Both computers can then use each other's terminals and compare their setups, including MCP servers and their keys. Nothing is copied until you pick it. Remote access is switched on here for that, which keeps this computer awake.</p>
           {error && <p className="m-0 py-2 text-sm text-danger [overflow-wrap:anywhere]">{error}</p>}
         </div>
       </section>

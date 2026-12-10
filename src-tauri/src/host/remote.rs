@@ -97,10 +97,17 @@ pub(super) fn tailnet_peers() -> Vec<String> {
     let status: Value = tailscale(&["status", "--json"])
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default();
+    own_computers(&status)
+}
+
+/// The online computers of the same Tailscale user; shared and foreign nodes are left out.
+fn own_computers(status: &Value) -> Vec<String> {
+    let me = &status["Self"]["UserID"];
     status["Peer"]
         .as_object()
         .into_iter()
         .flat_map(|peers| peers.values())
+        .filter(|p| !me.is_null() && p["UserID"] == *me && p["ShareeNode"] != true)
         .filter(|p| p["Online"] == true && p["OS"] != "iOS")
         .filter_map(|p| p["TailscaleIPs"][0].as_str())
         .map(|ip| format!("{ip}:{PORT}"))
@@ -464,5 +471,31 @@ impl Core {
         self.state_dirty = true;
         self.clients
             .retain(|_, c| c.device.as_deref() != Some(device));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_code_is_offered_only_to_the_own_computers() {
+        let node = |user: u64, ip: &str, extra: Value| {
+            let mut node =
+                json!({"UserID": user, "Online": true, "OS": "macOS", "TailscaleIPs": [ip]});
+            for (key, value) in extra.as_object().into_iter().flatten() {
+                node[key] = value.clone();
+            }
+            node
+        };
+        let status = json!({"Self": {"UserID": 1}, "Peer": {
+            "a": node(1, "100.0.0.1", json!({})),
+            "b": node(2, "100.0.0.2", json!({})),
+            "c": node(1, "100.0.0.3", json!({"ShareeNode": true})),
+            "d": node(1, "100.0.0.4", json!({"Online": false})),
+            "e": node(1, "100.0.0.5", json!({"OS": "iOS"})),
+        }});
+        assert_eq!(own_computers(&status), [format!("100.0.0.1:{PORT}")]);
+        assert!(own_computers(&json!({"Peer": {"a": node(1, "100.0.0.1", json!({}))}})).is_empty());
     }
 }

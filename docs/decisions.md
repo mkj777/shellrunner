@@ -104,3 +104,4 @@
 - 2026-12-10 One code pairs both computers: the one that entered it sends the accepting one its address and a token, switching its own remote access on for that.
 - 2026-12-10 Pairing two computers switches setup sharing on at both ends and opens the comparison; nothing is copied by itself.
 - 2026-12-10 The next release is 0.2.0.
+- 2026-12-10 A pairing code is offered only to computers of the same Tailscale user, because whoever accepts it gets the way back.
