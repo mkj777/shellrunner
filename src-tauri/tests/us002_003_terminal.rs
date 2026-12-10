@@ -97,7 +97,7 @@ async fn a_full_screen_program_is_redrawn_on_attach() {
     type_line(
         &mut c,
         &tab,
-        "$e=[char]27; Write-Host -NoNewline \"$e[?1049h$e[2J$e[3;5HFULL-SCREEN-UI\"; Start-Sleep 60",
+        "$e=[char]27; Write-Host -NoNewline \"$e[?1049h$e[2J$e[3;5HFULL-SCREEN$('-UI')\"; Start-Sleep 60",
     )
     .await;
     expect_text(&mut c, &tab, "FULL-SCREEN-UI").await;
