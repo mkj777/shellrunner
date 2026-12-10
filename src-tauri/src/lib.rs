@@ -22,6 +22,8 @@ mod shells;
 mod spawn;
 pub mod sync;
 mod term;
+#[cfg(target_os = "macos")]
+mod window;
 
 pub fn agent(args: &[String]) -> i32 {
     agent_cli::run(args)
@@ -37,7 +39,7 @@ pub fn endpoint() -> String {
 }
 
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -57,7 +59,18 @@ pub fn run() {
             browser::browser_focus,
             browser::browser_close,
             browser::browser_close_all,
-        ])
+        ]);
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(window::menu)
+        .on_menu_event(|app, event| window::on_menu(app, event.id().as_ref()))
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = tauri::Manager::app_handle(window).hide();
+            }
+        });
+    builder
         .run(tauri::generate_context!())
         .expect("shellrunner failed to start");
 }

@@ -11,7 +11,7 @@ export const SHORTCUTS: [string, string][] = [
   [`${MOD}+Shift+T`, "New terminal tab"],
   [`${MOD}+Shift+G`, "New browser tab"],
   [`${MOD}+Shift+D / E`, "Split right / down"],
-  [`${MOD}+Shift+W`, "Close tab"],
+  [isMac ? "⌘+W" : "Ctrl+Shift+W", "Close tab"],
   ["Ctrl+Tab", "Next tab"],
   [`${MOD}+1 … 9`, "Switch workspace"],
   [`${MOD}+Shift+↑ / ↓`, "Previous / next workspace"],

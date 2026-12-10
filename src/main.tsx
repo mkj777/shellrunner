@@ -4,7 +4,8 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-import { focusedTab, reportFocus } from "./app/commands";
+import { listen } from "@tauri-apps/api/event";
+import { closeTab, focusedTab, reportFocus } from "./app/commands";
 import { startSession } from "./app/session";
 import { shortcutFor } from "./app/shortcuts";
 import { app, changed, closeMenu } from "./app/store";
@@ -56,6 +57,13 @@ const syncMaximized = async () => {
 };
 win.onResized(syncMaximized);
 syncMaximized();
+
+listen("close-tab", () => {
+  const tab = focusedTab();
+  if (app.dialog) return;
+  if (tab) closeTab(tab);
+  else win.close();
+});
 
 createRoot(root).render(<App />);
 startUpdateChecks();

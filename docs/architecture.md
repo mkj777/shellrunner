@@ -32,6 +32,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `bridge.rs` | The window's side: starts the host if needed and forwards messages. |
 | `spawn.rs` | Starts the host from its own copy, outside the window's process group and job. |
 | `autostart.rs` | Start at login: the `Run` registry key on Windows, a LaunchAgent on macOS. |
+| `window.rs` | macOS: the menu with Cmd+W for tabs. |
 | `term.rs` | A terminal: PowerShell (7, else 5) or a zsh login shell, with the variables of its account and the folder tracking. |
 | `screen.rs` | Headless terminal emulator and scrollback, to redraw a terminal on attach. |
 | `input.rs` | Tracks unsent input; the only way the host types lines by itself. |
