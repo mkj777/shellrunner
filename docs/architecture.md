@@ -8,7 +8,7 @@ shellrunner            window (Tauri 2, WebView2 / WKWebView, TypeScript, xterm.
         │  named pipe / Unix socket
 shellrunner host       session host: terminals, layout, accounts, limits, agents, remote access
         │  ConPTY / pty                                   │  WebSocket over Tailscale
-        PowerShell / zsh in every terminal                paired devices
+        PowerShell / zsh in every terminal                paired phones and computers
 shellrunner-agent      the same program as Claude Code hook and MCP server inside the terminals
 ```
 
@@ -26,6 +26,8 @@ the helper, `endpoint` prints the pipe or socket name.
 | `host/agents.rs` | Agent status, waiting marks, messages, handover, resume after a restart. |
 | `host/usage.rs` | Fetches and caches the limits. |
 | `host/remote.rs` | WebSocket server, pairing, device tokens, keeping the computer awake. |
+| `host/peers.rs`, `peers.rs` | Paired computers: the link to each, their terminals in the window's state, forwarding. |
+| `host/sync.rs`, `sync.rs` | Setup sync: when it runs, what is offered, comparing and writing. |
 | `proto.rs` | The protocol between host and clients; its version. |
 | `bridge.rs` | The window's side: starts the host if needed and forwards messages. |
 | `spawn.rs` | Starts the host from its own copy, outside the window's process group and job. |
@@ -128,10 +130,42 @@ current windows.
 ## Remote access
 
 Off by default. The host listens only on the computer's Tailscale address (port 47615). Pairing
-shows a QR code with a one-time code that expires after five minutes; the device gets a token of
-which only a hash is stored. Connections with an `Origin` header are rejected. A device may list,
+shows a QR code and a link with a one-time code that expires after five minutes; the device gets a
+token of which only a hash is stored. Connections with an `Origin` header are rejected. A device may list,
 attach, type, send, read the conversation and open and close terminals; it cannot resize them or
-change settings. The connection is not encrypted beyond Tailscale itself.
+change settings. The connection is not encrypted beyond Tailscale itself. Whether a device is a
+phone or a computer is fixed when it pairs; only computers may ask for the setup.
+
+## Paired computers
+
+A computer is a client of another one's host, over the same protocol as a phone. The link lives in
+the host, so it works with the window closed. Each direction is paired on its own; the token is
+kept in `peers.json` in the data folder. Both sides ping every second or two; after four to six
+seconds of silence the other counts as offline and the link is retried every second.
+
+The host adds the other computer's workspaces and tabs to the state of its own window, with ids
+written `@<computer>/<id>`, and forwards what names such an id. Output of those terminals is passed
+through. They are never offered on to a third computer, and never resized from here.
+
+## Setup sync
+
+Off until switched on, and it only works between computers that both switched it on. Each computer
+only pulls: it asks for a list (`sync.list`: entry, hash, time), fetches single entries
+(`sync.get`) and writes locally. This happens when a computer comes online, every 30 seconds and
+on "Sync now".
+
+- **Entries:** files of `~/.claude` (`CLAUDE.md`, `agents`, `commands`, `skills`, `output-styles`)
+  and `~/.codex` (`AGENTS.md`, `skills`), and single entries of `mcpServers`, `enabledPlugins` and
+  `extraKnownMarketplaces`. The list is checked on both sides, so a computer cannot name anything
+  else. Files over 1 MiB are skipped.
+- **Merge:** per computer the host remembers the hash of every entry both had. Only one side
+  changed: that change travels, deletions included. Both changed: a change beats a deletion,
+  otherwise the newer one wins and the other is kept in `<state>/sync-conflicts`. For entries of a
+  settings file "newer" is when the value was first seen. Overwritten files are copied to
+  `<state>/sync-backup`.
+- **Limits:** an MCP server or marketplace whose commands or paths only work on one system stays
+  there. Nothing is written through a link. A change also reaches the other Claude accounts that
+  still had the previous version.
 
 ## Tests
 

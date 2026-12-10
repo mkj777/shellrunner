@@ -89,6 +89,10 @@ New values are added as tokens first. The layout contains no hard-coded colors.
 | `.tooltip` | Tooltip in the style of menus. Elements simply get a `title`; `src/tooltip.ts` shows it after 450 ms below the element (above it when an embedded browser lies below) |
 | `.detached` | Detached terminals at the bottom of the sidebar, styled like workspaces |
 | `.requirement`, `.changes`, `.qr` | First-start setup: a missing program with its install command, the list of changes; the pairing QR code |
+| `.peer-head`, `.peer-new`, `.peer-status` | Another computer above its workspaces in the sidebar: status dot, name, then "new workspace there" or "offline" |
+| `.ws-stage.foreign`, `.pane.term.foreign`, `.pane.note` | Another computer's workspace: terminals keep their size and scroll, browser tabs are only named |
+| `.field.device`, `.field.computer` | A device that may use this computer, and a paired computer, each with dot and "online" or "last seen" |
+| `.sync-note` | One entry that conflicted or was not copied, below the sync switch |
 | `.update-bar` | Update notice at the bottom of the sidebar, with `.btn.primary.sm` |
 
 ### Context menu

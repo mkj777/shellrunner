@@ -80,3 +80,5 @@
 - 2026-12-10 Another computer's terminal keeps its size; only its own window resizes it.
 - 2026-12-10 Setup sync only pulls and writes locally, so a paired computer never gets write access; two-way sync needs pairing in both directions.
 - 2026-12-10 Synced is an explicit list (instructions, agents, commands, skills, output styles, MCP servers, plugins); conversations, logins and other settings are not; "agent.md" covers Claude subagents and Codex AGENTS.md.
+- 2026-12-10 "Newer" for an entry of a settings file is when its value was first seen, not the time of the file, which Claude Code rewrites often.
+- 2026-12-10 Whether a paired device is a phone or a computer is fixed at pairing, so a phone can never ask for the setup.
