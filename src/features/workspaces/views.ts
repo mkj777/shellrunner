@@ -81,6 +81,7 @@ export function pruneViews() {
       if (view.kind === "browser") queueMicrotask(changed);
     }
   for (const [tab, view] of views) {
+    if (view.kind === "term" && host.tabs[tab]?.peer) view.scheduleFit();
     const url = host.tabs[tab]?.url;
     if (view.kind !== "browser" || !url || browserUrls.get(tab) === url) continue;
     browserUrls.set(tab, url);
