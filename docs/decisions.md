@@ -94,3 +94,4 @@
 - 2026-12-10 Code comments are short explanations of what complex code does, without justifications or decisions.
 - 2026-12-10 CI opens the window's debug port through the machine-wide WebView2 policy, because the runner is elevated.
 - 2026-12-10 On macOS the Claude login is read from the Keychain through `/usr/bin/security`: the secret only to fetch limits and the plan, otherwise just whether the entry exists.
+- 2026-12-10 Computers pair with a 6-digit code that is offered to every online computer of the tailnet, instead of a pasted link; 5 wrong tries end the code.

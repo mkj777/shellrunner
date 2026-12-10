@@ -8,6 +8,7 @@ import { delimiter, join, resolve } from "node:path";
 
 const EXE = resolve("src-tauri/target/debug/shellrunner.exe");
 const PORT = 9333;
+const PEER = "127.0.0.1:47931";
 
 /** What the browser processes of the window were started with. */
 function diagnosis(): string {
@@ -76,6 +77,7 @@ export class App {
       SHELLRUNNER_HOME: this.home,
       SHELLRUNNER_NO_PROFILE: "1",
       SHELLRUNNER_REMOTE_BIND: "127.0.0.1",
+      SHELLRUNNER_PEERS: PEER,
       SHELLRUNNER_USAGE_URL: `${this.limits}/usage`,
       SHELLRUNNER_CODEX_USAGE_URL: `${this.limits}/codex`,
       WEBVIEW2_USER_DATA_FOLDER: join(this.root, "webview"),
@@ -186,7 +188,7 @@ export class Computer {
       SHELLRUNNER_DATA: join(this.root, "data"),
       SHELLRUNNER_HOME: join(this.root, "home"),
       SHELLRUNNER_NO_PROFILE: "1",
-      SHELLRUNNER_REMOTE_BIND: "127.0.0.1",
+      SHELLRUNNER_REMOTE_BIND: PEER,
       SHELLRUNNER_USAGE_URL: "http://127.0.0.1:9/usage",
     });
     const endpoint = execFileSync(EXE, ["endpoint"], { env }).toString().trim();
@@ -230,6 +232,7 @@ export class Computer {
   }
 
   async stop() {
+    if (!this.process || this.process.exitCode !== null || this.process.signalCode) return;
     this.socket?.destroy();
     const gone = new Promise((ok) => this.process?.once("exit", ok));
     this.process?.kill();

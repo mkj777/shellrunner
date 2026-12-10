@@ -135,7 +135,8 @@ current windows.
 
 Off by default. The host listens only on the computer's Tailscale address (port 47615); while
 that address is not there, it tries again every 30 seconds. Pairing
-shows a QR code and a link with a one-time code that expires after five minutes; the device gets a
+shows a 6-digit one-time code, also as a QR code with the address; it expires after five minutes or
+5 wrong tries, and the device gets a
 token of which only a hash is stored. Connections with an `Origin` header are rejected. A device may list,
 attach, type, send, read the conversation and open and close terminals; it cannot resize them or
 change settings. The connection is not encrypted beyond Tailscale itself. Whether a device is a
@@ -143,7 +144,8 @@ phone or a computer is fixed when it pairs; only computers may ask for the setup
 
 ## Paired computers
 
-A computer is a client of another one's host, over the same protocol as a phone. The link lives in
+A computer is a client of another one's host, over the same protocol as a phone. It is added by the
+code alone, which is offered to every online computer of the tailnet. The link lives in
 the host, so it works with the window closed. Each direction is paired on its own; the token is
 kept in `peers.json` in the data folder. Both sides ping every second or two; after four to six
 seconds of silence the other counts as offline and the link is retried every second.

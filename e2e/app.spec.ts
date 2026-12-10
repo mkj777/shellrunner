@@ -223,17 +223,24 @@ test("remote access is switched on in the settings and shows a QR code", async (
   await app.call("remote.enable", { on: false });
 });
 
+let other: Computer | undefined;
+
+test.afterEach(async () => {
+  await other?.stop();
+  other = undefined;
+});
+
 test("another computer is shown as online and its terminals can be used", async () => {
-  const other = new Computer();
+  other = new Computer();
   await other.start();
   await other.call("workspace.create", { cwd: join(other.root, "work"), name: "over there" });
   await other.call("remote.enable", { on: true });
-  const { url } = await other.call<{ url: string }>("remote.pair");
+  const { code } = await other.call<{ code: string }>("remote.pair");
   const page = app.page;
 
   await page.getByRole("button", { name: "Settings" }).click();
   await settingsTab("Devices");
-  await dialog().getByRole("textbox", { name: "Pairing link" }).fill(url);
+  await dialog().getByRole("textbox", { name: "Pairing code" }).fill(code);
   await dialog().getByRole("button", { name: "Add computer" }).click();
   await expect(dialog().locator("[data-computer]")).toContainText("online");
   await other.call("sync.enable", { on: true });

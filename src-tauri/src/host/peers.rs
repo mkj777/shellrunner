@@ -102,12 +102,11 @@ pub(super) fn computer_name() -> String {
     }
 }
 
-/// The address, code and name in a pairing link.
-fn parse_link(link: &str) -> Result<(String, String, String), String> {
+/// The address and code in a pairing link.
+fn parse_link(link: &str) -> Result<(String, String), String> {
     let query = link
-        .trim()
         .strip_prefix("shellrunner://pair?")
-        .ok_or("This is not a shellrunner pairing link")?;
+        .ok_or("Enter the 6-digit code the other computer shows")?;
     let field = |name: &str| {
         query
             .split('&')
@@ -117,8 +116,37 @@ fn parse_link(link: &str) -> Result<(String, String, String), String> {
     };
     let address = field("address").ok_or("The link has no address")?;
     let code = field("code").ok_or("The link has no code")?;
-    let name = field("name").unwrap_or_else(|| address.clone());
-    Ok((address, code, name))
+    Ok((address, code))
+}
+
+fn as_code(input: &str) -> Option<String> {
+    let digits: String = input.chars().filter(|c| !c.is_whitespace()).collect();
+    (digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_digit())).then_some(digits)
+}
+
+/// Offers the code to every computer; the one that shows it answers with a token.
+async fn find(code: String) -> Result<(String, String, String), String> {
+    let addresses = tokio::task::spawn_blocking(super::remote::tailnet_peers)
+        .await
+        .map_err(|e| e.to_string())?;
+    if addresses.is_empty() {
+        return Err("No other computer is online in your Tailscale network".into());
+    }
+    let mut tries = tokio::task::JoinSet::new();
+    for address in addresses {
+        let code = code.clone();
+        tries.spawn(async move {
+            crate::peers::pair(address.clone(), code, computer_name())
+                .await
+                .map(|(token, name)| (address, token, name))
+        });
+    }
+    while let Some(done) = tries.join_next().await {
+        if let Ok(Ok(found)) = done {
+            return Ok(found);
+        }
+    }
+    Err("No computer shows this code (any more)".into())
 }
 
 impl Core {
@@ -162,19 +190,32 @@ impl Core {
         let _ = bus::write_json(&state_file("peers.json"), &saved);
     }
 
-    /// Pairs with the computer that showed the link; answers once that worked.
+    /// Pairs with the computer that showed the code; answers once that worked.
     pub(super) fn add_peer(
         &mut self,
         client: u64,
         request: Value,
-        link: &str,
+        input: &str,
     ) -> Result<(), String> {
-        let (address, code, name) = parse_link(link)?;
+        let input = input.trim();
+        let target = match as_code(input) {
+            Some(code) => (None, code),
+            None => {
+                let (address, code) = parse_link(input)?;
+                (Some(address), code)
+            }
+        };
         let tx = self.tx.clone();
         self.runtime.spawn(async move {
-            let paired = crate::peers::pair(address.clone(), code, computer_name()).await;
+            let paired = match target {
+                (None, code) => find(code).await,
+                (Some(address), code) => crate::peers::pair(address.clone(), code, computer_name())
+                    .await
+                    .map(|(token, name)| (address, token, name)),
+            };
             let _ = tx.send(Msg::Run(Box::new(move |core| {
-                let result = paired.and_then(|token| core.paired(address, name, token));
+                let result =
+                    paired.and_then(|(address, token, name)| core.paired(address, name, token));
                 core.answer(client, request, result);
             })));
         });

@@ -13,6 +13,7 @@ use crate::proto::Frame;
 
 const PORT: u16 = 47615;
 const CODE_LIVES: f64 = 300.0;
+const CODE_TRIES: u8 = 5;
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase", default)]
@@ -28,6 +29,7 @@ pub struct Device {
 pub struct Remote {
     devices: Vec<Device>,
     code: Option<(String, f64)>,
+    wrong_codes: u8,
     address: Option<String>,
     error: Option<String>,
     listener: Option<tokio::task::JoinHandle<()>>,
@@ -53,10 +55,55 @@ pub(super) fn secret(bytes: usize) -> Result<String, String> {
     Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+fn six_digits() -> Result<String, String> {
+    let n = getrandom::u32().map_err(|e| e.to_string())?;
+    Ok(format!("{:06}", n % 1_000_000))
+}
+
 fn hash(token: &str) -> String {
     Sha256::digest(token.as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn tailscale(args: &[&str]) -> Option<String> {
+    let exe = if cfg!(windows) {
+        crate::shells::on_path("tailscale.exe")
+            .unwrap_or_else(|| r"C:\Program Files\Tailscale\tailscale.exe".into())
+    } else {
+        crate::shells::on_path("tailscale")
+            .unwrap_or_else(|| "/Applications/Tailscale.app/Contents/MacOS/Tailscale".into())
+    };
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(args);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let out = cmd.output().ok().filter(|o| o.status.success())?;
+    String::from_utf8(out.stdout).ok()
+}
+
+/// The addresses of the other online computers in the tailnet.
+pub(super) fn tailnet_peers() -> Vec<String> {
+    if let Some(list) = std::env::var("SHELLRUNNER_PEERS")
+        .ok()
+        .filter(|_| cfg!(debug_assertions))
+    {
+        return list.split(',').map(str::to_owned).collect();
+    }
+    let status: Value = tailscale(&["status", "--json"])
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    status["Peer"]
+        .as_object()
+        .into_iter()
+        .flat_map(|peers| peers.values())
+        .filter(|p| p["Online"] == true && p["OS"] != "iOS")
+        .filter_map(|p| p["TailscaleIPs"][0].as_str())
+        .map(|ip| format!("{ip}:{PORT}"))
         .collect()
 }
 
@@ -70,31 +117,8 @@ fn tailscale_address() -> Result<std::net::SocketAddr, String> {
             .or_else(|_| bind.parse().map(|ip| std::net::SocketAddr::new(ip, 0)))
             .map_err(|_| "Invalid address".to_string());
     }
-    let exe = if cfg!(windows) {
-        crate::shells::on_path("tailscale.exe")
-            .unwrap_or_else(|| r"C:\Program Files\Tailscale\tailscale.exe".into())
-    } else {
-        crate::shells::on_path("tailscale")
-            .unwrap_or_else(|| "/Applications/Tailscale.app/Contents/MacOS/Tailscale".into())
-    };
-    let mut cmd = std::process::Command::new(exe);
-    cmd.args(["ip", "-4"]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000);
-    }
-    cmd.output()
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| {
-            String::from_utf8_lossy(&o.stdout)
-                .lines()
-                .next()?
-                .trim()
-                .parse()
-                .ok()
-        })
+    tailscale(&["ip", "-4"])
+        .and_then(|out| out.lines().next()?.trim().parse().ok())
         .map(|ip| std::net::SocketAddr::new(ip, PORT))
         .ok_or_else(|| "Tailscale is not running on this computer".to_string())
 }
@@ -272,7 +296,8 @@ impl Core {
     /// A one-time code and its QR code for a new device.
     pub(super) fn pair(&mut self) -> Result<Value, String> {
         let address = self.remote.address.clone().ok_or("Remote access is off")?;
-        let code = secret(16)?;
+        let code = six_digits()?;
+        self.remote.wrong_codes = 0;
         self.remote.code = Some((code.clone(), bus::now() + CODE_LIVES));
         let host = super::peers::computer_name();
         let url = format!("shellrunner://pair?address={address}&code={code}&name={host}");
@@ -303,6 +328,10 @@ impl Core {
                 .as_ref()
                 .is_some_and(|(c, until)| c == code && now < *until);
             if !valid {
+                self.remote.wrong_codes += 1;
+                if self.remote.wrong_codes >= CODE_TRIES {
+                    self.remote.code = None;
+                }
                 return Err("This pairing code does not work (any more)".into());
             }
             self.remote.code = None;
@@ -334,7 +363,7 @@ impl Core {
             c.device = Some(id);
         }
         self.state_dirty = true;
-        Ok(json!({"token": token}))
+        Ok(json!({"token": token, "name": super::peers::computer_name()}))
     }
 
     pub(super) fn devices(&self) -> Value {

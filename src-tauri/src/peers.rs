@@ -138,15 +138,14 @@ async fn hello(socket: &mut Socket, mut auth: Value) -> Answer {
         .map_err(|_| "No answer".to_string())?
 }
 
-/// Trades a pairing code for a lasting token.
-pub async fn pair(address: String, code: String, name: String) -> Result<String, String> {
+/// Trades a pairing code for a lasting token; also gives the other computer's name.
+pub async fn pair(address: String, code: String, name: String) -> Result<(String, String), String> {
     let mut socket = open(&address).await?;
     let ok = hello(&mut socket, json!({"code": code, "name": name})).await?;
     let _ = socket.close(None).await;
-    ok["token"]
-        .as_str()
-        .map(str::to_owned)
-        .ok_or_else(|| "The computer gave no token".into())
+    let token = ok["token"].as_str().ok_or("The computer gave no token")?;
+    let other = ok["name"].as_str().unwrap_or(&address);
+    Ok((token.to_owned(), other.to_owned()))
 }
 
 /// One connection, from hello until it breaks.

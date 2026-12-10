@@ -20,8 +20,8 @@ function Presence({ online, at }: { online: boolean; at: number }) {
 
 async function pair() {
   try {
-    const { address, url, qr } = await call<{ address: string; url: string; qr: string }>("remote.pair");
-    openDialog({ kind: "pair", address, url, qr });
+    const { address, code, qr } = await call<{ address: string; code: string; qr: string }>("remote.pair");
+    openDialog({ kind: "pair", address, code, qr });
   } catch (e) {
     failed(e);
   }
@@ -29,14 +29,14 @@ async function pair() {
 
 export function DeviceSettings() {
   const { host } = useApp();
-  const [link, setLink] = useState("");
+  const [code, setCode] = useState("");
   const [error, setError] = useState("");
   if (!host) return null;
   const { remote, devices, peers } = host;
   const add = () => {
     setError("");
-    call("peer.add", { link })
-      .then(() => setLink(""))
+    call("peer.add", { code })
+      .then(() => setCode(""))
       .catch((e) => setError(String(e)));
   };
 
@@ -91,7 +91,7 @@ export function DeviceSettings() {
             </div>
           ))}
           <div className="flex items-center gap-2 py-2">
-            <TextField aria-label="Pairing link" className="flex-1" placeholder="Paste the other computer's pairing link" value={link} onChange={(e) => setLink(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+            <TextField aria-label="Pairing code" inputMode="numeric" className="flex-1" placeholder="6-digit code of the other computer" value={code} onChange={(e) => setCode(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
             <Button onClick={add}>Add computer</Button>
           </div>
           {error && <p className="m-0 py-2 text-sm text-danger [overflow-wrap:anywhere]">{error}</p>}

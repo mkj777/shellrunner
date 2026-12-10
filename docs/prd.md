@@ -335,7 +335,8 @@ Typical use: a MacBook works in the terminals of the Windows PC at home, and the
 **Description:** As a user, I want to see which of my computers and phones are reachable right now.
 
 **Acceptance Criteria:**
-- [ ] A computer is added by pasting the pairing link the other one shows; the link works once
+- [ ] A computer is added by typing the 6-digit code the other one shows; it is found in the tailnet,
+      and the code works once and stops after 5 wrong tries
 - [ ] Each direction is paired on its own: adding B on A lets A use B, not B use A
 - [ ] The window and the settings show every paired computer as online or offline, and when it was
       last seen; offline within 6 seconds after its session host is gone

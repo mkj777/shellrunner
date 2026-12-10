@@ -59,7 +59,7 @@ impl Core {
         let (remote, greeted) = (c.remote, c.greeted);
         if !remote {
             let deferred = match method.as_str() {
-                "peer.add" => text(params, "link")
+                "peer.add" => text(params, "code")
                     .and_then(|link| self.add_peer(client, message.clone(), link))
                     .map(|()| true),
                 _ => self.forward(client, &message),

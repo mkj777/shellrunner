@@ -20,7 +20,7 @@ export type Dialog =
   | { kind: "compare" }
   | { kind: "account" }
   | { kind: "setup"; status: SetupStatus; onSkip: () => void }
-  | { kind: "pair"; address: string; url: string; qr: string };
+  | { kind: "pair"; address: string; code: string; qr: string };
 
 export interface AgentMessage {
   from: string;
