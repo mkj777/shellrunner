@@ -43,6 +43,13 @@ jobs:
         working-directory: src-tauri
       - run: cargo test
         working-directory: src-tauri
+      - name: Open the debug port of the elevated window
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $key -Force | Out-Null
+          Set-ItemProperty $key -Name shellrunner.exe -Value '--remote-debugging-port=9333'
       - run: pnpm e2e
         if: runner.os == 'Windows'
       - run: pnpm tauri build --no-bundle
