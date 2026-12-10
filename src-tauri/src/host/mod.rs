@@ -87,6 +87,8 @@ struct Term {
     /// The client that gave the terminal its size.
     driver: Option<u64>,
     resizes: u64,
+    /// The size changed hands since the last redraw.
+    taken_over: bool,
 }
 
 impl Term {
@@ -109,6 +111,7 @@ impl Term {
             handover: None,
             driver: None,
             resizes: 0,
+            taken_over: false,
         }
     }
 
@@ -499,6 +502,7 @@ impl Core {
         if !claim && term.driver.is_some_and(|d| d != client) {
             return true;
         }
+        let new_driver = claim && term.driver != Some(client);
         if claim {
             term.driver = Some(client);
         }
@@ -509,6 +513,7 @@ impl Core {
         if let Some(pty) = &term.pty {
             pty.resize(cols, rows);
         }
+        term.taken_over |= new_driver;
         term.resizes += 1;
         let nth = term.resizes;
         self.state_dirty = true;
@@ -526,17 +531,19 @@ impl Core {
         true
     }
 
-    /// Draws the terminal anew for those who only watch, once its size rests.
+    /// Draws the terminal anew once its size rests: for those who only watch,
+    /// and after a takeover also for the one who took it over.
     fn redraw(&mut self, tab: &str, nth: u64) {
-        let Some(term) = self.terms.get(tab).filter(|t| t.resizes == nth) else {
+        let Some(term) = self.terms.get_mut(tab).filter(|t| t.resizes == nth) else {
             return;
         };
+        let everyone = std::mem::take(&mut term.taken_over);
         let frame = Frame::Output {
             tab: tab.to_string(),
             data: term.screen.snapshot(),
         };
         for (id, c) in &self.clients {
-            if c.attached.contains(tab) && term.driver != Some(*id) {
+            if c.attached.contains(tab) && (everyone || term.driver != Some(*id)) {
                 let _ = c.out.send(frame.clone());
             }
         }

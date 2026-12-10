@@ -155,6 +155,7 @@ export class TermView {
     } catch {}
     const known = this.opts.currentSize();
     if (known) this.follow(...known);
+    this.fitNow();
     this.attach();
   }
 
