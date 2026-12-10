@@ -373,6 +373,11 @@ async fn only_a_paired_computer_can_read_the_setup() {
         (1, "hello", json!({"protocol": 1, "code": p["code"]})),
         (2, "sync.list", json!({})),
         (3, "sync.get", json!({"key": "mcp/docs"})),
+        (
+            4,
+            "sync.put",
+            json!({"key": "claude/CLAUDE.md", "data": "00", "expect": null}),
+        ),
     ] {
         let request = json!({"id": id, "method": method, "params": params});
         phone
@@ -392,6 +397,8 @@ async fn only_a_paired_computer_can_read_the_setup() {
     }
     assert!(answers[1]["error"].is_string(), "{:?}", answers[1]);
     assert!(answers[2]["error"].is_string(), "{:?}", answers[2]);
+    assert!(answers[3]["error"].is_string(), "{:?}", answers[3]);
+    assert!(!h.home().join(".claude/CLAUDE.md").exists());
 }
 
 #[tokio::test]
@@ -687,4 +694,101 @@ async fn only_real_differences_count_as_different() {
     let report = take(&mut b, &compared, &["claude/commands/new.md"]).await;
     assert_eq!(report["skipped"], json!([]));
     assert_eq!(read(&hb, ".claude/commands/new.md"), "first\r\nsecond\r\n");
+}
+
+/// Applies one choice per entry: `theirs`, `mine` or `none`.
+async fn choose(c: &mut Client, compared: &Value, choices: &[(&str, &str)]) -> Value {
+    let peer = state(c).await["peers"][0]["id"].clone();
+    let entries: Vec<Value> = choices
+        .iter()
+        .map(|(key, side)| {
+            let mut chosen = entry(compared, key).clone();
+            chosen["use"] = json!(side);
+            chosen
+        })
+        .collect();
+    c.request("sync.apply", json!({"peer": peer, "entries": entries}))
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn either_side_can_be_chosen_and_deletions_reach_both() {
+    let (ha, hb) = (computer(), computer());
+    write(&ha, ".claude/CLAUDE.md", "from a");
+    write(&hb, ".claude/CLAUDE.md", "from b");
+    write(&ha, ".claude/agents/extra.md", "only on a");
+    write(&hb, ".claude/commands/mine.md", "only on b");
+    write(&ha, ".claude/skills/old/SKILL.md", "old");
+    write(&hb, ".claude/skills/old/SKILL.md", "old");
+    write(
+        &hb,
+        ".claude.json",
+        r#"{"mcpServers":{"docs":{"command":"docs"}},"theme":"dark"}"#,
+    );
+    let (_a, mut b) = shared(&ha, &hb).await;
+    let c = compare(&mut b).await;
+
+    let report = choose(
+        &mut b,
+        &c,
+        &[
+            ("claude/CLAUDE.md", "mine"),
+            ("claude/agents/extra.md", "mine"),
+            ("claude/commands/mine.md", "mine"),
+            ("mcp/docs", "mine"),
+            ("claude/skills/old/SKILL.md", "none"),
+        ],
+    )
+    .await;
+    assert_eq!(report["skipped"], json!([]));
+
+    assert_eq!(read(&ha, ".claude/CLAUDE.md"), "from b");
+    assert!(holds(&ha.data(), "from a"), "what was replaced is kept");
+    assert_eq!(read(&ha, ".claude/agents/extra.md"), "");
+    assert!(holds(&ha.data(), "only on a"), "what was deleted is kept");
+    assert_eq!(read(&ha, ".claude/commands/mine.md"), "only on b");
+    assert_eq!(
+        json_at(&ha, ".claude.json")["mcpServers"]["docs"]["command"],
+        "docs"
+    );
+    assert!(!ha.home().join(".claude/skills/old").exists());
+    assert!(!hb.home().join(".claude/skills/old").exists());
+
+    let after = compare(&mut b).await;
+    for e in after["entries"].as_array().unwrap() {
+        assert_eq!(e["status"], "same", "{e}");
+    }
+
+    write(&hb, ".claude/commands/mine.md", "changed on b");
+    let c = compare(&mut b).await;
+    choose(&mut b, &c, &[("claude/commands/mine.md", "theirs")]).await;
+    assert_eq!(read(&hb, ".claude/commands/mine.md"), "only on b");
+}
+
+#[tokio::test]
+async fn nothing_is_written_there_if_it_changed_or_sharing_is_off() {
+    let (ha, hb) = (computer(), computer());
+    write(&ha, ".claude/CLAUDE.md", "from a");
+    write(&hb, ".claude/CLAUDE.md", "from b");
+    let (mut a, mut b) = shared(&ha, &hb).await;
+    let c = compare(&mut b).await;
+
+    write(&ha, ".claude/CLAUDE.md", "changed since");
+    let report = choose(&mut b, &c, &[("claude/CLAUDE.md", "mine")]).await;
+    assert_eq!(report["skipped"][0]["reason"], "changed since you compared");
+    assert_eq!(read(&ha, ".claude/CLAUDE.md"), "changed since");
+
+    let c = compare(&mut b).await;
+    a.request("sync.enable", json!({"on": false}))
+        .await
+        .unwrap();
+    let peer = state(&mut b).await["peers"][0]["id"].clone();
+    let mut chosen = entry(&c, "claude/CLAUDE.md").clone();
+    chosen["use"] = json!("mine");
+    let refused = b
+        .request("sync.apply", json!({"peer": peer, "entries": [chosen]}))
+        .await;
+    assert!(refused.is_err() || refused.unwrap()["skipped"][0].is_object());
+    assert_eq!(read(&ha, ".claude/CLAUDE.md"), "changed since");
 }

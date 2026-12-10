@@ -6,6 +6,21 @@ use crate::sync::Report;
 /// How often paired computers are asked for changes, in ticks.
 pub(super) const EVERY: u64 = 300;
 
+/// Writes for a paired computer, unless a sync is running here for a while.
+fn put(one: &tokio::sync::Mutex<()>, key: &str, params: &Value) -> Result<Value, String> {
+    let content = match params["data"].as_str() {
+        Some(data) => Some(crate::sync::from_hex(data).ok_or("Nothing readable was sent")?),
+        None => None,
+    };
+    for _ in 0..50 {
+        if let Ok(_only) = one.try_lock() {
+            return crate::sync::put(key, content.as_deref(), params["expect"].as_str());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Err("The other computer is busy syncing, try again".into())
+}
+
 #[derive(Default)]
 pub struct Syncing {
     last: Option<f64>,
@@ -40,13 +55,14 @@ impl Core {
             return Err("Sync is not switched on here".into());
         }
         let tx = self.tx.clone();
-        let key = request["params"]["key"].as_str().map(str::to_owned);
-        let list = request["method"] == "sync.list";
+        let one = self.sync.one.clone();
         std::thread::spawn(move || {
-            let result = if list {
-                Ok(crate::sync::offer())
-            } else {
-                crate::sync::fetch(key.as_deref().unwrap_or(""))
+            let params = &request["params"];
+            let key = params["key"].as_str().unwrap_or("");
+            let result = match request["method"].as_str() {
+                Some("sync.list") => Ok(crate::sync::offer()),
+                Some("sync.get") => crate::sync::fetch(key),
+                _ => put(&one, key, params),
             };
             let _ = tx.send(Msg::Run(Box::new(move |core| {
                 core.answer(client, request, result);

@@ -107,3 +107,5 @@
 - 2026-12-10 A pairing code is offered only to computers of the same Tailscale user, because whoever accepts it gets the way back.
 - 2026-12-10 A terminal takes the size of the computer that last focused it or typed into it, replacing the fixed size of its own computer, which wasted space and left artifacts.
 - 2026-12-10 Renaming a paired device is a label kept on this computer; the other side keeps its own name.
+- 2026-12-11 Choices made by hand in the comparison may write and delete on the other computer, replacing pull-only; syncing automatically still only pulls.
+- 2026-12-11 Setup texts are compared without byte order mark and line ends, which differ between Windows and macOS without meaning anything.

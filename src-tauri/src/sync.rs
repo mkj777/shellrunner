@@ -97,7 +97,7 @@ pub fn to_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn from_hex(text: &str) -> Option<Vec<u8>> {
+pub fn from_hex(text: &str) -> Option<Vec<u8>> {
     text.len().is_multiple_of(2).then_some(())?;
     (0..text.len())
         .step_by(2)
@@ -920,8 +920,55 @@ pub async fn compare(other: Option<(String, Handle)>) -> Result<Value, String> {
         "ignored": crate::inventory::ignored(&look.home), "theirIgnored": look.their_ignored}))
 }
 
-/// Takes the other computer's version of the chosen entries, as long as both
-/// sides are still what the comparison showed.
+/// Writes or deletes one entry here for a paired computer, as long as it is
+/// still what that computer compared.
+pub fn put(key: &str, content: Option<&[u8]>, expect: Option<&str>) -> Result<Value, String> {
+    if !safe(key) {
+        return Err("There is no such entry".into());
+    }
+    let look = here()?;
+    if look.held(key) {
+        return Err("cannot be read there".into());
+    }
+    if look.fixed.iter().any(|f| f == key) {
+        return Err("set up by the Codex app there".into());
+    }
+    if look.mine.get(key).map(|m| m.hash.as_str()) != expect {
+        return Err("changed since you compared".into());
+    }
+    if let Some(system) = content.and_then(|c| tied(key, c)).filter(|s| *s != OS) {
+        return Err(format!("only works on {system}"));
+    }
+    if linked(&look.home, key) {
+        return Err("it is a link there".into());
+    }
+    if content.is_some() || look.mine.contains_key(key) {
+        take(&look, key, content, false)?;
+    }
+    Ok(Value::Null)
+}
+
+/// Has the other computer write or delete one of its entries.
+async fn push(
+    link: &Handle,
+    key: &str,
+    content: Option<&[u8]>,
+    expect: Option<&str>,
+) -> Result<(), String> {
+    let params = json!({"key": key, "data": content.map(to_hex), "expect": expect});
+    let answer = link.request("sync.put", params).await.map_err(|_| lost())?;
+    answer.map(drop).map_err(|e| {
+        if e.contains("Only the computer itself") {
+            "Update shellrunner on the other computer".into()
+        } else {
+            e
+        }
+    })
+}
+
+/// Makes the chosen entries the same on both computers, as long as both sides
+/// are still what the comparison showed. `use` names the side that wins:
+/// `theirs`, `mine`, or `none` to delete on both.
 pub async fn apply_chosen(peer: &str, link: Handle, chosen: &[Value]) -> Result<Report, String> {
     let mut look = look(peer, &link).await?;
     let mut report = Report::default();
@@ -929,60 +976,88 @@ pub async fn apply_chosen(peer: &str, link: Handle, chosen: &[Value]) -> Result<
         let Some(key) = choice["key"].as_str().filter(|k| safe(k)) else {
             continue;
         };
-        let mine = look.mine.get(key).map(|m| m.hash.as_str());
+        let side = choice["use"].as_str().unwrap_or("theirs");
+        let mine = look.mine.get(key).map(|m| m.hash.clone());
         let theirs = look.theirs.get(key).map(|t| t.hash.clone());
-        if mine != choice["mine"].as_str() || theirs.as_deref() != choice["theirs"].as_str() {
+        if mine.as_deref() != choice["mine"].as_str()
+            || theirs.as_deref() != choice["theirs"].as_str()
+        {
             skip(&mut report, key, "changed since you compared".into());
             continue;
         }
-        let status = look.status(key);
-        if status == "blocked" {
-            let reason = look.blocked(key).and_then(|b| b.0);
-            skip(
-                &mut report,
-                key,
-                reason.unwrap_or("cannot be copied".into()),
-            );
+        if look.held(key) {
+            skip(&mut report, key, "cannot be read".into());
             continue;
         }
-        if status == "same" || (theirs.is_none() && status != "removed") {
-            continue;
+        match choose(&look, &link, key, side, mine, theirs, &mut report).await {
+            Ok(Some(hash)) => drop(look.base.insert(key.into(), hash)),
+            Ok(None) => drop(look.base.remove(key)),
+            Err(reason) => skip(&mut report, key, reason),
         }
-        if linked(&look.home, key) {
-            skip(&mut report, key, "it is a link here".into());
-            continue;
-        }
-        let content = match &theirs {
-            Some(expected) => {
-                let content = content_of(&link, key).await?;
-                if content_hash(&content) != *expected {
-                    skip(&mut report, key, "changed since you compared".into());
-                    continue;
-                }
-                Some(content)
-            }
-            None => None,
-        };
-        let conflict = status == "conflict";
-        match take(&look, key, content.as_deref(), conflict) {
-            Ok(saved) if conflict => report.conflicts.push(Note {
-                key: key.into(),
-                reason: None,
-                saved,
-            }),
-            Ok(_) => {}
-            Err(reason) => {
-                skip(&mut report, key, reason);
-                continue;
-            }
-        }
-        match theirs {
-            Some(hash) => look.base.insert(key.into(), hash),
-            None => look.base.remove(key),
-        };
     }
     look.save()?;
     Ok(report)
+}
+
+/// Carries out one choice and returns the hash both sides then have.
+async fn choose(
+    look: &Look,
+    link: &Handle,
+    key: &str,
+    side: &str,
+    mine: Option<String>,
+    theirs: Option<String>,
+    report: &mut Report,
+) -> Result<Option<String>, String> {
+    if side == "mine" {
+        if mine != theirs {
+            let content = look.mine.get(key).map(|i| i.content.as_slice());
+            push(link, key, content, theirs.as_deref()).await?;
+        }
+        return Ok(mine);
+    }
+    let wanted = theirs.filter(|_| side != "none");
+    if mine == wanted && side != "none" {
+        return Ok(mine);
+    }
+    if mine != wanted {
+        if look.fixed.iter().any(|f| f == key) {
+            return Err("set up by the Codex app here".into());
+        }
+        if linked(&look.home, key) {
+            return Err("it is a link here".into());
+        }
+    }
+    let content = match &wanted {
+        Some(expected) => {
+            if let Some(Blocked(reason)) = look.blocked(key) {
+                return Err(reason.unwrap_or("cannot be copied".into()));
+            }
+            let content = content_of(link, key).await?;
+            if content_hash(&content) != *expected {
+                return Err("changed since you compared".into());
+            }
+            Some(content)
+        }
+        None => None,
+    };
+    if side == "none" && look.theirs.contains_key(key) {
+        let expect = look.theirs.get(key).map(|t| t.hash.as_str());
+        push(link, key, None, expect).await?;
+    }
+    if mine.is_none() && wanted.is_none() {
+        return Ok(None);
+    }
+    let conflict = wanted.is_some() && look.status(key) == "conflict";
+    let saved = take(look, key, content.as_deref(), conflict)?;
+    if conflict {
+        report.conflicts.push(Note {
+            key: key.into(),
+            reason: None,
+            saved,
+        });
+    }
+    Ok(wanted)
 }
 
 /// The content of one entry on both sides, with keys and tokens masked.

@@ -6,7 +6,7 @@ use crate::model::{Dir, Kind, Node, Tab};
 use crate::proto::{Frame, VERSION};
 
 /// What a paired phone may do.
-const REMOTE: [&str; 25] = [
+const REMOTE: [&str; 26] = [
     "hello",
     "state",
     "term.attach",
@@ -31,6 +31,7 @@ const REMOTE: [&str; 25] = [
     "tab.rename",
     "sync.list",
     "sync.get",
+    "sync.put",
     "peer.back",
 ];
 
@@ -72,7 +73,7 @@ impl Core {
                 Err(error) => return self.answer(client, message, Err(error)),
             }
         }
-        if remote && greeted && (method == "sync.list" || method == "sync.get") {
+        if remote && greeted && ["sync.list", "sync.get", "sync.put"].contains(&method.as_str()) {
             if let Err(error) = self.offer_sync(client, message.clone()) {
                 self.answer(client, message, Err(error));
             }

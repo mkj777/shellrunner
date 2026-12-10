@@ -168,13 +168,16 @@ with the output, and those that only watch are redrawn once the size rests. Phon
 
 ## Setup sync
 
-Off until switched on, and it only works between computers that both switched it on. Each computer
-only pulls: it asks for a list (`sync.list`: entry, hash, time), fetches single entries
-(`sync.get`) and writes locally.
+Off until switched on, and it only works between computers that both switched it on. A computer
+asks for a list (`sync.list`: entry, hash, time) and fetches single entries (`sync.get`). Syncing
+automatically only pulls and writes locally. Choices made by hand may also write or delete on the
+other computer (`sync.put`), which accepts it from a paired computer only, checks that its entry is
+still the compared one and keeps a copy of what it replaces. Texts are hashed without byte order
+mark and with Unix line ends; the bytes themselves are written as they are.
 
 By hand: `sync.compare` returns every entry of both sides with its status and writes no setup;
 `sync.entry` returns one entry's two versions, with the values of `env` and `headers` masked;
-`sync.apply` copies the chosen entries and skips any that changed since the comparison. With
+`sync.apply` carries out the chosen side per entry and skips any that changed since the comparison. With
 "Sync automatically" on, this also happens by itself when a computer comes online and every
 30 seconds.
 

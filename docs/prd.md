@@ -379,8 +379,12 @@ computer without copying them.
 - [ ] A comparison lists every entry of both computers with what differs, can be searched and
       filtered, and shows both versions side by side as a diff; the values of `env` and `headers`
       of MCP servers are masked
-- [ ] Only the entries the user selects are synced; deletions and entries changed on both sides are
-      never preselected; an entry that changed since the comparison is left alone
+- [ ] Claude Code and Codex are listed apart, each with its icon
+- [ ] Per entry the user picks whose version both computers get, or deletes it on both; replacing
+      and deleting reach the other computer too
+- [ ] Only what the user selects is changed; deletions and entries changed on both sides are never
+      preselected; an entry that changed since the comparison is left alone
+- [ ] Line ends and a byte order mark alone are no difference
 - [ ] The comparison shows what was detected and what was found but is not synced, with the reason,
       also without a second computer
 - [ ] Synced: `CLAUDE.md`, subagents, commands, skills and output styles of `~/.claude`; `AGENTS.md`

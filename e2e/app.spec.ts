@@ -254,21 +254,29 @@ test("another computer is shown as online and its terminals can be used", async 
   expect(app.read(".claude", "CLAUDE.md")).toBe("");
 
   const unit = (name: string) => dialog().locator("[data-unit]", { hasText: name });
-  await expect(unit("CLAUDE.md")).toContainText("New there");
-  await expect(unit("review.md")).toContainText("New there");
+  await expect(unit("CLAUDE.md")).toContainText("Add here");
+  await expect(unit("review.md")).toContainText("Add here");
   await expect(unit("mac")).toContainText("Cannot sync");
   await dialog().getByRole("textbox", { name: "Search setup" }).fill("claude.md");
   await expect(dialog().locator("[data-unit]")).toHaveCount(1);
-  await unit("CLAUDE.md").getByRole("button").click();
+  await unit("CLAUDE.md").getByRole("button", { name: /^CLAUDE\.md/ }).click();
   await expect(dialog().locator("[data-diff]")).toContainText("from the other computer");
   await dialog().getByRole("textbox", { name: "Search setup" }).fill("");
-  await dialog().getByRole("checkbox", { name: "Sync review.md" }).click();
+  await expect(dialog().locator('[data-tool="claude"]')).toContainText("Claude Code");
+  await dialog().getByRole("button", { name: /^Use (?!this computer).*'s review\.md$/ }).click();
+  await expect(unit("review.md")).toContainText("New there");
   expect(app.read(".claude", "CLAUDE.md")).toBe("");
 
   await dialog().getByRole("button", { name: "Sync selected (1)" }).click();
   await expect.poll(() => app.read(".claude", "CLAUDE.md")).toBe("from the other computer");
   expect(app.read(".claude", "agents", "review.md")).toBe("");
   await expect(unit("CLAUDE.md")).toHaveCount(0);
+
+  await unit("review.md").getByRole("button", { name: "Use this computer's review.md" }).click();
+  await expect(unit("review.md")).toContainText("Delete on");
+  await expect(dialog().locator("footer")).toContainText("0 changed here, 1 on");
+  await dialog().getByRole("button", { name: "Sync selected (1)" }).click();
+  await expect(unit("review.md")).toHaveCount(0);
   await dialog().getByRole("button", { name: "Not synced" }).click();
   await expect(dialog()).toContainText("never synced");
   await dialog().getByRole("button", { name: "Close", exact: true }).first().click();
