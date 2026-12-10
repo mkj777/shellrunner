@@ -437,9 +437,7 @@ fn unshare(accounts: &[(String, PathBuf)], log: &mut Vec<String>) {
     let Some((_, owner_dir)) = owner(accounts) else {
         return;
     };
-    let logged_in = accounts
-        .iter()
-        .find(|(_, d)| d.join(".credentials.json").is_file());
+    let logged_in = accounts.iter().find(|(_, d)| crate::accounts::logged_in(d));
     let owners = [Some(owner_dir), logged_in.map(|(_, d)| d)];
     for (name, dir) in accounts.iter().filter(|(_, d)| d != owner_dir) {
         for folder in SHARED {

@@ -61,9 +61,10 @@ fn other_accounts(home: &Path, out: &mut Vec<Value>) {
     let mine = object(&home.join(".claude.json"));
     let plugins = object(&default.join("settings.json"));
     for (id, dir) in crate::accounts::config_dirs(home) {
-        let account = [".credentials.json", ".claude.json", "settings.json"]
+        let account = [".claude.json", "settings.json"]
             .iter()
-            .any(|f| dir.join(f).is_file());
+            .any(|f| dir.join(f).is_file())
+            || crate::accounts::logged_in(&dir);
         if id == ".claude" || !account {
             continue;
         }

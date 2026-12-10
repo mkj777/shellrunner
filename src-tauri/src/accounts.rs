@@ -1,5 +1,8 @@
 use serde_json::Value;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::limits::Window;
 
@@ -17,8 +20,76 @@ pub struct Account {
 
 fn read_credentials(config_dir: &Path) -> Result<Value, String> {
     let path = config_dir.join(".credentials.json");
-    let text = std::fs::read_to_string(path).map_err(|_| "Not logged in".to_string())?;
+    let text = std::fs::read_to_string(path)
+        .ok()
+        .or_else(|| keychain(config_dir, true))
+        .ok_or("Not logged in")?;
     serde_json::from_str(&text).map_err(|_| "Credentials unreadable".to_string())
+}
+
+pub(crate) fn logged_in(config_dir: &Path) -> bool {
+    config_dir.join(".credentials.json").is_file() || in_keychain(config_dir)
+}
+
+/// Whether the Keychain has a login for this folder, cached 10 s when not and 60 s when so.
+fn in_keychain(config_dir: &Path) -> bool {
+    static SEEN: LazyLock<Mutex<HashMap<PathBuf, (bool, Instant)>>> = LazyLock::new(Mutex::default);
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(&(found, at)) = seen.get(config_dir) {
+        if at.elapsed() < Duration::from_secs(if found { 60 } else { 10 }) {
+            return found;
+        }
+    }
+    let found = keychain(config_dir, false).is_some();
+    seen.insert(config_dir.to_path_buf(), (found, Instant::now()));
+    found
+}
+
+/// The Keychain entry Claude Code uses: suffixed by a hash of every folder but `~/.claude`.
+#[cfg(target_os = "macos")]
+fn keychain_service(config_dir: &Path) -> String {
+    use sha2::{Digest, Sha256};
+
+    let name = "Claude Code-credentials";
+    if dirs::home_dir().is_some_and(|h| h.join(".claude") == config_dir) {
+        return name.into();
+    }
+    let hash = Sha256::digest(config_dir.as_os_str().as_encoded_bytes());
+    let suffix: String = hash.iter().take(4).map(|b| format!("{b:02x}")).collect();
+    format!("{name}-{suffix}")
+}
+
+/// The stored login, or an empty text if `secret` is off and there is one.
+#[cfg(target_os = "macos")]
+fn keychain(config_dir: &Path, secret: bool) -> Option<String> {
+    let mut command = std::process::Command::new("/usr/bin/security");
+    command.args(["find-generic-password", "-s", &keychain_service(config_dir)]);
+    if secret {
+        command.arg("-w");
+    }
+    let out = command.output().ok().filter(|o| o.status.success())?;
+    if !secret {
+        return Some(String::new());
+    }
+    String::from_utf8(out.stdout).ok()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn keychain(_: &Path, _: bool) -> Option<String> {
+    None
+}
+
+fn subscription(config_dir: &Path) -> Option<String> {
+    static KNOWN: LazyLock<Mutex<HashMap<PathBuf, String>>> = LazyLock::new(Mutex::default);
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(found) = known.get(config_dir) {
+        return Some(found.clone());
+    }
+    let found = read_credentials(config_dir).ok()?["claudeAiOauth"]["subscriptionType"]
+        .as_str()?
+        .to_owned();
+    known.insert(config_dir.to_path_buf(), found.clone());
+    Some(found)
 }
 
 pub(crate) fn is_config_dir(name: &str) -> bool {
@@ -55,7 +126,7 @@ pub(crate) fn config_dirs(home: &Path) -> Vec<(String, PathBuf)> {
 /// The logged-in Claude accounts.
 pub(crate) fn scan(home: &Path) -> Vec<(String, PathBuf)> {
     let mut out = config_dirs(home);
-    out.retain(|(_, dir)| dir.join(".credentials.json").is_file());
+    out.retain(|(_, dir)| logged_in(dir));
     out
 }
 
@@ -65,11 +136,7 @@ pub fn list() -> Vec<Account> {
         return Vec::new();
     };
     let claude = scan(&home).into_iter().map(|(id, config_dir)| Account {
-        subscription: read_credentials(&config_dir).ok().and_then(|v| {
-            v["claudeAiOauth"]["subscriptionType"]
-                .as_str()
-                .map(str::to_owned)
-        }),
+        subscription: subscription(&config_dir),
         kind: "claude",
         is_default: id == ".claude",
         id,
@@ -179,12 +246,12 @@ pub fn create(name: &str, codex: bool) -> Result<String, String> {
     let dir = crate::paths::home()
         .ok_or("User folder not found")?
         .join(&id);
-    let marker = if codex {
-        "auth.json"
+    let taken = if codex {
+        dir.join("auth.json").is_file()
     } else {
-        ".credentials.json"
+        logged_in(&dir)
     };
-    if dir.join(marker).is_file() {
+    if taken {
         return Err("An account with this name exists already".into());
     }
     std::fs::create_dir_all(&dir)

@@ -93,3 +93,4 @@
 - 2026-12-10 Codex MCP servers, plugins and marketplaces are synced by editing only their tables of config.toml (toml_edit); what the Codex app sets up itself stays.
 - 2026-12-10 Code comments are short explanations of what complex code does, without justifications or decisions.
 - 2026-12-10 CI opens the window's debug port through the machine-wide WebView2 policy, because the runner is elevated.
+- 2026-12-10 On macOS the Claude login is read from the Keychain through `/usr/bin/security`: the secret only to fetch limits and the plan, otherwise just whether the entry exists.

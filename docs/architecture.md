@@ -122,8 +122,8 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
 
 ## Limits
 
-The access token is read from `.credentials.json` (Claude) or `auth.json` (Codex) and never
-refreshed. Per account: on demand at most once a minute, in the background every 5 minutes, ten
+The access token is read from `.credentials.json` (Claude; on macOS else from the Keychain) or
+`auth.json` (Codex) and never refreshed. Per account: on demand at most once a minute, in the background every 5 minutes, ten
 minutes pause after "too many requests". A failed request keeps the last values. A statusline may
 write `<config dir>/shellrunner-limits.json` (`{"at": <unix seconds>, "rate_limits": {…}}`), which
 the host reads as an extra source.
