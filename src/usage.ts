@@ -3,6 +3,10 @@ import { invoke } from "@tauri-apps/api/core";
 export interface Account {
   id: string;
   name: string;
+  /** Missing in accounts cached by older versions: Claude */
+  kind?: "claude" | "codex";
+  /** Where the folder lives; sessions are shared between the accounts of one home */
+  home?: "windows" | "wsl";
   configDir: string;
   /** CLAUDE_CONFIG_DIR in WSL; null = Linux default (~/.claude) */
   linuxConfigDir: string | null;
@@ -31,7 +35,7 @@ export interface UsageState {
 
 export async function fetchUsage(acc: Account, prev?: UsageState): Promise<UsageState> {
   try {
-    const data = await invoke<Usage>("fetch_usage", { configDir: acc.configDir });
+    const data = await invoke<Usage>(acc.kind === "codex" ? "fetch_codex_usage" : "fetch_usage", { configDir: acc.configDir });
     return { data, fetchedAt: Date.now() };
   } catch (e) {
     // keep the old values, only add the error
@@ -64,7 +68,7 @@ export function statuslineUsage(v: unknown): { data: Usage; fetchedAt: number } 
 /** Sidebar without any account: explain and offer to add one */
 export function renderNoAccount(): string {
   return `<div class="card empty">
-    <div class="card-name">No Claude account yet</div>
+    <div class="card-name">No account yet</div>
     <div class="card-hint">Add one and log in to see its limits here.</div>
     <button class="btn primary sm" data-add-account>Add account</button>
   </div>`;

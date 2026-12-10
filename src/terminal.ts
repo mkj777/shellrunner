@@ -6,6 +6,10 @@ import { invoke, Channel } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { icons } from "./icons";
+
+/** Input xterm generates by itself: focus reports, cursor position and device attribute replies, OSC/DCS answers */
+const AUTO_REPLY = /^\x1b(\[[IO]|\[\??[\d;]*R|\[[?>=]?[\d;]*c|\][\s\S]*(\x07|\x1b\\)|P[\s\S]*\x1b\\)$/;
 
 export const theme = {
   background: "#1e1e1e",
@@ -31,13 +35,15 @@ export const theme = {
   brightWhite: "#ffffff",
 };
 
-/** Shell for pty_spawn: WSL2 with bash, otherwise Git Bash, otherwise PowerShell */
+/** Shell for pty_spawn */
 export type ShellSpec = { kind: "wsl"; distro: string } | { kind: "gitbash" } | { kind: "pwsh" } | { kind: "powershell" } | { kind: "cmd" };
 
 export interface TermOptions {
   cwd: string;
   /** WSL: tmux session to attach to or create; the shell then survives app restarts */
   session?: string;
+  /** Id on the agent bus (WINMUX_PANE), so agents can message and hand over this pane */
+  pane: string;
   configDir: string | null;
   shell: ShellSpec;
   fontSize: number;
@@ -191,6 +197,7 @@ function quotePath(p: string, kind: ShellSpec["kind"]): string {
 
 export class TermView {
   readonly kind = "term" as const;
+  customName: string | null = null;
   readonly uid = ++uid;
   readonly el: HTMLDivElement;
   readonly term: Terminal;
@@ -211,6 +218,19 @@ export class TermView {
   isClaude = false;
   /** Waiting for the user: done or needs an answer. Cleared on focus or typing. */
   attention = false;
+  /**
+   * Messages from other agents that Claude in this pane has not read yet. Claude gets them through
+   * its hooks (next prompt or end of its turn); until then they show at the top right of the pane.
+   */
+  private messages: { from: string; text: string; hint: string }[] = [];
+  private msgEl: HTMLElement | null = null;
+  /** When the user last typed here */
+  private lastInputAt = 0;
+  /** The user typed something that was not sent yet (no Enter or Ctrl+C after it) */
+  private draft = false;
+  /** Lines waiting until the user stops typing; checked again right before typing */
+  private typeQueue: { line: string; at: number; dropIfTyped: boolean; valid: () => Promise<boolean> }[] = [];
+  private typeTimer = 0;
 
   constructor(private opts: TermOptions) {
     this.cwd = opts.cwd;
@@ -241,7 +261,12 @@ export class TermView {
     });
     this.term.onBell(() => this.opts.onNotify("input", null, null));
     this.term.onData((d) => {
-      this.clearAttention();
+      // Replies xterm sends by itself (focus reports, cursor position, device attributes, OSC
+      // answers) are no typing
+      if (!AUTO_REPLY.test(d)) {
+        this.clearAttention();
+        this.typed(d);
+      }
       this.send(d);
     });
 
@@ -304,6 +329,155 @@ export class TermView {
     return t;
   }
 
+  /** Id on the agent bus */
+  get pane(): string {
+    return this.opts.pane;
+  }
+
+  showMessage(from: string, text: string, hint: string) {
+    this.messages.push({ from, text, hint });
+    this.renderMessages();
+  }
+
+  /** Something the user typed (also keys sent around xterm: image paste, Shift+Enter) */
+  private typed(d: string) {
+    this.lastInputAt = Date.now();
+    // Enter sends the input, Ctrl+C clears it; anything else leaves text in it. Text typed in
+    // one go (a paste, a test) counts by its last key.
+    this.draft = !/[\r\x03]$/.test(d);
+  }
+
+  /** There may be unsent text in the input, which a typed line would send along */
+  get hasDraft(): boolean {
+    return this.draft;
+  }
+
+  /**
+   * Nothing unsent in the input, and the user typed nothing here since `since` (ms; when Claude
+   * became idle, from its hooks)
+   */
+  canWake(since: number): boolean {
+    return !this.draft && this.lastInputAt < since;
+  }
+
+  /**
+   * Types a line and presses Enter (separately, or Claude Code takes it as a paste with a line
+   * break). Waits while the user typed in the last 15 seconds or has a draft. Right before
+   * typing, `valid` is asked again (is the receiver still the same waiting agent?); with
+   * `dropIfTyped` the line is dropped once the user typed after it was queued.
+   */
+  typeLine(line: string, valid: () => Promise<boolean>, dropIfTyped = false) {
+    this.typeQueue.push({ line: line.replace(/[\x00-\x1f\x7f]+/g, " "), at: Date.now(), dropIfTyped, valid });
+    this.flushTyping();
+  }
+
+  private async flushTyping(): Promise<void> {
+    clearTimeout(this.typeTimer);
+    if (!this.typeQueue.length || this.exited) return;
+    const next = this.typeQueue[0];
+    if (next.dropIfTyped && this.lastInputAt > next.at) {
+      this.typeQueue.shift();
+      return this.flushTyping();
+    }
+    const wait = this.lastInputAt + 15_000 - Date.now();
+    if (wait > 0 || this.draft) {
+      this.typeTimer = window.setTimeout(() => this.flushTyping(), Math.max(wait, 1000) + 100);
+      return;
+    }
+    const ok = await next.valid().catch(() => false);
+    // The user may have typed while we asked
+    if (this.typeQueue[0] !== next) return;
+    if (!ok || this.exited || this.draft || (next.dropIfTyped && this.lastInputAt > next.at)) {
+      this.typeQueue.shift();
+      return this.flushTyping();
+    }
+    this.typeQueue.shift();
+    this.send(next.line);
+    this.typeTimer = window.setTimeout(() => {
+      this.send("\r");
+      this.typeTimer = window.setTimeout(() => this.flushTyping(), 1500);
+    }, 300);
+  }
+
+  /** The last `lines` lines up to the cursor, as text */
+  screenText(lines = 30): string {
+    const b = this.term.buffer.active;
+    const end = b.baseY + b.cursorY;
+    const out: string[] = [];
+    for (let i = Math.max(0, end - lines + 1); i <= end; i++) out.push(b.getLine(i)?.translateToString(true) ?? "");
+    return out.join("\n");
+  }
+
+  /**
+   * After a takeover to another Claude account: Claude Code asks whether to copy a session that
+   * belongs to another account ("This session belongs to another account", then "Copy this
+   * session to …?"). Answers both with copy and continue, choosing by what is highlighted. Ends
+   * when Claude works on the resume prompt, or `timeout` ms passed (20 s without any dialog).
+   */
+  async confirmSessionCopy(timeout = 90_000): Promise<void> {
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const start = Date.now();
+    let seen = false;
+    while (!this.exited && Date.now() - start < timeout) {
+      if (this.busy) return;
+      if (!seen && Date.now() - start > 20_000) return;
+      const screen = this.screenText(25);
+      const marked = screen.split("\n").filter((l) => /^\s*❯ /.test(l)).pop() ?? "";
+      const selected = marked.replace(/^\s*❯\s*/, "");
+      if (screen.includes("This session belongs to another account")) {
+        seen = true;
+        this.send(selected.startsWith("Copy to") ? "\r" : "\x1b[B");
+        await sleep(600);
+        continue;
+      }
+      if (screen.includes("Copy this session to")) {
+        seen = true;
+        this.send(selected.startsWith("Continue") ? "\r" : "\x1b[A");
+        await sleep(600);
+        continue;
+      }
+      await sleep(500);
+    }
+  }
+
+  /** Claude read them (its hook took them from the inbox) */
+  clearMessages() {
+    this.messages = [];
+    this.renderMessages();
+  }
+
+  private renderMessages() {
+    if (!this.messages.length) {
+      this.msgEl?.remove();
+      this.msgEl = null;
+      return;
+    }
+    if (!this.msgEl) {
+      this.msgEl = document.createElement("div");
+      this.msgEl.className = "pane-msgs";
+      this.msgEl.addEventListener("click", (e) => {
+        const close = (e.target as HTMLElement).closest<HTMLElement>("[data-msg-close]");
+        if (!close) return;
+        // Only hides it here: Claude still gets it with its next prompt
+        this.messages.splice(Number(close.dataset.msgClose), 1);
+        this.renderMessages();
+      });
+      this.el.appendChild(this.msgEl);
+    }
+    const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+    this.msgEl.innerHTML = this.messages
+      .slice(-3)
+      .map((m, i, shown) => {
+        const index = this.messages.length - shown.length + i;
+        return `<div class="pane-msg" role="status">
+        <div class="pane-msg-head"><span class="pane-msg-icon">${icons.message}</span><span class="pane-msg-from">${esc(m.from)}</span>
+          <button class="xb" data-msg-close="${index}" title="Hide">${icons.close}</button></div>
+        <div class="pane-msg-text">${esc(m.text)}</div>
+        <div class="pane-msg-hint">${esc(m.hint)}</div></div>`;
+      })
+      .join("");
+  }
+
   get shellKind(): ShellSpec["kind"] {
     return this.opts.shell.kind;
   }
@@ -364,6 +538,7 @@ export class TermView {
           configDir: this.opts.configDir,
           shell: this.opts.shell,
           session: this.opts.session ?? null,
+          pane: this.opts.pane,
         },
         onData: ch,
       });
@@ -432,7 +607,7 @@ export class TermView {
 
   /** Round the cell width to the nearest device pixel (see cellRounding) */
   snapCells() {
-    const ls = cellRounding(this.term.options.fontSize ?? 16);
+    const ls = cellRounding(this.term.options.fontSize ?? 14);
     if (this.term.options.letterSpacing !== ls) this.term.options.letterSpacing = ls;
   }
 
@@ -453,7 +628,11 @@ export class TermView {
   async paste() {
     const text = await readText().catch(() => "");
     if (text) this.term.paste(text);
-    else this.send("\x16"); // no text: pass Ctrl+V through (e.g. an image for Claude)
+    else {
+      // No text: pass Ctrl+V through (e.g. an image for Claude)
+      this.typed("\x16");
+      this.send("\x16");
+    }
   }
 
   private handleKey(e: KeyboardEvent): boolean {
@@ -476,7 +655,10 @@ export class TermView {
     }
     // Shift+Enter = new line in Claude Code
     if (e.key === "Enter" && e.shiftKey && !e.ctrlKey && !e.altKey) {
-      if (e.type === "keydown") this.send("\x1b\r");
+      if (e.type === "keydown") {
+        this.typed("\x1b\r");
+        this.send("\x1b\r");
+      }
       return false;
     }
     return true;

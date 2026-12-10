@@ -86,13 +86,6 @@
   text-align: center;
 }
 .badge.danger { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--color-danger); font-size: 11px; line-height: 18px; }
-.count {
-  padding: 0 5px;
-  border-radius: var(--radius-xs);
-  background: var(--color-bg-track);
-  color: var(--color-text-muted);
-  font-size: var(--text-2xs);
-}
 .dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; }
 .dot.green { background: var(--color-success); }
 .dot.amber { background: var(--color-warning); }
@@ -284,3 +277,20 @@
 @keyframes pulse { 50% { opacity: .35; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes menu-in { from { opacity: 0; } } /* fade only: a moving or scaling menu makes its icons jump */
+
+/* Account rows in the settings: name, then one toggle column each (sidebar, takes over) */
+.account-row { display: grid; grid-template-columns: 1fr 72px 72px; align-items: center; gap: var(--space-4); min-height: 32px; }
+.account-row > span { display: flex; justify-content: center; }
+.account-head { min-height: 0; font-size: var(--text-xs); color: var(--color-text-muted); }
+
+/* Two or three buttons as one choice; the chosen one is .primary */
+.segmented { display: inline-flex; gap: var(--space-2); }
+
+/* Messages from other agents at the top right of a terminal, until Claude reads them */
+.pane-msgs { position: absolute; top: var(--space-4); right: var(--space-4); z-index: 5; display: flex; flex-direction: column; gap: var(--space-3); width: min(340px, calc(100% - 2 * var(--space-4))); pointer-events: none; }
+.pane-msg { pointer-events: auto; padding: var(--space-4) var(--space-5); border: 1px solid var(--color-border-overlay); border-radius: var(--radius-md); background: var(--color-bg-overlay); box-shadow: var(--shadow-overlay); font-size: var(--text-sm); }
+.pane-msg-head { display: flex; align-items: center; gap: var(--space-3); }
+.pane-msg-icon { display: grid; color: var(--color-accent); }
+.pane-msg-from { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.pane-msg-text { margin-top: var(--space-2); color: var(--color-text); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.pane-msg-hint { margin-top: var(--space-2); font-size: var(--text-xs); color: var(--color-text-muted); }

@@ -6,6 +6,7 @@ import {
   ClipboardPaste,
   Eraser,
   FolderOpen,
+  MessageSquare,
   Pencil,
   PinOff,
   TextSelect,
@@ -67,6 +68,7 @@ export const icons = {
   pin: svg(Pin, { size: 12, stroke: 1.2 }),
   settings: svg(Settings),
   refresh: svg(RefreshCw, { size: 13, stroke: 1.3 }),
+  message: svg(MessageSquare, { size: 14, stroke: 1.4 }),
   // Context menu
   copy: svg(Copy, { size: 15 }),
   paste: svg(ClipboardPaste, { size: 15 }),

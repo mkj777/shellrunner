@@ -7,8 +7,9 @@ One window for many Claude Code sessions on Windows: workspaces in the sidebar, 
 ## Features
 
 - Workspaces in the sidebar, named after the Claude session, with folder, pinning and a right-click menu
-- Tabs and split panes with terminals (bash in WSL2) and an embedded browser; links from the terminal open right next to it
-- 5-hour and 7-day limits for several Claude accounts; add and log in to accounts from the app, and each workspace works with its own account
+- Split panes, each with its own tabs, with terminals (PowerShell 7, Git Bash, cmd or WSL2) and an embedded browser; links from the terminal open right next to it
+- 5-hour and 7-day limits for several Claude and Codex accounts; add and log in to accounts from the app, and each workspace works with its own account
+- Use all your Claude accounts as one: every account can resume every session, and when one reaches its limit the session continues on another account you allowed to take over; agents can message each other, read each other's transcripts and give Codex tasks such as images (winmux MCP server)
 - Notices when Claude is done or needs an answer: a red number on the workspace and a Windows notification
 - Terminals and agents keep running when winmux restarts or updates (tmux in WSL), and the app updates itself
 
@@ -19,11 +20,13 @@ Download the installer from [Releases](../../releases) and run it.
 Requirements:
 
 - Windows 10 (build 19041 or later) or Windows 11 with WebView2 (included in Windows 11)
-- Recommended: WSL2 with a Linux distro, e.g. Ubuntu (`wsl --install` in PowerShell as administrator). Without it, winmux shows what to do on start and uses Git Bash or PowerShell until then. The shell for new terminals can also be chosen in the settings (WSL2, Git Bash, PowerShell 7 or 5, Command Prompt).
-- [Claude Code](https://claude.com/claude-code) inside WSL; winmux offers to install it when you add an account
-- tmux inside WSL (preinstalled on Ubuntu), so terminals survive restarts and updates; without it they end with the app
+- Recommended: [PowerShell 7](https://aka.ms/powershell) and [Git for Windows](https://git-scm.com/download/win) (Claude Code runs its hooks in Git Bash). The shell for new terminals can be chosen in the settings (PowerShell 7 or 5, Git Bash, Command Prompt, WSL2).
+- [Claude Code](https://claude.com/claude-code); optional: the [Codex CLI](https://developers.openai.com/codex/cli) for Codex accounts
+- Optional, for sandboxed work: WSL2 with a Linux distro, e.g. Ubuntu (`wsl --install` in PowerShell as administrator), with tmux, so WSL terminals survive restarts and updates
 
-First start: winmux finds accounts you are already logged in to (`~/.claude`, `~/.claude2`, `~/.claude-*`). To add one, click **Add account** in the sidebar or in the settings, give it a name and log in in the workspace that opens.
+First start: winmux finds accounts you are already logged in to (`~/.claude`, `~/.claude2`, `~/.claude-*`, `~/.codex`, `~/.codex-*`). To add one, click **Add account** in the sidebar or in the settings, pick Claude Code or Codex, give it a name and log in in the workspace that opens.
+
+On its first start winmux sets up your Claude and Codex accounts for its agents; restart Claude sessions that were already running.
 
 Live limits: Claude Code passes the current limits to your statusline. If your statusline script writes them to `winmux-limits.json` in the account's folder, winmux reads them from there instead of asking the API. In a Python statusline:
 

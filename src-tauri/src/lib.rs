@@ -1,8 +1,18 @@
 mod accounts;
+mod agent_cli;
+mod agents;
 mod browser;
+mod bus;
+mod codex;
+mod install;
 mod pty;
 mod shells;
 mod wsl;
+
+/// Helper mode (`winmux agent hook|mcp|install`), run by Claude Code; returns the exit code
+pub fn agent(args: &[String]) -> i32 {
+    agent_cli::run(args)
+}
 
 pub fn run() {
     tauri::Builder::default()
@@ -13,6 +23,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(pty::PtyState::default())
+        .manage(agents::AgentState::default())
         .invoke_handler(tauri::generate_handler![
             pty::pty_spawn,
             pty::pty_write,
@@ -26,6 +37,11 @@ pub fn run() {
             accounts::fetch_usage,
             accounts::read_statusline_limits,
             accounts::create_account,
+            accounts::fetch_codex_usage,
+            agents::agents_start,
+            agents::agents_takeover,
+            agents::agents_names,
+            agents::agents_pane,
             browser::browser_open,
             browser::browser_bounds,
             browser::browser_visible,

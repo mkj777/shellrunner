@@ -1,5 +1,5 @@
-//! Claude accounts (one config folder each: ~/.claude, ~/.claude2, ~/.claude-xyz)
-//! and their usage limits (5 h / 7 days).
+//! Claude accounts (one config folder each: ~/.claude, ~/.claude2, ~/.claude-xyz), Codex accounts
+//! (one CODEX_HOME each: ~/.codex, ~/.codex-xyz, see codex.rs) and their usage limits (5 h / 7 days).
 //!
 //! The limits come from the same endpoint Claude Code uses for /usage.
 //! winmux only reads the access token from `.credentials.json` and never refreshes it:
@@ -17,6 +17,11 @@ const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
 pub struct Account {
     id: String,
     name: String,
+    /// claude or codex
+    kind: &'static str,
+    /// Where the folder lives: windows (user folder) or wsl (Linux home). Sessions are shared
+    /// between the accounts of one home only.
+    home: &'static str,
     /// Folder with the credentials (for the limits), as a Windows path
     config_dir: String,
     /// The same account in WSL as CLAUDE_CONFIG_DIR, e.g. /home/max/.claude2;
@@ -61,7 +66,7 @@ fn display_name(dir_name: &str) -> String {
     }
 }
 
-fn is_config_dir(name: &str) -> bool {
+pub(crate) fn is_config_dir(name: &str) -> bool {
     name == ".claude"
         || name.strip_prefix(".claude").is_some_and(|s| {
             !s.is_empty()
@@ -72,7 +77,7 @@ fn is_config_dir(name: &str) -> bool {
 }
 
 /// Config folders with credentials in a home folder: (folder name, path)
-fn scan(home: &Path) -> Vec<(String, PathBuf)> {
+pub(crate) fn scan(home: &Path) -> Vec<(String, PathBuf)> {
     let Ok(entries) = std::fs::read_dir(home) else {
         return Vec::new();
     };
@@ -88,7 +93,7 @@ fn scan(home: &Path) -> Vec<(String, PathBuf)> {
 }
 
 /// Windows path as seen from WSL (drives under /mnt), e.g. C:\Users\max → /mnt/c/Users/max
-fn drvfs_path(path: &Path) -> Option<String> {
+pub(crate) fn drvfs_path(path: &Path) -> Option<String> {
     let s = path.to_str()?;
     let mut chars = s.chars();
     let drive = chars.next().filter(char::is_ascii_alphabetic)?;
@@ -102,7 +107,8 @@ fn drvfs_path(path: &Path) -> Option<String> {
     ))
 }
 
-/// Accounts from the WSL home (preferred, Claude runs there) and the Windows home.
+/// Accounts from the Windows home (preferred: Claude Code runs best in PowerShell 7 and Git Bash)
+/// and accounts that only exist in the WSL home, then the Codex accounts.
 /// `wsl_unc_home` is the Linux home as a Windows path, `wsl_home` the same folder as a Linux path.
 /// Async, so reading over \\wsl.localhost does not block the main thread.
 #[tauri::command]
@@ -111,30 +117,30 @@ pub async fn list_accounts(
     wsl_home: Option<String>,
 ) -> Result<Vec<Account>, String> {
     let linux_home = wsl_home.filter(|h| h.starts_with('/'));
-    // (folder name, Windows path, CLAUDE_CONFIG_DIR in WSL)
-    let mut found: Vec<(String, PathBuf, Option<String>)> = Vec::new();
+    // (folder name, Windows path, CLAUDE_CONFIG_DIR in WSL, home)
+    let mut found: Vec<(String, PathBuf, Option<String>, &'static str)> = Vec::new();
+    for (name, path) in scan(&home()?) {
+        // In WSL the same folder via /mnt, so the terminal and the limits belong to one account
+        let linux = linux_home.as_ref().and_then(|_| drvfs_path(&path));
+        found.push((name, path, linux, "windows"));
+    }
     if let Some(unc) = wsl_unc_home.as_deref().filter(|u| u.starts_with(r"\\")) {
         for (name, path) in scan(Path::new(unc)) {
+            if found.iter().any(|(n, ..)| *n == name) {
+                continue;
+            }
             // ~/.claude is the default in WSL, so CLAUDE_CONFIG_DIR stays unset
             let linux = linux_home
                 .as_ref()
                 .filter(|_| name != ".claude")
                 .map(|h| format!("{h}/{name}"));
-            found.push((name, path, linux));
-        }
-    }
-    for (name, path) in scan(&home()?) {
-        if !found.iter().any(|(n, ..)| *n == name) {
-            // Logged in on Windows only: WSL uses the same folder via /mnt,
-            // so the terminal and the limits belong to the same account
-            let linux = linux_home.as_ref().and_then(|_| drvfs_path(&path));
-            found.push((name, path, linux));
+            found.push((name, path, linux, "wsl"));
         }
     }
 
     let mut out: Vec<Account> = found
         .into_iter()
-        .map(|(name, path, linux_config_dir)| {
+        .map(|(name, path, linux_config_dir, home)| {
             let config_dir = path.to_string_lossy().into_owned();
             let subscription = read_credentials(&config_dir).ok().and_then(|v| {
                 v["claudeAiOauth"]["subscriptionType"]
@@ -144,6 +150,8 @@ pub async fn list_accounts(
             Account {
                 linux_config_dir,
                 name: display_name(&name),
+                kind: "claude",
+                home,
                 is_default: name == ".claude",
                 id: name,
                 config_dir,
@@ -152,6 +160,18 @@ pub async fn list_accounts(
         })
         .collect();
     out.sort_by(|a, b| b.is_default.cmp(&a.is_default).then(a.id.cmp(&b.id)));
+    for (name, path) in crate::codex::homes() {
+        out.push(Account {
+            name: crate::bus::account_name(Some(&name)),
+            kind: "codex",
+            home: "windows",
+            is_default: false,
+            linux_config_dir: None,
+            config_dir: path.to_string_lossy().into_owned(),
+            subscription: None,
+            id: name,
+        });
+    }
     Ok(out)
 }
 
@@ -203,6 +223,22 @@ pub async fn fetch_usage(config_dir: String) -> Result<Usage, String> {
     })
 }
 
+/// Limits of a Codex account (CODEX_HOME), in the same shape as Claude's
+#[tauri::command]
+pub async fn fetch_codex_usage(config_dir: String) -> Result<Usage, String> {
+    let [five, week] = crate::codex::fetch_usage(Path::new(&config_dir)).await?;
+    let w = |x: Option<(f64, Option<String>)>| {
+        x.map(|(utilization, resets_at)| UsageWindow {
+            utilization: Some(utilization),
+            resets_at,
+        })
+    };
+    Ok(Usage {
+        five_hour: w(five),
+        seven_day: w(week),
+    })
+}
+
 /// Limits as Claude Code last passed them to the statusline, if the statusline writes them
 /// to `winmux-limits.json` in the config folder: `{"at": <unix seconds>, "rate_limits": {…}}`.
 /// Costs no API request, so it can be read as often as needed.
@@ -222,8 +258,8 @@ pub struct NewAccount {
     linux_config_dir: Option<String>,
 }
 
-/// Folder name for a new account: ".claude-" plus the name in lowercase letters, digits and dashes
-fn folder_for(name: &str) -> Option<String> {
+/// A name in lowercase letters, digits and dashes
+pub(crate) fn slug(name: &str) -> Option<String> {
     let mut slug = String::new();
     for c in name.trim().chars() {
         if c.is_ascii_alphanumeric() {
@@ -233,35 +269,43 @@ fn folder_for(name: &str) -> Option<String> {
         }
     }
     let slug = slug.trim_end_matches('-');
-    (!slug.is_empty()).then(|| format!(".claude-{slug}"))
+    (!slug.is_empty()).then(|| slug.to_string())
 }
 
-/// Creates the config folder for a new account (in WSL when available, otherwise in the
-/// Windows home). Claude Code fills it when the user logs in with CLAUDE_CONFIG_DIR set to it.
+/// Folder name for a new Claude account: ".claude-" plus the name as a slug
+fn folder_for(name: &str) -> Option<String> {
+    slug(name).map(|s| format!(".claude-{s}"))
+}
+
+/// Creates the config folder for a new account in the Windows home. Claude Code fills it when
+/// the user logs in with CLAUDE_CONFIG_DIR set to it, Codex with CODEX_HOME (`codex login`).
 #[tauri::command]
 pub async fn create_account(
     name: String,
-    wsl_unc_home: Option<String>,
+    kind: Option<String>,
     wsl_home: Option<String>,
 ) -> Result<NewAccount, String> {
-    let id = folder_for(&name).ok_or("Use letters or digits in the name")?;
-    let linux_home = wsl_home.filter(|h| h.starts_with('/'));
-    let (base, linux) = match (wsl_unc_home.filter(|u| u.starts_with(r"\\")), &linux_home) {
-        (Some(unc), Some(h)) => (PathBuf::from(unc), Some(format!("{h}/{id}"))),
-        _ => {
-            let home = home()?;
-            let linux = linux_home
-                .as_ref()
-                .and_then(|_| drvfs_path(&home.join(&id)));
-            (home, linux)
-        }
+    let codex = kind.as_deref() == Some("codex");
+    let id = if codex {
+        crate::codex::folder_for(&name)
+    } else {
+        folder_for(&name)
+    }
+    .ok_or("Use letters or digits in the name")?;
+    let dir = home()?.join(&id);
+    let marker = if codex {
+        "auth.json"
+    } else {
+        ".credentials.json"
     };
-    let dir = base.join(&id);
-    if dir.join(".credentials.json").is_file() {
+    if dir.join(marker).is_file() {
         return Err("An account with this name exists already".into());
     }
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    let linux = wsl_home
+        .filter(|h| h.starts_with('/') && !codex)
+        .and_then(|_| drvfs_path(&dir));
     Ok(NewAccount {
         id,
         config_dir: dir.to_string_lossy().into_owned(),

@@ -46,6 +46,7 @@ let counter = 0;
 
 export class BrowserView {
   readonly kind = "browser" as const;
+  customName: string | null = null;
   readonly el: HTMLDivElement;
   readonly label = `b${Date.now().toString(36)}${++counter}`;
   url: string;

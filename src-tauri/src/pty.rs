@@ -24,10 +24,26 @@ struct Session {
     killer: Box<dyn ChildKiller + Send + Sync>,
     /// tmux session behind this terminal: (distro, session name)
     tmux: Option<(String, String)>,
+    /// The pane's id on the agent bus (WINMUX_PANE)
+    pane: Option<String>,
+    /// Process id of the shell, so agents can find their pane without the variables
+    pid: Option<u32>,
+    family: Family,
+    wsl: bool,
+}
+
+/// How a shell's command line is written
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Family {
+    /// bash in WSL or Git Bash
+    Sh,
+    /// PowerShell 7 or 5
+    Pwsh,
+    Cmd,
 }
 
 /// tmux socket: dev builds get their own, so they never touch the installed app's sessions
-const TMUX_SOCKET: &str = if cfg!(debug_assertions) {
+pub(crate) const TMUX_SOCKET: &str = if cfg!(debug_assertions) {
     "winmux-dev"
 } else {
     "winmux"
@@ -61,14 +77,11 @@ set -g aggressive-resize on
 set-environment -gu CLAUDE_CONFIG_DIR
 set-environment -gu WINMUX_ACCOUNT
 set-environment -gu WINMUX_HUSH
+set-environment -gu WINMUX_PANE
 set-environment -g CLAUDE_CODE_TMUX_TRUECOLOR 1";
 
 fn valid_session(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 64
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+    crate::bus::valid_id(name)
 }
 
 #[derive(Default)]
@@ -106,6 +119,8 @@ pub struct SpawnArgs {
     config_dir: Option<String>,
     /// WSL only: tmux session to attach to or create, so the shell outlives the app
     session: Option<String>,
+    /// The pane's id for agents (WINMUX_PANE)
+    pane: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -137,12 +152,16 @@ if [ -n "$s" ] && command -v tmux >/dev/null 2>&1; then
   if t has-session -t "=$s" 2>/dev/null; then
     # Attach again: first print the session's history into the new terminal's scrollback
     t source-file "$c" 2>/dev/null
+    # The session's shell started before: it reads these back at its next prompt
+    for v in WINMUX_PANE WINMUX_BUS; do
+      eval "x=\${$v-}"; [ -n "$x" ] && t set-environment -t "=$s" "$v" "$x"
+    done
     t capture-pane -p -e -J -S -20000 -E -1 -t "=$s:" 2>/dev/null
     n=$(stty size 2>/dev/null | cut -d' ' -f1); i=0
     while [ "$i" -lt "${n:-0}" ]; do echo; i=$((i+1)); done
   fi
   set -- new-session -A -s "$s" -c "$PWD"
-  for v in PROMPT_COMMAND TERM_PROGRAM COLORTERM WINMUX_ACCOUNT WINMUX_HUSH CLAUDE_CONFIG_DIR; do
+  for v in PROMPT_COMMAND TERM_PROGRAM COLORTERM WINMUX_ACCOUNT WINMUX_HUSH CLAUDE_CONFIG_DIR WINMUX_PANE WINMUX_BUS WSLENV; do
     eval "x=\${$v-}"; [ -n "$x" ] && set -- "$@" -e "$v=$x"
   done
   exec tmux -L "$WINMUX_SOCKET" -f "$c" "$@" bash -l
@@ -159,7 +178,7 @@ exec bash -l"#;
 /// before it runs), output white again; title "user@host: path" so winmux knows no program
 /// runs) and `ls` without colors (on /mnt/c every folder looks world-writable and got a green
 /// background).
-const PROMPT_COMMAND: &str = r#"PS1='\[\e]0;\u@\h: \w\a\]\[\e[0m\]\u@\h \w\$ \[\e[38;2;160;160;166m\]'; PS0='\e[0m'; export LS_COLORS='rs=0:di=0:ln=0:mh=0:pi=0:so=0:do=0:bd=0:cd=0:or=0:mi=0:su=0:sg=0:ca=0:tw=0:ow=0:st=0:ex=0'; [ -n "$WINMUX_ACCOUNT" ] && export CLAUDE_CONFIG_DIR="$WINMUX_ACCOUNT"; [ -n "$WINMUX_HUSH" ] && { unset WINMUX_HUSH; printf '\033[H\033[2J\033[3J'; }; if [ -n "$TMUX" ]; then printf '\033Ptmux;\033\033]7;file://%s%s\007\033\\' "${HOSTNAME:-localhost}" "$PWD"; else printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-localhost}" "$PWD"; fi"#;
+const PROMPT_COMMAND: &str = r#"[ -n "$TMUX" ] && eval "$(tmux show-environment -s WINMUX_PANE 2>/dev/null; tmux show-environment -s WINMUX_BUS 2>/dev/null)"; PS1='\[\e]0;\u@\h: \w\a\]\[\e[0m\]\u@\h \w\$ \[\e[38;2;160;160;166m\]'; PS0='\e[0m'; export LS_COLORS='rs=0:di=0:ln=0:mh=0:pi=0:so=0:do=0:bd=0:cd=0:or=0:mi=0:su=0:sg=0:ca=0:tw=0:ow=0:st=0:ex=0'; [ -n "$WINMUX_ACCOUNT" ] && export CLAUDE_CONFIG_DIR="$WINMUX_ACCOUNT"; [ -n "$WINMUX_HUSH" ] && { unset WINMUX_HUSH; printf '\033[H\033[2J\033[3J'; }; if [ -n "$TMUX" ]; then printf '\033Ptmux;\033\033]7;file://%s%s\007\033\\' "${HOSTNAME:-localhost}" "$PWD"; else printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-localhost}" "$PWD"; fi"#;
 
 /// PowerShell: reports the folder via OSC 9;9 after every prompt (like Windows Terminal)
 const PWSH_INIT: &str = r#"
@@ -173,7 +192,7 @@ function global:prompt {
 }
 "#;
 
-fn valid_distro(name: &str) -> bool {
+pub(crate) fn valid_distro(name: &str) -> bool {
     !name.is_empty()
         && name
             .chars()
@@ -189,7 +208,7 @@ fn encode_ps(script: &str) -> String {
 }
 
 /// WSL path on a Windows drive (/mnt/c/…) as a Windows path (C:\…)
-fn from_drvfs(path: &str) -> Option<PathBuf> {
+pub(crate) fn from_drvfs(path: &str) -> Option<PathBuf> {
     let rest = path.strip_prefix("/mnt/")?;
     let mut chars = rest.chars();
     let drive = chars.next().filter(char::is_ascii_alphabetic)?;
@@ -202,6 +221,20 @@ fn from_drvfs(path: &str) -> Option<PathBuf> {
         drive.to_ascii_uppercase(),
         tail.trim_start_matches('/').replace('/', "\\")
     )))
+}
+
+/// A path an agent reported, readable from Windows: /mnt/c/… → C:\…, other Linux paths through
+/// \\wsl.localhost\<distro>
+pub(crate) fn windows_path(path: &str, distro: Option<&str>) -> PathBuf {
+    if let Some(p) = from_drvfs(path) {
+        return p;
+    }
+    match distro.filter(|d| valid_distro(d)) {
+        Some(d) if path.starts_with('/') => {
+            PathBuf::from(format!(r"\\wsl.localhost\{d}{}", path.replace('/', "\\")))
+        }
+        _ => PathBuf::from(path),
+    }
 }
 
 /// Windows start folder: the folder if it exists, otherwise the user folder.
@@ -239,21 +272,22 @@ fn build_command(args: &SpawnArgs) -> Result<CommandBuilder, String> {
             cmd.env("WINMUX_SOCKET", TMUX_SOCKET);
             cmd.env("WINMUX_TMUX_CONF", TMUX_CONF);
             // WSL passes these variables through to Linux
-            let mut wslenv = vec![
+            // WINMUX_PANE, WINMUX_BUS and WSL_DISTRO_NAME also go back from Linux to winmux's
+            // helper, which agents in WSL run as a Windows program
+            // CLAUDE_CONFIG_DIR always: unset here it does not reach Linux, but the helper must see
+            // the account a takeover started Claude on, also in a pane of the default account
+            let wslenv = [
                 "TERM",
                 "COLORTERM",
                 "TERM_PROGRAM",
                 "PROMPT_COMMAND",
                 "WINMUX_SOCKET",
                 "WINMUX_TMUX_CONF",
+                "WINMUX_PANE",
+                "WINMUX_BUS",
+                "WSL_DISTRO_NAME",
+                "CLAUDE_CONFIG_DIR",
             ];
-            if args
-                .config_dir
-                .as_deref()
-                .is_some_and(|d| d.starts_with('/'))
-            {
-                wslenv.push("CLAUDE_CONFIG_DIR");
-            }
             let existing = std::env::var("WSLENV").unwrap_or_default();
             let joined = wslenv.join(":");
             cmd.env(
@@ -327,6 +361,17 @@ fn build_command(args: &SpawnArgs) -> Result<CommandBuilder, String> {
         Some(dir) => cmd.env("CLAUDE_CONFIG_DIR", dir),
         None => cmd.env_remove("CLAUDE_CONFIG_DIR"),
     }
+    // Agents find their pane and the bus through these (see bus.rs)
+    match args.pane.as_deref().filter(|p| valid_session(p)) {
+        Some(pane) => {
+            cmd.env("WINMUX_PANE", pane);
+            cmd.env("WINMUX_BUS", crate::bus::own_bus());
+        }
+        None => {
+            cmd.env_remove("WINMUX_PANE");
+            cmd.env_remove("WINMUX_BUS");
+        }
+    }
     Ok(cmd)
 }
 
@@ -361,6 +406,7 @@ pub fn pty_spawn(
     drop(pair.slave);
 
     let killer = child.clone_killer();
+    let pid = child.process_id();
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
 
@@ -368,16 +414,29 @@ pub fn pty_spawn(
         (Shell::Wsl { distro }, Some(s)) if valid_session(s) => Some((distro.clone(), s.clone())),
         _ => None,
     };
+    let family = match &args.shell {
+        Shell::Wsl { .. } | Shell::Gitbash => Family::Sh,
+        Shell::Pwsh | Shell::Powershell => Family::Pwsh,
+        Shell::Cmd => Family::Cmd,
+    };
     let id = state.next_id.fetch_add(1, Ordering::Relaxed) + 1;
-    state.sessions.lock().unwrap().insert(
-        id,
-        Session {
-            writer,
-            master: pair.master,
-            killer,
-            tmux,
-        },
-    );
+    {
+        let mut sessions = state.sessions.lock().unwrap();
+        sessions.insert(
+            id,
+            Session {
+                writer,
+                master: pair.master,
+                killer,
+                tmux,
+                pane: args.pane.clone().filter(|p| valid_session(p)),
+                pid,
+                family,
+                wsl: matches!(args.shell, Shell::Wsl { .. }),
+            },
+        );
+        sync_live(&sessions);
+    }
 
     std::thread::spawn(move || {
         let mut buf = vec![0u8; 64 * 1024];
@@ -401,11 +460,52 @@ pub fn pty_spawn(
     let sessions = state.sessions.clone();
     std::thread::spawn(move || {
         let code = child.wait().ok().map(|s| s.exit_code());
-        sessions.lock().unwrap().remove(&id);
+        {
+            let mut sessions = sessions.lock().unwrap();
+            sessions.remove(&id);
+            sync_live(&sessions);
+        }
         let _ = app.emit("pty-exit", ExitPayload { id, code });
     });
 
     Ok(id)
+}
+
+/// Tells agents which panes are open (bus live.json)
+fn sync_live(sessions: &HashMap<u32, Session>) {
+    let bus = crate::bus::Bus::new(crate::bus::own_bus());
+    let panes: Vec<String> = sessions.values().filter_map(|s| s.pane.clone()).collect();
+    let pids: HashMap<String, u32> = sessions
+        .values()
+        .filter_map(|s| Some((s.pane.clone()?, s.pid?)))
+        .collect();
+    let _ = bus.set_pids(&pids);
+    let _ = bus.set_live(&panes);
+}
+
+impl PtyState {
+    /// Shell family and whether it is WSL, for a pane on the agent bus
+    pub fn pane_info(&self, pane: &str) -> Option<(Family, bool)> {
+        self.sessions
+            .lock()
+            .unwrap()
+            .values()
+            .find(|s| s.pane.as_deref() == Some(pane))
+            .map(|s| (s.family, s.wsl))
+    }
+
+    /// Types into a pane as if the user did
+    pub fn write_pane(&self, pane: &str, data: &str) -> Result<(), String> {
+        let mut sessions = self.sessions.lock().unwrap();
+        let s = sessions
+            .values_mut()
+            .find(|s| s.pane.as_deref() == Some(pane))
+            .ok_or("The pane is closed")?;
+        s.writer
+            .write_all(data.as_bytes())
+            .and_then(|_| s.writer.flush())
+            .map_err(|e| e.to_string())
+    }
 }
 
 #[tauri::command]
@@ -550,6 +650,19 @@ mod tests {
         assert_eq!(from_drvfs("/mnt/d"), Some(PathBuf::from(r"D:\")));
         assert_eq!(from_drvfs("/mnt/wsl/x"), None);
         assert_eq!(from_drvfs("/home/max"), None);
+    }
+
+    #[test]
+    fn agent_paths_become_readable() {
+        assert_eq!(
+            windows_path("/mnt/c/x/y.jsonl", Some("Ubuntu")),
+            PathBuf::from(r"C:\x\y.jsonl")
+        );
+        assert_eq!(
+            windows_path("/home/m/.claude/p.jsonl", Some("Ubuntu")),
+            PathBuf::from(r"\\wsl.localhost\Ubuntu\home\m\.claude\p.jsonl")
+        );
+        assert_eq!(windows_path(r"C:\a", None), PathBuf::from(r"C:\a"));
     }
 
     #[test]

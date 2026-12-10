@@ -11,6 +11,7 @@ import { icons } from "./icons";
 import { saveSettings, settings } from "./settings";
 import { mountUpdateSetting, startUpdateChecks } from "./update";
 import { initTooltips } from "./tooltip";
+import { isTakingOver, paneState, startAgents } from "./agents";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { type MenuEntry, closeMenu, menuOpen, openMenu } from "./menu";
 import { type ShellSpec, TermView } from "./terminal";
@@ -23,38 +24,42 @@ type ResizeDirection = Parameters<ReturnType<typeof getCurrentWindow>["startResi
 type Pane = TermView | BrowserView;
 
 type PaneNode =
-  | { kind: "leaf"; view: Pane }
+  | { kind: "leaf"; group: Group }
   | { kind: "split"; dir: "row" | "col"; ratio: number; a: PaneNode; b: PaneNode };
 
-interface Tab {
-  id: number;
-  customName: string | null;
-  root: PaneNode;
+interface Group {
+  views: Pane[];
   active: Pane;
   el: HTMLDivElement;
+  tabs: HTMLDivElement;
+  body: HTMLDivElement;
+  html: string;
 }
 
 interface Workspace {
   id: number;
   customName: string | null;
-  /** Automatic name, fixed once the workspace gets a second tab; until then it follows the first tab */
   name: string | null;
   pinned: boolean;
   accountId: string;
-  tabs: Tab[];
-  activeTab: Tab;
+  root: PaneNode;
+  focused: Group;
   el: HTMLDivElement;
 }
 
-type SavedNode =
+type SavedView = { customName?: string | null } & (
   | { kind: "term"; cwd: string; session?: string; shell?: ShellSpec["kind"] }
   | { kind: "browser"; cwd: string; url: string }
+);
+
+type SavedNode =
+  | SavedView
+  | { kind: "group"; views: SavedView[]; active: number }
   | { kind: "split"; dir: "row" | "col"; ratio: number; a: SavedNode; b: SavedNode };
 
 interface SavedTab {
   customName: string | null;
   root: SavedNode;
-  /** Index of the active pane in views(root) */
   active: number;
 }
 
@@ -64,7 +69,8 @@ interface SavedWorkspace {
   pinned?: boolean;
   accountId: string;
   cwd: string;
-  /** Since 0.1.2: tabs with their panes and tmux sessions */
+  root?: SavedNode;
+  focused?: number;
   tabs?: SavedTab[];
   activeTab?: number;
 }
@@ -94,7 +100,7 @@ interface WslInfo {
   fix: string | null;
 }
 let wsl: WslInfo = { ok: false, distro: null, home: null, uncHome: null, problem: null, fix: null };
-/** Shell for new terminals: the one chosen in the settings if available, otherwise WSL2 with bash, Git Bash, PowerShell */
+/** Shell for new terminals: the one chosen in the settings if available, otherwise PowerShell 7, Git Bash, PowerShell 5 */
 let shellKind: ShellSpec["kind"] = "powershell";
 /** What this machine has */
 let shellsAvailable: Record<ShellSpec["kind"], boolean> = { wsl: false, gitbash: false, pwsh: false, powershell: true, cmd: true };
@@ -105,7 +111,7 @@ let nextId = 1;
 let sidebarHidden = false;
 let sidebarWidth = 270;
 let renamingWs: number | null = null;
-let renamingTab: number | null = null;
+let renamingView: Pane | null = null;
 let notifyAllowed = false;
 /** WSL terminals run in tmux sessions and survive restarts and updates */
 let persistent = false;
@@ -149,15 +155,6 @@ app.innerHTML = `
         <button data-act="close" class="close" title="Close">${icons.winClose}</button>
       </div>
     </header>
-    <div class="tabbar">
-      <div class="tabs"></div>
-      <button class="ib sm add-tab" data-act="new-tab" title="New tab (Ctrl+Shift+T)">${icons.plus}</button>
-      <div class="grow"></div>
-      <button class="ib sm" data-act="new-tab" title="New terminal (Ctrl+Shift+T)">${icons.terminal}</button>
-      <button class="ib sm" data-act="browser" title="Open browser (Ctrl+Shift+G)">${icons.globe}</button>
-      <button class="ib sm" data-act="split-right" title="Split right (Ctrl+Shift+D)">${icons.splitRight}</button>
-      <button class="ib sm" data-act="split-down" title="Split down (Ctrl+Shift+E)">${icons.splitDown}</button>
-    </div>
     <div class="stage"></div>
   </main>
   <div class="overlay hidden"></div>
@@ -167,7 +164,6 @@ const $ = <T extends HTMLElement = HTMLElement>(sel: string) => app.querySelecto
 const sidebar = $(".sidebar");
 const usageEl = $(".usage");
 const wsList = $(".ws-list");
-const tabsEl = $(".tabs");
 const stage = $(".stage");
 const overlay = $(".overlay");
 
@@ -237,8 +233,8 @@ const SHELL_NAMES: Record<ShellSpec["kind"], string> = {
 
 /** Shells that work but are not recommended: orange warning sign, the reason on hover */
 const SHELL_WARNING: Partial<Record<ShellSpec["kind"], string>> = {
-  powershell: "Not recommended: old Windows PowerShell; Claude Code works better in WSL2 or PowerShell 7",
-  cmd: "Not recommended: Claude Code works better in WSL2 or PowerShell 7",
+  powershell: "Not recommended: old Windows PowerShell; Claude Code works better in PowerShell 7 or Git Bash",
+  cmd: "Not recommended: Claude Code works better in PowerShell 7 or Git Bash",
 };
 
 /** Green check or orange warning sign in front of a shell name */
@@ -252,9 +248,22 @@ function shellChoice(kind: ShellSpec["kind"]): string {
   return `<span class="shell-choice"${warning ? ` title="${esc(warning)}"` : ""}>${shellMark(kind)}${esc(SHELL_NAMES[kind])}</span>`;
 }
 
-/** Order winmux picks a shell in when nothing (available) is chosen */
+/**
+ * Order winmux picks a shell in when nothing (available) is chosen: on Windows, PowerShell 7 (with
+ * Git Bash installed for Claude Code) works best. WSL2 only when chosen, for sandboxed work.
+ */
 function autoShell(): ShellSpec["kind"] {
-  return shellsAvailable.wsl ? "wsl" : shellsAvailable.gitbash ? "gitbash" : shellsAvailable.pwsh ? "pwsh" : "powershell";
+  return shellsAvailable.pwsh ? "pwsh" : shellsAvailable.gitbash ? "gitbash" : "powershell";
+}
+
+/** A Windows shell, for things that only run on Windows (Codex) */
+function windowsShell(): ShellSpec["kind"] {
+  return shellKind !== "wsl" ? shellKind : autoShell();
+}
+
+/** Claude accounts only (workspaces run Claude; Codex accounts only show limits and take tasks) */
+function claudeAccounts(): Account[] {
+  return accounts.filter((a) => a.kind !== "codex");
 }
 
 function pickShell() {
@@ -264,13 +273,12 @@ function pickShell() {
 }
 
 
-/** Shown when WSL2 is missing or does not start. Users who dismiss it keep working with Git Bash or PowerShell. */
+/** Shown when WSL2 is chosen in the settings but missing or not starting */
 function showWslHint() {
   overlay.innerHTML = `<div class="dialog" role="alertdialog" aria-label="WSL2 missing">
-    <div class="dialog-head"><h2>WSL2 recommended</h2><button class="ib sm" data-close-dialog title="Close">${icons.close}</button></div>
+    <div class="dialog-head"><h2>WSL2 is not ready</h2><button class="ib sm" data-close-dialog title="Close">${icons.close}</button></div>
     <p>${esc(wsl.problem ?? "WSL2 is not ready.")}</p>
-    <p>Claude Code and other agents work most reliably on Linux, so winmux prefers to run terminals in WSL2 with bash.
-    Until then winmux uses <strong>${SHELL_NAMES[shellKind]}</strong>.</p>
+    <p>WSL2 is useful for sandboxed work in Linux. Until it works, winmux uses <strong>${SHELL_NAMES[shellKind]}</strong>.</p>
     ${
       wsl.fix
         ? `<div class="section-title">How to fix</div>
@@ -279,7 +287,7 @@ function showWslHint() {
     <p class="muted">Then restart Windows if asked, and reopen winmux.</p>`
         : ""
     }
-    <div class="dialog-actions"><button class="btn" data-dismiss-wsl>Don't show again</button><button class="btn primary" data-close-dialog>Later</button></div>
+    <div class="dialog-actions"><button class="btn primary" data-close-dialog>OK</button></div>
   </div>`;
   setOverlay(true);
 }
@@ -287,18 +295,24 @@ function showWslHint() {
 overlay.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
   if (t.closest("[data-copy-fix]") && wsl.fix) writeText(wsl.fix);
-  if (t.closest("[data-dismiss-wsl]")) {
-    settings.wslHintDismissed = true;
-    saveSettings();
-    setOverlay(false);
-  }
 });
-function views(node: PaneNode): Pane[] {
-  return node.kind === "leaf" ? [node.view] : [...views(node.a), ...views(node.b)];
+function groups(node: PaneNode): Group[] {
+  return node.kind === "leaf" ? [node.group] : [...groups(node.a), ...groups(node.b)];
+}
+
+/** The terminal with this agent-bus id, and its workspace */
+function termByPane(pane: string): { ws: Workspace; view: TermView } | undefined {
+  for (const ws of workspaces)
+    for (const v of allViews(ws)) if (v.kind === "term" && v.pane === pane) return { ws, view: v };
+  return undefined;
 }
 
 function allViews(ws: Workspace): Pane[] {
-  return ws.tabs.flatMap((t) => views(t.root));
+  return groups(ws.root).flatMap((g) => g.views);
+}
+
+function groupOf(ws: Workspace, view: Pane): Group | undefined {
+  return groups(ws.root).find((g) => g.views.includes(view));
 }
 
 // Files dragged from Explorer onto a terminal: Tauri reports the drop with paths
@@ -312,21 +326,25 @@ getCurrentWebview().onDragDropEvent((e) => {
 });
 
 function accountOf(ws: Workspace): Account | undefined {
-  return [...allAccounts, ...pendingAccounts].find((a) => a.id === ws.accountId) ?? accounts[0];
+  return [...allAccounts, ...pendingAccounts].find((a) => a.id === ws.accountId) ?? claudeAccounts()[0];
 }
 
 function wsCwd(ws: Workspace): string {
-  return ws.activeTab.active.cwd;
+  return ws.focused.active.cwd;
 }
 
-/** Never depends on which tab is active: custom name, else the fixed name, else the first tab's */
 function wsName(ws: Workspace): string {
-  return ws.customName || ws.name || tabName(ws.tabs[0]);
+  return ws.customName || ws.name || autoName(ws);
 }
 
-function tabName(tab: Tab): string {
-  const claude = [tab.active, ...views(tab.root)].find((v) => v.isClaude && v.title);
-  return tab.customName || claude?.title || tab.active.title || leaf(tab.active.cwd);
+function autoName(ws: Workspace): string {
+  const first = groups(ws.root)[0].views;
+  const claude = first.find((v) => v.isClaude && v.title);
+  return first[0].customName || claude?.title || viewName(first[0]);
+}
+
+function viewName(v: Pane): string {
+  return v.customName || v.title || leaf(v.cwd);
 }
 
 const findWs = (id: unknown) => workspaces.find((w) => w.id === Number(id));
@@ -342,7 +360,7 @@ function popup(items: MenuEntry[], at?: { x: number; y: number }) {
   openMenu(items, at ?? pointer);
 }
 
-// ---------- Workspaces, tabs, panes ----------
+// ---------- Workspaces, panes, tabs ----------
 
 function wsChanged(_ws: Workspace) {
   scheduleRender();
@@ -350,11 +368,12 @@ function wsChanged(_ws: Workspace) {
 }
 
 function focusPane(ws: Workspace, view: Pane) {
-  const tab = ws.tabs.find((t) => views(t.root).includes(view));
   if (view.kind === "term") view.clearAttention();
-  if (tab && tab.active !== view) {
-    tab.active = view;
-    markActivePane(tab);
+  const group = groupOf(ws, view);
+  if (group && (ws.focused !== group || group.active !== view)) {
+    ws.focused = group;
+    group.active = view;
+    markActive(ws);
     scheduleRender();
   }
 }
@@ -365,11 +384,15 @@ function newTerm(ws: Workspace, cwd: string, session?: string, kind: ShellSpec["
   if (session && shellsAvailable.wsl) kind = "wsl";
   if (!shellsAvailable[kind]) kind = shellKind;
   const isWsl = kind === "wsl" && !!wsl.distro;
+  // A WSL pane's agent id is its tmux session name, so agents running in tmux keep it across restarts
+  const tmuxSession = isWsl && persistent ? (session ?? newSessionName()) : undefined;
   const view: TermView = new TermView({
     cwd,
-    session: isWsl && persistent ? (session ?? newSessionName()) : undefined,
-    // WSL: linuxConfigDir (null = ~/.claude in Linux); Windows shells: default account without CLAUDE_CONFIG_DIR
-    configDir: !acc ? null : isWsl ? acc.linuxConfigDir : acc.isDefault ? null : acc.configDir,
+    session: tmuxSession,
+    pane: tmuxSession ?? session ?? newSessionName(),
+    // WSL: linuxConfigDir (null = ~/.claude in Linux); Windows shells: the Windows default account
+    // without CLAUDE_CONFIG_DIR (a Linux-home default account still needs its folder)
+    configDir: !acc ? null : isWsl ? acc.linuxConfigDir : acc.isDefault && acc.home !== "wsl" ? null : acc.configDir,
     shell: isWsl ? { kind: "wsl", distro: wsl.distro! } : { kind: kind === "wsl" ? "powershell" : kind },
     fontSize: settings.fontSize,
     isAppShortcut,
@@ -394,28 +417,113 @@ function newBrowser(ws: Workspace, url: string, cwd: string): BrowserView {
   return view;
 }
 
-function newTab(ws: Workspace, cwd: string, saved?: SavedTab): Tab {
+function newGroup(ws: Workspace, list: Pane[], at = 0): Group {
   const el = document.createElement("div");
-  el.className = "tab-stage";
-  const root: PaneNode = saved ? buildNode(ws, saved.root) : { kind: "leaf", view: newTerm(ws, cwd) };
-  const all = views(root);
-  const tab: Tab = { id: nextId++, customName: saved?.customName ?? null, root, active: all[saved?.active ?? 0] ?? all[0], el };
-  ws.el.appendChild(el);
-  layoutTab(tab);
-  markActivePane(tab);
-  return tab;
+  el.className = "group";
+  el.innerHTML = `
+    <div class="tabbar">
+      <div class="tabs"></div>
+      <div class="grow"></div>
+      <button class="ib sm" data-pane="term" title="New terminal (Ctrl+Shift+T)">${icons.terminal}</button>
+      <button class="ib sm" data-pane="browser" title="Open browser (Ctrl+Shift+G)">${icons.globe}</button>
+      <button class="ib sm" data-pane="row" title="Split right (Ctrl+Shift+D)">${icons.splitRight}</button>
+      <button class="ib sm" data-pane="col" title="Split down (Ctrl+Shift+E)">${icons.splitDown}</button>
+    </div>
+    <div class="group-body"></div>`;
+  const group: Group = {
+    views: list,
+    active: list[at] ?? list[0],
+    el,
+    tabs: el.querySelector(".tabs")!,
+    body: el.querySelector(".group-body")!,
+    html: "",
+  };
+  group.body.append(...list.map((v) => v.el));
+
+  const viewFromEvent = (e: Event): Pane | undefined => {
+    const i = (e.target as HTMLElement).closest<HTMLElement>("[data-view]")?.dataset.view;
+    return i === undefined ? undefined : group.views[Number(i)];
+  };
+  el.addEventListener("pointerdown", () => {
+    if (ws.focused === group) return;
+    ws.focused = group;
+    markActive(ws);
+    scheduleRender();
+  });
+  el.addEventListener("click", (e) => {
+    const t = e.target as HTMLElement;
+    if (t.matches("input")) return;
+    const act = t.closest<HTMLElement>("[data-pane]")?.dataset.pane;
+    if (act === "term") addTab(ws, group);
+    else if (act === "browser") openBrowser(ws, "about:blank", group);
+    else if (act === "row" || act === "col") split(act, ws, group.active);
+    const view = viewFromEvent(e);
+    if (!view) return;
+    if (t.closest("[data-close-view]")) closeView(ws, view);
+    else showView(ws, view);
+  });
+  group.tabs.addEventListener("dblclick", (e) => {
+    const view = viewFromEvent(e);
+    if (view) startRenameView(ws, view);
+  });
+  group.tabs.addEventListener("auxclick", (e) => {
+    const view = viewFromEvent(e);
+    if (e.button === 1 && view) closeView(ws, view);
+  });
+  el.querySelector(".tabbar")!.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const view = viewFromEvent(e);
+    if (view) tabMenu(ws, view);
+  });
+  wireRename(group.tabs);
+  return group;
+}
+
+function buildView(ws: Workspace, s: SavedView): Pane {
+  const view = s.kind === "browser" ? newBrowser(ws, s.url, s.cwd) : newTerm(ws, s.cwd, s.session, s.shell);
+  view.customName = s.customName ?? null;
+  return view;
 }
 
 function buildNode(ws: Workspace, n: SavedNode): PaneNode {
   if (n.kind === "split") return { kind: "split", dir: n.dir, ratio: n.ratio, a: buildNode(ws, n.a), b: buildNode(ws, n.b) };
-  if (n.kind === "browser") return { kind: "leaf", view: newBrowser(ws, n.url, n.cwd) };
-  return { kind: "leaf", view: newTerm(ws, n.cwd, n.session, n.shell) };
+  if (n.kind === "group")
+    return {
+      kind: "leaf",
+      group: newGroup(
+        ws,
+        n.views.map((s) => buildView(ws, s)),
+        n.active,
+      ),
+    };
+  return { kind: "leaf", group: newGroup(ws, [buildView(ws, n)]) };
+}
+
+function saveView(v: Pane): SavedView {
+  return v.kind === "browser"
+    ? { kind: "browser", cwd: v.cwd, url: v.url, customName: v.customName }
+    : { kind: "term", cwd: v.cwd, session: v.session, shell: v.shellKind, customName: v.customName };
 }
 
 function saveNode(n: PaneNode): SavedNode {
   if (n.kind === "split") return { kind: "split", dir: n.dir, ratio: n.ratio, a: saveNode(n.a), b: saveNode(n.b) };
-  const v = n.view;
-  return v.kind === "browser" ? { kind: "browser", cwd: v.cwd, url: v.url } : { kind: "term", cwd: v.cwd, session: v.session, shell: v.shellKind };
+  return { kind: "group", views: n.group.views.map(saveView), active: Math.max(0, n.group.views.indexOf(n.group.active)) };
+}
+
+function leaves(n: SavedNode): SavedView[] {
+  if (n.kind === "split") return [...leaves(n.a), ...leaves(n.b)];
+  return n.kind === "group" ? n.views : [n];
+}
+
+function savedLayout(w: Pick<SavedWorkspace, "root" | "focused" | "tabs" | "activeTab">): { root: SavedNode; focused: number; extra: SavedView[] } | null {
+  if (w.root) return { root: w.root, focused: w.focused ?? 0, extra: [] };
+  if (!w.tabs?.length) return null;
+  const at = Math.min(w.activeTab ?? 0, w.tabs.length - 1);
+  for (const t of w.tabs) {
+    const named = leaves(t.root)[t.active] ?? leaves(t.root)[0];
+    named.customName ??= t.customName;
+  }
+  return { root: w.tabs[at].root, focused: w.tabs[at].active, extra: w.tabs.filter((_, i) => i !== at).flatMap((t) => leaves(t.root)) };
 }
 
 function createWorkspace(opts: {
@@ -425,6 +533,8 @@ function createWorkspace(opts: {
   name?: string | null;
   pinned?: boolean;
   activate?: boolean;
+  root?: SavedNode;
+  focused?: number;
   tabs?: SavedTab[];
   activeTab?: number;
 }) {
@@ -436,14 +546,21 @@ function createWorkspace(opts: {
     customName: opts.customName ?? null,
     name: opts.name ?? null,
     pinned: !!opts.pinned,
-    accountId: opts.accountId ?? active?.accountId ?? accounts[0]?.id ?? "",
-    tabs: [],
-    activeTab: null!,
+    accountId: opts.accountId ?? active?.accountId ?? claudeAccounts()[0]?.id ?? "",
+    root: null!,
+    focused: null!,
     el,
   };
-  if (opts.tabs?.length) for (const t of opts.tabs) ws.tabs.push(newTab(ws, opts.cwd ?? home, t));
-  else ws.tabs.push(newTab(ws, opts.cwd ?? home));
-  ws.activeTab = ws.tabs[Math.min(opts.activeTab ?? 0, ws.tabs.length - 1)];
+  const saved = savedLayout(opts);
+  ws.root = saved ? buildNode(ws, saved.root) : { kind: "leaf", group: newGroup(ws, [newTerm(ws, opts.cwd ?? home)]) };
+  const first = groups(ws.root)[0];
+  for (const s of saved?.extra ?? []) {
+    const view = buildView(ws, s);
+    first.views.push(view);
+    first.body.append(view.el);
+  }
+  ws.focused = groups(ws.root)[saved?.focused ?? 0] ?? first;
+  layout(ws);
   workspaces.push(ws);
   sortPinned();
   if (opts.activate !== false) activate(ws);
@@ -466,23 +583,30 @@ function togglePin(ws: Workspace) {
 function activate(ws: Workspace) {
   active = ws;
   for (const w of workspaces) w.el.classList.toggle("visible", w === ws);
-  showTab(ws, ws.activeTab);
+  showWorkspace(ws);
   scheduleSave();
 }
 
-function showTab(ws: Workspace, tab: Tab) {
-  ws.activeTab = tab;
-  for (const t of ws.tabs) t.el.classList.toggle("visible", t === tab);
+function showWorkspace(ws: Workspace) {
   if (ws === active) {
-    for (const v of views(tab.root)) v.mount();
-    requestAnimationFrame(() => tab.active.focus());
+    for (const g of groups(ws.root)) g.active.mount();
+    requestAnimationFrame(() => ws.focused.active.focus());
   }
   scheduleRender();
 }
 
-function layoutTab(tab: Tab) {
+function showView(ws: Workspace, view: Pane) {
+  const group = groupOf(ws, view);
+  if (!group) return;
+  group.active = view;
+  ws.focused = group;
+  markActive(ws);
+  showWorkspace(ws);
+}
+
+function layout(ws: Workspace) {
   const build = (node: PaneNode): HTMLElement => {
-    if (node.kind === "leaf") return node.view.el;
+    if (node.kind === "leaf") return node.group.el;
     const box = document.createElement("div");
     box.className = `split ${node.dir}`;
     const a = build(node.a);
@@ -512,86 +636,95 @@ function layoutTab(tab: Tab) {
     box.append(a, div, b);
     return box;
   };
-  const rootEl = build(tab.root);
+  const rootEl = build(ws.root);
   rootEl.style.flex = "1 1 0";
-  tab.el.replaceChildren(rootEl);
-  tab.el.classList.toggle("multi", tab.root.kind === "split");
-  markActivePane(tab);
+  ws.el.replaceChildren(rootEl);
+  markActive(ws);
 }
 
-function markActivePane(tab: Tab) {
-  const all = views(tab.root);
-  for (const v of all) {
-    v.el.classList.toggle("dim", all.length > 1 && v !== tab.active && v.kind === "term");
-    v.el.classList.toggle("focused", all.length > 1 && v === tab.active);
+function markActive(ws: Workspace) {
+  const all = groups(ws.root);
+  for (const g of all) {
+    const focused = all.length > 1 && g === ws.focused;
+    const unfocused = all.length > 1 && g !== ws.focused;
+    g.el.classList.toggle("unfocused", unfocused);
+    for (const v of g.views) {
+      v.el.classList.toggle("visible", v === g.active);
+      v.el.classList.toggle("dim", unfocused && v.kind === "term");
+      v.el.classList.toggle("focused", focused);
+    }
   }
 }
 
-/** Insert a new pane next to `target` */
-function insertPane(ws: Workspace, tab: Tab, target: Pane, view: Pane, dir: "row" | "col") {
+function insertGroup(ws: Workspace, target: Group, group: Group, dir: "row" | "col") {
   const replace = (node: PaneNode): PaneNode => {
-    if (node.kind === "leaf")
-      return node.view === target ? { kind: "split", dir, ratio: 0.5, a: node, b: { kind: "leaf", view } } : node;
+    if (node.kind === "leaf") return node.group === target ? { kind: "split", dir, ratio: 0.5, a: node, b: { kind: "leaf", group } } : node;
     return { ...node, a: replace(node.a), b: replace(node.b) };
   };
-  tab.root = replace(tab.root);
-  tab.active = view;
-  layoutTab(tab);
-  showTab(ws, tab);
+  ws.root = replace(ws.root);
+  ws.focused = group;
+  layout(ws);
+  showWorkspace(ws);
+}
+
+function addView(ws: Workspace, group: Group, view: Pane) {
+  ws.name ??= autoName(ws);
+  group.views.push(view);
+  group.body.append(view.el);
+  showView(ws, view);
+}
+
+function addTab(ws: Workspace, group = ws.focused) {
+  addView(ws, group, newTerm(ws, group.active.cwd));
 }
 
 function split(dir: "row" | "col", ws = active, target?: Pane) {
   if (!ws) return;
-  const tab = ws.activeTab;
-  const t = target ?? tab.active;
-  insertPane(ws, tab, t, newTerm(ws, t.cwd), dir);
+  const group = (target && groupOf(ws, target)) || ws.focused;
+  insertGroup(ws, group, newGroup(ws, [newTerm(ws, group.active.cwd)]), dir);
 }
 
-function openBrowser(ws = active, url = "about:blank") {
-  if (!ws) return;
-  const tab = ws.activeTab;
-  insertPane(ws, tab, tab.active, newBrowser(ws, url, tab.active.cwd), "row");
+function openBrowser(ws = active, url = "about:blank", group = ws?.focused) {
+  if (!ws || !group) return;
+  addView(ws, group, newBrowser(ws, url, group.active.cwd));
 }
 
-/** Link from a terminal: open it in the tab's browser pane, otherwise in a new one to the right */
 function openLink(ws: Workspace, from: Pane, uri: string) {
-  const tab = ws.tabs.find((t) => views(t.root).includes(from)) ?? ws.activeTab;
-  const existing = views(tab.root).find((v): v is BrowserView => v.kind === "browser");
+  const existing = allViews(ws).find((v): v is BrowserView => v.kind === "browser");
   if (existing) {
     existing.navigate(uri);
+    showView(ws, existing);
     return;
   }
-  insertPane(ws, tab, from, newBrowser(ws, uri, from.cwd), "row");
+  const group = groupOf(ws, from) ?? ws.focused;
+  insertGroup(ws, group, newGroup(ws, [newBrowser(ws, uri, from.cwd)]), "row");
 }
 
 function closeView(ws: Workspace, view: Pane) {
-  const tab = ws.tabs.find((t) => views(t.root).includes(view));
-  if (!tab) return;
+  const group = groupOf(ws, view);
+  if (!group) return;
+  if (allViews(ws)[0] === view) ws.name ??= autoName(ws);
   view.dispose();
-  if (tab.root.kind === "leaf") return closeTab(ws, tab, true);
-  const remove = (node: PaneNode): PaneNode => {
-    if (node.kind === "leaf") return node;
-    if (node.a.kind === "leaf" && node.a.view === view) return node.b;
-    if (node.b.kind === "leaf" && node.b.view === view) return node.a;
-    return { ...node, a: remove(node.a), b: remove(node.b) };
-  };
-  tab.root = remove(tab.root);
-  tab.active = views(tab.root).find((v) => v.kind === "term") ?? views(tab.root)[0];
-  layoutTab(tab);
-  if (ws === active && ws.activeTab === tab) showTab(ws, tab);
-  scheduleRender();
-}
-
-function closeTab(ws: Workspace, tab: Tab, alreadyDisposed = false) {
-  if (!alreadyDisposed) for (const v of views(tab.root)) v.dispose();
-  const idx = ws.tabs.indexOf(tab);
-  if (idx < 0) return;
-  if (idx === 0) ws.name ??= tabName(tab); // the name came from this tab; keep it
-  ws.tabs.splice(idx, 1);
-  tab.el.remove();
-  if (ws.tabs.length === 0) return removeWorkspace(ws);
-  if (ws.activeTab === tab) showTab(ws, ws.tabs[Math.min(idx, ws.tabs.length - 1)]);
-  scheduleRender();
+  const i = group.views.indexOf(view);
+  group.views.splice(i, 1);
+  if (group.views.length) {
+    if (group.active === view) group.active = group.views[Math.min(i, group.views.length - 1)];
+  } else {
+    if (ws.root.kind === "leaf") return removeWorkspace(ws);
+    const remove = (node: PaneNode): PaneNode => {
+      if (node.kind === "leaf") return node;
+      if (node.a.kind === "leaf" && node.a.group === group) return node.b;
+      if (node.b.kind === "leaf" && node.b.group === group) return node.a;
+      return { ...node, a: remove(node.a), b: remove(node.b) };
+    };
+    ws.root = remove(ws.root);
+    if (ws.focused === group) {
+      const rest = groups(ws.root);
+      ws.focused = rest.find((g) => g.active.kind === "term") ?? rest[0];
+    }
+  }
+  layout(ws);
+  showWorkspace(ws);
 }
 
 function closeWorkspace(ws: Workspace, ask = true) {
@@ -619,17 +752,8 @@ function removeWorkspace(ws: Workspace) {
 
 function closeActivePane() {
   if (!active) return;
-  const tab = active.activeTab;
-  if (views(tab.root).length > 1) closeView(active, tab.active);
-  else if (active.tabs.length > 1) closeTab(active, tab);
+  if (allViews(active).length > 1) closeView(active, active.focused.active);
   else closeWorkspace(active);
-}
-
-function addTab(ws: Workspace) {
-  ws.name ??= tabName(ws.tabs[0]);
-  const tab = newTab(ws, wsCwd(ws));
-  ws.tabs.push(tab);
-  showTab(ws, tab);
 }
 
 // ---------- Context menus per element ----------
@@ -640,12 +764,11 @@ function wsMenu(ws: Workspace) {
     { text: "Rename", icon: icons.pencil, hint: "Ctrl+⇧+R", action: () => startRenameWs(ws) },
     { text: ws.pinned ? "Unpin" : "Pin", icon: ws.pinned ? icons.pinOff : icons.pinMenu, action: () => togglePin(ws) },
     "-",
-    { text: "New tab", icon: icons.plusMenu, action: () => (activate(ws), addTab(ws)) },
     { text: "Show in Explorer", icon: icons.folderOpen, action: () => revealItemInDir(toWindowsPath(wsCwd(ws))).catch(() => {}) },
-    ...(accounts.length > 1
+    ...(claudeAccounts().length > 1
       ? [
           "-" as const,
-          ...accounts.map<MenuEntry>((a) => ({
+          ...claudeAccounts().map<MenuEntry>((a) => ({
             text: `New shells use ${a.name}`,
             icon: a.id === ws.accountId ? icons.check : "",
             action: () => {
@@ -666,17 +789,17 @@ function wsMenu(ws: Workspace) {
   ]);
 }
 
-function tabMenu(ws: Workspace, tab: Tab) {
-  const others = ws.tabs.filter((t) => t !== tab);
+function tabMenu(ws: Workspace, view: Pane) {
+  const group = groupOf(ws, view)!;
+  const others = group.views.filter((v) => v !== view);
   popup([
-    { text: "Rename", icon: icons.pencil, action: () => startRenameTab(ws, tab) },
+    { text: "Rename", icon: icons.pencil, action: () => startRenameView(ws, view) },
     "-",
-    { text: "Split right", icon: icons.splitRightMenu, action: () => (showTab(ws, tab), split("row", ws)) },
-    { text: "Split down", icon: icons.splitDownMenu, action: () => (showTab(ws, tab), split("col", ws)) },
-    { text: "Browser alongside", icon: icons.globeMenu, action: () => (showTab(ws, tab), openBrowser(ws)) },
+    { text: "Split right", icon: icons.splitRightMenu, action: () => split("row", ws, view) },
+    { text: "Split down", icon: icons.splitDownMenu, action: () => split("col", ws, view) },
     "-",
-    { text: "Close other tabs", enabled: others.length > 0, action: () => others.forEach((t) => closeTab(ws, t)) },
-    { text: "Close tab", icon: icons.closeMenu, danger: true, action: () => closeTab(ws, tab) },
+    { text: "Close other tabs", enabled: others.length > 0, action: () => others.forEach((v) => closeView(ws, v)) },
+    { text: "Close tab", icon: icons.closeMenu, danger: true, action: () => closeView(ws, view) },
   ]);
 }
 
@@ -691,9 +814,9 @@ function termMenu(ws: Workspace, v: TermView) {
     "-",
     { text: "Split right", icon: icons.splitRightMenu, hint: "Ctrl+⇧+D", action: () => split("row", ws, v) },
     { text: "Split down", icon: icons.splitDownMenu, hint: "Ctrl+⇧+E", action: () => split("col", ws, v) },
-    { text: "Browser alongside", icon: icons.globeMenu, hint: "Ctrl+⇧+G", action: () => openBrowser(ws) },
+    { text: "Open browser", icon: icons.globeMenu, hint: "Ctrl+⇧+G", action: () => openBrowser(ws) },
     "-",
-    { text: "Close pane", icon: icons.closeMenu, hint: "Ctrl+⇧+W", danger: true, action: () => closeView(ws, v) },
+    { text: "Close tab", icon: icons.closeMenu, hint: "Ctrl+⇧+W", danger: true, action: () => closeView(ws, v) },
   ]);
 }
 
@@ -710,7 +833,7 @@ function notify(ws: Workspace, view: TermView, kind: "done" | "input", title: st
   const acc = accountOf(ws);
   if (kind === "done" && acc) afterTurn(acc);
   const focused = document.hasFocus();
-  const watching = focused && ws === active && ws.activeTab.active === view;
+  const watching = focused && ws === active && ws.focused.active === view;
   if (watching) return;
   view.attention = true;
   scheduleRender();
@@ -735,11 +858,24 @@ function scheduleRender() {
 
 function renderUsage() {
   usageEl.innerHTML = accounts.length
-    ? renderLimits(weeklyForecast(accounts.map((a) => usage.get(a.id))), accounts.map((a) => renderUsageCard(a, usage.get(a.id))).join(""))
+    ? renderLimits(weeklyForecast(claudeAccounts().map((a) => usage.get(a.id))), accounts.map((a) => renderUsageCard(a, usage.get(a.id))).join(""))
     : renderNoAccount();
 }
 
+/** Tells agents which workspace and tab every pane is in, when that changed */
+let sentNames = "";
+function syncPaneNames() {
+  const names: Record<string, { workspace: string; tab: string; cwd: string }> = {};
+  for (const ws of workspaces)
+    for (const v of allViews(ws)) if (v.kind === "term") names[v.pane] = { workspace: wsName(ws), tab: viewName(v), cwd: v.cwd };
+  const json = JSON.stringify(names);
+  if (json === sentNames) return;
+  sentNames = json;
+  invoke("agents_names", { names }).catch(() => (sentNames = ""));
+}
+
 function render() {
+  syncPaneNames();
   app.classList.toggle("sidebar-hidden", sidebarHidden);
   sidebar.style.width = `${sidebarWidth}px`;
 
@@ -772,29 +908,33 @@ function render() {
     $(".ws-title").textContent = wsName(active);
     document.title = `${wsName(active)} – winmux`;
 
-    tabsEl.innerHTML = active.tabs
-      .map((t) => {
-        const v = t.active;
-        const ico =
-          v.kind === "browser"
-            ? `<span class="term-ico">${icons.globe}</span>`
-            : v.isClaude
-              ? `<span class="claude-ico${v.busy ? " spin" : ""}">✳</span>`
-              : `<span class="term-ico">${icons.terminal}</span>`;
-        const n = views(t.root).length;
-        const label =
-          renamingTab === t.id
-            ? `<input class="input rename" value="${esc(tabName(t))}" />`
-            : `<span class="tab-name">${esc(tabName(t))}</span>`;
-        return `<div class="tab${t === active!.activeTab ? " active" : ""}" data-tab="${t.id}" title="${esc(tabName(t))}">
-          ${ico}${label}${n > 1 ? `<span class="count">${n}</span>` : ""}
-          <button class="xb tab-close" data-close-tab="${t.id}">${icons.close}</button>
-        </div>`;
-      })
-      .join("");
-    focusRenameInput(tabsEl);
+    for (const group of groups(active.root)) renderTabs(group);
   }
   syncBrowsers();
+}
+
+function renderTabs(group: Group) {
+  const html = group.views
+    .map((v, i) => {
+      const ico =
+        v.kind === "browser"
+          ? `<span class="term-ico">${icons.globe}</span>`
+          : v.isClaude
+            ? `<span class="claude-ico${v.busy ? " spin" : ""}">✳</span>`
+            : `<span class="term-ico">${icons.terminal}</span>`;
+      const label =
+        renamingView === v ? `<input class="input rename" value="${esc(viewName(v))}" />` : `<span class="tab-name">${esc(viewName(v))}</span>`;
+      return `<div class="tab${v === group.active ? " active" : ""}" data-view="${i}" title="${esc(viewName(v))}">
+        ${ico}${label}
+        <button class="xb tab-close" data-close-view>${icons.close}</button>
+      </div>`;
+    })
+    .join("");
+  if (group.html !== html) {
+    group.html = html;
+    group.tabs.innerHTML = html;
+  }
+  focusRenameInput(group.tabs);
 }
 
 function focusRenameInput(root: HTMLElement) {
@@ -813,9 +953,9 @@ function startRenameWs(ws: Workspace) {
   scheduleRender();
 }
 
-function startRenameTab(ws: Workspace, tab: Tab) {
+function startRenameView(ws: Workspace, view: Pane) {
   if (ws !== active) activate(ws);
-  renamingTab = tab.id;
+  renamingView = view;
   scheduleRender();
 }
 
@@ -825,20 +965,17 @@ function finishRename(value: string | null) {
     const ws = findWs(renamingWs);
     if (ws) ws.customName = v || null;
   }
-  if (renamingTab !== null && value !== null) {
-    const tab = workspaces.flatMap((w) => w.tabs).find((t) => t.id === renamingTab);
-    if (tab) tab.customName = v || null;
-  }
-  renamingWs = renamingTab = null;
+  if (renamingView && value !== null) renamingView.customName = v || null;
+  renamingWs = renamingView = null;
   scheduleSave();
   scheduleRender();
-  active?.activeTab.active.focus();
+  active?.focused.active.focus();
 }
 
-for (const root of [wsList, tabsEl]) {
+function wireRename(root: HTMLElement) {
   root.addEventListener("focusout", (e) => {
     const t = e.target as HTMLInputElement;
-    if (t.matches("input.rename") && (renamingWs !== null || renamingTab !== null)) finishRename(t.value);
+    if (t.matches("input.rename") && (renamingWs !== null || renamingView)) finishRename(t.value);
   });
   root.addEventListener("keydown", (e) => {
     const t = e.target as HTMLInputElement;
@@ -848,6 +985,7 @@ for (const root of [wsList, tabsEl]) {
     if (e.key === "Escape") finishRename(null);
   });
 }
+wireRename(wsList);
 
 // ---------- Interaction ----------
 
@@ -888,33 +1026,6 @@ $(".ws-title").addEventListener("dblclick", (e) => {
   if (active) startRenameWs(active);
 });
 
-function tabFromEvent(e: Event): Tab | undefined {
-  const id = Number((e.target as HTMLElement).closest<HTMLElement>("[data-tab]")?.dataset.tab);
-  return active?.tabs.find((x) => x.id === id);
-}
-
-tabsEl.addEventListener("click", (e) => {
-  if (!active || (e.target as HTMLElement).matches("input")) return;
-  const tab = tabFromEvent(e);
-  if (!tab) return;
-  if ((e.target as HTMLElement).closest("[data-close-tab]")) closeTab(active, tab);
-  else showTab(active, tab);
-});
-tabsEl.addEventListener("dblclick", (e) => {
-  const tab = tabFromEvent(e);
-  if (tab && active) startRenameTab(active, tab);
-});
-tabsEl.addEventListener("auxclick", (e) => {
-  const tab = tabFromEvent(e);
-  if (e.button === 1 && tab && active) closeTab(active, tab);
-});
-tabsEl.addEventListener("contextmenu", (e) => {
-  e.preventDefault();
-  const tab = tabFromEvent(e);
-  if (tab && active) tabMenu(active, tab);
-});
-$(".tabbar").addEventListener("contextmenu", (e) => e.preventDefault());
-
 usageEl.addEventListener("click", (e) => {
   if ((e.target as HTMLElement).closest("[data-add-account]")) return showAddAccount();
   const acc = accounts.find((a) => a.id === (e.target as HTMLElement).closest<HTMLElement>("[data-acc]")?.dataset.acc);
@@ -930,7 +1041,7 @@ function newMenu(anchor: HTMLElement) {
   const r = anchor.getBoundingClientRect();
   popup(
     [
-      ...accounts.map<MenuEntry>((a) => ({
+      ...claudeAccounts().map<MenuEntry>((a) => ({
         text: `New workspace · ${a.name}`,
         icon: icons.plusMenu,
         hint: a.subscription ?? undefined,
@@ -938,7 +1049,6 @@ function newMenu(anchor: HTMLElement) {
       })),
       "-",
       { text: "Open folder…", icon: icons.folderOpen, hint: "Ctrl+⇧+O", action: () => pickFolder() },
-      { text: "New tab", icon: icons.terminalMenu, hint: "Ctrl+⇧+T", action: () => action("new-tab") },
       { text: "Open browser", icon: icons.globeMenu, hint: "Ctrl+⇧+G", action: () => openBrowser() },
     ],
     { x: r.left, y: r.bottom + 4 },
@@ -962,10 +1072,10 @@ overlay.addEventListener("click", (e) => {
 const SHORTCUTS: [string, string][] = [
   ["Ctrl+Shift+N", "New workspace"],
   ["Ctrl+Shift+O", "Workspace from folder"],
-  ["Ctrl+Shift+T", "New tab"],
-  ["Ctrl+Shift+G", "Browser alongside"],
+  ["Ctrl+Shift+T", "New terminal tab"],
+  ["Ctrl+Shift+G", "New browser tab"],
   ["Ctrl+Shift+D / E", "Split right / down"],
-  ["Ctrl+Shift+W", "Close pane / tab"],
+  ["Ctrl+Shift+W", "Close tab"],
   ["Ctrl+Tab", "Next tab"],
   ["Ctrl+1 … 9", "Switch workspace"],
   ["Ctrl+Shift+↑ / ↓", "Previous / next workspace"],
@@ -996,8 +1106,9 @@ function showSettings() {
     <div class="section-title">Notifications</div>
     <div class="field"><span>Windows notification when a terminal is done or needs an answer</span>
       <input type="checkbox" class="toggle" data-setting="notifications" aria-label="Windows notifications"${settings.notifications ? " checked" : ""} /></div>
-    <div class="section-title">Claude accounts</div>
+    <div class="section-title">Accounts</div>
     ${accountRows()}
+    <p class="muted">When an account reaches its limit, its session continues on the account with the most room among those with "Takes over".</p>
     <div class="field"><span class="muted">Rename an account or hide it from the sidebar</span><button type="button" class="btn" data-add-account>Add account</button></div>
     <div class="section-title">Updates</div>
     <div class="field" data-update-row><span data-update-label>winmux</span><button type="button" class="btn" data-update-btn>Check for updates</button></div>
@@ -1047,8 +1158,10 @@ overlay.addEventListener("click", (e) => {
       icon: shellsAvailable[k] ? shellMark(k) : "",
       tip: shellsAvailable[k] ? SHELL_WARNING[k] : undefined,
       selected: k === shellKind,
-      enabled: shellsAvailable[k],
+      // Missing WSL2 explains how to set it up
+      enabled: shellsAvailable[k] || k === "wsl",
       action: () => {
+        if (!shellsAvailable[k]) return showWslHint();
         settings.shell = k;
         saveSettings();
         pickShell();
@@ -1101,18 +1214,6 @@ function action(act: string, el?: HTMLElement) {
       break;
     case "new-menu":
       if (el) newMenu(el);
-      break;
-    case "new-tab":
-      if (active) addTab(active);
-      break;
-    case "browser":
-      openBrowser();
-      break;
-    case "split-right":
-      split("row");
-      break;
-    case "split-down":
-      split("col");
       break;
     case "settings":
       showSettings();
@@ -1168,10 +1269,10 @@ function shortcutFor(e: KeyboardEvent): (() => void) | null {
     const map: Record<string, () => void> = {
       n: () => action("new-ws"),
       o: () => pickFolder(),
-      t: () => action("new-tab"),
+      t: () => active && addTab(active),
       g: () => openBrowser(),
-      d: () => action("split-right"),
-      e: () => action("split-down"),
+      d: () => split("row"),
+      e: () => split("col"),
       w: () => closeActivePane(),
       b: () => action("toggle-sidebar"),
       r: () => active && startRenameWs(active),
@@ -1201,9 +1302,9 @@ function cycleWorkspace(d: number) {
 }
 
 function cycleTab(d: number) {
-  if (!active || active.tabs.length < 2) return;
-  const i = active.tabs.indexOf(active.activeTab);
-  showTab(active, active.tabs[(i + d + active.tabs.length) % active.tabs.length]);
+  if (!active || active.focused.views.length < 2) return;
+  const { views, active: current } = active.focused;
+  showView(active, views[(views.indexOf(current) + d + views.length) % views.length]);
 }
 
 window.addEventListener(
@@ -1241,6 +1342,7 @@ async function refreshUsage(acc: Account) {
 
 /** Reads the limits the statusline wrote; true if they were newer than what is shown */
 async function readStatusline(acc: Account): Promise<boolean> {
+  if (acc.kind === "codex") return false;
   const got = statuslineUsage(await invoke("read_statusline_limits", { configDir: acc.configDir }).catch(() => null));
   const prev = usage.get(acc.id);
   if (!got || (prev?.fetchedAt && prev.fetchedAt >= got.fetchedAt)) return false;
@@ -1278,11 +1380,23 @@ async function loadAccounts() {
   scheduleRender();
 }
 
-function showAddAccount() {
+let addKind: "claude" | "codex" = "claude";
+
+function showAddAccount(kind: "claude" | "codex" = "claude") {
+  addKind = kind;
+  const codex = kind === "codex";
   overlay.innerHTML = `<div class="dialog" role="dialog" aria-label="Add account">
-    <div class="dialog-head"><h2>Add Claude account</h2><button class="ib sm" data-close-dialog title="Close">${icons.close}</button></div>
-    <p>winmux opens a workspace for the new account and starts Claude Code there. Log in with
-      <kbd class="kbd">/login</kbd> if it does not ask by itself; the limits show up in the sidebar once you are in.</p>
+    <div class="dialog-head"><h2>Add account</h2><button class="ib sm" data-close-dialog title="Close">${icons.close}</button></div>
+    <div class="field"><span>Type</span><span class="segmented">
+      <button type="button" class="btn${codex ? "" : " primary"}" data-account-kind="claude">Claude Code</button>
+      <button type="button" class="btn${codex ? " primary" : ""}" data-account-kind="codex">Codex</button></span></div>
+    <p>${
+      codex
+        ? `winmux opens a workspace and runs <kbd class="kbd">codex login</kbd> for the new account. Codex shows its limits in the sidebar
+      and takes tasks from Claude (for example images); it takes over a session only when an agent asks for it by name.`
+        : `winmux opens a workspace for the new account and starts Claude Code there. Log in with
+      <kbd class="kbd">/login</kbd> if it does not ask by itself; the limits show up in the sidebar once you are in.`
+    }</p>
     <div class="field"><span>Name</span><input class="input" data-account-name spellcheck="false" aria-label="Account name" placeholder="Work" /></div>
     <p class="muted" data-account-error hidden></p>
     <div class="dialog-actions"><button class="btn" data-close-dialog>Cancel</button><button class="btn primary" data-create-account>Add and log in</button></div>
@@ -1295,27 +1409,44 @@ function showAddAccount() {
 const START_CLAUDE =
   "clear; command -v claude >/dev/null 2>&1 || { printf '\\nClaude Code is not installed yet. Install it now (curl -fsSL https://claude.ai/install.sh | bash)? [y/N] '; read a; [ \"$a\" = y ] && curl -fsSL https://claude.ai/install.sh | bash && export PATH=\"$HOME/.local/bin:$PATH\"; }; claude\r";
 
+/** `codex login` for a CODEX_HOME, in the pane's shell */
+function codexLogin(kind: ShellSpec["kind"], dir: string): string {
+  if (kind === "pwsh" || kind === "powershell") return `$env:CODEX_HOME = '${dir.replace(/'/g, "''")}'; codex login\r`;
+  if (kind === "cmd") return `set "CODEX_HOME=${dir}" && codex login\r`;
+  return `CODEX_HOME='${dir.replace(/'/g, "'\\''")}' codex login\r`;
+}
+
 async function createAccount() {
   const input = overlay.querySelector<HTMLInputElement>("[data-account-name]");
   const errEl = overlay.querySelector<HTMLElement>("[data-account-error]");
   const name = input?.value.trim() ?? "";
   if (!input || !errEl) return;
   if (!name) return input.focus();
+  const kind = addKind;
   try {
     const made = await invoke<{ id: string; configDir: string; linuxConfigDir: string | null }>("create_account", {
       name,
-      wslUncHome: wsl.uncHome,
+      kind,
       wslHome: wsl.home,
     });
     settings.accountNames[made.id] = name;
     settings.hiddenAccounts = settings.hiddenAccounts.filter((id) => id !== made.id);
     saveSettings();
-    if (!pendingAccounts.some((a) => a.id === made.id))
-      pendingAccounts.push({ ...made, name, isDefault: false, subscription: null });
     setOverlay(false);
-    const ws = createWorkspace({ cwd: startDir(), accountId: made.id, customName: name });
-    const view = ws.activeTab.active;
-    if (view.kind === "term") view.send(view.shellKind === "wsl" || view.shellKind === "gitbash" ? START_CLAUDE : "claude\r");
+    if (kind === "codex") {
+      // Codex runs on Windows: the workspace gets a Windows shell, whatever the setting says
+      const shell = windowsShell();
+      const cwd = startDir();
+      const ws = createWorkspace({ cwd, customName: `${name} login`, root: { kind: "term", cwd, shell } });
+      const view = ws.focused.active;
+      if (view.kind === "term") view.send(codexLogin(view.shellKind, made.configDir));
+    } else {
+      if (!pendingAccounts.some((a) => a.id === made.id))
+        pendingAccounts.push({ ...made, name, kind: "claude", home: "windows", isDefault: false, subscription: null });
+      const ws = createWorkspace({ cwd: startDir(), accountId: made.id, customName: name });
+      const view = ws.focused.active;
+      if (view.kind === "term") view.send(view.shellKind === "wsl" || view.shellKind === "gitbash" ? START_CLAUDE : "claude\r");
+    }
     waitForLogin(made.id);
   } catch (e) {
     errEl.textContent = String(e);
@@ -1338,6 +1469,12 @@ function waitForLogin(id: string) {
 
 overlay.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
+  const kindBtn = t.closest<HTMLElement>("[data-account-kind]");
+  if (kindBtn) {
+    const name = overlay.querySelector<HTMLInputElement>("[data-account-name]")?.value ?? "";
+    showAddAccount(kindBtn.dataset.accountKind === "codex" ? "codex" : "claude");
+    overlay.querySelector<HTMLInputElement>("[data-account-name]")!.value = name;
+  }
   if (t.closest("[data-create-account]")) createAccount();
   if (t.closest("[data-add-account]")) showAddAccount();
 });
@@ -1345,14 +1482,25 @@ overlay.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && (e.target as HTMLElement).matches("[data-account-name]")) createAccount();
 });
 
+/** Whether an account may take over by itself when another reaches its limit (Codex: off by default) */
+function autoHandover(a: Account): boolean {
+  return settings.autoHandover[a.id] ?? a.kind !== "codex";
+}
+
 function accountRows(): string {
   if (!allAccounts.length) return `<p class="muted">No account yet.</p>`;
-  return allAccounts
-    .map(
-      (a) => `<div class="field account-row"><input class="input" data-account-rename="${esc(a.id)}" spellcheck="false" value="${esc(a.name)}" title="${esc(a.id)}${a.subscription ? ` · ${esc(a.subscription)}` : ""}" />
-      <input type="checkbox" class="toggle" data-account-show="${esc(a.id)}" title="Show in the sidebar"${settings.hiddenAccounts.includes(a.id) ? "" : " checked"} /></div>`,
-    )
-    .join("");
+  const head = `<div class="account-row account-head"><span></span><span>Sidebar</span><span>Takes over</span></div>`;
+  return (
+    head +
+    allAccounts
+      .map((a) => {
+        const tip = `${a.id}${a.kind === "codex" ? " · Codex" : ""}${a.subscription ? ` · ${a.subscription}` : ""}`;
+        return `<div class="account-row"><input class="input" data-account-rename="${esc(a.id)}" spellcheck="false" value="${esc(a.name)}" title="${esc(tip)}" />
+      <span><input type="checkbox" class="toggle" data-account-show="${esc(a.id)}" title="Show in the sidebar"${settings.hiddenAccounts.includes(a.id) ? "" : " checked"} /></span>
+      <span><input type="checkbox" class="toggle" data-account-auto="${esc(a.id)}" title="Continues sessions by itself when another account reaches its limit"${autoHandover(a) ? " checked" : ""} /></span></div>`;
+      })
+      .join("")
+  );
 }
 
 overlay.addEventListener("input", (e) => {
@@ -1367,6 +1515,12 @@ overlay.addEventListener("input", (e) => {
 });
 overlay.addEventListener("change", (e) => {
   const el = e.target as HTMLInputElement;
+  const auto = el.dataset.accountAuto;
+  if (auto) {
+    settings.autoHandover[auto] = el.checked;
+    saveSettings();
+    return;
+  }
   const id = el.dataset.accountShow;
   if (!id) return;
   settings.hiddenAccounts = el.checked ? settings.hiddenAccounts.filter((x) => x !== id) : [...settings.hiddenAccounts, id];
@@ -1389,8 +1543,8 @@ function saveState() {
       pinned: w.pinned,
       accountId: w.accountId,
       cwd: wsCwd(w),
-      tabs: w.tabs.map<SavedTab>((t) => ({ customName: t.customName, root: saveNode(t.root), active: Math.max(0, views(t.root).indexOf(t.active)) })),
-      activeTab: Math.max(0, w.tabs.indexOf(w.activeTab)),
+      root: saveNode(w.root),
+      focused: Math.max(0, groups(w.root).indexOf(w.focused)),
     })),
   };
   localStorage.setItem(STORE, JSON.stringify(data));
@@ -1419,7 +1573,8 @@ async function boot() {
   windowsHome = env?.windowsHome ?? "~";
   pickShell();
   await loadAccounts();
-  if (!wsl.ok && (settings.shell === "auto" || settings.shell === "wsl") && !settings.wslHintDismissed) showWslHint();
+  // WSL2 was chosen but does not work (any more)
+  if (!wsl.ok && settings.shell === "wsl") showWslHint();
   initTooltips();
   startUpdateChecks($(".update-bar"), confirmRestart);
 
@@ -1436,16 +1591,59 @@ async function boot() {
   window.addEventListener("beforeunload", saveState);
   const list = saved.workspaces?.length
     ? saved.workspaces
-    : [{ customName: null, accountId: accounts[0]?.id ?? "", cwd: startDir() }];
+    : [{ customName: null, accountId: claudeAccounts()[0]?.id ?? "", cwd: startDir() }];
   for (const w of list) createWorkspace({ ...w, activate: false });
   // Sessions no saved pane knows (e.g. created right before a crash): show them instead of
   // leaving agents running unseen
   const known = new Set(workspaces.flatMap((w) => allViews(w)).map((v) => (v.kind === "term" ? v.session : undefined)));
   for (const s of tmux?.sessions ?? []) {
     if (known.has(s.name)) continue;
-    createWorkspace({ activate: false, cwd: s.path, tabs: [{ customName: null, active: 0, root: { kind: "term", cwd: s.path, session: s.name } }] });
+    createWorkspace({ activate: false, cwd: s.path, root: { kind: "term", cwd: s.path, session: s.name } });
   }
   activate(workspaces[Math.min(saved.active ?? 0, workspaces.length - 1)]);
+  // Agents in winmux's terminals talk to each other and hand over between accounts
+  startAgents(shellsAvailable.wsl && wsl.distro && wsl.uncHome && wsl.home ? { distro: wsl.distro, uncHome: wsl.uncHome, home: wsl.home } : null, {
+      accounts: () => accounts,
+      allAccounts: () => allAccounts,
+      hasDraft: (pane) => termByPane(pane)?.view.hasDraft ?? false,
+      afterTakeover: (pane) => termByPane(pane)?.view.confirmSessionCopy() ?? Promise.resolve(),
+      usage: (id) => usage.get(id),
+      autoAllowed: autoHandover,
+      onMessage: (m) => {
+        const to = termByPane(m.pane);
+        if (!to) return;
+        // The sender by its workspace's name, not its pane id
+        const sender = termByPane(m.from);
+        const ws = sender ? wsName(sender.ws) : m.fromName;
+        const name = m.from === "codex" ? "Codex" : ws ? `${ws} (${m.fromAccount})` : m.fromAccount || m.from;
+        if (m.kind === "codex") {
+          // Codex has no hooks: the message itself is typed into its pane
+          // Typed only while Codex still runs there: never into the shell after it quit
+          to.view.typeLine(`[winmux] Message from ${name}: ${m.text} (answer with the winmux send_message tool, to: "${m.from}")`, async () => {
+            const st = await paneState(m.pane);
+            return st?.kind === "codex" && st.status !== "ended";
+          });
+          notify(to.ws, to.view, "input", `Message for Codex from ${name}`, m.text.slice(0, 200));
+          return;
+        }
+        // Claude: its hooks hand the message over. An idle Claude (status from its hooks) is woken
+        // with a short line, unless the user has a draft there or typed since it became idle, or
+        // a takeover runs in the pane (a Claude at its limit is not woken).
+        const wake = m.status === "idle" && !isTakingOver(m.pane) && to.view.canWake(m.since);
+        const hint = m.status === "working" ? "Claude gets it at the end of its turn" : wake ? "Delivered to Claude" : "Claude gets it with your next prompt";
+        to.view.showMessage(`From ${name}`, m.text, hint);
+        if (wake) to.view.typeLine(
+            `[winmux] New message from ${name}.`,
+            async () => !isTakingOver(m.pane) && (await paneState(m.pane))?.status === "idle",
+            true,
+          );
+        notify(to.ws, to.view, "input", `Message from ${name}`, m.text.slice(0, 200));
+      },
+      onDelivered: (pane) => termByPane(pane)?.view.clearMessages(),
+      notify: (title, body) => {
+        if (notifyAllowed && settings.notifications) sendNotification({ title, body });
+      },
+    });
 
   // Limits load once on start. Show the last known ones right away and only refetch when they
   // are older than a minute: fetching on every reload quickly leads to 429 (too many requests).
@@ -1474,7 +1672,7 @@ async function boot() {
   window.addEventListener("focus", () => {
     accounts.forEach(readStatusline);
     if (active) {
-      active.activeTab.active.kind === "term" && active.activeTab.active.clearAttention();
+      active.focused.active.kind === "term" && active.focused.active.clearAttention();
       scheduleRender();
     }
   });
@@ -1493,3 +1691,45 @@ async function boot() {
 }
 
 boot();
+
+// Dev builds only: lets a test script drive panes over the WebView's debug port
+if (import.meta.env.DEV)
+  Object.assign(window, {
+    __winmuxTest: {
+      accounts: () => allAccounts.map((a) => ({ id: a.id, name: a.name, kind: a.kind, home: a.home })),
+      open(accountId: string, cwd: string, name: string): string {
+        const ws = createWorkspace({ accountId, cwd, customName: name });
+        return (allViews(ws)[0] as TermView).pane;
+      },
+      panes: () =>
+        workspaces.flatMap((ws) =>
+          allViews(ws)
+            .filter((v): v is TermView => v.kind === "term")
+            .map((v) => ({ ws: wsName(ws), pane: v.pane, busy: v.busy, claude: v.isClaude, draft: v.hasDraft, title: v.title })),
+        ),
+      /** Types like a user: through xterm's input, so draft tracking sees it */
+      type: (pane: string, text: string) => termByPane(pane)?.view.term.input(text, true),
+      screen(pane: string, lines = 40): string {
+        const t = termByPane(pane)?.view.term;
+        if (!t) return "";
+        const b = t.buffer.active;
+        const out: string[] = [];
+        for (let i = Math.max(0, b.baseY + b.cursorY - lines + 1); i <= b.baseY + b.cursorY; i++) out.push(b.getLine(i)?.translateToString(true) ?? "");
+        return out.join("\n");
+      },
+      confirm: (pane: string) => termByPane(pane)?.view.confirmSessionCopy(15_000).then(() => "done"),
+      browsers: () =>
+        workspaces
+          .flatMap(allViews)
+          .filter((v): v is BrowserView => v.kind === "browser")
+          .map((v) => ({ url: v.url, shown: v["shown"], created: v["created"], rect: v["lastRect"] })),
+      show(pane: string) {
+        const t = termByPane(pane);
+        if (t) activate(t.ws);
+      },
+      close(pane: string) {
+        const t = termByPane(pane);
+        if (t) closeView(t.ws, t.view);
+      },
+    },
+  });

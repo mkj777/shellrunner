@@ -7,18 +7,21 @@ export interface Settings {
   startDir: string;
   /** Windows notification when a terminal is done or needs an answer */
   notifications: boolean;
-  /** Missing-WSL2 notice dismissed for good */
-  wslHintDismissed: boolean;
   /** Own names for accounts, by account id (config folder name) */
   accountNames: Record<string, string>;
   /** Accounts hidden from the sidebar and menus */
   hiddenAccounts: string[];
-  /** Shell for new terminals; auto (nothing chosen yet) = WSL2, otherwise Git Bash, otherwise PowerShell */
+  /** Shell for new terminals; auto (nothing chosen yet) = PowerShell 7, otherwise Git Bash, otherwise PowerShell 5 */
   shell: "auto" | "wsl" | "gitbash" | "pwsh" | "powershell" | "cmd";
+  /**
+   * Accounts that may take over automatically when another one reaches its limit, by account id.
+   * Unset: Claude accounts yes, Codex accounts no (they only take over when asked by name).
+   */
+  autoHandover: Record<string, boolean>;
 }
 
 const KEY = "winmux.settings.v1";
-const defaults: Settings = { fontSize: 16, startDir: "", notifications: true, wslHintDismissed: false, accountNames: {}, hiddenAccounts: [], shell: "auto" };
+const defaults: Settings = { fontSize: 14, startDir: "", notifications: true, accountNames: {}, hiddenAccounts: [], shell: "auto", autoHandover: {} };
 
 export const settings: Settings = (() => {
   try {
@@ -27,6 +30,11 @@ export const settings: Settings = (() => {
     if (!stored.fontV2) {
       if (stored.fontSize === 13) delete stored.fontSize;
       stored.fontV2 = true;
+    }
+    // 16 px was the default until 0.1.33; settings save every value, so 16 is taken as untouched
+    if (!stored.fontV3) {
+      if (stored.fontSize === 16) delete stored.fontSize;
+      stored.fontV3 = true;
     }
     return { ...defaults, ...stored };
   } catch {

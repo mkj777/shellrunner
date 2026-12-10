@@ -1,9 +1,9 @@
 ## Docs
 
-- Docs live only in /docs: architecture.md, design-system.md, decisions.md
+- Docs live only in /docs: architecture.md, design-system.md, decisions.md, prd.md
 - Do not create new .md files. Update the existing ones.
 - Record decisions as one dated line in decisions.md
-- Project, UI, code comments and docs are in English.
+- No Code Comments, no justifications or workarounds without telling.
 
 ## The README contains only:
 
