@@ -79,6 +79,9 @@ impl Core {
         if !remote && ["sync.compare", "sync.entry", "sync.apply"].contains(&method.as_str()) {
             return self.sync_by_hand(client, message);
         }
+        if !remote && ["setup.consent", "setup.remove"].contains(&method.as_str()) {
+            return self.change_setup(client, message);
+        }
         if !remote && method == "sync.now" {
             return self.sync_now(Some((client, message)));
         }
@@ -700,18 +703,6 @@ impl Core {
                 ok
             }
             "setup.status" => Ok(self.setup_status()),
-            "setup.consent" => {
-                self.settings.consented = true;
-                self.settings.allow_tools = flag(p, "allowTools");
-                self.save_settings();
-                Ok(json!(crate::install::install(self.settings.allow_tools)))
-            }
-            "setup.remove" => {
-                self.settings.consented = false;
-                self.settings.allow_tools = false;
-                self.save_settings();
-                Ok(json!(crate::install::remove()))
-            }
             "remote.enable" => {
                 self.settings.remote = flag(p, "on");
                 self.save_settings();

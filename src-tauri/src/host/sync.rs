@@ -64,6 +64,12 @@ impl Core {
             return;
         }
         let links = self.online_links();
+        if links.is_empty() {
+            if let Some((client, request)) = reply {
+                self.answer(client, request, Ok(Value::Null));
+            }
+            return;
+        }
         let one = self.sync.one.clone();
         let tx = self.tx.clone();
         let runtime = self.runtime.clone();
@@ -133,6 +139,29 @@ impl Core {
             })));
         };
         self.runtime.spawn_blocking(move || runtime.block_on(work));
+    }
+
+    /// Sets up or removes the agent tools off the main thread; answers when done.
+    pub(super) fn change_setup(&mut self, client: u64, request: Value) {
+        let on = request["method"] == "setup.consent";
+        let allow = on && request["params"]["allowTools"].as_bool() == Some(true);
+        self.settings.consented = on;
+        self.settings.allow_tools = allow;
+        self.save_settings();
+        if on {
+            self.set_up = crate::install::signature();
+        }
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let log = if on {
+                crate::install::install(allow)
+            } else {
+                crate::install::remove()
+            };
+            let _ = tx.send(Msg::Run(Box::new(move |core| {
+                core.answer(client, request, Ok(json!(log)));
+            })));
+        });
     }
 
     fn synced(&mut self, report: Report, error: Option<String>) {

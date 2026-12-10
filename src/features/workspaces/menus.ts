@@ -1,6 +1,7 @@
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Check, ClipboardPaste, Columns2, Copy, Eraser, FolderOpen, Globe, Pencil, Pin, PinOff, Plus, Rows2, TextSelect, X } from "lucide";
 import {
+  activeWs,
   claudeAccounts,
   closeTab,
   closeWorkspace,
@@ -89,7 +90,7 @@ export function termMenu(v: TermView) {
     "-",
     { text: "Split right", icon: Columns2, hint: hint("Ctrl+⇧+D"), action: () => split("row", v.tab) },
     { text: "Split down", icon: Rows2, hint: hint("Ctrl+⇧+E"), action: () => split("col", v.tab) },
-    { text: "Open browser", icon: Globe, hint: hint("Ctrl+⇧+G"), action: () => newTabHere("browser") },
+    { text: "Open browser", icon: Globe, hint: hint("Ctrl+⇧+G"), enabled: !app.host?.tabs[v.tab]?.peer, action: () => newTabHere("browser") },
     "-",
     { text: "Close tab", icon: X, hint: hint("Ctrl+⇧+W"), danger: true, action: () => closeTab(v.tab) },
   ]);
@@ -107,7 +108,7 @@ export function newWorkspaceMenu(anchor: Element) {
       })),
       "-",
       { text: "Open folder…", icon: FolderOpen, hint: hint("Ctrl+⇧+O"), action: () => pickFolder() },
-      { text: "Open browser", icon: Globe, hint: hint("Ctrl+⇧+G"), action: () => newTabHere("browser") },
+      { text: "Open browser", icon: Globe, hint: hint("Ctrl+⇧+G"), enabled: !activeWs()?.peer, action: () => newTabHere("browser") },
     ],
     { x: r.left, y: r.bottom + 4 },
   );

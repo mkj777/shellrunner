@@ -303,9 +303,12 @@ fn write_codex(block: &str, log: &mut Vec<String>) {
         if block.is_empty() && !current.contains("[mcp_servers.shellrunner") {
             continue;
         }
-        let Some(merged) = merge_codex_config(&current, block) else {
+        let Some(mut merged) = merge_codex_config(&current, block) else {
             continue;
         };
+        if current.contains("\r\n") {
+            merged = merged.replace("\r\n", "\n").replace('\n', "\r\n");
+        }
         let tmp = path.with_extension(format!("shellrunner-{}.tmp", bus::unique()));
         let res = std::fs::write(&tmp, merged).and_then(|_| std::fs::rename(&tmp, &path));
         match res {
@@ -434,11 +437,25 @@ fn unshare(accounts: &[(String, PathBuf)], log: &mut Vec<String>) {
     let Some((_, owner_dir)) = owner(accounts) else {
         return;
     };
+    let logged_in = accounts
+        .iter()
+        .find(|(_, d)| d.join(".credentials.json").is_file());
+    let owners = [Some(owner_dir), logged_in.map(|(_, d)| d)];
     for (name, dir) in accounts.iter().filter(|(_, d)| d != owner_dir) {
         for folder in SHARED {
             let p = dir.join(folder);
-            let shared = std::fs::canonicalize(owner_dir.join(folder)).ok();
-            if !is_link(&p) || std::fs::canonicalize(&p).ok() != shared {
+            if !is_link(&p) {
+                continue;
+            }
+            let Ok(shared) = std::fs::canonicalize(&p) else {
+                continue;
+            };
+            let ours = owners
+                .iter()
+                .flatten()
+                .filter(|o| **o != dir)
+                .any(|o| std::fs::canonicalize(o.join(folder)).is_ok_and(|f| f == shared));
+            if !ours {
                 continue;
             }
             if let Err(e) = unlink(&p) {
@@ -449,7 +466,7 @@ fn unshare(accounts: &[(String, PathBuf)], log: &mut Vec<String>) {
             if backup.is_dir() {
                 let _ = std::fs::rename(&backup, &p);
             }
-            if let Err(e) = merge_tree(&owner_dir.join(folder), &p) {
+            if let Err(e) = merge_tree(&shared, &p) {
                 log.push(format!("{name}: could not copy {folder} back: {e}"));
             }
         }

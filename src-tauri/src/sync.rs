@@ -689,19 +689,19 @@ fn here() -> Result<Look, String> {
         their_held: Vec::new(),
         their_os: OS.into(),
         their_ignored: json!([]),
-        fixed: codex_config::entries(
-            &crate::paths::home()
-                .ok_or("No home folder")?
-                .join(".codex")
-                .join("config.toml"),
-        )
+        fixed: fixed(&crate::paths::home().ok_or("No home folder")?),
+        base: BTreeMap::new(),
+    })
+}
+
+/// Keys of the Codex entries that stay on this computer.
+fn fixed(home: &Path) -> Vec<String> {
+    codex_config::entries(&home.join(".codex").join("config.toml"))
         .into_iter()
         .flatten()
         .filter(|e| e.stays.is_some())
         .map(|e| format!("{}/{}", e.prefix, e.name))
-        .collect(),
-        base: BTreeMap::new(),
-    })
+        .collect()
 }
 
 async fn look(peer: &str, link: &Handle) -> Result<Look, String> {
@@ -892,7 +892,12 @@ pub async fn compare(other: Option<(String, Handle)>) -> Result<Value, String> {
             .filter(|(key, m)| look.theirs.get(*key).is_some_and(|t| t.hash == m.hash))
             .map(|(key, m)| (key.clone(), m.hash.clone()))
             .collect();
-        look.base.extend(same);
+        let mut base = std::mem::take(&mut look.base);
+        base.retain(|k, _| {
+            look.mine.contains_key(k) || look.theirs.contains_key(k) || look.held(k)
+        });
+        base.extend(same);
+        look.base = base;
         look.save()?;
     }
     Ok(json!({"entries": entries, "error": error,
@@ -1064,7 +1069,9 @@ pub fn offer() -> Value {
                 "tied": tied(key, &i.content)})
         })
         .collect();
-    json!({"os": OS, "items": items, "held": report.held,
+    let mut held = report.held;
+    held.extend(fixed(&home));
+    json!({"os": OS, "items": items, "held": held,
         "ignored": crate::inventory::ignored(&home)})
 }
 

@@ -93,7 +93,7 @@ export async function newTab(ws: Workspace, pane: Pane, kind: "term" | "browser"
 
 export function newTabHere(kind: "term" | "browser" = "term") {
   const ws = activeWs();
-  if (ws) newTab(ws, focusedPane(ws, app.place.focused), kind);
+  if (ws && !(kind === "browser" && ws.peer)) newTab(ws, focusedPane(ws, app.place.focused), kind);
 }
 
 export async function split(dir: "row" | "col", tab = focusedTab()) {

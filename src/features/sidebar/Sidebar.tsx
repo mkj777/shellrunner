@@ -9,6 +9,7 @@ import {
   newWorkspace,
   newWorkspaceOn,
   openSettings,
+  ownWorkspaces,
   request,
   reveal,
   startRename,
@@ -159,7 +160,8 @@ function Detached() {
   const { host } = useApp();
   if (!host?.detached.length) return null;
   const show = async (tab: string) => {
-    const ws = activeWs();
+    const active = activeWs();
+    const ws = active?.peer ? ownWorkspaces()[0] : active;
     if (!ws) return;
     await request("tab.show", { tab, pane: focusedPane(ws, app.place.focused).id });
     reveal({ tab });

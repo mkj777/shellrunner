@@ -172,10 +172,11 @@ fn choice(line: &str) -> Option<(bool, &str, &str)> {
 pub fn question(screen: &str) -> Option<Question> {
     let lines: Vec<&str> = screen.lines().collect();
     let marked = lines.iter().rposition(|l| choice(l).is_some_and(|c| c.0))?;
-    let mut first = marked;
-    while first > 0 && choice(lines[first]).is_some_and(|c| c.1 != "1") {
-        first -= 1;
-    }
+    let first = lines[..=marked]
+        .iter()
+        .rposition(|l| choice(l).is_some_and(|c| c.1 == "1"))
+        .filter(|&i| !lines[i..marked].iter().any(|l| unframe(l).is_empty()))
+        .unwrap_or(marked);
     let mut choices = Vec::new();
     for line in &lines[first..] {
         match choice(line) {
@@ -271,6 +272,13 @@ mod tests {
         let q = question("Select a model\n  1. Opus\n❯ 2. Sonnet\n").unwrap();
         assert_eq!(q.text, "Select a model");
         assert!(q.choices[1].selected);
+    }
+
+    #[test]
+    fn choices_with_descriptions_are_all_read() {
+        let q = question("Pick one\n  1. Opus\n     slow\n❯ 2. Sonnet\n     fast\n").unwrap();
+        assert_eq!(q.text, "Pick one");
+        assert_eq!(q.choices.len(), 2);
     }
 
     #[test]
