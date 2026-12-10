@@ -12,6 +12,7 @@ const SKIPPED = "shellrunner.setup.skipped";
 /** What the session needs from the terminals, without knowing them. */
 export interface Terminals {
   output: (tab: string, data: Uint8Array) => void;
+  resize: (tab: string, cols: number, rows: number) => void;
   reset: () => void;
 }
 
@@ -42,6 +43,8 @@ function onEvent(name: string, data: any) {
     adopt(data);
     ensureWorkspace();
     changedSoon();
+  } else if (name === "resized") {
+    terminals.resize(data.tab, data.cols, data.rows);
   } else if (name === "paired") {
     if (app.dialog?.kind === "pair") openDialog({ ...app.dialog, connected: data.name });
   } else if (name === "linked") {

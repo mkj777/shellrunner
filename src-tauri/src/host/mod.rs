@@ -63,6 +63,11 @@ struct Watched {
     seen: String,
 }
 
+/// Tells a client the size of a terminal it shows, in order with its output.
+fn resized(tab: &str, cols: u16, rows: u16) -> Frame {
+    Frame::Json(json!({"event": "resized", "data": {"tab": tab, "cols": cols, "rows": rows}}))
+}
+
 struct Term {
     pty: Option<Pty>,
     screen: Screen,
@@ -79,6 +84,9 @@ struct Term {
     resume: bool,
     enters: Vec<f64>,
     handover: Option<agents::Handover>,
+    /// The client that gave the terminal its size.
+    driver: Option<u64>,
+    resizes: u64,
 }
 
 impl Term {
@@ -99,6 +107,8 @@ impl Term {
             resume: false,
             enters: Vec::new(),
             handover: None,
+            driver: None,
+            resizes: 0,
         }
     }
 
@@ -480,6 +490,66 @@ impl Core {
         }
     }
 
+    /// Gives a terminal the size of the computer that uses it. A `claim` is
+    /// someone working in it; without one only the last such client may resize.
+    fn resize(&mut self, client: u64, tab: &str, cols: u16, rows: u16, claim: bool) -> bool {
+        let Some(term) = self.terms.get_mut(tab) else {
+            return false;
+        };
+        if !claim && term.driver.is_some_and(|d| d != client) {
+            return true;
+        }
+        if claim {
+            term.driver = Some(client);
+        }
+        if term.screen.size() == (cols, rows) {
+            return true;
+        }
+        term.screen.resize(cols, rows);
+        if let Some(pty) = &term.pty {
+            pty.resize(cols, rows);
+        }
+        term.resizes += 1;
+        let nth = term.resizes;
+        self.state_dirty = true;
+        let event = resized(tab, cols, rows);
+        for c in self.clients.values() {
+            if c.attached.contains(tab) {
+                let _ = c.out.send(event.clone());
+            }
+        }
+        let (tx, tab) = (self.tx.clone(), tab.to_string());
+        self.runtime.spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            let _ = tx.send(Msg::Run(Box::new(move |core| core.redraw(&tab, nth))));
+        });
+        true
+    }
+
+    /// Draws the terminal anew for those who only watch, once its size rests.
+    fn redraw(&mut self, tab: &str, nth: u64) {
+        let Some(term) = self.terms.get(tab).filter(|t| t.resizes == nth) else {
+            return;
+        };
+        let frame = Frame::Output {
+            tab: tab.to_string(),
+            data: term.screen.snapshot(),
+        };
+        for (id, c) in &self.clients {
+            if c.attached.contains(tab) && term.driver != Some(*id) {
+                let _ = c.out.send(frame.clone());
+            }
+        }
+    }
+
+    fn stop_driving(&mut self, client: u64, tab: Option<&str>) {
+        for (id, term) in self.terms.iter_mut() {
+            if term.driver == Some(client) && tab.is_none_or(|t| t == id) {
+                term.driver = None;
+            }
+        }
+    }
+
     fn output(&mut self, tab: &str, data: &[u8]) {
         let Some(term) = self.terms.get_mut(tab) else {
             return;
@@ -661,6 +731,7 @@ impl Core {
                 );
             }
             Msg::Disconnect(client) => {
+                self.stop_driving(client, None);
                 if let Some(c) = self.clients.remove(&client) {
                     self.left(c.device);
                 }

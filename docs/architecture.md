@@ -143,7 +143,7 @@ that address is not there, it tries again every 30 seconds. Pairing
 shows a 6-digit one-time code, also as a QR code with the address; it expires after five minutes or
 5 wrong tries, and the device gets a
 token of which only a hash is stored. Connections with an `Origin` header are rejected. A device may list,
-attach, type, send, read the conversation and open and close terminals; it cannot resize them or
+attach, type, send, read the conversation and open and close terminals; phones cannot resize them or
 change settings. The connection is not encrypted beyond Tailscale itself. Whether a device is a
 phone or a computer is fixed when it pairs; only computers may ask for the setup.
 
@@ -160,7 +160,11 @@ seconds of silence the other counts as offline and the link is retried every sec
 
 The host adds the other computer's workspaces and tabs to the state of its own window, with ids
 written `@<computer>/<id>`, and forwards what names such an id. Output of those terminals is passed
-through. They are never offered on to a third computer, and never resized from here.
+through. They are never offered on to a third computer.
+
+A terminal has one size. The client that last claimed it, by focusing or typing, drives it; a
+layout change elsewhere does not resize it. Every attached client gets a `resized` event in order
+with the output, and those that only watch are redrawn once the size rests. Phones cannot resize.
 
 ## Setup sync
 

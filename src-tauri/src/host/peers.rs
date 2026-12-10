@@ -7,10 +7,11 @@ use crate::peers::{Event, Handle, Paired};
 use crate::proto::Frame;
 
 /// What may be asked of another computer for one of its terminals or workspaces.
-const FORWARDED: [&str; 14] = [
+const FORWARDED: [&str; 15] = [
     "term.attach",
     "term.detach",
     "term.input",
+    "term.resize",
     "term.send",
     "term.seen",
     "term.text",
@@ -417,6 +418,15 @@ impl Core {
                 let name = message["event"].as_str().unwrap_or("").to_string();
                 let mut data = message["data"].take();
                 match name.as_str() {
+                    "resized" => {
+                        rename(&mut data["tab"], id);
+                        let frame = Frame::Json(json!({"event": name, "data": data}));
+                        for c in self.clients.values() {
+                            if data["tab"].as_str().is_some_and(|t| c.attached.contains(t)) {
+                                let _ = c.out.send(frame.clone());
+                            }
+                        }
+                    }
                     "state" => {
                         peer.state = data;
                         self.peers_dirty = true;
@@ -487,15 +497,12 @@ impl Core {
             return Ok(false);
         };
         let tab = params["tab"].as_str().filter(|t| there(t).is_some());
-        if method == "term.resize" || method == "focus" {
-            if method == "focus" {
-                if let Some(c) = self.clients.get_mut(&client) {
-                    c.focus = tab.map(str::to_owned);
-                }
-                if let (Some(peer), Some((_, theirs))) = (self.peers.get(&id), tab.and_then(there))
-                {
-                    drop(peer.handle.request("term.seen", json!({"tab": theirs})));
-                }
+        if method == "focus" {
+            if let Some(c) = self.clients.get_mut(&client) {
+                c.focus = tab.map(str::to_owned);
+            }
+            if let (Some(peer), Some((_, theirs))) = (self.peers.get(&id), tab.and_then(there)) {
+                drop(peer.handle.request("term.seen", json!({"tab": theirs})));
             }
             self.answer(client, request.clone(), Ok(Value::Null));
             return Ok(true);

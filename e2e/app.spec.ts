@@ -288,6 +288,10 @@ test("another computer is shown as online and its terminals can be used", async 
   const there = (await app.focused())!;
   expect(there.startsWith("@")).toBe(true);
   await app.expectScreen(there, "first message");
+  const widthThere = async () => (await other!.call<any>("state")).tabs[first.tab].size[0];
+  await expect.poll(widthThere).toBeGreaterThan(80);
+  await app.type("'width ' + [Console]::WindowWidth");
+  await app.expectScreen(there, `width ${await widthThere()}`);
   await app.expectScreen(there, "from here 42");
 
   await other.stop();

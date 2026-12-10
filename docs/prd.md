@@ -262,7 +262,7 @@ where it was.
 - [ ] A client gets each agent's conversation as messages (user, agent, tool call) and new ones as
       they are written, and for a plain shell its output as text
 - [ ] A client gets the questions an agent asks on screen (permissions, menus) with their choices
-- [ ] A client never changes the size of a terminal
+- [ ] A phone never changes the size of a terminal
 - [ ] The protocol has a version; an app that is too old gets a clear message
 - [ ] Works with the window closed
 - [ ] Checks pass
@@ -355,7 +355,8 @@ Typical use: a MacBook works in the terminals of the Windows PC at home, and the
 - [ ] The sidebar lists the workspaces of every online computer under its name
 - [ ] Its terminals show their history and new output, and take input
 - [ ] Workspaces and tabs can be opened and closed there; closing a running agent asks first
-- [ ] The terminal keeps the size its own computer gave it; the other side never resizes it
+- [ ] A terminal has the size of the computer that last focused it or typed into it, and every view
+      shows that size
 - [ ] Its agents' waiting marks and notifications show here too
 - [ ] A computer never passes on the terminals of a third one
 - [ ] Browser tabs of another computer are named, not shown
@@ -422,7 +423,7 @@ computer without copying them.
 | FR-19 | With autostart (on by default), shellrunner starts at login and resumes every agent session in its place, without continuing its work |
 | FR-20 | While remote access is on, the computer does not go to sleep on its own |
 | FR-21 | Own computers pair with each other and show whether the others are online |
-| FR-22 | The terminals of a paired computer can be used from this one, without resizing them |
+| FR-22 | The terminals of a paired computer can be used from this one, in the size of whoever uses them |
 | FR-23 | Instructions, agents, skills, plugins and MCP servers of Claude Code and Codex are synced between paired computers, after consent |
 
 ## 5. Non-Goals

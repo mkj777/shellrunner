@@ -27,7 +27,7 @@ impl Core {
     }
 
     /// Whether this client is a paired computer; phones get no setup.
-    fn is_computer(&self, client: u64) -> bool {
+    pub(super) fn is_computer(&self, client: u64) -> bool {
         self.clients
             .get(&client)
             .and_then(|c| c.device.as_deref())

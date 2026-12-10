@@ -38,8 +38,8 @@ export interface TermOptions {
   windows: boolean;
   /** Whether the terminal itself runs on Windows. */
   conpty: boolean;
-  /** The size of a terminal another computer owns. */
-  fixedSize?: () => [number, number] | null;
+  /** The size the terminal has now, as far as the window knows. */
+  currentSize: () => [number, number] | null;
   fontSize: number;
   isAppShortcut: (e: KeyboardEvent) => boolean;
   onFocus: () => void;
@@ -88,12 +88,13 @@ export class TermView {
   private opened = false;
   private attached = false;
   private disposed = false;
-  private size = "";
+  /** The size the host last reported, as `cols x rows`. */
+  private hostSize = "";
   private fitQueued = false;
 
   constructor(private opts: TermOptions) {
     this.el = document.createElement("div");
-    this.el.className = opts.fixedSize ? "pane term foreign" : "pane term";
+    this.el.className = "pane term";
     this.el.dataset.tab = opts.tab;
     this.term = new Terminal({
       fontFamily: FONT,
@@ -116,7 +117,11 @@ export class TermView {
       e.preventDefault();
       this.opts.onContextMenu(this);
     });
-    this.el.addEventListener("focusin", () => this.opts.onFocus());
+    this.el.addEventListener("focusin", () => {
+      this.opts.onFocus();
+      this.fitNow(true);
+    });
+    this.el.addEventListener("mousedown", () => this.fitNow(true));
     new ResizeObserver(() => this.scheduleFit()).observe(this.el);
     live.add(this);
   }
@@ -130,7 +135,9 @@ export class TermView {
   }
 
   send(data: string, user = true) {
-    if (!this.disposed) call("term.input", { tab: this.tab, data, user }).catch(() => {});
+    if (this.disposed) return;
+    if (user && this.opened) this.fitNow(true);
+    call("term.input", { tab: this.tab, data, user }).catch(() => {});
   }
 
   mount() {
@@ -146,7 +153,8 @@ export class TermView {
       gl.onContextLoss(() => gl.dispose());
       this.term.loadAddon(gl);
     } catch {}
-    this.fitNow();
+    const known = this.opts.currentSize();
+    if (known) this.follow(...known);
     this.attach();
   }
 
@@ -154,6 +162,7 @@ export class TermView {
     try {
       await call("term.attach", { tab: this.tab });
       this.attached = true;
+      this.fitNow();
     } catch (e) {
       this.term.write(`\r\n\x1b[31m${e}\x1b[0m\r\n`);
     }
@@ -169,20 +178,22 @@ export class TermView {
     });
   }
 
-  private fitNow() {
-    if (this.disposed) return;
+  /** Takes the size the host reports, after the output that came before. */
+  follow(cols: number, rows: number) {
+    this.hostSize = `${cols}x${rows}`;
+    this.term.write("", () => {
+      if (!this.disposed && (cols !== this.term.cols || rows !== this.term.rows)) this.term.resize(cols, rows);
+    });
+  }
+
+  /** Asks for the size of this pane; `claim` when the user works here. */
+  private fitNow(claim = document.hasFocus()) {
+    if (this.disposed || !this.opened) return;
     this.snapCells();
     if (!this.el.offsetWidth || !this.el.offsetHeight) return;
-    if (this.opts.fixedSize) {
-      const [cols, rows] = this.opts.fixedSize() ?? [this.term.cols, this.term.rows];
-      if (cols !== this.term.cols || rows !== this.term.rows) this.term.resize(cols, rows);
-      return;
-    }
-    this.fit.fit();
-    const size = `${this.term.cols}x${this.term.rows}`;
-    if (size === this.size) return;
-    this.size = size;
-    call("term.resize", { tab: this.tab, cols: this.term.cols, rows: this.term.rows }).catch(() => (this.size = ""));
+    const fits = this.fit.proposeDimensions();
+    if (!fits || !fits.cols || !fits.rows || `${fits.cols}x${fits.rows}` === this.hostSize) return;
+    call("term.resize", { tab: this.tab, cols: fits.cols, rows: fits.rows, claim }).catch(() => {});
   }
 
   focus() {

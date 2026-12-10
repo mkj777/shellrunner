@@ -57,7 +57,7 @@ export function viewFor(tab: string): View | undefined {
       tab,
       windows,
       conpty: peerOf(t.peer)?.windows ?? windows,
-      fixedSize: t.peer ? () => app.host?.tabs[tab]?.size ?? null : undefined,
+      currentSize: () => app.host?.tabs[tab]?.size ?? null,
       fontSize: app.preferences.fontSize,
       isAppShortcut: (e) => shortcutFor(e) !== null,
       onFocus: () => focusView(tab),
@@ -81,7 +81,6 @@ export function pruneViews() {
       if (view.kind === "browser") queueMicrotask(changed);
     }
   for (const [tab, view] of views) {
-    if (view.kind === "term" && host.tabs[tab]?.peer) view.scheduleFit();
     const url = host.tabs[tab]?.url;
     if (view.kind !== "browser" || !url || browserUrls.get(tab) === url) continue;
     browserUrls.set(tab, url);
@@ -93,6 +92,11 @@ export function disposeViews() {
   for (const view of views.values()) view.dispose();
   views.clear();
   browserUrls.clear();
+}
+
+export function resizeView(tab: string, cols: number, rows: number) {
+  const view = views.get(tab);
+  if (view?.kind === "term") view.follow(cols, rows);
 }
 
 export function writeOutput(tab: string, data: Uint8Array) {

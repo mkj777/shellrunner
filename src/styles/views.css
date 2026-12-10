@@ -18,15 +18,13 @@
 .term-body {
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
   height: 100%;
-  overflow: hidden;
-}
-.term.foreign .term-body {
   overflow: auto;
+  scrollbar-width: none;
 }
 .term .xterm {
   flex: none;
+  margin-top: auto;
 }
 .term .xterm-viewport {
   background: transparent !important;

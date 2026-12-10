@@ -186,11 +186,37 @@ async fn the_terminals_of_another_computer_can_be_used() {
     assert!(a.wait(std::time::Duration::from_secs(20), shown).await);
     expect_text(&mut b, &theirs, "typed 42").await;
 
+    let resized = |c: &Client, tab: &str, cols: u64| {
+        c.events.iter().any(|e| {
+            e["event"] == "resized" && e["data"]["tab"] == tab && e["data"]["cols"] == cols
+        })
+    };
+    b.request("term.attach", json!({"tab": theirs}))
+        .await
+        .unwrap();
     a.request("term.resize", json!({"tab": tab, "cols": 40, "rows": 10}))
         .await
         .unwrap();
+    let wait = std::time::Duration::from_secs(10);
+    assert!(a.wait(wait, |c| resized(c, &tab, 40)).await);
+    assert!(b.wait(wait, |c| resized(c, &theirs, 40)).await);
     type_line(&mut b, &theirs, "'width ' + [Console]::WindowWidth").await;
-    expect_text(&mut b, &theirs, &format!("width {}", size[0])).await;
+    expect_text(&mut b, &theirs, "width 40").await;
+
+    let layout = json!({"tab": theirs, "cols": 100, "rows": 30, "claim": false});
+    b.request("term.resize", layout).await.unwrap();
+    type_line(&mut b, &theirs, "'still ' + [Console]::WindowWidth").await;
+    expect_text(&mut b, &theirs, "still 40").await;
+
+    b.request(
+        "term.resize",
+        json!({"tab": theirs, "cols": 90, "rows": 30}),
+    )
+    .await
+    .unwrap();
+    assert!(a.wait(wait, |c| resized(c, &tab, 90)).await);
+    type_line(&mut a, &tab, "'back ' + [Console]::WindowWidth").await;
+    expect_text(&mut b, &theirs, "back 90").await;
 
     let made = a
         .request("workspace.create", json!({"peer": id, "cwd": hb.work()}))

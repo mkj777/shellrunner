@@ -6,12 +6,13 @@ use crate::model::{Dir, Kind, Node, Tab};
 use crate::proto::{Frame, VERSION};
 
 /// What a paired phone may do.
-const REMOTE: [&str; 24] = [
+const REMOTE: [&str; 25] = [
     "hello",
     "state",
     "term.attach",
     "term.detach",
     "term.input",
+    "term.resize",
     "term.send",
     "term.text",
     "term.seen",
@@ -90,7 +91,10 @@ impl Core {
             self.hello(client, remote, params)
         } else if remote && !greeted {
             Err("This device is not paired".into())
-        } else if remote && !REMOTE.contains(&method.as_str()) {
+        } else if remote
+            && (!REMOTE.contains(&method.as_str())
+                || method == "term.resize" && !self.is_computer(client))
+        {
             Err("Only the computer itself may do this".into())
         } else {
             self.call(client, &method, params)
@@ -601,6 +605,7 @@ impl Core {
                 let (cols, rows) = term.screen.size();
                 let data = term.screen.snapshot();
                 if let Some(c) = self.clients.get_mut(&client) {
+                    let _ = c.out.send(super::resized(tab, cols, rows));
                     let _ = c.out.send(Frame::Output {
                         tab: tab.to_string(),
                         data,
@@ -611,6 +616,7 @@ impl Core {
             }
             "term.detach" => {
                 let tab = text(p, "tab")?;
+                self.stop_driving(client, Some(tab));
                 if let Some(c) = self.clients.get_mut(&client) {
                     c.attached.remove(tab);
                 }
@@ -662,13 +668,9 @@ impl Core {
                 let tab = text(p, "tab")?;
                 let size = |k: &str| p[k].as_u64().map(|n| n.clamp(2, 1000) as u16);
                 let (cols, rows) = size("cols").zip(size("rows")).ok_or("Size is missing")?;
-                let term = self.terms.get_mut(tab).ok_or("There is no such terminal")?;
-                if term.screen.size() != (cols, rows) {
-                    term.screen.resize(cols, rows);
-                    if let Some(pty) = &term.pty {
-                        pty.resize(cols, rows);
-                    }
-                    self.state_dirty = true;
+                let claim = p["claim"].as_bool().unwrap_or(true);
+                if !self.resize(client, tab, cols, rows, claim) {
+                    return Err("There is no such terminal".into());
                 }
                 ok
             }
