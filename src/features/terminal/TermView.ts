@@ -4,35 +4,34 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { call } from "./host";
-import { icons } from "./icons";
+import { call } from "../../infra/host";
 
 const QUERY_REPLY = /^\x1b\[([?>=]?[\d;]*[Rc]|0n)$/;
 const REPORT = /^\x1b(\[([IO]|<[\d;]+[Mm]|\??[\d;]*\$y)|\][\s\S]*(\x07|\x1b\\)|P[\s\S]*\x1b\\)$/;
 
-export const theme = {
-  background: "#1e1e1e",
-  foreground: "#d6d6d6",
-  cursor: "#d6d6d6",
-  cursorAccent: "#1e1e1e",
-  selectionBackground: "#3a4a63",
-  black: "#1e1e1e",
-  red: "#f27474",
-  green: "#7dd47d",
-  yellow: "#f0c454",
-  blue: "#6ab0f3",
-  magenta: "#c792ea",
-  cyan: "#66d9d9",
-  white: "#d6d6d6",
-  brightBlack: "#7a7a7a",
-  brightRed: "#ff8a8a",
-  brightGreen: "#94e494",
-  brightYellow: "#ffd76e",
-  brightBlue: "#86c1ff",
-  brightMagenta: "#d7a8ff",
-  brightCyan: "#7ee8e8",
-  brightWhite: "#ffffff",
-};
+const COLORS = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
+
+/** The terminal colours of the design tokens, as xterm wants them. */
+function theme(): Record<string, string> {
+  const probe = document.body.appendChild(document.createElement("i"));
+  const color = (token: string) => {
+    probe.style.color = `var(--term-${token})`;
+    return getComputedStyle(probe).color;
+  };
+  const out: Record<string, string> = {
+    background: color("background"),
+    foreground: color("foreground"),
+    cursor: color("cursor"),
+    cursorAccent: color("background"),
+    selectionBackground: color("selection"),
+  };
+  for (const name of COLORS) {
+    out[name] = color(name);
+    out[`bright${name[0].toUpperCase()}${name.slice(1)}`] = color(`bright-${name}`);
+  }
+  probe.remove();
+  return out;
+}
 
 export interface TermOptions {
   tab: string;
@@ -90,8 +89,6 @@ export class TermView {
   private attached = false;
   private disposed = false;
   private size = "";
-  private messages: { from: string; text: string; hint: string }[] = [];
-  private msgEl: HTMLElement | null = null;
   private fitQueued = false;
 
   constructor(private opts: TermOptions) {
@@ -106,7 +103,7 @@ export class TermView {
       cursorStyle: "bar",
       allowProposedApi: true,
       scrollback: 20000,
-      theme,
+      theme: theme(),
       windowsPty: opts.conpty ? { backend: "conpty", buildNumber: 26100 } : undefined,
     });
     this.term.loadAddon(this.fit);
@@ -190,47 +187,6 @@ export class TermView {
 
   focus() {
     this.term.focus();
-  }
-
-  showMessage(from: string, text: string, hint: string) {
-    this.messages.push({ from, text, hint });
-    this.renderMessages();
-  }
-
-  clearMessages() {
-    this.messages = [];
-    this.renderMessages();
-  }
-
-  private renderMessages() {
-    if (!this.messages.length) {
-      this.msgEl?.remove();
-      this.msgEl = null;
-      return;
-    }
-    if (!this.msgEl) {
-      this.msgEl = document.createElement("div");
-      this.msgEl.className = "pane-msgs";
-      this.msgEl.addEventListener("click", (e) => {
-        const close = (e.target as HTMLElement).closest<HTMLElement>("[data-msg-close]");
-        if (!close) return;
-        this.messages.splice(Number(close.dataset.msgClose), 1);
-        this.renderMessages();
-      });
-      this.el.appendChild(this.msgEl);
-    }
-    const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-    this.msgEl.innerHTML = this.messages
-      .slice(-3)
-      .map((m, i, shown) => {
-        const index = this.messages.length - shown.length + i;
-        return `<div class="pane-msg" role="status">
-        <div class="pane-msg-head"><span class="pane-msg-icon">${icons.message}</span><span class="pane-msg-from">${esc(m.from)}</span>
-          <button class="xb" data-msg-close="${index}" title="Hide">${icons.close}</button></div>
-        <div class="pane-msg-text">${esc(m.text)}</div>
-        <div class="pane-msg-hint">${esc(m.hint)}</div></div>`;
-      })
-      .join("");
   }
 
   setFontSize(px: number) {

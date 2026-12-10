@@ -5,11 +5,13 @@ import { App, Computer } from "./app";
 
 const app = new App();
 const page = () => app.page;
-const items = () => page().locator(".ws-list .ws-item");
+const items = () => page().locator("[data-ws-list] [data-ws]");
 const item = (name: string | RegExp) => items().filter({ hasText: name });
-const visible = () => page().locator(".ws-stage.visible");
-const tabs = () => visible().locator(".tab");
-const dialog = () => page().locator(".dialog");
+const visible = () => page().locator("[data-stage][data-visible]");
+const tabs = () => visible().getByRole("tab");
+const dialog = () => page().locator("[data-dialog]");
+const accounts = () => page().locator("[data-account]");
+const settingsTab = async (name: string) => dialog().getByRole("tab", { name }).click();
 
 /** Opens a workspace and returns its terminal once it has the focus. */
 async function newWorkspace(): Promise<string> {
@@ -40,15 +42,15 @@ test("a first start says what changes and touches nothing before consent", async
 });
 
 test("limits of every account show with a weekly forecast", async () => {
-  await expect(page().locator(".card")).toHaveCount(2);
-  await expect(page().locator(".card").first()).toContainText("41%");
-  await expect(page().locator(".limits-note")).toContainText("room to spare");
+  await expect(accounts()).toHaveCount(2);
+  await expect(accounts().first()).toContainText("41%");
+  await expect(page().locator("[data-forecast]")).toContainText("room to spare");
 });
 
 test("a new terminal runs PowerShell and takes input", async () => {
   await app.call("settings.set", { startDir: app.work });
   const tab = await newWorkspace();
-  await expect(item("work")).toHaveClass(/active/);
+  await expect(item("work")).toHaveAttribute("data-active");
   await app.expectScreen(tab, "work>");
   await app.type('"sum=$(40+2)"');
   await app.expectScreen(tab, "sum=42");
@@ -65,18 +67,19 @@ test("terminals outlive the window with their scrollback", async () => {
 
 test("workspaces are renamed, pinned and closed", async () => {
   await item("work").dblclick();
-  await page().locator(".ws-list input.rename").fill("Project");
+  await page().getByRole("textbox", { name: "New name" }).fill("Project");
   await page().keyboard.press("Enter");
   await expect(item("Project")).toBeVisible();
   await item("Project").click({ button: "right" });
   await page().getByRole("menuitem", { name: "Pin" }).click();
   await expect(items().first()).toContainText("Project");
-  await expect(item("Project").locator(".pin")).toBeVisible();
+  await expect(item("Project").locator("[data-pinned]")).toBeVisible();
   const count = await items().count();
   await page().getByRole("button", { name: "New workspace" }).click();
   await expect(items()).toHaveCount(count + 1);
   await items().last().hover();
-  await items().last().locator(".ws-close").click();
+  await items().last().hover();
+  await items().last().getByRole("button", { name: "Close" }).click();
   await expect(items()).toHaveCount(count);
 });
 
@@ -85,14 +88,16 @@ test("closing a workspace with a running agent asks first", async () => {
   const count = await items().count();
   await app.expectScreen(tab, ">");
   await app.type('$Host.UI.RawUI.WindowTitle = "$([char]0x2733) review"');
-  await expect(tabs().locator(".claude-ico")).toBeVisible();
+  await expect(tabs().locator('[data-provider="claude"]')).toBeVisible();
   await items().last().hover();
-  await items().last().locator(".ws-close").click();
+  await items().last().hover();
+  await items().last().getByRole("button", { name: "Close" }).click();
   await expect(dialog()).toContainText("An agent is still running there");
   await dialog().getByRole("button", { name: "Cancel" }).click();
   await expect(items()).toHaveCount(count);
   await items().last().hover();
-  await items().last().locator(".ws-close").click();
+  await items().last().hover();
+  await items().last().getByRole("button", { name: "Close" }).click();
   await dialog().getByRole("button", { name: "Close", exact: true }).last().click();
   await expect(items()).toHaveCount(count - 1);
 });
@@ -103,7 +108,7 @@ test("panes split, resize their terminals and keep detached ones running", async
   await app.type('"cols=$($Host.UI.RawUI.WindowSize.Width)"');
   const before = await app.number(first, /cols=(\d+)/);
   await visible().getByRole("button", { name: "Split right" }).click();
-  await expect(visible().locator(".group")).toHaveCount(2);
+  await expect(visible().locator("[data-pane]")).toHaveCount(2);
   await expect.poll(() => app.focused()).not.toBe(first);
   const second = await app.focused();
   await app.expectScreen(second, ">");
@@ -113,18 +118,18 @@ test("panes split, resize their terminals and keep detached ones running", async
   await app.type('"now=$($Host.UI.RawUI.WindowSize.Width)"');
   expect(await app.number(first, /now=(\d+)/)).toBeLessThan(before);
 
-  await visible().locator(`.tab[data-tab-id="${second}"]`).click({ button: "right" });
+  await visible().locator(`[data-tab-id="${second}"]`).click({ button: "right" });
   await page().getByRole("menuitem", { name: "Detach, keeps running" }).click();
-  await expect(visible().locator(".group")).toHaveCount(1);
-  await expect(page().locator(".detached .ws-item")).toHaveCount(1);
-  await page().locator(".detached .ws-item").click();
+  await expect(visible().locator("[data-pane]")).toHaveCount(1);
+  await expect(page().locator("[data-detached]")).toHaveCount(1);
+  await page().locator("[data-detached]").click();
   await expect(tabs()).toHaveCount(2);
   await app.expectScreen(second, "second=2");
 });
 
 test("a browser tab sits next to the terminal and takes links", async () => {
   await visible().getByRole("button", { name: "Open browser" }).click();
-  const bar = visible().locator(".pane.browser.visible .b-url");
+  const bar = visible().getByRole("textbox", { name: "Address" });
   await bar.fill(`${app.url}/page/one`);
   await bar.press("Enter");
   await expect(tabs().filter({ hasText: "Test page" })).toBeVisible();
@@ -169,39 +174,41 @@ test("a browser tab sits next to the terminal and takes links", async () => {
 
 test("a terminal that rings in another workspace gets a red number", async () => {
   await item("Project").click();
-  await visible().locator(".tab").first().click();
+  await tabs().first().click();
   const tab = await app.focused();
   await app.type("Start-Sleep 3; [Console]::Write([char]7)");
   await newWorkspace();
-  await expect(item("Project").locator(".badge")).toHaveText("1");
+  await expect(item("Project").locator("[data-badge]")).toHaveText("1");
   await item("Project").click();
   await page().locator(`.term[data-tab="${tab}"]`).click();
-  await expect(item("Project").locator(".badge")).toHaveCount(0);
+  await expect(item("Project").locator("[data-badge]")).toHaveCount(0);
 });
 
 test("accounts can be renamed, hidden and added", async () => {
   await page().getByRole("button", { name: "Settings" }).click();
+  await settingsTab("Accounts");
   const name = dialog().getByRole("textbox", { name: "Name of .claude2" });
   await name.fill("Team");
   await name.press("Enter");
-  await expect(page().locator(".card").filter({ hasText: "Team" })).toBeVisible();
-  await dialog().getByRole("checkbox", { name: "Show .claude2" }).uncheck();
-  await expect(page().locator(".card")).toHaveCount(1);
+  await expect(accounts().filter({ hasText: "Team" })).toBeVisible();
+  await dialog().getByRole("switch", { name: "Show .claude2" }).click();
+  await expect(accounts()).toHaveCount(1);
   await dialog().getByRole("button", { name: "Add account" }).click();
   await dialog().getByRole("textbox", { name: "Account name" }).fill("Work");
   await dialog().getByRole("button", { name: "Add and log in" }).click();
-  await expect(item(/^\s*Work\s*$/)).toHaveClass(/active/);
+  await expect(item(/^\s*Work\s*$/)).toHaveAttribute("data-active");
   await app.expectScreen(await app.focused(), "FAKE CLAUDE");
 });
 
 test("remote access is switched on in the settings and shows a QR code", async () => {
   await page().getByRole("button", { name: "Settings" }).click();
-  const toggle = dialog().getByRole("checkbox", { name: "Remote access" });
+  await settingsTab("Devices");
+  const toggle = dialog().getByRole("switch", { name: "Remote access" });
   await expect(toggle).not.toBeChecked();
-  await toggle.check();
+  await toggle.click();
   await expect(dialog()).toContainText("Listening on 127.0.0.1:");
   await dialog().getByRole("button", { name: "Pair a device" }).click();
-  await expect(dialog().locator(".qr svg")).toBeVisible();
+  await expect(dialog().locator("[data-qr] svg")).toBeVisible();
   await dialog().getByRole("button", { name: "Done" }).click();
   await app.call("remote.enable", { on: false });
 });
@@ -215,28 +222,30 @@ test("another computer is shown as online and its terminals can be used", async 
   const page = app.page;
 
   await page.getByRole("button", { name: "Settings" }).click();
+  await settingsTab("Devices");
   await dialog().getByRole("textbox", { name: "Pairing link" }).fill(url);
   await dialog().getByRole("button", { name: "Add computer" }).click();
-  await expect(dialog().locator(".computer")).toContainText("online");
+  await expect(dialog().locator("[data-computer]")).toContainText("online");
   await other.call("sync.enable", { on: true });
   mkdirSync(join(other.root, "home", ".claude"), { recursive: true });
   writeFileSync(join(other.root, "home", ".claude", "CLAUDE.md"), "from the other computer");
   writeFileSync(join(other.root, "home", ".claude.json"), JSON.stringify({ mcpServers: { mac: { command: "/Users/me/tool" } } }));
-  await dialog().getByRole("checkbox", { name: "Sync setup" }).check();
+  await settingsTab("Sync");
+  await dialog().getByRole("switch", { name: "Sync setup" }).click();
   await expect.poll(() => app.read(".claude", "CLAUDE.md")).toBe("from the other computer");
-  await expect(dialog().locator(".sync-note")).toContainText("mcp/mac");
+  await expect(dialog().locator("[data-sync-note]")).toContainText("mcp/mac");
   await dialog().getByRole("button", { name: "Close" }).click();
 
-  const head = page.locator(".peer-head");
-  await expect(head.locator(".dot.green")).toBeVisible();
-  const before = await page.locator(".ws-list .ws-item").count();
+  const head = page.locator("[data-peer]");
+  await expect(head.locator('[data-tone="ok"]')).toBeVisible();
+  const before = await page.locator("[data-ws]").count();
   await head.getByRole("button", { name: "New workspace there" }).click();
-  await expect(page.locator(".ws-list .ws-item")).toHaveCount(before + 1);
-  await expect(page.locator(".ws-title")).toContainText("·");
-  await page.locator(".ws-list .ws-item.active").hover();
-  await page.locator(".ws-list .ws-item.active").getByRole("button", { name: "Close" }).click();
-  await expect(page.locator(".ws-list .ws-item")).toHaveCount(before);
-  await page.locator(".ws-item", { hasText: "over there" }).click();
+  await expect(page.locator("[data-ws]")).toHaveCount(before + 1);
+  await expect(page.locator("[data-title]")).toContainText("·");
+  await page.locator("[data-ws][data-active]").hover();
+  await page.locator("[data-ws][data-active]").getByRole("button", { name: "Close" }).click();
+  await expect(page.locator("[data-ws]")).toHaveCount(before);
+  await page.locator("[data-ws]", { hasText: "over there" }).click();
   await expect(visible().locator(".pane.term.visible .xterm")).toBeVisible();
   await app.type("'from here ' + (40 + 2)");
   const there = (await app.focused())!;
@@ -244,14 +253,15 @@ test("another computer is shown as online and its terminals can be used", async 
   await app.expectScreen(there, "from here 42");
 
   await other.stop();
-  await expect(head.locator(".dot.grey")).toBeVisible({ timeout: 10_000 });
+  await expect(head.locator('[data-tone="off"]')).toBeVisible({ timeout: 10_000 });
   await expect(head).toContainText("offline");
-  await expect(head).toHaveAttribute("title", /last seen/);
-  await expect(page.locator(".ws-item", { hasText: "over there" })).toHaveCount(0);
+  await expect(head).toHaveAttribute("data-status", /last seen/);
+  await expect(page.locator("[data-ws]", { hasText: "over there" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Settings" }).click();
-  await dialog().locator(".computer").getByRole("button", { name: "Remove" }).click();
-  await expect(dialog().locator(".computer")).toHaveCount(0);
+  await settingsTab("Devices");
+  await dialog().locator("[data-computer]").getByRole("button", { name: "Remove" }).click();
+  await expect(dialog().locator("[data-computer]")).toHaveCount(0);
   await dialog().getByRole("button", { name: "Close" }).click();
   await expect(head).toHaveCount(0);
 });

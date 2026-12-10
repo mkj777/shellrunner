@@ -1,13 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { icons } from "./icons";
 
 export interface BrowserOptions {
   url: string;
   onChange: () => void;
   onFocus: () => void;
-  onClose: () => void;
 }
 
 const byLabel = new Map<string, BrowserView>();
@@ -29,15 +26,6 @@ export function syncBrowsers() {
 }
 window.addEventListener("resize", syncBrowsers);
 
-export function toUrl(input: string): string {
-  const s = input.trim();
-  if (!s) return "about:blank";
-  if (/^(https?|file|about):/i.test(s)) return s;
-  if (/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(s)) return `http://${s}`;
-  if (!/\s/.test(s) && /^[\w-]+(\.[\w-]+)+(:\d+)?(\/.*)?$/.test(s)) return `https://${s}`;
-  return `https://www.google.com/search?q=${encodeURIComponent(s)}`;
-}
-
 let counter = 0;
 
 export class BrowserView {
@@ -47,9 +35,9 @@ export class BrowserView {
   url: string;
   private pageTitle = "";
   private loading = false;
+  /** Where the address bar is drawn into. */
+  readonly bar: HTMLDivElement;
   private surface: HTMLDivElement;
-  private input: HTMLInputElement;
-  private reloadBtn: HTMLButtonElement;
   private created = false;
   private creating = false;
   private shown = true;
@@ -60,38 +48,9 @@ export class BrowserView {
     this.url = opts.url;
     this.el = document.createElement("div");
     this.el.className = "pane browser";
-    this.el.innerHTML = `
-      <div class="b-bar">
-        <button class="ib sm" data-b="back" title="Back">${icons.back}</button>
-        <button class="ib sm" data-b="forward" title="Forward">${icons.forward}</button>
-        <button class="ib sm" data-b="reload" title="Reload">${icons.refresh}</button>
-        <input class="input b-url" spellcheck="false" placeholder="Address or search" />
-        <button class="ib sm" data-b="external" title="Open in default browser">${icons.external}</button>
-        <button class="ib sm" data-b="close" title="Close browser">${icons.close}</button>
-      </div>
-      <div class="b-surface"></div>`;
-    this.surface = this.el.querySelector(".b-surface")!;
-    this.input = this.el.querySelector(".b-url")!;
-    this.reloadBtn = this.el.querySelector('[data-b="reload"]')!;
-    this.input.value = this.url;
-
-    this.el.addEventListener("click", (e) => {
-      const act = (e.target as HTMLElement).closest<HTMLElement>("[data-b]")?.dataset.b;
-      if (!act) return;
-      if (act === "external") openUrl(this.url);
-      else if (act === "close") this.opts.onClose();
-      else invoke("browser_action", { label: this.label, action: act }).catch(() => {});
-    });
-    this.input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        this.navigate(toUrl(this.input.value));
-        invoke("browser_focus", { label: this.label }).catch(() => {});
-      } else if (e.key === "Escape") {
-        this.input.value = this.url;
-        this.input.blur();
-      }
-    });
-    this.input.addEventListener("focus", () => this.input.select());
+    this.bar = this.el.appendChild(document.createElement("div"));
+    this.surface = this.el.appendChild(document.createElement("div"));
+    this.surface.className = "b-surface";
     this.el.addEventListener("pointerdown", () => this.opts.onFocus());
     new ResizeObserver(() => this.sync()).observe(this.surface);
   }
@@ -133,7 +92,7 @@ export class BrowserView {
       if (this.url !== opening) this.navigate(this.url);
       this.lastRect = "";
       this.sync();
-      if (this.url === "about:blank") this.input.focus();
+      if (this.url === "about:blank") this.focusAddress();
     } catch (err) {
       this.surface.textContent = String(err);
     } finally {
@@ -162,7 +121,6 @@ export class BrowserView {
 
   navigate(url: string) {
     this.url = url;
-    this.input.value = url;
     if (this.created) invoke("browser_navigate", { label: this.label, url }).catch((e) => console.warn(e));
     this.opts.onChange();
   }
@@ -170,8 +128,6 @@ export class BrowserView {
   setUrl(url: string, loading: boolean) {
     if (url) this.url = url;
     this.loading = loading;
-    this.reloadBtn.classList.toggle("spinning", loading);
-    if (document.activeElement !== this.input) this.input.value = this.url;
     this.opts.onChange();
   }
 
@@ -186,7 +142,11 @@ export class BrowserView {
 
   focus() {
     if (this.created) invoke("browser_focus", { label: this.label }).catch(() => {});
-    else this.input.focus();
+    else this.focusAddress();
+  }
+
+  private focusAddress() {
+    this.bar.querySelector("input")?.focus();
   }
 
   dispose() {

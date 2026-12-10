@@ -1,0 +1,49 @@
+.pane {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--canvas);
+}
+.pane:not(.visible) {
+  display: none;
+}
+.term {
+  padding: 6px 4px 10px 10px;
+}
+.term.dim {
+  opacity: 0.72;
+}
+.term-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 100%;
+  overflow: hidden;
+}
+.term.foreign .term-body {
+  overflow: auto;
+}
+.term .xterm {
+  flex: none;
+}
+.term .xterm-viewport {
+  background: transparent !important;
+  scrollbar-width: none;
+}
+.term .xterm-scrollable-element > .scrollbar {
+  display: none !important;
+}
+.browser {
+  display: flex;
+  flex-direction: column;
+}
+.browser:not(.visible) {
+  display: none;
+}
+.b-surface {
+  flex: 1;
+  min-height: 0;
+  background: var(--canvas);
+}

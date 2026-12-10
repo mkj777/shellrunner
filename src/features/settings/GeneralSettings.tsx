@@ -1,0 +1,72 @@
+import { open as pickPath } from "@tauri-apps/plugin-dialog";
+import { FolderOpen } from "lucide";
+import { setPreferences } from "../../app/commands";
+import { openDialog, showError, useApp } from "../../app/store";
+import { checkNow, installUpdate } from "../../app/updates";
+import type { SetupStatus } from "../../domain/types";
+import { call } from "../../infra/host";
+import { Button, IconButton } from "../../ui/Button";
+import { SettingRow } from "../../ui/Parts";
+import { Select } from "../../ui/Select";
+import { Switch } from "../../ui/Switch";
+import { TextField } from "../../ui/TextField";
+
+const FONT_SIZES = [12, 13, 14, 15, 16, 17, 18, 20].map((n) => ({ value: n, text: `${n} px` }));
+
+const set = (patch: { startDir?: string; autostart?: boolean }) => call("settings.set", patch).catch((e) => showError(String(e)));
+
+export function GeneralSettings() {
+  const { host, preferences, update } = useApp();
+  if (!host) return null;
+  const { startDir, autostart, consented } = host.settings;
+
+  const pickStartDir = async () => {
+    const dir = await pickPath({ directory: true, multiple: false, title: "Start folder for new workspaces" });
+    if (typeof dir === "string") await set({ startDir: dir });
+  };
+  const commit = (value: string) => value !== startDir && set({ startDir: value });
+
+  return (
+    <div className="divide-y divide-line">
+      <SettingRow title="Terminal font size">
+        <Select label="Font size" value={preferences.fontSize} options={FONT_SIZES} onChange={(fontSize) => setPreferences({ fontSize })} />
+      </SettingRow>
+      <SettingRow title="Start folder">
+        <TextField
+          key={startDir}
+          aria-label="Start folder"
+          className="w-64"
+          placeholder={host.home}
+          defaultValue={startDir}
+          onBlur={(e) => commit(e.currentTarget.value)}
+          onKeyDown={(e) => e.key === "Enter" && commit(e.currentTarget.value)}
+          trailing={<IconButton label="Choose folder" icon={FolderOpen} size="sm" className="mr-0.5" onClick={pickStartDir} />}
+        />
+      </SettingRow>
+      <SettingRow title="Start at login" hint="Resumes agent sessions">
+        <Switch label="Start at login" checked={autostart} onChange={(on) => set({ autostart: on })} />
+      </SettingRow>
+      <SettingRow title="Notifications" hint="When a terminal is done or asks">
+        <Switch label="Notifications" checked={preferences.notifications} onChange={(notifications) => setPreferences({ notifications })} />
+      </SettingRow>
+      <SettingRow title="Agent tools" hint={consented ? "Hooks and tools are set up" : "Agents cannot report yet"}>
+        {consented ? (
+          <Button onClick={() => call("setup.remove").catch((e) => showError(String(e)))}>Remove</Button>
+        ) : (
+          <Button variant="primary" onClick={() => call<SetupStatus>("setup.status").then((status) => openDialog({ kind: "setup", status, onSkip: () => {} }))}>
+            Set up
+          </Button>
+        )}
+      </SettingRow>
+      <SettingRow title="Version" hint={update.status ?? (update.current ? `shellrunner ${update.current}` : "shellrunner")}>
+        {update.version ? (
+          <Button variant="primary" disabled={update.installing} onClick={installUpdate}>
+            Install {update.version}
+          </Button>
+        ) : (
+          <Button onClick={checkNow}>Check for updates</Button>
+        )}
+      </SettingRow>
+    </div>
+  );
+}
