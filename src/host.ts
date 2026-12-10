@@ -62,6 +62,7 @@ export interface Peer {
   id: string;
   name: string;
   online: boolean;
+  windows: boolean;
   lastSeen: number;
   error: string | null;
   workspaces: Workspace[];

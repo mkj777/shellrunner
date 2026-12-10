@@ -166,7 +166,6 @@ async fn serve_client(stream: tokio::net::TcpStream, tx: Sender<Msg>) {
     if tx.send(connect).is_err() {
         return;
     }
-    // A phone in the background answers late, a computer pings every second.
     let mut patience = Duration::from_secs(30);
     let mut heard = Instant::now();
     let mut beat = tokio::time::interval(Duration::from_secs(2));

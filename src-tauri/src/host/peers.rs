@@ -83,12 +83,23 @@ fn rename_node(node: &mut Value, peer: &str) {
 }
 
 pub(super) fn computer_name() -> String {
-    std::env::var("COMPUTERNAME")
-        .or_else(|_| std::env::var("HOSTNAME"))
-        .unwrap_or_else(|_| "computer".into())
+    let name = std::env::var("COMPUTERNAME").unwrap_or_else(|_| {
+        std::process::Command::new("hostname")
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default()
+    });
+    let name: String = name
+        .trim()
+        .trim_end_matches(".local")
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
-        .collect()
+        .collect();
+    if name.is_empty() {
+        "computer".into()
+    } else {
+        name
+    }
 }
 
 /// The address, code and name in a pairing link.
@@ -309,6 +320,7 @@ impl Core {
                 "id": id,
                 "name": peer.saved.name,
                 "online": peer.online,
+                "windows": !peer.state["home"].as_str().is_some_and(|h| h.starts_with('/')),
                 "lastSeen": peer.saved.last_seen,
                 "error": peer.error,
                 "workspaces": workspaces,
@@ -332,7 +344,6 @@ impl Core {
             return Ok(false);
         };
         let tab = params["tab"].as_str().filter(|t| there(t).is_some());
-        // The other computer's terminals keep their size, and focus is this window's own.
         if method == "term.resize" || method == "focus" {
             if method == "focus" {
                 if let Some(c) = self.clients.get_mut(&client) {

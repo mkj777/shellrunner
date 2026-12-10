@@ -270,6 +270,7 @@ function viewFor(tab: string): View {
     const term: TermView = new TermView({
       tab,
       windows: !state!.home.startsWith("/"),
+      conpty: peerOf(t.peer)?.windows ?? !state!.home.startsWith("/"),
       fixedSize: t.peer ? () => state?.tabs[tab]?.size ?? null : undefined,
       fontSize: settings.fontSize,
       isAppShortcut: (e) => shortcutFor(e) !== null,

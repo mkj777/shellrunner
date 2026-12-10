@@ -37,6 +37,8 @@ export const theme = {
 export interface TermOptions {
   tab: string;
   windows: boolean;
+  /** Whether the terminal itself runs on Windows. */
+  conpty: boolean;
   /** The size of a terminal another computer owns; it is never resized from here. */
   fixedSize?: () => [number, number] | null;
   fontSize: number;
@@ -105,7 +107,7 @@ export class TermView {
       allowProposedApi: true,
       scrollback: 20000,
       theme,
-      windowsPty: opts.windows ? { backend: "conpty", buildNumber: 26100 } : undefined,
+      windowsPty: opts.conpty ? { backend: "conpty", buildNumber: 26100 } : undefined,
     });
     this.term.loadAddon(this.fit);
     this.term.loadAddon(new WebLinksAddon((e, uri) => (e.ctrlKey || e.metaKey ? openUrl(uri) : this.opts.onLink(uri))));
