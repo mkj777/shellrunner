@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 
 use super::{state_file, Core, Msg};
 use crate::bus;
-use crate::peers::{Event, Handle};
+use crate::peers::{Event, Handle, Paired};
 use crate::proto::Frame;
 
 /// What may be asked of another computer for one of its terminals or workspaces.
@@ -24,6 +24,7 @@ const FORWARDED: [&str; 14] = [
     "workspace.create",
 ];
 const IDS: [&str; 3] = ["tab", "workspace", "pane"];
+pub(super) const NOT_PAIRED: &str = "This device is not paired";
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase", default)]
@@ -33,6 +34,8 @@ pub struct Saved {
     address: String,
     token: String,
     last_seen: f64,
+    /// The device entry with which that computer uses this one.
+    device: String,
 }
 
 pub struct Peer {
@@ -42,6 +45,8 @@ pub struct Peer {
     online: bool,
     error: Option<String>,
     state: Value,
+    /// Paired a moment ago and not yet announced to the windows.
+    fresh: bool,
 }
 
 impl Drop for Peer {
@@ -125,7 +130,7 @@ fn as_code(input: &str) -> Option<String> {
 }
 
 /// Offers the code to every computer; the one that shows it answers with a token.
-async fn find(code: String) -> Result<(String, String, String), String> {
+async fn find(code: String, back: Option<Value>) -> Result<Paired, String> {
     let addresses = tokio::task::spawn_blocking(super::remote::tailnet_peers)
         .await
         .map_err(|e| e.to_string())?;
@@ -134,12 +139,8 @@ async fn find(code: String) -> Result<(String, String, String), String> {
     }
     let mut tries = tokio::task::JoinSet::new();
     for address in addresses {
-        let code = code.clone();
-        tries.spawn(async move {
-            crate::peers::pair(address.clone(), code, computer_name())
-                .await
-                .map(|(token, name)| (address, token, name))
-        });
+        let (code, back) = (code.clone(), back.clone());
+        tries.spawn(async move { crate::peers::pair(address, code, computer_name(), back).await });
     }
     while let Some(done) = tries.join_next().await {
         if let Ok(Ok(found)) = done {
@@ -150,7 +151,7 @@ async fn find(code: String) -> Result<(String, String, String), String> {
 }
 
 impl Core {
-    fn link(&mut self, saved: Saved) {
+    fn link(&mut self, saved: Saved, fresh: bool) {
         let tx = self.tx.clone();
         let id = saved.id.clone();
         let (handle, task) =
@@ -173,6 +174,7 @@ impl Core {
                 online: false,
                 error: None,
                 state: Value::Null,
+                fresh,
             },
         );
         self.peers_dirty = true;
@@ -181,7 +183,7 @@ impl Core {
     pub(super) fn start_peers(&mut self) {
         let saved: Vec<Saved> = bus::read_json(&state_file("peers.json")).unwrap_or_default();
         for peer in saved {
-            self.link(peer);
+            self.link(peer, false);
         }
     }
 
@@ -205,41 +207,133 @@ impl Core {
                 (Some(address), code)
             }
         };
+        let before = (self.settings.remote, self.settings.sync);
+        self.settings.remote = true;
+        self.settings.sync = true;
+        self.save_settings();
+        if self.remote_address().is_none() {
+            self.start_remote();
+        }
+        let (device, secret) = self.add_device("computer", "computer")?;
+        let back = self
+            .remote_address()
+            .map(|address| json!({"address": address, "token": secret}));
         let tx = self.tx.clone();
         self.runtime.spawn(async move {
             let paired = match target {
-                (None, code) => find(code).await,
-                (Some(address), code) => crate::peers::pair(address.clone(), code, computer_name())
-                    .await
-                    .map(|(token, name)| (address, token, name)),
+                (None, code) => find(code, back).await,
+                (Some(address), code) => {
+                    crate::peers::pair(address, code, computer_name(), back).await
+                }
             };
             let _ = tx.send(Msg::Run(Box::new(move |core| {
-                let result =
-                    paired.and_then(|(address, token, name)| core.paired(address, name, token));
+                let result = match paired {
+                    Ok(other) => core.paired_with(other, device),
+                    Err(error) => {
+                        core.revoke(&device);
+                        core.restore_access(before);
+                        Err(error)
+                    }
+                };
                 core.answer(client, request, result);
             })));
         });
         Ok(())
     }
 
-    fn paired(&mut self, address: String, name: String, token: String) -> Result<Value, String> {
+    fn restore_access(&mut self, (remote, sync): (bool, bool)) {
+        self.settings.remote = remote;
+        self.settings.sync = sync;
+        self.save_settings();
+        if !remote {
+            self.stop_remote();
+        }
+    }
+
+    fn paired_with(&mut self, other: Paired, device: String) -> Result<Value, String> {
+        let device = if other.both {
+            self.rename_device(&device, &other.name);
+            device
+        } else {
+            self.revoke(&device);
+            String::new()
+        };
+        self.paired(other.address, other.name, other.token, device)
+    }
+
+    /// Takes the way back from the computer that just entered the code shown here.
+    pub(super) fn pair_back(&mut self, client: u64, params: &Value) -> Result<Value, String> {
+        let (device, name) = self.coded_computer(client).ok_or("Enter a code first")?;
+        let field = |key: &str| params[key].as_str().ok_or("The way back is incomplete");
+        let (address, token) = (field("address")?.to_owned(), field("token")?.to_owned());
+        self.settings.sync = true;
+        self.save_settings();
+        self.paired(address, name, token, device)
+    }
+
+    fn paired(
+        &mut self,
+        address: String,
+        name: String,
+        token: String,
+        device: String,
+    ) -> Result<Value, String> {
         let old: Vec<String> = self
             .peers
             .values()
             .filter(|p| p.saved.address == address)
             .map(|p| p.saved.id.clone())
             .collect();
-        old.iter().for_each(|id| self.remove_peer(id));
+        for id in old {
+            let replaced = self.peers.get(&id).map(|p| p.saved.device.clone());
+            self.remove_peer(&id);
+            if let Some(replaced) = replaced.filter(|d| !d.is_empty() && *d != device) {
+                self.revoke(&replaced);
+            }
+        }
+        if !device.is_empty() {
+            let linked: Vec<String> = self.linked_devices().chain([device.clone()]).collect();
+            self.revoke_stale_computers(&name, &linked);
+        }
         let id = super::remote::secret(6)?;
-        self.link(Saved {
+        let saved = Saved {
             id: id.clone(),
             name,
             address,
             token,
             last_seen: bus::now(),
-        });
+            device,
+        };
+        self.link(saved, true);
         self.save_peers();
         Ok(json!({"peer": id}))
+    }
+
+    pub(super) fn linked_devices(&self) -> impl Iterator<Item = String> + '_ {
+        self.peers
+            .values()
+            .map(|p| p.saved.device.clone())
+            .filter(|d| !d.is_empty())
+    }
+
+    /// Ends both directions of the pairing with a computer.
+    pub(super) fn forget_peer(&mut self, id: &str) {
+        let device = self.peers.get(id).map(|p| p.saved.device.clone());
+        self.remove_peer(id);
+        if let Some(device) = device.filter(|d| !d.is_empty()) {
+            self.revoke(&device);
+        }
+    }
+
+    pub(super) fn forget_device(&mut self, device: &str) {
+        let peers: Vec<String> = self
+            .peers
+            .values()
+            .filter(|p| p.saved.device == device)
+            .map(|p| p.saved.id.clone())
+            .collect();
+        peers.iter().for_each(|id| self.remove_peer(id));
+        self.revoke(device);
     }
 
     pub(super) fn online_links(&self) -> Vec<(String, Handle)> {
@@ -266,7 +360,7 @@ impl Core {
     }
 
     /// An event for the windows of this computer.
-    fn tell_windows(&self, name: &str, data: Value) {
+    pub(super) fn tell_windows(&self, name: &str, data: Value) {
         let frame = Frame::Json(json!({"event": name, "data": data}));
         for c in self.clients.values().filter(|c| c.greeted && !c.remote) {
             let _ = c.out.send(frame.clone());
@@ -283,9 +377,17 @@ impl Core {
                 peer.error = None;
                 peer.saved.last_seen = bus::now();
                 self.peers_dirty = true;
+                let linked = std::mem::take(&mut peer.fresh)
+                    .then(|| json!({"peer": peer.saved.id, "name": peer.saved.name}));
+                if let Some(data) = linked {
+                    self.tell_windows("linked", data);
+                }
                 self.sync_now(None);
             }
             Event::Offline(why) => {
+                if why == NOT_PAIRED && !peer.saved.device.is_empty() {
+                    return self.forget_peer(id);
+                }
                 if !peer.online && peer.error.as_deref() == Some(&why) {
                     return;
                 }

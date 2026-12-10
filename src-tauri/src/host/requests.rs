@@ -6,7 +6,7 @@ use crate::model::{Dir, Kind, Node, Tab};
 use crate::proto::{Frame, VERSION};
 
 /// What a paired phone may do.
-const REMOTE: [&str; 23] = [
+const REMOTE: [&str; 24] = [
     "hello",
     "state",
     "term.attach",
@@ -30,6 +30,7 @@ const REMOTE: [&str; 23] = [
     "tab.rename",
     "sync.list",
     "sync.get",
+    "peer.back",
 ];
 
 fn text<'a>(p: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -652,8 +653,9 @@ impl Core {
                 self.sync_now(None);
                 ok
             }
+            "peer.back" => self.pair_back(client, p),
             "peer.remove" => {
-                self.remove_peer(text(p, "peer")?);
+                self.forget_peer(text(p, "peer")?);
                 ok
             }
             "term.resize" => {
@@ -716,7 +718,7 @@ impl Core {
                 self.settings.remote = flag(p, "on");
                 self.save_settings();
                 if self.settings.remote {
-                    self.start_remote();
+                    self.retry_remote();
                 } else {
                     self.stop_remote();
                 }
@@ -725,7 +727,7 @@ impl Core {
             "remote.pair" => self.pair(),
             "remote.devices" => Ok(self.devices()),
             "remote.revoke" => {
-                self.revoke(text(p, "device")?);
+                self.forget_device(text(p, "device")?);
                 ok
             }
             "host.info" => {

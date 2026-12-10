@@ -337,12 +337,13 @@ Typical use: a MacBook works in the terminals of the Windows PC at home, and the
 **Acceptance Criteria:**
 - [ ] A computer is added by typing the 6-digit code the other one shows; it is found in the tailnet,
       and the code works once and stops after 5 wrong tries
-- [ ] Each direction is paired on its own: adding B on A lets A use B, not B use A
+- [ ] One code pairs both directions: after entering B's code on A, each can use the other
+- [ ] Both computers say that they are connected and show the comparison of their setups
 - [ ] The window and the settings show every paired computer as online or offline, and when it was
       last seen; offline within 6 seconds after its session host is gone
 - [ ] Devices that may reach this computer show whether they are connected right now
 - [ ] A computer with another protocol version says that it needs an update
-- [ ] Removing a computer ends the link at once
+- [ ] Removing a computer on either side ends both directions at once
 - [ ] The link works with the window closed
 - [ ] Checks pass
 - [ ] Verified in the app
@@ -366,7 +367,8 @@ Typical use: a MacBook works in the terminals of the Windows PC at home, and the
 computer without copying them.
 
 **Acceptance Criteria:**
-- [ ] Off until switched on, on both computers; switching it on says what is synced
+- [ ] Off until two computers are paired or it is switched on; pairing switches it on at both ends
+      and says what is shared
 - [ ] Comparing comes first: switching it on copies nothing. Syncing automatically is its own
       switch, off until switched on
 - [ ] A comparison lists every entry of both computers with what differs, can be searched and

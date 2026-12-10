@@ -319,7 +319,7 @@ impl Core {
                 .devices
                 .iter_mut()
                 .find(|d| d.hash == hashed)
-                .ok_or("This device is not paired")?
+                .ok_or(super::peers::NOT_PAIRED)?
         } else {
             let code = params["code"].as_str().unwrap_or("");
             let valid = self
@@ -335,7 +335,6 @@ impl Core {
                 return Err("This pairing code does not work (any more)".into());
             }
             self.remote.code = None;
-            let fresh = secret(32)?;
             let name: String = params["name"]
                 .as_str()
                 .unwrap_or("Phone")
@@ -343,18 +342,21 @@ impl Core {
                 .filter(|c| !c.is_control())
                 .take(60)
                 .collect();
-            self.remote.devices.push(Device {
-                id: secret(8)?,
-                name,
-                kind: match params["kind"].as_str() {
-                    Some("computer") => "computer".into(),
-                    _ => "phone".into(),
-                },
-                hash: hash(&fresh),
-                last_used: now,
-            });
+            let kind = match params["kind"].as_str() {
+                Some("computer") => "computer",
+                _ => "phone",
+            };
+            let (id, fresh) = self.add_device(&name, kind)?;
             token = Some(fresh);
-            self.remote.devices.last_mut().ok_or("No device")?
+            if let Some(c) = self.clients.get_mut(&client) {
+                c.coded = true;
+            }
+            self.tell_windows("paired", json!({"name": name, "kind": kind}));
+            self.remote
+                .devices
+                .iter_mut()
+                .find(|d| d.id == id)
+                .ok_or("No device")?
         };
         device.last_used = now;
         let id = device.id.clone();
@@ -366,7 +368,62 @@ impl Core {
         Ok(json!({"token": token, "name": super::peers::computer_name()}))
     }
 
+    /// Registers a device and returns its id and the token it gets in with.
+    pub(super) fn add_device(
+        &mut self,
+        name: &str,
+        kind: &str,
+    ) -> Result<(String, String), String> {
+        let (id, token) = (secret(8)?, secret(32)?);
+        self.remote.devices.push(Device {
+            id: id.clone(),
+            name: name.into(),
+            kind: kind.into(),
+            hash: hash(&token),
+            last_used: bus::now(),
+        });
+        self.remote.store();
+        self.state_dirty = true;
+        Ok((id, token))
+    }
+
+    pub(super) fn rename_device(&mut self, id: &str, name: &str) {
+        if let Some(d) = self.remote.devices.iter_mut().find(|d| d.id == id) {
+            d.name = name.into();
+            self.remote.store();
+            self.state_dirty = true;
+        }
+    }
+
+    /// Id and name of the computer that just came in with a code; only once.
+    pub(super) fn coded_computer(&mut self, client: u64) -> Option<(String, String)> {
+        let c = self.clients.get_mut(&client)?;
+        if !std::mem::take(&mut c.coded) {
+            return None;
+        }
+        let id = c.device.clone()?;
+        let device = self.remote.devices.iter().find(|d| d.id == id)?;
+        (device.kind == "computer").then(|| (id, device.name.clone()))
+    }
+
+    /// Drops what an earlier pairing of the same computer left behind.
+    pub(super) fn revoke_stale_computers(&mut self, name: &str, keep: &[String]) {
+        let stale: Vec<String> = self
+            .remote
+            .devices
+            .iter()
+            .filter(|d| d.kind == "computer" && d.name == name && !keep.contains(&d.id))
+            .map(|d| d.id.clone())
+            .collect();
+        stale.iter().for_each(|id| self.revoke(id));
+    }
+
+    pub(super) fn remote_address(&self) -> Option<String> {
+        self.remote.address.clone()
+    }
+
     pub(super) fn devices(&self) -> Value {
+        let linked: Vec<String> = self.linked_devices().collect();
         self.remote
             .devices
             .iter()
@@ -376,7 +433,7 @@ impl Core {
                     .values()
                     .any(|c| c.device.as_deref() == Some(d.id.as_str()));
                 json!({"id": d.id, "name": d.name, "kind": d.kind, "online": online,
-                    "lastUsed": d.last_used})
+                    "lastUsed": d.last_used, "linked": linked.contains(&d.id)})
             })
             .collect()
     }
@@ -404,6 +461,7 @@ impl Core {
     pub(super) fn revoke(&mut self, device: &str) {
         self.remote.devices.retain(|d| d.id != device);
         self.remote.store();
+        self.state_dirty = true;
         self.clients
             .retain(|_, c| c.device.as_deref() != Some(device));
     }

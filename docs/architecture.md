@@ -151,8 +151,11 @@ phone or a computer is fixed when it pairs; only computers may ask for the setup
 
 A computer is a client of another one's host, over the same protocol as a phone. It is added by the
 code alone, which is offered to every online computer of the tailnet. The link lives in
-the host, so it works with the window closed. Each direction is paired on its own; the token is
-kept in `peers.json` in the data folder. Both sides ping every second or two; after four to six
+the host, so it works with the window closed. One code pairs both directions: the computer
+that entered it sends the accepting one, and only it, its address and a new token (`peer.back`).
+Pairing switches remote access on where the code is entered and setup sharing on at both ends;
+syncing automatically stays off. Removing the computer on one side ends both directions. The token
+is kept in `peers.json` in the data folder. Both sides ping every second or two; after four to six
 seconds of silence the other counts as offline and the link is retried every second.
 
 The host adds the other computer's workspaces and tabs to the state of its own window, with ids

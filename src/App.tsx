@@ -28,7 +28,7 @@ function DialogHost() {
     case "account":
       return <AddAccountDialog />;
     case "compare":
-      return <CompareDialog />;
+      return <CompareDialog key={dialog.peer} first={dialog.peer} connected={dialog.connected} />;
     case "setup":
       return <SetupDialog status={dialog.status} />;
     case "pair":

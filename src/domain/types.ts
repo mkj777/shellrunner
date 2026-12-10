@@ -72,6 +72,8 @@ export interface Device {
   kind: "phone" | "computer";
   online: boolean;
   lastUsed: number;
+  /** Whether this computer can be used from here as well. */
+  linked: boolean;
 }
 
 export interface SyncNote {

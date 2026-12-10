@@ -126,11 +126,12 @@ async fn nothing_is_synced_until_both_computers_switch_it_on() {
     let mut a = ha.connect().await;
     let mut b = hb.connect().await;
     lets_in(&mut b, &mut a).await;
+    b.request("sync.auto", json!({"on": true})).await.unwrap();
+    a.request("sync.enable", json!({"on": false}))
+        .await
+        .unwrap();
     sync(&mut b).await;
-    assert_eq!(read(&hb, ".claude/CLAUDE.md"), "");
-    b.request("sync.enable", json!({"on": true})).await.unwrap();
-    sync(&mut b).await;
-    assert_eq!(read(&hb, ".claude/CLAUDE.md"), "", "a has not agreed");
+    assert_eq!(read(&hb, ".claude/CLAUDE.md"), "", "a has switched it off");
     a.request("sync.enable", json!({"on": true})).await.unwrap();
     sync(&mut b).await;
     assert_eq!(read(&hb, ".claude/CLAUDE.md"), "be brief");

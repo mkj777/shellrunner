@@ -50,6 +50,8 @@ struct Client {
     remote: bool,
     greeted: bool,
     device: Option<String>,
+    /// Came in with a pairing code and may still send the way back.
+    coded: bool,
     attached: HashSet<String>,
     focus: Option<String>,
     chat: Option<Watched>,
@@ -651,6 +653,7 @@ impl Core {
                         remote,
                         greeted: false,
                         device: None,
+                        coded: false,
                         attached: HashSet::new(),
                         focus: None,
                         chat: None,

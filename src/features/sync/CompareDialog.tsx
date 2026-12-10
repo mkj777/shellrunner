@@ -53,10 +53,10 @@ function IgnoredList({ title, list }: { title: string; list: Ignored[] }) {
 }
 
 /** Both setups next to each other; copies only what is selected. */
-export function CompareDialog() {
+export function CompareDialog({ first, connected }: { first?: string; connected?: string }) {
   const { host } = useApp();
   const peers = host?.peers ?? [];
-  const [peer, setPeer] = useState(() => (peers.find((p) => p.online) ?? peers[0])?.id);
+  const [peer, setPeer] = useState(() => first ?? (peers.find((p) => p.online) ?? peers[0])?.id);
   const [found, setFound] = useState<Comparison | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string | null>(null);
@@ -133,6 +133,7 @@ export function CompareDialog() {
         </div>
         <IconButton label="Compare again" icon={RefreshCw} onClick={load} />
       </div>
+      {connected && <p data-connected className="m-0 shrink-0 border-b border-line px-3 py-1.5 text-sm text-ok">Connected to {connected}. Nothing is copied until you pick it.</p>}
       {error && <p className="m-0 shrink-0 border-b border-line px-3 py-1.5 text-sm text-danger">{error}</p>}
       {!peer && <p className="m-0 shrink-0 border-b border-line px-3 py-1.5 text-sm text-ink-muted">No other computer yet. This is what was detected here.</p>}
       {skipped.length > 0 && (

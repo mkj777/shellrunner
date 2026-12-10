@@ -42,6 +42,11 @@ function onEvent(name: string, data: any) {
     adopt(data);
     ensureWorkspace();
     changedSoon();
+  } else if (name === "paired") {
+    if (app.dialog?.kind === "pair") openDialog({ ...app.dialog, connected: data.name });
+  } else if (name === "linked") {
+    const open = app.dialog?.kind;
+    if (!open || open === "settings" || open === "pair" || open === "compare") openDialog({ kind: "compare", peer: data.peer, connected: data.name });
   } else if (name === "notify") {
     if (notifyAllowed && app.preferences.notifications && (data.always || !document.hasFocus())) sendNotification({ title: data.title, body: data.body });
   } else if (name === "message") {

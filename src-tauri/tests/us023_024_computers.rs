@@ -94,8 +94,65 @@ async fn a_pairing_link_works_once_and_removing_ends_the_link() {
 
     until(&mut b, "connected", |s| s["devices"][0]["online"] == true).await;
     a.request("peer.remove", json!({"peer": id})).await.unwrap();
-    assert!(state(&mut a).await["peers"].as_array().unwrap().is_empty());
-    until(&mut b, "link ended", |s| s["devices"][0]["online"] == false).await;
+    let s = state(&mut a).await;
+    assert!(s["peers"].as_array().unwrap().is_empty());
+    assert!(s["devices"].as_array().unwrap().is_empty());
+    until(&mut b, "forgotten", |s| {
+        s["devices"].as_array().unwrap().is_empty() && s["peers"].as_array().unwrap().is_empty()
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn one_code_pairs_both_computers() {
+    let (ha, hb) = (computer(), computer());
+    let mut a = ha.connect().await;
+    let mut b = hb.connect().await;
+    a.request("workspace.create", json!({"cwd": ha.work()}))
+        .await
+        .unwrap();
+    pair(&mut a, &mut b).await;
+    let s = until(&mut b, "the workspaces of a", |s| {
+        !s["peers"][0]["workspaces"][0].is_null()
+    })
+    .await;
+    assert_eq!(s["devices"].as_array().unwrap().len(), 1);
+    assert_eq!(s["devices"][0]["linked"], true);
+    let named = |events: &std::collections::VecDeque<Value>, name: &str| {
+        events.iter().any(|e| e["event"] == name)
+    };
+    assert!(named(&b.events, "paired"), "the code shower hears of it");
+    assert!(named(&b.events, "linked"));
+    assert!(named(&a.events, "linked"));
+    for c in [&mut a, &mut b] {
+        let sync = state(c).await["sync"].clone();
+        assert_eq!((&sync["on"], &sync["auto"]), (&json!(true), &json!(false)));
+    }
+
+    pair(&mut b, &mut a).await;
+    for c in [&mut a, &mut b] {
+        let s = until(c, "online again", |s| s["peers"][0]["online"] == true).await;
+        assert_eq!(s["peers"].as_array().unwrap().len(), 1);
+        assert_eq!(s["devices"].as_array().unwrap().len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn a_wrong_code_leaves_nothing_behind() {
+    let (ha, hb) = (computer(), computer());
+    let mut a = ha.connect().await;
+    let mut b = hb.connect().await;
+    let link = link(&mut b).await;
+    let wrong = link.split("code=").next().unwrap().to_string() + "code=000000x";
+    assert!(a.request("peer.add", json!({"code": wrong})).await.is_err());
+    for c in [&mut a, &mut b] {
+        let s = state(c).await;
+        assert!(s["peers"].as_array().unwrap().is_empty());
+        assert!(s["devices"].as_array().unwrap().is_empty());
+    }
+    let s = state(&mut a).await;
+    assert_eq!(s["remote"]["enabled"], false);
+    assert_eq!(s["sync"]["on"], false);
 }
 
 #[tokio::test]

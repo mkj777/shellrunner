@@ -118,13 +118,18 @@ async fn hello(socket: &mut Socket, mut auth: Value) -> Answer {
         .send(message(1, "hello", auth))
         .await
         .map_err(|_| gone())?;
+    answer_to(socket, 1).await
+}
+
+async fn answer_to(socket: &mut Socket, id: u64) -> Answer {
+    let gone = || "The connection was closed".to_string();
     let answer = async {
         while let Some(incoming) = read(socket).await {
             let Message::Text(text) = incoming else {
                 continue;
             };
             let v: Value = serde_json::from_str(text.as_str()).map_err(|e| e.to_string())?;
-            if v["id"] == 1 {
+            if v["id"] == id {
                 return match v["error"].as_str() {
                     Some(e) => Err(e.to_string()),
                     None => Ok(v["ok"].clone()),
@@ -138,14 +143,37 @@ async fn hello(socket: &mut Socket, mut auth: Value) -> Answer {
         .map_err(|_| "No answer".to_string())?
 }
 
-/// Trades a pairing code for a lasting token; also gives the other computer's name.
-pub async fn pair(address: String, code: String, name: String) -> Result<(String, String), String> {
+pub struct Paired {
+    pub address: String,
+    pub name: String,
+    pub token: String,
+    /// Whether the other computer can use this one as well.
+    pub both: bool,
+}
+
+/// Trades a pairing code for a lasting token and hands `back`, the way to this
+/// computer, to the one that accepted the code.
+pub async fn pair(
+    address: String,
+    code: String,
+    name: String,
+    back: Option<Value>,
+) -> Result<Paired, String> {
     let mut socket = open(&address).await?;
     let ok = hello(&mut socket, json!({"code": code, "name": name})).await?;
-    let _ = socket.close(None).await;
     let token = ok["token"].as_str().ok_or("The computer gave no token")?;
-    let other = ok["name"].as_str().unwrap_or(&address);
-    Ok((token.to_owned(), other.to_owned()))
+    let mut both = false;
+    if let Some(back) = back {
+        let sent = socket.send(message(2, "peer.back", back)).await;
+        both = sent.is_ok() && answer_to(&mut socket, 2).await.is_ok();
+    }
+    let _ = socket.close(None).await;
+    Ok(Paired {
+        name: ok["name"].as_str().unwrap_or(&address).to_owned(),
+        token: token.to_owned(),
+        address,
+        both,
+    })
 }
 
 /// One connection, from hello until it breaks.

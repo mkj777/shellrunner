@@ -235,7 +235,12 @@ test.afterEach(async () => {
 test("another computer is shown as online and its terminals can be used", async () => {
   other = new Computer();
   await other.start();
-  await other.call("workspace.create", { cwd: join(other.root, "work"), name: "over there" });
+  const first = await other.call<{ tab: string }>("workspace.create", { cwd: join(other.root, "work"), name: "over there" });
+  await other.call("term.input", { tab: first.tab, data: "'first ' + 'message'\r", user: true });
+  mkdirSync(join(other.root, "home", ".claude", "agents"), { recursive: true });
+  writeFileSync(join(other.root, "home", ".claude", "CLAUDE.md"), "from the other computer");
+  writeFileSync(join(other.root, "home", ".claude.json"), JSON.stringify({ mcpServers: { mac: { command: "/Users/me/tool" } } }));
+  writeFileSync(join(other.root, "home", ".claude", "agents", "review.md"), "reviews");
   await other.call("remote.enable", { on: true });
   const { code } = await other.call<{ code: string }>("remote.pair");
   const page = app.page;
@@ -244,18 +249,9 @@ test("another computer is shown as online and its terminals can be used", async 
   await settingsTab("Devices");
   await dialog().getByRole("textbox", { name: "Pairing code" }).fill(code);
   await dialog().getByRole("button", { name: "Add computer" }).click();
-  await expect(dialog().locator("[data-computer]")).toContainText("online");
-  await other.call("sync.enable", { on: true });
-  mkdirSync(join(other.root, "home", ".claude"), { recursive: true });
-  writeFileSync(join(other.root, "home", ".claude", "CLAUDE.md"), "from the other computer");
-  writeFileSync(join(other.root, "home", ".claude.json"), JSON.stringify({ mcpServers: { mac: { command: "/Users/me/tool" } } }));
-  mkdirSync(join(other.root, "home", ".claude", "agents"), { recursive: true });
-  writeFileSync(join(other.root, "home", ".claude", "agents", "review.md"), "reviews");
-  await settingsTab("Sync");
-  await dialog().getByRole("switch", { name: "Share setup" }).click();
-  await expect(dialog().getByRole("switch", { name: "Share setup" })).toBeChecked();
+  await expect(dialog().locator("[data-connected]")).toContainText("Connected to");
+  await expect.poll(async () => (await other!.call<any>("state")).peers[0]?.workspaces.length ?? 0).toBeGreaterThan(0);
   expect(app.read(".claude", "CLAUDE.md")).toBe("");
-  await dialog().getByRole("button", { name: "Compare…" }).click();
 
   const unit = (name: string) => dialog().locator("[data-unit]", { hasText: name });
   await expect(unit("CLAUDE.md")).toContainText("New there");
@@ -291,6 +287,7 @@ test("another computer is shown as online and its terminals can be used", async 
   await app.type("'from here ' + (40 + 2)");
   const there = (await app.focused())!;
   expect(there.startsWith("@")).toBe(true);
+  await app.expectScreen(there, "first message");
   await app.expectScreen(there, "from here 42");
 
   await other.stop();
@@ -307,9 +304,27 @@ test("another computer is shown as online and its terminals can be used", async 
   await expect(head).toHaveCount(0);
 });
 
+test("the computer that shows the code says who connected and can use that one too", async () => {
+  other = new Computer();
+  await other.start();
+  await other.call("workspace.create", { cwd: join(other.root, "work"), name: "came to me" });
+  const page = app.page;
+  await page.getByRole("button", { name: "Settings" }).click();
+  await settingsTab("Devices");
+  const access = dialog().getByRole("switch", { name: "Remote access" });
+  if (!(await access.isChecked())) await access.click();
+  await dialog().getByRole("button", { name: "Pair a device" }).click();
+  const code = (await dialog().locator("[data-code]").innerText()).replace(/\s/g, "");
+  const address = (await dialog().getByText(/127\.0\.0\.1:\d+/).last().innerText()).trim();
+  await other.call("peer.add", { code: `shellrunner://pair?address=${address}&code=${code}` });
+  await expect(dialog().locator("[data-connected]")).toContainText("Connected to");
+  await dialog().getByRole("button", { name: "Close", exact: true }).first().click();
+  await expect(page.locator("[data-ws]", { hasText: "came to me" })).toBeVisible();
+});
+
 test("everything comes back after the session host restarts", async () => {
   const before = await app.state();
-  const names = before.workspaces.map((w: any) => w.name);
+  const names = before.workspaces.filter((w: any) => !w.id.startsWith("@")).map((w: any) => w.name);
   await app.call("host.shutdown");
   await app.closeWindow();
   await app.open();
