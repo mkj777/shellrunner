@@ -12,6 +12,7 @@ pub struct Settings {
     pub consented: bool,
     pub allow_tools: bool,
     pub remote: bool,
+    pub sync: bool,
 }
 
 impl Default for Settings {
@@ -25,6 +26,7 @@ impl Default for Settings {
             consented: false,
             allow_tools: false,
             remote: false,
+            sync: false,
         }
     }
 }

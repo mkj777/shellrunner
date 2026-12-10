@@ -190,7 +190,16 @@ impl Core {
         Ok(json!({"peer": id}))
     }
 
+    pub(super) fn online_links(&self) -> Vec<(String, Handle)> {
+        self.peers
+            .values()
+            .filter(|p| p.online)
+            .map(|p| (p.saved.id.clone(), p.handle.clone()))
+            .collect()
+    }
+
     pub(super) fn remove_peer(&mut self, id: &str) {
+        let _ = std::fs::remove_file(state_file("sync").join(format!("{id}.json")));
         self.peers.remove(id);
         self.drop_attachments(id);
         self.save_peers();
@@ -222,6 +231,7 @@ impl Core {
                 peer.error = None;
                 peer.saved.last_seen = bus::now();
                 self.state_dirty = true;
+                self.sync_now(None);
             }
             Event::Offline(why) => {
                 if !peer.online && peer.error.as_deref() == Some(&why) {

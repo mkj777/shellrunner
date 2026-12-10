@@ -86,7 +86,8 @@ async fn a_pairing_link_works_once_and_removing_ends_the_link() {
     let link = link(&mut b).await;
     let id = a.request("peer.add", json!({"link": link})).await.unwrap()["peer"].clone();
     let used = c.request("peer.add", json!({"link": link})).await;
-    assert!(used.unwrap_err().contains("pairing code"));
+    let refused = used.unwrap_err();
+    assert!(refused.contains("pairing code"), "{refused}");
     assert!(state(&mut c).await["peers"].as_array().unwrap().is_empty());
     let bad = c.request("peer.add", json!({"link": "https://x"})).await;
     assert!(bad.is_err());

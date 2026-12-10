@@ -18,6 +18,7 @@ mod screen;
 mod settings;
 mod shells;
 mod spawn;
+pub mod sync;
 mod term;
 
 pub fn agent(args: &[String]) -> i32 {

@@ -342,6 +342,13 @@ impl Core {
             .collect()
     }
 
+    pub(super) fn is_computer_device(&self, id: &str) -> bool {
+        self.remote
+            .devices
+            .iter()
+            .any(|d| d.id == id && d.kind == "computer")
+    }
+
     /// Notes when a device was last there.
     pub(super) fn left(&mut self, device: Option<String>) {
         let Some(id) = device else {

@@ -4,6 +4,7 @@ mod peers;
 mod remote;
 mod requests;
 mod server;
+mod sync;
 mod usage;
 
 use serde_json::{json, Value};
@@ -122,6 +123,7 @@ pub struct Core {
     exhausted: HashMap<String, f64>,
     remote: remote::Remote,
     peers: HashMap<String, peers::Peer>,
+    sync: sync::Syncing,
     bus: Bus,
     home: String,
     state_dirty: bool,
@@ -159,6 +161,7 @@ impl Core {
             ticks: 0,
             set_up: Vec::new(),
             peers: HashMap::new(),
+            sync: Default::default(),
             stop: false,
         }
     }
@@ -394,6 +397,7 @@ impl Core {
         if !remote {
             state["devices"] = self.devices();
             self.add_peers(&mut state);
+            state["sync"] = self.sync_state();
         }
         state
     }
@@ -609,6 +613,9 @@ impl Core {
         if self.ticks.is_multiple_of(30) {
             self.refresh_accounts();
             self.keep_accounts_set_up();
+        }
+        if self.ticks.is_multiple_of(sync::EVERY) {
+            self.sync_now(None);
         }
         if self.ticks % 150 == 1 {
             self.refresh_limits();

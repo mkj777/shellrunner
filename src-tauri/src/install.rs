@@ -185,7 +185,7 @@ fn modified(path: &Path) -> Option<std::time::SystemTime> {
 }
 
 /// Reads a JSON object, applies `change` and writes it back if it changed.
-fn update_obj(
+pub(crate) fn update_obj(
     path: &Path,
     create: bool,
     mut change: impl FnMut(&mut Value) -> bool,

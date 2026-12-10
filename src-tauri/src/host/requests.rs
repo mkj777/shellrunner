@@ -6,7 +6,7 @@ use crate::model::{Dir, Kind, Node, Tab};
 use crate::proto::{Frame, VERSION};
 
 /// What a paired phone may do.
-const REMOTE: [&str; 21] = [
+const REMOTE: [&str; 23] = [
     "hello",
     "state",
     "term.attach",
@@ -28,6 +28,8 @@ const REMOTE: [&str; 21] = [
     "tab.detach",
     "tab.show",
     "tab.rename",
+    "sync.list",
+    "sync.get",
 ];
 
 fn text<'a>(p: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -67,6 +69,15 @@ impl Core {
                 Ok(false) => {}
                 Err(error) => return self.answer(client, message, Err(error)),
             }
+        }
+        if remote && greeted && (method == "sync.list" || method == "sync.get") {
+            if let Err(error) = self.offer_sync(client, message.clone()) {
+                self.answer(client, message, Err(error));
+            }
+            return;
+        }
+        if !remote && method == "sync.now" {
+            return self.sync_now(Some((client, message)));
         }
         let result = if method == "hello" {
             self.hello(client, remote, params)
@@ -612,6 +623,12 @@ impl Core {
                 term.write(&line.replace("\r\n", "\n").replace('\n', "\x1b\r"));
                 term.enters.push(now + 0.3);
                 self.seen(tab);
+                ok
+            }
+            "sync.enable" => {
+                self.settings.sync = flag(p, "on");
+                self.save_settings();
+                self.sync_now(None);
                 ok
             }
             "peer.remove" => {
