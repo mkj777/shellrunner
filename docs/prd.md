@@ -357,6 +357,8 @@ Typical use: a MacBook works in the terminals of the Windows PC at home, and the
 - [ ] The sidebar lists the workspaces of every online computer under its name
 - [ ] Its terminals show their history and new output, and take input
 - [ ] Workspaces and tabs can be opened and closed there; closing a running agent asks first
+- [ ] Paired computers and devices can be renamed here; the own workspaces carry this computer's name
+      once one is paired
 - [ ] A terminal has the size of the computer that last focused it or typed into it, and every view
       shows that size
 - [ ] Its agents' waiting marks and notifications show here too

@@ -319,3 +319,38 @@ async fn computers_paired_both_ways_come_to_rest() {
     let states = a.events.iter().filter(|e| e["event"] == "state").count();
     assert!(states < 10, "{states} states in 3 s");
 }
+
+#[tokio::test]
+async fn a_paired_computer_can_be_renamed_here() {
+    let (ha, hb) = (computer(), computer());
+    let mut a = ha.connect().await;
+    let mut b = hb.connect().await;
+    let id = pair(&mut a, &mut b).await;
+    let own = state(&mut a).await["peers"][0]["name"].clone();
+    assert_eq!(state(&mut a).await["computer"], own);
+
+    a.request("peer.rename", json!({"peer": id, "name": " Studio "}))
+        .await
+        .unwrap();
+    until(&mut a, "renamed", |s| {
+        s["peers"][0]["name"] == "Studio" && s["devices"][0]["name"] == "Studio"
+    })
+    .await;
+
+    let device = state(&mut b).await["devices"][0]["id"].clone();
+    b.request("remote.rename", json!({"device": device, "name": "Laptop"}))
+        .await
+        .unwrap();
+    until(&mut b, "renamed there", |s| {
+        s["devices"][0]["name"] == "Laptop"
+    })
+    .await;
+
+    a.request("peer.rename", json!({"peer": id, "name": ""}))
+        .await
+        .unwrap();
+    until(&mut a, "its own name again", |s| {
+        s["peers"][0]["name"] == own
+    })
+    .await;
+}

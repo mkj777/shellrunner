@@ -106,3 +106,4 @@
 - 2026-12-10 The next release is 0.2.0.
 - 2026-12-10 A pairing code is offered only to computers of the same Tailscale user, because whoever accepts it gets the way back.
 - 2026-12-10 A terminal takes the size of the computer that last focused it or typed into it, replacing the fixed size of its own computer, which wasted space and left artifacts.
+- 2026-12-10 Renaming a paired device is a label kept on this computer; the other side keeps its own name.

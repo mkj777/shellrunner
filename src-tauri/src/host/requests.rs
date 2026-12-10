@@ -660,6 +660,14 @@ impl Core {
                 ok
             }
             "peer.back" => self.pair_back(client, p),
+            "peer.rename" => {
+                self.rename_peer(text(p, "peer")?, text(p, "name")?)?;
+                ok
+            }
+            "remote.rename" => {
+                self.name_device(text(p, "device")?, text(p, "name")?)?;
+                ok
+            }
             "peer.remove" => {
                 self.forget_peer(text(p, "peer")?);
                 ok

@@ -3,11 +3,33 @@ import { openDialog, showError, useApp } from "../../app/store";
 import { when } from "../../domain/limits";
 import { call } from "../../infra/host";
 import { Button } from "../../ui/Button";
+import { RenameInput } from "../../ui/RenameInput";
 import { SectionLabel, SettingRow, StatusDot } from "../../ui/Parts";
 import { Switch } from "../../ui/Switch";
 import { TextField } from "../../ui/TextField";
 
 const failed = (e: unknown) => showError(String(e));
+
+/** A device name that is renamed by clicking it. */
+function Name({ name, save }: { name: string; save: (name: string) => void }) {
+  const [value, setValue] = useState<string | null>(null);
+  if (value === null)
+    return (
+      <button type="button" title="Rename" className="max-w-full truncate rounded-sm text-left hover:underline focus-ring" onClick={() => setValue(name)}>
+        {name}
+      </button>
+    );
+  return (
+    <RenameInput
+      value={value}
+      onChange={setValue}
+      onDone={(keep) => {
+        setValue(null);
+        if (keep && value !== name) save(value);
+      }}
+    />
+  );
+}
 
 function Presence({ online, at }: { online: boolean; at: number }) {
   return (
@@ -60,7 +82,7 @@ export function DeviceSettings() {
           <div className="divide-y divide-line border-t border-line">
             {devices.map((d) => (
               <div key={d.id} data-device={d.id}>
-                <SettingRow title={d.name} hint={<Presence online={d.online} at={d.lastUsed} />}>
+                <SettingRow title={<Name name={d.name} save={(name) => call("remote.rename", { device: d.id, name }).catch(failed)} />} hint={<Presence online={d.online} at={d.lastUsed} />}>
                   <Button size="sm" onClick={() => call("remote.revoke", { device: d.id }).catch(failed)}>
                     Remove
                   </Button>
@@ -77,7 +99,7 @@ export function DeviceSettings() {
           {peers.map((p) => (
             <div key={p.id} data-computer={p.id}>
               <SettingRow
-                title={p.name}
+                title={<Name name={p.name} save={(name) => call("peer.rename", { peer: p.id, name }).catch(failed)} />}
                 hint={
                   <>
                     <Presence online={p.online} at={p.lastSeen} />

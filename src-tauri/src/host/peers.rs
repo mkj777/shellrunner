@@ -37,6 +37,15 @@ pub struct Saved {
     last_seen: f64,
     /// The device entry with which that computer uses this one.
     device: String,
+    /// What the user calls that computer here, if not by its own name.
+    #[serde(default)]
+    label: Option<String>,
+}
+
+impl Saved {
+    fn shown(&self) -> &str {
+        self.label.as_deref().unwrap_or(&self.name)
+    }
 }
 
 pub struct Peer {
@@ -285,7 +294,9 @@ impl Core {
             .filter(|p| p.saved.address == address)
             .map(|p| p.saved.id.clone())
             .collect();
+        let mut label = None;
         for id in old {
+            label = label.or_else(|| self.peers.get(&id).and_then(|p| p.saved.label.clone()));
             let replaced = self.peers.get(&id).map(|p| p.saved.device.clone());
             self.remove_peer(&id);
             if let Some(replaced) = replaced.filter(|d| !d.is_empty() && *d != device) {
@@ -304,7 +315,11 @@ impl Core {
             token,
             last_seen: bus::now(),
             device,
+            label,
         };
+        if let Some(label) = saved.label.clone() {
+            self.label_device(&saved.device, Some(label));
+        }
         self.link(saved, true);
         self.save_peers();
         Ok(json!({"peer": id}))
@@ -315,6 +330,17 @@ impl Core {
             .values()
             .map(|p| p.saved.device.clone())
             .filter(|d| !d.is_empty())
+    }
+
+    /// Names a paired computer here, in both directions of the pairing.
+    pub(super) fn rename_peer(&mut self, id: &str, name: &str) -> Result<(), String> {
+        let peer = self.peers.get_mut(id).ok_or("No such computer")?;
+        peer.saved.label = super::remote::label(name, &peer.saved.name);
+        let (device, label) = (peer.saved.device.clone(), peer.saved.label.clone());
+        self.label_device(&device, label);
+        self.save_peers();
+        self.state_dirty = true;
+        Ok(())
     }
 
     /// Ends both directions of the pairing with a computer.
@@ -379,7 +405,7 @@ impl Core {
                 peer.saved.last_seen = bus::now();
                 self.peers_dirty = true;
                 let linked = std::mem::take(&mut peer.fresh)
-                    .then(|| json!({"peer": peer.saved.id, "name": peer.saved.name}));
+                    .then(|| json!({"peer": peer.saved.id, "name": peer.saved.shown()}));
                 if let Some(data) = linked {
                     self.tell_windows("linked", data);
                 }
@@ -437,7 +463,7 @@ impl Core {
                         }
                         if name == "notify" {
                             let title = data["title"].as_str().unwrap_or("shellrunner");
-                            data["title"] = json!(format!("{title} · {}", peer.saved.name));
+                            data["title"] = json!(format!("{title} · {}", peer.saved.shown()));
                         }
                         self.tell_windows(&name, data);
                     }
@@ -450,7 +476,7 @@ impl Core {
     /// Adds the paired computers and their terminals to the state of this window.
     pub(super) fn add_peers(&self, state: &mut Value) {
         let mut peers: Vec<&Peer> = self.peers.values().collect();
-        peers.sort_by(|a, b| (&a.saved.name, &a.saved.id).cmp(&(&b.saved.name, &b.saved.id)));
+        peers.sort_by(|a, b| (a.saved.shown(), &a.saved.id).cmp(&(b.saved.shown(), &b.saved.id)));
         let mut out = Vec::new();
         for peer in peers {
             let id = &peer.saved.id;
@@ -471,7 +497,7 @@ impl Core {
             }
             out.push(json!({
                 "id": id,
-                "name": peer.saved.name,
+                "name": peer.saved.shown(),
                 "online": peer.online,
                 "windows": !peer.state["home"].as_str().is_some_and(|h| h.starts_with('/')),
                 "lastSeen": peer.saved.last_seen,
@@ -480,6 +506,7 @@ impl Core {
             }));
         }
         state["peers"] = Value::Array(out);
+        state["computer"] = json!(computer_name());
     }
 
     /// Answers a request about another computer's terminal, now or once that

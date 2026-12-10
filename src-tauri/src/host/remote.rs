@@ -15,6 +15,12 @@ const PORT: u16 = 47615;
 const CODE_LIVES: f64 = 300.0;
 const CODE_TRIES: u8 = 5;
 
+/// The name the user typed, unless it is empty or the device's own.
+pub(super) fn label(typed: &str, own: &str) -> Option<String> {
+    let typed: String = typed.trim().chars().take(60).collect();
+    (!typed.is_empty() && typed != own).then_some(typed)
+}
+
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Device {
@@ -23,6 +29,8 @@ pub struct Device {
     pub kind: String,
     hash: String,
     pub last_used: f64,
+    #[serde(default)]
+    label: Option<String>,
 }
 
 #[derive(Default)]
@@ -388,6 +396,7 @@ impl Core {
             kind: kind.into(),
             hash: hash(&token),
             last_used: bus::now(),
+            label: None,
         });
         self.remote.store();
         self.state_dirty = true;
@@ -400,6 +409,24 @@ impl Core {
             self.remote.store();
             self.state_dirty = true;
         }
+    }
+
+    /// Names a device in the lists here; its own name stays for pairing again.
+    pub(super) fn label_device(&mut self, id: &str, label: Option<String>) -> bool {
+        let Some(d) = self.remote.devices.iter_mut().find(|d| d.id == id) else {
+            return false;
+        };
+        d.label = label;
+        self.remote.store();
+        self.state_dirty = true;
+        true
+    }
+
+    pub(super) fn name_device(&mut self, id: &str, name: &str) -> Result<(), String> {
+        let device = self.remote.devices.iter().find(|d| d.id == id);
+        let label = label(name, &device.ok_or("No such device")?.name);
+        self.label_device(id, label);
+        Ok(())
     }
 
     /// Id and name of the computer that just came in with a code; only once.
@@ -439,7 +466,7 @@ impl Core {
                     .clients
                     .values()
                     .any(|c| c.device.as_deref() == Some(d.id.as_str()));
-                json!({"id": d.id, "name": d.name, "kind": d.kind, "online": online,
+                json!({"id": d.id, "name": d.label.as_ref().unwrap_or(&d.name), "kind": d.kind, "online": online,
                     "lastUsed": d.last_used, "linked": linked.contains(&d.id)})
             })
             .collect()

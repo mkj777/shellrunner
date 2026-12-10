@@ -125,6 +125,8 @@ export interface State {
   remote: { enabled: boolean; address: string | null; error: string | null };
   settings: { startDir: string; autostart: boolean; consented: boolean };
   home: string;
+  /** The name of this computer. */
+  computer?: string;
   peers: Peer[];
   devices: Device[];
   sync: Sync;

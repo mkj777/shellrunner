@@ -139,6 +139,12 @@ function WorkspaceList() {
         listMenu();
       }}
     >
+      {host?.computer && host.peers.length > 0 && (
+        <div data-own-computer className="flex h-8 items-center gap-2 pr-2 pl-3">
+          <StatusDot tone="ok" />
+          <span className="label-mono min-w-0 flex-1 truncate">{host.computer}</span>
+        </div>
+      )}
       {own.map((ws, i) => (
         <Fragment key={ws.id}>
           {i > 0 && own[i - 1].pinned && !ws.pinned && <hr className="m-0 border-0 border-t border-line" />}

@@ -302,10 +302,17 @@ test("another computer is shown as online and its terminals can be used", async 
 
   await page.getByRole("button", { name: "Settings" }).click();
   await settingsTab("Devices");
+  await dialog().getByTitle("Rename").click();
+  await dialog().getByLabel("New name").fill("Studio");
+  await dialog().getByLabel("New name").press("Enter");
+  await expect(dialog().getByTitle("Rename")).toHaveText("Studio");
+  await expect(head).toContainText("Studio");
+  await expect(page.locator("[data-own-computer]")).toBeVisible();
   await dialog().locator("[data-computer]").getByRole("button", { name: "Remove" }).click();
   await expect(dialog().locator("[data-computer]")).toHaveCount(0);
   await dialog().getByRole("button", { name: "Close" }).click();
   await expect(head).toHaveCount(0);
+  await expect(page.locator("[data-own-computer]")).toHaveCount(0);
 });
 
 test("the computer that shows the code says who connected and can use that one too", async () => {
