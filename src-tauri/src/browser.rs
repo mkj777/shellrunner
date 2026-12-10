@@ -73,10 +73,6 @@ pub async fn browser_open(
             }
             NewWindowResponse::Deny
         });
-    let builder = match crate::debug_browser_args() {
-        Some(args) => builder.additional_browser_args(&args),
-        None => builder,
-    };
 
     window
         .add_child(
