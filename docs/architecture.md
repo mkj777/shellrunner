@@ -117,7 +117,10 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   take over and is not full, Claude before Codex. The host waits until unsent input is sent or
   cleared (30 minutes) and the turn is over, types `/exit`, then
   `claude --resume <id> '<prompt>'` with the other account and answers Claude Code's question about
-  the session of another account. Codex gets a prompt with a pointer to the transcript.
+  the session of another account. Before that it marks the folder as trusted for that account if the
+  previous one trusts it; otherwise Claude Code's trust question stays on screen, the terminal is
+  marked as waiting and the handover goes on once the user answered. Codex gets a prompt with a
+  pointer to the transcript.
 - **Codex tasks:** `codex_start` runs `codex exec` in the background with the task on stdin;
   `codex_result` returns the final message and new images. A job whose process is gone counts as
   finished.

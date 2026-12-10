@@ -595,6 +595,51 @@ pub fn join(name: &str, allow_tools: bool) -> Vec<String> {
     log
 }
 
+fn trusts(config: &Value, folder: &str) -> bool {
+    Path::new(folder).ancestors().any(|dir| {
+        let key = dir.to_string_lossy().replace('\\', "/");
+        config["projects"][key.as_str()]["hasTrustDialogAccepted"] == true
+    })
+}
+
+fn add_trust(config: &mut Value, folder: &str) -> bool {
+    if trusts(config, folder) {
+        return false;
+    }
+    let Some(projects) = config
+        .as_object_mut()
+        .map(|c| c.entry("projects").or_insert_with(|| json!({})))
+        .and_then(Value::as_object_mut)
+    else {
+        return false;
+    };
+    let key = folder.replace('\\', "/");
+    let Some(project) = projects
+        .entry(key)
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+    else {
+        return false;
+    };
+    project.insert("hasTrustDialogAccepted".into(), json!(true));
+    true
+}
+
+/// Lets the Claude account `to` trust `folder` if the account `from` already does.
+pub fn carry_trust(from: &str, to: &str, folder: &str) -> Result<bool, String> {
+    let Some(home) = crate::paths::home() else {
+        return Ok(false);
+    };
+    let config = |account: &str| match account {
+        ".claude" => home.join(".claude.json"),
+        _ => home.join(account).join(".claude.json"),
+    };
+    if !read_obj(&config(from))?.is_some_and(|c| trusts(&c, folder)) {
+        return Ok(false);
+    }
+    update_obj(&config(to), false, |c| add_trust(c, folder))
+}
+
 fn claude_jsons(name: &str, dir: &Path) -> Vec<PathBuf> {
     let mut out = vec![dir.join(".claude.json")];
     if name == ".claude" {
@@ -720,6 +765,21 @@ pub fn changes() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trust_is_taken_from_the_folder_or_one_above_it() {
+        let source = json!({"projects": {"/a": {"hasTrustDialogAccepted": true}}});
+        assert!(trusts(&source, "/a"));
+        assert!(trusts(&source, "/a/b/c"));
+        assert!(!trusts(&source, "/other"));
+        let mut target = json!({"theme": "dark", "projects": {"/a/b": {"allowedTools": []}}});
+        assert!(add_trust(&mut target, "/a/b"));
+        assert_eq!(
+            target,
+            json!({"theme": "dark", "projects": {"/a/b": {"allowedTools": [], "hasTrustDialogAccepted": true}}})
+        );
+        assert!(!add_trust(&mut target, "/a/b"));
+    }
 
     #[test]
     fn hooks_are_added_once_and_updated() {

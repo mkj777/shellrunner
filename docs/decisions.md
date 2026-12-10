@@ -99,3 +99,4 @@
 - 2026-12-10 A sidebar switch sets `pmset disablesleep` with the administrator password each time, rather than installing a sudoers rule.
 - 2026-12-10 From a macOS app bundle the host and helper are links to the program, because macOS kills a signed program copied out of its bundle.
 - 2026-12-10 The macOS release is a signed and notarized universal DMG, built after the Windows installer into the same draft release.
+- 2026-12-10 A handover carries folder trust over from the previous account; shellrunner never answers Claude Code's trust question itself.

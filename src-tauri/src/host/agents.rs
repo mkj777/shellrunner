@@ -10,14 +10,30 @@ const DRAFT_WAIT: f64 = 30.0 * 60.0;
 const TURN_WAIT: f64 = 15.0 * 60.0;
 
 pub enum Phase {
-    Draft { until: f64 },
-    Turn { until: f64 },
-    Exit { attempt: u8, step: u8, at: f64 },
-    Launch { at: f64 },
-    Confirm { since: f64, seen: bool, at: f64 },
+    Draft {
+        until: f64,
+    },
+    Turn {
+        until: f64,
+    },
+    Exit {
+        attempt: u8,
+        step: u8,
+        at: f64,
+    },
+    Launch {
+        at: f64,
+    },
+    Confirm {
+        since: f64,
+        seen: bool,
+        asked: Option<f64>,
+        at: f64,
+    },
 }
 
 pub struct Handover {
+    from: String,
     to: String,
     limit: bool,
     phase: Phase,
@@ -357,6 +373,7 @@ impl Core {
         }
         if let Some(term) = self.terms.get_mut(tab) {
             term.handover = Some(Handover {
+                from,
                 to,
                 limit,
                 phase: Phase::Draft {
@@ -476,7 +493,12 @@ impl Core {
                     return self.launch(tab, pane, now);
                 }
             }
-            Phase::Confirm { since, seen, at } => {
+            Phase::Confirm {
+                since,
+                seen,
+                asked,
+                at,
+            } => {
                 if now >= at {
                     let screen = term.screen.screen_text();
                     let selected = screen
@@ -486,6 +508,36 @@ impl Core {
                         .find_map(|l| l.strip_prefix("❯ "))
                         .unwrap_or("")
                         .trim_start();
+                    let trust = screen.contains("Yes, I trust this folder")
+                        && (selected.starts_with("No, exit")
+                            || selected.starts_with("Yes, I trust"));
+                    if asked.is_some() && screen.contains("because this folder isn't trus") {
+                        return self.end_handover(tab, Some("The folder was not trusted."));
+                    }
+                    if trust {
+                        let first = asked.unwrap_or(now);
+                        if now - first > DRAFT_WAIT {
+                            return self.end_handover(
+                                tab,
+                                Some("Nobody answered whether to trust the folder."),
+                            );
+                        }
+                        handover.phase = Phase::Confirm {
+                            since: now,
+                            seen,
+                            asked: Some(first),
+                            at: now + 0.6,
+                        };
+                        term.handover = Some(handover);
+                        if asked.is_none() {
+                            self.mark(
+                                tab,
+                                None,
+                                "Handover waits: Claude asks whether you trust this folder.",
+                            );
+                        }
+                        return;
+                    }
                     let ask = screen.contains("This session belongs to another account");
                     let copy = screen.contains("Copy this session to");
                     if ask {
@@ -510,6 +562,7 @@ impl Core {
                     handover.phase = Phase::Confirm {
                         since,
                         seen: seen || ask || copy,
+                        asked,
                         at: now + 0.6,
                     };
                 }
@@ -522,11 +575,11 @@ impl Core {
 
     /// Resumes the session on the other account in the same shell.
     fn launch(&mut self, tab: &str, mut pane: PaneState, now: f64) {
-        let Some((to, limit)) = self
+        let Some((from, to, limit)) = self
             .terms
             .get(tab)
             .and_then(|t| t.handover.as_ref())
-            .map(|h| (h.to.clone(), h.limit))
+            .map(|h| (h.from.clone(), h.to.clone(), h.limit))
         else {
             return;
         };
@@ -562,6 +615,11 @@ impl Core {
                 .map(|d| d.to_string_lossy().into_owned());
             ("CODEX_HOME", dir, vec!["codex".to_string(), prompt])
         } else {
+            if let Some(cwd) = pane.cwd.as_deref() {
+                if let Err(e) = crate::install::carry_trust(&from, &to, cwd) {
+                    eprintln!("shellrunner: could not carry the folder trust over: {e}");
+                }
+            }
             let prompt = format!(
                 "[shellrunner] This session continues on {to_name}: {reason}.{note} Pick up the task where it stopped."
             );
@@ -590,6 +648,7 @@ impl Core {
                 h.phase = Phase::Confirm {
                     since: now,
                     seen: false,
+                    asked: None,
                     at: now + 1.0,
                 };
             }
