@@ -1,8 +1,16 @@
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
-use crate::accounts::{drvfs_path, scan};
+use crate::accounts::{config_dirs, scan};
 use crate::bus;
+
+/// What belongs to a Claude session and is therefore one for all accounts.
+const SHARED: [&str; 5] = ["projects", "file-history", "tasks", "plans", "paste-cache"];
+const BACKUP: &str = "shellrunner-backup";
+/// Held while accounts are changed; `true` once the user removed the setup.
+static REMOVED: Mutex<bool> = Mutex::new(false);
+const PERMISSION: &str = "mcp__shellrunner";
 
 const HOOK_EVENTS: [&str; 5] = [
     "SessionStart",
@@ -12,15 +20,21 @@ const HOOK_EVENTS: [&str; 5] = [
     "SessionEnd",
 ];
 
+const HELPER: &str = if cfg!(windows) {
+    "shellrunner-agent.exe"
+} else {
+    "shellrunner-agent"
+};
+
 pub fn helper_path() -> PathBuf {
-    bus::app_dir().join("agent").join("shellrunner-agent.exe")
+    crate::paths::data_dir().join("agent").join(HELPER)
 }
 
-fn install_helper() -> Result<PathBuf, String> {
-    let target = helper_path();
+/// Copies this program to `target`, also while an older copy runs.
+pub fn copy_program(target: &Path) -> Result<(), String> {
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     if me == target {
-        return Ok(target);
+        return Ok(());
     }
     let dir = target.parent().ok_or("No folder")?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -32,30 +46,31 @@ fn install_helper() -> Result<PathBuf, String> {
         }
     }
     let mine = std::fs::read(&me).map_err(|e| e.to_string())?;
-    if std::fs::read(&target).is_ok_and(|t| t == mine) {
-        return Ok(target);
+    if std::fs::read(target).is_ok_and(|t| t == mine) {
+        return Ok(());
     }
     if target.exists() {
-        let old = dir.join(format!("shellrunner-agent-{}.old", bus::unique()));
-        std::fs::rename(&target, &old).map_err(|e| format!("helper busy: {e}"))?;
+        let old = dir.join(format!("shellrunner-{}.old", bus::unique()));
+        std::fs::rename(target, &old).map_err(|e| format!("helper busy: {e}"))?;
     }
-    let tmp = target.with_extension("exe.tmp");
+    let tmp = target.with_extension("tmp");
     std::fs::write(&tmp, &mine).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &target).map_err(|e| e.to_string())?;
-    Ok(target)
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755));
+    }
+    std::fs::rename(&tmp, target).map_err(|e| e.to_string())
 }
 
+/// The hook line; Claude Code runs hooks in bash on both systems.
 pub fn hook_command(helper: &Path) -> String {
-    let q = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
-    let win = q(&helper.to_string_lossy().replace('\\', "/"));
-    match drvfs_path(helper) {
-        Some(mnt) => format!("p={}; [ -x \"$p\" ] || p={win}; \"$p\" agent hook", q(&mnt)),
-        None => format!("{win} agent hook"),
-    }
+    let path = helper.to_string_lossy().replace('\\', "/");
+    format!("'{}' agent hook", path.replace('\'', r"'\''"))
 }
 
 fn is_ours(command: &str) -> bool {
-    command.contains("shellrunner-agent") || command.contains(".config/shellrunner/agent.py")
+    command.contains("shellrunner-agent")
 }
 
 /// Adds or updates the hook for every event; true if something changed.
@@ -103,6 +118,55 @@ pub fn merge_hooks(settings: &mut Value, command: &str) -> bool {
         }
     }
     changed
+}
+
+/// Takes shellrunner's hooks out again; true if something changed.
+pub fn strip_hooks(settings: &mut Value) -> bool {
+    let Some(hooks) = settings.get_mut("hooks").and_then(Value::as_object_mut) else {
+        return false;
+    };
+    let mut changed = false;
+    for groups in hooks.values_mut().filter_map(Value::as_array_mut) {
+        for list in groups
+            .iter_mut()
+            .filter_map(|g| g.get_mut("hooks").and_then(Value::as_array_mut))
+        {
+            let before = list.len();
+            list.retain(|h| !is_ours(h["command"].as_str().unwrap_or("")));
+            changed |= list.len() != before;
+        }
+        groups.retain(|g| {
+            g.get("hooks")
+                .and_then(Value::as_array)
+                .is_none_or(|l| !l.is_empty())
+        });
+    }
+    hooks.retain(|_, groups| groups.as_array().is_none_or(|g| !g.is_empty()));
+    changed
+}
+
+fn allow(settings: &mut Value, on: bool) -> bool {
+    let Some(obj) = settings.as_object_mut() else {
+        return false;
+    };
+    if !on && !obj.contains_key("permissions") {
+        return false;
+    }
+    let permissions = obj.entry("permissions").or_insert_with(|| json!({}));
+    let Some(permissions) = permissions.as_object_mut() else {
+        return false;
+    };
+    let list = permissions.entry("allow").or_insert_with(|| json!([]));
+    let Some(list) = list.as_array_mut() else {
+        return false;
+    };
+    let had = list.iter().any(|p| p == PERMISSION);
+    match (on, had) {
+        (true, false) => list.push(json!(PERMISSION)),
+        (false, true) => list.retain(|p| p != PERMISSION),
+        _ => return false,
+    }
+    true
 }
 
 fn read_obj(path: &Path) -> Result<Option<Value>, String> {
@@ -158,12 +222,6 @@ fn update_obj(
     Err(format!("{} kept changing, left alone", path.display()))
 }
 
-fn install_hooks(config_dir: &Path, command: &str) -> Result<bool, String> {
-    update_obj(&config_dir.join("settings.json"), true, |s| {
-        merge_hooks(s, command)
-    })
-}
-
 fn install_mcp(claude_json: &Path, command: &str) -> Result<bool, String> {
     let want = json!({"type": "stdio", "command": command, "args": ["agent", "mcp"], "env": {}});
     update_obj(claude_json, false, |v| {
@@ -187,7 +245,7 @@ fn install_mcp(claude_json: &Path, command: &str) -> Result<bool, String> {
 pub fn codex_mcp_block(helper: &Path) -> String {
     let exe = helper.to_string_lossy().replace('\'', "");
     format!(
-        "[mcp_servers.shellrunner]\ncommand = '{exe}'\nargs = [\"agent\", \"mcp\"]\nenv_vars = [\"SHELLRUNNER_PANE\", \"SHELLRUNNER_BUS\", \"WSL_DISTRO_NAME\", \"CODEX_HOME\"]\n"
+        "[mcp_servers.shellrunner]\ncommand = '{exe}'\nargs = [\"agent\", \"mcp\"]\nenv_vars = [\"SHELLRUNNER_PANE\", \"SHELLRUNNER_BUS\", \"CODEX_HOME\"]\n"
     )
 }
 
@@ -209,7 +267,13 @@ pub fn merge_codex_config(toml: &str, block: &str) -> Option<String> {
     while kept.ends_with('\n') {
         kept.pop();
     }
-    let merged = if kept.is_empty() {
+    let merged = if block.is_empty() {
+        if kept.is_empty() {
+            kept
+        } else {
+            format!("{kept}\n")
+        }
+    } else if kept.is_empty() {
         block.to_string()
     } else {
         format!("{kept}\n\n{block}")
@@ -218,18 +282,20 @@ pub fn merge_codex_config(toml: &str, block: &str) -> Option<String> {
     (merged.trim_end() != normalized.trim_end()).then_some(merged)
 }
 
-fn install_codex(helper: &Path, log: &mut Vec<String>) {
-    let block = codex_mcp_block(helper);
+fn write_codex(block: &str, log: &mut Vec<String>) {
     for (name, dir) in crate::codex::homes() {
         let path = dir.join("config.toml");
         let current = std::fs::read_to_string(&path).unwrap_or_default();
-        let Some(merged) = merge_codex_config(&current, &block) else {
+        if block.is_empty() && !current.contains("[mcp_servers.shellrunner") {
+            continue;
+        }
+        let Some(merged) = merge_codex_config(&current, block) else {
             continue;
         };
         let tmp = path.with_extension(format!("shellrunner-{}.tmp", bus::unique()));
         let res = std::fs::write(&tmp, merged).and_then(|_| std::fs::rename(&tmp, &path));
         match res {
-            Ok(()) => log.push(format!("{name}: MCP server registered in config.toml")),
+            Ok(()) => log.push(format!("{name}: config.toml updated")),
             Err(e) => {
                 let _ = std::fs::remove_file(&tmp);
                 log.push(format!("{name}: config.toml: {e}"));
@@ -264,19 +330,34 @@ fn is_link(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
 }
 
-fn junction(link: &Path, target: &Path) -> Result<(), String> {
-    let mut cmd = std::process::Command::new(crate::shells::cmd());
-    cmd.arg("/C").arg("mklink").arg("/J").arg(link).arg(target);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000);
-    }
-    let out = cmd.output().map_err(|e| e.to_string())?;
-    if out.status.success() {
-        Ok(())
+#[cfg(windows)]
+fn link(link: &Path, target: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new(crate::shells::cmd())
+        .arg("/C")
+        .arg("mklink")
+        .arg("/J")
+        .arg(link)
+        .arg(target)
+        .creation_flags(0x0800_0000)
+        .output()
+        .map_err(|e| e.to_string())?;
+    out.status
+        .success()
+        .then_some(())
+        .ok_or_else(|| String::from_utf8_lossy(&out.stderr).trim().to_string())
+}
+
+#[cfg(unix)]
+fn link(link: &Path, target: &Path) -> Result<(), String> {
+    std::os::unix::fs::symlink(target, link).map_err(|e| e.to_string())
+}
+
+fn unlink(link: &Path) -> std::io::Result<()> {
+    if cfg!(windows) {
+        std::fs::remove_dir(link)
     } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        std::fs::remove_file(link)
     }
 }
 
@@ -287,158 +368,253 @@ fn owner(accounts: &[(String, PathBuf)]) -> Option<&(String, PathBuf)> {
         .or_else(|| accounts.first())
 }
 
-fn share_projects_windows(accounts: &[(String, PathBuf)], log: &mut Vec<String>) {
+/// Points one folder of an account at the shared one, merging what it held.
+fn share_folder(name: &str, dir: &Path, shared: &Path, folder: &str, log: &mut Vec<String>) {
+    let p = dir.join(folder);
+    if is_link(&p) || std::fs::create_dir_all(shared).is_err() {
+        return;
+    }
+    if p.is_dir() {
+        let mut backup = dir.join(format!("{folder}.{BACKUP}"));
+        if backup.exists() {
+            backup = dir.join(format!("{folder}.{BACKUP}-{}", bus::unique()));
+        }
+        if let Err(e) = std::fs::rename(&p, &backup) {
+            log.push(format!("{name}: {folder} folder busy: {e}"));
+            return;
+        }
+        if let Err(e) = merge_tree(&backup, shared) {
+            log.push(format!("{name}: could not merge {folder}: {e}"));
+            let _ = std::fs::rename(&backup, &p);
+            return;
+        }
+    }
+    match link(&p, shared) {
+        Ok(()) => log.push(format!("{name}: shares {folder} with {}", shared.display())),
+        Err(e) => log.push(format!("{name}: could not link {folder}: {e}")),
+    }
+}
+
+/// Points the session folders of all accounts at the first one's.
+fn share(accounts: &[(String, PathBuf)], log: &mut Vec<String>) {
     let Some((_, owner_dir)) = owner(accounts) else {
         return;
     };
-    if accounts.len() < 2 {
-        return;
-    }
-    let shared = owner_dir.join("projects");
-    if std::fs::create_dir_all(&shared).is_err() {
-        return;
-    }
-    for (name, dir) in accounts {
-        let p = dir.join("projects");
-        if dir == owner_dir || is_link(&p) {
-            continue;
+    for (name, dir) in accounts.iter().filter(|(_, d)| d != owner_dir) {
+        for folder in SHARED {
+            share_folder(name, dir, &owner_dir.join(folder), folder, log);
         }
-        if p.is_dir() {
-            let mut backup = dir.join("projects.shellrunner-backup");
-            if backup.exists() {
-                backup = dir.join(format!("projects.shellrunner-backup-{}", bus::unique()));
-            }
-            if let Err(e) = std::fs::rename(&p, &backup) {
-                log.push(format!("{name}: projects folder busy: {e}"));
+    }
+}
+
+/// Gives every account its own session folders again, with all sessions.
+fn unshare(accounts: &[(String, PathBuf)], log: &mut Vec<String>) {
+    let Some((_, owner_dir)) = owner(accounts) else {
+        return;
+    };
+    for (name, dir) in accounts.iter().filter(|(_, d)| d != owner_dir) {
+        for folder in SHARED {
+            let p = dir.join(folder);
+            if !is_link(&p) {
                 continue;
             }
-            if let Err(e) = merge_tree(&backup, &shared) {
-                log.push(format!("{name}: could not merge sessions: {e}"));
+            if let Err(e) = unlink(&p) {
+                log.push(format!("{name}: could not unlink {folder}: {e}"));
+                continue;
+            }
+            let backup = dir.join(format!("{folder}.{BACKUP}"));
+            if backup.is_dir() {
                 let _ = std::fs::rename(&backup, &p);
-                continue;
             }
-        }
-        match junction(&p, &shared) {
-            Ok(()) => log.push(format!("{name}: shares sessions with {}", shared.display())),
-            Err(e) => log.push(format!("{name}: could not link projects: {e}")),
+            if let Err(e) = merge_tree(&owner_dir.join(folder), &p) {
+                log.push(format!("{name}: could not copy {folder} back: {e}"));
+            }
         }
     }
 }
 
-const SHARE_WSL: &str = r#"shared="$1"; shift
-mkdir -p "$shared" || exit 1
-for p in "$@"; do
-  [ -L "$p" ] && continue
-  if [ -d "$p" ]; then
-    b="$p.shellrunner-backup"; [ -e "$b" ] && b="$b-$(date +%Y%m%d%H%M%S)"
-    mv "$p" "$b" || continue
-    cp -ru "$b/." "$shared/" || { mv "$b" "$p"; continue; }
-  fi
-  ln -s "$shared" "$p" && echo "linked $p"
-done"#;
-
-pub struct WslHome {
-    pub distro: String,
-    pub unc_home: PathBuf,
-    pub home: String,
+fn accounts() -> Vec<(String, PathBuf)> {
+    crate::paths::home().map(|h| scan(&h)).unwrap_or_default()
 }
 
-fn install_account(
-    label: &str,
-    config_dir: &Path,
-    claude_jsons: &[PathBuf],
-    hook: &str,
-    mcp_command: &str,
-    log: &mut Vec<String>,
-) {
-    match install_hooks(config_dir, hook) {
-        Ok(true) => log.push(format!("{label}: hooks added")),
+/// Whether an account still keeps session folders of its own.
+pub fn unshared() -> bool {
+    let accounts = accounts();
+    let Some((_, owner_dir)) = owner(&accounts) else {
+        return false;
+    };
+    accounts
+        .iter()
+        .filter(|(_, d)| d != owner_dir)
+        .any(|(_, d)| SHARED.iter().any(|f| !is_link(&d.join(f))))
+}
+
+/// The accounts and whether Claude has set each one up; a change calls for `keep_up`.
+pub fn signature() -> Vec<(String, bool)> {
+    accounts()
+        .into_iter()
+        .map(|(name, dir)| (name, dir.join(".claude.json").is_file()))
+        .collect()
+}
+
+/// Adds the hooks to one account.
+fn add_hooks(name: &str, dir: &Path, hook: &str, allow_tools: bool, log: &mut Vec<String>) {
+    let settings = dir.join("settings.json");
+    let hooks = update_obj(&settings, true, |s| merge_hooks(s, hook));
+    note(name, hooks, "hooks added", log);
+    if allow_tools {
+        let allowed = update_obj(&settings, true, |s| allow(s, true));
+        note(name, allowed, "tools allowed", log);
+    }
+}
+
+/// Sets up a new, still empty account before Claude first runs in it.
+pub fn join(name: &str, allow_tools: bool) -> Vec<String> {
+    let removed = REMOVED.lock().unwrap_or_else(|e| e.into_inner());
+    let mut log = Vec::new();
+    if *removed {
+        return log;
+    }
+    let accounts = accounts();
+    let (Some((_, owner_dir)), Some(home)) = (owner(&accounts), crate::paths::home()) else {
+        return log;
+    };
+    let dir = &home.join(name);
+    add_hooks(
+        name,
+        dir,
+        &hook_command(&helper_path()),
+        allow_tools,
+        &mut log,
+    );
+    if dir != owner_dir {
+        for folder in SHARED {
+            share_folder(name, dir, &owner_dir.join(folder), folder, &mut log);
+        }
+    }
+    log
+}
+
+fn claude_jsons(name: &str, dir: &Path) -> Vec<PathBuf> {
+    let mut out = vec![dir.join(".claude.json")];
+    if name == ".claude" {
+        if let Some(home) = crate::paths::home() {
+            out.push(home.join(".claude.json"));
+        }
+    }
+    out
+}
+
+fn note(label: &str, result: Result<bool, String>, done: &str, log: &mut Vec<String>) {
+    match result {
+        Ok(true) => log.push(format!("{label}: {done}")),
         Ok(false) => {}
         Err(e) => log.push(format!("{label}: {e}")),
     }
-    for f in claude_jsons {
-        match install_mcp(f, mcp_command) {
-            Ok(true) => log.push(format!("{label}: MCP server registered in {}", f.display())),
-            Ok(false) => {}
-            Err(e) => log.push(format!("{label}: {e}")),
-        }
-    }
 }
 
-pub fn install(wsl: Option<WslHome>) -> Vec<String> {
+/// Adds hooks and the MCP server to every account and shares the sessions.
+pub fn install(allow_tools: bool) -> Vec<String> {
+    let mut removed = REMOVED.lock().unwrap_or_else(|e| e.into_inner());
+    *removed = false;
+    apply(allow_tools)
+}
+
+/// Does `install` again for what appeared since, unless the user removed the setup meanwhile.
+pub fn keep_up(allow_tools: bool) -> Vec<String> {
+    let removed = REMOVED.lock().unwrap_or_else(|e| e.into_inner());
+    if *removed {
+        return Vec::new();
+    }
+    apply(allow_tools)
+}
+
+/// Tries once more to share the folders that were in use.
+pub fn share_again() -> Vec<String> {
+    let removed = REMOVED.lock().unwrap_or_else(|e| e.into_inner());
     let mut log = Vec::new();
-    let helper = match install_helper() {
-        Ok(h) => h,
-        Err(e) => {
-            log.push(format!("helper: {e}"));
-            helper_path()
-        }
-    };
+    if !*removed {
+        share(&accounts(), &mut log);
+    }
+    log
+}
+
+fn apply(allow_tools: bool) -> Vec<String> {
+    let mut log = Vec::new();
+    let helper = helper_path();
+    if let Err(e) = copy_program(&helper) {
+        log.push(format!("helper: {e}"));
+    }
     if !helper.is_file() {
         return log;
     }
     let hook = hook_command(&helper);
-
-    if let Some(home) = dirs::home_dir() {
-        let accounts = scan(&home);
-        for (name, dir) in &accounts {
-            let mut jsons = vec![dir.join(".claude.json")];
-            if name == ".claude" {
-                jsons.push(home.join(".claude.json"));
-            }
-            install_account(
-                name,
-                dir,
-                &jsons,
-                &hook,
-                &helper.to_string_lossy(),
-                &mut log,
-            );
-        }
-        share_projects_windows(&accounts, &mut log);
-    }
-    install_codex(&helper, &mut log);
-
-    if let Some(w) = wsl.filter(|w| crate::pty::valid_distro(&w.distro)) {
-        let accounts = scan(&w.unc_home);
-        let Some(mnt) = drvfs_path(&helper) else {
-            return log;
-        };
-        for (name, dir) in &accounts {
-            let mut jsons = vec![dir.join(".claude.json")];
-            if name == ".claude" {
-                jsons.push(w.unc_home.join(".claude.json"));
-            }
-            install_account(&format!("WSL {name}"), dir, &jsons, &hook, &mnt, &mut log);
-        }
-        if accounts.len() >= 2 {
-            if let Some((owner_name, _)) = owner(&accounts) {
-                let mut args: Vec<String> = vec![
-                    "-d".into(),
-                    w.distro.clone(),
-                    "--exec".into(),
-                    "sh".into(),
-                    "-c".into(),
-                    SHARE_WSL.into(),
-                    "shellrunner".into(),
-                    format!("{}/{owner_name}/projects", w.home),
-                ];
-                args.extend(
-                    accounts
-                        .iter()
-                        .filter(|(n, _)| n != owner_name)
-                        .map(|(n, _)| format!("{}/{n}/projects", w.home)),
-                );
-                let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-                if let Ok(out) = crate::wsl::wsl(&refs) {
-                    for l in String::from_utf8_lossy(&out.stdout).lines() {
-                        log.push(format!("WSL: {l}"));
-                    }
-                }
-            }
+    let accounts = crate::paths::home().map(|h| scan(&h)).unwrap_or_default();
+    for (name, dir) in &accounts {
+        add_hooks(name, dir, &hook, allow_tools, &mut log);
+        for f in claude_jsons(name, dir) {
+            let added = install_mcp(&f, &helper.to_string_lossy());
+            note(name, added, "MCP server registered", &mut log);
         }
     }
+    share(&accounts, &mut log);
+    write_codex(&codex_mcp_block(&helper), &mut log);
     log
+}
+
+/// Takes out of the accounts everything `install` added.
+pub fn remove() -> Vec<String> {
+    let mut removed = REMOVED.lock().unwrap_or_else(|e| e.into_inner());
+    *removed = true;
+    let mut log = Vec::new();
+    let accounts = crate::paths::home()
+        .map(|h| config_dirs(&h))
+        .unwrap_or_default();
+    for (name, dir) in &accounts {
+        let settings = dir.join("settings.json");
+        let cleaned = update_obj(&settings, false, |s| {
+            let hooks = strip_hooks(s);
+            allow(s, false) || hooks
+        });
+        note(name, cleaned, "hooks removed", &mut log);
+        for f in claude_jsons(name, dir) {
+            let removed = update_obj(&f, false, |v| {
+                v.get_mut("mcpServers")
+                    .and_then(Value::as_object_mut)
+                    .is_some_and(|s| s.remove("shellrunner").is_some())
+            });
+            note(name, removed, "MCP server removed", &mut log);
+        }
+    }
+    unshare(&accounts, &mut log);
+    write_codex("", &mut log);
+    log
+}
+
+/// What `install` would change, in words.
+pub fn changes() -> Vec<String> {
+    let accounts = crate::paths::home().map(|h| scan(&h)).unwrap_or_default();
+    let mut out = Vec::new();
+    for (_, dir) in &accounts {
+        out.push(format!(
+            "{}: add shellrunner's hooks and MCP server",
+            dir.display()
+        ));
+    }
+    if let Some((_, owner_dir)) = owner(&accounts).filter(|_| accounts.len() > 1) {
+        out.push(format!(
+            "Share the Claude sessions of all accounts in {}, with their rewind states, tasks, plans and pasted text ({}; a backup of each folder stays). Accounts added later, also outside shellrunner, are set up the same way",
+            owner_dir.display(),
+            SHARED.join(", ")
+        ));
+    }
+    for (_, dir) in crate::codex::homes() {
+        out.push(format!(
+            "{}: add shellrunner's MCP server",
+            dir.join("config.toml").display()
+        ));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -449,7 +625,7 @@ mod tests {
     fn hooks_are_added_once_and_updated() {
         let mut s = json!({"model": "opus", "hooks": {"Stop": [
             {"hooks": [{"type": "command", "command": "echo mine"}]},
-            {"hooks": [{"type": "command", "command": "python3 /home/m/.config/shellrunner/agent.py hook"}]}
+            {"hooks": [{"type": "command", "command": "'C:/old/shellrunner-agent.exe' agent hook"}]}
         ]}});
         assert!(merge_hooks(
             &mut s,
@@ -480,6 +656,11 @@ mod tests {
             "'D:/y/shellrunner-agent.exe' agent hook"
         );
         assert_eq!(s["model"], "opus");
+        assert!(allow(&mut s, true) && !allow(&mut s, true));
+        assert!(strip_hooks(&mut s));
+        assert!(allow(&mut s, false));
+        assert_eq!(s["hooks"]["Stop"].as_array().unwrap().len(), 1);
+        assert!(s["hooks"]["SessionStart"].is_null());
     }
 
     #[test]
@@ -496,21 +677,17 @@ mod tests {
         let twice = merge_codex_config(&once, &other).unwrap();
         assert_eq!(twice.matches("[mcp_servers.shellrunner]").count(), 1);
         assert!(twice.contains("D:\\b") && twice.contains("[mcp_servers.playwright]"));
+        assert_eq!(
+            merge_codex_config(&twice, "").as_deref(),
+            Some(base.trim_end().to_string() + "\n").as_deref()
+        );
     }
 
     #[test]
-    fn hook_command_works_in_both_bashes() {
-        let c = hook_command(Path::new(
-            r"C:\Users\max\AppData\Local\shellrunner\agent\shellrunner-agent.exe",
-        ));
+    fn hook_command_is_quoted_for_bash() {
         assert_eq!(
-            c,
-            "p='/mnt/c/Users/max/AppData/Local/shellrunner/agent/shellrunner-agent.exe'; [ -x \"$p\" ] || p='C:/Users/max/AppData/Local/shellrunner/agent/shellrunner-agent.exe'; \"$p\" agent hook"
-        );
-        let c = hook_command(Path::new(r"C:\Users\O'Brien\a.exe"));
-        assert_eq!(
-            c,
-            r#"p='/mnt/c/Users/O'\''Brien/a.exe'; [ -x "$p" ] || p='C:/Users/O'\''Brien/a.exe'; "$p" agent hook"#
+            hook_command(Path::new(r"C:\Users\O'Brien\a.exe")),
+            r#"'C:/Users/O'\''Brien/a.exe' agent hook"#
         );
     }
 

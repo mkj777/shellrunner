@@ -1,16 +1,35 @@
 mod accounts;
 mod agent_cli;
-mod agents;
+mod autostart;
+mod bridge;
 mod browser;
 mod bus;
+mod chat;
 mod codex;
+mod host;
+mod input;
 mod install;
-mod pty;
+mod limits;
+mod model;
+mod paths;
+pub mod proto;
+mod screen;
+mod settings;
 mod shells;
-mod wsl;
+mod spawn;
+mod term;
 
 pub fn agent(args: &[String]) -> i32 {
     agent_cli::run(args)
+}
+
+/// Runs the session host.
+pub fn host() -> i32 {
+    host::run()
+}
+
+pub fn endpoint() -> String {
+    paths::endpoint()
 }
 
 pub fn run() {
@@ -21,26 +40,11 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .manage(pty::PtyState::default())
-        .manage(agents::AgentState::default())
+        .manage(bridge::Link::default())
         .invoke_handler(tauri::generate_handler![
-            pty::pty_spawn,
-            pty::pty_write,
-            pty::pty_resize,
-            pty::pty_kill,
-            pty::pty_kill_all,
-            pty::tmux_sessions,
-            pty::tmux_kill,
-            shells::shell_env,
-            accounts::list_accounts,
-            accounts::fetch_usage,
-            accounts::read_statusline_limits,
-            accounts::create_account,
-            accounts::fetch_codex_usage,
-            agents::agents_start,
-            agents::agents_takeover,
-            agents::agents_names,
-            agents::agents_pane,
+            bridge::host_connect,
+            bridge::host_send,
+            bridge::host_version,
             browser::browser_open,
             browser::browser_bounds,
             browser::browser_visible,

@@ -1,0 +1,150 @@
+import { chromium, expect, type Browser, type Page } from "@playwright/test";
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { delimiter, join, resolve } from "node:path";
+
+const EXE = resolve("src-tauri/target/debug/shellrunner.exe");
+const PORT = 9333;
+
+/** A running dev build with its own data folder, home folder and fake accounts. */
+export class App {
+  root = mkdtempSync(join(tmpdir(), "sr-e2e-"));
+  home = join(this.root, "home");
+  work = join(this.root, "work");
+  page!: Page;
+  private bin = join(this.root, "bin");
+  private process: ChildProcess | null = null;
+  private browser: Browser | null = null;
+  private server: Server | null = null;
+  private limits = "";
+
+  async setup() {
+    for (const dir of [this.home, this.work, this.bin, join(this.root, "data")]) mkdirSync(dir, { recursive: true });
+    for (const id of [".claude", ".claude2"]) {
+      const dir = join(this.home, id);
+      mkdirSync(dir);
+      writeFileSync(join(dir, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "test", expiresAt: 9999999999999, subscriptionType: "max" } }));
+      writeFileSync(join(dir, ".claude.json"), "{}");
+    }
+    writeFileSync(join(this.bin, "claude.ps1"), 'Write-Host "FAKE CLAUDE in $env:CLAUDE_CONFIG_DIR"\n');
+    writeFileSync(join(this.bin, "claude.cmd"), "@echo the real claude must never run in tests\r\n");
+    this.limits = await this.serve((url) =>
+      url.startsWith("/page")
+        ? ["text/html", `<title>Test page</title><h1>Hello from ${url}</h1>`]
+        : ["application/json", JSON.stringify({ five_hour: { utilization: 41, resets_at: "2099-01-01T00:00:00Z" }, seven_day: { utilization: 0, resets_at: "2099-01-05T00:00:00Z" } })],
+    );
+    await this.open();
+  }
+
+  get url() {
+    return this.limits;
+  }
+
+  private serve(answer: (url: string) => [string, string]): Promise<string> {
+    this.server = createServer((req, res) => {
+      const [type, body] = answer(req.url ?? "/");
+      res.writeHead(200, { "content-type": type });
+      res.end(body);
+    });
+    return new Promise((ok) => this.server!.listen(0, "127.0.0.1", () => ok(`http://127.0.0.1:${(this.server!.address() as { port: number }).port}`)));
+  }
+
+  /** Starts the window; the session host comes with it. */
+  async open() {
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    for (const key of ["SHELLRUNNER_PANE", "SHELLRUNNER_BUS", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]) delete env[key];
+    const path = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+    env[path] = `${this.bin}${delimiter}${env[path]}`;
+    Object.assign(env, {
+      SHELLRUNNER_DATA: join(this.root, "data"),
+      SHELLRUNNER_HOME: this.home,
+      SHELLRUNNER_NO_PROFILE: "1",
+      SHELLRUNNER_REMOTE_BIND: "127.0.0.1",
+      SHELLRUNNER_USAGE_URL: `${this.limits}/usage`,
+      SHELLRUNNER_CODEX_USAGE_URL: `${this.limits}/codex`,
+      WEBVIEW2_USER_DATA_FOLDER: join(this.root, "webview"),
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`,
+    });
+    this.process = spawn(EXE, [], { env, stdio: "ignore" });
+    await expect.poll(() => this.debugPort(), { timeout: 30_000 }).toBe(true);
+    this.browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`);
+    await expect.poll(() => this.find() !== undefined, { timeout: 30_000 }).toBe(true);
+    this.page = this.find()!;
+    await this.page.waitForFunction(() => !!(window as any).__shellrunnerTest?.state());
+  }
+
+  private async debugPort(): Promise<boolean> {
+    return (await fetch(`http://127.0.0.1:${PORT}/json/version`).catch(() => null))?.ok ?? false;
+  }
+
+  /** The embedded browser showing this address. */
+  web(url: string): Page {
+    const page = this.browser!.contexts()
+      .flatMap((c) => c.pages())
+      .find((p) => p.url() === url);
+    if (!page) throw new Error(`no browser shows ${url}`);
+    return page;
+  }
+
+  private find(): Page | undefined {
+    return this.browser!.contexts()
+      .flatMap((c) => c.pages())
+      .find((p) => p.url().includes("localhost:1430"));
+  }
+
+  /** Ends the window process, as closing or killing it would. */
+  async closeWindow() {
+    await this.browser?.close().catch(() => {});
+    const gone = new Promise((ok) => this.process?.once("exit", ok));
+    this.process?.kill();
+    await gone;
+    await expect.poll(() => this.debugPort(), { timeout: 30_000 }).toBe(false);
+  }
+
+  async shutdown() {
+    await this.call("host.shutdown").catch(() => {});
+    await this.closeWindow();
+    this.server?.close();
+  }
+
+  call<T = any>(method: string, params: object = {}): Promise<T> {
+    return this.page.evaluate(([m, p]) => (window as any).__shellrunnerTest.call(m, p), [method, params] as const);
+  }
+
+  state(): Promise<any> {
+    return this.page.evaluate(() => (window as any).__shellrunnerTest.state());
+  }
+
+  focused(): Promise<string> {
+    return this.page.evaluate(() => (window as any).__shellrunnerTest.focused());
+  }
+
+  screen(tab: string): Promise<string> {
+    return this.page.evaluate((t) => (window as any).__shellrunnerTest.screen(t, 200), tab);
+  }
+
+  async expectScreen(tab: string, text: string) {
+    await expect.poll(() => this.screen(tab), { timeout: 20_000 }).toContain(text);
+  }
+
+  /** Waits for a number to be printed and returns it. */
+  async number(tab: string, pattern: RegExp): Promise<number> {
+    await expect.poll(() => this.screen(tab), { timeout: 20_000 }).toMatch(pattern);
+    return Number((await this.screen(tab)).match(pattern)![1]);
+  }
+
+  /** Types into the focused terminal like the user would. */
+  async type(line: string) {
+    const tab = await this.focused();
+    await expect(this.page.locator(`.term[data-tab="${tab}"] textarea`)).toBeFocused();
+    await this.page.keyboard.type(line);
+    await this.page.keyboard.press("Enter");
+  }
+
+  read(...parts: string[]): string {
+    const file = join(this.home, ...parts);
+    return existsSync(file) ? readFileSync(file, "utf8") : "";
+  }
+}

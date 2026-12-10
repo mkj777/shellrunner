@@ -7,12 +7,10 @@ const SIX_HOURS = 6 * 60 * 60 * 1000;
 let found: Update | null = null;
 let installing = false;
 let sidebar: HTMLElement | null = null;
-let confirmInstall: () => boolean = () => true;
 const listeners = new Set<(status: string | null) => void>();
 
-export function startUpdateChecks(host: HTMLElement, confirm: () => boolean) {
+export function startUpdateChecks(host: HTMLElement) {
   sidebar = host;
-  confirmInstall = confirm;
   if (import.meta.env.DEV) return;
   checkForUpdate().catch(() => {});
   setInterval(() => found || checkForUpdate().catch(() => {}), SIX_HOURS);
@@ -33,7 +31,7 @@ function setStatus(status: string | null) {
 }
 
 async function install() {
-  if (!found || installing || !confirmInstall()) return;
+  if (!found || installing) return;
   installing = true;
   let total = 0;
   let done = 0;

@@ -20,6 +20,7 @@ there.
 - One app with the same features on Windows and macOS.
 - One shell per system: PowerShell on Windows, zsh on macOS.
 - Limits of every account are visible without any setup by the user.
+- Every Claude Code conversation can be resumed from every account.
 - A session that reaches its limit continues on another account without any input.
 - Closing or updating the window ends no running agent.
 - After a reboot every agent session is back where it was, without doing anything.
@@ -163,12 +164,19 @@ crashes.
 - [ ] Checks pass
 - [ ] Verified in the app
 
-#### US-011: All Claude accounts share their sessions
-**Description:** As a user, I want any account to resume any session.
+#### US-011: Conversations are available across accounts
+**Description:** As a user, I want every Claude Code conversation to be there on every account, so I
+can resume it with whichever account has room.
 
 **Acceptance Criteria:**
-- [ ] The session folders of all Claude accounts point to one (junction on Windows, symlink on macOS)
-- [ ] Existing sessions are merged without losing one; a backup stays
+- [ ] Every session can be resumed from every Claude account, by id and in the resume picker
+- [ ] What belongs to a session comes along: transcripts, rewind states, task lists, plans and pasted
+      text; prompt history, settings and logins stay per account
+- [ ] These folders of all accounts point to one (junction on Windows, symlink on macOS)
+- [ ] Existing data is merged without losing any; a backup stays
+- [ ] An account added later shares them before its first session, also one created outside the app
+- [ ] A folder in use is shared as soon as it is free, without a restart
+- [ ] Removing the setup gives every account its own folders again, with all sessions
 - [ ] Checks pass
 - [ ] Verified in the app
 
@@ -330,7 +338,7 @@ squeezed terminal.
 | FR-8 | Each workspace runs with its own Claude account |
 | FR-9 | The app fetches the limits itself: per account on demand at most once a minute, in the background every 5 minutes, 10 minutes pause after "too many requests"; it never refreshes a token |
 | FR-10 | Limits that Claude Code passes to a statusline may be read as an extra source (low priority) |
-| FR-11 | All Claude accounts share their sessions |
+| FR-11 | Every Claude Code conversation, with what belongs to it, can be resumed from every Claude account |
 | FR-12 | At a limit or on request, the session continues on another allowed account without input |
 | FR-13 | Agents find each other, exchange messages and read transcripts, across workspaces |
 | FR-14 | Claude can give Codex a task and get its result |
@@ -412,6 +420,8 @@ squeezed terminal.
 
 ### Claude Code and Codex
 
+- Claude Code deletes old session data itself (`cleanupPeriodDays`, 30 days unless set). With shared
+  folders, the account with the shortest period decides for all.
 - Anthropic's rules for Claude Code
   ([legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)) say that developers
   may not collect, store or intermediate Claude.ai credentials or session tokens. Reading the stored

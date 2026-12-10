@@ -1,7 +1,7 @@
 [package]
 name = "shellrunner"
 version = "0.1.33"
-description = "Terminal multiplexer for Claude Code on Windows"
+description = "A terminal for working with many coding agents at once"
 edition = "2021"
 
 [lib]
@@ -25,9 +25,16 @@ base64 = "0.22"
 dirs = "6"
 tauri-plugin-updater = "2.14.1"
 tauri-plugin-process = "2.4.0"
+vt100 = "0.18.1"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros"] }
+tokio-tungstenite = "0.30.0"
+futures-util = "0.3.34"
+qrcode = "0.15.0"
+getrandom = "0.4.4"
+sha2 = "0.11.3"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Power", "Win32_System_Registry", "Win32_System_Threading"] }
 
 [profile.release]
 codegen-units = 1

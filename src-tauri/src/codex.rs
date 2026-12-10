@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 use crate::bus::{self, now, Bus, Message};
 
 pub fn homes() -> Vec<(String, PathBuf)> {
-    let Some(home) = dirs::home_dir() else {
+    let Some(home) = crate::paths::home() else {
         return Vec::new();
     };
     let Ok(entries) = std::fs::read_dir(&home) else {
@@ -45,6 +45,7 @@ pub fn codex_exe() -> Option<PathBuf> {
         }
     }
     dirs::data_local_dir()
+        .filter(|_| cfg!(windows))
         .map(|d| d.join(r"Programs\OpenAI\Codex\bin\codex.exe"))
         .filter(|p| p.is_file())
 }
@@ -69,7 +70,7 @@ fn resolve_home(account: Option<&str>) -> Result<Option<PathBuf>, String> {
 }
 
 fn jobs_dir() -> PathBuf {
-    bus::app_dir().join("codex-jobs")
+    crate::paths::data_dir().join("codex-jobs")
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -203,7 +204,7 @@ fn new_images(job: &Job) -> Vec<PathBuf> {
         .codex_home
         .as_ref()
         .map(PathBuf::from)
-        .or_else(|| dirs::home_dir().map(|h| h.join(".codex")));
+        .or_else(|| crate::paths::home().map(|h| h.join(".codex")));
     let Some(base) = base else { return Vec::new() };
     let since = SystemTime::UNIX_EPOCH + Duration::from_secs_f64((job.started - 2.0).max(0.0));
     let mut out = Vec::new();
@@ -237,15 +238,7 @@ fn tail(text: &str, max: usize) -> &str {
     &text[start..]
 }
 
-fn for_caller(p: &Path, wsl: bool) -> String {
-    let s = p.to_string_lossy().into_owned();
-    if !wsl {
-        return s;
-    }
-    crate::accounts::drvfs_path(p).unwrap_or(s)
-}
-
-pub fn job_result(id: &str, wait: u64, wsl: bool) -> Result<String, String> {
+pub fn job_result(id: &str, wait: u64) -> Result<String, String> {
     if !id.starts_with("cx-") || !bus::valid_id(id) {
         return Err(format!("No Codex job {id:?}."));
     }
@@ -294,7 +287,7 @@ pub fn job_result(id: &str, wait: u64, wsl: bool) -> Result<String, String> {
     if !images.is_empty() {
         text.push_str("\nGenerated images:\n");
         for p in images {
-            text.push_str(&format!("- {}\n", for_caller(&p, wsl)));
+            text.push_str(&format!("- {}\n", p.display()));
         }
     }
     Ok(text)
@@ -302,7 +295,7 @@ pub fn job_result(id: &str, wait: u64, wsl: bool) -> Result<String, String> {
 
 const USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 
-fn iso(secs: i64) -> String {
+pub fn iso(secs: i64) -> String {
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);
     let z = days + 719_468;
@@ -349,6 +342,13 @@ pub fn parse_usage(v: &Value, now_secs: i64) -> [Option<(f64, Option<String>)>; 
     out
 }
 
+fn usage_url() -> String {
+    std::env::var("SHELLRUNNER_CODEX_USAGE_URL")
+        .ok()
+        .filter(|_| cfg!(debug_assertions))
+        .unwrap_or_else(|| USAGE_URL.into())
+}
+
 pub async fn fetch_usage(codex_home: &Path) -> Result<[Option<(f64, Option<String>)>; 2], String> {
     let text = std::fs::read_to_string(codex_home.join("auth.json"))
         .map_err(|_| "Not logged in".to_string())?;
@@ -357,7 +357,7 @@ pub async fn fetch_usage(codex_home: &Path) -> Result<[Option<(f64, Option<Strin
         .as_str()
         .ok_or("No ChatGPT login (API key only)")?;
     let mut req = reqwest::Client::new()
-        .get(USAGE_URL)
+        .get(usage_url())
         .bearer_auth(token)
         .header("User-Agent", "shellrunner")
         .timeout(Duration::from_secs(15));
@@ -377,6 +377,60 @@ pub async fn fetch_usage(codex_home: &Path) -> Result<[Option<(f64, Option<Strin
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
     Ok(parse_usage(&v, now_secs))
+}
+
+/// Id of the newest Codex session that ran in `cwd` since `since`.
+pub fn session_for(home: &Path, cwd: &str, since: f64) -> Option<String> {
+    use std::io::BufRead;
+    let since = SystemTime::UNIX_EPOCH + Duration::from_secs_f64(since.max(0.0));
+    let norm = |p: &str| p.replace('\\', "/").trim_end_matches('/').to_lowercase();
+    let mut stack = vec![home.join("sessions")];
+    let mut best: Option<(SystemTime, String)> = None;
+    while let Some(dir) = stack.pop() {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let Ok(modified) = e.metadata().and_then(|m| m.modified()) else {
+                continue;
+            };
+            if modified < since || best.as_ref().is_some_and(|b| b.0 >= modified) {
+                continue;
+            }
+            let Ok(file) = std::fs::File::open(&path) else {
+                continue;
+            };
+            let mut first = String::new();
+            let _ = std::io::BufReader::new(file).read_line(&mut first);
+            let meta: Value = serde_json::from_str(&first).unwrap_or_default();
+            let payload = &meta["payload"];
+            if payload["cwd"].as_str().map(norm) != Some(norm(cwd)) {
+                continue;
+            }
+            if let Some(id) = payload["id"].as_str() {
+                best = Some((modified, id.to_string()));
+            }
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// The session file of a Codex session id.
+pub fn session_file(home: &Path, id: &str) -> Option<PathBuf> {
+    let mut stack = vec![home.join("sessions")];
+    while let Some(dir) = stack.pop() {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if e.file_name().to_string_lossy().contains(id) {
+                return Some(path);
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -401,6 +455,25 @@ mod tests {
         assert_eq!(five, Some((12.0, Some("2025-12-07T00:00:00Z".into()))));
         assert_eq!(week, Some((40.0, Some(iso(1060)))));
         assert_eq!(parse_usage(&json!({}), 0), [None, None]);
+    }
+
+    #[test]
+    fn the_session_of_a_folder_is_found() {
+        let home = std::env::temp_dir().join(format!("shellrunner-codex-{}", bus::unique()));
+        let day = home.join("sessions/2026/01/02");
+        std::fs::create_dir_all(&day).unwrap();
+        std::fs::write(
+            day.join("rollout-x-abc.jsonl"),
+            r#"{"type":"session_meta","payload":{"id":"abc","cwd":"C:\\dev\\api"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            session_for(&home, "c:/dev/api/", 0.0).as_deref(),
+            Some("abc")
+        );
+        assert_eq!(session_for(&home, "c:/dev/web", 0.0), None);
+        assert!(session_file(&home, "abc").is_some());
+        let _ = std::fs::remove_dir_all(home);
     }
 
     #[test]

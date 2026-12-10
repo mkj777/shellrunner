@@ -1,0 +1,390 @@
+#![allow(dead_code)]
+
+use serde_json::{json, Value};
+use shellrunner_lib::proto::{Client, VERSION};
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+pub const EXE: &str = env!("CARGO_BIN_EXE_shellrunner");
+
+/// A session host with its own data and user folders.
+pub struct Host {
+    pub root: PathBuf,
+    child: Option<Child>,
+    envs: Vec<(String, String)>,
+}
+
+impl Host {
+    pub fn dirs() -> Host {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("sr-it-{}-{n}-{nanos:x}", std::process::id()));
+        for sub in ["data", "home", "bin", "work"] {
+            std::fs::create_dir_all(root.join(sub)).unwrap();
+        }
+        Host {
+            root,
+            child: None,
+            envs: Vec::new(),
+        }
+    }
+
+    pub fn env(mut self, name: &str, value: &str) -> Host {
+        self.envs.push((name.into(), value.into()));
+        self
+    }
+
+    pub fn start() -> Host {
+        let mut h = Host::dirs();
+        h.run();
+        h
+    }
+
+    pub fn data(&self) -> PathBuf {
+        self.root.join("data")
+    }
+
+    pub fn home(&self) -> PathBuf {
+        self.root.join("home")
+    }
+
+    pub fn work(&self) -> PathBuf {
+        self.root.join("work")
+    }
+
+    pub fn bin(&self) -> PathBuf {
+        self.root.join("bin")
+    }
+
+    fn command(&self) -> Command {
+        let mut cmd = Command::new(EXE);
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let mut paths = vec![self.bin()];
+        paths.extend(std::env::split_paths(&path));
+        cmd.env("PATH", std::env::join_paths(paths).unwrap())
+            .env("SHELLRUNNER_DATA", self.data())
+            .env("SHELLRUNNER_HOME", self.home())
+            .env("SHELLRUNNER_NO_PROFILE", "1")
+            .env_remove("SHELLRUNNER_PANE")
+            .env_remove("SHELLRUNNER_BUS")
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .env_remove("CODEX_HOME")
+            .envs(self.envs.clone());
+        cmd
+    }
+
+    pub fn run(&mut self) {
+        let log = std::fs::File::create(self.root.join("host.log")).unwrap();
+        let child = self
+            .command()
+            .arg("host")
+            .stdin(Stdio::null())
+            .stdout(log.try_clone().unwrap())
+            .stderr(log)
+            .spawn()
+            .unwrap();
+        self.child = Some(child);
+    }
+
+    /// Ends the host as a crash or a reboot would.
+    pub fn kill(&mut self) {
+        if let Some(mut c) = self.child.take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+
+    pub fn log(&self) -> String {
+        std::fs::read_to_string(self.root.join("host.log")).unwrap_or_default()
+    }
+
+    pub fn endpoint(&self) -> String {
+        let out = self.command().arg("endpoint").output().unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    pub async fn connect(&self) -> Client {
+        let endpoint = self.endpoint();
+        let until = Instant::now() + Duration::from_secs(20);
+        loop {
+            match Client::connect(&endpoint).await {
+                Ok(mut c) => {
+                    c.request("hello", json!({"protocol": VERSION, "client": "window"}))
+                        .await
+                        .unwrap();
+                    return c;
+                }
+                Err(e) if Instant::now() > until => {
+                    panic!("host not reachable: {e}\n{}", self.log())
+                }
+                Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
+            }
+        }
+    }
+
+    /// Runs the agent helper (hook or MCP server) as a pane would.
+    pub fn helper(&self, args: &[&str], pane: &str, input: &str) -> String {
+        let mut child = self
+            .command()
+            .arg("agent")
+            .args(args)
+            .env("SHELLRUNNER_PANE", pane)
+            .env("SHELLRUNNER_BUS", self.data().join("bus-dev"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        String::from_utf8_lossy(&child.wait_with_output().unwrap().stdout).into_owned()
+    }
+
+    /// Calls one MCP tool the way an agent in `pane` does.
+    pub fn tool(&self, pane: &str, name: &str, args: Value) -> String {
+        let req = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": name, "arguments": args}});
+        let out = self.helper(&["mcp"], pane, &format!("{req}\n"));
+        let v: Value = serde_json::from_str(out.trim()).unwrap_or_default();
+        v["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or("")
+            .to_string()
+    }
+
+    /// An MCP server that stays up, like the one inside a running Claude.
+    pub fn mcp(&self, pane: &str) -> std::process::Child {
+        self.command()
+            .args(["agent", "mcp"])
+            .env("SHELLRUNNER_PANE", pane)
+            .env("SHELLRUNNER_BUS", self.data().join("bus-dev"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    /// Puts a stand-in for the Codex CLI on the PATH. A task that says
+    /// "crash" ends without a result.
+    pub fn fake_codex(&self) {
+        std::fs::write(
+            self.bin().join("codex.cmd"),
+            "@pwsh -NoProfile -File \"%~dp0codex-fake.ps1\" %*\r\n",
+        )
+        .unwrap();
+        std::fs::write(
+            self.bin().join("codex-fake.ps1"),
+            r#"$task = [Console]::In.ReadToEnd()
+$out = $args[$args.IndexOf('-o') + 1]
+if ($task -match 'crash') { Write-Host 'the model is not reachable'; exit 3 }
+$images = Join-Path $env:SHELLRUNNER_HOME '.codex/generated_images'
+New-Item -ItemType Directory -Force $images | Out-Null
+Set-Content (Join-Path $images 'cat.png') 'png'
+Set-Content $out "Done: $task"
+"#,
+        )
+        .unwrap();
+    }
+
+    /// Creates a Claude account folder that is logged in.
+    pub fn claude_account(&self, dir: &str) -> PathBuf {
+        let p = self.home().join(dir);
+        std::fs::create_dir_all(&p).unwrap();
+        std::fs::write(
+            p.join(".credentials.json"),
+            r#"{"claudeAiOauth":{"accessToken":"test-token","expiresAt":9999999999999,"subscriptionType":"max"}}"#,
+        )
+        .unwrap();
+        std::fs::write(p.join(".claude.json"), "{}").unwrap();
+        p
+    }
+
+    pub fn codex_account(&self, dir: &str) -> PathBuf {
+        let p = self.home().join(dir);
+        std::fs::create_dir_all(&p).unwrap();
+        std::fs::write(
+            p.join("auth.json"),
+            r#"{"tokens":{"access_token":"codex-token","account_id":"a"}}"#,
+        )
+        .unwrap();
+        p
+    }
+
+    /// Puts a stand-in for Claude Code on the host's PATH. It reports through the
+    /// real hooks, logs its calls and exits on `/exit`.
+    pub fn fake_claude(&self) {
+        let script = r#"$exe = '@EXE@'
+$log = '@LOG@'
+function hook($name, $extra) {
+  $h = @{ hook_event_name = $name; session_id = $sid; cwd = (Get-Location).Path; transcript_path = $transcript }
+  foreach ($k in $extra.Keys) { $h[$k] = $extra[$k] }
+  ($h | ConvertTo-Json -Compress) | & $exe agent hook
+}
+$sid = [guid]::NewGuid().ToString()
+$i = [array]::IndexOf($args, '--resume')
+if ($i -ge 0) { $sid = $args[$i + 1] }
+$config = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $env:SHELLRUNNER_HOME '.claude' }
+if ($i -ge 0) {
+  $found = Get-ChildItem (Join-Path $config "projects/*/$sid.jsonl") -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $found) {
+    Add-Content $log (@{ args = @($args); config = "$env:CLAUDE_CONFIG_DIR"; missing = $true } | ConvertTo-Json -Compress)
+    Write-Host "No conversation found with session ID: $sid"
+    return
+  }
+  $transcript = $found.FullName
+} else {
+  $dir = Join-Path $config ('projects/' + ((Get-Location).Path -replace '[^A-Za-z0-9]', '-'))
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  $transcript = Join-Path $dir "$sid.jsonl"
+  '{"type":"user","message":{"content":"hello from the fake"}}' | Set-Content $transcript
+  $history = Join-Path $config "file-history/$sid"
+  New-Item -ItemType Directory -Force $history | Out-Null
+  'before the edit' | Set-Content (Join-Path $history 'checkpoint')
+}
+Add-Content $log (@{ args = @($args); config = "$env:CLAUDE_CONFIG_DIR"; cwd = (Get-Location).Path; pane = $env:SHELLRUNNER_PANE } | ConvertTo-Json -Compress)
+hook 'SessionStart' @{} | Out-Null
+Write-Host "FAKE CLAUDE READY $sid"
+while ($true) {
+  $line = Read-Host
+  if ($line -eq '/exit') { break }
+  if ($line -eq 'limit') { hook 'StopFailure' @{ error = 'rate_limit' } | Out-Null; Write-Host 'LIMIT HIT'; continue }
+  hook 'UserPromptSubmit' @{ prompt = $line } | Out-Null
+  Write-Host "GOT: $line"
+  hook 'Stop' @{} | Out-Null
+}
+hook 'SessionEnd' @{} | Out-Null
+Write-Host 'FAKE CLAUDE BYE'
+"#
+        .replace("@EXE@", EXE)
+        .replace("@LOG@", &self.claude_log_path().to_string_lossy());
+        std::fs::write(self.bin().join("claude.ps1"), script).unwrap();
+        std::fs::write(
+            self.bin().join("claude.cmd"),
+            "@echo the real claude must never run in tests\r\n",
+        )
+        .unwrap();
+    }
+
+    pub fn claude_log_path(&self) -> PathBuf {
+        self.root.join("claude-calls.log")
+    }
+
+    /// Every start of the fake. A resume that found no conversation fails the test.
+    pub fn claude_calls(&self) -> Vec<Value> {
+        let calls: Vec<Value> = std::fs::read_to_string(self.claude_log_path())
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| serde_json::from_str(l.trim_start_matches('\u{feff}')).ok())
+            .collect();
+        let missing = calls.iter().find(|c| c["missing"] == true);
+        assert!(missing.is_none(), "no conversation found: {missing:?}");
+        calls
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        self.kill();
+        for _ in 0..20 {
+            if std::fs::remove_dir_all(&self.root).is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+}
+
+pub async fn state(c: &mut Client) -> Value {
+    c.request("state", json!({})).await.unwrap()
+}
+
+/// Waits until the state passes the check.
+pub async fn until(c: &mut Client, what: &str, check: impl Fn(&Value) -> bool) -> Value {
+    let end = Instant::now() + Duration::from_secs(30);
+    loop {
+        let s = state(c).await;
+        if check(&s) {
+            return s;
+        }
+        assert!(Instant::now() < end, "never happened: {what}\n{s:#}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+pub async fn text(c: &mut Client, tab: &str) -> String {
+    c.request("term.text", json!({"tab": tab, "lines": 500}))
+        .await
+        .unwrap()["text"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+pub async fn expect_text(c: &mut Client, tab: &str, needle: &str) -> String {
+    let end = Instant::now() + Duration::from_secs(30);
+    loop {
+        let t = text(c, tab).await;
+        if t.contains(needle) {
+            return t;
+        }
+        assert!(Instant::now() < end, "{needle:?} never showed in:\n{t}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// Types a line into a terminal as a user would.
+pub async fn type_line(c: &mut Client, tab: &str, line: &str) {
+    c.request(
+        "term.input",
+        json!({"tab": tab, "data": line, "user": true}),
+    )
+    .await
+    .unwrap();
+    c.request(
+        "term.input",
+        json!({"tab": tab, "data": "\r", "user": true}),
+    )
+    .await
+    .unwrap();
+}
+
+/// A workspace in the host's work folder with a shell that is ready.
+pub async fn workspace(h: &Host, c: &mut Client) -> (String, String) {
+    let made = c
+        .request("workspace.create", json!({"cwd": h.work()}))
+        .await
+        .unwrap();
+    let ws = made["workspace"].as_str().unwrap().to_string();
+    let tab = made["tab"].as_str().unwrap().to_string();
+    expect_text(c, &tab, "> ").await;
+    (ws, tab)
+}
+
+pub fn ws<'a>(s: &'a Value, id: &str) -> &'a Value {
+    s["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["id"] == id)
+        .unwrap_or_else(|| panic!("no workspace {id} in {s:#}"))
+}
+
+/// All panes of a workspace, left to right.
+pub fn panes(node: &Value) -> Vec<&Value> {
+    if node["type"] == "split" {
+        let mut out = panes(&node["a"]);
+        out.extend(panes(&node["b"]));
+        out
+    } else {
+        vec![node]
+    }
+}

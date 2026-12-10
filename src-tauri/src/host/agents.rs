@@ -1,0 +1,605 @@
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+
+use super::Core;
+use crate::bus::{self, PaneState};
+use crate::model::Agent;
+use crate::term::command_line;
+
+const DRAFT_WAIT: f64 = 30.0 * 60.0;
+const TURN_WAIT: f64 = 15.0 * 60.0;
+
+pub enum Phase {
+    Draft { until: f64 },
+    Turn { until: f64 },
+    Exit { attempt: u8, step: u8, at: f64 },
+    Launch { at: f64 },
+    Confirm { since: f64, seen: bool, at: f64 },
+}
+
+pub struct Handover {
+    to: String,
+    limit: bool,
+    phase: Phase,
+}
+
+/// The account folder name of a `CLAUDE_CONFIG_DIR` value.
+fn account_of(dir: Option<&str>) -> String {
+    dir.and_then(|d| d.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next())
+        .filter(|n| !n.is_empty())
+        .unwrap_or(".claude")
+        .to_string()
+}
+
+fn interrupted(transcript: &str) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(transcript) else {
+        return false;
+    };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let _ = f.seek(SeekFrom::Start(len.saturating_sub(8192)));
+    let mut buf = Vec::new();
+    let _ = f.read_to_end(&mut buf);
+    String::from_utf8_lossy(&buf)
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .is_some_and(|l| l.contains("[Request interrupted by user"))
+}
+
+fn quote(text: &str) -> String {
+    format!(
+        "'{}'",
+        text.chars()
+            .filter(|c| !c.is_control())
+            .collect::<String>()
+            .replace(['\u{2018}', '\u{2019}', '\''], "’")
+    )
+}
+
+impl Core {
+    /// Takes over what the hooks and helpers report about each terminal.
+    pub(super) fn watch_agents(&mut self, now: f64) {
+        let tabs: Vec<String> = self.terms.keys().cloned().collect();
+        for tab in tabs {
+            let pane = self.bus.pane(&tab);
+            let Some(term) = self.terms.get_mut(&tab) else {
+                continue;
+            };
+            if term.handover.is_none() && term.agent_ends_at.is_some_and(|at| now >= at) {
+                term.agent_ends_at = None;
+                if let Some(t) = self.layout.tabs.get_mut(&tab) {
+                    t.agent = None;
+                }
+                self.changed();
+            }
+            let Some(pane) = pane else { continue };
+            self.apply(&tab, pane, now);
+        }
+    }
+
+    fn apply(&mut self, tab: &str, pane: PaneState, now: f64) {
+        let Some(term) = self.terms.get_mut(tab) else {
+            return;
+        };
+        if pane.at <= term.status_at && pane.status == term.status {
+            return;
+        }
+        let before = std::mem::replace(&mut term.status, pane.status.clone());
+        term.status_at = pane.at;
+        self.state_dirty = true;
+        let codex = pane.kind.as_deref() == Some("codex");
+        if pane.status == "ended" {
+            if self.layout.tabs.get(tab).is_some_and(|t| t.agent.is_some()) {
+                term.agent_ends_at = Some(now + 3.0);
+            }
+            return;
+        }
+        term.agent_ends_at = None;
+        let account = account_of(pane.account.as_deref());
+        let Some(t) = self.layout.tabs.get_mut(tab) else {
+            return;
+        };
+        let known = t.agent.as_ref().and_then(|a| a.session.clone());
+        let agent = Agent {
+            kind: if codex { "codex" } else { "claude" }.into(),
+            session: pane.session_id.clone().or(if codex { known } else { None }),
+            config_dir: pane.account.clone(),
+            cwd: pane.cwd.clone(),
+            transcript: pane.transcript.clone(),
+        };
+        if t.agent.as_ref() != Some(&agent) {
+            t.agent = Some(agent);
+            self.changed();
+        }
+        if before == "working" && matches!(pane.status.as_str(), "idle" | "limit") {
+            self.mark(tab, None, "Claude is done");
+            if !codex {
+                self.after_turn(&account);
+            }
+        }
+    }
+
+    pub(super) fn find_codex_sessions(&mut self) {
+        let missing: Vec<(String, Agent, f64)> = self
+            .terms
+            .iter()
+            .filter_map(|(id, term)| {
+                let a = self.layout.tabs.get(id)?.agent.clone()?;
+                (a.kind == "codex" && a.session.is_none()).then(|| (id.clone(), a, term.started))
+            })
+            .collect();
+        for (tab, agent, since) in missing {
+            let (Some(home), Some(cwd)) = (codex_home(&agent), agent.cwd.as_deref()) else {
+                continue;
+            };
+            let Some(session) = crate::codex::session_for(&home, cwd, since) else {
+                continue;
+            };
+            if let Some(a) = self
+                .layout
+                .tabs
+                .get_mut(&tab)
+                .and_then(|t| t.agent.as_mut())
+            {
+                a.transcript = crate::codex::session_file(&home, &session)
+                    .map(|p| p.to_string_lossy().into_owned());
+                a.session = Some(session);
+                self.changed();
+            }
+        }
+    }
+
+    /// Puts the agent of a restored terminal back, without telling it to go on.
+    pub(super) fn resume(&mut self, tab: &str) {
+        let Some(term) = self.terms.get_mut(tab) else {
+            return;
+        };
+        if !std::mem::take(&mut term.resume) {
+            return;
+        }
+        let Some(agent) = self.layout.tabs.get(tab).and_then(|t| t.agent.clone()) else {
+            return;
+        };
+        let codex = agent.kind == "codex";
+        let name = if codex { "Codex" } else { "Claude" };
+        let cwd = agent.cwd.clone().unwrap_or_default();
+        let problem = if agent.session.is_none() {
+            Some("its session is not known")
+        } else if !Path::new(&cwd).is_dir() {
+            Some("its folder is gone")
+        } else if agent
+            .transcript
+            .as_deref()
+            .is_none_or(|t| !Path::new(t).is_file())
+        {
+            Some("its transcript is gone")
+        } else {
+            None
+        };
+        if let Some(problem) = problem {
+            let session = agent.session.as_deref().unwrap_or("");
+            let text =
+                format!("shellrunner could not resume the {name} session {session}: {problem}.");
+            let print = if cfg!(windows) { "Write-Host" } else { "echo" };
+            term.write(&format!("{print} {}", quote(&text)));
+            term.enters.push(bus::now() + 0.2);
+            if let Some(t) = self.layout.tabs.get_mut(tab) {
+                t.agent = None;
+            }
+            self.changed();
+            return;
+        }
+        let session = agent.session.unwrap_or_default();
+        let (var, argv) = if codex {
+            ("CODEX_HOME", vec!["codex", "resume", &session])
+        } else {
+            ("CLAUDE_CONFIG_DIR", vec!["claude", "--resume", &session])
+        };
+        let argv: Vec<String> = argv.into_iter().map(str::to_owned).collect();
+        let line = command_line(
+            cfg!(windows),
+            Some(&cwd),
+            var,
+            agent.config_dir.as_deref(),
+            &argv,
+        );
+        term.write(&line);
+        term.enters.push(bus::now() + 0.2);
+    }
+
+    pub(super) fn bus_events(&mut self) {
+        for (_, ev) in self.bus.take_events() {
+            let Some(tab) = ev["pane"].as_str().map(str::to_owned) else {
+                continue;
+            };
+            if !self.terms.contains_key(&tab) {
+                continue;
+            }
+            match ev["type"].as_str() {
+                Some("message") => self.message(&tab, &ev),
+                Some("delivered") => self.event("delivered", json!({"tab": tab})),
+                Some("limit") => self.begin_handover(&tab, &ev, true),
+                Some("handover") => self.begin_handover(&tab, &ev, false),
+                _ => {}
+            }
+        }
+    }
+
+    fn message(&mut self, tab: &str, ev: &Value) {
+        let text = ev["text"].as_str().unwrap_or("").to_string();
+        let from = ev["from"].as_str().unwrap_or("");
+        let account = ev["fromAccount"].as_str().unwrap_or("");
+        let workspace = self
+            .workspace_name_of(from)
+            .or_else(|| ev["fromName"].as_str().map(str::to_owned));
+        let name = if from == "codex" {
+            "Codex".to_string()
+        } else {
+            match workspace {
+                Some(w) => format!("{w} ({account})"),
+                None if account.is_empty() => from.to_string(),
+                None => account.to_string(),
+            }
+        };
+        let status = ev["status"].as_str().unwrap_or("");
+        let codex = ev["kind"] == "codex";
+        let since = ev["at"].as_f64().unwrap_or(0.0);
+        let now = bus::now();
+        let Some(term) = self.terms.get_mut(tab) else {
+            return;
+        };
+        let hint = if codex {
+            term.input.queue(
+                &format!("[shellrunner] Message from {name}: {text} (answer with the shellrunner send_message tool, to: \"{from}\")"),
+                false,
+                now,
+            );
+            "Typed into Codex"
+        } else if status == "idle" && term.handover.is_none() && term.input.can_wake(since) {
+            term.input.queue(
+                &format!("[shellrunner] New message from {name}."),
+                true,
+                now,
+            );
+            "Delivered to Claude"
+        } else if status == "working" {
+            "Claude gets it at the end of its turn"
+        } else {
+            "Claude gets it with your next prompt"
+        };
+        self.event(
+            "message",
+            json!({"tab": tab, "from": name, "text": text, "hint": hint}),
+        );
+        let short: String = text.chars().take(200).collect();
+        self.mark(tab, Some(&format!("Message from {name}")), &short);
+    }
+
+    fn visible_accounts(&self) -> impl Iterator<Item = &crate::accounts::Account> {
+        self.accounts
+            .iter()
+            .filter(|a| !self.settings.hidden_accounts.contains(&a.id))
+    }
+
+    fn begin_handover(&mut self, tab: &str, ev: &Value, limit: bool) {
+        let now = bus::now();
+        let from = account_of(ev["account"].as_str());
+        let from_name = self.settings.name_of(&from);
+        if limit {
+            let until = self
+                .usage
+                .by_account
+                .get(&from)
+                .and_then(|u| crate::limits::full_until(u, now))
+                .unwrap_or(now + 1800.0);
+            self.exhausted.insert(from.clone(), until);
+        }
+        let Some(term) = self.terms.get(tab) else {
+            return;
+        };
+        if term.handover.is_some() {
+            return;
+        }
+        let draft = term.input.has_draft();
+        let target = ev["target"].as_str().unwrap_or("").trim().to_lowercase();
+        let named = (!limit && !target.is_empty()).then(|| {
+            self.visible_accounts()
+                .find(|a| {
+                    let id = a.id.to_lowercase();
+                    self.settings.name_of(&a.id).to_lowercase() == target
+                        || id == target
+                        || id == format!(".{target}")
+                        || bus::account_name(Some(&a.id)).to_lowercase() == target
+                })
+                .map(|a| a.id.clone())
+        });
+        let to = match named {
+            Some(Some(id)) if id == from => {
+                let text = format!("The agent already runs on {from_name}.");
+                return self.notify(Some(tab), "Handover failed", &text);
+            }
+            Some(Some(id)) => Some(id),
+            Some(None) => {
+                let text = format!("There is no account \"{target}\".");
+                return self.notify(Some(tab), "Handover failed", &text);
+            }
+            None => self.pick(&from, now),
+        };
+        let Some(to) = to else {
+            let (title, body) = if limit {
+                (
+                    "No account left",
+                    format!("{from_name} reached its limit and no other account that may take over has room."),
+                )
+            } else {
+                ("Handover failed", "No other account has room.".to_string())
+            };
+            return self.notify(Some(tab), title, &body);
+        };
+        let to_name = self.settings.name_of(&to);
+        let why = if limit {
+            "reached its limit"
+        } else {
+            "handed over"
+        };
+        self.notify(
+            Some(tab),
+            &format!("Continues on {to_name}"),
+            &format!("{from_name} {why}; the work goes on on {to_name}."),
+        );
+        if draft {
+            self.notify(
+                Some(tab),
+                "Handover waits for your input",
+                "Send or clear (Ctrl+C) what you typed in that pane, then the handover starts.",
+            );
+        }
+        if let Some(term) = self.terms.get_mut(tab) {
+            term.handover = Some(Handover {
+                to,
+                limit,
+                phase: Phase::Draft {
+                    until: now + DRAFT_WAIT,
+                },
+            });
+        }
+    }
+
+    /// The allowed account with the most room, Claude before Codex.
+    fn pick(&self, from: &str, now: f64) -> Option<String> {
+        let used = |id: &str| {
+            self.usage
+                .by_account
+                .get(id)
+                .and_then(|u| u.five_hour.as_ref())
+                .and_then(|w| w.utilization)
+                .unwrap_or(50.0)
+        };
+        self.visible_accounts()
+            .filter(|a| a.id != from && self.settings.takes_over(&a.id))
+            .filter(|a| self.exhausted.get(&a.id).is_none_or(|until| *until < now))
+            .filter(|a| {
+                self.usage
+                    .by_account
+                    .get(&a.id)
+                    .and_then(|u| crate::limits::full_until(u, now))
+                    .is_none()
+            })
+            .min_by(|a, b| {
+                (a.kind == "codex")
+                    .cmp(&(b.kind == "codex"))
+                    .then(used(&a.id).total_cmp(&used(&b.id)))
+            })
+            .map(|a| a.id.clone())
+    }
+
+    fn end_handover(&mut self, tab: &str, error: Option<&str>) {
+        if let Some(term) = self.terms.get_mut(tab) {
+            term.handover = None;
+        }
+        if let Some(error) = error {
+            self.notify(Some(tab), "Handover failed", error);
+        }
+    }
+
+    pub(super) fn step_handover(&mut self, tab: &str, now: f64) {
+        let Some(term) = self.terms.get_mut(tab) else {
+            return;
+        };
+        let Some(mut handover) = term.handover.take() else {
+            return;
+        };
+        let pane = self.bus.pane(tab).unwrap_or_default();
+        let ended = pane.status == "ended";
+        let draft = term.input.has_draft();
+        match handover.phase {
+            Phase::Draft { until } => {
+                if !draft {
+                    handover.phase = Phase::Turn {
+                        until: now + TURN_WAIT,
+                    };
+                } else if now > until {
+                    return self.end_handover(
+                        tab,
+                        Some("The input in that pane was not sent or cleared within 30 minutes."),
+                    );
+                }
+            }
+            Phase::Turn { until } => {
+                let over = pane.status != "working"
+                    || pane.transcript.as_deref().is_some_and(interrupted)
+                    || now > until;
+                if over {
+                    handover.phase = Phase::Exit {
+                        attempt: 0,
+                        step: 0,
+                        at: now + 1.5,
+                    };
+                }
+            }
+            Phase::Exit { attempt, step, at } => {
+                let next = |attempt, step, wait| Phase::Exit {
+                    attempt,
+                    step,
+                    at: now + wait,
+                };
+                if ended {
+                    handover.phase = Phase::Launch { at: now + 1.0 };
+                } else if now >= at {
+                    handover.phase = match step {
+                        0 if draft => Phase::Draft {
+                            until: now + DRAFT_WAIT,
+                        },
+                        0 => {
+                            if attempt > 0 {
+                                term.write("\x03");
+                            }
+                            next(attempt, 1, 0.5)
+                        }
+                        1 => {
+                            term.write("/exit");
+                            next(attempt, 2, 0.4)
+                        }
+                        2 => {
+                            term.write("\r");
+                            next(attempt, 3, 6.0)
+                        }
+                        _ if attempt < 2 => next(attempt + 1, 0, 0.0),
+                        _ => return self.end_handover(tab, Some("Claude did not exit")),
+                    };
+                }
+            }
+            Phase::Launch { at } => {
+                if now >= at {
+                    term.handover = Some(handover);
+                    return self.launch(tab, pane, now);
+                }
+            }
+            Phase::Confirm { since, seen, at } => {
+                if now >= at {
+                    let screen = term.screen.screen_text();
+                    let selected = screen
+                        .lines()
+                        .rev()
+                        .map(str::trim_start)
+                        .find_map(|l| l.strip_prefix("❯ "))
+                        .unwrap_or("")
+                        .trim_start();
+                    let ask = screen.contains("This session belongs to another account");
+                    let copy = screen.contains("Copy this session to");
+                    if ask {
+                        term.write(if selected.starts_with("Copy to") {
+                            "\r"
+                        } else {
+                            "\x1b[B"
+                        });
+                    } else if copy {
+                        term.write(if selected.starts_with("Continue") {
+                            "\r"
+                        } else {
+                            "\x1b[A"
+                        });
+                    }
+                    let done = term.spinner
+                        || (!seen && !ask && !copy && now - since > 20.0)
+                        || now - since > 90.0;
+                    if done {
+                        return self.end_handover(tab, None);
+                    }
+                    handover.phase = Phase::Confirm {
+                        since,
+                        seen: seen || ask || copy,
+                        at: now + 0.6,
+                    };
+                }
+            }
+        }
+        if let Some(term) = self.terms.get_mut(tab) {
+            term.handover = Some(handover);
+        }
+    }
+
+    /// Resumes the session on the other account in the same shell.
+    fn launch(&mut self, tab: &str, mut pane: PaneState, now: f64) {
+        let Some((to, limit)) = self
+            .terms
+            .get(tab)
+            .and_then(|t| t.handover.as_ref())
+            .map(|h| (h.to.clone(), h.limit))
+        else {
+            return;
+        };
+        let Some(session) = pane.session_id.clone().filter(|s| bus::valid_session_id(s)) else {
+            return self.end_handover(tab, Some("shellrunner does not know this session"));
+        };
+        let to_name = self.settings.name_of(&to);
+        let reason = if limit {
+            "the previous account reached its usage limit"
+        } else {
+            "the previous agent handed it over"
+        };
+        let note = pane
+            .note
+            .take()
+            .map(|n| format!(" Its note: {n}"))
+            .unwrap_or_default();
+        let (var, dir, argv) = if to.starts_with(".codex") {
+            let transcript = pane.transcript.clone().unwrap_or_default();
+            let last = pane
+                .last_prompt
+                .as_deref()
+                .map(|p| format!(" Its last request was: {p}"))
+                .unwrap_or_default();
+            let prompt = format!(
+                "[shellrunner] You take over a task from a Claude Code agent ({reason}). Its \
+                 conversation is in the JSONL transcript {transcript}; read the end of it to see \
+                 where it stopped.{last}{note} Continue the task in this folder."
+            );
+            let dir = crate::paths::home()
+                .map(|h| h.join(&to))
+                .filter(|_| to != ".codex")
+                .map(|d| d.to_string_lossy().into_owned());
+            ("CODEX_HOME", dir, vec!["codex".to_string(), prompt])
+        } else {
+            let prompt = format!(
+                "[shellrunner] This session continues on {to_name}: {reason}.{note} Pick up the task where it stopped."
+            );
+            (
+                "CLAUDE_CONFIG_DIR",
+                self.config_dir(&to),
+                vec!["claude".into(), "--resume".into(), session, prompt],
+            )
+        };
+        let _ = self.bus.save_pane(&pane);
+        if let Some(t) = self.layout.tabs.get_mut(tab) {
+            t.account = to.clone();
+            self.changed();
+        }
+        let line = command_line(
+            cfg!(windows),
+            pane.cwd.as_deref(),
+            var,
+            dir.as_deref(),
+            &argv,
+        );
+        if let Some(term) = self.terms.get_mut(tab) {
+            term.write(&line);
+            term.enters.push(now + 0.2);
+            if let Some(h) = term.handover.as_mut() {
+                h.phase = Phase::Confirm {
+                    since: now,
+                    seen: false,
+                    at: now + 1.0,
+                };
+            }
+        }
+    }
+}
+
+fn codex_home(agent: &Agent) -> Option<PathBuf> {
+    match &agent.config_dir {
+        Some(d) => Some(PathBuf::from(d)),
+        None => crate::paths::home().map(|h| h.join(".codex")),
+    }
+}

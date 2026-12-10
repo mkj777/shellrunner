@@ -1,0 +1,52 @@
+use std::path::PathBuf;
+
+const SUFFIX: &str = if cfg!(debug_assertions) { "-dev" } else { "" };
+
+fn env_dir(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+/// The folder for everything shellrunner stores.
+pub fn data_dir() -> PathBuf {
+    env_dir("SHELLRUNNER_DATA").unwrap_or_else(|| {
+        dirs::data_local_dir()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("shellrunner-agents")
+    })
+}
+
+/// Whether a test or tool pointed shellrunner at its own folders.
+pub fn is_isolated() -> bool {
+    env_dir("SHELLRUNNER_DATA").is_some()
+}
+
+/// The user folder that holds the agent accounts.
+pub fn home() -> Option<PathBuf> {
+    env_dir("SHELLRUNNER_HOME").or_else(dirs::home_dir)
+}
+
+pub fn state_dir() -> PathBuf {
+    data_dir().join(format!("state{SUFFIX}"))
+}
+
+pub fn bus_dir() -> PathBuf {
+    data_dir().join(format!("bus{SUFFIX}"))
+}
+
+/// The pipe or socket the session host of this data folder listens on.
+pub fn endpoint() -> String {
+    use sha2::{Digest, Sha256};
+    let dir = state_dir();
+    let hash = Sha256::digest(dir.to_string_lossy().to_lowercase().as_bytes());
+    let tag: String = hash[..8].iter().map(|b| format!("{b:02x}")).collect();
+    if cfg!(windows) {
+        format!(r"\\.\pipe\shellrunner-{tag}")
+    } else {
+        std::env::temp_dir()
+            .join(format!("shellrunner-{tag}.sock"))
+            .to_string_lossy()
+            .into_owned()
+    }
+}

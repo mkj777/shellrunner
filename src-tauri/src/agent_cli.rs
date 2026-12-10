@@ -16,7 +16,7 @@ pub fn run(args: &[String]) -> i32 {
             0
         }
         Some("install") => {
-            for line in crate::install::install(None) {
+            for line in crate::install::install(true) {
                 println!("{line}");
             }
             0
@@ -40,7 +40,7 @@ fn here() -> Option<(Bus, String)> {
     }
     let ancestors = bus::ancestors();
     ["bus", "bus-dev"].iter().find_map(|name| {
-        let bus = Bus::new(bus::app_dir().join(name));
+        let bus = Bus::new(crate::paths::data_dir().join(name));
         let pane = bus.pane_of(&ancestors)?;
         Some((bus, pane))
     })
@@ -80,7 +80,6 @@ fn hook() {
         .map(str::to_owned)
         .or(st.transcript);
     st.account = env("CLAUDE_CONFIG_DIR");
-    st.distro = env("WSL_DISTRO_NAME");
     st.kind = None;
     st.at = now();
 
@@ -251,7 +250,6 @@ fn register_codex(bus: &Bus, pane: &str) -> bool {
             .ok()
             .map(|d| d.to_string_lossy().into_owned()),
         account: env("CODEX_HOME"),
-        distro: env("WSL_DISTRO_NAME"),
         at: now(),
         ..Default::default()
     };
@@ -343,9 +341,8 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             if task.is_empty() {
                 return Err("The task is empty.".into());
             }
-            let distro = env("WSL_DISTRO_NAME");
             let folder = match args["folder"].as_str().filter(|f| !f.trim().is_empty()) {
-                Some(f) => crate::pty::windows_path(f, distro.as_deref()),
+                Some(f) => PathBuf::from(f),
                 None => std::env::current_dir().map_err(|e| e.to_string())?,
             };
             let notify = here.map(|(b, p)| (b.dir.clone(), p.clone()));
@@ -364,7 +361,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
         "codex_result" => {
             let job = args["job"].as_str().unwrap_or("");
             let wait = args["wait"].as_u64().unwrap_or(0).min(600);
-            return codex::job_result(job, wait, env("WSL_DISTRO_NAME").is_some());
+            return codex::job_result(job, wait);
         }
         _ => {}
     }
@@ -410,7 +407,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                     "kind": if codex { "codex" } else { "claude" },
                     "workspace": n.workspace,
                     "tab": n.tab,
-                    "project": a.cwd.as_deref().and_then(|c| project(c, a.distro.as_deref())),
+                    "project": a.cwd.as_deref().and_then(project),
                     "folder": a.cwd.as_deref().map(tilde),
                     "account": account,
                     "status": a.status,
@@ -497,10 +494,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             let a = find(args["agent"].as_str().unwrap_or(""))?;
             let last = args["last"].as_u64().unwrap_or(10).clamp(1, 50) as usize;
             let path = a.transcript.as_deref().ok_or("No transcript yet.")?;
-            Ok(transcript_tail(
-                &crate::pty::windows_path(path, a.distro.as_deref()),
-                last,
-            ))
+            Ok(transcript_tail(std::path::Path::new(path), last))
         }
         "hand_over" => {
             if mine.session_id.is_none() {
@@ -527,8 +521,8 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
     }
 }
 
-fn project(cwd: &str, distro: Option<&str>) -> Option<String> {
-    let start = crate::pty::windows_path(cwd, distro);
+fn project(cwd: &str) -> Option<String> {
+    let start = PathBuf::from(cwd);
     let mut dir = start.as_path();
     loop {
         if dir.join(".git").exists() {

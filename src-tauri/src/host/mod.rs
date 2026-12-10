@@ -1,0 +1,680 @@
+mod agents;
+mod chats;
+mod remote;
+mod requests;
+mod server;
+mod usage;
+
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant};
+use tokio::sync::mpsc::UnboundedSender;
+
+use crate::accounts::Account;
+use crate::bus::{self, Bus};
+use crate::input::Input;
+use crate::model::{self, Kind, Layout, Tab};
+use crate::proto::Frame;
+use crate::screen::{Screen, Signal};
+use crate::settings::Settings;
+use crate::term::{Pty, PtyEvent, Spawn};
+
+const COLS: u16 = 80;
+const ROWS: u16 = 24;
+const TICK: Duration = Duration::from_millis(100);
+
+pub enum Msg {
+    Connect {
+        client: u64,
+        out: UnboundedSender<Frame>,
+        remote: bool,
+    },
+    Disconnect(u64),
+    Request {
+        client: u64,
+        message: Value,
+    },
+    Pty {
+        tab: String,
+        event: PtyEvent,
+    },
+    Run(Box<dyn FnOnce(&mut Core) + Send>),
+}
+
+struct Client {
+    out: UnboundedSender<Frame>,
+    remote: bool,
+    greeted: bool,
+    device: Option<String>,
+    attached: HashSet<String>,
+    focus: Option<String>,
+    chat: Option<Watched>,
+}
+
+/// The conversation a client reads and what it last got of it.
+struct Watched {
+    tab: String,
+    seen: String,
+}
+
+struct Term {
+    pty: Option<Pty>,
+    screen: Screen,
+    input: Input,
+    ready: bool,
+    spinner: bool,
+    claude_title: bool,
+    status: String,
+    status_at: f64,
+    waiting: bool,
+    started: f64,
+    exit_at: Option<f64>,
+    agent_ends_at: Option<f64>,
+    resume: bool,
+    enters: Vec<f64>,
+    handover: Option<agents::Handover>,
+}
+
+impl Term {
+    fn new() -> Term {
+        Term {
+            pty: None,
+            screen: Screen::new(COLS, ROWS),
+            input: Input::default(),
+            ready: false,
+            spinner: false,
+            claude_title: false,
+            status: String::new(),
+            status_at: 0.0,
+            waiting: false,
+            started: bus::now(),
+            exit_at: None,
+            agent_ends_at: None,
+            resume: false,
+            enters: Vec::new(),
+            handover: None,
+        }
+    }
+
+    fn write(&self, data: &str) {
+        if let Some(pty) = &self.pty {
+            pty.write(data.as_bytes());
+        }
+    }
+
+    fn busy(&self) -> bool {
+        self.spinner || self.status == "working"
+    }
+}
+
+pub struct Core {
+    tx: Sender<Msg>,
+    runtime: tokio::runtime::Handle,
+    layout: Layout,
+    settings: Settings,
+    terms: HashMap<String, Term>,
+    clients: HashMap<u64, Client>,
+    accounts: Vec<Account>,
+    usage: usage::Limits,
+    exhausted: HashMap<String, f64>,
+    remote: remote::Remote,
+    bus: Bus,
+    home: String,
+    state_dirty: bool,
+    save_at: Option<Instant>,
+    ticks: u64,
+    set_up: Vec<(String, bool)>,
+    stop: bool,
+}
+
+fn state_file(name: &str) -> PathBuf {
+    crate::paths::state_dir().join(name)
+}
+
+impl Core {
+    fn new(tx: Sender<Msg>, runtime: tokio::runtime::Handle) -> Core {
+        let mut layout: Layout = bus::read_json(&state_file("layout.json")).unwrap_or_default();
+        layout.repair();
+        Core {
+            tx,
+            runtime,
+            layout,
+            settings: bus::read_json(&state_file("settings.json")).unwrap_or_default(),
+            terms: HashMap::new(),
+            clients: HashMap::new(),
+            accounts: crate::accounts::list(),
+            usage: usage::Limits::load(),
+            exhausted: HashMap::new(),
+            remote: remote::Remote::load(),
+            bus: Bus::new(crate::paths::bus_dir()),
+            home: dirs::home_dir()
+                .map(|h| h.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            state_dirty: false,
+            save_at: None,
+            ticks: 0,
+            set_up: Vec::new(),
+            stop: false,
+        }
+    }
+
+    fn start(&mut self) {
+        self.bus.clean(Duration::from_secs(3 * 86_400));
+        let tabs: Vec<(String, Tab)> = self
+            .layout
+            .tabs
+            .iter()
+            .filter(|(_, t)| t.kind == Kind::Term)
+            .map(|(id, t)| (id.clone(), t.clone()))
+            .collect();
+        for (id, tab) in tabs {
+            self.open_term(&id, tab.agent.is_some());
+        }
+        self.sync_live();
+        if self.settings.consented {
+            self.set_up = crate::install::signature();
+            std::thread::spawn({
+                let allow = self.settings.allow_tools;
+                move || {
+                    for line in crate::install::install(allow) {
+                        eprintln!("shellrunner: {line}");
+                    }
+                }
+            });
+        }
+        self.apply_autostart();
+        if self.settings.remote {
+            self.start_remote();
+        }
+    }
+
+    fn apply_autostart(&self) {
+        let program = crate::spawn::host_path();
+        if let Err(e) = crate::autostart::set(&program, self.settings.autostart) {
+            eprintln!("shellrunner: autostart: {e}");
+        }
+    }
+
+    /// Spawns the shell of a terminal tab.
+    fn open_term(&mut self, id: &str, resume: bool) {
+        let Some(tab) = self.layout.tabs.get(id) else {
+            return;
+        };
+        let account = tab
+            .agent
+            .as_ref()
+            .filter(|a| a.kind == "claude")
+            .map(|a| a.config_dir.clone())
+            .unwrap_or_else(|| self.config_dir(&tab.account));
+        let cwd = crate::term::start_folder(&tab.cwd);
+        let mut term = Term::new();
+        term.resume = resume;
+        if let Some(mut stale) = self.bus.pane(id) {
+            stale.status = "ended".into();
+            stale.at = bus::now();
+            let _ = self.bus.save_pane(&stale);
+            term.status = stale.status;
+            term.status_at = stale.at;
+        }
+        let events = self.tx.clone();
+        let name = id.to_string();
+        let spawned = Pty::spawn(
+            &Spawn {
+                cwd: &cwd,
+                cols: COLS,
+                rows: ROWS,
+                config_dir: account.as_deref().map(std::path::Path::new),
+                pane: id,
+                bus: &self.bus.dir,
+            },
+            move |event| {
+                let _ = events.send(Msg::Pty {
+                    tab: name.clone(),
+                    event,
+                });
+            },
+        );
+        match spawned {
+            Ok(pty) => term.pty = Some(pty),
+            Err(e) => {
+                term.screen
+                    .feed(format!("\r\n\x1b[31m{e}\x1b[0m\r\n").as_bytes());
+            }
+        }
+        self.terms.insert(id.to_string(), term);
+        self.state_dirty = true;
+    }
+
+    /// The `CLAUDE_CONFIG_DIR` of an account; none for the default one.
+    fn config_dir(&self, account: &str) -> Option<String> {
+        if account.is_empty() || account.starts_with(".codex") {
+            return None;
+        }
+        let dir = crate::paths::home()?.join(account);
+        let default = dirs::home_dir().map(|h| h.join(".claude"));
+        (Some(&dir) != default.as_ref()).then(|| dir.to_string_lossy().into_owned())
+    }
+
+    fn default_account(&self) -> String {
+        self.accounts
+            .iter()
+            .find(|a| a.kind == "claude")
+            .map(|a| a.id.clone())
+            .unwrap_or_default()
+    }
+
+    fn refresh_accounts(&mut self) {
+        let found = crate::accounts::list();
+        let changed = found.len() != self.accounts.len()
+            || found.iter().zip(&self.accounts).any(|(a, b)| a.id != b.id);
+        if changed {
+            let new: Vec<String> = found
+                .iter()
+                .filter(|a| !self.accounts.iter().any(|b| b.id == a.id))
+                .map(|a| a.id.clone())
+                .collect();
+            self.accounts = found;
+            self.state_dirty = true;
+            for id in new {
+                self.fetch(&id, true);
+            }
+        }
+    }
+
+    /// Sets up accounts that appeared since the start and retries folders that were in use.
+    fn keep_accounts_set_up(&mut self) {
+        if !self.settings.consented {
+            return;
+        }
+        let signature = crate::install::signature();
+        let changed = signature != self.set_up;
+        if !changed && !(self.ticks.is_multiple_of(90) && crate::install::unshared()) {
+            return;
+        }
+        self.set_up = signature;
+        let allow = self.settings.allow_tools;
+        std::thread::spawn(move || {
+            let log = if changed {
+                crate::install::keep_up(allow)
+            } else {
+                crate::install::share_again()
+            };
+            for line in log {
+                eprintln!("shellrunner: {line}");
+            }
+        });
+    }
+
+    fn sync_live(&self) {
+        let panes: Vec<String> = self.terms.keys().cloned().collect();
+        let pids: HashMap<String, u32> = self
+            .terms
+            .iter()
+            .filter_map(|(id, t)| Some((id.clone(), t.pty.as_ref()?.pid?)))
+            .collect();
+        let _ = self.bus.set_pids(&pids);
+        let _ = self.bus.set_live(&panes);
+        self.sync_names();
+    }
+
+    fn sync_names(&self) {
+        let mut names = HashMap::new();
+        for w in &self.layout.workspaces {
+            let workspace = self.layout.workspace_name(w, &self.home);
+            for tab in self.layout.tabs_of(&w.id) {
+                let Some(t) = self.layout.tabs.get(&tab) else {
+                    continue;
+                };
+                names.insert(
+                    tab.clone(),
+                    bus::PaneName {
+                        workspace: workspace.clone(),
+                        tab: self.layout.label(&tab, &self.home),
+                        cwd: t.cwd.clone(),
+                    },
+                );
+            }
+        }
+        if names != self.bus.names() {
+            let _ = self.bus.set_names(&names);
+        }
+    }
+
+    fn changed(&mut self) {
+        self.state_dirty = true;
+        self.save_at
+            .get_or_insert_with(|| Instant::now() + Duration::from_millis(300));
+    }
+
+    fn save(&mut self) {
+        self.save_at = None;
+        let _ = bus::write_json(&state_file("layout.json"), &self.layout);
+        self.sync_names();
+    }
+
+    fn save_settings(&mut self) {
+        let _ = bus::write_json(&state_file("settings.json"), &self.settings);
+        self.state_dirty = true;
+    }
+
+    /// Takes a tab out of the layout and ends its shell.
+    fn drop_tab(&mut self, id: &str) {
+        self.layout.remove_tab(id, &self.home);
+        self.forget_term(id);
+        self.changed();
+    }
+
+    fn forget_term(&mut self, id: &str) {
+        if let Some(mut term) = self.terms.remove(id) {
+            if let Some(pty) = term.pty.as_mut() {
+                pty.kill();
+            }
+            self.sync_live();
+        }
+        for c in self.clients.values_mut() {
+            c.attached.remove(id);
+        }
+    }
+
+    fn send(&self, client: u64, message: Value) {
+        if let Some(c) = self.clients.get(&client) {
+            let _ = c.out.send(Frame::Json(message));
+        }
+    }
+
+    /// An event for every connected window and phone.
+    fn event(&self, name: &str, data: Value) {
+        let frame = Frame::Json(json!({"event": name, "data": data}));
+        for c in self.clients.values().filter(|c| c.greeted) {
+            let _ = c.out.send(frame.clone());
+        }
+    }
+
+    fn notify(&self, tab: Option<&str>, title: &str, body: &str) {
+        self.event(
+            "notify",
+            json!({"tab": tab, "title": title, "body": body, "always": true}),
+        );
+    }
+
+    fn watched(&self, tab: &str) -> bool {
+        self.clients
+            .values()
+            .any(|c| c.focus.as_deref() == Some(tab))
+    }
+
+    fn workspace_name_of(&self, tab: &str) -> Option<String> {
+        let (ws, _) = self.layout.place_of(tab)?;
+        let w = self.layout.workspace(&ws)?;
+        Some(self.layout.workspace_name(w, &self.home))
+    }
+
+    /// Marks a terminal as waiting for the user, unless it is being looked at.
+    fn mark(&mut self, tab: &str, title: Option<&str>, body: &str) {
+        if self.watched(tab) {
+            return;
+        }
+        let Some(term) = self.terms.get_mut(tab) else {
+            return;
+        };
+        if term.waiting {
+            return;
+        }
+        term.waiting = true;
+        self.state_dirty = true;
+        let name = title
+            .map(str::to_owned)
+            .or_else(|| self.workspace_name_of(tab))
+            .unwrap_or_else(|| "shellrunner".into());
+        self.event("notify", json!({"tab": tab, "title": name, "body": body}));
+    }
+
+    fn seen(&mut self, tab: &str) {
+        if let Some(term) = self.terms.get_mut(tab) {
+            if term.waiting {
+                term.waiting = false;
+                self.state_dirty = true;
+            }
+        }
+    }
+
+    fn output(&mut self, tab: &str, data: &[u8]) {
+        let Some(term) = self.terms.get_mut(tab) else {
+            return;
+        };
+        let signals = term.screen.feed(data);
+        let replies = term.screen.take_replies();
+        if let Some(pty) = term.pty.as_ref().filter(|_| !replies.is_empty()) {
+            pty.write(&replies);
+        }
+        let frame = Frame::Output {
+            tab: tab.to_string(),
+            data: data.to_vec(),
+        };
+        for c in self.clients.values() {
+            if c.attached.contains(tab) {
+                let _ = c.out.send(frame.clone());
+            }
+        }
+        for signal in signals {
+            self.signal(tab, signal);
+        }
+    }
+
+    fn signal(&mut self, tab: &str, signal: Signal) {
+        let Some(term) = self.terms.get_mut(tab) else {
+            return;
+        };
+        match signal {
+            Signal::Cwd(cwd) => {
+                let first = !std::mem::replace(&mut term.ready, true);
+                if self.layout.tabs.get(tab).is_some_and(|t| t.cwd != cwd) {
+                    if let Some(t) = self.layout.tabs.get_mut(tab) {
+                        t.cwd = cwd;
+                    }
+                    self.changed();
+                }
+                if first {
+                    self.resume(tab);
+                }
+            }
+            Signal::Title(raw) => {
+                let was = term.spinner;
+                term.claude_title = raw.starts_with(|c: char| {
+                    ('\u{2800}'..='\u{28ff}').contains(&c) || "✳✻✽✶✢".contains(c)
+                });
+                term.spinner = raw.starts_with(|c: char| ('\u{2800}'..='\u{28ff}').contains(&c));
+                let flipped = was != term.spinner;
+                let done = was && !term.spinner && term.status.is_empty();
+                let title = model::clean_title(&raw);
+                if self.layout.tabs.get(tab).is_some_and(|t| t.title != title) {
+                    if let Some(t) = self.layout.tabs.get_mut(tab) {
+                        t.title = title;
+                    }
+                    self.changed();
+                }
+                if flipped {
+                    self.state_dirty = true;
+                }
+                if done {
+                    self.mark(tab, None, "Claude is done");
+                }
+            }
+            Signal::Bell => self.mark(tab, None, "A terminal needs an answer"),
+            Signal::Notify { title, body } => self.mark(
+                tab,
+                title.as_deref(),
+                body.as_deref().unwrap_or("A terminal needs an answer"),
+            ),
+        }
+    }
+
+    fn exited(&mut self, tab: &str, code: Option<u32>) {
+        const LOGOFF: [u32; 2] = [0xC000_013A, 0x4001_0004];
+        if code.is_some_and(|c| LOGOFF.contains(&c)) {
+            return;
+        }
+        if let Some(term) = self.terms.get_mut(tab) {
+            term.exit_at = Some(bus::now() + 0.5);
+        }
+    }
+
+    fn type_queued(&mut self, tab: &str, now: f64) {
+        let pane = self.bus.pane(tab);
+        let Some(term) = self.terms.get_mut(tab) else {
+            return;
+        };
+        if let Some(next) = term.input.ready(now) {
+            let valid = pane.is_some_and(|p| {
+                if next.drop_if_typed {
+                    p.status == "idle" && term.handover.is_none()
+                } else {
+                    p.kind.as_deref() == Some("codex") && p.status != "ended"
+                }
+            });
+            if let Some(line) = term.input.take(valid, now) {
+                term.write(&line);
+            }
+        }
+        if term.input.enter_due(now) {
+            term.write("\r");
+        }
+        let due = term.enters.iter().filter(|at| **at <= now).count();
+        term.enters.retain(|at| *at > now);
+        for _ in 0..due {
+            term.write("\r");
+        }
+    }
+
+    fn tick(&mut self) {
+        self.ticks += 1;
+        let now = bus::now();
+        let tabs: Vec<String> = self.terms.keys().cloned().collect();
+        for tab in &tabs {
+            self.type_queued(tab, now);
+            self.step_handover(tab, now);
+            if self
+                .terms
+                .get(tab)
+                .is_some_and(|t| t.exit_at.is_some_and(|at| now >= at))
+            {
+                self.drop_tab(tab);
+            }
+        }
+        self.bus_events();
+        if self.ticks.is_multiple_of(4) {
+            self.watch_agents(now);
+        }
+        if self.ticks.is_multiple_of(5) {
+            self.push_chats();
+        }
+        if self.ticks.is_multiple_of(20) {
+            self.bus.scan_codex();
+            self.find_codex_sessions();
+        }
+        if self.ticks.is_multiple_of(30) {
+            self.refresh_accounts();
+            self.keep_accounts_set_up();
+        }
+        if self.ticks % 150 == 1 {
+            self.refresh_limits();
+        }
+        if self.ticks.is_multiple_of(300) {
+            self.state_dirty = true;
+        }
+        if self.save_at.is_some_and(|at| Instant::now() >= at) {
+            self.save();
+        }
+        if self.state_dirty && self.clients.values().any(|c| c.greeted) {
+            self.state_dirty = false;
+            self.event("state", self.snapshot());
+        }
+    }
+
+    fn handle(&mut self, msg: Msg) {
+        match msg {
+            Msg::Connect {
+                client,
+                out,
+                remote,
+            } => {
+                self.clients.insert(
+                    client,
+                    Client {
+                        out,
+                        remote,
+                        greeted: false,
+                        device: None,
+                        attached: HashSet::new(),
+                        focus: None,
+                        chat: None,
+                    },
+                );
+            }
+            Msg::Disconnect(client) => {
+                self.clients.remove(&client);
+            }
+            Msg::Request { client, message } => self.request(client, message),
+            Msg::Pty { tab, event } => match event {
+                PtyEvent::Data(data) => self.output(&tab, &data),
+                PtyEvent::Exit(code) => self.exited(&tab, code),
+            },
+            Msg::Run(f) => f(self),
+        }
+    }
+
+    fn run(mut self, rx: Receiver<Msg>) {
+        self.start();
+        let mut next = Instant::now() + TICK;
+        while !self.stop {
+            match rx.recv_timeout(next.saturating_duration_since(Instant::now())) {
+                Ok(msg) => self.handle(msg),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+            if Instant::now() >= next {
+                self.tick();
+                next = Instant::now() + TICK;
+            }
+        }
+        self.save();
+        for term in self.terms.values_mut() {
+            if let Some(pty) = term.pty.as_mut() {
+                pty.kill();
+            }
+        }
+    }
+}
+
+/// Runs the session host until it is told to stop.
+pub fn run() -> i32 {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+    {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("shellrunner host: {e}");
+            return 1;
+        }
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let listener = {
+        let _guard = runtime.enter();
+        server::bind(&crate::paths::endpoint())
+    };
+    let listener = match listener {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("shellrunner host: {e}");
+            return 1;
+        }
+    };
+    runtime.spawn(server::serve(listener, tx.clone()));
+    let handle = runtime.handle().clone();
+    Core::new(tx, handle).run(rx);
+    0
+}

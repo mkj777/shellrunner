@@ -67,3 +67,11 @@
 - 2026-12-10 The first start offers to add the permissions for shellrunner's agent tools.
 - 2026-12-10 The app is called shellrunner everywhere, repository and folder included, with no code for earlier names.
 - 2026-12-10 Code comments only say briefly what a function does; decisions and approaches are not written into the code.
+- 2026-12-10 The session host holds layout, settings, limits, agents and remote access, not only the terminals; the window is a client that draws the state the host sends, over the same protocol a phone uses.
+- 2026-12-10 The terminal emulator in the host is the vt100 crate with its own scrollback; on attach it sends a snapshot and then the raw output.
+- 2026-12-10 The host starts at login through the Run registry key (Windows) or a LaunchAgent (macOS), not a scheduled task, because it needs no elevated rights.
+- 2026-12-10 Account folders are changed only after the user agreed on first start; without it the app shows limits but agents do not report.
+- 2026-12-10 The question Claude Code asks about a session of another account is answered by reading the screen, as before.
+- 2026-12-10 Remote access is a WebSocket on the Tailscale address without its own TLS; whether iOS accepts that is checked with the iOS app.
+- 2026-12-10 Tests run the real host against temporary data and home folders with stand-ins for Claude Code and Codex, selected by variables only debug builds read.
+- 2026-12-10 All Claude accounts share projects, file-history, tasks, plans and paste-cache, so every conversation can be resumed completely on every account; prompt history stays per account.

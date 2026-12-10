@@ -1,0 +1,328 @@
+use futures_util::{SinkExt, StreamExt};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::sync::mpsc::Sender;
+use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tokio_tungstenite::tungstenite::Message;
+
+use super::{server::next_client, state_file, Core, Msg};
+use crate::bus;
+use crate::proto::Frame;
+
+const PORT: u16 = 47615;
+const CODE_LIVES: f64 = 300.0;
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Device {
+    pub id: String,
+    pub name: String,
+    hash: String,
+    pub last_used: f64,
+}
+
+#[derive(Default)]
+pub struct Remote {
+    devices: Vec<Device>,
+    code: Option<(String, f64)>,
+    address: Option<String>,
+    error: Option<String>,
+    listener: Option<tokio::task::JoinHandle<()>>,
+    awake: Option<Awake>,
+}
+
+impl Remote {
+    pub fn load() -> Remote {
+        Remote {
+            devices: bus::read_json(&state_file("devices.json")).unwrap_or_default(),
+            ..Default::default()
+        }
+    }
+
+    fn store(&self) {
+        let _ = bus::write_json(&state_file("devices.json"), &self.devices);
+    }
+}
+
+fn secret(bytes: usize) -> Result<String, String> {
+    let mut buf = vec![0u8; bytes];
+    getrandom::fill(&mut buf).map_err(|e| e.to_string())?;
+    Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn hash(token: &str) -> String {
+    Sha256::digest(token.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn tailscale_address() -> Result<std::net::IpAddr, String> {
+    if let Some(ip) = std::env::var("SHELLRUNNER_REMOTE_BIND")
+        .ok()
+        .filter(|_| cfg!(debug_assertions))
+    {
+        return ip.parse().map_err(|_| "Invalid address".to_string());
+    }
+    let exe = if cfg!(windows) {
+        crate::shells::on_path("tailscale.exe")
+            .unwrap_or_else(|| r"C:\Program Files\Tailscale\tailscale.exe".into())
+    } else {
+        crate::shells::on_path("tailscale")
+            .unwrap_or_else(|| "/Applications/Tailscale.app/Contents/MacOS/Tailscale".into())
+    };
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(["ip", "-4"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    cmd.output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .next()?
+                .trim()
+                .parse()
+                .ok()
+        })
+        .ok_or_else(|| "Tailscale is not running on this computer".to_string())
+}
+
+/// Keeps the computer from sleeping until dropped.
+struct Awake {
+    #[cfg(windows)]
+    _stop: std::sync::mpsc::Sender<()>,
+    #[cfg(unix)]
+    child: Option<std::process::Child>,
+}
+
+#[cfg(windows)]
+fn keep_awake() -> Awake {
+    use windows_sys::Win32::System::Power::{
+        SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED,
+    };
+    let (stop, rx) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) };
+        let _ = rx.recv();
+        unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
+    });
+    Awake { _stop: stop }
+}
+
+#[cfg(unix)]
+fn keep_awake() -> Awake {
+    Awake {
+        child: std::process::Command::new("caffeinate")
+            .args(["-i", "-w", &std::process::id().to_string()])
+            .spawn()
+            .ok(),
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Awake {
+    fn drop(&mut self) {
+        if let Some(c) = self.child.as_mut() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+/// Browsers send an Origin header; the app does not.
+#[allow(clippy::result_large_err)]
+fn no_web_pages(req: &Request, res: Response) -> Result<Response, ErrorResponse> {
+    if req.headers().contains_key("origin") {
+        let mut no = ErrorResponse::new(None);
+        *no.status_mut() = tokio_tungstenite::tungstenite::http::StatusCode::FORBIDDEN;
+        return Err(no);
+    }
+    Ok(res)
+}
+
+async fn serve_client(stream: tokio::net::TcpStream, tx: Sender<Msg>) {
+    let Ok(mut ws) = tokio_tungstenite::accept_hdr_async(stream, no_web_pages).await else {
+        return;
+    };
+    let client = next_client();
+    let (out, mut queued) = tokio::sync::mpsc::unbounded_channel::<Frame>();
+    let connect = Msg::Connect {
+        client,
+        out,
+        remote: true,
+    };
+    if tx.send(connect).is_err() {
+        return;
+    }
+    loop {
+        tokio::select! {
+            frame = queued.recv() => {
+                let message = match frame {
+                    Some(Frame::Json(v)) => Message::text(v.to_string()),
+                    Some(output) => Message::binary(output.encode().split_off(1)),
+                    None => break,
+                };
+                if ws.send(message).await.is_err() {
+                    break;
+                }
+            }
+            incoming = ws.next() => {
+                let Some(Ok(message)) = incoming else { break };
+                if let Message::Text(text) = message {
+                    let Ok(message) = serde_json::from_str::<Value>(text.as_str()) else {
+                        continue;
+                    };
+                    if tx.send(Msg::Request { client, message }).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    let _ = ws.close(None).await;
+    let _ = tx.send(Msg::Disconnect(client));
+}
+
+impl Core {
+    pub(super) fn start_remote(&mut self) {
+        self.stop_remote();
+        let result = tailscale_address().and_then(|ip| {
+            let port = match std::env::var_os("SHELLRUNNER_REMOTE_BIND") {
+                Some(_) if cfg!(debug_assertions) => 0,
+                _ => PORT,
+            };
+            let listener = std::net::TcpListener::bind((ip, port)).map_err(|e| e.to_string())?;
+            listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+            let address = listener.local_addr().map_err(|e| e.to_string())?;
+            let _guard = self.runtime.enter();
+            let listener =
+                tokio::net::TcpListener::from_std(listener).map_err(|e| e.to_string())?;
+            let tx = self.tx.clone();
+            let task = self.runtime.spawn(async move {
+                while let Ok((stream, _)) = listener.accept().await {
+                    tokio::spawn(serve_client(stream, tx.clone()));
+                }
+            });
+            Ok((address.to_string(), task))
+        });
+        match result {
+            Ok((address, task)) => {
+                self.remote.address = Some(address);
+                self.remote.listener = Some(task);
+                self.remote.awake = Some(keep_awake());
+            }
+            Err(e) => self.remote.error = Some(e),
+        }
+        self.state_dirty = true;
+    }
+
+    pub(super) fn stop_remote(&mut self) {
+        if let Some(task) = self.remote.listener.take() {
+            task.abort();
+        }
+        self.remote.address = None;
+        self.remote.error = None;
+        self.remote.code = None;
+        self.remote.awake = None;
+        self.clients.retain(|_, c| !c.remote);
+        self.state_dirty = true;
+    }
+
+    pub(super) fn remote_state(&self) -> Value {
+        json!({
+            "enabled": self.settings.remote,
+            "address": self.remote.address,
+            "error": self.remote.error,
+        })
+    }
+
+    /// A one-time code and its QR code for a new device.
+    pub(super) fn pair(&mut self) -> Result<Value, String> {
+        let address = self.remote.address.clone().ok_or("Remote access is off")?;
+        let code = secret(16)?;
+        self.remote.code = Some((code.clone(), bus::now() + CODE_LIVES));
+        let host: String = std::env::var("COMPUTERNAME")
+            .or_else(|_| std::env::var("HOSTNAME"))
+            .unwrap_or_else(|_| "computer".into())
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect();
+        let url = format!("shellrunner://pair?address={address}&code={code}&name={host}");
+        let qr = qrcode::QrCode::new(url.as_bytes())
+            .map_err(|e| e.to_string())?
+            .render::<qrcode::render::svg::Color>()
+            .min_dimensions(220, 220)
+            .build();
+        Ok(json!({"address": address, "code": code, "url": url, "qr": qr, "expiresIn": CODE_LIVES}))
+    }
+
+    /// Lets a phone in with its token, or with a pairing code for a new one.
+    pub(super) fn authenticate(&mut self, client: u64, params: &Value) -> Result<Value, String> {
+        let now = bus::now();
+        let mut token = None;
+        let device = if let Some(given) = params["token"].as_str() {
+            let hashed = hash(given);
+            self.remote
+                .devices
+                .iter_mut()
+                .find(|d| d.hash == hashed)
+                .ok_or("This device is not paired")?
+        } else {
+            let code = params["code"].as_str().unwrap_or("");
+            let valid = self
+                .remote
+                .code
+                .as_ref()
+                .is_some_and(|(c, until)| c == code && now < *until);
+            if !valid {
+                return Err("This pairing code does not work (any more)".into());
+            }
+            self.remote.code = None;
+            let fresh = secret(32)?;
+            let name: String = params["name"]
+                .as_str()
+                .unwrap_or("Phone")
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(60)
+                .collect();
+            self.remote.devices.push(Device {
+                id: secret(8)?,
+                name,
+                hash: hash(&fresh),
+                last_used: now,
+            });
+            token = Some(fresh);
+            self.remote.devices.last_mut().ok_or("No device")?
+        };
+        device.last_used = now;
+        let id = device.id.clone();
+        self.remote.store();
+        if let Some(c) = self.clients.get_mut(&client) {
+            c.device = Some(id);
+        }
+        Ok(json!({"token": token}))
+    }
+
+    pub(super) fn devices(&self) -> Value {
+        self.remote
+            .devices
+            .iter()
+            .map(|d| json!({"id": d.id, "name": d.name, "lastUsed": d.last_used}))
+            .collect()
+    }
+
+    /// Forgets a device and cuts its connections.
+    pub(super) fn revoke(&mut self, device: &str) {
+        self.remote.devices.retain(|d| d.id != device);
+        self.remote.store();
+        self.clients
+            .retain(|_, c| c.device.as_deref() != Some(device));
+    }
+}

@@ -5,7 +5,6 @@ import { icons } from "./icons";
 
 export interface BrowserOptions {
   url: string;
-  cwd: string;
   onChange: () => void;
   onFocus: () => void;
   onClose: () => void;
@@ -43,13 +42,9 @@ let counter = 0;
 
 export class BrowserView {
   readonly kind = "browser" as const;
-  customName: string | null = null;
   readonly el: HTMLDivElement;
   readonly label = `b${Date.now().toString(36)}${++counter}`;
   url: string;
-  cwd: string;
-  busy = false;
-  readonly isClaude = false;
   private pageTitle = "";
   private loading = false;
   private surface: HTMLDivElement;
@@ -63,7 +58,6 @@ export class BrowserView {
 
   constructor(private opts: BrowserOptions) {
     this.url = opts.url;
-    this.cwd = opts.cwd;
     this.el = document.createElement("div");
     this.el.className = "pane browser";
     this.el.innerHTML = `
@@ -130,11 +124,13 @@ export class BrowserView {
     this.creating = true;
     const r = this.rect();
     try {
-      await invoke("browser_open", { label: this.label, url: this.url, ...r });
+      const opening = this.url;
+      await invoke("browser_open", { label: this.label, url: opening, ...r });
       byLabel.set(this.label, this);
       this.created = true;
       this.shown = true;
       if (this.disposed) return this.dispose();
+      if (this.url !== opening) this.navigate(this.url);
       this.lastRect = "";
       this.sync();
       if (this.url === "about:blank") this.input.focus();

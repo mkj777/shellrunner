@@ -4,20 +4,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub fn app_dir() -> PathBuf {
-    dirs::data_local_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("shellrunner-agents")
-}
-
-pub fn own_bus() -> PathBuf {
-    app_dir().join(if cfg!(debug_assertions) {
-        "bus-dev"
-    } else {
-        "bus"
-    })
-}
-
 pub fn now() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -45,7 +31,6 @@ pub struct PaneState {
     pub cwd: Option<String>,
     pub transcript: Option<String>,
     pub account: Option<String>,
-    pub distro: Option<String>,
     pub kind: Option<String>,
     pub status: String,
     pub last_prompt: Option<String>,
@@ -53,7 +38,7 @@ pub struct PaneState {
     pub at: f64,
 }
 
-#[derive(Serialize, Deserialize, Default, Clone, Debug)]
+#[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct PaneName {
     pub workspace: String,
@@ -138,7 +123,7 @@ impl Bus {
         let pids: std::collections::HashMap<String, u32> = read_json(&self.dir.join("pids.json"))?;
         let live = self.live();
         for (a, name) in ancestors {
-            if name.eq_ignore_ascii_case("shellrunner-agent.exe") {
+            if is_helper(name) {
                 return None;
             }
             if let Some((pane, _)) = pids
@@ -177,7 +162,7 @@ impl Bus {
             if !live.contains(&pane) {
                 continue;
             }
-            let codex = runs_below(&procs, shell, "codex.exe");
+            let codex = runs_below(&procs, shell, CODEX_EXE);
             let st = self.pane(&pane);
             let alive = st.as_ref().is_some_and(|p| p.status != "ended");
             let is_codex = st
@@ -380,7 +365,23 @@ pub fn processes() -> Vec<(u32, u32, String)> {
 
 #[cfg(not(windows))]
 pub fn processes() -> Vec<(u32, u32, String)> {
-    Vec::new()
+    let Ok(out) = std::process::Command::new("ps")
+        .args(["-axo", "pid=,ppid=,comm="])
+        .output()
+    else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split_whitespace();
+            let pid = parts.next()?.parse().ok()?;
+            let parent = parts.next()?.parse().ok()?;
+            let command = parts.collect::<Vec<_>>().join(" ");
+            let name = command.rsplit('/').next().unwrap_or("").to_string();
+            Some((pid, parent, name))
+        })
+        .collect()
 }
 
 pub fn ancestors() -> Vec<(u32, String)> {
@@ -401,8 +402,19 @@ pub fn ancestors() -> Vec<(u32, String)> {
     out
 }
 
+const CODEX_EXE: &str = if cfg!(windows) { "codex.exe" } else { "codex" };
+
+fn is_helper(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.strip_suffix(".exe").unwrap_or(&name) == "shellrunner-agent"
+}
+
 fn is_claude_exe(name: &str) -> bool {
-    name.eq_ignore_ascii_case("claude.exe") || name.eq_ignore_ascii_case("node.exe")
+    let name = name.to_ascii_lowercase();
+    matches!(
+        name.strip_suffix(".exe").unwrap_or(&name),
+        "claude" | "node"
+    )
 }
 
 pub fn runs_below(procs: &[(u32, u32, String)], root: u32, exe: &str) -> bool {
