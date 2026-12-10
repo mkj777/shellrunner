@@ -59,3 +59,14 @@
 - 2026-12-07 winmux only types into a pane when nothing unsent is in its input (typed text without Enter or Ctrl+C after it) and checks the receiver again right before typing; a takeover waits for the draft to be sent or cleared. Codex accounts allowed to take over are picked after Claude accounts.
 - 2026-12-07 Default terminal font size is 14 px instead of 16 px; a stored 16 px is reset to the new default once.
 - 2026-12-10 Workspaces have no tabs of their own any more: tabs belong to a pane, as in cmux, and every pane has its tab bar with new terminal, browser, split right and split down.
+- 2026-12-10 winmux becomes shellrunner, a public app for Windows (PowerShell only) and macOS (zsh); limits are fetched from the APIs, the statusline file is only an extra source. A native iOS app controls the terminals of all own computers over Tailscale. Requirements in prd.md.
+- 2026-12-10 shellrunner's terminals run in its own background process on Windows and macOS, apart from window and panes; no tmux.
+- 2026-12-10 The user builds and tests the macOS and iOS versions on their MacBook.
+- 2026-12-10 shellrunner reads the stored login token to fetch limits and switches accounts automatically, although Anthropic's terms may forbid it; the risk is accepted and documented.
+- 2026-12-10 shellrunner is built in this repository, renamed and reduced to PowerShell and zsh.
+- 2026-12-10 shellrunner can start at login and resumes every agent session in its place; remote access keeps the computer awake.
+- 2026-12-10 The iOS app lives in ios/ with its own phone interface and goes to TestFlight only; the Mac app is notarized, the Windows installer stays unsigned for now.
+- 2026-12-10 On the iPhone an agent is a chat in a terminal look, built from its transcript, not a mirrored terminal; the phone never resizes the computer's terminal.
+- 2026-12-10 After a restart agent sessions are only resumed; nothing continues on its own.
+- 2026-12-10 The first start offers to add the permissions for shellrunner's agent tools.
+- 2026-12-10 winmux is renamed to shellrunner everywhere, repository and folder included, with no migration code for old names.

@@ -1,0 +1,434 @@
+# PRD: shellrunner
+
+## 1. Introduction
+
+shellrunner is a terminal app for working with many coding agents at once, on Windows and macOS.
+Workspaces sit in a sidebar, terminals and browsers sit side by side, and the limits of all Claude
+Code and Codex accounts are always visible. When one account runs out, the session continues on
+another one. Terminals keep running when the window is closed. An iOS app reaches every own computer
+over Tailscale and shows each agent as a chat in the look of a terminal.
+
+**Who it is for:** developers who run several Claude Code and Codex sessions in parallel, often with
+more than one account. It is released publicly.
+
+**The typical setup:** shellrunner runs on a MacBook and on a home PC. From the iPhone, on the road,
+the user sees both and works in either. This setup comes first: a feature is done when it works
+there.
+
+## 2. Goals
+
+- One app with the same features on Windows and macOS.
+- One shell per system: PowerShell on Windows, zsh on macOS.
+- Limits of every account are visible without any setup by the user.
+- A session that reaches its limit continues on another account without any input.
+- Closing or updating the window ends no running agent.
+- After a reboot every agent session is back where it was, without doing anything.
+- From the iPhone, every agent on every own computer can be read comfortably and steered, and new
+  terminals can be opened.
+- Anyone can download, install and update it; on macOS without security warnings.
+
+## 3. User Stories
+
+Stories are ordered by dependency and grouped into milestones. Each milestone is usable on its own.
+shellrunner is built in this repository. Where code for a story already exists, the story is done
+when its criteria pass.
+
+"Checks pass" means: `pnpm typecheck`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`
+and `cargo test`.
+
+"Verified in the app" means: tried in the running dev app, on Windows over the WebView's debug port
+(Chrome DevTools or Playwright), on macOS with Safari Web Inspector. Embedded browsers are native
+windows and are checked with a real screen capture. macOS and iOS are built and tested on the
+MacBook.
+
+### Milestone 1: Terminals on both systems
+
+#### US-001: The repository becomes shellrunner, with CI on both systems
+**Description:** As a maintainer, I want one clean base that is checked on Windows and macOS.
+
+**Acceptance Criteria:**
+- [ ] Product name, window title, installer, updater address, helper, MCP server, pane variables,
+      data folders, README and docs say shellrunner
+- [ ] Git Bash, cmd and WSL2 terminals, tmux and Linux-home accounts are removed
+- [ ] The app compiles on both systems
+- [ ] Every pull request and push to main runs install (frozen lockfile), checks and a production
+      build on both systems; both are required checks on main
+- [ ] Action versions are pinned and permissions minimal
+- [ ] Checks pass
+
+#### US-002: A terminal with the system's shell
+**Description:** As a user, I want a terminal that behaves like my normal one.
+
+**Acceptance Criteria:**
+- [ ] Windows runs PowerShell 7, or Windows PowerShell 5 if 7 is missing; macOS runs zsh as a login
+      shell with the user's configuration
+- [ ] The current folder is tracked without changing the user's shell configuration
+- [ ] Full-screen programs, copy, paste, image paste, dropped files, links and resizing work
+- [ ] Checks pass
+- [ ] Verified in the app
+
+#### US-003: Terminals run in their own background process
+**Description:** As a user, I want my terminals to keep running when the window closes, updates or
+crashes.
+
+**Acceptance Criteria:**
+- [ ] A session host (the same program in another mode) owns every terminal and its scrollback; the
+      window only connects to it
+- [ ] It starts with the user's login and is reachable only by the same user (named pipe on Windows,
+      Unix socket on macOS)
+- [ ] After closing or killing the window, every terminal is still running and shows its scrollback
+      and an intact full-screen interface when the window opens again
+- [ ] Checks pass
+- [ ] Verified in the app
+
+#### US-004: Workspaces
+**Description:** As a user, I want one workspace per task in a sidebar.
+
+**Acceptance Criteria:**
+- [ ] Create a workspace in a chosen folder, switch, rename, pin and close it
+- [ ] The name follows the first terminal until it is renamed or a second tab opens
+- [ ] Closing a workspace with a running agent asks first
+- [ ] Checks pass
+- [ ] Verified in the app
+
+#### US-005: Panes and tabs
+**Description:** As a user, I want terminals side by side, each pane with its own tabs.
+
+**Acceptance Criteria:**
+- [ ] Every pane has a tab bar with buttons for new terminal, new browser, split right, split down
+- [ ] Panes resize by dragging and close with their last tab
+- [ ] Closing a tab ends its terminal, asking first if an agent runs there
+- [ ] A tab can be detached: its terminal keeps running, stays listed and can be shown in any pane
+- [ ] Layout, folders and names are restored
+- [ ] Checks pass
+- [ ] Verified in the app
+
+#### US-006: Browser tabs
+**Description:** As a user, I want a web page next to my terminal.
+
+**Acceptance Criteria:**
+- [ ] Address bar, back, forward, reload, open in the default browser
+- [ ] The page hides with its tab and follows splits and resizing
+- [ ] A link clicked in a terminal opens in the workspace's browser tab, or in a new pane
+- [ ] Pages have no access to the app
+- [ ] Checks pass
+- [ ] Verified in the app
+
+#### US-007: Know which agent is waiting
+**Description:** As a user, I want to see which agent is done or needs an answer.
+
+**Acceptance Criteria:**
+- [ ] A working agent is shown as working on its tab and workspace
+- [ ] A finished or waiting agent gets a red number on its workspace until it is looked at
+- [ ] If the window is not in front, a system notification appears
+- [ ] Checks pass
+- [ ] Verified in the app
+
+### Milestone 2: Accounts and limits
+
+#### US-008: Accounts
+**Description:** As a user, I want my Claude Code and Codex accounts in the app.
+
+**Acceptance Criteria:**
+- [ ] Logged-in accounts are found (`~/.claude`, `~/.claude-*`, `~/.claude2`, `~/.codex`, `~/.codex-*`)
+- [ ] "Add account" creates a new folder and starts the official login in a terminal
+- [ ] Accounts can be renamed and hidden; folders are never deleted
+- [ ] Each workspace runs with one Claude account, chosen at creation and changeable
+- [ ] A setting per account says whether it may take over; on for Claude, off for Codex
+- [ ] Checks pass
+- [ ] Verified in the app
+
+#### US-009: The app fetches the limits itself
+**Description:** As a user, I want to see the limits of every account without any setup.
+
+**Acceptance Criteria:**
+- [ ] The 5-hour and 7-day limits of every account show after install, with reset times
+- [ ] A line above them says whether the weekly limit of all accounts together lasts until the reset
+- [ ] Requests follow the budget in FR-9
+- [ ] A failed request keeps the last values and shows the reason in a tooltip
+- [ ] Checks pass
+- [ ] Verified in the app
+
+### Milestone 3: Agents working together
+
+#### US-010: Hooks and tools in every account
+**Description:** As a developer, I need Claude Code and Codex to report to the session host.
+
+**Acceptance Criteria:**
+- [ ] The helper `shellrunner-agent` adds its hooks and the MCP server `shellrunner` to every Claude
+      account, and the MCP server to every Codex home
+- [ ] Existing settings and other hooks stay; a file that cannot be read is left alone
+- [ ] The host knows per terminal: agent, session, folder, account and status (working, idle, limit)
+- [ ] Everything this adds can be removed again from the app's settings
+- [ ] Checks pass
+- [ ] Verified in the app
+
+#### US-011: All Claude accounts share their sessions
+**Description:** As a user, I want any account to resume any session.
+
+**Acceptance Criteria:**
+- [ ] The session folders of all Claude accounts point to one (junction on Windows, symlink on macOS)
+- [ ] Existing sessions are merged without losing one; a backup stays
+- [ ] Checks pass
+- [ ] Verified in the app
+
+#### US-012: Handover to another account
+**Description:** As a user, I want a session at its limit to continue on another account by itself.
+
+**Acceptance Criteria:**
+- [ ] At a limit, or when the agent asks, the session resumes in the same terminal on the account with
+      the most room among those allowed to take over, without a key press
+- [ ] Claude Code's question about a session of another account is answered or avoided
+- [ ] Codex takes over only if allowed, and gets a pointer to the transcript
+- [ ] Unsent input is never sent along; the handover waits for it
+- [ ] Also works with the window closed
+- [ ] Tested with two real accounts
+- [ ] Checks pass
+
+#### US-013: Messages between agents
+**Description:** As a user, I want agents to talk to each other across workspaces.
+
+**Acceptance Criteria:**
+- [ ] Claude and Codex agents list each other with workspace, project, status and last prompt
+- [ ] They send messages to one agent, a workspace or all, and read each other's transcripts
+- [ ] An idle Claude is woken only if its input is empty and untouched; otherwise the message waits
+- [ ] The receiving terminal shows who wrote what
+- [ ] Also works with the window closed
+- [ ] Checks pass
+- [ ] Verified in the app
+
+#### US-014: Claude gives Codex tasks
+**Description:** As a user, I want Claude to hand a task to Codex and get the result back.
+
+**Acceptance Criteria:**
+- [ ] Claude starts a task in the background, is told when it ends and reads the result and new images
+- [ ] A task whose process dies counts as finished, with a reason
+- [ ] Checks pass
+- [ ] Verified in the app
+
+#### US-015: Everything comes back after a restart
+**Description:** As a user, I want shellrunner to start with my computer and put every agent back
+where it was.
+
+**Acceptance Criteria:**
+- [ ] Autostart is on by default and can be switched off in the settings
+- [ ] With autostart on, shellrunner starts at login and restores without any click, also if the
+      window is never opened
+- [ ] Every terminal comes back in its workspace, pane and tab, in its folder
+- [ ] Where Claude ran, the same session is resumed with the same account
+- [ ] Nothing continues on its own: a resumed agent waits for the user, also if it was working before
+- [ ] Codex sessions are resumed the same way
+- [ ] The same happens after a crash or a restart of the session host
+- [ ] A session that cannot be resumed leaves a shell in its folder and says why
+- [ ] Tested with a real reboot on both systems
+- [ ] Checks pass
+
+### Milestone 4: Remote control from the iPhone
+
+#### US-016: The computer accepts paired devices over Tailscale
+**Description:** As a user, I want my phone to reach shellrunner, and nobody else.
+
+**Acceptance Criteria:**
+- [ ] Remote access is off until switched on in the settings
+- [ ] The session host listens only on the computer's Tailscale address; without Tailscale it says so
+      and listens nowhere
+- [ ] A device is paired by scanning a QR code on the computer; the code works once and expires
+- [ ] Every request needs the device's token; web pages are rejected
+- [ ] Paired devices are listed with last use; removing one cuts its connection at once
+- [ ] While remote access is on, the app keeps the computer from going to sleep
+- [ ] Checks pass
+- [ ] Verified in the app
+
+#### US-017: Remote protocol
+**Description:** As a remote client, I need to list, attach to and control terminals.
+
+**Acceptance Criteria:**
+- [ ] A client gets workspaces, panes and tabs with name, folder, agent status and waiting mark, the
+      account limits, and every change to them
+- [ ] Attaching shows the recent history, then what is new
+- [ ] Input from a client counts as the user's input, also for the rules about unsent text
+- [ ] A client can open and close terminals; the window shows it right away
+- [ ] A client gets each agent's conversation as messages (user, agent, tool call) and new ones as
+      they are written, and for a plain shell its output as text
+- [ ] A client gets the questions an agent asks on screen (permissions, menus) with their choices
+- [ ] A client never changes the size of a terminal
+- [ ] The protocol has a version; an app that is too old gets a clear message
+- [ ] Works with the window closed
+- [ ] Checks pass
+
+#### US-018: iOS app with all computers
+**Description:** As a user, I want to see all my computers and their agents on the iPhone.
+
+**Acceptance Criteria:**
+- [ ] Native Swift app; adds a computer by scanning its QR code and keeps the token in the Keychain
+- [ ] Shows every computer as online or not reachable, with workspaces, agent status and limits
+- [ ] Reconnects by itself after the background or a network change
+- [ ] Builds and tests pass in CI; tried on a real iPhone against a Mac and a Windows PC
+
+#### US-019: Chatting with an agent on the iPhone
+**Description:** As a user, I want to read and steer an agent on the phone as in a chat, without a
+squeezed terminal.
+
+**Acceptance Criteria:**
+- [ ] The view looks like a terminal (dark, monospace) but is a chat: wrapped messages and an input
+      field, in an interface made for the phone, not a mirror of the desktop terminal
+- [ ] Lines wrap to the screen; code and tables scroll sideways inside their block
+- [ ] Tool calls are one line each and open on tap
+- [ ] A permission question or menu shows as buttons; Esc and Shift+Tab are one tap away
+- [ ] Messages can be typed, pasted and dictated; the working state of the agent is visible
+- [ ] A plain shell shows its output as wrapped text and takes commands
+- [ ] Terminals, tabs and workspaces can be opened and closed; closing a running agent asks first
+- [ ] Tests turn recorded real sessions and terminal output into the expected chat items
+- [ ] Tried on a real iPhone with a long answer, a permission question, a menu and a resumed session
+- [ ] Builds and tests pass in CI
+
+### Milestone 5: Public release
+
+#### US-020: Signed releases with auto-update
+**Description:** As a user, I want to install and update shellrunner without warnings.
+
+**Acceptance Criteria:**
+- [ ] A version tag builds a Windows installer and a universal macOS app, after checks passed
+- [ ] The Mac app is signed with a Developer ID and notarized; the Windows installer is unsigned for
+      now, and the README says what Windows will show
+- [ ] Both are started in a smoke test before publishing; a live check follows
+- [ ] Installed apps update themselves; a session host update asks first and lists running agents
+- [ ] Rollback is documented
+
+#### US-021: iOS release
+**Description:** As a user, I want to install the iOS app without building it.
+
+**Acceptance Criteria:**
+- [ ] The app lives in `ios/` in this repository
+- [ ] A version tag uploads a build to TestFlight; no App Store release for now
+- [ ] Rollback is documented
+
+#### US-022: A first start that explains itself
+**Description:** As a new user, I want to know what is missing and what the app changes.
+
+**Acceptance Criteria:**
+- [ ] Missing requirements are named with how to install them
+- [ ] The app offers to allow the shellrunner tools in each account and adds the permissions itself
+      if the user agrees
+- [ ] Before the first change to account folders the app says what it will change and asks
+- [ ] The README covers install on both systems and says that reading the login token and switching
+      accounts automatically may conflict with the providers' terms
+- [ ] Checks pass
+- [ ] Verified in the app
+
+## 4. Functional Requirements
+
+| ID | Requirement |
+| --- | --- |
+| FR-1 | Workspaces in a sidebar with name, account, pinning, rename and context menu |
+| FR-2 | A workspace is a tree of split panes; every pane has its own tabs |
+| FR-3 | One shell per system: PowerShell on Windows, zsh on macOS |
+| FR-4 | Terminals belong to a session host, not to a window or pane, and survive closing, updating and crashes of the window |
+| FR-5 | Browser tabs with address bar; terminal links open there |
+| FR-6 | A finished or waiting agent is marked and, if the window is not in front, raises a system notification |
+| FR-7 | Several Claude Code and Codex accounts, found automatically, added in the app, never deleted |
+| FR-8 | Each workspace runs with its own Claude account |
+| FR-9 | The app fetches the limits itself: per account on demand at most once a minute, in the background every 5 minutes, 10 minutes pause after "too many requests"; it never refreshes a token |
+| FR-10 | Limits that Claude Code passes to a statusline may be read as an extra source (low priority) |
+| FR-11 | All Claude accounts share their sessions |
+| FR-12 | At a limit or on request, the session continues on another allowed account without input |
+| FR-13 | Agents find each other, exchange messages and read transcripts, across workspaces |
+| FR-14 | Claude can give Codex a task and get its result |
+| FR-15 | Nothing is ever typed into a terminal that holds unsent input |
+| FR-16 | Remote access is optional, only over Tailscale, only for paired devices, each removable |
+| FR-17 | One iOS app connects to several computers, shows their agents as chats in a terminal look, and opens and closes terminals |
+| FR-18 | The app updates itself |
+| FR-19 | With autostart (on by default), shellrunner starts at login and resumes every agent session in its place, without continuing its work |
+| FR-20 | While remote access is on, the computer does not go to sleep on its own |
+
+## 5. Non-Goals
+
+- No other shells than PowerShell and zsh
+- No Linux version, no Android or web client
+- No agents other than Claude Code and Codex
+- No own login flow and no token refresh
+- No cloud sync, no own account system, no telemetry
+- No relay server and no remote access outside Tailscale
+- No shared workspaces or sessions between computers: each computer has its own
+- No remote view of browser tabs, no file manager or editor in the iOS app
+- The iOS app runs no terminals itself and does not wake a sleeping computer
+- Running programs do not survive a reboot or logout; agent sessions are resumed instead
+
+## 6. Design Considerations
+
+- Dark and calm, one accent color, flat panes separated by thin lines, Lucide icons only.
+- macOS uses its own window buttons, Cmd shortcuts and key hints.
+- The iOS app is built around one list: computers, their workspaces, and which agent is waiting. One
+  tap opens the chat.
+
+## 7. Technical Considerations
+
+- Tauri 2, Rust, TypeScript without a framework, xterm.js, `portable-pty` (ConPTY on Windows).
+
+- WKWebView on macOS differs from WebView2: terminal rendering and child web views are early risks.
+
+### Session host
+
+- Daemon mode of the same program, started at login (logon task on Windows, LaunchAgent on macOS).
+  WezTerm's multiplexer server is a precedent.
+- On Windows the host runs from its own copy of the program, so updates are not blocked, and outside
+  the window's process tree and job object, so killing the window does not end it.
+- Programs in a terminal end with the process that owns it. The protocol between window and host is
+  versioned and kept stable, so most updates leave the host running.
+- Everything that writes to a terminal goes through the host, which therefore also tracks unsent
+  input and runs handover and messages.
+- Showing a terminal again needs a headless terminal emulator in the host, since replaying raw output
+  can garble full-screen interfaces. Try this early.
+
+### Restoring sessions
+
+- The session host saves per terminal, as things change and not only on shutdown: its place, folder,
+  account, agent and session id. Claude Code's hooks report the session id.
+- A Claude session is resumed with `claude --resume <id>` from the folder it was started in.
+- Codex has no hooks, so its session id has to come from its session files. Check this early.
+- Nothing runs before the user is logged in, so after an unattended reboot the phone sees the computer
+  only after login.
+
+### Remote access
+
+- Remote access means running any command on the computer: pairing, tokens and binding to the
+  Tailscale address are required.
+- The computer has to be on and awake with the user logged in.
+- A MacBook with its lid closed sleeps unless it is on power with an external display. Check on the
+  MacBook what can be done about it.
+- iOS will probably refuse unencrypted WebSocket connections to Tailscale names. Check this early;
+  `tailscale cert` is the likely way.
+
+### Chat on the iPhone
+
+- The text comes from the agent's own records, not from the screen: Claude Code's session transcript
+  (the host knows its path from the hooks), Codex's session files, and for a plain shell the host's
+  terminal emulator without control codes. The phone does the wrapping.
+- Transcripts are written when a message is complete, so the working state comes from the hooks.
+- Questions and menus are only on screen. The host has to recognize them there; this changes with
+  versions of Claude Code and needs the recorded fixtures.
+- Sending a message types the text and then Enter separately: Claude Code treats a chunk that ends
+  in a line break as a paste.
+
+### Claude Code and Codex
+
+- Anthropic's rules for Claude Code
+  ([legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)) say that developers
+  may not collect, store or intermediate Claude.ai credentials or session tokens. Reading the stored
+  token to fetch limits (US-009) can fall under this. Decided: shellrunner reads it anyway and
+  accepts the risk.
+- The same page says the advertised limits assume ordinary, individual usage. Automatic rotation
+  between accounts is not named there. Decided: it stays automatic, and the risk is documented.
+- The limit endpoints are not public APIs and can change without notice.
+- On macOS, Claude Code probably keeps its login in the Keychain. Check on the MacBook.
+- On Windows, Claude Code runs hooks in Git Bash, so Git for Windows is a requirement.
+
+## 8. Success Metrics
+
+- Account limits show within one minute after install, with no configuration.
+- A handover finishes without input in 10 of 10 test runs on each system.
+- From opening the iOS app to typing into a waiting agent takes less than 10 seconds.
+- A device that is not paired gets no data and can send no input.
+- Installing on a clean Mac shows no security warning.
+- After a reboot, every agent session is back in its place without a click.
+- No release reaches users without green checks and a smoke test.
