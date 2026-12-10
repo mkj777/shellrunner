@@ -92,20 +92,6 @@ fn other_accounts(home: &Path, out: &mut Vec<Value>) {
     }
 }
 
-/// The names of the `[table.name]` headers of a Codex config.
-fn tables(config: &str, table: &str) -> Vec<String> {
-    let prefix = format!("[{table}.");
-    config
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix(&prefix)?.strip_suffix(']'))
-        .filter_map(|name| match name.strip_prefix('"') {
-            Some(quoted) => quoted.strip_suffix('"'),
-            None => (!name.contains('.')).then_some(name),
-        })
-        .map(str::to_owned)
-        .collect()
-}
-
 /// Everything that is there but stays on this computer, by name.
 pub fn ignored(home: &Path) -> Vec<Value> {
     let mut out = Vec::new();
@@ -148,17 +134,10 @@ pub fn ignored(home: &Path) -> Vec<Value> {
     }
     other_accounts(home, &mut out);
 
-    let toml = std::fs::read_to_string(codex.join("config.toml")).unwrap_or_default();
-    for (table, what) in [
-        ("mcp_servers", "Codex MCP server"),
-        ("plugins", "Codex plugin"),
-        ("marketplaces", "Codex marketplace"),
-    ] {
-        for name in tables(&toml, table) {
-            if name != "shellrunner" {
-                let reason = format!("{what}, not synced yet");
-                found(&mut out, name, "~/.codex/config.toml", &reason);
-            }
+    let config = crate::codex_config::entries(&codex.join("config.toml"));
+    for entry in config.into_iter().flatten() {
+        if let Some(reason) = entry.stays {
+            found(&mut out, entry.name, "~/.codex/config.toml", reason);
         }
     }
     out
@@ -172,7 +151,9 @@ fn mask(value: &mut Value) {
     };
     for (name, field) in map.iter_mut() {
         match field {
-            Value::Object(secrets) if name == "env" || name == "headers" => {
+            Value::Object(secrets)
+                if ["env", "headers", "http_headers"].contains(&name.as_str()) =>
+            {
                 for secret in secrets.values_mut() {
                     let mark = crate::sync::hash(secret.to_string().as_bytes());
                     *secret = Value::from(format!("•••• {}", &mark[..6]));
@@ -185,7 +166,14 @@ fn mask(value: &mut Value) {
 
 /// An entry as text to read and compare; none if it is not text.
 pub fn shown(key: &str, content: &[u8]) -> Option<String> {
-    let settings = ["mcp/", "plugin/", "market/"];
+    let settings = [
+        "mcp/",
+        "plugin/",
+        "market/",
+        "codex-mcp/",
+        "codex-plugin/",
+        "codex-market/",
+    ];
     if !settings.iter().any(|p| key.starts_with(p)) {
         return String::from_utf8(content.to_vec()).ok();
     }

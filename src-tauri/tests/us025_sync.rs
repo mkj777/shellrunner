@@ -496,7 +496,11 @@ async fn what_is_found_but_not_synced_is_named() {
     write(
         &h,
         ".codex/config.toml",
-        "[mcp_servers.browser]\ncommand = 'x'\n[mcp_servers.browser.env]\n[plugins.\"pdf@openai\"]\n",
+        concat!(
+            "[mcp_servers.node_repl]\ncommand = 'x'\n[mcp_servers.node_repl.env]\nCODEX_CLI_PATH = 'x'\n",
+            "[marketplaces.bundled]\nsource_type = 'local'\nsource = 'x'\n",
+            "[plugins.\"pdf@bundled\"]\nenabled = true\n",
+        ),
     );
     let mut c = h.connect().await;
     let compared = c.request("sync.compare", json!({})).await.unwrap();
@@ -514,8 +518,9 @@ async fn what_is_found_but_not_synced_is_named() {
         "loose",
         "local-db",
         "design@inline",
-        "browser",
-        "pdf@openai",
+        "node_repl",
+        "bundled",
+        "pdf@bundled",
         ".env",
     ] {
         assert!(ignored.contains(name), "{name} in {ignored}");
@@ -530,4 +535,87 @@ async fn what_is_found_but_not_synced_is_named() {
         shown.contains("TOKEN") && !shown.contains("very-secret"),
         "{shown}"
     );
+}
+
+#[tokio::test]
+async fn codex_servers_plugins_and_marketplaces_travel_and_the_rest_of_the_config_stays() {
+    let (ha, hb) = (computer(), computer());
+    write(
+        &ha,
+        ".codex/config.toml",
+        concat!(
+            "model = \"a\"\n",
+            "[mcp_servers.docs]\ncommand = \"npx\"\nargs = [\"-y\", \"docs-mcp\"]\n",
+            "[mcp_servers.docs.env]\nTOKEN = \"very-secret\"\n",
+            "[mcp_servers.shellrunner]\ncommand = \"x\"\n",
+            "[marketplaces.team]\nsource_type = \"git\"\nsource = \"https://example.com/team.git\"\nlast_updated = \"2026-01-01\"\n",
+            "[plugins.\"review@team\"]\nenabled = true\n",
+        ),
+    );
+    let before = "# my notes\nmodel = \"b\"\n\n[tui]\ntheme = \"dark\"\n";
+    write(&hb, ".codex/config.toml", before);
+    let (_a, mut b) = shared(&ha, &hb).await;
+    let c = compare(&mut b).await;
+    let keys = [
+        "codex-mcp/docs",
+        "codex-market/team",
+        "codex-plugin/review@team",
+    ];
+    for key in keys {
+        assert_eq!(entry(&c, key)["status"], "new", "{key}");
+    }
+    assert!(!c["entries"].to_string().contains("codex-mcp/shellrunner"));
+    assert_eq!(read(&hb, ".codex/config.toml"), before);
+
+    let peer = state(&mut b).await["peers"][0]["id"].clone();
+    let shown = b
+        .request("sync.entry", json!({"peer": peer, "key": "codex-mcp/docs"}))
+        .await
+        .unwrap()["theirs"]
+        .to_string();
+    assert!(
+        shown.contains("TOKEN") && !shown.contains("very-secret"),
+        "{shown}"
+    );
+
+    take(&mut b, &c, &keys).await;
+    let after = read(&hb, ".codex/config.toml");
+    assert!(after.starts_with("# my notes\nmodel = \"b\"\n"), "{after}");
+    for part in [
+        "theme = \"dark\"",
+        "[mcp_servers.docs]",
+        "[mcp_servers.docs.env]",
+        "TOKEN = \"very-secret\"",
+        "[marketplaces.team]",
+        "[plugins.\"review@team\"]",
+    ] {
+        assert!(after.contains(part), "{part} in {after}");
+    }
+    assert!(
+        !after.contains("shellrunner") && !after.contains("last_updated"),
+        "{after}"
+    );
+    let again = compare(&mut b).await;
+    for key in keys {
+        assert_eq!(entry(&again, key)["status"], "same", "{key}");
+    }
+    assert!(holds(&hb.data(), before), "the old config is kept");
+}
+
+#[tokio::test]
+async fn what_the_codex_app_set_up_here_is_never_replaced() {
+    let (ha, hb) = (computer(), computer());
+    write(
+        &ha,
+        ".codex/config.toml",
+        "[marketplaces.bundled]\nsource_type = \"git\"\nsource = \"https://example.com/x.git\"\n",
+    );
+    let mine = "[marketplaces.bundled]\nsource_type = \"local\"\nsource = \"x\"\n";
+    write(&hb, ".codex/config.toml", mine);
+    let (_a, mut b) = shared(&ha, &hb).await;
+    let c = compare(&mut b).await;
+    assert_eq!(entry(&c, "codex-market/bundled")["status"], "blocked");
+    let report = take(&mut b, &c, &["codex-market/bundled"]).await;
+    assert_eq!(read(&hb, ".codex/config.toml"), mine);
+    assert_eq!(report["skipped"].as_array().unwrap().len(), 1, "{report}");
 }

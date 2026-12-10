@@ -5,7 +5,7 @@ import { Button } from "../../ui/Button";
 import { SectionLabel, SettingRow } from "../../ui/Parts";
 import { Switch } from "../../ui/Switch";
 
-const SYNCED = ["CLAUDE.md", "Subagents", "Commands", "Skills", "Output styles", "AGENTS.md", "Codex skills", "MCP servers", "Plugins", "Marketplaces"];
+const SYNCED = ["CLAUDE.md", "Subagents", "Commands", "Skills", "Output styles", "AGENTS.md", "Codex skills", "MCP servers", "Plugins", "Marketplaces", "Codex MCP servers", "Codex plugins", "Codex marketplaces"];
 
 const failed = (e: unknown) => showError(String(e));
 

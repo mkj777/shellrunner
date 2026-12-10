@@ -378,6 +378,9 @@ computer without copying them.
 - [ ] Synced: `CLAUDE.md`, subagents, commands, skills and output styles of `~/.claude`; `AGENTS.md`
       and skills of `~/.codex`; user MCP servers; enabled plugins and their marketplaces, which Claude
       Code then installs itself
+- [ ] Synced from Codex's `config.toml`, keeping the rest of the file: MCP servers, plugins and
+      marketplaces. What the Codex app sets up itself (its own servers, local marketplaces and their
+      plugins) stays
 - [ ] Never synced: logins, prompt history, other settings, hooks, shellrunner's own MCP entry, plugin
       caches and what Claude Code syncs from claude.ai
 - [ ] An MCP server or marketplace that only works on the other system is not copied and is named

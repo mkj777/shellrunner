@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use crate::bus;
+use crate::codex_config;
 use crate::peers::Handle;
 
 const CLAUDE_FOLDERS: [&str; 4] = ["agents", "commands", "skills", "output-styles"];
@@ -148,7 +149,9 @@ pub fn tied_to(value: &Value) -> Option<&'static str> {
 }
 
 fn tied(key: &str, content: &[u8]) -> Option<&'static str> {
-    (key.starts_with("mcp/") || key.starts_with("market/"))
+    ["mcp/", "market/", "codex-mcp/", "codex-market/"]
+        .iter()
+        .any(|p| key.starts_with(p))
         .then(|| serde_json::from_slice::<Value>(content).ok())
         .flatten()
         .and_then(|v| tied_to(&v))
@@ -174,7 +177,8 @@ pub fn safe(key: &str) -> bool {
     let parts: Vec<&str> = rest.split('/').collect();
     match area {
         "mcp" => !rest.is_empty() && rest != "shellrunner",
-        "market" => !rest.is_empty(),
+        "market" | "codex-plugin" | "codex-market" => !rest.is_empty(),
+        "codex-mcp" => !rest.is_empty() && rest != "shellrunner",
         "plugin" => !rest.is_empty() && !from_account(rest),
         "claude" | "codex" if parts.iter().all(|p| plain(p)) => match (area, parts.as_slice()) {
             ("claude", ["CLAUDE.md"]) | ("codex", ["AGENTS.md"]) => true,
@@ -298,6 +302,27 @@ fn entries(file: &Path, field: &str, prefix: &str, out: &mut Items) -> bool {
     true
 }
 
+/// Adds what is synced of Codex's config; false if the file cannot be read.
+fn codex_entries(file: &Path, out: &mut Items) -> bool {
+    let changed = modified(file);
+    let Some(found) = codex_config::entries(file) else {
+        return false;
+    };
+    for entry in found.into_iter().filter(|e| e.stays.is_none()) {
+        let key = format!("{}/{}", entry.prefix, entry.name);
+        if safe(&key) {
+            let content = canonical(&entry.value).into_bytes();
+            let item = Item {
+                hash: hash(&content),
+                changed,
+                content,
+            };
+            out.insert(key, item);
+        }
+    }
+    true
+}
+
 /// Everything of the default accounts that is synced.
 pub fn scan(home: &Path) -> (Items, Report) {
     let (mut out, mut report) = (Items::new(), Report::default());
@@ -326,6 +351,11 @@ pub fn scan(home: &Path) -> (Items, Report) {
     );
     if !entries(&home.join(".claude.json"), "mcpServers", "mcp", &mut out) {
         report.hold("mcp/".into(), ".claude.json cannot be read");
+    }
+    if !codex_entries(&codex.join("config.toml"), &mut out) {
+        for (prefix, _) in codex_config::TABLES {
+            report.hold(format!("{prefix}/"), "config.toml cannot be read");
+        }
     }
     for (prefix, field) in SETTINGS {
         if !entries(&claude.join("settings.json"), field, prefix, &mut out) {
@@ -431,6 +461,48 @@ fn put_entry(file: &Path, field: &str, name: &str, content: Option<&[u8]>) -> Re
     .map(|_| ())
 }
 
+/// Sets one entry of a Codex config, keeping a copy of the whole file.
+fn put_codex(file: &Path, area: &str, name: &str, content: Option<&[u8]>) -> Result<(), String> {
+    let (_, table) = codex_config::TABLES
+        .iter()
+        .find(|(p, _)| *p == area)
+        .ok_or("Unknown entry")?;
+    let found = codex_config::entries(file).ok_or("config.toml cannot be read")?;
+    let theirs_only = |e: &codex_config::Entry| e.prefix == area && e.name == name;
+    if found.iter().any(|e| theirs_only(e) && e.stays.is_some()) {
+        return Err("set up by the Codex app here".into());
+    }
+    let value = content
+        .map(|c| serde_json::from_slice::<Value>(c).map_err(|e| e.to_string()))
+        .transpose()?;
+    let file = if is_link(file) {
+        std::fs::canonicalize(file).map_err(|e| e.to_string())?
+    } else {
+        file.to_path_buf()
+    };
+    let old = match std::fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(_) if gone(&file) => String::new(),
+        Err(e) => return Err(e.to_string()),
+    };
+    let new = codex_config::with(&old, table, name, value.as_ref())?;
+    if new == old {
+        return Ok(());
+    }
+    if !old.is_empty() {
+        let backups = crate::paths::state_dir().join("sync-backup");
+        keep(&backups, "codex-config.toml", old.as_bytes())?;
+    }
+    std::fs::create_dir_all(file.parent().ok_or("No folder")?).map_err(|e| e.to_string())?;
+    let tmp = file.with_extension(format!("shellrunner-{}.tmp", bus::unique()));
+    std::fs::write(&tmp, new)
+        .and_then(|_| std::fs::rename(&tmp, &file))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            e.to_string()
+        })
+}
+
 /// Applies a change to the default account and to every other account that
 /// still has what the default one had.
 fn apply(home: &Path, key: &str, old: Option<&[u8]>, new: Option<&[u8]>) -> Result<(), String> {
@@ -438,6 +510,19 @@ fn apply(home: &Path, key: &str, old: Option<&[u8]>, new: Option<&[u8]>) -> Resu
     let claude = home.join(".claude");
     match area {
         "codex" => put_file(&home.join(".codex"), rest, new),
+        "codex-mcp" | "codex-plugin" | "codex-market" => {
+            let default = home.join(".codex").join("config.toml");
+            put_codex(&default, area, rest, new)?;
+            for (id, dir) in crate::codex::homes() {
+                let file = dir.join("config.toml");
+                let mut there = Items::new();
+                codex_entries(&file, &mut there);
+                if id != ".codex" && there.get(key).map(|i| i.content.as_slice()) == old {
+                    let _ = put_codex(&file, area, rest, new);
+                }
+            }
+            Ok(())
+        }
         "claude" => {
             put_file(&claude, rest, new)?;
             for dir in other_accounts(home) {
@@ -496,6 +581,8 @@ struct Look {
     their_held: Vec<String>,
     their_os: String,
     their_ignored: Value,
+    /// Keys the Codex app has set up here, which are not replaced.
+    fixed: Vec<String>,
     base: BTreeMap<String, String>,
     manifest: PathBuf,
 }
@@ -522,6 +609,9 @@ impl Look {
 
     fn blocked(&self, key: &str) -> Option<Blocked> {
         let theirs = self.theirs.get(key);
+        if self.fixed.iter().any(|f| f == key) {
+            return Some(Blocked(Some("set up by the Codex app here".into())));
+        }
         if let Some(system) = theirs.and_then(|r| r.tied.as_deref()).filter(|s| *s != OS) {
             return Some(Blocked(Some(format!("only works on {system}"))));
         }
@@ -591,6 +681,17 @@ fn here() -> Result<Look, String> {
         their_held: Vec::new(),
         their_os: OS.into(),
         their_ignored: json!([]),
+        fixed: codex_config::entries(
+            &crate::paths::home()
+                .ok_or("No home folder")?
+                .join(".codex")
+                .join("config.toml"),
+        )
+        .into_iter()
+        .flatten()
+        .filter(|e| e.stays.is_some())
+        .map(|e| format!("{}/{}", e.prefix, e.name))
+        .collect(),
         base: BTreeMap::new(),
     })
 }
@@ -895,6 +996,10 @@ fn one(home: &Path, key: &str) -> Items {
         }
         "mcp" => {
             entries(&home.join(".claude.json"), "mcpServers", area, &mut out);
+        }
+        "codex-mcp" | "codex-plugin" | "codex-market" => {
+            codex_entries(&home.join(".codex").join("config.toml"), &mut out);
+            out.retain(|k, _| k == key);
         }
         _ => {
             for (prefix, field) in SETTINGS.iter().filter(|(p, _)| *p == area) {

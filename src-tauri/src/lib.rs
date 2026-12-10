@@ -6,6 +6,7 @@ mod browser;
 mod bus;
 mod chat;
 mod codex;
+mod codex_config;
 mod host;
 mod input;
 mod install;

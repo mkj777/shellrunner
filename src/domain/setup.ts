@@ -1,10 +1,17 @@
 import type { SetupEntry } from "./types";
 
-export const CATEGORIES = ["Instructions", "Subagents", "Commands", "Skills", "Output styles", "Codex skills", "MCP servers", "Plugins", "Marketplaces"] as const;
+export const CATEGORIES = ["Instructions", "Subagents", "Commands", "Skills", "Output styles", "Codex skills", "MCP servers", "Plugins", "Marketplaces", "Codex MCP servers", "Codex plugins", "Codex marketplaces"] as const;
 export type Category = (typeof CATEGORIES)[number];
 
 const FOLDERS: Record<string, Category> = { agents: "Subagents", commands: "Commands", skills: "Skills", "output-styles": "Output styles" };
-const SETTINGS: Record<string, Category> = { mcp: "MCP servers", plugin: "Plugins", market: "Marketplaces" };
+const SETTINGS: Record<string, Category> = {
+  mcp: "MCP servers",
+  plugin: "Plugins",
+  market: "Marketplaces",
+  "codex-mcp": "Codex MCP servers",
+  "codex-plugin": "Codex plugins",
+  "codex-market": "Codex marketplaces",
+};
 
 /** What the user sees as one thing: a file, a settings entry or a whole skill. */
 export type Unit = { id: string; name: string; category: Category; status: Status; entries: SetupEntry[] };

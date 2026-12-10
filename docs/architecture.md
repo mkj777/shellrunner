@@ -27,7 +27,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `host/usage.rs` | Fetches and caches the limits. |
 | `host/remote.rs` | WebSocket server, pairing, device tokens, keeping the computer awake. |
 | `host/peers.rs`, `peers.rs` | Paired computers: the link to each, their terminals in the window's state, forwarding. |
-| `host/sync.rs`, `sync.rs`, `inventory.rs` | Setup sync: when it runs, what is offered, comparing and writing; what stays and how an entry is shown. |
+| `host/sync.rs`, `sync.rs`, `inventory.rs`, `codex_config.rs` | Setup sync: when it runs, what is offered, comparing and writing; what stays and how an entry is shown. |
 | `proto.rs` | The protocol between host and clients; its version. |
 | `bridge.rs` | The window's side: starts the host if needed and forwards messages. |
 | `spawn.rs` | Starts the host from its own copy, outside the window's process group and job. |
@@ -166,11 +166,14 @@ By hand: `sync.compare` returns every entry of both sides with its status and wr
 
 `inventory.rs` names what is found and stays here: hidden files, plugins that come with the account,
 MCP servers of single projects, what only other accounts have, skills in `~/.agents` that nothing
-links, and the MCP servers, plugins and marketplaces of Codex's `config.toml`.
+links, and what the Codex app sets up in `config.toml`.
 
 - **Entries:** files of `~/.claude` (`CLAUDE.md`, `agents`, `commands`, `skills`, `output-styles`)
   and `~/.codex` (`AGENTS.md`, `skills`), and single entries of `mcpServers`, `enabledPlugins` and
-  `extraKnownMarketplaces`. The list is checked on both sides, so a computer cannot name anything
+  `extraKnownMarketplaces`, and of `mcp_servers`, `plugins` and `marketplaces` in Codex's
+  `config.toml` (`codex_config.rs` changes only that table and keeps a copy of the file). Codex
+  entries the app sets up itself stay: servers with `CODEX_CLI_PATH` or `CODEX_HOME` in their `env`,
+  local marketplaces and their plugins. The list is checked on both sides, so a computer cannot name anything
   else. Files over 1 MiB are skipped. What is there but cannot be read, or is too large, is left
   alone on both sides and listed as not copied; it does not count as deleted.
 - **Merge:** per computer the host remembers the hash of every entry both had. Only one side
