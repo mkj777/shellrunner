@@ -36,7 +36,7 @@ async fn lets_in(user: &mut Client, owner: &mut Client) {
         .await
         .unwrap();
     let link = owner.request("remote.pair", json!({})).await.unwrap()["url"].clone();
-    user.request("peer.add", json!({"link": link}))
+    user.request("peer.add", json!({"code": link}))
         .await
         .unwrap();
     until(user, "online", |s| s["peers"][0]["online"] == true).await;

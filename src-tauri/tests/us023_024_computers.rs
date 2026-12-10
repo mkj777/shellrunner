@@ -28,7 +28,7 @@ async fn link(c: &mut Client) -> String {
 /// Lets `a` use `b` and returns the id `a` gave it.
 async fn pair(a: &mut Client, b: &mut Client) -> String {
     let link = link(b).await;
-    let id = a.request("peer.add", json!({"link": link})).await.unwrap()["peer"]
+    let id = a.request("peer.add", json!({"code": link})).await.unwrap()["peer"]
         .as_str()
         .unwrap()
         .to_string();
@@ -84,12 +84,12 @@ async fn a_pairing_link_works_once_and_removing_ends_the_link() {
     let mut b = hb.connect().await;
     let mut c = hc.connect().await;
     let link = link(&mut b).await;
-    let id = a.request("peer.add", json!({"link": link})).await.unwrap()["peer"].clone();
-    let used = c.request("peer.add", json!({"link": link})).await;
+    let id = a.request("peer.add", json!({"code": link})).await.unwrap()["peer"].clone();
+    let used = c.request("peer.add", json!({"code": link})).await;
     let refused = used.unwrap_err();
     assert!(refused.contains("pairing code"), "{refused}");
     assert!(state(&mut c).await["peers"].as_array().unwrap().is_empty());
-    let bad = c.request("peer.add", json!({"link": "https://x"})).await;
+    let bad = c.request("peer.add", json!({"code": "https://x"})).await;
     assert!(bad.is_err());
 
     until(&mut b, "connected", |s| s["devices"][0]["online"] == true).await;
