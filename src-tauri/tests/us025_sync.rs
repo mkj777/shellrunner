@@ -620,3 +620,71 @@ async fn what_the_codex_app_set_up_here_is_never_replaced() {
     assert_eq!(read(&hb, ".codex/config.toml"), mine);
     assert_eq!(report["skipped"].as_array().unwrap().len(), 1, "{report}");
 }
+
+#[tokio::test]
+async fn only_real_differences_count_as_different() {
+    let (ha, hb) = (computer(), computer());
+    let same = [
+        (
+            ".claude/skills/draw/SKILL.md",
+            "# Draw\r\nlines\r\n",
+            "# Draw\nlines\n",
+        ),
+        (".claude/agents/review.md", "\u{feff}reviews", "reviews"),
+        (".claude/CLAUDE.md", "one\r\ntwo", "one\ntwo"),
+    ];
+    for (path, there, here) in same {
+        write(&ha, path, there);
+        write(&hb, path, here);
+    }
+    write(&ha, ".claude/skills/draw/logo.bin", "a\u{0}\r\nb");
+    write(&hb, ".claude/skills/draw/logo.bin", "a\u{0}\nb");
+    write(
+        &ha,
+        ".claude.json",
+        r#"{"mcpServers":{"docs":{"command":"docs","args":["-y"]}}}"#,
+    );
+    write(
+        &hb,
+        ".claude.json",
+        r#"{"mcpServers":{"docs":{"args":["-y"],"command":"docs"}}}"#,
+    );
+    write(
+        &ha,
+        ".claude/settings.json",
+        r#"{"enabledPlugins":{"paint@shop":true}}"#,
+    );
+    write(
+        &hb,
+        ".claude/settings.json",
+        r#"{"enabledPlugins":{"paint@shop":false}}"#,
+    );
+    write(&ha, ".claude/commands/new.md", "first\r\nsecond\r\n");
+    let (_a, mut b) = shared(&ha, &hb).await;
+
+    let compared = compare(&mut b).await;
+    for key in [
+        "claude/skills/draw/SKILL.md",
+        "claude/agents/review.md",
+        "claude/CLAUDE.md",
+        "mcp/docs",
+    ] {
+        assert_eq!(entry(&compared, key)["status"], "same", "{key}");
+    }
+    for key in ["claude/skills/draw/logo.bin", "plugin/paint@shop"] {
+        assert_ne!(entry(&compared, key)["status"], "same", "{key}");
+    }
+    let mut keys: Vec<&str> = compared["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["key"].as_str().unwrap())
+        .collect();
+    let all = keys.len();
+    keys.dedup();
+    assert_eq!(keys.len(), all, "{keys:?}");
+
+    let report = take(&mut b, &compared, &["claude/commands/new.md"]).await;
+    assert_eq!(report["skipped"], json!([]));
+    assert_eq!(read(&hb, ".claude/commands/new.md"), "first\r\nsecond\r\n");
+}

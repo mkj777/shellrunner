@@ -77,6 +77,22 @@ pub fn hash(content: &[u8]) -> String {
         .collect()
 }
 
+/// A text without its byte order mark and with Unix line ends; none for binary.
+pub fn plain_text(content: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(content)
+        .ok()
+        .filter(|t| !t.contains('\0'))?;
+    Some(text.trim_start_matches('\u{feff}').replace("\r\n", "\n"))
+}
+
+/// The hash two copies of an entry are compared by.
+fn content_hash(content: &[u8]) -> String {
+    match plain_text(content) {
+        Some(text) => hash(text.as_bytes()),
+        None => hash(content),
+    }
+}
+
 pub fn to_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -257,7 +273,7 @@ fn file(path: &Path, key: String, size: u64, out: &mut Items, report: &mut Repor
     match std::fs::read(path) {
         Ok(content) => {
             let item = Item {
-                hash: hash(&content),
+                hash: content_hash(&content),
                 changed: modified(path),
                 content,
             };
@@ -939,7 +955,7 @@ pub async fn apply_chosen(peer: &str, link: Handle, chosen: &[Value]) -> Result<
         let content = match &theirs {
             Some(expected) => {
                 let content = content_of(&link, key).await?;
-                if hash(&content) != *expected {
+                if content_hash(&content) != *expected {
                     skip(&mut report, key, "changed since you compared".into());
                     continue;
                 }

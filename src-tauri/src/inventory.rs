@@ -176,7 +176,7 @@ pub fn shown(key: &str, content: &[u8]) -> Option<String> {
         "codex-market/",
     ];
     if !settings.iter().any(|p| key.starts_with(p)) {
-        return String::from_utf8(content.to_vec()).ok();
+        return crate::sync::plain_text(content);
     }
     let mut value: Value = serde_json::from_slice(content).ok()?;
     mask(&mut value);
