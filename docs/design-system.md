@@ -39,6 +39,8 @@ removes the default colors, fonts, sizes, radii and shadows, so only these names
 | Sizes | `titlebar` 36, `tabbar` 32, `control` 28, `control-sm` 24 px |
 | Layers | `layer-raised`, `-handle`, `-notice`, `-edge`, `-dialog`, `-popup`, `-tooltip` (`styles/index.css`) |
 
+On macOS the buttons in the bar of the window buttons are `xs`, so they match them in size.
+
 No fonts or images are loaded from the network.
 
 ## Components

@@ -26,10 +26,12 @@ import { Icon } from "../../ui/Icon";
 import { Badge, SectionLabel, StatusDot } from "../../ui/Parts";
 import { RenameInput } from "../../ui/RenameInput";
 import { Tip } from "../../ui/Tooltip";
+import { isMac } from "../../infra/platform";
 import { syncBrowsers } from "../browser/BrowserView";
 import { listMenu, newWorkspaceMenu, workspaceMenu } from "../workspaces/menus";
 import { AccountLimits } from "./AccountLimits";
 
+const BAR_BUTTON = isMac ? "xs" : "md";
 const ROW = "group flex h-9 w-full items-center gap-2 pr-2 pl-3";
 
 const RowAction = ({ children }: { children: ReactNode }) => <span className="hidden group-focus-within:flex group-hover:flex">{children}</span>;
@@ -233,14 +235,14 @@ export function Sidebar() {
   if (place.sidebarHidden) return null;
   return (
     <aside className="relative flex min-w-0 shrink-0 flex-col border-r border-line bg-chrome" style={{ width: place.sidebarWidth }}>
-      <div data-tauri-drag-region className="flex h-titlebar shrink-0 items-center gap-1 border-b border-line px-2 [.mac_&]:pl-22">
-        <IconButton label="Sidebar" icon={PanelLeft} onClick={toggleSidebar} />
+      <div data-tauri-drag-region className="flex h-titlebar shrink-0 items-center gap-1 border-b border-line px-2 [.mac_&]:pl-[86px]">
+        <IconButton label="Sidebar" icon={PanelLeft} size={BAR_BUTTON} onClick={toggleSidebar} />
         <span className="inline-flex items-center">
-          <IconButton label="New workspace" icon={Plus} onClick={() => newWorkspace()} />
-          <IconButton label="More options" icon={ChevronDown} iconSize={12} className="-ml-1 w-4" onClick={(e) => newWorkspaceMenu(e.currentTarget)} />
+          <IconButton label="New workspace" icon={Plus} size={BAR_BUTTON} onClick={() => newWorkspace()} />
+          <IconButton label="More options" icon={ChevronDown} size={BAR_BUTTON} iconSize={isMac ? 10 : 12} className={isMac ? "ml-0.5 w-3.5" : "-ml-1 w-4"} onClick={(e) => newWorkspaceMenu(e.currentTarget)} />
         </span>
         <div data-tauri-drag-region className="flex-1 self-stretch" />
-        <IconButton label="Settings" icon={Settings} onClick={openSettings} />
+        <IconButton label="Settings" icon={Settings} size={BAR_BUTTON} onClick={openSettings} />
       </div>
       <AccountLimits />
       <WorkspaceList />

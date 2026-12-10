@@ -2,6 +2,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Copy, Minus, PanelLeft, Square, X } from "lucide";
 import { activeWs, finishRename, peerOf, startRename, toggleSidebar } from "../../app/commands";
 import { changed, useApp } from "../../app/store";
+import { isMac } from "../../infra/platform";
 import { BrandMark } from "../../ui/brand/BrandMark";
 import { IconButton } from "../../ui/Button";
 import { cn } from "../../ui/cn";
@@ -60,8 +61,8 @@ export function TitleBar() {
   const title = ws ? (computer ? `${ws.name} · ${computer}` : ws.name) : "";
   const editing = ws && place.sidebarHidden && renaming?.kind === "ws" && renaming.id === ws.id;
   return (
-    <header data-tauri-drag-region className={cn("flex h-titlebar shrink-0 items-center border-b border-line bg-chrome pl-1.5", place.sidebarHidden && "[.mac_&]:pl-22")}>
-      {place.sidebarHidden && <IconButton label="Sidebar" icon={PanelLeft} className="mr-1" onClick={toggleSidebar} />}
+    <header data-tauri-drag-region className={cn("flex h-titlebar shrink-0 items-center border-b border-line bg-chrome pl-1.5", place.sidebarHidden && "[.mac_&]:pl-[86px]")}>
+      {place.sidebarHidden && <IconButton label="Sidebar" icon={PanelLeft} size={isMac ? "xs" : "md"} className="mr-1" onClick={toggleSidebar} />}
       <div data-tauri-drag-region className="flex max-w-[60%] min-w-0 items-center gap-1.5 pl-2">
         <BrandMark className="shrink-0" />
         {editing ? (
