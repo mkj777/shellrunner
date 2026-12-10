@@ -96,3 +96,4 @@
 - 2026-12-10 On macOS the Claude login is read from the Keychain through `/usr/bin/security`: the secret only to fetch limits and the plan, otherwise just whether the entry exists.
 - 2026-12-10 Computers pair with a 6-digit code that is offered to every online computer of the tailnet, instead of a pasted link; 5 wrong tries end the code.
 - 2026-12-10 On macOS Cmd+W closes the tab and the red button hides the app; only Cmd+Q quits.
+- 2026-12-10 A sidebar switch sets `pmset disablesleep` with the administrator password each time, rather than installing a sudoers rule.

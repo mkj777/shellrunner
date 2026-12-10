@@ -19,6 +19,7 @@ pub mod proto;
 mod screen;
 mod settings;
 mod shells;
+mod sleep;
 mod spawn;
 pub mod sync;
 mod term;
@@ -59,6 +60,8 @@ pub fn run() {
             browser::browser_focus,
             browser::browser_close,
             browser::browser_close_all,
+            sleep::sleep_disabled,
+            sleep::set_sleep_disabled,
         ]);
     #[cfg(target_os = "macos")]
     let builder = builder

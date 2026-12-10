@@ -481,8 +481,8 @@ computer without copying them.
 - Remote access means running any command on the computer: pairing, tokens and binding to the
   Tailscale address are required.
 - The computer has to be on and awake with the user logged in.
-- A MacBook with its lid closed sleeps unless it is on power with an external display. Check on the
-  MacBook what can be done about it.
+- A MacBook with its lid closed sleeps unless it is on power with an external display. The sidebar
+  has a switch for `pmset disablesleep`; it asks for the administrator password.
 - iOS will probably refuse unencrypted WebSocket connections to Tailscale names. Check this early;
   `tailscale cert` is the likely way.
 
