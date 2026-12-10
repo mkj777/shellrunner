@@ -1,11 +1,11 @@
 [package]
-name = "winmux"
+name = "shellrunner"
 version = "0.1.33"
 description = "Terminal multiplexer for Claude Code on Windows"
 edition = "2021"
 
 [lib]
-name = "winmux_lib"
+name = "shellrunner_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

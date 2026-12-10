@@ -1,6 +1,6 @@
 # Design system
 
-winmux looks like a dark macOS window with Windows window controls: calm grays, one accent
+shellrunner looks like a dark macOS window with Windows window controls: calm grays, one accent
 color, thin 1 px lines instead of boxes. Everything visible builds on three files:
 
 | File | Contents |

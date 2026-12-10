@@ -2,7 +2,7 @@
 //! limits and background jobs that Claude starts through the MCP tools codex_start/codex_result.
 //!
 //! A job runs `codex exec` in the given folder and keeps everything in
-//! `%LOCALAPPDATA%\winmux-agents\codex-jobs\<id>`: job.json (state), out.md (Codex's final message),
+//! `%LOCALAPPDATA%\shellrunner-agents\codex-jobs\<id>`: job.json (state), out.md (Codex's final message),
 //! log.txt (its output). When it ends, the agent that started it gets a message on the bus.
 
 use serde::{Deserialize, Serialize};
@@ -168,7 +168,8 @@ pub fn start_job(
         None => cmd.env_remove("CODEX_HOME"),
     };
     // A job is no agent in the caller's pane: its MCP server must not register there
-    cmd.env_remove("WINMUX_PANE").env_remove("WINMUX_BUS");
+    cmd.env_remove("SHELLRUNNER_PANE")
+        .env_remove("SHELLRUNNER_BUS");
     no_window(&mut cmd);
     let mut child = cmd
         .spawn()
@@ -387,7 +388,7 @@ pub async fn fetch_usage(codex_home: &Path) -> Result<[Option<(f64, Option<Strin
     let mut req = reqwest::Client::new()
         .get(USAGE_URL)
         .bearer_auth(token)
-        .header("User-Agent", "winmux")
+        .header("User-Agent", "shellrunner")
         .timeout(Duration::from_secs(15));
     if let Some(acc) = auth["tokens"]["account_id"].as_str() {
         req = req.header("ChatGPT-Account-Id", acc);

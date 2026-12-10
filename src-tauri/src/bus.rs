@@ -1,14 +1,14 @@
-//! The agent bus: plain files that winmux and its helper (`winmux-agent.exe`, run by Claude Code as
-//! hook and MCP server) share. It lives in `%LOCALAPPDATA%\winmux-agents\bus` (dev builds: `bus-dev`);
-//! winmux passes the folder to every terminal as WINMUX_BUS, the pane's id as WINMUX_PANE.
+//! The agent bus: plain files that shellrunner and its helper (`shellrunner-agent.exe`, run by Claude Code as
+//! hook and MCP server) share. It lives in `%LOCALAPPDATA%\shellrunner-agents\bus` (dev builds: `bus-dev`);
+//! shellrunner passes the folder to every terminal as SHELLRUNNER_BUS, the pane's id as SHELLRUNNER_PANE.
 //!
 //! - `panes/<pane>.json`: what runs in a pane (session, folder, account, status, last prompt)
 //! - `inbox/<pane>/`: one file per message to that pane
-//! - `events/`: what winmux acts on or shows (limit, handover, message, delivered)
-//! - `live.json`: the panes winmux has open right now
-//! - `names.json`: workspace and tab of every pane, as the user sees them in winmux
+//! - `events/`: what shellrunner acts on or shows (limit, handover, message, delivered)
+//! - `live.json`: the panes shellrunner has open right now
+//! - `names.json`: workspace and tab of every pane, as the user sees them in shellrunner
 //! - `pids.json`: process id of every pane's shell, so a helper whose environment lost
-//!   WINMUX_PANE (Codex passes MCP servers only a few variables) still finds its pane
+//!   SHELLRUNNER_PANE (Codex passes MCP servers only a few variables) still finds its pane
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
@@ -16,12 +16,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// %LOCALAPPDATA%\winmux-agents: helper, bus and Codex jobs. Not %LOCALAPPDATA%\winmux, the
+/// %LOCALAPPDATA%\shellrunner-agents: helper, bus and Codex jobs. Not %LOCALAPPDATA%\shellrunner, the
 /// app's install folder, which the installer and uninstaller own.
 pub fn app_dir() -> PathBuf {
     dirs::data_local_dir()
         .unwrap_or_else(std::env::temp_dir)
-        .join("winmux-agents")
+        .join("shellrunner-agents")
 }
 
 /// The bus of this build: dev builds get their own, so they never mix with the installed app
@@ -75,13 +75,13 @@ pub struct PaneState {
     pub at: f64,
 }
 
-/// Where a pane sits in winmux
+/// Where a pane sits in shellrunner
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]
 #[serde(default)]
 pub struct PaneName {
     pub workspace: String,
     pub tab: String,
-    /// The terminal's folder as winmux knows it
+    /// The terminal's folder as shellrunner knows it
     pub cwd: String,
 }
 
@@ -146,7 +146,7 @@ impl Bus {
         write_json(&self.pane_path(&st.pane), st)
     }
 
-    /// Panes winmux has open (live.json); empty when winmux never wrote it
+    /// Panes shellrunner has open (live.json); empty when shellrunner never wrote it
     pub fn live(&self) -> Vec<String> {
         read_json(&self.dir.join("live.json")).unwrap_or_default()
     }
@@ -166,7 +166,7 @@ impl Bus {
         let live = self.live();
         // The nearest ancestor wins (a shell started inside another pane's shell)
         for (a, name) in ancestors {
-            if name.eq_ignore_ascii_case("winmux-agent.exe") {
+            if name.eq_ignore_ascii_case("shellrunner-agent.exe") {
                 return None;
             }
             if let Some((pane, _)) = pids
@@ -193,7 +193,7 @@ impl Bus {
         Some(claudes >= 2)
     }
 
-    /// Codex has no hooks and starts its MCP server only when it needs it, so winmux looks for
+    /// Codex has no hooks and starts its MCP server only when it needs it, so shellrunner looks for
     /// codex.exe below each pane's shell: a pane with Codex is a Codex agent (unless its Claude
     /// is alive), one whose Codex ended is marked ended
     pub fn scan_codex(&self) {
@@ -265,8 +265,8 @@ impl Bus {
     }
 
     /// Delivers a message. Claude: into the pane's inbox, which its hooks hand over (next prompt,
-    /// end of a turn); the `message` event lets winmux show it and wake an idle Claude. Codex has
-    /// no hooks: winmux types the whole message into its pane instead.
+    /// end of a turn); the `message` event lets shellrunner show it and wake an idle Claude. Codex has
+    /// no hooks: shellrunner types the whole message into its pane instead.
     pub fn send(&self, to: &str, msg: &Message) -> std::io::Result<()> {
         let target = self.pane(to).unwrap_or_default();
         let codex = target.kind.as_deref() == Some("codex");
@@ -318,7 +318,7 @@ impl Bus {
             })
             .collect();
         if !msgs.is_empty() {
-            // winmux takes the messages out of the pane again
+            // shellrunner takes the messages out of the pane again
             let _ = self.event(&serde_json::json!({"type": "delivered", "pane": pane}));
         }
         msgs
@@ -476,7 +476,7 @@ pub fn runs_below(procs: &[(u32, u32, String)], root: u32, exe: &str) -> bool {
 
 pub fn format_messages(msgs: &[Message]) -> String {
     let mut out = String::from(
-        "Messages from other agents in winmux (reply with the winmux send_message tool):",
+        "Messages from other agents in shellrunner (reply with the shellrunner send_message tool):",
     );
     for m in msgs {
         out.push_str(&format!(
@@ -487,7 +487,7 @@ pub fn format_messages(msgs: &[Message]) -> String {
     out
 }
 
-/// Display name from a config folder, the same as winmux's defaults:
+/// Display name from a config folder, the same as shellrunner's defaults:
 /// .claude → Claude 1, .claude2 → Claude 2, .claude-work → Claude work, .codex → Codex
 pub fn account_name(dir: Option<&str>) -> String {
     let base = dir
@@ -539,7 +539,7 @@ mod tests {
 
     #[test]
     fn messages_round_trip() {
-        let dir = std::env::temp_dir().join(format!("winmux-bus-test-{}", unique()));
+        let dir = std::env::temp_dir().join(format!("shellrunner-bus-test-{}", unique()));
         let bus = Bus::new(dir.clone());
         let m = Message {
             from: "a".into(),
@@ -561,7 +561,7 @@ mod tests {
         assert_eq!(got.len(), 2);
         assert_eq!(got[0].text, "hi");
         assert!(bus.take_messages("b").is_empty());
-        // Two messages and one delivery for winmux to show and clear
+        // Two messages and one delivery for shellrunner to show and clear
         let kinds: Vec<String> = bus
             .take_events()
             .into_iter()
@@ -573,7 +573,7 @@ mod tests {
 
     #[test]
     fn clean_keeps_live_and_recent_panes() {
-        let dir = std::env::temp_dir().join(format!("winmux-clean-test-{}", unique()));
+        let dir = std::env::temp_dir().join(format!("shellrunner-clean-test-{}", unique()));
         let bus = Bus::new(dir.clone());
         for p in ["live", "recent", "gone"] {
             bus.save_pane(&PaneState {
@@ -598,7 +598,7 @@ mod ancestry_tests {
     use super::*;
 
     fn bus_with(pids: &[(&str, u32)]) -> (Bus, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!("winmux-pids-test-{}", unique()));
+        let dir = std::env::temp_dir().join(format!("shellrunner-pids-test-{}", unique()));
         let bus = Bus::new(dir.clone());
         let map: std::collections::HashMap<String, u32> =
             pids.iter().map(|(p, pid)| (p.to_string(), *pid)).collect();
@@ -620,7 +620,7 @@ mod ancestry_tests {
     #[test]
     fn a_pane_is_found_through_its_shell() {
         let (bus, dir) = bus_with(&[("p-mine", 20), ("p-other", 1)]);
-        let up = chain(&[(10, "codex.exe"), (20, "pwsh.exe"), (30, "winmux.exe")]);
+        let up = chain(&[(10, "codex.exe"), (20, "pwsh.exe"), (30, "shellrunner.exe")]);
         assert_eq!(bus.pane_of(&up).as_deref(), Some("p-mine"));
         // A pane that is no longer open does not count
         bus.set_live(&["p-other".to_string()]).unwrap();
@@ -633,7 +633,7 @@ mod ancestry_tests {
         let (bus, dir) = bus_with(&[("p-mine", 20)]);
         let up = chain(&[
             (5, "codex.exe"),
-            (6, "winmux-agent.exe"),
+            (6, "shellrunner-agent.exe"),
             (10, "claude.exe"),
             (20, "pwsh.exe"),
         ]);

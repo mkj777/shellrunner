@@ -75,10 +75,10 @@ interface SavedWorkspace {
   activeTab?: number;
 }
 
-const STORE = "winmux.state.v1";
-const USAGE_STORE = "winmux.usage.v1";
+const STORE = "shellrunner.state.v1";
+const USAGE_STORE = "shellrunner.usage.v1";
 /** Visible accounts of the last start, so their cards show before the account list is loaded */
-const ACCOUNTS_STORE = "winmux.accounts.v1";
+const ACCOUNTS_STORE = "shellrunner.accounts.v1";
 const win = getCurrentWindow();
 
 /** Visible accounts (sidebar, menus) */
@@ -168,7 +168,7 @@ const stage = $(".stage");
 const overlay = $(".overlay");
 
 // Before anything asynchronous: sidebar width and the last known accounts and limits, so
-// nothing shifts while winmux starts (and no terminal starts at a width it is about to lose)
+// nothing shifts while shellrunner starts (and no terminal starts at a width it is about to lose)
 (() => {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE) ?? "{}") as { sidebarHidden?: boolean; sidebarWidth?: number };
@@ -249,7 +249,7 @@ function shellChoice(kind: ShellSpec["kind"]): string {
 }
 
 /**
- * Order winmux picks a shell in when nothing (available) is chosen: on Windows, PowerShell 7 (with
+ * Order shellrunner picks a shell in when nothing (available) is chosen: on Windows, PowerShell 7 (with
  * Git Bash installed for Claude Code) works best. WSL2 only when chosen, for sandboxed work.
  */
 function autoShell(): ShellSpec["kind"] {
@@ -278,13 +278,13 @@ function showWslHint() {
   overlay.innerHTML = `<div class="dialog" role="alertdialog" aria-label="WSL2 missing">
     <div class="dialog-head"><h2>WSL2 is not ready</h2><button class="ib sm" data-close-dialog title="Close">${icons.close}</button></div>
     <p>${esc(wsl.problem ?? "WSL2 is not ready.")}</p>
-    <p>WSL2 is useful for sandboxed work in Linux. Until it works, winmux uses <strong>${SHELL_NAMES[shellKind]}</strong>.</p>
+    <p>WSL2 is useful for sandboxed work in Linux. Until it works, shellrunner uses <strong>${SHELL_NAMES[shellKind]}</strong>.</p>
     ${
       wsl.fix
         ? `<div class="section-title">How to fix</div>
     <p>Open PowerShell as administrator and run:</p>
     <div class="field"><kbd class="kbd">${esc(wsl.fix)}</kbd><button class="ib sm" data-copy-fix title="Copy command">${icons.copy}</button></div>
-    <p class="muted">Then restart Windows if asked, and reopen winmux.</p>`
+    <p class="muted">Then restart Windows if asked, and reopen shellrunner.</p>`
         : ""
     }
     <div class="dialog-actions"><button class="btn primary" data-close-dialog>OK</button></div>
@@ -906,7 +906,7 @@ function render() {
 
   if (active) {
     $(".ws-title").textContent = wsName(active);
-    document.title = `${wsName(active)} – winmux`;
+    document.title = `${wsName(active)} – shellrunner`;
 
     for (const group of groups(active.root)) renderTabs(group);
   }
@@ -1111,7 +1111,7 @@ function showSettings() {
     <p class="muted">When an account reaches its limit, its session continues on the account with the most room among those with "Takes over".</p>
     <div class="field"><span class="muted">Rename an account or hide it from the sidebar</span><button type="button" class="btn" data-add-account>Add account</button></div>
     <div class="section-title">Updates</div>
-    <div class="field" data-update-row><span data-update-label>winmux</span><button type="button" class="btn" data-update-btn>Check for updates</button></div>
+    <div class="field" data-update-row><span data-update-label>shellrunner</span><button type="button" class="btn" data-update-btn>Check for updates</button></div>
     <div class="section-title">Keyboard shortcuts</div>
     <div class="shortcuts">${SHORTCUTS.map(([k, d]) => `<div class="row"><kbd class="kbd">${k}</kbd><span>${d}</span></div>`).join("")}</div>
   </div>`;
@@ -1392,9 +1392,9 @@ function showAddAccount(kind: "claude" | "codex" = "claude") {
       <button type="button" class="btn${codex ? " primary" : ""}" data-account-kind="codex">Codex</button></span></div>
     <p>${
       codex
-        ? `winmux opens a workspace and runs <kbd class="kbd">codex login</kbd> for the new account. Codex shows its limits in the sidebar
+        ? `shellrunner opens a workspace and runs <kbd class="kbd">codex login</kbd> for the new account. Codex shows its limits in the sidebar
       and takes tasks from Claude (for example images); it takes over a session only when an agent asks for it by name.`
-        : `winmux opens a workspace for the new account and starts Claude Code there. Log in with
+        : `shellrunner opens a workspace for the new account and starts Claude Code there. Log in with
       <kbd class="kbd">/login</kbd> if it does not ask by itself; the limits show up in the sidebar once you are in.`
     }</p>
     <div class="field"><span>Name</span><input class="input" data-account-name spellcheck="false" aria-label="Account name" placeholder="Work" /></div>
@@ -1555,12 +1555,12 @@ function scheduleSave() {
 }
 
 /**
- * Installing an update restarts winmux. Terminals in tmux keep running and get attached again;
+ * Installing an update restarts shellrunner. Terminals in tmux keep running and get attached again;
  * only ask when Claude runs in a terminal that would end (no tmux, or not WSL).
  */
 function confirmRestart(): boolean {
   const claude = workspaces.some((ws) => allViews(ws).some((v) => v.kind === "term" && v.isClaude && !v.session));
-  if (claude && !confirm("Installing the update restarts winmux. Claude runs in a terminal that will end (no tmux). Install now?")) return false;
+  if (claude && !confirm("Installing the update restarts shellrunner. Claude runs in a terminal that will end (no tmux). Install now?")) return false;
   saveState();
   return true;
 }
@@ -1601,7 +1601,7 @@ async function boot() {
     createWorkspace({ activate: false, cwd: s.path, root: { kind: "term", cwd: s.path, session: s.name } });
   }
   activate(workspaces[Math.min(saved.active ?? 0, workspaces.length - 1)]);
-  // Agents in winmux's terminals talk to each other and hand over between accounts
+  // Agents in shellrunner's terminals talk to each other and hand over between accounts
   startAgents(shellsAvailable.wsl && wsl.distro && wsl.uncHome && wsl.home ? { distro: wsl.distro, uncHome: wsl.uncHome, home: wsl.home } : null, {
       accounts: () => accounts,
       allAccounts: () => allAccounts,
@@ -1619,7 +1619,7 @@ async function boot() {
         if (m.kind === "codex") {
           // Codex has no hooks: the message itself is typed into its pane
           // Typed only while Codex still runs there: never into the shell after it quit
-          to.view.typeLine(`[winmux] Message from ${name}: ${m.text} (answer with the winmux send_message tool, to: "${m.from}")`, async () => {
+          to.view.typeLine(`[shellrunner] Message from ${name}: ${m.text} (answer with the shellrunner send_message tool, to: "${m.from}")`, async () => {
             const st = await paneState(m.pane);
             return st?.kind === "codex" && st.status !== "ended";
           });
@@ -1633,7 +1633,7 @@ async function boot() {
         const hint = m.status === "working" ? "Claude gets it at the end of its turn" : wake ? "Delivered to Claude" : "Claude gets it with your next prompt";
         to.view.showMessage(`From ${name}`, m.text, hint);
         if (wake) to.view.typeLine(
-            `[winmux] New message from ${name}.`,
+            `[shellrunner] New message from ${name}.`,
             async () => !isTakingOver(m.pane) && (await paneState(m.pane))?.status === "idle",
             true,
           );
@@ -1695,7 +1695,7 @@ boot();
 // Dev builds only: lets a test script drive panes over the WebView's debug port
 if (import.meta.env.DEV)
   Object.assign(window, {
-    __winmuxTest: {
+    __shellrunnerTest: {
       accounts: () => allAccounts.map((a) => ({ id: a.id, name: a.name, kind: a.kind, home: a.home })),
       open(accountId: string, cwd: string, name: string): string {
         const ws = createWorkspace({ accountId, cwd, customName: name });

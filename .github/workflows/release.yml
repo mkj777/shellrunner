@@ -66,7 +66,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: winmux ${{ github.ref_name }}
+          releaseName: shellrunner ${{ github.ref_name }}
           releaseDraft: true
           generateReleaseNotes: true
           uploadUpdaterJson: true
@@ -75,9 +75,9 @@ jobs:
       - name: Smoke test (app starts and stays open for 20 s)
         shell: pwsh
         run: |
-          $p = Start-Process src-tauri/target/release/winmux.exe -PassThru
+          $p = Start-Process src-tauri/target/release/shellrunner.exe -PassThru
           Start-Sleep -Seconds 20
-          if ($p.HasExited) { throw "winmux exited on start (exit code $($p.ExitCode))" }
+          if ($p.HasExited) { throw "shellrunner exited on start (exit code $($p.ExitCode))" }
           Stop-Process -Id $p.Id -Force
 
       - name: CI passed for this commit

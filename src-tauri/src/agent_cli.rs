@@ -1,6 +1,6 @@
-//! winmux's helper mode: `winmux-agent.exe agent <hook|mcp|install>`. Claude Code runs it as a
-//! hook and as the stdio MCP server `winmux`; it finds its pane through WINMUX_PANE and the bus
-//! through WINMUX_BUS, which winmux sets in every terminal (WSL passes them through WSLENV, so
+//! shellrunner's helper mode: `shellrunner-agent.exe agent <hook|mcp|install>`. Claude Code runs it as a
+//! hook and as the stdio MCP server `shellrunner`; it finds its pane through SHELLRUNNER_PANE and the bus
+//! through SHELLRUNNER_BUS, which shellrunner sets in every terminal (WSL passes them through WSLENV, so
 //! agents in WSL use the same Windows program via /mnt/c).
 
 use serde_json::{json, Value};
@@ -29,16 +29,18 @@ pub fn run(args: &[String]) -> i32 {
             0
         }
         _ => {
-            eprintln!("usage: winmux agent <hook|mcp|install>");
+            eprintln!("usage: shellrunner agent <hook|mcp|install>");
             2
         }
     }
 }
 
-/// This process's pane and bus, if it runs in a winmux terminal
+/// This process's pane and bus, if it runs in a shellrunner terminal
 fn here() -> Option<(Bus, String)> {
-    let bus = std::env::var("WINMUX_BUS").ok().filter(|b| !b.is_empty());
-    let pane = std::env::var("WINMUX_PANE")
+    let bus = std::env::var("SHELLRUNNER_BUS")
+        .ok()
+        .filter(|b| !b.is_empty());
+    let pane = std::env::var("SHELLRUNNER_PANE")
         .ok()
         .filter(|p| bus::valid_id(p));
     if let (Some(bus), Some(pane)) = (bus, pane) {
@@ -150,11 +152,11 @@ fn hook() {
 
 // ---------- MCP server ----------
 
-const INSTRUCTIONS: &str = "You run in winmux next to other agents (Claude Code, possibly on other \
+const INSTRUCTIONS: &str = "You run in shellrunner next to other agents (Claude Code, possibly on other \
 Claude accounts, and Codex), in this and other workspaces. Use these tools to see who works on what \
 (workspace, project), send them context or questions, and read their transcripts. Messages to you \
 arrive by themselves; answer with send_message. When your \
-account reaches its usage limit, winmux resumes this session on another account by itself. With \
+account reaches its usage limit, shellrunner resumes this session on another account by itself. With \
 codex_start you can give a task to a Codex agent (OpenAI), for example to generate images, and use \
 its result.";
 
@@ -162,7 +164,7 @@ fn agent_tools() -> Value {
     json!([
         {
             "name": "list_agents",
-            "description": "Lists the agents running in winmux, in all workspaces: you (this agent: id, workspace, account) and the others with id, kind (claude or codex), workspace and tab (as the user names them in winmux), project (git repository), folder, account, status (working, idle, limit) and their last prompt.",
+            "description": "Lists the agents running in shellrunner, in all workspaces: you (this agent: id, workspace, account) and the others with id, kind (claude or codex), workspace and tab (as the user names them in shellrunner), project (git repository), folder, account, status (working, idle, limit) and their last prompt.",
             "inputSchema": {"type": "object", "properties": {}}
         },
         {
@@ -196,7 +198,7 @@ fn agent_tools() -> Value {
         },
         {
             "name": "hand_over",
-            "description": "Continues this conversation on another account: once your turn ends, winmux stops this Claude and resumes the same session on the account with the most room, or on the named account. A Codex account gets the task with a pointer to this transcript instead (Codex cannot resume Claude sessions). Use it when your account is close to its usage limit. End your turn right after calling it.",
+            "description": "Continues this conversation on another account: once your turn ends, shellrunner stops this Claude and resumes the same session on the account with the most room, or on the named account. A Codex account gets the task with a pointer to this transcript instead (Codex cannot resume Claude sessions). Use it when your account is close to its usage limit. End your turn right after calling it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -239,9 +241,9 @@ fn codex_tools() -> Value {
     ])
 }
 
-fn tools(in_winmux: bool) -> Value {
+fn tools(in_shellrunner: bool) -> Value {
     let mut list: Vec<Value> = Vec::new();
-    if in_winmux {
+    if in_shellrunner {
         list.extend(agent_tools().as_array().cloned().unwrap_or_default());
     }
     if codex::codex_exe().is_some() {
@@ -300,7 +302,7 @@ fn mcp() {
                 Ok(json!({
                 "protocolVersion": params["protocolVersion"].as_str().unwrap_or("2025-06-18"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "winmux", "version": env!("CARGO_PKG_VERSION")},
+                "serverInfo": {"name": "shellrunner", "version": env!("CARGO_PKG_VERSION")},
                 "instructions": if here.is_some() { INSTRUCTIONS } else { "" }
                 }))
             }
@@ -387,7 +389,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
         _ => {}
     }
 
-    let (bus, me) = here.ok_or("This Claude Code does not run in a winmux terminal.")?;
+    let (bus, me) = here.ok_or("This Claude Code does not run in a shellrunner terminal.")?;
     let others: Vec<PaneState> = bus.agents().into_iter().filter(|a| a.pane != *me).collect();
     let mine = bus.pane(me).unwrap_or_default();
     let names = bus.names();
@@ -463,7 +465,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                 vec![find(to)?]
             };
             if targets.is_empty() {
-                return Err("No other agents run in winmux right now.".into());
+                return Err("No other agents run in shellrunner right now.".into());
             }
             let msg = Message {
                 from: me.clone(),
@@ -525,7 +527,9 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
         }
         "hand_over" => {
             if mine.session_id.is_none() {
-                return Err("winmux does not know this session yet; send a prompt first.".into());
+                return Err(
+                    "shellrunner does not know this session yet; send a prompt first.".into(),
+                );
             }
             let mut st = mine.clone();
             st.note = args["note"]
@@ -538,7 +542,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             ev["target"] = json!(args["account"].as_str().unwrap_or(""));
             bus.event(&ev).map_err(|e| e.to_string())?;
             Ok(
-                "Handover requested. End your turn now; winmux continues on another account."
+                "Handover requested. End your turn now; shellrunner continues on another account."
                     .into(),
             )
         }
@@ -610,7 +614,7 @@ mod tests {
 
     #[test]
     fn transcript_tail_keeps_text_only() {
-        let path = std::env::temp_dir().join(format!("winmux-tail-{}.jsonl", bus::unique()));
+        let path = std::env::temp_dir().join(format!("shellrunner-tail-{}.jsonl", bus::unique()));
         std::fs::write(
             &path,
             [

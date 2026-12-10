@@ -20,7 +20,7 @@ export interface Settings {
   autoHandover: Record<string, boolean>;
 }
 
-const KEY = "winmux.settings.v1";
+const KEY = "shellrunner.settings.v1";
 const defaults: Settings = { fontSize: 14, startDir: "", notifications: true, accountNames: {}, hiddenAccounts: [], shell: "auto", autoHandover: {} };
 
 export const settings: Settings = (() => {

@@ -2,7 +2,7 @@
 //! Tauri channel, process exit as the `pty-exit` event.
 //!
 //! WSL terminals run inside a tmux session each (own socket, own config), so shells and
-//! agents keep running when winmux quits, updates or reloads; the next start attaches again.
+//! agents keep running when shellrunner quits, updates or reloads; the next start attaches again.
 //! Closing a pane ends its session; quitting the app only detaches.
 
 use base64::Engine;
@@ -24,7 +24,7 @@ struct Session {
     killer: Box<dyn ChildKiller + Send + Sync>,
     /// tmux session behind this terminal: (distro, session name)
     tmux: Option<(String, String)>,
-    /// The pane's id on the agent bus (WINMUX_PANE)
+    /// The pane's id on the agent bus (SHELLRUNNER_PANE)
     pane: Option<String>,
     /// Process id of the shell, so agents can find their pane without the variables
     pid: Option<u32>,
@@ -44,14 +44,14 @@ pub enum Family {
 
 /// tmux socket: dev builds get their own, so they never touch the installed app's sessions
 pub(crate) const TMUX_SOCKET: &str = if cfg!(debug_assertions) {
-    "winmux-dev"
+    "shellrunner-dev"
 } else {
-    "winmux"
+    "shellrunner"
 };
 
 /// tmux as an invisible layer: no prefix key, no status bar, no alternate screen (so
 /// xterm.js keeps its scrollback), window title = pane title (Claude's spinner), bells and
-/// passthrough (OSC 7, notifications) reach winmux. Claude Code drops to 256 colors inside tmux
+/// passthrough (OSC 7, notifications) reach shellrunner. Claude Code drops to 256 colors inside tmux
 /// unless CLAUDE_CODE_TMUX_TRUECOLOR is set. Loaded on every attach.
 const TMUX_CONF: &str = "set -g prefix None
 set -g prefix2 None
@@ -75,9 +75,9 @@ set -g update-environment ''
 set -g window-size latest
 set -g aggressive-resize on
 set-environment -gu CLAUDE_CONFIG_DIR
-set-environment -gu WINMUX_ACCOUNT
-set-environment -gu WINMUX_HUSH
-set-environment -gu WINMUX_PANE
+set-environment -gu SHELLRUNNER_ACCOUNT
+set-environment -gu SHELLRUNNER_HUSH
+set-environment -gu SHELLRUNNER_PANE
 set-environment -g CLAUDE_CODE_TMUX_TRUECOLOR 1";
 
 fn valid_session(name: &str) -> bool {
@@ -119,7 +119,7 @@ pub struct SpawnArgs {
     config_dir: Option<String>,
     /// WSL only: tmux session to attach to or create, so the shell outlives the app
     session: Option<String>,
-    /// The pane's id for agents (WINMUX_PANE)
+    /// The pane's id for agents (SHELLRUNNER_PANE)
     pane: Option<String>,
 }
 
@@ -137,23 +137,23 @@ case "$d" in
 esac
 [ -n "$d" ] && cd "$d" 2>/dev/null
 # Ubuntu's /etc/bash.bashrc prints a sudo notice under exactly these conditions;
-# WINMUX_HUSH makes the first prompt clear it (see PROMPT_COMMAND)
+# SHELLRUNNER_HUSH makes the first prompt clear it (see PROMPT_COMMAND)
 if [ ! -e "$HOME/.sudo_as_admin_successful" ] && [ ! -e "$HOME/.hushlogin" ] && [ -x /usr/bin/sudo ]; then
-  case " $(groups 2>/dev/null) " in *" admin "*|*" sudo "*) export WINMUX_HUSH=1 ;; esac
+  case " $(groups 2>/dev/null) " in *" admin "*|*" sudo "*) export SHELLRUNNER_HUSH=1 ;; esac
 fi
 # Remember the workspace's account: rc files often export CLAUDE_CONFIG_DIR themselves,
 # so PROMPT_COMMAND sets it back after they ran
-[ -n "$CLAUDE_CONFIG_DIR" ] && export WINMUX_ACCOUNT="$CLAUDE_CONFIG_DIR"
+[ -n "$CLAUDE_CONFIG_DIR" ] && export SHELLRUNNER_ACCOUNT="$CLAUDE_CONFIG_DIR"
 s="$2"
 if [ -n "$s" ] && command -v tmux >/dev/null 2>&1; then
-  c="$HOME/.config/winmux/tmux.conf"
-  mkdir -p "${c%/*}" && printf '%s\n' "$WINMUX_TMUX_CONF" > "$c"
-  t() { tmux -L "$WINMUX_SOCKET" -f "$c" "$@"; }
+  c="$HOME/.config/shellrunner/tmux.conf"
+  mkdir -p "${c%/*}" && printf '%s\n' "$SHELLRUNNER_TMUX_CONF" > "$c"
+  t() { tmux -L "$SHELLRUNNER_SOCKET" -f "$c" "$@"; }
   if t has-session -t "=$s" 2>/dev/null; then
     # Attach again: first print the session's history into the new terminal's scrollback
     t source-file "$c" 2>/dev/null
     # The session's shell started before: it reads these back at its next prompt
-    for v in WINMUX_PANE WINMUX_BUS; do
+    for v in SHELLRUNNER_PANE SHELLRUNNER_BUS; do
       eval "x=\${$v-}"; [ -n "$x" ] && t set-environment -t "=$s" "$v" "$x"
     done
     t capture-pane -p -e -J -S -20000 -E -1 -t "=$s:" 2>/dev/null
@@ -161,34 +161,34 @@ if [ -n "$s" ] && command -v tmux >/dev/null 2>&1; then
     while [ "$i" -lt "${n:-0}" ]; do echo; i=$((i+1)); done
   fi
   set -- new-session -A -s "$s" -c "$PWD"
-  for v in PROMPT_COMMAND TERM_PROGRAM COLORTERM WINMUX_ACCOUNT WINMUX_HUSH CLAUDE_CONFIG_DIR WINMUX_PANE WINMUX_BUS WSLENV; do
+  for v in PROMPT_COMMAND TERM_PROGRAM COLORTERM SHELLRUNNER_ACCOUNT SHELLRUNNER_HUSH CLAUDE_CONFIG_DIR SHELLRUNNER_PANE SHELLRUNNER_BUS WSLENV; do
     eval "x=\${$v-}"; [ -n "$x" ] && set -- "$@" -e "$v=$x"
   done
-  exec tmux -L "$WINMUX_SOCKET" -f "$c" "$@" bash -l
+  exec tmux -L "$SHELLRUNNER_SOCKET" -f "$c" "$@" bash -l
 fi
 exec bash -l"#;
 
 /// bash (WSL, Git Bash): reports the folder via OSC 7 after every prompt and keeps the
-/// workspace's account (WINMUX_ACCOUNT) in CLAUDE_CONFIG_DIR, even if ~/.bashrc overwrote it.
-/// Before the first prompt of a WSL shell that printed Ubuntu's sudo notice (WINMUX_HUSH), it clears
+/// workspace's account (SHELLRUNNER_ACCOUNT) in CLAUDE_CONFIG_DIR, even if ~/.bashrc overwrote it.
+/// Before the first prompt of a WSL shell that printed Ubuntu's sudo notice (SHELLRUNNER_HUSH), it clears
 /// the screen once. The UI already filters the notice out; clearing also removes it from ConPTY's
 /// buffer, so a repaint after a resize cannot bring it back.
-/// It also sets winmux's look after ~/.bashrc ran: a plain prompt in the style of zsh on macOS
+/// It also sets shellrunner's look after ~/.bashrc ran: a plain prompt in the style of zsh on macOS
 /// ("max@host /full/path$ " in white, the typed command a little darker (#a0a0a6, reset by PS0
-/// before it runs), output white again; title "user@host: path" so winmux knows no program
+/// before it runs), output white again; title "user@host: path" so shellrunner knows no program
 /// runs) and `ls` without colors (on /mnt/c every folder looks world-writable and got a green
 /// background).
-const PROMPT_COMMAND: &str = r#"[ -n "$TMUX" ] && eval "$(tmux show-environment -s WINMUX_PANE 2>/dev/null; tmux show-environment -s WINMUX_BUS 2>/dev/null)"; PS1='\[\e]0;\u@\h: \w\a\]\[\e[0m\]\u@\h \w\$ \[\e[38;2;160;160;166m\]'; PS0='\e[0m'; export LS_COLORS='rs=0:di=0:ln=0:mh=0:pi=0:so=0:do=0:bd=0:cd=0:or=0:mi=0:su=0:sg=0:ca=0:tw=0:ow=0:st=0:ex=0'; [ -n "$WINMUX_ACCOUNT" ] && export CLAUDE_CONFIG_DIR="$WINMUX_ACCOUNT"; [ -n "$WINMUX_HUSH" ] && { unset WINMUX_HUSH; printf '\033[H\033[2J\033[3J'; }; if [ -n "$TMUX" ]; then printf '\033Ptmux;\033\033]7;file://%s%s\007\033\\' "${HOSTNAME:-localhost}" "$PWD"; else printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-localhost}" "$PWD"; fi"#;
+const PROMPT_COMMAND: &str = r#"[ -n "$TMUX" ] && eval "$(tmux show-environment -s SHELLRUNNER_PANE 2>/dev/null; tmux show-environment -s SHELLRUNNER_BUS 2>/dev/null)"; PS1='\[\e]0;\u@\h: \w\a\]\[\e[0m\]\u@\h \w\$ \[\e[38;2;160;160;166m\]'; PS0='\e[0m'; export LS_COLORS='rs=0:di=0:ln=0:mh=0:pi=0:so=0:do=0:bd=0:cd=0:or=0:mi=0:su=0:sg=0:ca=0:tw=0:ow=0:st=0:ex=0'; [ -n "$SHELLRUNNER_ACCOUNT" ] && export CLAUDE_CONFIG_DIR="$SHELLRUNNER_ACCOUNT"; [ -n "$SHELLRUNNER_HUSH" ] && { unset SHELLRUNNER_HUSH; printf '\033[H\033[2J\033[3J'; }; if [ -n "$TMUX" ]; then printf '\033Ptmux;\033\033]7;file://%s%s\007\033\\' "${HOSTNAME:-localhost}" "$PWD"; else printf '\033]7;file://%s%s\033\\' "${HOSTNAME:-localhost}" "$PWD"; fi"#;
 
 /// PowerShell: reports the folder via OSC 9;9 after every prompt (like Windows Terminal)
 const PWSH_INIT: &str = r#"
-$global:__winmuxPrompt = $function:prompt
+$global:__shellrunnerPrompt = $function:prompt
 function global:prompt {
   $loc = $executionContext.SessionState.Path.CurrentLocation
   if ($loc.Provider.Name -eq 'FileSystem') {
     [Console]::Write("$([char]27)]9;9;`"$($loc.ProviderPath)`"$([char]27)\")
   }
-  & $global:__winmuxPrompt
+  & $global:__shellrunnerPrompt
 }
 "#;
 
@@ -262,17 +262,17 @@ fn build_command(args: &SpawnArgs) -> Result<CommandBuilder, String> {
                 "sh",
                 "-c",
                 WSL_START,
-                "winmux",
+                "shellrunner",
                 cwd.unwrap_or("~"),
                 args.session
                     .as_deref()
                     .filter(|s| valid_session(s))
                     .unwrap_or(""),
             ]);
-            cmd.env("WINMUX_SOCKET", TMUX_SOCKET);
-            cmd.env("WINMUX_TMUX_CONF", TMUX_CONF);
+            cmd.env("SHELLRUNNER_SOCKET", TMUX_SOCKET);
+            cmd.env("SHELLRUNNER_TMUX_CONF", TMUX_CONF);
             // WSL passes these variables through to Linux
-            // WINMUX_PANE, WINMUX_BUS and WSL_DISTRO_NAME also go back from Linux to winmux's
+            // SHELLRUNNER_PANE, SHELLRUNNER_BUS and WSL_DISTRO_NAME also go back from Linux to shellrunner's
             // helper, which agents in WSL run as a Windows program
             // CLAUDE_CONFIG_DIR always: unset here it does not reach Linux, but the helper must see
             // the account a takeover started Claude on, also in a pane of the default account
@@ -281,10 +281,10 @@ fn build_command(args: &SpawnArgs) -> Result<CommandBuilder, String> {
                 "COLORTERM",
                 "TERM_PROGRAM",
                 "PROMPT_COMMAND",
-                "WINMUX_SOCKET",
-                "WINMUX_TMUX_CONF",
-                "WINMUX_PANE",
-                "WINMUX_BUS",
+                "SHELLRUNNER_SOCKET",
+                "SHELLRUNNER_TMUX_CONF",
+                "SHELLRUNNER_PANE",
+                "SHELLRUNNER_BUS",
                 "WSL_DISTRO_NAME",
                 "CLAUDE_CONFIG_DIR",
             ];
@@ -345,9 +345,9 @@ fn build_command(args: &SpawnArgs) -> Result<CommandBuilder, String> {
 
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
-    cmd.env("TERM_PROGRAM", "winmux");
+    cmd.env("TERM_PROGRAM", "shellrunner");
     cmd.env("PROMPT_COMMAND", PROMPT_COMMAND);
-    // Never pass through a value winmux inherited: only the account's value counts
+    // Never pass through a value shellrunner inherited: only the account's value counts
     let account_dir = match (&args.shell, args.config_dir.as_deref()) {
         (Shell::Wsl { .. }, Some(dir)) if dir.starts_with('/') => Some(dir),
         (Shell::Gitbash | Shell::Pwsh | Shell::Powershell | Shell::Cmd, Some(dir))
@@ -364,12 +364,12 @@ fn build_command(args: &SpawnArgs) -> Result<CommandBuilder, String> {
     // Agents find their pane and the bus through these (see bus.rs)
     match args.pane.as_deref().filter(|p| valid_session(p)) {
         Some(pane) => {
-            cmd.env("WINMUX_PANE", pane);
-            cmd.env("WINMUX_BUS", crate::bus::own_bus());
+            cmd.env("SHELLRUNNER_PANE", pane);
+            cmd.env("SHELLRUNNER_BUS", crate::bus::own_bus());
         }
         None => {
-            cmd.env_remove("WINMUX_PANE");
-            cmd.env_remove("WINMUX_BUS");
+            cmd.env_remove("SHELLRUNNER_PANE");
+            cmd.env_remove("SHELLRUNNER_BUS");
         }
     }
     Ok(cmd)
@@ -581,7 +581,7 @@ pub struct TmuxState {
     sessions: Vec<TmuxSession>,
 }
 
-/// Which tmux sessions of winmux are still running (e.g. after an update or restart)
+/// Which tmux sessions of shellrunner are still running (e.g. after an update or restart)
 #[tauri::command]
 pub async fn tmux_sessions(distro: String) -> TmuxState {
     let none = TmuxState {

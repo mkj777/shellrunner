@@ -52,7 +52,7 @@ interface StatuslineWindow {
 }
 
 /**
- * Limits from `winmux-limits.json`, which the statusline writes from the JSON Claude Code
+ * Limits from `shellrunner-limits.json`, which the statusline writes from the JSON Claude Code
  * passes it: `{"at": <unix seconds>, "rate_limits": {"five_hour": …, "seven_day": …}}`.
  */
 export function statuslineUsage(v: unknown): { data: Usage; fetchedAt: number } | null {

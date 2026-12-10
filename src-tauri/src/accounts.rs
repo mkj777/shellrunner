@@ -2,7 +2,7 @@
 //! (one CODEX_HOME each: ~/.codex, ~/.codex-xyz, see codex.rs) and their usage limits (5 h / 7 days).
 //!
 //! The limits come from the same endpoint Claude Code uses for /usage.
-//! winmux only reads the access token from `.credentials.json` and never refreshes it:
+//! shellrunner only reads the access token from `.credentials.json` and never refreshes it:
 //! that is left to Claude Code, so the two never rotate each other's refresh token away.
 
 use serde::Serialize;
@@ -203,7 +203,7 @@ pub async fn fetch_usage(config_dir: String) -> Result<Usage, String> {
         .get(USAGE_URL)
         .bearer_auth(token)
         .header("anthropic-beta", "oauth-2025-04-20")
-        .header("User-Agent", "winmux")
+        .header("User-Agent", "shellrunner")
         .timeout(std::time::Duration::from_secs(15))
         .send()
         .await
@@ -240,7 +240,7 @@ pub async fn fetch_codex_usage(config_dir: String) -> Result<Usage, String> {
 }
 
 /// Limits as Claude Code last passed them to the statusline, if the statusline writes them
-/// to `winmux-limits.json` in the config folder: `{"at": <unix seconds>, "rate_limits": {…}}`.
+/// to `shellrunner-limits.json` in the config folder: `{"at": <unix seconds>, "rate_limits": {…}}`.
 /// Costs no API request, so it can be read as often as needed.
 #[tauri::command]
 pub async fn read_statusline_limits(config_dir: String) -> Option<Value> {
@@ -248,7 +248,7 @@ pub async fn read_statusline_limits(config_dir: String) -> Option<Value> {
     serde_json::from_str(&text).ok()
 }
 
-const STATUSLINE_FILE: &str = "winmux-limits.json";
+const STATUSLINE_FILE: &str = "shellrunner-limits.json";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

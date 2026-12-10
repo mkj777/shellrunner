@@ -42,7 +42,7 @@ export interface TermOptions {
   cwd: string;
   /** WSL: tmux session to attach to or create; the shell then survives app restarts */
   session?: string;
-  /** Id on the agent bus (WINMUX_PANE), so agents can message and hand over this pane */
+  /** Id on the agent bus (SHELLRUNNER_PANE), so agents can message and hand over this pane */
   pane: string;
   configDir: string | null;
   shell: ShellSpec;

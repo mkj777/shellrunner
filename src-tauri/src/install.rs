@@ -1,16 +1,16 @@
-//! Sets up every Claude account for agents in winmux, on every start (only what is missing or out
+//! Sets up every Claude account for agents in shellrunner, on every start (only what is missing or out
 //! of date is written):
 //!
-//! - copies winmux's own exe to `%LOCALAPPDATA%\winmux-agents\agent\winmux-agent.exe`, so hooks and MCP
+//! - copies shellrunner's own exe to `%LOCALAPPDATA%\shellrunner-agents\agent\shellrunner-agent.exe`, so hooks and MCP
 //!   servers never lock the installed app (an update could not replace it otherwise). A running
 //!   old copy is renamed out of the way, which Windows allows.
 //! - adds the hook to `settings.json` (SessionStart, UserPromptSubmit, Stop, StopFailure,
 //!   SessionEnd). Claude Code runs hooks in Git Bash on Windows and in bash in WSL; the command
 //!   picks the right spelling of the helper's path, so an account folder works from both.
-//! - registers the MCP server `winmux` in the account's `.claude.json`.
+//! - registers the MCP server `shellrunner` in the account's `.claude.json`.
 //! - gives all accounts of a home one `projects` folder (the default account's), so every account
 //!   can resume every session: a junction on Windows, a symlink in WSL. Sessions the account had
-//!   are merged in first; its old folder stays as `projects.winmux-backup`.
+//!   are merged in first; its old folder stays as `projects.shellrunner-backup`.
 
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -27,7 +27,7 @@ const HOOK_EVENTS: [&str; 5] = [
 ];
 
 pub fn helper_path() -> PathBuf {
-    bus::app_dir().join("agent").join("winmux-agent.exe")
+    bus::app_dir().join("agent").join("shellrunner-agent.exe")
 }
 
 /// Copies the running exe to the helper path unless it is already identical
@@ -53,7 +53,7 @@ fn install_helper() -> Result<PathBuf, String> {
     }
     if target.exists() {
         // A running exe cannot be overwritten, but it can be renamed
-        let old = dir.join(format!("winmux-agent-{}.old", bus::unique()));
+        let old = dir.join(format!("shellrunner-agent-{}.old", bus::unique()));
         std::fs::rename(&target, &old).map_err(|e| format!("helper busy: {e}"))?;
     }
     let tmp = target.with_extension("exe.tmp");
@@ -74,10 +74,10 @@ pub fn hook_command(helper: &Path) -> String {
 }
 
 fn is_ours(command: &str) -> bool {
-    command.contains("winmux-agent") || command.contains(".config/winmux/agent.py")
+    command.contains("shellrunner-agent") || command.contains(".config/shellrunner/agent.py")
 }
 
-/// Adds or updates winmux's hook for every event; returns whether anything changed
+/// Adds or updates shellrunner's hook for every event; returns whether anything changed
 pub fn merge_hooks(settings: &mut Value, command: &str) -> bool {
     let Some(obj) = settings.as_object_mut() else {
         return false;
@@ -166,7 +166,7 @@ fn update_obj(
         }
         let mut text = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
         text.push('\n');
-        let tmp = path.with_extension(format!("winmux-{}.tmp", bus::unique()));
+        let tmp = path.with_extension(format!("shellrunner-{}.tmp", bus::unique()));
         std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
         if modified(&path) != before {
             let _ = std::fs::remove_file(&tmp);
@@ -201,31 +201,32 @@ fn install_mcp(claude_json: &Path, command: &str) -> Result<bool, String> {
         let Some(servers) = servers.as_object_mut() else {
             return false;
         };
-        if servers.get("winmux") == Some(&want) {
+        if servers.get("shellrunner") == Some(&want) {
             return false;
         }
-        servers.insert("winmux".into(), want.clone());
+        servers.insert("shellrunner".into(), want.clone());
         true
     })
 }
 
-/// The `[mcp_servers.winmux]` table for Codex. Codex passes MCP servers only some variables, so
+/// The `[mcp_servers.shellrunner]` table for Codex. Codex passes MCP servers only some variables, so
 /// the pane's id and the bus are listed in env_vars.
 pub fn codex_mcp_block(helper: &Path) -> String {
     let exe = helper.to_string_lossy().replace('\'', "");
     format!(
-        "[mcp_servers.winmux]\ncommand = '{exe}'\nargs = [\"agent\", \"mcp\"]\nenv_vars = [\"WINMUX_PANE\", \"WINMUX_BUS\", \"WSL_DISTRO_NAME\", \"CODEX_HOME\"]\n"
+        "[mcp_servers.shellrunner]\ncommand = '{exe}'\nargs = [\"agent\", \"mcp\"]\nenv_vars = [\"SHELLRUNNER_PANE\", \"SHELLRUNNER_BUS\", \"WSL_DISTRO_NAME\", \"CODEX_HOME\"]\n"
     )
 }
 
-/// Puts winmux's table into a Codex config.toml, replacing an older one; None if unchanged
+/// Puts shellrunner's table into a Codex config.toml, replacing an older one; None if unchanged
 pub fn merge_codex_config(toml: &str, block: &str) -> Option<String> {
     let mut out: Vec<&str> = Vec::new();
     let mut skipping = false;
     for line in toml.lines() {
         let t = line.trim();
         if t.starts_with('[') {
-            skipping = t == "[mcp_servers.winmux]" || t.starts_with("[mcp_servers.winmux.");
+            skipping =
+                t == "[mcp_servers.shellrunner]" || t.starts_with("[mcp_servers.shellrunner.");
         }
         if !skipping {
             out.push(line);
@@ -252,7 +253,7 @@ fn install_codex(helper: &Path, log: &mut Vec<String>) {
         let Some(merged) = merge_codex_config(&current, &block) else {
             continue;
         };
-        let tmp = path.with_extension(format!("winmux-{}.tmp", bus::unique()));
+        let tmp = path.with_extension(format!("shellrunner-{}.tmp", bus::unique()));
         let res = std::fs::write(&tmp, merged).and_then(|_| std::fs::rename(&tmp, &path));
         match res {
             Ok(()) => log.push(format!("{name}: MCP server registered in config.toml")),
@@ -334,9 +335,9 @@ fn share_projects_windows(accounts: &[(String, PathBuf)], log: &mut Vec<String>)
         if p.is_dir() {
             // Move it away first: a Claude still writing to it fails the rename (and is retried
             // next start) instead of writing lines that would miss the merged copy
-            let mut backup = dir.join("projects.winmux-backup");
+            let mut backup = dir.join("projects.shellrunner-backup");
             if backup.exists() {
-                backup = dir.join(format!("projects.winmux-backup-{}", bus::unique()));
+                backup = dir.join(format!("projects.shellrunner-backup-{}", bus::unique()));
             }
             if let Err(e) = std::fs::rename(&p, &backup) {
                 log.push(format!("{name}: projects folder busy: {e}"));
@@ -361,7 +362,7 @@ mkdir -p "$shared" || exit 1
 for p in "$@"; do
   [ -L "$p" ] && continue
   if [ -d "$p" ]; then
-    b="$p.winmux-backup"; [ -e "$b" ] && b="$b-$(date +%Y%m%d%H%M%S)"
+    b="$p.shellrunner-backup"; [ -e "$b" ] && b="$b-$(date +%Y%m%d%H%M%S)"
     mv "$p" "$b" || continue
     cp -ru "$b/." "$shared/" || { mv "$b" "$p"; continue; }
   fi
@@ -456,7 +457,7 @@ pub fn install(wsl: Option<WslHome>) -> Vec<String> {
                     "sh".into(),
                     "-c".into(),
                     SHARE_WSL.into(),
-                    "winmux".into(),
+                    "shellrunner".into(),
                     format!("{}/{owner_name}/projects", w.home),
                 ];
                 args.extend(
@@ -485,55 +486,66 @@ mod tests {
     fn hooks_are_added_once_and_updated() {
         let mut s = json!({"model": "opus", "hooks": {"Stop": [
             {"hooks": [{"type": "command", "command": "echo mine"}]},
-            {"hooks": [{"type": "command", "command": "python3 /home/m/.config/winmux/agent.py hook"}]}
+            {"hooks": [{"type": "command", "command": "python3 /home/m/.config/shellrunner/agent.py hook"}]}
         ]}});
-        assert!(merge_hooks(&mut s, "'C:/x/winmux-agent.exe' agent hook"));
-        assert!(!merge_hooks(&mut s, "'C:/x/winmux-agent.exe' agent hook"));
+        assert!(merge_hooks(
+            &mut s,
+            "'C:/x/shellrunner-agent.exe' agent hook"
+        ));
+        assert!(!merge_hooks(
+            &mut s,
+            "'C:/x/shellrunner-agent.exe' agent hook"
+        ));
         let stop = s["hooks"]["Stop"].as_array().unwrap();
         // The user's hook stays, the old python hook is gone, ours is there once
         assert_eq!(stop.len(), 2);
         assert_eq!(stop[0]["hooks"][0]["command"], "echo mine");
         assert_eq!(
             stop[1]["hooks"][0]["command"],
-            "'C:/x/winmux-agent.exe' agent hook"
+            "'C:/x/shellrunner-agent.exe' agent hook"
         );
         for ev in HOOK_EVENTS {
             assert!(s["hooks"][ev].is_array(), "{ev}");
         }
         // A new helper path replaces the old entry
-        assert!(merge_hooks(&mut s, "'D:/y/winmux-agent.exe' agent hook"));
+        assert!(merge_hooks(
+            &mut s,
+            "'D:/y/shellrunner-agent.exe' agent hook"
+        ));
         let stop = s["hooks"]["Stop"].as_array().unwrap();
         assert_eq!(stop.len(), 2);
         assert_eq!(
             stop[1]["hooks"][0]["command"],
-            "'D:/y/winmux-agent.exe' agent hook"
+            "'D:/y/shellrunner-agent.exe' agent hook"
         );
         assert_eq!(s["model"], "opus");
     }
 
     #[test]
     fn codex_table_is_added_and_replaced() {
-        let block = codex_mcp_block(Path::new(r"C:\a\winmux-agent.exe"));
+        let block = codex_mcp_block(Path::new(r"C:\a\shellrunner-agent.exe"));
         let base = "model = \"x\"\n\n[mcp_servers.playwright]\ncommand = \"npx\"\n";
         let once = merge_codex_config(base, &block).unwrap();
         assert!(once.starts_with(base.trim_end()));
-        assert!(once.contains("[mcp_servers.winmux]\ncommand = 'C:\\a\\winmux-agent.exe'"));
+        assert!(
+            once.contains("[mcp_servers.shellrunner]\ncommand = 'C:\\a\\shellrunner-agent.exe'")
+        );
         assert_eq!(merge_codex_config(&once, &block), None);
         // A new helper path replaces the table, the rest stays
-        let other = codex_mcp_block(Path::new(r"D:\b\winmux-agent.exe"));
+        let other = codex_mcp_block(Path::new(r"D:\b\shellrunner-agent.exe"));
         let twice = merge_codex_config(&once, &other).unwrap();
-        assert_eq!(twice.matches("[mcp_servers.winmux]").count(), 1);
+        assert_eq!(twice.matches("[mcp_servers.shellrunner]").count(), 1);
         assert!(twice.contains("D:\\b") && twice.contains("[mcp_servers.playwright]"));
     }
 
     #[test]
     fn hook_command_works_in_both_bashes() {
         let c = hook_command(Path::new(
-            r"C:\Users\max\AppData\Local\winmux\agent\winmux-agent.exe",
+            r"C:\Users\max\AppData\Local\shellrunner\agent\shellrunner-agent.exe",
         ));
         assert_eq!(
             c,
-            "p='/mnt/c/Users/max/AppData/Local/winmux/agent/winmux-agent.exe'; [ -x \"$p\" ] || p='C:/Users/max/AppData/Local/winmux/agent/winmux-agent.exe'; \"$p\" agent hook"
+            "p='/mnt/c/Users/max/AppData/Local/shellrunner/agent/shellrunner-agent.exe'; [ -x \"$p\" ] || p='C:/Users/max/AppData/Local/shellrunner/agent/shellrunner-agent.exe'; \"$p\" agent hook"
         );
         let c = hook_command(Path::new(r"C:\Users\O'Brien\a.exe"));
         assert_eq!(
@@ -544,7 +556,7 @@ mod tests {
 
     #[test]
     fn merge_copies_missing_and_newer() {
-        let base = std::env::temp_dir().join(format!("winmux-merge-{}", bus::unique()));
+        let base = std::env::temp_dir().join(format!("shellrunner-merge-{}", bus::unique()));
         let (src, dst) = (base.join("src"), base.join("dst"));
         std::fs::create_dir_all(src.join("p")).unwrap();
         std::fs::create_dir_all(dst.join("p")).unwrap();

@@ -9,7 +9,7 @@ mod pty;
 mod shells;
 mod wsl;
 
-/// Helper mode (`winmux agent hook|mcp|install`), run by Claude Code; returns the exit code
+/// Helper mode (`shellrunner agent hook|mcp|install`), run by Claude Code; returns the exit code
 pub fn agent(args: &[String]) -> i32 {
     agent_cli::run(args)
 }
@@ -52,5 +52,5 @@ pub fn run() {
             browser::browser_close_all,
         ])
         .run(tauri::generate_context!())
-        .expect("winmux failed to start");
+        .expect("shellrunner failed to start");
 }

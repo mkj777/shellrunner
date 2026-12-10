@@ -1,9 +1,9 @@
 //! Agents talking to each other and handing work over between accounts, for every shell
 //! (PowerShell, Git Bash, cmd, WSL).
 //!
-//! Claude Code runs winmux's helper as hook and MCP server (agent_cli.rs); they meet on the bus
-//! (bus.rs). winmux sets everything up on start (install.rs) and watches the bus's events: messages
-//! reach Claude only through its hooks, the UI shows them in the receiving pane until then. winmux
+//! Claude Code runs shellrunner's helper as hook and MCP server (agent_cli.rs); they meet on the bus
+//! (bus.rs). shellrunner sets everything up on start (install.rs) and watches the bus's events: messages
+//! reach Claude only through its hooks, the UI shows them in the receiving pane until then. shellrunner
 //! types into a pane only for a takeover: it ends the pane's Claude with /exit and starts the next
 //! one in the same pane, either
 //! `claude --resume <session>` on another Claude account (the whole context stays) or `codex`
@@ -59,7 +59,7 @@ pub fn agents_start(
     if !cfg!(debug_assertions) || !crate::install::helper_path().is_file() {
         std::thread::spawn(move || {
             for line in crate::install::install(wsl) {
-                eprintln!("winmux agents: {line}");
+                eprintln!("shellrunner agents: {line}");
             }
         });
     }
@@ -71,7 +71,7 @@ fn watch(app: AppHandle) {
     let bus = Bus::new(bus::own_bus());
     // Pane files and inboxes of panes that are gone (Windows panes get a new id on every start)
     bus.clean(Duration::from_secs(3 * 86_400));
-    // Events from while winmux was not running are too old to act on
+    // Events from while shellrunner was not running are too old to act on
     if let Ok(entries) = std::fs::read_dir(bus.dir.join("events")) {
         for e in entries.flatten() {
             let old = e
@@ -185,12 +185,14 @@ pub fn agents_takeover(
 
 fn takeover(app: &AppHandle, pane: &str, target: &Target) -> Result<(), String> {
     let bus = Bus::new(bus::own_bus());
-    let mut st = bus.pane(pane).ok_or("winmux does not know this pane")?;
+    let mut st = bus
+        .pane(pane)
+        .ok_or("shellrunner does not know this pane")?;
     let session = st
         .session_id
         .clone()
         .filter(|s| bus::valid_session_id(s))
-        .ok_or("winmux does not know this session")?;
+        .ok_or("shellrunner does not know this session")?;
     // A requested handover waits until the turn is over. A turn the user interrupted (Esc) runs no
     // Stop hook: its transcript then ends with the interruption.
     let until = Instant::now() + Duration::from_secs(15 * 60);
@@ -225,7 +227,7 @@ fn takeover(app: &AppHandle, pane: &str, target: &Target) -> Result<(), String> 
             .map(|p| format!(" Its last request was: {p}"))
             .unwrap_or_default();
         let prompt = format!(
-            "[winmux] You take over a task from a Claude Code agent ({reason}). Its conversation \
+            "[shellrunner] You take over a task from a Claude Code agent ({reason}). Its conversation \
              is in the JSONL transcript {transcript}; read the end of it to see where it \
              stopped.{last}{note} Continue the task in this folder."
         );
@@ -244,7 +246,7 @@ fn takeover(app: &AppHandle, pane: &str, target: &Target) -> Result<(), String> 
             target.config_dir.clone()
         };
         let prompt = format!(
-            "[winmux] This session continues on {}: {reason}.{note} Pick up the task where it stopped.",
+            "[shellrunner] This session continues on {}: {reason}.{note} Pick up the task where it stopped.",
             target.name
         );
         (

@@ -1,5 +1,5 @@
-// Handover between accounts. Claude Code's hook (winmux's helper, see agent_cli.rs) reports when an
-// agent's account reached its usage limit or the agent asked to hand over; winmux picks the
+// Handover between accounts. Claude Code's hook (shellrunner's helper, see agent_cli.rs) reports when an
+// agent's account reached its usage limit or the agent asked to hand over; shellrunner picks the
 // account that takes over and Rust continues the session in the same pane (agents.rs).
 
 import { invoke } from "@tauri-apps/api/core";
@@ -20,7 +20,7 @@ interface AgentEvent {
   /** message: sender's pane id ("codex" for Codex jobs), its account and the text */
   from?: string;
   fromAccount?: string;
-  /** Workspace of the sender, if winmux knows it */
+  /** Workspace of the sender, if shellrunner knows it */
   fromName?: string | null;
   text?: string;
   /** message: the receiver is Claude or Codex, and Claude's status (working, idle, limit) */
@@ -69,7 +69,7 @@ const isClaude = (a: Account) => a.kind !== "codex";
 const normPath = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 const samePath = (a: string, b: string) => normPath(a) === normPath(b);
 
-/** The name winmux's helper shows agents for a folder (bus.rs account_name): .claude2 → Claude 2, .codex-art → Codex art */
+/** The name shellrunner's helper shows agents for a folder (bus.rs account_name): .claude2 → Claude 2, .codex-art → Codex art */
 function defaultName(id: string): string {
   if (id.startsWith(".codex")) {
     const rest = id.slice(6).replace(/^[-_]+/, "");
