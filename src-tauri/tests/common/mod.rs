@@ -258,6 +258,7 @@ while ($true) {
   if ($line -eq '/exit') { break }
   if ($line -eq 'limit') { hook 'StopFailure' @{ error = 'rate_limit' } | Out-Null; Write-Host 'LIMIT HIT'; continue }
   hook 'UserPromptSubmit' @{ prompt = $line } | Out-Null
+  if ($line -like 'work*') { Start-Sleep -Milliseconds 1500 }
   Write-Host "GOT: $line"
   hook 'Stop' @{} | Out-Null
 }

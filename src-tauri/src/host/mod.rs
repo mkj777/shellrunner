@@ -1,5 +1,6 @@
 mod agents;
 mod chats;
+mod peers;
 mod remote;
 mod requests;
 mod server;
@@ -120,6 +121,7 @@ pub struct Core {
     usage: usage::Limits,
     exhausted: HashMap<String, f64>,
     remote: remote::Remote,
+    peers: HashMap<String, peers::Peer>,
     bus: Bus,
     home: String,
     state_dirty: bool,
@@ -156,6 +158,7 @@ impl Core {
             save_at: None,
             ticks: 0,
             set_up: Vec::new(),
+            peers: HashMap::new(),
             stop: false,
         }
     }
@@ -188,6 +191,7 @@ impl Core {
         if self.settings.remote {
             self.start_remote();
         }
+        self.start_peers();
     }
 
     fn apply_autostart(&self) {
@@ -381,6 +385,34 @@ impl Core {
     fn send(&self, client: u64, message: Value) {
         if let Some(c) = self.clients.get(&client) {
             let _ = c.out.send(Frame::Json(message));
+        }
+    }
+
+    /// The state; windows of this computer also see devices and other computers.
+    fn state_for(&self, remote: bool) -> Value {
+        let mut state = self.snapshot();
+        if !remote {
+            state["devices"] = self.devices();
+            self.add_peers(&mut state);
+        }
+        state
+    }
+
+    fn send_state(&self) {
+        for remote in [false, true] {
+            let to: Vec<&Client> = self
+                .clients
+                .values()
+                .filter(|c| c.greeted && c.remote == remote)
+                .collect();
+            if to.is_empty() {
+                continue;
+            }
+            let state = json!({"event": "state", "data": self.state_for(remote)});
+            let frame = Frame::Json(state);
+            for c in to {
+                let _ = c.out.send(frame.clone());
+            }
         }
     }
 
@@ -589,7 +621,7 @@ impl Core {
         }
         if self.state_dirty && self.clients.values().any(|c| c.greeted) {
             self.state_dirty = false;
-            self.event("state", self.snapshot());
+            self.send_state();
         }
     }
 
@@ -614,7 +646,9 @@ impl Core {
                 );
             }
             Msg::Disconnect(client) => {
-                self.clients.remove(&client);
+                if let Some(c) = self.clients.remove(&client) {
+                    self.left(c.device);
+                }
             }
             Msg::Request { client, message } => self.request(client, message),
             Msg::Pty { tab, event } => match event {

@@ -12,6 +12,7 @@ mod install;
 mod limits;
 mod model;
 mod paths;
+pub mod peers;
 pub mod proto;
 mod screen;
 mod settings;

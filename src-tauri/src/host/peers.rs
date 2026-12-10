@@ -1,0 +1,389 @@
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use super::{state_file, Core, Msg};
+use crate::bus;
+use crate::peers::{Event, Handle};
+use crate::proto::Frame;
+
+/// What may be asked of another computer for one of its terminals or workspaces.
+const FORWARDED: [&str; 14] = [
+    "term.attach",
+    "term.detach",
+    "term.input",
+    "term.send",
+    "term.seen",
+    "term.text",
+    "chat.get",
+    "tab.close",
+    "tab.new",
+    "tab.split",
+    "tab.rename",
+    "workspace.close",
+    "workspace.rename",
+    "workspace.create",
+];
+const IDS: [&str; 3] = ["tab", "workspace", "pane"];
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Saved {
+    id: String,
+    name: String,
+    address: String,
+    token: String,
+    last_seen: f64,
+}
+
+pub struct Peer {
+    saved: Saved,
+    handle: Handle,
+    task: tokio::task::JoinHandle<()>,
+    online: bool,
+    error: Option<String>,
+    state: Value,
+}
+
+impl Drop for Peer {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// The id a tab, pane or workspace of another computer has here.
+fn here(peer: &str, id: &str) -> String {
+    format!("@{peer}/{id}")
+}
+
+/// The computer an id belongs to and its id there.
+fn there(id: &str) -> Option<(&str, &str)> {
+    id.strip_prefix('@')?.split_once('/')
+}
+
+fn rename(value: &mut Value, peer: &str) {
+    if let Some(id) = value.as_str() {
+        *value = json!(here(peer, id));
+    }
+}
+
+fn rename_node(node: &mut Value, peer: &str) {
+    for key in ["id", "active"] {
+        if node.get(key).is_some() {
+            rename(&mut node[key], peer);
+        }
+    }
+    if let Some(tabs) = node.get_mut("tabs").and_then(Value::as_array_mut) {
+        tabs.iter_mut().for_each(|t| rename(t, peer));
+    }
+    for key in ["a", "b"] {
+        if node.get(key).is_some() {
+            rename_node(&mut node[key], peer);
+        }
+    }
+}
+
+pub(super) fn computer_name() -> String {
+    std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .unwrap_or_else(|_| "computer".into())
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect()
+}
+
+/// The address, code and name in a pairing link.
+fn parse_link(link: &str) -> Result<(String, String, String), String> {
+    let query = link
+        .trim()
+        .strip_prefix("shellrunner://pair?")
+        .ok_or("This is not a shellrunner pairing link")?;
+    let field = |name: &str| {
+        query
+            .split('&')
+            .filter_map(|p| p.split_once('='))
+            .find(|(k, _)| *k == name)
+            .map(|(_, v)| v.to_string())
+    };
+    let address = field("address").ok_or("The link has no address")?;
+    let code = field("code").ok_or("The link has no code")?;
+    let name = field("name").unwrap_or_else(|| address.clone());
+    Ok((address, code, name))
+}
+
+impl Core {
+    fn link(&mut self, saved: Saved) {
+        let tx = self.tx.clone();
+        let id = saved.id.clone();
+        let (handle, task) =
+            crate::peers::spawn(&self.runtime, saved.address.clone(), saved.token.clone(), {
+                let tx = std::sync::Mutex::new(tx);
+                move |event| {
+                    let id = id.clone();
+                    if let Ok(tx) = tx.lock() {
+                        let _ =
+                            tx.send(Msg::Run(Box::new(move |core| core.peer_event(&id, event))));
+                    }
+                }
+            });
+        self.peers.insert(
+            saved.id.clone(),
+            Peer {
+                saved,
+                handle,
+                task,
+                online: false,
+                error: None,
+                state: Value::Null,
+            },
+        );
+        self.state_dirty = true;
+    }
+
+    pub(super) fn start_peers(&mut self) {
+        let saved: Vec<Saved> = bus::read_json(&state_file("peers.json")).unwrap_or_default();
+        for peer in saved {
+            self.link(peer);
+        }
+    }
+
+    fn save_peers(&self) {
+        let saved: Vec<&Saved> = self.peers.values().map(|p| &p.saved).collect();
+        let _ = bus::write_json(&state_file("peers.json"), &saved);
+    }
+
+    /// Pairs with the computer that showed the link; answers once that worked.
+    pub(super) fn add_peer(
+        &mut self,
+        client: u64,
+        request: Value,
+        link: &str,
+    ) -> Result<(), String> {
+        let (address, code, name) = parse_link(link)?;
+        let tx = self.tx.clone();
+        self.runtime.spawn(async move {
+            let paired = crate::peers::pair(address.clone(), code, computer_name()).await;
+            let _ = tx.send(Msg::Run(Box::new(move |core| {
+                let result = paired.and_then(|token| core.paired(address, name, token));
+                core.answer(client, request, result);
+            })));
+        });
+        Ok(())
+    }
+
+    fn paired(&mut self, address: String, name: String, token: String) -> Result<Value, String> {
+        let old: Vec<String> = self
+            .peers
+            .values()
+            .filter(|p| p.saved.address == address)
+            .map(|p| p.saved.id.clone())
+            .collect();
+        old.iter().for_each(|id| self.remove_peer(id));
+        let id = super::remote::secret(6)?;
+        self.link(Saved {
+            id: id.clone(),
+            name,
+            address,
+            token,
+            last_seen: bus::now(),
+        });
+        self.save_peers();
+        Ok(json!({"peer": id}))
+    }
+
+    pub(super) fn remove_peer(&mut self, id: &str) {
+        self.peers.remove(id);
+        self.drop_attachments(id);
+        self.save_peers();
+        self.state_dirty = true;
+    }
+
+    fn drop_attachments(&mut self, peer: &str) {
+        let prefix = here(peer, "");
+        for c in self.clients.values_mut() {
+            c.attached.retain(|t| !t.starts_with(&prefix));
+        }
+    }
+
+    /// An event for the windows of this computer.
+    fn tell_windows(&self, name: &str, data: Value) {
+        let frame = Frame::Json(json!({"event": name, "data": data}));
+        for c in self.clients.values().filter(|c| c.greeted && !c.remote) {
+            let _ = c.out.send(frame.clone());
+        }
+    }
+
+    fn peer_event(&mut self, id: &str, event: Event) {
+        let Some(peer) = self.peers.get_mut(id) else {
+            return;
+        };
+        match event {
+            Event::Online => {
+                peer.online = true;
+                peer.error = None;
+                peer.saved.last_seen = bus::now();
+                self.state_dirty = true;
+            }
+            Event::Offline(why) => {
+                if !peer.online && peer.error.as_deref() == Some(&why) {
+                    return;
+                }
+                if peer.online {
+                    peer.saved.last_seen = bus::now();
+                }
+                peer.online = false;
+                peer.error = Some(why);
+                peer.state = Value::Null;
+                self.drop_attachments(id);
+                self.save_peers();
+                self.state_dirty = true;
+            }
+            Event::Output { tab, data } => {
+                let tab = here(id, &tab);
+                let frame = Frame::Output {
+                    tab: tab.clone(),
+                    data,
+                };
+                for c in self.clients.values() {
+                    if c.attached.contains(&tab) {
+                        let _ = c.out.send(frame.clone());
+                    }
+                }
+            }
+            Event::Json(mut message) => {
+                let name = message["event"].as_str().unwrap_or("").to_string();
+                let mut data = message["data"].take();
+                match name.as_str() {
+                    "state" => {
+                        peer.state = data;
+                        self.state_dirty = true;
+                    }
+                    "notify" | "message" | "delivered" => {
+                        if data["tab"].is_string() {
+                            rename(&mut data["tab"], id);
+                        }
+                        if name == "notify" {
+                            let title = data["title"].as_str().unwrap_or("shellrunner");
+                            data["title"] = json!(format!("{title} · {}", peer.saved.name));
+                        }
+                        self.tell_windows(&name, data);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    /// Adds the paired computers and their terminals to the state of this window.
+    pub(super) fn add_peers(&self, state: &mut Value) {
+        let mut peers: Vec<&Peer> = self.peers.values().collect();
+        peers.sort_by(|a, b| (&a.saved.name, &a.saved.id).cmp(&(&b.saved.name, &b.saved.id)));
+        let mut out = Vec::new();
+        for peer in peers {
+            let id = &peer.saved.id;
+            let mut workspaces = peer.state["workspaces"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            for w in &mut workspaces {
+                rename(&mut w["id"], id);
+                rename_node(&mut w["root"], id);
+            }
+            if let Some(tabs) = peer.state["tabs"].as_object() {
+                for (tab, value) in tabs {
+                    let mut value = value.clone();
+                    value["peer"] = json!(id);
+                    state["tabs"][here(id, tab)] = value;
+                }
+            }
+            out.push(json!({
+                "id": id,
+                "name": peer.saved.name,
+                "online": peer.online,
+                "lastSeen": peer.saved.last_seen,
+                "error": peer.error,
+                "workspaces": workspaces,
+            }));
+        }
+        state["peers"] = Value::Array(out);
+    }
+
+    /// Answers a request about another computer's terminal, now or once that
+    /// computer did. `false` if the request is about this computer.
+    pub(super) fn forward(&mut self, client: u64, request: &Value) -> Result<bool, String> {
+        let method = request["method"].as_str().unwrap_or("");
+        let params = &request["params"];
+        let named = IDS
+            .iter()
+            .find_map(|k| params[*k].as_str().and_then(there).map(|(p, _)| p));
+        let asked = (method == "workspace.create")
+            .then(|| params["peer"].as_str())
+            .flatten();
+        let Some(id) = named.or(asked).map(str::to_owned) else {
+            return Ok(false);
+        };
+        let tab = params["tab"].as_str().filter(|t| there(t).is_some());
+        // The other computer's terminals keep their size, and focus is this window's own.
+        if method == "term.resize" || method == "focus" {
+            if method == "focus" {
+                if let Some(c) = self.clients.get_mut(&client) {
+                    c.focus = tab.map(str::to_owned);
+                }
+                if let (Some(peer), Some((_, theirs))) = (self.peers.get(&id), tab.and_then(there))
+                {
+                    drop(peer.handle.request("term.seen", json!({"tab": theirs})));
+                }
+            }
+            self.answer(client, request.clone(), Ok(Value::Null));
+            return Ok(true);
+        }
+        if !FORWARDED.contains(&method) {
+            return Err("Only that computer can do this".into());
+        }
+        if let (Some(tab), Some(c)) = (tab, self.clients.get_mut(&client)) {
+            match method {
+                "term.attach" => drop(c.attached.insert(tab.to_string())),
+                "term.detach" => drop(c.attached.remove(tab)),
+                _ => {}
+            }
+        }
+        if method == "term.detach"
+            && tab.is_some_and(|tab| self.clients.values().any(|c| c.attached.contains(tab)))
+        {
+            self.answer(client, request.clone(), Ok(Value::Null));
+            return Ok(true);
+        }
+        let peer = self
+            .peers
+            .get(&id)
+            .filter(|p| p.online)
+            .ok_or("That computer is not reachable")?;
+        let mut sent = params.clone();
+        for key in IDS {
+            if let Some((_, theirs)) = params[key].as_str().and_then(there) {
+                sent[key] = json!(theirs);
+            }
+        }
+        if let Some(fields) = sent.as_object_mut() {
+            fields.remove("peer");
+        }
+        let answer = peer.handle.request(method, sent);
+        let tx = self.tx.clone();
+        let request = request.clone();
+        self.runtime.spawn(async move {
+            let mut result = answer
+                .await
+                .unwrap_or_else(|_| Err("That computer is not reachable".into()));
+            if let Ok(ok) = &mut result {
+                for key in ["tab", "workspace"] {
+                    if ok.get(key).is_some_and(Value::is_string) {
+                        rename(&mut ok[key], &id);
+                    }
+                }
+            }
+            let _ = tx.send(Msg::Run(Box::new(move |core| {
+                core.answer(client, request, result);
+            })));
+        });
+        Ok(true)
+    }
+}

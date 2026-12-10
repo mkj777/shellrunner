@@ -1,0 +1,201 @@
+use futures_util::{SinkExt, Stream, StreamExt};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::time::Duration;
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::Instant;
+use tokio_tungstenite::tungstenite::{Error, Message};
+use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
+
+use crate::proto::{Frame, VERSION};
+
+/// A computer that stays silent this long counts as offline.
+const SILENCE: Duration = Duration::from_secs(4);
+const PATIENCE: Duration = Duration::from_secs(10);
+
+type Answer = Result<Value, String>;
+type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+type Request = (String, Value, oneshot::Sender<Answer>);
+
+pub enum Event {
+    Online,
+    Offline(String),
+    Json(Value),
+    Output { tab: String, data: Vec<u8> },
+}
+
+/// Sends requests to another computer over its link.
+#[derive(Clone)]
+pub struct Handle {
+    tx: mpsc::UnboundedSender<Request>,
+}
+
+impl Handle {
+    /// Queues the request right away, so that input keeps its order.
+    pub fn request(&self, method: &str, params: Value) -> oneshot::Receiver<Answer> {
+        let (answer, receiver) = oneshot::channel();
+        let _ = self.tx.send((method.to_string(), params, answer));
+        receiver
+    }
+}
+
+async fn open(address: &str) -> Result<Socket, String> {
+    let connecting = connect_async(format!("ws://{address}/"));
+    match tokio::time::timeout(Duration::from_secs(3), connecting).await {
+        Ok(Ok((socket, _))) => Ok(socket),
+        _ => Err("Not reachable".into()),
+    }
+}
+
+fn message(id: u64, method: &str, params: Value) -> Message {
+    Message::text(json!({"id": id, "method": method, "params": params}).to_string())
+}
+
+async fn read<S>(socket: &mut S) -> Option<Message>
+where
+    S: Stream<Item = Result<Message, Error>> + Unpin,
+{
+    socket.next().await?.ok()
+}
+
+/// Says hello and returns what the other computer answered.
+async fn hello(socket: &mut Socket, mut auth: Value) -> Answer {
+    auth["protocol"] = json!(VERSION);
+    auth["kind"] = json!("computer");
+    let gone = || "The connection was closed".to_string();
+    socket
+        .send(message(1, "hello", auth))
+        .await
+        .map_err(|_| gone())?;
+    let answer = async {
+        while let Some(incoming) = read(socket).await {
+            let Message::Text(text) = incoming else {
+                continue;
+            };
+            let v: Value = serde_json::from_str(text.as_str()).map_err(|e| e.to_string())?;
+            if v["id"] == 1 {
+                return match v["error"].as_str() {
+                    Some(e) => Err(e.to_string()),
+                    None => Ok(v["ok"].clone()),
+                };
+            }
+        }
+        Err(gone())
+    };
+    tokio::time::timeout(PATIENCE, answer)
+        .await
+        .map_err(|_| "No answer".to_string())?
+}
+
+/// Trades a pairing code for a lasting token.
+pub async fn pair(address: String, code: String, name: String) -> Result<String, String> {
+    let mut socket = open(&address).await?;
+    let ok = hello(&mut socket, json!({"code": code, "name": name})).await?;
+    let _ = socket.close(None).await;
+    ok["token"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| "The computer gave no token".into())
+}
+
+/// One connection, from hello until it breaks.
+async fn session(
+    address: &str,
+    token: &str,
+    queued: &mut mpsc::UnboundedReceiver<Request>,
+    on: &(impl Fn(Event) + Send + Sync),
+    pending: &mut HashMap<u64, oneshot::Sender<Answer>>,
+) -> Result<(), String> {
+    let mut socket = open(address).await?;
+    hello(&mut socket, json!({"token": token})).await?;
+    while let Ok((_, _, answer)) = queued.try_recv() {
+        let _ = answer.send(Err("The computer was not reachable".into()));
+    }
+    on(Event::Online);
+    let lost = || "Not reachable".to_string();
+    let state_id = 2;
+    let mut next = state_id;
+    socket
+        .send(message(state_id, "state", json!({})))
+        .await
+        .map_err(|_| lost())?;
+    let mut heard = Instant::now();
+    let mut beat = tokio::time::interval(Duration::from_secs(1));
+    loop {
+        tokio::select! {
+            incoming = socket.next() => {
+                let Some(Ok(incoming)) = incoming else { return Err(lost()) };
+                heard = Instant::now();
+                match incoming {
+                    Message::Text(text) => {
+                        let Ok(mut v) = serde_json::from_str::<Value>(text.as_str()) else {
+                            continue;
+                        };
+                        match v["id"].as_u64() {
+                            Some(id) if id == state_id => {
+                                on(Event::Json(json!({"event": "state", "data": v["ok"].take()})));
+                            }
+                            Some(id) => {
+                                if let Some(answer) = pending.remove(&id) {
+                                    let _ = answer.send(match v["error"].as_str() {
+                                        Some(e) => Err(e.to_string()),
+                                        None => Ok(v["ok"].take()),
+                                    });
+                                }
+                            }
+                            None => on(Event::Json(v)),
+                        }
+                    }
+                    Message::Binary(body) => {
+                        let mut frame = vec![1u8];
+                        frame.extend_from_slice(&body);
+                        if let Some(Frame::Output { tab, data }) = Frame::decode(&frame) {
+                            on(Event::Output { tab, data });
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            request = queued.recv() => {
+                let Some((method, params, answer)) = request else { return Ok(()) };
+                next += 1;
+                pending.insert(next, answer);
+                socket.send(message(next, &method, params)).await.map_err(|_| lost())?;
+            }
+            _ = beat.tick() => {
+                if heard.elapsed() > SILENCE {
+                    return Err(lost());
+                }
+                socket.send(Message::Ping(Default::default())).await.map_err(|_| lost())?;
+            }
+        }
+    }
+}
+
+/// Keeps a link to a paired computer until the task is ended.
+pub fn spawn(
+    runtime: &tokio::runtime::Handle,
+    address: String,
+    token: String,
+    on: impl Fn(Event) + Send + Sync + 'static,
+) -> (Handle, tokio::task::JoinHandle<()>) {
+    let (tx, mut queued) = mpsc::unbounded_channel();
+    let task = runtime.spawn(async move {
+        loop {
+            let mut pending = HashMap::new();
+            let ended = session(&address, &token, &mut queued, &on, &mut pending).await;
+            for (_, answer) in pending.drain() {
+                let _ = answer.send(Err("The connection to the computer was lost".into()));
+            }
+            while let Ok((_, _, answer)) = queued.try_recv() {
+                let _ = answer.send(Err("The computer is not reachable".into()));
+            }
+            match ended {
+                Ok(()) => return,
+                Err(why) => on(Event::Offline(why)),
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    });
+    (Handle { tx }, task)
+}

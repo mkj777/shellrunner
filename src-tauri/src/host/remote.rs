@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::Message;
 
@@ -18,6 +19,7 @@ const CODE_LIVES: f64 = 300.0;
 pub struct Device {
     pub id: String,
     pub name: String,
+    pub kind: String,
     hash: String,
     pub last_used: f64,
 }
@@ -45,7 +47,7 @@ impl Remote {
     }
 }
 
-fn secret(bytes: usize) -> Result<String, String> {
+pub(super) fn secret(bytes: usize) -> Result<String, String> {
     let mut buf = vec![0u8; bytes];
     getrandom::fill(&mut buf).map_err(|e| e.to_string())?;
     Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
@@ -58,12 +60,15 @@ fn hash(token: &str) -> String {
         .collect()
 }
 
-fn tailscale_address() -> Result<std::net::IpAddr, String> {
-    if let Some(ip) = std::env::var("SHELLRUNNER_REMOTE_BIND")
+fn tailscale_address() -> Result<std::net::SocketAddr, String> {
+    if let Some(bind) = std::env::var("SHELLRUNNER_REMOTE_BIND")
         .ok()
         .filter(|_| cfg!(debug_assertions))
     {
-        return ip.parse().map_err(|_| "Invalid address".to_string());
+        return bind
+            .parse()
+            .or_else(|_| bind.parse().map(|ip| std::net::SocketAddr::new(ip, 0)))
+            .map_err(|_| "Invalid address".to_string());
     }
     let exe = if cfg!(windows) {
         crate::shells::on_path("tailscale.exe")
@@ -90,6 +95,7 @@ fn tailscale_address() -> Result<std::net::IpAddr, String> {
                 .parse()
                 .ok()
         })
+        .map(|ip| std::net::SocketAddr::new(ip, PORT))
         .ok_or_else(|| "Tailscale is not running on this computer".to_string())
 }
 
@@ -160,8 +166,19 @@ async fn serve_client(stream: tokio::net::TcpStream, tx: Sender<Msg>) {
     if tx.send(connect).is_err() {
         return;
     }
+    // A phone in the background answers late, a computer pings every second.
+    let mut patience = Duration::from_secs(30);
+    let mut heard = Instant::now();
+    let mut beat = tokio::time::interval(Duration::from_secs(2));
     loop {
         tokio::select! {
+            _ = beat.tick() => {
+                if heard.elapsed() > patience
+                    || ws.send(Message::Ping(Default::default())).await.is_err()
+                {
+                    break;
+                }
+            }
             frame = queued.recv() => {
                 let message = match frame {
                     Some(Frame::Json(v)) => Message::text(v.to_string()),
@@ -174,10 +191,14 @@ async fn serve_client(stream: tokio::net::TcpStream, tx: Sender<Msg>) {
             }
             incoming = ws.next() => {
                 let Some(Ok(message)) = incoming else { break };
+                heard = Instant::now();
                 if let Message::Text(text) = message {
                     let Ok(message) = serde_json::from_str::<Value>(text.as_str()) else {
                         continue;
                     };
+                    if message["method"] == "hello" && message["params"]["kind"] == "computer" {
+                        patience = Duration::from_secs(6);
+                    }
                     if tx.send(Msg::Request { client, message }).is_err() {
                         break;
                     }
@@ -192,12 +213,8 @@ async fn serve_client(stream: tokio::net::TcpStream, tx: Sender<Msg>) {
 impl Core {
     pub(super) fn start_remote(&mut self) {
         self.stop_remote();
-        let result = tailscale_address().and_then(|ip| {
-            let port = match std::env::var_os("SHELLRUNNER_REMOTE_BIND") {
-                Some(_) if cfg!(debug_assertions) => 0,
-                _ => PORT,
-            };
-            let listener = std::net::TcpListener::bind((ip, port)).map_err(|e| e.to_string())?;
+        let result = tailscale_address().and_then(|bind| {
+            let listener = std::net::TcpListener::bind(bind).map_err(|e| e.to_string())?;
             listener.set_nonblocking(true).map_err(|e| e.to_string())?;
             let address = listener.local_addr().map_err(|e| e.to_string())?;
             let _guard = self.runtime.enter();
@@ -247,12 +264,7 @@ impl Core {
         let address = self.remote.address.clone().ok_or("Remote access is off")?;
         let code = secret(16)?;
         self.remote.code = Some((code.clone(), bus::now() + CODE_LIVES));
-        let host: String = std::env::var("COMPUTERNAME")
-            .or_else(|_| std::env::var("HOSTNAME"))
-            .unwrap_or_else(|_| "computer".into())
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
-            .collect();
+        let host = super::peers::computer_name();
         let url = format!("shellrunner://pair?address={address}&code={code}&name={host}");
         let qr = qrcode::QrCode::new(url.as_bytes())
             .map_err(|e| e.to_string())?
@@ -295,6 +307,10 @@ impl Core {
             self.remote.devices.push(Device {
                 id: secret(8)?,
                 name,
+                kind: match params["kind"].as_str() {
+                    Some("computer") => "computer".into(),
+                    _ => "phone".into(),
+                },
                 hash: hash(&fresh),
                 last_used: now,
             });
@@ -307,6 +323,7 @@ impl Core {
         if let Some(c) = self.clients.get_mut(&client) {
             c.device = Some(id);
         }
+        self.state_dirty = true;
         Ok(json!({"token": token}))
     }
 
@@ -314,8 +331,27 @@ impl Core {
         self.remote
             .devices
             .iter()
-            .map(|d| json!({"id": d.id, "name": d.name, "lastUsed": d.last_used}))
+            .map(|d| {
+                let online = self
+                    .clients
+                    .values()
+                    .any(|c| c.device.as_deref() == Some(d.id.as_str()));
+                json!({"id": d.id, "name": d.name, "kind": d.kind, "online": online,
+                    "lastUsed": d.last_used})
+            })
             .collect()
+    }
+
+    /// Notes when a device was last there.
+    pub(super) fn left(&mut self, device: Option<String>) {
+        let Some(id) = device else {
+            return;
+        };
+        if let Some(d) = self.remote.devices.iter_mut().find(|d| d.id == id) {
+            d.last_used = bus::now();
+            self.remote.store();
+        }
+        self.state_dirty = true;
     }
 
     /// Forgets a device and cuts its connections.

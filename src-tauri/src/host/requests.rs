@@ -49,13 +49,25 @@ fn web_address(url: &str) -> Result<&str, String> {
 
 impl Core {
     pub(super) fn request(&mut self, client: u64, message: Value) {
-        let id = message["id"].clone();
         let method = message["method"].as_str().unwrap_or("").to_string();
         let params = &message["params"];
         let Some(c) = self.clients.get(&client) else {
             return;
         };
         let (remote, greeted) = (c.remote, c.greeted);
+        if !remote {
+            let deferred = match method.as_str() {
+                "peer.add" => text(params, "link")
+                    .and_then(|link| self.add_peer(client, message.clone(), link))
+                    .map(|()| true),
+                _ => self.forward(client, &message),
+            };
+            match deferred {
+                Ok(true) => return,
+                Ok(false) => {}
+                Err(error) => return self.answer(client, message, Err(error)),
+            }
+        }
         let result = if method == "hello" {
             self.hello(client, remote, params)
         } else if remote && !greeted {
@@ -65,14 +77,18 @@ impl Core {
         } else {
             self.call(client, &method, params)
         };
+        let failed_hello = result.is_err() && method == "hello" && remote;
+        self.answer(client, message, result);
+        if failed_hello {
+            self.clients.remove(&client);
+        }
+    }
+
+    pub(super) fn answer(&self, client: u64, request: Value, result: Result<Value, String>) {
+        let id = &request["id"];
         match result {
             Ok(ok) => self.send(client, json!({"id": id, "ok": ok})),
-            Err(error) => {
-                self.send(client, json!({"id": id, "error": error}));
-                if method == "hello" && remote {
-                    self.clients.remove(&client);
-                }
-            }
+            Err(error) => self.send(client, json!({"id": id, "error": error})),
         }
     }
 
@@ -119,6 +135,7 @@ impl Core {
                     "busy": term.is_some_and(|x| x.busy()),
                     "waiting": term.is_some_and(|x| x.waiting),
                     "account": t.account,
+                    "size": term.map(|x| x.screen.size()),
                 });
                 (id.clone(), state)
             })
@@ -388,7 +405,10 @@ impl Core {
         let home = self.home.clone();
         let ok = Ok(Value::Null);
         match method {
-            "state" => Ok(self.snapshot()),
+            "state" => {
+                let remote = self.clients.get(&client).is_some_and(|c| c.remote);
+                Ok(self.state_for(remote))
+            }
             "focus" => {
                 let tab = p["tab"].as_str().map(str::to_owned);
                 if let Some(c) = self.clients.get_mut(&client) {
@@ -594,6 +614,10 @@ impl Core {
                 self.seen(tab);
                 ok
             }
+            "peer.remove" => {
+                self.remove_peer(text(p, "peer")?);
+                ok
+            }
             "term.resize" => {
                 let tab = text(p, "tab")?;
                 let size = |k: &str| p[k].as_u64().map(|n| n.clamp(2, 1000) as u16);
@@ -604,6 +628,7 @@ impl Core {
                     if let Some(pty) = &term.pty {
                         pty.resize(cols, rows);
                     }
+                    self.state_dirty = true;
                 }
                 ok
             }

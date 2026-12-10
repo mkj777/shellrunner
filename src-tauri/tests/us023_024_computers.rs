@@ -1,0 +1,223 @@
+#![cfg(windows)]
+
+mod common;
+
+use common::*;
+use serde_json::{json, Value};
+use shellrunner_lib::proto::Client;
+
+/// A computer whose remote access listens on this machine only.
+fn computer() -> Host {
+    let mut h = Host::dirs().env("SHELLRUNNER_REMOTE_BIND", "127.0.0.1");
+    h.claude_account(".claude");
+    h.run();
+    h
+}
+
+/// Switches remote access on and returns a fresh pairing link.
+async fn link(c: &mut Client) -> String {
+    c.request("remote.enable", json!({"on": true}))
+        .await
+        .unwrap();
+    c.request("remote.pair", json!({})).await.unwrap()["url"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+/// Lets `a` use `b` and returns the id `a` gave it.
+async fn pair(a: &mut Client, b: &mut Client) -> String {
+    let link = link(b).await;
+    let id = a.request("peer.add", json!({"link": link})).await.unwrap()["peer"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    until(a, "online", |s| s["peers"][0]["online"] == true).await;
+    id
+}
+
+fn first_tab(s: &Value) -> String {
+    s["peers"][0]["workspaces"][0]["root"]["active"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[tokio::test]
+async fn paired_computers_show_whether_they_are_active() {
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let ha = computer();
+    let mut hb = Host::dirs().env("SHELLRUNNER_REMOTE_BIND", &port.to_string());
+    hb.claude_account(".claude");
+    hb.run();
+    let mut a = ha.connect().await;
+    let mut b = hb.connect().await;
+
+    pair(&mut a, &mut b).await;
+    let s = state(&mut a).await;
+    assert!(!s["peers"][0]["name"].as_str().unwrap().is_empty());
+    let s = until(&mut b, "seen by b", |s| s["devices"][0]["online"] == true).await;
+    assert_eq!(s["devices"][0]["kind"], "computer");
+
+    drop(b);
+    let gone = std::time::Instant::now();
+    hb.kill();
+    let s = until(&mut a, "offline", |s| s["peers"][0]["online"] == false).await;
+    assert!(gone.elapsed().as_secs() <= 6, "{:?}", gone.elapsed());
+    assert!(s["peers"][0]["lastSeen"].as_f64().unwrap() > 0.0);
+    assert!(s["peers"][0]["workspaces"].as_array().unwrap().is_empty());
+
+    hb.run();
+    until(&mut a, "back by itself", |s| {
+        s["peers"][0]["online"] == true
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_pairing_link_works_once_and_removing_ends_the_link() {
+    let (ha, hb, hc) = (computer(), computer(), computer());
+    let mut a = ha.connect().await;
+    let mut b = hb.connect().await;
+    let mut c = hc.connect().await;
+    let link = link(&mut b).await;
+    let id = a.request("peer.add", json!({"link": link})).await.unwrap()["peer"].clone();
+    let used = c.request("peer.add", json!({"link": link})).await;
+    assert!(used.unwrap_err().contains("pairing code"));
+    assert!(state(&mut c).await["peers"].as_array().unwrap().is_empty());
+    let bad = c.request("peer.add", json!({"link": "https://x"})).await;
+    assert!(bad.is_err());
+
+    until(&mut b, "connected", |s| s["devices"][0]["online"] == true).await;
+    a.request("peer.remove", json!({"peer": id})).await.unwrap();
+    assert!(state(&mut a).await["peers"].as_array().unwrap().is_empty());
+    until(&mut b, "link ended", |s| s["devices"][0]["online"] == false).await;
+}
+
+#[tokio::test]
+async fn the_terminals_of_another_computer_can_be_used() {
+    let (ha, hb) = (computer(), computer());
+    let mut a = ha.connect().await;
+    let mut b = hb.connect().await;
+    let (_, theirs) = workspace(&hb, &mut b).await;
+    type_line(&mut b, &theirs, "'earlier ' + (1 + 1)").await;
+    expect_text(&mut b, &theirs, "earlier 2").await;
+    let id = pair(&mut a, &mut b).await;
+
+    let s = until(&mut a, "listed", |s| {
+        !s["peers"][0]["workspaces"][0].is_null()
+    })
+    .await;
+    let tab = first_tab(&s);
+    assert!(tab.starts_with(&format!("@{id}/")), "{tab}");
+    assert_eq!(s["tabs"][&tab]["peer"], id.as_str());
+    let size = s["tabs"][&tab]["size"].clone();
+
+    let attached = a.request("term.attach", json!({"tab": tab})).await.unwrap();
+    assert_eq!(json!([attached["cols"], attached["rows"]]), size);
+    type_line(&mut a, &tab, "'typed ' + (6 * 7)").await;
+    let shown = |c: &Client| {
+        c.output
+            .get(&tab)
+            .map(|o| String::from_utf8_lossy(o).into_owned())
+            .is_some_and(|o| o.contains("earlier 2") && o.contains("typed 42"))
+    };
+    assert!(a.wait(std::time::Duration::from_secs(20), shown).await);
+    expect_text(&mut b, &theirs, "typed 42").await;
+
+    a.request("term.resize", json!({"tab": tab, "cols": 40, "rows": 10}))
+        .await
+        .unwrap();
+    type_line(&mut b, &theirs, "'width ' + [Console]::WindowWidth").await;
+    expect_text(&mut b, &theirs, &format!("width {}", size[0])).await;
+
+    let made = a
+        .request("workspace.create", json!({"peer": id, "cwd": hb.work()}))
+        .await
+        .unwrap();
+    let new_tab = made["tab"].as_str().unwrap().to_string();
+    assert!(new_tab.starts_with('@'), "{new_tab}");
+    until(&mut b, "opened there", |s| {
+        s["workspaces"].as_array().unwrap().len() == 2
+    })
+    .await;
+    assert_eq!(
+        state(&mut a).await["workspaces"].as_array().unwrap().len(),
+        0
+    );
+    a.request("workspace.close", json!({"workspace": made["workspace"]}))
+        .await
+        .unwrap();
+    until(&mut b, "closed there", |s| {
+        s["workspaces"].as_array().unwrap().len() == 1
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn closing_a_running_agent_on_another_computer_asks_and_its_marks_show_here() {
+    let (ha, hb) = (computer(), computer());
+    hb.fake_claude();
+    let mut a = ha.connect().await;
+    let mut b = hb.connect().await;
+    b.request("setup.consent", json!({"allowTools": false}))
+        .await
+        .unwrap();
+    let (_, theirs) = workspace(&hb, &mut b).await;
+    type_line(&mut b, &theirs, "claude").await;
+    expect_text(&mut b, &theirs, "FAKE CLAUDE READY").await;
+    pair(&mut a, &mut b).await;
+    let s = until(&mut a, "agent there", |s| {
+        s["peers"][0]["workspaces"][0]["root"]["active"]
+            .as_str()
+            .is_some_and(|t| s["tabs"][t]["agent"] == "claude")
+    })
+    .await;
+    let tab = first_tab(&s);
+
+    let refused = a.request("tab.close", json!({"tab": tab})).await;
+    assert!(refused.unwrap_err().starts_with("agent_running"));
+
+    type_line(&mut a, &tab, "work on it").await;
+    until(&mut a, "waiting mark", |s| {
+        s["tabs"][&tab]["waiting"] == true
+    })
+    .await;
+    let told = |c: &Client| {
+        c.events
+            .iter()
+            .any(|e| e["event"] == "notify" && e["data"]["tab"] == tab.as_str())
+    };
+    assert!(a.wait(std::time::Duration::from_secs(10), told).await);
+    a.request("term.seen", json!({"tab": tab})).await.unwrap();
+    until(&mut b, "seen there", |s| {
+        s["tabs"][&theirs]["waiting"] == false
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_computer_never_passes_on_a_third_one() {
+    let (ha, hb, hc) = (computer(), computer(), computer());
+    let mut a = ha.connect().await;
+    let mut b = hb.connect().await;
+    let mut c = hc.connect().await;
+    workspace(&hc, &mut c).await;
+    pair(&mut b, &mut c).await;
+    let s = until(&mut b, "sees c", |s| {
+        !s["peers"][0]["workspaces"][0].is_null()
+    })
+    .await;
+    let third = first_tab(&s);
+
+    pair(&mut a, &mut b).await;
+    let s = state(&mut a).await;
+    assert!(s["peers"][0]["workspaces"].as_array().unwrap().is_empty());
+    assert!(s["tabs"].as_object().unwrap().is_empty(), "{s}");
+    let nested = format!("@{}/{third}", s["peers"][0]["id"].as_str().unwrap());
+    let reached = a.request("term.attach", json!({"tab": nested})).await;
+    assert!(reached.is_err(), "{reached:?}");
+}
