@@ -369,8 +369,8 @@ computer without copying them.
 - [ ] Comparing comes first: switching it on copies nothing. Syncing automatically is its own
       switch, off until switched on
 - [ ] A comparison lists every entry of both computers with what differs, can be searched and
-      filtered, and shows both versions side by side as a diff; keys and tokens of MCP servers are
-      masked
+      filtered, and shows both versions side by side as a diff; the values of `env` and `headers`
+      of MCP servers are masked
 - [ ] Only the entries the user selects are synced; deletions and entries changed on both sides are
       never preselected; an entry that changed since the comparison is left alone
 - [ ] The comparison shows what was detected and what was found but is not synced, with the reason,

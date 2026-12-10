@@ -624,9 +624,7 @@ async fn look(peer: &str, link: &Handle) -> Result<Look, String> {
         .flatten()
         .filter_map(|k| k.as_str().map(str::to_owned))
         .collect();
-    if listed["ignored"].is_array() {
-        out.their_ignored = listed["ignored"].clone();
-    }
+    out.their_ignored = listed["ignored"].clone();
     Ok(out)
 }
 

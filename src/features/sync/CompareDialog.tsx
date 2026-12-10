@@ -148,7 +148,12 @@ export function CompareDialog() {
         {filter === "ignored" ? (
           <div className="min-w-0 flex-1 overflow-y-auto scroll-thin">
             <IgnoredList title="Found here, stays here" list={ignored(found?.ignored ?? [])} />
-            {compared && <IgnoredList title={`Found on ${name}, stays there`} list={ignored(found!.theirIgnored)} />}
+            {compared &&
+              (found!.theirIgnored ? (
+                <IgnoredList title={`Found on ${name}, stays there`} list={ignored(found!.theirIgnored)} />
+              ) : (
+                <p className="px-3 text-sm text-ink-muted">{name} does not report this yet. Update shellrunner there.</p>
+              ))}
             <p className="px-3 text-sm text-ink-muted">Logins, history, hooks, the status line and other settings are never synced.</p>
           </div>
         ) : (

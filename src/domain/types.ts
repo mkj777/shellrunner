@@ -99,7 +99,7 @@ export interface Comparison {
   entries: SetupEntry[];
   error: string | null;
   ignored: Ignored[];
-  theirIgnored: Ignored[];
+  theirIgnored: Ignored[] | null;
 }
 
 export interface Sync {
