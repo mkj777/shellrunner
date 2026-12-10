@@ -21,6 +21,9 @@ there.
 - One shell per system: PowerShell on Windows, zsh on macOS.
 - Limits of every account are visible without any setup by the user.
 - Every Claude Code conversation can be resumed from every account.
+- Every own computer can use the terminals of the others while both are on, and shows which are.
+- Claude Code and Codex have the same instructions, agents, skills, plugins and tools on every own
+  computer.
 - A session that reaches its limit continues on another account without any input.
 - Closing or updating the window ends no running agent.
 - After a reboot every agent session is back where it was, without doing anything.
@@ -324,6 +327,61 @@ squeezed terminal.
 - [ ] Checks pass
 - [ ] Verified in the app
 
+### Milestone 6: Own computers working together
+
+Typical use: a MacBook works in the terminals of the Windows PC at home, and the other way round.
+
+#### US-023: Computers pair and show whether they are active
+**Description:** As a user, I want to see which of my computers and phones are reachable right now.
+
+**Acceptance Criteria:**
+- [ ] A computer is added by pasting the pairing link the other one shows; the link works once
+- [ ] Each direction is paired on its own: adding B on A lets A use B, not B use A
+- [ ] The window and the settings show every paired computer as online or offline, and when it was
+      last seen; offline within 6 seconds after its session host is gone
+- [ ] Devices that may reach this computer show whether they are connected right now
+- [ ] A computer with another protocol version says that it needs an update
+- [ ] Removing a computer ends the link at once
+- [ ] The link works with the window closed
+- [ ] Checks pass
+- [ ] Verified in the app
+
+#### US-024: Use another computer's terminals
+**Description:** As a user, I want to work in the terminals of my other computer from this window.
+
+**Acceptance Criteria:**
+- [ ] The sidebar lists the workspaces of every online computer under its name
+- [ ] Its terminals show their history and new output, and take input
+- [ ] Workspaces and tabs can be opened and closed there; closing a running agent asks first
+- [ ] The terminal keeps the size its own computer gave it; the other side never resizes it
+- [ ] Its agents' waiting marks and notifications show here too
+- [ ] A computer never passes on the terminals of a third one
+- [ ] Browser tabs of another computer are named, not shown
+- [ ] Checks pass
+- [ ] Verified in the app
+
+#### US-025: Claude Code and Codex are the same on every computer
+**Description:** As a user, I want my instructions, agents, skills, plugins and tools on every
+computer without copying them.
+
+**Acceptance Criteria:**
+- [ ] Off until switched on, on both computers; switching it on says what is synced
+- [ ] Synced: `CLAUDE.md`, subagents, commands, skills and output styles of `~/.claude`; `AGENTS.md`
+      and skills of `~/.codex`; user MCP servers; enabled plugins and their marketplaces, which Claude
+      Code then installs itself
+- [ ] Never synced: logins, prompt history, other settings, hooks, shellrunner's own MCP entry, plugin
+      caches and what Claude Code syncs from claude.ai
+- [ ] An MCP server or marketplace that only works on the other system is not copied and is named
+- [ ] A change on one side travels; a deletion travels unless the other side changed the entry
+- [ ] Changed on both sides: the newer one wins, the other is kept in shellrunner's data folder and
+      named
+- [ ] What gets overwritten or deleted is backed up
+- [ ] Nothing is written through a link; the content of a linked skill is sent
+- [ ] A change reaches every Claude account of the receiving computer that has not changed it itself
+- [ ] Phones cannot read any of it
+- [ ] Checks pass
+- [ ] Verified in the app
+
 ## 4. Functional Requirements
 
 | ID | Requirement |
@@ -348,6 +406,9 @@ squeezed terminal.
 | FR-18 | The app updates itself |
 | FR-19 | With autostart (on by default), shellrunner starts at login and resumes every agent session in its place, without continuing its work |
 | FR-20 | While remote access is on, the computer does not go to sleep on its own |
+| FR-21 | Own computers pair with each other and show whether the others are online |
+| FR-22 | The terminals of a paired computer can be used from this one, without resizing them |
+| FR-23 | Instructions, agents, skills, plugins and MCP servers of Claude Code and Codex are synced between paired computers, after consent |
 
 ## 5. Non-Goals
 
@@ -355,9 +416,12 @@ squeezed terminal.
 - No Linux version, no Android or web client
 - No agents other than Claude Code and Codex
 - No own login flow and no token refresh
-- No cloud sync, no own account system, no telemetry
+- No cloud sync (computers sync directly with each other), no own account system, no telemetry
 - No relay server and no remote access outside Tailscale
-- No shared workspaces or sessions between computers: each computer has its own
+- Sessions and transcripts are not copied between computers: each computer keeps its own, another one
+  only shows and controls them
+- Project files are not synced, so neither are a project's `CLAUDE.md` or `AGENTS.md` (git carries
+  them) nor Claude Code's per-project memory
 - No remote view of browser tabs, no file manager or editor in the iOS app
 - The iOS app runs no terminals itself and does not wake a sleeping computer
 - Running programs do not survive a reboot or logout; agent sessions are resumed instead
@@ -417,6 +481,12 @@ squeezed terminal.
   versions of Claude Code and needs the recorded fixtures.
 - Sending a message types the text and then Enter separately: Claude Code treats a chunk that ends
   in a line break as a paste.
+
+### Between computers
+
+- MCP server definitions can hold API keys; with sync on they travel to the paired computer over
+  Tailscale.
+- The token for another computer is kept in shellrunner's data folder, not in a keychain.
 
 ### Claude Code and Codex
 

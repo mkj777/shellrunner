@@ -75,3 +75,8 @@
 - 2026-12-10 Remote access is a WebSocket on the Tailscale address without its own TLS; whether iOS accepts that is checked with the iOS app.
 - 2026-12-10 Tests run the real host against temporary data and home folders with stand-ins for Claude Code and Codex, selected by variables only debug builds read.
 - 2026-12-10 All Claude accounts share projects, file-history, tasks, plans and paste-cache, so every conversation can be resumed completely on every account; prompt history stays per account.
+- 2026-12-10 Computers connect host to host over the remote protocol; the window stays a client of its own host, so everything works with the window closed.
+- 2026-12-10 Each direction between two computers is paired on its own.
+- 2026-12-10 Another computer's terminal keeps its size; only its own window resizes it.
+- 2026-12-10 Setup sync only pulls and writes locally, so a paired computer never gets write access; two-way sync needs pairing in both directions.
+- 2026-12-10 Synced is an explicit list (instructions, agents, commands, skills, output styles, MCP servers, plugins); conversations, logins and other settings are not; "agent.md" covers Claude subagents and Codex AGENTS.md.
