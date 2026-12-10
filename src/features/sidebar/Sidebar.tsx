@@ -233,7 +233,7 @@ export function Sidebar() {
   if (place.sidebarHidden) return null;
   return (
     <aside className="relative flex min-w-0 shrink-0 flex-col border-r border-line bg-chrome" style={{ width: place.sidebarWidth }}>
-      <div data-tauri-drag-region className="flex h-titlebar shrink-0 items-center gap-1 border-b border-line px-2 [.mac_&]:pl-20">
+      <div data-tauri-drag-region className="flex h-titlebar shrink-0 items-center gap-1 border-b border-line px-2 [.mac_&]:pl-22">
         <IconButton label="Sidebar" icon={PanelLeft} onClick={toggleSidebar} />
         <span className="inline-flex items-center">
           <IconButton label="New workspace" icon={Plus} onClick={() => newWorkspace()} />

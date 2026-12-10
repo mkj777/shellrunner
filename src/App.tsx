@@ -128,7 +128,7 @@ export function App() {
   useWindowEffects();
   return (
     <TooltipProvider>
-      <div className={cn("relative flex h-full overflow-hidden bg-canvas", isMac && "mac", !maximized && "rounded-window border border-line-strong")}>
+      <div className={cn("relative flex h-full overflow-hidden bg-canvas", isMac && "mac", !isMac && !maximized && "rounded-window border border-line-strong")}>
         {!maximized && !isMac && <ResizeEdges />}
         <Sidebar />
         <main className="flex min-w-0 flex-1 flex-col">

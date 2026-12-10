@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { isMac } from "../../infra/platform";
 
 export interface BrowserOptions {
   url: string;
@@ -71,7 +72,7 @@ export class BrowserView {
 
   private rect() {
     const r = this.surface.getBoundingClientRect();
-    const framed = !document.getElementById("app")?.classList.contains("maximized");
+    const framed = !isMac && !document.getElementById("app")?.classList.contains("maximized");
     const inset = (atEdge: boolean) => (framed && atEdge ? 4 : 0);
     const left = inset(r.left <= 2);
     const right = inset(r.right >= window.innerWidth - 2);

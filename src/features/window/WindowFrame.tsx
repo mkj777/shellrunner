@@ -60,7 +60,7 @@ export function TitleBar() {
   const title = ws ? (computer ? `${ws.name} · ${computer}` : ws.name) : "";
   const editing = ws && place.sidebarHidden && renaming?.kind === "ws" && renaming.id === ws.id;
   return (
-    <header data-tauri-drag-region className={cn("flex h-titlebar shrink-0 items-center border-b border-line bg-chrome pl-1.5", place.sidebarHidden && "[.mac_&]:pl-20")}>
+    <header data-tauri-drag-region className={cn("flex h-titlebar shrink-0 items-center border-b border-line bg-chrome pl-1.5", place.sidebarHidden && "[.mac_&]:pl-22")}>
       {place.sidebarHidden && <IconButton label="Sidebar" icon={PanelLeft} className="mr-1" onClick={toggleSidebar} />}
       <div data-tauri-drag-region className="flex max-w-[60%] min-w-0 items-center gap-1.5 pl-2">
         <BrandMark className="shrink-0" />
