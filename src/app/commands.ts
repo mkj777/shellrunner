@@ -6,9 +6,9 @@ import { savePreferences, type Preferences } from "../infra/preferences";
 import { app, ask, changed, closeMenu, keepPlace, openDialog, showError } from "./store";
 
 let wanted: { tab?: string; workspace?: string } | null = null;
-/** The tab shown per pane of another computer, which this window picks for itself. */
+/** The tab shown per pane of another computer. */
 export const shownThere = new Map<string, string>();
-/** Which terminal last got the keyboard, so a redraw does not take it again. */
+/** Which terminal last got the keyboard. */
 export const focus = { shown: "", reported: undefined as string | null | undefined };
 
 export const activeWs = (): Workspace | undefined => app.host?.workspaces.find((w) => w.id === app.place.active);
@@ -129,7 +129,7 @@ export function focusView(tab: string) {
   changed();
 }
 
-/** Tells the host what the user looks at, which clears its waiting mark. */
+/** Tells the host what the user looks at. */
 export function reportFocus() {
   const tab = document.hasFocus() && !app.dialog ? focusedTab() : null;
   const waiting = !!tab && !!app.host?.tabs[tab]?.waiting;

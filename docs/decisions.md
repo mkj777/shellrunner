@@ -91,3 +91,4 @@
 - 2026-12-10 Setup sync compares first and copies what the user picks; syncing automatically is its own switch, off by default, also for computers that synced before.
 - 2026-12-10 Plugins marked @inline or @synced come with the account and are not synced.
 - 2026-12-10 Codex MCP servers, plugins and marketplaces are synced by editing only their tables of config.toml (toml_edit); what the Codex app sets up itself stays.
+- 2026-12-10 Code comments are short explanations of what complex code does, without justifications or decisions.

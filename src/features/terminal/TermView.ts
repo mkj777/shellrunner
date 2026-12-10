@@ -38,7 +38,7 @@ export interface TermOptions {
   windows: boolean;
   /** Whether the terminal itself runs on Windows. */
   conpty: boolean;
-  /** The size of a terminal another computer owns; it is never resized from here. */
+  /** The size of a terminal another computer owns. */
   fixedSize?: () => [number, number] | null;
   fontSize: number;
   isAppShortcut: (e: KeyboardEvent) => boolean;

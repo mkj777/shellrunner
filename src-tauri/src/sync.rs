@@ -98,7 +98,7 @@ fn modified(path: &Path) -> f64 {
         .unwrap_or(0.0)
 }
 
-/// JSON with sorted keys, so equal values have equal hashes.
+/// JSON with sorted keys.
 fn canonical(value: &Value) -> String {
     match value {
         Value::Object(map) => {
@@ -169,7 +169,7 @@ fn from_account(plugin: &str) -> bool {
     plugin.ends_with("@synced") || plugin.ends_with("@inline")
 }
 
-/// Whether a key, which another computer may have sent, names something synced.
+/// Whether a key names something synced.
 pub fn safe(key: &str) -> bool {
     let Some((area, rest)) = key.split_once('/') else {
         return false;
@@ -589,7 +589,7 @@ struct Look {
     their_held: Vec<String>,
     their_os: String,
     their_ignored: Value,
-    /// Keys the Codex app has set up here, which are not replaced.
+    /// Keys the Codex app has set up here.
     fixed: Vec<String>,
     base: BTreeMap<String, String>,
     manifest: PathBuf,
@@ -663,7 +663,7 @@ impl Look {
         }
     }
 
-    /// Remembers what both have, so that a later change is known to be one.
+    /// Writes what both computers have.
     fn save(&self) -> Result<(), String> {
         std::fs::create_dir_all(self.state.join("sync")).map_err(|e| e.to_string())?;
         bus::write_json(&self.manifest, &self.base).map_err(|e| e.to_string())
@@ -1024,8 +1024,7 @@ fn one(home: &Path, key: &str) -> Items {
     out
 }
 
-/// Gives each settings entry the time its value was first seen, because the
-/// time of the whole file says nothing about one entry.
+/// Gives each settings entry the time its value was first seen.
 fn stamp(items: &mut Items, held: &[String]) {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE.lock();

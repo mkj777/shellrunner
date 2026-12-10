@@ -101,7 +101,7 @@ async fn sync_ticks() {
     tokio::time::sleep(Duration::from_millis(2500)).await;
 }
 
-/// Past the resolution of file times, so that "newer" means something.
+/// Past the resolution of file times.
 async fn later() {
     tokio::time::sleep(Duration::from_millis(1100)).await;
 }

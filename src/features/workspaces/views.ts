@@ -19,7 +19,7 @@ export interface NoteView {
 
 export type View = TermView | BrowserView | NoteView;
 
-/** The terminals and browsers of the tabs seen so far; React only places them. */
+/** The terminals and browsers of the tabs seen so far. */
 export const views = new Map<string, View>();
 const browserUrls = new Map<string, string>();
 

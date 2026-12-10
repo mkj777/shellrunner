@@ -101,7 +101,7 @@ fn window(v: &Value) -> Option<Window> {
     })
 }
 
-/// 5-hour and weekly window of a Claude account; the token is never refreshed.
+/// 5-hour and weekly window of a Claude account.
 pub async fn fetch_usage(config_dir: &Path) -> Result<[Option<Window>; 2], String> {
     let creds = read_credentials(config_dir)?;
     let oauth = &creds["claudeAiOauth"];

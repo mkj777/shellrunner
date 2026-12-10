@@ -36,7 +36,7 @@ pub struct Handle {
 }
 
 impl Handle {
-    /// Queues the request right away, so that input keeps its order.
+    /// Queues the request right away.
     pub fn request(&self, method: &str, params: Value) -> oneshot::Receiver<Answer> {
         let (answer, receiver) = oneshot::channel();
         let _ = self.tx.send((method.to_string(), params, answer));

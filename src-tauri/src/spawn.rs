@@ -7,7 +7,7 @@ const NAME: &str = if cfg!(windows) {
     "shellrunner-host"
 };
 
-/// The host runs from its own copy, so updates are not blocked.
+/// Where the copy of the program that the host runs from is.
 pub fn host_path() -> PathBuf {
     crate::paths::data_dir().join("host").join(NAME)
 }
