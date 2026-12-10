@@ -7,7 +7,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { BrowserView, syncBrowsers } from "./browser";
-import { ask, closeDialog, dialogOpen, initDialogs, isMac, refreshDialog, type SetupStatus, showAddAccount, showError, showSettings, showSetup } from "./dialogs";
+import { ask, closeDialog, dialogOpen, initDialogs, isMac, refreshDialog, type SetupStatus, showAddAccount, showError, showSettings, showSetup, when } from "./dialogs";
 import { call, connect, type Node, type Pane, panes, PROTOCOL, type State, type Workspace } from "./host";
 import { icons } from "./icons";
 import { type MenuEntry, closeMenu, menuOpen, openMenu } from "./menu";
@@ -517,8 +517,11 @@ function renderSidebar(s: State) {
     list += wsItem(ws);
   });
   for (const peer of s.peers) {
-    const status = peer.online ? "" : `<span class="peer-status">offline</span>`;
-    list += `<div class="peer-head" title="${esc(peer.online ? "Online" : (peer.error ?? "Offline"))}">
+    const status = peer.online
+      ? `<button class="xb peer-new" data-new-on="${esc(peer.id)}" title="New workspace there" aria-label="New workspace there">${icons.plus}</button>`
+      : `<span class="peer-status">offline</span>`;
+    const seen = peer.lastSeen ? `, last seen ${when(peer.lastSeen)}` : "";
+    list += `<div class="peer-head" title="${esc(peer.online ? "Online" : `Offline${seen}${peer.error ? ` (${peer.error})` : ""}`)}">
       <span class="dot ${peer.online ? "green" : "grey"}"></span><span class="ws-name">${esc(peer.name)}</span>${status}</div>`;
     list += s.workspaces.filter((w) => w.peer === peer.id).map(wsItem).join("");
   }
@@ -846,6 +849,8 @@ const wsAt = (e: Event) => findWs((e.target as HTMLElement).closest<HTMLElement>
 wireRename(wsList);
 wsList.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
+  const there = t.closest<HTMLElement>("[data-new-on]")?.dataset.newOn;
+  if (there) return void request("workspace.create", { peer: there }).then(reveal);
   const closing = findWs(t.closest<HTMLElement>("[data-close-ws]")?.dataset.closeWs);
   if (closing) return void closeWorkspace(closing);
   if (t.matches("input")) return;

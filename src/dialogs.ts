@@ -117,7 +117,7 @@ function remoteRows(state: State): string {
     <div class="field"><span class="muted">${esc(status)}</span><button type="button" class="btn" data-pair${r.address ? "" : " disabled"}>Pair a device</button></div>`;
 }
 
-const when = (at: number) => new Date(at * 1000).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+export const when = (at: number) => new Date(at * 1000).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 const presence = (online: boolean, at: number) =>
   `<span class="dot ${online ? "green" : "grey"}"></span> <span class="muted">${online ? "online" : at ? `offline, last seen ${when(at)}` : "offline"}</span>`;
 

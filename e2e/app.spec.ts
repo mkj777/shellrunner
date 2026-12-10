@@ -229,6 +229,13 @@ test("another computer is shown as online and its terminals can be used", async 
 
   const head = page.locator(".peer-head");
   await expect(head.locator(".dot.green")).toBeVisible();
+  const before = await page.locator(".ws-list .ws-item").count();
+  await head.getByRole("button", { name: "New workspace there" }).click();
+  await expect(page.locator(".ws-list .ws-item")).toHaveCount(before + 1);
+  await expect(page.locator(".ws-title")).toContainText("·");
+  await page.locator(".ws-list .ws-item.active").hover();
+  await page.locator(".ws-list .ws-item.active").getByRole("button", { name: "Close" }).click();
+  await expect(page.locator(".ws-list .ws-item")).toHaveCount(before);
   await page.locator(".ws-item", { hasText: "over there" }).click();
   await expect(visible().locator(".pane.term.visible .xterm")).toBeVisible();
   await app.type("'from here ' + (40 + 2)");
@@ -239,6 +246,7 @@ test("another computer is shown as online and its terminals can be used", async 
   await other.stop();
   await expect(head.locator(".dot.grey")).toBeVisible({ timeout: 10_000 });
   await expect(head).toContainText("offline");
+  await expect(head).toHaveAttribute("title", /last seen/);
   await expect(page.locator(".ws-item", { hasText: "over there" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Settings" }).click();
