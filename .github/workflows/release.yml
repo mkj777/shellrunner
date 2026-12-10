@@ -74,6 +74,13 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - name: Write the App Store Connect key for notarization
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: printf '%s' "$KEY" > "$RUNNER_TEMP/AuthKey.p8"
+
       - name: Build, sign, upload to the draft
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
         env:
@@ -82,9 +89,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
           APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
-          APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
-          APPLE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_API_KEY: ${{ runner.os == 'macOS' && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_ISSUER: ${{ runner.os == 'macOS' && secrets.APPLE_API_ISSUER || '' }}
+          APPLE_API_KEY_PATH: ${{ runner.os == 'macOS' && format('{0}/AuthKey.p8', runner.temp) || '' }}
         with:
           releaseId: ${{ needs.draft.outputs.id }}
           tagName: ${{ github.ref_name }}
