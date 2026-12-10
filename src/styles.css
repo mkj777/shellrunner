@@ -1,4 +1,3 @@
-/* shellrunner layout. Uses only tokens (styles/tokens.css) and components (styles/components.css). */
 @import "./styles/tokens.css";
 @import "./styles/components.css";
 
@@ -18,7 +17,6 @@ button { font: inherit; color: inherit; }
 .muted { color: var(--color-text-muted); }
 .hidden { display: none !important; }
 
-/* ---------- Window ---------- */
 #app {
   position: relative;
   display: flex;
@@ -39,7 +37,6 @@ button { font: inherit; color: inherit; }
 .resize.ne { top: 0; right: 0; cursor: nesw-resize; } .resize.sw { bottom: 0; left: 0; cursor: nesw-resize; }
 #app.maximized .resize { display: none; }
 
-/* ---------- Sidebar ---------- */
 .sidebar {
   position: relative;
   display: flex;
@@ -62,7 +59,6 @@ button { font: inherit; color: inherit; }
 .plus-group { display: inline-flex; align-items: center; }
 
 .usage { display: flex; flex-direction: column; flex: none; gap: var(--space-4); padding: var(--space-1) var(--space-4) var(--space-5); }
-/* The account cards in one frame, with the weekly estimate on top */
 .limits { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-3) var(--space-3); border: 1px solid var(--color-border-subtle); border-radius: calc(var(--radius-lg) + var(--space-3)); }
 .limits-note { padding: 0 var(--space-3) var(--space-1); font-size: var(--text-sm); font-weight: var(--weight-semibold); line-height: 1.35; }
 .limits-note.amber { color: var(--color-warning); }
@@ -106,7 +102,6 @@ button { font: inherit; color: inherit; }
 
 .side-resize { position: absolute; top: 0; right: -3px; z-index: var(--z-sidebar-resize); width: 6px; height: 100%; cursor: col-resize; }
 
-/* ---------- Header ---------- */
 .main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 
 .header {
@@ -147,7 +142,6 @@ button { font: inherit; color: inherit; }
 .winctl .close:hover { background: var(--color-window-close); color: var(--color-text-on-accent); }
 #app.maximized .winctl .close { border-radius: 0; }
 
-/* ---------- Tabs ---------- */
 .tabbar {
   display: flex;
   align-items: center;
@@ -180,14 +174,12 @@ button { font: inherit; color: inherit; }
 .term-ico { display: grid; opacity: .8; }
 .term-ico svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 
-/* ---------- Panes ---------- */
 .stage { position: relative; flex: 1; min-height: 0; border-top: 1px solid var(--color-border-subtle); }
 .ws-stage { position: absolute; inset: 0; display: none; }
 .ws-stage.visible { display: flex; }
 .split { display: flex; min-width: 0; min-height: 0; }
 .split.row { flex-direction: row; }
 .split.col { flex-direction: column; }
-/* Only a thin line between adjacent panes; the drag handle is invisibly wider */
 .divider { position: relative; z-index: var(--z-divider); flex: none; background: var(--color-divider); }
 .split.row > .divider { width: 1px; cursor: col-resize; }
 .split.col > .divider { height: 1px; cursor: row-resize; }
@@ -204,14 +196,11 @@ button { font: inherit; color: inherit; }
 
 .term { padding: var(--space-3) var(--space-2) var(--space-5) var(--space-5); transition: opacity var(--duration-fast); }
 .term.dim { opacity: .75; }
-/* Only whole rows fit; the rest of the height goes above the terminal, so the last row sits at the bottom */
 .term-body { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; overflow: hidden; }
 .term .xterm { flex: none; }
 .term .xterm-viewport { background: transparent !important; }
-/* No scrollbar: the wheel still scrolls, and Claude scrolls its own view */
 .term .xterm-scrollable-element > .scrollbar { display: none !important; }
 .term .xterm-viewport { scrollbar-width: none; }
-/* Update notice at the bottom of the sidebar */
 .update-bar {
   display: flex;
   align-items: center;
@@ -228,8 +217,6 @@ button { font: inherit; color: inherit; }
 .ws-list::-webkit-scrollbar { width: 6px; }
 .ws-list::-webkit-scrollbar-thumb { border-radius: 3px; background: var(--color-bg-track); }
 
-/* Browser: the placeholder is covered by the native WebView.
-   BrowserView.rect() keeps the gap to the window edges (rounded corners, handles). */
 .browser { display: flex; flex-direction: column; }
 .b-bar {
   display: flex;
@@ -246,7 +233,6 @@ button { font: inherit; color: inherit; }
 .b-surface { flex: 1; min-height: 0; background: var(--color-bg-canvas); }
 .spinning svg { animation: spin 1s linear infinite; }
 
-/* ---------- Settings ---------- */
 .account-row .input { flex: 1; }
 .field > span.muted { color: var(--color-text-muted); font-size: var(--text-sm); }
 .settings { width: 480px; max-height: calc(100vh - 80px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--color-border-overlay) transparent; }

@@ -1,10 +1,3 @@
-//! Codex (OpenAI Codex CLI): accounts (one CODEX_HOME each: ~/.codex, ~/.codex-<name>), their
-//! limits and background jobs that Claude starts through the MCP tools codex_start/codex_result.
-//!
-//! A job runs `codex exec` in the given folder and keeps everything in
-//! `%LOCALAPPDATA%\shellrunner-agents\codex-jobs\<id>`: job.json (state), out.md (Codex's final message),
-//! log.txt (its output). When it ends, the agent that started it gets a message on the bus.
-
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -13,7 +6,6 @@ use std::time::{Duration, SystemTime};
 
 use crate::bus::{self, now, Bus, Message};
 
-/// Codex homes with a login in the Windows user folder: (folder name, path)
 pub fn homes() -> Vec<(String, PathBuf)> {
     let Some(home) = dirs::home_dir() else {
         return Vec::new();
@@ -38,12 +30,10 @@ pub fn homes() -> Vec<(String, PathBuf)> {
     out
 }
 
-/// Folder name for a new Codex account: ".codex-" plus the name as a slug
 pub fn folder_for(name: &str) -> Option<String> {
     crate::accounts::slug(name).map(|s| format!(".codex-{s}"))
 }
 
-/// The Codex CLI: on the PATH, otherwise where the installer puts it
 pub fn codex_exe() -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     for dir in std::env::split_paths(&path) {
@@ -59,11 +49,9 @@ pub fn codex_exe() -> Option<PathBuf> {
         .filter(|p| p.is_file())
 }
 
-/// The account a tool call names: folder name (".codex-art") or display name ("Codex art")
 fn resolve_home(account: Option<&str>) -> Result<Option<PathBuf>, String> {
     let all = homes();
     let Some(want) = account.map(str::trim).filter(|a| !a.is_empty()) else {
-        // Default: ~/.codex; CODEX_HOME stays unset
         return Ok(None);
     };
     all.iter()
@@ -93,11 +81,9 @@ struct Job {
     started: f64,
     done: bool,
     code: Option<i32>,
-    /// Codex's process: a job whose process is gone is finished even if nobody recorded it
     pid: Option<u32>,
 }
 
-/// Whether the job's Codex still runs (unknown pid: assume it does)
 fn job_alive(job: &Job) -> bool {
     let Some(pid) = job.pid else { return true };
     let procs = bus::processes();
@@ -121,7 +107,6 @@ fn no_window(cmd: &mut Command) {
 #[cfg(not(windows))]
 fn no_window(_cmd: &mut Command) {}
 
-/// Starts `codex exec` in the background. `notify`: bus and pane that get a message when it ends.
 pub fn start_job(
     task: &str,
     folder: &Path,
@@ -130,8 +115,6 @@ pub fn start_job(
     notify: Option<(PathBuf, String)>,
 ) -> Result<String, String> {
     let exe = codex_exe().ok_or("The Codex CLI is not installed.")?;
-    // Codex gets the folder both as its working folder and as -C: a relative one would be
-    // resolved twice (images/images)
     let folder = &std::path::absolute(folder).map_err(|e| e.to_string())?;
     if !folder.is_dir() {
         return Err(format!("Folder not found: {}", folder.display()));
@@ -157,7 +140,6 @@ pub fn start_job(
     if let Some(m) = model.filter(|m| !m.trim().is_empty()) {
         cmd.args(["-m", m]);
     }
-    // The task comes over stdin: no quoting problems, no length limit
     cmd.arg("-")
         .current_dir(folder)
         .stdin(Stdio::piped())
@@ -167,7 +149,6 @@ pub fn start_job(
         Some(h) => cmd.env("CODEX_HOME", h),
         None => cmd.env_remove("CODEX_HOME"),
     };
-    // A job is no agent in the caller's pane: its MCP server must not register there
     cmd.env_remove("SHELLRUNNER_PANE")
         .env_remove("SHELLRUNNER_BUS");
     no_window(&mut cmd);
@@ -217,7 +198,6 @@ pub fn start_job(
     Ok(id)
 }
 
-/// Images Codex generated since the job started (in <CODEX_HOME>/generated_images)
 fn new_images(job: &Job) -> Vec<PathBuf> {
     let base = job
         .codex_home
@@ -257,7 +237,6 @@ fn tail(text: &str, max: usize) -> &str {
     &text[start..]
 }
 
-/// Paths as the caller sees them: from WSL, C:\x becomes /mnt/c/x
 fn for_caller(p: &Path, wsl: bool) -> String {
     let s = p.to_string_lossy().into_owned();
     if !wsl {
@@ -275,8 +254,6 @@ pub fn job_result(id: &str, wait: u64, wsl: bool) -> Result<String, String> {
     let job: Job = loop {
         let job: Job =
             bus::read_json(&dir.join("job.json")).ok_or(format!("No Codex job {id:?}."))?;
-        // Codex writes out.md when it ends; job.json only if the MCP server that started it
-        // still ran then (it ends with its Claude)
         if job.done || dir.join("out.md").is_file() || !job_alive(&job) || now() >= deadline {
             break job;
         }
@@ -323,15 +300,11 @@ pub fn job_result(id: &str, wait: u64, wsl: bool) -> Result<String, String> {
     Ok(text)
 }
 
-// ---------- Limits ----------
-
 const USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 
-/// Unix seconds as an ISO 8601 UTC time
 fn iso(secs: i64) -> String {
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);
-    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm)
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
@@ -349,7 +322,6 @@ fn iso(secs: i64) -> String {
     )
 }
 
-/// One limit window from the usage response: (window seconds, used %, reset as ISO time)
 fn parse_window(w: &Value, now_secs: i64) -> Option<(i64, f64, Option<String>)> {
     let used = w["used_percent"].as_f64()?;
     let window = w["limit_window_seconds"].as_i64().unwrap_or(0);
@@ -360,13 +332,12 @@ fn parse_window(w: &Value, now_secs: i64) -> Option<(i64, f64, Option<String>)> 
     Some((window, used, reset))
 }
 
-/// 5-hour and weekly window of a Codex account: (five hour, seven day), each (used %, reset)
+/// 5-hour and weekly window of a Codex account: used percent and reset time.
 pub fn parse_usage(v: &Value, now_secs: i64) -> [Option<(f64, Option<String>)>; 2] {
     let rl = &v["rate_limit"];
     let mut out: [Option<(f64, Option<String>)>; 2] = [None, None];
     for (i, key) in ["primary_window", "secondary_window"].iter().enumerate() {
         if let Some((window, used, reset)) = parse_window(&rl[*key], now_secs) {
-            // Unknown length: the primary window is the short one
             let slot = match window {
                 0 => i,
                 w if w <= 6 * 3600 => 0,

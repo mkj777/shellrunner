@@ -8,7 +8,6 @@ import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { icons } from "./icons";
 
-/** Input xterm generates by itself: focus reports, cursor position and device attribute replies, OSC/DCS answers */
 const AUTO_REPLY = /^\x1b(\[[IO]|\[\??[\d;]*R|\[[?>=]?[\d;]*c|\][\s\S]*(\x07|\x1b\\)|P[\s\S]*\x1b\\)$/;
 
 export const theme = {
@@ -35,21 +34,17 @@ export const theme = {
   brightWhite: "#ffffff",
 };
 
-/** Shell for pty_spawn */
 export type ShellSpec = { kind: "wsl"; distro: string } | { kind: "gitbash" } | { kind: "pwsh" } | { kind: "powershell" } | { kind: "cmd" };
 
 export interface TermOptions {
   cwd: string;
-  /** WSL: tmux session to attach to or create; the shell then survives app restarts */
   session?: string;
-  /** Id on the agent bus (SHELLRUNNER_PANE), so agents can message and hand over this pane */
   pane: string;
   configDir: string | null;
   shell: ShellSpec;
   fontSize: number;
   isAppShortcut: (e: KeyboardEvent) => boolean;
   onChange: () => void;
-  /** done: Claude finished; input: Claude (or another program) signals via bell/OSC */
   onNotify: (kind: "done" | "input", title: string | null, body: string | null) => void;
   onExit: () => void;
   onFocus: () => void;
@@ -60,20 +55,12 @@ export interface TermOptions {
 const SPINNER = /^[⠀-⣿✳✻✽✶✢·*•◐◓◑◒]+\s*/u;
 
 const SUDO_MARK = 'To run a command as administrator (user "root")';
-/** The notice plus the blank line after it. ConPTY writes the trailing line breaks as a cursor jump (ESC[<row>;1H). */
 const SUDO_HINT =
   /To run a command as administrator \(user "root"\), use "sudo <command>"\.\r?\nSee "man sudo_root" for details\.(?:\r?\n(?:\r?\n)?|\x1b\[(\d+);1H)/;
-/** The notice takes three rows (two of text, one blank) */
 const SUDO_ROWS = 3;
-/** The notice with its line breaks is at most ~115 characters; more without a match means it is something else */
 const SUDO_MAX = 128;
 
-/**
- * Hides the notice Ubuntu's /etc/bash.bashrc prints when a shell starts
- * ("To run a command as administrator …"). Only filters the first seconds of a
- * WSL shell and holds back at most the part that could be the start of the notice.
- * Afterwards it only decodes, so a character split across chunks stays intact.
- */
+/** Hides Ubuntu's sudo notice when a shell starts. */
 class SudoHintFilter {
   active = true;
   private buf = "";
@@ -93,17 +80,14 @@ class SudoHintFilter {
     this.buf += text;
     const m = SUDO_HINT.exec(this.buf);
     if (m) {
-      // Move the cursor jump up by the removed rows
       const row = m[1] ? Number(m[1]) - SUDO_ROWS : 0;
       const jump = row > 1 ? `\x1b[${row};1H` : m[1] ? "\x1b[1;1H" : "";
       this.buf = this.buf.slice(0, m.index) + jump + this.buf.slice(m.index + m[0].length);
       this.finish();
       return;
     }
-    // Hold back from the start of the notice (or a possible start at the end)
     let hold = this.buf.indexOf(SUDO_MARK);
     if (hold >= 0 && this.buf.length - hold > SUDO_MAX) {
-      // Starts like the notice but does not match (e.g. split by escape sequences): stop holding back
       this.finish();
       return;
     }
@@ -122,7 +106,6 @@ class SudoHintFilter {
     }
   }
 
-  /** Terminal closed: drop what is held back and stop the timer */
   cancel() {
     this.active = false;
     clearTimeout(this.timer);
@@ -133,7 +116,6 @@ class SudoHintFilter {
     if (!this.active) return;
     this.active = false;
     clearTimeout(this.timer);
-    // The decoder may still hold the start of a character; later chunks go through it too
     const rest = this.buf;
     this.buf = "";
     if (rest) this.write(rest);
@@ -143,11 +125,7 @@ class SudoHintFilter {
 const FONT = '"Cascadia Mono", "JetBrains Mono", Consolas, monospace';
 let measureCtx: CanvasRenderingContext2D | null = null;
 
-/**
- * xterm rounds the cell width down to whole device pixels. At 125 % scaling a 13 px
- * Cascadia Mono glyph is 9.52 px wide but gets a 9 px cell, so letters crowd together.
- * Returns the letterSpacing (in device pixels) that rounds to the nearest pixel instead.
- */
+/** Letter spacing that rounds the cell width to whole device pixels. */
 function cellRounding(fontSize: number): number {
   measureCtx ??= document.createElement("canvas").getContext("2d");
   if (!measureCtx) return 0;
@@ -159,8 +137,6 @@ function cellRounding(fontSize: number): number {
 const byPty = new Map<number, TermView>();
 listen<{ id: number }>("pty-exit", (e) => byPty.get(e.payload.id)?.handleExit());
 
-// Cell metrics change without the pane resizing when the font finishes loading or the window
-// moves to a screen with another scale: refit, or xterm and the PTY end up with different sizes
 const refitAll = () => byPty.forEach((v) => v.scheduleFit());
 document.fonts.addEventListener("loadingdone", refitAll);
 (function watchScale() {
@@ -174,12 +150,11 @@ document.fonts.addEventListener("loadingdone", refitAll);
   );
 })();
 
-/** Size of the last pane that could be measured: hidden panes start their shell with it */
 let lastSize = { cols: 80, rows: 24 };
 
 let uid = 0;
 
-/** C:\a\b → /mnt/c/a/b (WSL) or /c/a/b (Git Bash); \\wsl.localhost\<distro>\x → /x in WSL */
+/** A Windows path as the given shell spells it. */
 export function shellPath(p: string, kind: ShellSpec["kind"]): string {
   if (kind === "pwsh" || kind === "powershell" || kind === "cmd") return p;
   const unc = p.match(/^\\\\(?:wsl\.localhost|wsl\$)\\[^\\]+(\\.*)?$/i);
@@ -203,32 +178,20 @@ export class TermView {
   readonly term: Terminal;
   private fit = new FitAddon();
   private ptyId: number | null = null;
-  /** cols x rows the PTY has right now (spawned with or last resized to) */
   private ptySize = "";
   private opened = false;
   private exited = false;
   private pending = "";
   private hush: SudoHintFilter | null = null;
   private rawTitle = "";
-  /** Current directory, reported via OSC 9;9 / OSC 7 */
   cwd: string;
-  /** Claude is working (spinner in the window title) */
   busy = false;
-  /** Claude Code runs in this terminal (✳ in the title) */
   isClaude = false;
-  /** Waiting for the user: done or needs an answer. Cleared on focus or typing. */
   attention = false;
-  /**
-   * Messages from other agents that Claude in this pane has not read yet. Claude gets them through
-   * its hooks (next prompt or end of its turn); until then they show at the top right of the pane.
-   */
   private messages: { from: string; text: string; hint: string }[] = [];
   private msgEl: HTMLElement | null = null;
-  /** When the user last typed here */
   private lastInputAt = 0;
-  /** The user typed something that was not sent yet (no Enter or Ctrl+C after it) */
   private draft = false;
-  /** Lines waiting until the user stops typing; checked again right before typing */
   private typeQueue: { line: string; at: number; dropIfTyped: boolean; valid: () => Promise<boolean> }[] = [];
   private typeTimer = 0;
 
@@ -254,15 +217,12 @@ export class TermView {
       this.rawTitle = t;
       const wasBusy = this.busy;
       this.isClaude = /^[⠀-⣿✳✻✽✶✢]/u.test(t);
-      // Claude Code shows a braille spinner in the title while it works
       this.busy = /^[⠀-⣿]/u.test(t);
       this.opts.onChange();
       if (wasBusy && !this.busy) this.opts.onNotify("done", null, null);
     });
     this.term.onBell(() => this.opts.onNotify("input", null, null));
     this.term.onData((d) => {
-      // Replies xterm sends by itself (focus reports, cursor position, device attributes, OSC
-      // answers) are no typing
       if (!AUTO_REPLY.test(d)) {
         this.clearAttention();
         this.typed(d);
@@ -286,10 +246,6 @@ export class TermView {
       return true;
     });
     parser.registerOscHandler(7, (data) => {
-      // WSL reports Linux paths (/home/max/project) and keeps them.
-      // Git Bash reports /c/Users/…, which becomes a Windows path again.
-      // PROMPT_COMMAND sends $PWD unencoded: no new URL, or # and ? would become fragment/query,
-      // and a % would make decodeURIComponent throw.
       const m = data.match(/^file:\/\/[^/]*(\/.*)$/s);
       if (!m) return true;
       let p = m[1];
@@ -312,11 +268,8 @@ export class TermView {
     new ResizeObserver(() => this.scheduleFit()).observe(this.el);
   }
 
-  /** Title without spinner, or empty if it only holds the shell's path */
   get title(): string {
     const t = this.rawTitle.replace(SPINNER, "").trim();
-    // Shell titles are not names: path of an .exe (PowerShell), Windows path, "user@host: path" (bash),
-    // MINGW64:/c/… (Git Bash)
     if (
       !t ||
       /\.exe$/i.test(t) ||
@@ -329,7 +282,6 @@ export class TermView {
     return t;
   }
 
-  /** Id on the agent bus */
   get pane(): string {
     return this.opts.pane;
   }
@@ -339,33 +291,21 @@ export class TermView {
     this.renderMessages();
   }
 
-  /** Something the user typed (also keys sent around xterm: image paste, Shift+Enter) */
   private typed(d: string) {
     this.lastInputAt = Date.now();
-    // Enter sends the input, Ctrl+C clears it; anything else leaves text in it. Text typed in
-    // one go (a paste, a test) counts by its last key.
     this.draft = !/[\r\x03]$/.test(d);
   }
 
-  /** There may be unsent text in the input, which a typed line would send along */
   get hasDraft(): boolean {
     return this.draft;
   }
 
-  /**
-   * Nothing unsent in the input, and the user typed nothing here since `since` (ms; when Claude
-   * became idle, from its hooks)
-   */
+  /** Whether the input is empty and untouched since `since`. */
   canWake(since: number): boolean {
     return !this.draft && this.lastInputAt < since;
   }
 
-  /**
-   * Types a line and presses Enter (separately, or Claude Code takes it as a paste with a line
-   * break). Waits while the user typed in the last 15 seconds or has a draft. Right before
-   * typing, `valid` is asked again (is the receiver still the same waiting agent?); with
-   * `dropIfTyped` the line is dropped once the user typed after it was queued.
-   */
+  /** Types a line and Enter once the input is free and `valid` still holds. */
   typeLine(line: string, valid: () => Promise<boolean>, dropIfTyped = false) {
     this.typeQueue.push({ line: line.replace(/[\x00-\x1f\x7f]+/g, " "), at: Date.now(), dropIfTyped, valid });
     this.flushTyping();
@@ -385,7 +325,6 @@ export class TermView {
       return;
     }
     const ok = await next.valid().catch(() => false);
-    // The user may have typed while we asked
     if (this.typeQueue[0] !== next) return;
     if (!ok || this.exited || this.draft || (next.dropIfTyped && this.lastInputAt > next.at)) {
       this.typeQueue.shift();
@@ -399,7 +338,6 @@ export class TermView {
     }, 300);
   }
 
-  /** The last `lines` lines up to the cursor, as text */
   screenText(lines = 30): string {
     const b = this.term.buffer.active;
     const end = b.baseY + b.cursorY;
@@ -408,12 +346,7 @@ export class TermView {
     return out.join("\n");
   }
 
-  /**
-   * After a takeover to another Claude account: Claude Code asks whether to copy a session that
-   * belongs to another account ("This session belongs to another account", then "Copy this
-   * session to …?"). Answers both with copy and continue, choosing by what is highlighted. Ends
-   * when Claude works on the resume prompt, or `timeout` ms passed (20 s without any dialog).
-   */
+  /** Answers Claude Code's question about copying a session of another account. */
   async confirmSessionCopy(timeout = 90_000): Promise<void> {
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const start = Date.now();
@@ -440,7 +373,6 @@ export class TermView {
     }
   }
 
-  /** Claude read them (its hook took them from the inbox) */
   clearMessages() {
     this.messages = [];
     this.renderMessages();
@@ -458,7 +390,6 @@ export class TermView {
       this.msgEl.addEventListener("click", (e) => {
         const close = (e.target as HTMLElement).closest<HTMLElement>("[data-msg-close]");
         if (!close) return;
-        // Only hides it here: Claude still gets it with its next prompt
         this.messages.splice(Number(close.dataset.msgClose), 1);
         this.renderMessages();
       });
@@ -482,7 +413,6 @@ export class TermView {
     return this.opts.shell.kind;
   }
 
-  /** tmux session behind this terminal, if it survives restarts */
   get session(): string | undefined {
     return this.opts.session;
   }
@@ -491,15 +421,12 @@ export class TermView {
     return this.exited;
   }
 
-  /** Called once the element is in the DOM */
   mount() {
     if (this.opened) {
       this.scheduleFit();
       return;
     }
     this.opened = true;
-    // xterm's fit measures its parent including padding, so the padding sits on .term and
-    // xterm gets an inner box of exactly the space it may use
     const body = document.createElement("div");
     body.className = "term-body";
     this.el.appendChild(body);
@@ -509,10 +436,8 @@ export class TermView {
       gl.onContextLoss(() => gl.dispose());
       this.term.loadAddon(gl);
     } catch {
-      /* DOM renderer as fallback */
     }
     this.fitNow();
-    // A pane in a hidden tab cannot be measured; 80x24 would shrink a running Claude session
     if (this.el.offsetWidth === 0) this.term.resize(lastSize.cols, lastSize.rows);
     this.spawn();
   }
@@ -523,7 +448,6 @@ export class TermView {
     this.hush = hush;
     ch.onmessage = (msg) => {
       const data = typeof msg === "string" || msg instanceof ArrayBuffer ? msg : Uint8Array.from(msg);
-      // WSL: always through the filter; after its first seconds it only decodes
       if (hush) hush.push(data);
       else this.term.write(typeof data === "string" ? data : new Uint8Array(data));
     };
@@ -581,7 +505,6 @@ export class TermView {
     this.syncPtySize();
   }
 
-  /** Tell the PTY whenever its size differs from xterm's, also for fits done while it was still starting */
   private syncPtySize() {
     const size = `${this.term.cols}x${this.term.rows}`;
     if (this.ptyId == null || size === this.ptySize) return;
@@ -605,7 +528,6 @@ export class TermView {
     this.scheduleFit();
   }
 
-  /** Round the cell width to the nearest device pixel (see cellRounding) */
   snapCells() {
     const ls = cellRounding(this.term.options.fontSize ?? 14);
     if (this.term.options.letterSpacing !== ls) this.term.options.letterSpacing = ls;
@@ -617,7 +539,6 @@ export class TermView {
     this.term.clearSelection();
   }
 
-  /** Files dropped from Explorer: paste their paths the way this shell spells them, quoted */
   dropPaths(paths: string[]) {
     const kind = this.opts.shell.kind;
     const text = paths.map((p) => quotePath(shellPath(p, kind), kind)).join(" ");
@@ -629,7 +550,6 @@ export class TermView {
     const text = await readText().catch(() => "");
     if (text) this.term.paste(text);
     else {
-      // No text: pass Ctrl+V through (e.g. an image for Claude)
       this.typed("\x16");
       this.send("\x16");
     }
@@ -653,7 +573,6 @@ export class TermView {
       }
       return false;
     }
-    // Shift+Enter = new line in Claude Code
     if (e.key === "Enter" && e.shiftKey && !e.ctrlKey && !e.altKey) {
       if (e.type === "keydown") {
         this.typed("\x1b\r");

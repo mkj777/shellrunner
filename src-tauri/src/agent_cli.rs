@@ -1,8 +1,3 @@
-//! shellrunner's helper mode: `shellrunner-agent.exe agent <hook|mcp|install>`. Claude Code runs it as a
-//! hook and as the stdio MCP server `shellrunner`; it finds its pane through SHELLRUNNER_PANE and the bus
-//! through SHELLRUNNER_BUS, which shellrunner sets in every terminal (WSL passes them through WSLENV, so
-//! agents in WSL use the same Windows program via /mnt/c).
-
 use serde_json::{json, Value};
 use std::io::{BufRead, Read, Write};
 use std::path::PathBuf;
@@ -10,11 +5,9 @@ use std::path::PathBuf;
 use crate::bus::{self, format_messages, now, Bus, Message, PaneState};
 use crate::codex;
 
-/// Entry point of the helper mode; returns the exit code
 pub fn run(args: &[String]) -> i32 {
     match args.first().map(String::as_str) {
         Some("hook") => {
-            // A hook must never get in Claude's way
             let _ = std::panic::catch_unwind(hook);
             0
         }
@@ -35,7 +28,6 @@ pub fn run(args: &[String]) -> i32 {
     }
 }
 
-/// This process's pane and bus, if it runs in a shellrunner terminal
 fn here() -> Option<(Bus, String)> {
     let bus = std::env::var("SHELLRUNNER_BUS")
         .ok()
@@ -46,8 +38,6 @@ fn here() -> Option<(Bus, String)> {
     if let (Some(bus), Some(pane)) = (bus, pane) {
         return Some((Bus::new(PathBuf::from(bus)), pane));
     }
-    // The variables did not get through (Codex starts MCP servers with a few variables only):
-    // find the pane whose shell this process runs under, in the app's and the dev build's bus
     let ancestors = bus::ancestors();
     ["bus", "bus-dev"].iter().find_map(|name| {
         let bus = Bus::new(bus::app_dir().join(name));
@@ -64,8 +54,6 @@ fn truncate(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
 
-// ---------- Hook ----------
-
 fn hook() {
     let mut input = String::new();
     if std::io::stdin().read_to_string(&mut input).is_err() {
@@ -75,8 +63,6 @@ fn hook() {
         return;
     };
     let Some((bus, pane)) = here() else { return };
-    // A Claude started by the pane's Claude (claude -p from its Bash tool) inherits the pane's
-    // variables; its session must not replace the agent's, take its messages or end it
     if bus.nested_claude(&pane, &bus::ancestors()) == Some(true) {
         return;
     }
@@ -125,7 +111,6 @@ fn hook() {
             if msgs.is_empty() {
                 st.status = "idle".into();
             } else {
-                // Messages that came in during the turn keep the agent going
                 st.status = "working".into();
                 out = Some(json!({"decision": "block", "reason": format_messages(&msgs)}));
             }
@@ -149,8 +134,6 @@ fn hook() {
         println!("{out}");
     }
 }
-
-// ---------- MCP server ----------
 
 const INSTRUCTIONS: &str = "You run in shellrunner next to other agents (Claude Code, possibly on other \
 Claude accounts, and Codex), in this and other workspaces. Use these tools to see who works on what \
@@ -252,10 +235,8 @@ fn tools(in_shellrunner: bool) -> Value {
     Value::Array(list)
 }
 
-/// Codex has no hooks: while its MCP server runs, the pane counts as a Codex agent
 fn register_codex(bus: &Bus, pane: &str) -> bool {
     let current = bus.pane(pane);
-    // Never take over a pane whose Claude is alive (e.g. a Codex job it started)
     if current
         .as_ref()
         .is_some_and(|p| p.kind.is_none() && p.status != "ended")
@@ -289,7 +270,7 @@ fn mcp() {
         };
         let id = req.get("id").cloned().unwrap_or(Value::Null);
         if id.is_null() {
-            continue; // notification
+            continue;
         }
         let params = req.get("params").cloned().unwrap_or(json!({}));
         let method = req["method"].as_str().unwrap_or("");
@@ -327,7 +308,6 @@ fn mcp() {
         let _ = writeln!(stdout, "{resp}");
         let _ = stdout.flush();
     }
-    // Codex ended (its MCP server's stdin closed)
     if let (true, Some((bus, pane))) = (codex_pane, here.as_ref()) {
         if let Some(mut st) = bus
             .pane(pane)
@@ -394,7 +374,6 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
     let mine = bus.pane(me).unwrap_or_default();
     let names = bus.names();
     let workspace = |a: &PaneState| names.get(&a.pane).map(|n| n.workspace.clone());
-    // By id, or by workspace name when that names exactly one agent
     let find = |id: &str| -> Result<&PaneState, String> {
         if let Some(a) = others.iter().find(|a| a.pane == id) {
             return Ok(a);
@@ -438,7 +417,6 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                     "last_prompt": a.last_prompt,
                 })
             };
-            // The caller too, so an agent knows its own id, workspace and account
             let mut you = mine.clone();
             you.pane = me.clone();
             if you.kind.is_none() && you.account.is_none() {
@@ -469,7 +447,6 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             }
             let msg = Message {
                 from: me.clone(),
-                // A Codex agent on the default home has no CODEX_HOME: it is still "Codex"
                 from_account: if mine.kind.as_deref() == Some("codex") {
                     bus::account_name(Some(mine.account.as_deref().unwrap_or(".codex")))
                 } else {
@@ -550,7 +527,6 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
     }
 }
 
-/// Name of the git repository a folder belongs to (the folder's own name outside a repository)
 fn project(cwd: &str, distro: Option<&str>) -> Option<String> {
     let start = crate::pty::windows_path(cwd, distro);
     let mut dir = start.as_path();
@@ -566,7 +542,6 @@ fn project(cwd: &str, distro: Option<&str>) -> Option<String> {
     start.file_name().map(|n| n.to_string_lossy().into_owned())
 }
 
-/// The last `last` user and assistant messages of a Claude Code transcript (JSONL)
 pub fn transcript_tail(path: &std::path::Path, last: usize) -> String {
     use std::io::{Seek, SeekFrom};
     let Ok(mut f) = std::fs::File::open(path) else {

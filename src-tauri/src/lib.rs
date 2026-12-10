@@ -9,7 +9,6 @@ mod pty;
 mod shells;
 mod wsl;
 
-/// Helper mode (`shellrunner agent hook|mcp|install`), run by Claude Code; returns the exit code
 pub fn agent(args: &[String]) -> i32 {
     agent_cli::run(args)
 }

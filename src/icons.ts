@@ -1,4 +1,3 @@
-// All icons come from Lucide (https://lucide.dev), only turned into SVG strings here.
 import {
   ArrowLeft,
   ArrowRight,
@@ -32,7 +31,6 @@ import {
 
 interface Opts {
   size?: number;
-  /** Stroke width in real pixels, independent of size (like Lucide's absoluteStrokeWidth) */
   stroke?: number;
   fill?: string;
   color?: string;
@@ -69,7 +67,6 @@ export const icons = {
   settings: svg(Settings),
   refresh: svg(RefreshCw, { size: 13, stroke: 1.3 }),
   message: svg(MessageSquare, { size: 14, stroke: 1.4 }),
-  // Context menu
   copy: svg(Copy, { size: 15 }),
   paste: svg(ClipboardPaste, { size: 15 }),
   selectAll: svg(TextSelect, { size: 15 }),
@@ -79,7 +76,6 @@ export const icons = {
   pinOff: svg(PinOff, { size: 15 }),
   folderOpen: svg(FolderOpen, { size: 15 }),
   check: svg(Check, { size: 15 }),
-  /** Choice that works but is not recommended (colored via .warn-mark) */
   warn: svg(TriangleAlert, { size: 14, stroke: 1.4 }),
   splitRightMenu: svg(Columns2, { size: 15 }),
   splitDownMenu: svg(Rows2, { size: 15 }),
@@ -87,7 +83,6 @@ export const icons = {
   plusMenu: svg(Plus, { size: 15 }),
   terminalMenu: svg(SquareTerminal, { size: 15 }),
   closeMenu: svg(X, { size: 15 }),
-  // Window controls: 1 px stroke like Windows 11
   winMin: svg(Minus, { size: 16, stroke: 1 }),
   winMax: svg(Square, { size: 14, stroke: 1 }),
   winRestore: svg(Copy, { size: 14, stroke: 1 }),

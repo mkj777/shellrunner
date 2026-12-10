@@ -1,5 +1,3 @@
-//! Which shells this machine has: WSL2 (see wsl.rs), Git Bash, PowerShell 7 or 5, cmd.
-
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -12,7 +10,6 @@ fn on_path(exe: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// bash.exe from Git for Windows: default install locations, otherwise next to git.exe on the PATH
 pub fn git_bash() -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     for var in ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] {
@@ -23,14 +20,12 @@ pub fn git_bash() -> Option<PathBuf> {
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
         candidates.push(PathBuf::from(local).join(r"Programs\Git\bin\bash.exe"));
     }
-    // git.exe lives in <Git>\cmd or <Git>\bin
     if let Some(root) = on_path("git.exe").and_then(|g| g.parent()?.parent().map(PathBuf::from)) {
         candidates.push(root.join(r"bin\bash.exe"));
     }
     candidates.into_iter().find(|p| p.is_file())
 }
 
-/// PowerShell 7 (pwsh.exe on the PATH or in its default folder)
 pub fn pwsh() -> Option<PathBuf> {
     on_path("pwsh.exe").or_else(|| {
         ["ProgramFiles", "ProgramW6432"]
@@ -41,7 +36,6 @@ pub fn pwsh() -> Option<PathBuf> {
     })
 }
 
-/// cmd.exe from %ComSpec%
 pub fn cmd() -> PathBuf {
     std::env::var_os("ComSpec")
         .map(PathBuf::from)
@@ -54,9 +48,7 @@ pub fn cmd() -> PathBuf {
 pub struct ShellEnv {
     wsl: WslInfo,
     git_bash: bool,
-    /// PowerShell 7 is installed (otherwise PowerShell means Windows PowerShell 5)
     pwsh: bool,
-    /// Windows user folder, start folder for Git Bash and PowerShell
     windows_home: String,
 }
 

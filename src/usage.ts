@@ -3,12 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 export interface Account {
   id: string;
   name: string;
-  /** Missing in accounts cached by older versions: Claude */
   kind?: "claude" | "codex";
-  /** Where the folder lives; sessions are shared between the accounts of one home */
   home?: "windows" | "wsl";
   configDir: string;
-  /** CLAUDE_CONFIG_DIR in WSL; null = Linux default (~/.claude) */
   linuxConfigDir: string | null;
   isDefault: boolean;
   subscription: string | null;
@@ -28,7 +25,6 @@ export interface UsageState {
   data?: Usage;
   error?: string;
   fetchedAt?: number;
-  /** When a request was rejected as too many requests (429), for the pause */
   limitedAt?: number;
   loading?: boolean;
 }
@@ -38,7 +34,6 @@ export async function fetchUsage(acc: Account, prev?: UsageState): Promise<Usage
     const data = await invoke<Usage>(acc.kind === "codex" ? "fetch_codex_usage" : "fetch_usage", { configDir: acc.configDir });
     return { data, fetchedAt: Date.now() };
   } catch (e) {
-    // keep the old values, only add the error
     const error = String(e);
     const limitedAt = error.includes("Too many requests") ? Date.now() : undefined;
     return { data: prev?.data, fetchedAt: prev?.fetchedAt, error, limitedAt };
@@ -47,14 +42,9 @@ export async function fetchUsage(acc: Account, prev?: UsageState): Promise<Usage
 
 interface StatuslineWindow {
   used_percentage?: number;
-  /** Unix seconds */
   resets_at?: number;
 }
 
-/**
- * Limits from `shellrunner-limits.json`, which the statusline writes from the JSON Claude Code
- * passes it: `{"at": <unix seconds>, "rate_limits": {"five_hour": …, "seven_day": …}}`.
- */
 export function statuslineUsage(v: unknown): { data: Usage; fetchedAt: number } | null {
   const o = v as { at?: number; rate_limits?: { five_hour?: StatuslineWindow; seven_day?: StatuslineWindow } } | null;
   if (!o?.at || !o.rate_limits) return null;
@@ -65,7 +55,6 @@ export function statuslineUsage(v: unknown): { data: Usage; fetchedAt: number } 
   return { data: { fiveHour: win(o.rate_limits.five_hour), sevenDay: win(o.rate_limits.seven_day) }, fetchedAt: o.at * 1000 };
 }
 
-/** Sidebar without any account: explain and offer to add one */
 export function renderNoAccount(): string {
   return `<div class="card empty">
     <div class="card-name">No account yet</div>
@@ -121,20 +110,14 @@ function row(label: string, w: UsageWindow | null | undefined): string {
 }
 
 const WEEK = 7 * 86_400_000;
-/** Below this much of the week, usage so far says little about the pace */
 const MIN_ELAPSED = 6 * 3_600_000;
 
 export interface WeekForecast {
   text: string;
-  /** green: lasts until a reset, amber: runs out before, red: within a day or used up */
   level: "green" | "amber" | "red";
 }
 
-/**
- * Whether the 7-day limit of all accounts together lasts at the current pace: each account
- * burns its weekly share at the rate it used so far in its window; the remaining shares are
- * pooled. It "lasts" when that is after the first account's reset. Null without data.
- */
+/** Whether the weekly limit of all accounts together lasts until a reset. */
 export function weeklyForecast(states: (UsageState | undefined)[], now = Date.now()): WeekForecast | null {
   let remaining = 0;
   let rate = 0;
@@ -159,7 +142,6 @@ export function weeklyForecast(states: (UsageState | undefined)[], now = Date.no
   return { text: `You will hit your limit at ${at.replace(",", "")}`, level: empty - now < 86_400_000 ? "red" : "amber" };
 }
 
-/** Frame around the account cards, with one line on whether the weekly limit lasts */
 export function renderLimits(f: WeekForecast | null, cards: string): string {
   const note = f ? `<div class="limits-note ${f.level}" title="Estimate for all accounts together, at this week's pace">${esc(f.text)}</div>` : "";
   return `<div class="limits">${note}${cards}</div>`;
@@ -169,7 +151,6 @@ export function renderUsageCard(acc: Account, st?: UsageState): string {
   const five = st?.data?.fiveHour?.utilization;
   const dot = five == null ? "grey" : level(five);
   const meta = st?.loading && !st.data ? "loading…" : ago(st?.fetchedAt);
-  // No text below the limits: a failed refresh only shows in the tooltip, the last values stay
   const tip = st?.error ? `${st.error} · Click to refresh` : "Click to refresh";
   return `<div class="card${st?.loading ? " loading" : ""}" data-acc="${esc(acc.id)}" title="${esc(tip)}">
     <div class="card-head"><span class="dot ${dot}"></span><span class="card-name">${esc(acc.name)}</span><span class="card-meta">${meta}</span></div>

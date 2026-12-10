@@ -1,8 +1,3 @@
-// Auto-update: checks for a new release on start and every 6 hours (signed installers,
-// latest.json in the GitHub release) and shows a notice at the bottom of the sidebar.
-// The settings have a "Check for updates" button that turns into "Install" when one exists.
-// Installs only on click.
-
 import { getVersion } from "@tauri-apps/api/app";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -12,9 +7,7 @@ const SIX_HOURS = 6 * 60 * 60 * 1000;
 let found: Update | null = null;
 let installing = false;
 let sidebar: HTMLElement | null = null;
-/** Installing quits shellrunner and ends every terminal, so the app may ask first */
 let confirmInstall: () => boolean = () => true;
-/** Everyone who shows the update state (sidebar notice, settings row) */
 const listeners = new Set<(status: string | null) => void>();
 
 export function startUpdateChecks(host: HTMLElement, confirm: () => boolean) {
@@ -25,7 +18,6 @@ export function startUpdateChecks(host: HTMLElement, confirm: () => boolean) {
   setInterval(() => found || checkForUpdate().catch(() => {}), SIX_HOURS);
 }
 
-/** Asks GitHub for a newer release. Throws if the check itself fails. */
 export async function checkForUpdate(): Promise<Update | null> {
   if (found) return found;
   const update = await check();
@@ -54,7 +46,6 @@ async function install() {
       }
       if (e.event === "Finished") setStatus("Installing …");
     });
-    // On Windows the installer usually quits shellrunner itself; otherwise restart here
     await relaunch();
   } catch (err) {
     installing = false;
@@ -77,7 +68,6 @@ function renderSidebar() {
   btn.addEventListener("click", install);
 }
 
-/** Settings row: current version, "Check for updates", which becomes "Install x.y.z" */
 export async function mountUpdateSetting(row: HTMLElement) {
   const label = row.querySelector<HTMLElement>("[data-update-label]")!;
   const btn = row.querySelector<HTMLButtonElement>("[data-update-btn]")!;

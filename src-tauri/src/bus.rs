@@ -1,30 +1,15 @@
-//! The agent bus: plain files that shellrunner and its helper (`shellrunner-agent.exe`, run by Claude Code as
-//! hook and MCP server) share. It lives in `%LOCALAPPDATA%\shellrunner-agents\bus` (dev builds: `bus-dev`);
-//! shellrunner passes the folder to every terminal as SHELLRUNNER_BUS, the pane's id as SHELLRUNNER_PANE.
-//!
-//! - `panes/<pane>.json`: what runs in a pane (session, folder, account, status, last prompt)
-//! - `inbox/<pane>/`: one file per message to that pane
-//! - `events/`: what shellrunner acts on or shows (limit, handover, message, delivered)
-//! - `live.json`: the panes shellrunner has open right now
-//! - `names.json`: workspace and tab of every pane, as the user sees them in shellrunner
-//! - `pids.json`: process id of every pane's shell, so a helper whose environment lost
-//!   SHELLRUNNER_PANE (Codex passes MCP servers only a few variables) still finds its pane
-
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// %LOCALAPPDATA%\shellrunner-agents: helper, bus and Codex jobs. Not %LOCALAPPDATA%\shellrunner, the
-/// app's install folder, which the installer and uninstaller own.
 pub fn app_dir() -> PathBuf {
     dirs::data_local_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("shellrunner-agents")
 }
 
-/// The bus of this build: dev builds get their own, so they never mix with the installed app
 pub fn own_bus() -> PathBuf {
     app_dir().join(if cfg!(debug_assertions) {
         "bus-dev"
@@ -40,7 +25,6 @@ pub fn now() -> f64 {
         .unwrap_or(0.0)
 }
 
-/// Pane ids and tmux session names: letters, digits, - and _
 pub fn valid_id(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
@@ -49,7 +33,6 @@ pub fn valid_id(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
 }
 
-/// Claude Code session ids (UUIDs)
 pub fn valid_session_id(id: &str) -> bool {
     (8..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
@@ -61,27 +44,20 @@ pub struct PaneState {
     pub session_id: Option<String>,
     pub cwd: Option<String>,
     pub transcript: Option<String>,
-    /// CLAUDE_CONFIG_DIR as the pane's Claude sees it; None = the default account
     pub account: Option<String>,
-    /// WSL distro, if the agent runs in WSL (paths are Linux paths then)
     pub distro: Option<String>,
-    /// None: Claude Code; "codex": Codex, which registers through the MCP server (no hooks)
     pub kind: Option<String>,
-    /// working, idle, limit or ended
     pub status: String,
     pub last_prompt: Option<String>,
-    /// For the session that takes over (hand_over)
     pub note: Option<String>,
     pub at: f64,
 }
 
-/// Where a pane sits in shellrunner
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]
 #[serde(default)]
 pub struct PaneName {
     pub workspace: String,
     pub tab: String,
-    /// The terminal's folder as shellrunner knows it
     pub cwd: String,
 }
 
@@ -99,7 +75,7 @@ pub fn read_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
     serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()
 }
 
-/// Writes atomically (temp file, then rename), so readers never see half a file
+/// Writes a temporary file and renames it over the target.
 pub fn write_json<T: Serialize>(path: &Path, data: &T) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -111,7 +87,6 @@ pub fn write_json<T: Serialize>(path: &Path, data: &T) -> std::io::Result<()> {
     })
 }
 
-/// Sortable, unique within this machine: time, process, counter
 pub fn unique() -> String {
     static N: AtomicU32 = AtomicU32::new(0);
     let nanos = SystemTime::now()
@@ -146,7 +121,6 @@ impl Bus {
         write_json(&self.pane_path(&st.pane), st)
     }
 
-    /// Panes shellrunner has open (live.json); empty when shellrunner never wrote it
     pub fn live(&self) -> Vec<String> {
         read_json(&self.dir.join("live.json")).unwrap_or_default()
     }
@@ -159,12 +133,10 @@ impl Bus {
         write_json(&self.dir.join("pids.json"), pids)
     }
 
-    /// The pane whose shell is one of these processes (this process's ancestors). A process
-    /// below another agent's helper (a Codex job started by codex_start) belongs to no pane.
+    /// The pane whose shell is one of these processes.
     pub fn pane_of(&self, ancestors: &[(u32, String)]) -> Option<String> {
         let pids: std::collections::HashMap<String, u32> = read_json(&self.dir.join("pids.json"))?;
         let live = self.live();
-        // The nearest ancestor wins (a shell started inside another pane's shell)
         for (a, name) in ancestors {
             if name.eq_ignore_ascii_case("shellrunner-agent.exe") {
                 return None;
@@ -179,9 +151,7 @@ impl Bus {
         None
     }
 
-    /// Whether this process runs under a Claude that itself runs under another Claude in the
-    /// pane (`claude -p` from the Bash tool): its hooks must not touch the pane's agent. None if
-    /// that cannot be told (WSL, where the hook's parents are not Windows processes).
+    /// Whether the caller runs under a Claude that another Claude in the pane started.
     pub fn nested_claude(&self, pane: &str, ancestors: &[(u32, String)]) -> Option<bool> {
         let pids: std::collections::HashMap<String, u32> = read_json(&self.dir.join("pids.json"))?;
         let shell = *pids.get(pane)?;
@@ -193,9 +163,7 @@ impl Bus {
         Some(claudes >= 2)
     }
 
-    /// Codex has no hooks and starts its MCP server only when it needs it, so shellrunner looks for
-    /// codex.exe below each pane's shell: a pane with Codex is a Codex agent (unless its Claude
-    /// is alive), one whose Codex ended is marked ended
+    /// Marks panes with a running Codex as Codex agents, and those whose Codex ended as ended.
     pub fn scan_codex(&self) {
         let Some(pids) =
             read_json::<std::collections::HashMap<String, u32>>(&self.dir.join("pids.json"))
@@ -236,7 +204,6 @@ impl Bus {
         }
     }
 
-    /// Workspace and tab per pane (names.json, written by the UI)
     pub fn names(&self) -> std::collections::HashMap<String, PaneName> {
         read_json(&self.dir.join("names.json")).unwrap_or_default()
     }
@@ -248,7 +215,6 @@ impl Bus {
         write_json(&self.dir.join("names.json"), names)
     }
 
-    /// Agents in open panes whose Claude did not exit
     pub fn agents(&self) -> Vec<PaneState> {
         let live = self.live();
         let Ok(entries) = std::fs::read_dir(self.dir.join("panes")) else {
@@ -264,9 +230,7 @@ impl Bus {
         out
     }
 
-    /// Delivers a message. Claude: into the pane's inbox, which its hooks hand over (next prompt,
-    /// end of a turn); the `message` event lets shellrunner show it and wake an idle Claude. Codex has
-    /// no hooks: shellrunner types the whole message into its pane instead.
+    /// Puts a message into the receiver's inbox and writes an event for the app.
     pub fn send(&self, to: &str, msg: &Message) -> std::io::Result<()> {
         let target = self.pane(to).unwrap_or_default();
         let codex = target.kind.as_deref() == Some("codex");
@@ -290,13 +254,11 @@ impl Bus {
             "text": msg.text,
             "kind": if codex { "codex" } else { "claude" },
             "status": target.status,
-            // When the receiver's status last changed (idle since, for an idle Claude)
             "at": target.at,
         }));
         Ok(())
     }
 
-    /// Unread messages of a pane, oldest first; they count as read afterwards
     pub fn take_messages(&self, pane: &str) -> Vec<Message> {
         let dir = self.dir.join("inbox").join(pane);
         let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -312,20 +274,17 @@ impl Bus {
             .into_iter()
             .filter_map(|p| {
                 let m = read_json(&p);
-                // Only what is gone counts as read, or it would come again on the next call
                 std::fs::remove_file(&p).ok()?;
                 m
             })
             .collect();
         if !msgs.is_empty() {
-            // shellrunner takes the messages out of the pane again
             let _ = self.event(&serde_json::json!({"type": "delivered", "pane": pane}));
         }
         msgs
     }
 
-    /// Removes what belongs to panes that are gone: pane files and inboxes not touched for
-    /// `max_age` whose pane is not open
+    /// Removes files of panes that are not open and older than `max_age`.
     pub fn clean(&self, max_age: std::time::Duration) {
         let live = self.live();
         let old = |p: &Path| {
@@ -345,7 +304,6 @@ impl Bus {
                 if live.iter().any(|l| l == name) || !old(&p) {
                     continue;
                 }
-                // An inbox with a message nobody read yet stays until it is old itself
                 let fresh_inside = p.is_dir()
                     && std::fs::read_dir(&p)
                         .map(|it| it.flatten().any(|f| !old(&f.path())))
@@ -369,7 +327,6 @@ impl Bus {
         )
     }
 
-    /// Takes all pending events, oldest first
     pub fn take_events(&self) -> Vec<(PathBuf, Value)> {
         let Ok(entries) = std::fs::read_dir(self.dir.join("events")) else {
             return Vec::new();
@@ -384,7 +341,6 @@ impl Bus {
             .into_iter()
             .filter_map(|p| {
                 let v = read_json(&p);
-                // An event that could not be removed would be acted on every 400 ms
                 std::fs::remove_file(&p).ok()?;
                 v.map(|v| (p, v))
             })
@@ -392,7 +348,6 @@ impl Bus {
     }
 }
 
-/// All processes: (pid, parent pid, exe name). Windows only; elsewhere empty.
 #[cfg(windows)]
 pub fn processes() -> Vec<(u32, u32, String)> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
@@ -401,7 +356,6 @@ pub fn processes() -> Vec<(u32, u32, String)> {
         TH32CS_SNAPPROCESS,
     };
     let mut out = Vec::new();
-    // SAFETY: a process snapshot, read with a correctly sized PROCESSENTRY32W and closed after
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snap == INVALID_HANDLE_VALUE {
@@ -429,7 +383,6 @@ pub fn processes() -> Vec<(u32, u32, String)> {
     Vec::new()
 }
 
-/// This process's ancestors with their exe names, nearest first
 pub fn ancestors() -> Vec<(u32, String)> {
     let procs: std::collections::HashMap<u32, (u32, String)> = processes()
         .into_iter()
@@ -448,12 +401,10 @@ pub fn ancestors() -> Vec<(u32, String)> {
     out
 }
 
-/// Processes that are Claude Code (native or through node)
 fn is_claude_exe(name: &str) -> bool {
     name.eq_ignore_ascii_case("claude.exe") || name.eq_ignore_ascii_case("node.exe")
 }
 
-/// Whether a process named `exe` runs below `root` (any depth)
 pub fn runs_below(procs: &[(u32, u32, String)], root: u32, exe: &str) -> bool {
     let mut stack = vec![root];
     let mut seen = 0;
@@ -487,8 +438,7 @@ pub fn format_messages(msgs: &[Message]) -> String {
     out
 }
 
-/// Display name from a config folder, the same as shellrunner's defaults:
-/// .claude → Claude 1, .claude2 → Claude 2, .claude-work → Claude work, .codex → Codex
+/// Display name of a config folder: `.claude2` becomes `Claude 2`.
 pub fn account_name(dir: Option<&str>) -> String {
     let base = dir
         .unwrap_or(".claude")
@@ -561,7 +511,6 @@ mod tests {
         assert_eq!(got.len(), 2);
         assert_eq!(got[0].text, "hi");
         assert!(bus.take_messages("b").is_empty());
-        // Two messages and one delivery for shellrunner to show and clear
         let kinds: Vec<String> = bus
             .take_events()
             .into_iter()
@@ -622,7 +571,6 @@ mod ancestry_tests {
         let (bus, dir) = bus_with(&[("p-mine", 20), ("p-other", 1)]);
         let up = chain(&[(10, "codex.exe"), (20, "pwsh.exe"), (30, "shellrunner.exe")]);
         assert_eq!(bus.pane_of(&up).as_deref(), Some("p-mine"));
-        // A pane that is no longer open does not count
         bus.set_live(&["p-other".to_string()]).unwrap();
         assert_eq!(bus.pane_of(&up), None);
         let _ = std::fs::remove_dir_all(dir);
@@ -654,7 +602,6 @@ mod ancestry_tests {
             (20, "pwsh.exe"),
         ]);
         assert_eq!(bus.nested_claude("p-mine", &nested), Some(true));
-        // Shell not among the parents (WSL): unknown
         assert_eq!(bus.nested_claude("p-mine", &chain(&[(1, "init")])), None);
         let _ = std::fs::remove_dir_all(dir);
     }

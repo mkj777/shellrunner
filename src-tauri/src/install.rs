@@ -1,17 +1,3 @@
-//! Sets up every Claude account for agents in shellrunner, on every start (only what is missing or out
-//! of date is written):
-//!
-//! - copies shellrunner's own exe to `%LOCALAPPDATA%\shellrunner-agents\agent\shellrunner-agent.exe`, so hooks and MCP
-//!   servers never lock the installed app (an update could not replace it otherwise). A running
-//!   old copy is renamed out of the way, which Windows allows.
-//! - adds the hook to `settings.json` (SessionStart, UserPromptSubmit, Stop, StopFailure,
-//!   SessionEnd). Claude Code runs hooks in Git Bash on Windows and in bash in WSL; the command
-//!   picks the right spelling of the helper's path, so an account folder works from both.
-//! - registers the MCP server `shellrunner` in the account's `.claude.json`.
-//! - gives all accounts of a home one `projects` folder (the default account's), so every account
-//!   can resume every session: a junction on Windows, a symlink in WSL. Sessions the account had
-//!   are merged in first; its old folder stays as `projects.shellrunner-backup`.
-
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -30,7 +16,6 @@ pub fn helper_path() -> PathBuf {
     bus::app_dir().join("agent").join("shellrunner-agent.exe")
 }
 
-/// Copies the running exe to the helper path unless it is already identical
 fn install_helper() -> Result<PathBuf, String> {
     let target = helper_path();
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -39,7 +24,6 @@ fn install_helper() -> Result<PathBuf, String> {
     }
     let dir = target.parent().ok_or("No folder")?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    // Old copies that no hook or MCP server runs any more
     if let Ok(entries) = std::fs::read_dir(dir) {
         for e in entries.flatten() {
             if e.path().extension().is_some_and(|x| x == "old") {
@@ -52,7 +36,6 @@ fn install_helper() -> Result<PathBuf, String> {
         return Ok(target);
     }
     if target.exists() {
-        // A running exe cannot be overwritten, but it can be renamed
         let old = dir.join(format!("shellrunner-agent-{}.old", bus::unique()));
         std::fs::rename(&target, &old).map_err(|e| format!("helper busy: {e}"))?;
     }
@@ -62,9 +45,7 @@ fn install_helper() -> Result<PathBuf, String> {
     Ok(target)
 }
 
-/// Hook command for bash: the /mnt path in WSL, the Windows path in Git Bash
 pub fn hook_command(helper: &Path) -> String {
-    // Single quotes for bash; a ' in the path (C:\Users\O'Brien) ends and reopens them
     let q = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
     let win = q(&helper.to_string_lossy().replace('\\', "/"));
     match drvfs_path(helper) {
@@ -77,7 +58,7 @@ fn is_ours(command: &str) -> bool {
     command.contains("shellrunner-agent") || command.contains(".config/shellrunner/agent.py")
 }
 
-/// Adds or updates shellrunner's hook for every event; returns whether anything changed
+/// Adds or updates the hook for every event; true if something changed.
 pub fn merge_hooks(settings: &mut Value, command: &str) -> bool {
     let Some(obj) = settings.as_object_mut() else {
         return false;
@@ -100,7 +81,6 @@ pub fn merge_hooks(settings: &mut Value, command: &str) -> bool {
             let before = list.len();
             list.retain(|h| {
                 let c = h["command"].as_str().unwrap_or("");
-                // Keep exactly one current entry of ours
                 if !is_ours(c) {
                     return true;
                 }
@@ -131,7 +111,6 @@ fn read_obj(path: &Path) -> Result<Option<Value>, String> {
             .ok()
             .filter(Value::is_object)
             .map(Some)
-            // Never overwrite a file we cannot read
             .ok_or_else(|| format!("{} is not valid JSON, left alone", path.display())),
         Err(_) => Ok(None),
     }
@@ -141,9 +120,7 @@ fn modified(path: &Path) -> Option<std::time::SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
-/// Reads a JSON object, lets `change` edit it and writes it back if it changed. A symlinked file
-/// (dotfiles) is written through the link. If someone else (Claude Code) wrote the file in
-/// between, it is read again, so their change is not lost.
+/// Reads a JSON object, applies `change` and writes it back if it changed.
 fn update_obj(
     path: &Path,
     create: bool,
@@ -187,8 +164,6 @@ fn install_hooks(config_dir: &Path, command: &str) -> Result<bool, String> {
     })
 }
 
-/// Registers the MCP server in a .claude.json (only if the file exists: Claude Code creates it on
-/// the first start, and a file with nothing but our entry could skip its first-run setup)
 fn install_mcp(claude_json: &Path, command: &str) -> Result<bool, String> {
     let want = json!({"type": "stdio", "command": command, "args": ["agent", "mcp"], "env": {}});
     update_obj(claude_json, false, |v| {
@@ -209,8 +184,6 @@ fn install_mcp(claude_json: &Path, command: &str) -> Result<bool, String> {
     })
 }
 
-/// The `[mcp_servers.shellrunner]` table for Codex. Codex passes MCP servers only some variables, so
-/// the pane's id and the bus are listed in env_vars.
 pub fn codex_mcp_block(helper: &Path) -> String {
     let exe = helper.to_string_lossy().replace('\'', "");
     format!(
@@ -218,7 +191,7 @@ pub fn codex_mcp_block(helper: &Path) -> String {
     )
 }
 
-/// Puts shellrunner's table into a Codex config.toml, replacing an older one; None if unchanged
+/// Replaces shellrunner's table in a Codex `config.toml`; `None` if nothing changed.
 pub fn merge_codex_config(toml: &str, block: &str) -> Option<String> {
     let mut out: Vec<&str> = Vec::new();
     let mut skipping = false;
@@ -265,7 +238,7 @@ fn install_codex(helper: &Path, log: &mut Vec<String>) {
     }
 }
 
-/// Copies what `dst` lacks, and files that are newer and not shorter there (transcripts only grow)
+/// Copies files from `src` that `dst` lacks, or that are newer and not shorter.
 fn merge_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dst)?;
     for e in std::fs::read_dir(src)?.flatten() {
@@ -288,7 +261,6 @@ fn merge_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
 }
 
 fn is_link(p: &Path) -> bool {
-    // Junctions count as symlinks here too
     std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
 }
 
@@ -308,7 +280,6 @@ fn junction(link: &Path, target: &Path) -> Result<(), String> {
     }
 }
 
-/// The account whose projects folder all others share: .claude if there, else the first
 fn owner(accounts: &[(String, PathBuf)]) -> Option<&(String, PathBuf)> {
     accounts
         .iter()
@@ -333,8 +304,6 @@ fn share_projects_windows(accounts: &[(String, PathBuf)], log: &mut Vec<String>)
             continue;
         }
         if p.is_dir() {
-            // Move it away first: a Claude still writing to it fails the rename (and is retried
-            // next start) instead of writing lines that would miss the merged copy
             let mut backup = dir.join("projects.shellrunner-backup");
             if backup.exists() {
                 backup = dir.join(format!("projects.shellrunner-backup-{}", bus::unique()));
@@ -356,7 +325,6 @@ fn share_projects_windows(accounts: &[(String, PathBuf)], log: &mut Vec<String>)
     }
 }
 
-/// The same in WSL, with a symlink; runs as a shell script in the distro
 const SHARE_WSL: &str = r#"shared="$1"; shift
 mkdir -p "$shared" || exit 1
 for p in "$@"; do
@@ -371,9 +339,7 @@ done"#;
 
 pub struct WslHome {
     pub distro: String,
-    /// Linux home as a Windows path (\\wsl.localhost\…)
     pub unc_home: PathBuf,
-    /// The same as a Linux path
     pub home: String,
 }
 
@@ -399,7 +365,6 @@ fn install_account(
     }
 }
 
-/// Sets up all accounts; returns what it did, for the log
 pub fn install(wsl: Option<WslHome>) -> Vec<String> {
     let mut log = Vec::new();
     let helper = match install_helper() {
@@ -417,8 +382,6 @@ pub fn install(wsl: Option<WslHome>) -> Vec<String> {
     if let Some(home) = dirs::home_dir() {
         let accounts = scan(&home);
         for (name, dir) in &accounts {
-            // The default account keeps its global config in ~/.claude.json; with
-            // CLAUDE_CONFIG_DIR set to it, in the folder itself
             let mut jsons = vec![dir.join(".claude.json")];
             if name == ".claude" {
                 jsons.push(home.join(".claude.json"));
@@ -497,7 +460,6 @@ mod tests {
             "'C:/x/shellrunner-agent.exe' agent hook"
         ));
         let stop = s["hooks"]["Stop"].as_array().unwrap();
-        // The user's hook stays, the old python hook is gone, ours is there once
         assert_eq!(stop.len(), 2);
         assert_eq!(stop[0]["hooks"][0]["command"], "echo mine");
         assert_eq!(
@@ -507,7 +469,6 @@ mod tests {
         for ev in HOOK_EVENTS {
             assert!(s["hooks"][ev].is_array(), "{ev}");
         }
-        // A new helper path replaces the old entry
         assert!(merge_hooks(
             &mut s,
             "'D:/y/shellrunner-agent.exe' agent hook"
@@ -531,7 +492,6 @@ mod tests {
             once.contains("[mcp_servers.shellrunner]\ncommand = 'C:\\a\\shellrunner-agent.exe'")
         );
         assert_eq!(merge_codex_config(&once, &block), None);
-        // A new helper path replaces the table, the rest stays
         let other = codex_mcp_block(Path::new(r"D:\b\shellrunner-agent.exe"));
         let twice = merge_codex_config(&once, &other).unwrap();
         assert_eq!(twice.matches("[mcp_servers.shellrunner]").count(), 1);

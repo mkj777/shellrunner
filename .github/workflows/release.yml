@@ -1,13 +1,5 @@
 name: Release
 
-# A release is only made from a tag v<version> on main that matches the version in tauri.conf.json.
-# Flow: check tag → build and sign → upload as draft → smoke test → CI green for this commit
-# → publish → live check. The build runs alongside CI; lint, typecheck and tests are not
-# repeated. If CI fails, the release stays an invisible draft.
-# Only publishing makes the update visible to installed apps (releases/latest).
-# Rollback: delete the broken release or turn it back into a draft; releases/latest then
-# points to the previous one and the apps stay there.
-
 on:
   push:
     tags: ["v*"]
@@ -25,15 +17,12 @@ jobs:
     environment: release
     permissions:
       contents: write
-      # read the CI result of the tagged commit
       actions: read
     env:
-      # Tag names go into scripts only as an environment variable, never as ${{ }} in run:
       TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Full history, so the tag can be checked against main
           fetch-depth: 0
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -85,7 +74,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # CI runs alongside the build; wait for it here if needed (checks every 20 s, gives up after 20 min)
           for ($i = 0; $i -lt 60; $i++) {
             $runs = @(gh run list --repo $env:GITHUB_REPOSITORY --workflow ci.yml --commit $env:GITHUB_SHA --json status,conclusion | ConvertFrom-Json)
             if ($runs | Where-Object conclusion -eq 'success') { exit 0 }

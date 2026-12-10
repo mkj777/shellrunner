@@ -19,8 +19,6 @@ import { type Account, type UsageState, fetchUsage, renderLimits, renderNoAccoun
 
 type ResizeDirection = Parameters<ReturnType<typeof getCurrentWindow>["startResizeDragging"]>[0];
 
-// ---------- Model ----------
-
 type Pane = TermView | BrowserView;
 
 type PaneNode =
@@ -77,18 +75,13 @@ interface SavedWorkspace {
 
 const STORE = "shellrunner.state.v1";
 const USAGE_STORE = "shellrunner.usage.v1";
-/** Visible accounts of the last start, so their cards show before the account list is loaded */
 const ACCOUNTS_STORE = "shellrunner.accounts.v1";
 const win = getCurrentWindow();
 
-/** Visible accounts (sidebar, menus) */
 let accounts: Account[] = [];
-/** All accounts, including hidden ones, which workspaces may still use */
 let allAccounts: Account[] = [];
-/** Accounts being added: folder exists, login still running */
 const pendingAccounts: Account[] = [];
 const usage = new Map<string, UsageState>();
-/** Home folder: Linux home in WSL (e.g. /home/max), otherwise the Windows user folder */
 let home = "~";
 
 interface WslInfo {
@@ -100,9 +93,7 @@ interface WslInfo {
   fix: string | null;
 }
 let wsl: WslInfo = { ok: false, distro: null, home: null, uncHome: null, problem: null, fix: null };
-/** Shell for new terminals: the one chosen in the settings if available, otherwise PowerShell 7, Git Bash, PowerShell 5 */
 let shellKind: ShellSpec["kind"] = "powershell";
-/** What this machine has */
 let shellsAvailable: Record<ShellSpec["kind"], boolean> = { wsl: false, gitbash: false, pwsh: false, powershell: true, cmd: true };
 let windowsHome = "~";
 const workspaces: Workspace[] = [];
@@ -113,12 +104,9 @@ let sidebarWidth = 270;
 let renamingWs: number | null = null;
 let renamingView: Pane | null = null;
 let notifyAllowed = false;
-/** WSL terminals run in tmux sessions and survive restarts and updates */
 let persistent = false;
 
 const newSessionName = () => `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-
-// ---------- Skeleton ----------
 
 const app = document.getElementById("app")!;
 app.innerHTML = `
@@ -167,8 +155,6 @@ const wsList = $(".ws-list");
 const stage = $(".stage");
 const overlay = $(".overlay");
 
-// Before anything asynchronous: sidebar width and the last known accounts and limits, so
-// nothing shifts while shellrunner starts (and no terminal starts at a width it is about to lose)
 (() => {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE) ?? "{}") as { sidebarHidden?: boolean; sidebarWidth?: number };
@@ -182,12 +168,9 @@ const overlay = $(".overlay");
   renderUsage();
 })();
 
-// ---------- Helpers ----------
-
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-/** Path with / as separator and ~ for the home folder */
 function tildePath(p: string): string {
   const s = p.replace(/\\/g, "/").replace(/\/+$/, "") || "/";
   const h = home.replace(/\\/g, "/").replace(/\/+$/, "");
@@ -205,7 +188,6 @@ function leaf(p: string): string {
   return parts[parts.length - 1] ?? s;
 }
 
-/** Path for Windows Explorer: Linux paths from WSL become \\wsl.localhost\Distro\… */
 function toWindowsPath(p: string): string {
   if (p === "~") p = home;
   if (!p.startsWith("/") || !wsl.distro) return p;
@@ -214,7 +196,6 @@ function toWindowsPath(p: string): string {
   return wslRoot() + p.replace(/\//g, "\\");
 }
 
-/** UNC root of the distro as reported by wslpath (\\wsl.localhost\… or \\wsl$\… on older systems) */
 function wslRoot(): string {
   const tail = (wsl.home ?? "").replace(/\//g, "\\");
   if (wsl.uncHome && tail && wsl.uncHome.toLowerCase().endsWith(tail.toLowerCase())) {
@@ -231,37 +212,28 @@ const SHELL_NAMES: Record<ShellSpec["kind"], string> = {
   cmd: "Command Prompt",
 };
 
-/** Shells that work but are not recommended: orange warning sign, the reason on hover */
 const SHELL_WARNING: Partial<Record<ShellSpec["kind"], string>> = {
   powershell: "Not recommended: old Windows PowerShell; Claude Code works better in PowerShell 7 or Git Bash",
   cmd: "Not recommended: Claude Code works better in PowerShell 7 or Git Bash",
 };
 
-/** Green check or orange warning sign in front of a shell name */
 function shellMark(kind: ShellSpec["kind"]): string {
   return SHELL_WARNING[kind] ? `<span class="warn-mark">${icons.warn}</span>` : `<span class="ok-mark">${icons.check}</span>`;
 }
 
-/** Shell name with its mark, for the select field */
 function shellChoice(kind: ShellSpec["kind"]): string {
   const warning = SHELL_WARNING[kind];
   return `<span class="shell-choice"${warning ? ` title="${esc(warning)}"` : ""}>${shellMark(kind)}${esc(SHELL_NAMES[kind])}</span>`;
 }
 
-/**
- * Order shellrunner picks a shell in when nothing (available) is chosen: on Windows, PowerShell 7 (with
- * Git Bash installed for Claude Code) works best. WSL2 only when chosen, for sandboxed work.
- */
 function autoShell(): ShellSpec["kind"] {
   return shellsAvailable.pwsh ? "pwsh" : shellsAvailable.gitbash ? "gitbash" : "powershell";
 }
 
-/** A Windows shell, for things that only run on Windows (Codex) */
 function windowsShell(): ShellSpec["kind"] {
   return shellKind !== "wsl" ? shellKind : autoShell();
 }
 
-/** Claude accounts only (workspaces run Claude; Codex accounts only show limits and take tasks) */
 function claudeAccounts(): Account[] {
   return accounts.filter((a) => a.kind !== "codex");
 }
@@ -272,8 +244,6 @@ function pickShell() {
   home = (shellKind === "wsl" ? wsl.home : windowsHome) ?? "~";
 }
 
-
-/** Shown when WSL2 is chosen in the settings but missing or not starting */
 function showWslHint() {
   overlay.innerHTML = `<div class="dialog" role="alertdialog" aria-label="WSL2 missing">
     <div class="dialog-head"><h2>WSL2 is not ready</h2><button class="ib sm" data-close-dialog title="Close">${icons.close}</button></div>
@@ -300,7 +270,6 @@ function groups(node: PaneNode): Group[] {
   return node.kind === "leaf" ? [node.group] : [...groups(node.a), ...groups(node.b)];
 }
 
-/** The terminal with this agent-bus id, and its workspace */
 function termByPane(pane: string): { ws: Workspace; view: TermView } | undefined {
   for (const ws of workspaces)
     for (const v of allViews(ws)) if (v.kind === "term" && v.pane === pane) return { ws, view: v };
@@ -315,7 +284,6 @@ function groupOf(ws: Workspace, view: Pane): Group | undefined {
   return groups(ws.root).find((g) => g.views.includes(view));
 }
 
-// Files dragged from Explorer onto a terminal: Tauri reports the drop with paths
 getCurrentWebview().onDragDropEvent((e) => {
   if (e.payload.type !== "drop" || !active || !e.payload.paths.length) return;
   const x = e.payload.position.x / devicePixelRatio;
@@ -333,6 +301,7 @@ function wsCwd(ws: Workspace): string {
   return ws.focused.active.cwd;
 }
 
+/** The custom name, the fixed one, or one taken from the first pane. */
 function wsName(ws: Workspace): string {
   return ws.customName || ws.name || autoName(ws);
 }
@@ -349,9 +318,6 @@ function viewName(v: Pane): string {
 
 const findWs = (id: unknown) => workspaces.find((w) => w.id === Number(id));
 
-// ---------- Context menus ----------
-
-/** Last pointer position, so menus open where the user clicked */
 let pointer = { x: 0, y: 0 };
 window.addEventListener("pointerdown", (e) => (pointer = { x: e.clientX, y: e.clientY }), true);
 window.addEventListener("contextmenu", (e) => (pointer = { x: e.clientX, y: e.clientY }), true);
@@ -359,8 +325,6 @@ window.addEventListener("contextmenu", (e) => (pointer = { x: e.clientX, y: e.cl
 function popup(items: MenuEntry[], at?: { x: number; y: number }) {
   openMenu(items, at ?? pointer);
 }
-
-// ---------- Workspaces, panes, tabs ----------
 
 function wsChanged(_ws: Workspace) {
   scheduleRender();
@@ -380,18 +344,14 @@ function focusPane(ws: Workspace, view: Pane) {
 
 function newTerm(ws: Workspace, cwd: string, session?: string, kind: ShellSpec["kind"] = shellKind): TermView {
   const acc = accountOf(ws);
-  // A pane with a tmux session is a WSL terminal, whatever the setting says now
   if (session && shellsAvailable.wsl) kind = "wsl";
   if (!shellsAvailable[kind]) kind = shellKind;
   const isWsl = kind === "wsl" && !!wsl.distro;
-  // A WSL pane's agent id is its tmux session name, so agents running in tmux keep it across restarts
   const tmuxSession = isWsl && persistent ? (session ?? newSessionName()) : undefined;
   const view: TermView = new TermView({
     cwd,
     session: tmuxSession,
     pane: tmuxSession ?? session ?? newSessionName(),
-    // WSL: linuxConfigDir (null = ~/.claude in Linux); Windows shells: the Windows default account
-    // without CLAUDE_CONFIG_DIR (a Linux-home default account still needs its folder)
     configDir: !acc ? null : isWsl ? acc.linuxConfigDir : acc.isDefault && acc.home !== "wsl" ? null : acc.configDir,
     shell: isWsl ? { kind: "wsl", distro: wsl.distro! } : { kind: kind === "wsl" ? "powershell" : kind },
     fontSize: settings.fontSize,
@@ -515,6 +475,7 @@ function leaves(n: SavedNode): SavedView[] {
   return n.kind === "group" ? n.views : [n];
 }
 
+/** The pane tree of a saved workspace, also for state saved with workspace tabs. */
 function savedLayout(w: Pick<SavedWorkspace, "root" | "focused" | "tabs" | "activeTab">): { root: SavedNode; focused: number; extra: SavedView[] } | null {
   if (w.root) return { root: w.root, focused: w.focused ?? 0, extra: [] };
   if (!w.tabs?.length) return null;
@@ -756,8 +717,6 @@ function closeActivePane() {
   else closeWorkspace(active);
 }
 
-// ---------- Context menus per element ----------
-
 function wsMenu(ws: Workspace) {
   const others = workspaces.filter((w) => w !== ws && !w.pinned);
   popup([
@@ -820,16 +779,11 @@ function termMenu(ws: Workspace, v: TermView) {
   ]);
 }
 
-// ---------- Notifications ----------
-
-/** Terminals that are done or need an answer; the number in the red badge in the sidebar */
 function attentionCount(ws: Workspace): number {
   return allViews(ws).filter((v) => v.kind === "term" && v.attention).length;
 }
 
-/** A terminal reports in. Not flagged if the user is looking at it (active pane, window in front). */
 function notify(ws: Workspace, view: TermView, kind: "done" | "input", title: string | null, body: string | null) {
-  // Claude finished a turn: this account's limits changed
   const acc = accountOf(ws);
   if (kind === "done" && acc) afterTurn(acc);
   const focused = document.hasFocus();
@@ -842,8 +796,6 @@ function notify(ws: Workspace, view: TermView, kind: "done" | "input", title: st
     sendNotification({ title: title || wsName(ws), body: body || fallback });
   }
 }
-
-// ---------- Rendering ----------
 
 let renderQueued = false;
 function scheduleRender() {
@@ -862,7 +814,6 @@ function renderUsage() {
     : renderNoAccount();
 }
 
-/** Tells agents which workspace and tab every pane is in, when that changed */
 let sentNames = "";
 function syncPaneNames() {
   const names: Record<string, { workspace: string; tab: string; cwd: string }> = {};
@@ -902,7 +853,6 @@ function render() {
   });
   wsList.innerHTML = html;
   focusRenameInput(wsList);
-
 
   if (active) {
     $(".ws-title").textContent = wsName(active);
@@ -945,8 +895,6 @@ function focusRenameInput(root: HTMLElement) {
   }
 }
 
-// ---------- Renaming ----------
-
 function startRenameWs(ws: Workspace) {
   renamingWs = ws.id;
   sidebarHidden = false;
@@ -986,8 +934,6 @@ function wireRename(root: HTMLElement) {
   });
 }
 wireRename(wsList);
-
-// ---------- Interaction ----------
 
 wsList.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
@@ -1032,7 +978,6 @@ usageEl.addEventListener("click", (e) => {
   if (acc) refreshUsage(acc);
 });
 
-// Suppress the WebView's default context menu everywhere else
 document.addEventListener("contextmenu", (e) => {
   if (!(e.target as HTMLElement).closest("input")) e.preventDefault();
 });
@@ -1087,7 +1032,6 @@ const SHORTCUTS: [string, string][] = [
   ["Shift+Enter", "New line in Claude"],
 ];
 
-/** Start folder for new workspaces from the settings, otherwise the home folder */
 function startDir(): string {
   return settings.startDir.trim() || home;
 }
@@ -1153,12 +1097,10 @@ overlay.addEventListener("click", (e) => {
   const kinds: ShellSpec["kind"][] = ["wsl", "gitbash", "pwsh", "powershell", "cmd"];
   openMenu(
     kinds.map<MenuEntry>((k) => ({
-      // Missing shells stay in the list, greyed out, so it is clear they exist as a choice
       text: shellsAvailable[k] ? SHELL_NAMES[k] : `${SHELL_NAMES[k]} (not installed)`,
       icon: shellsAvailable[k] ? shellMark(k) : "",
       tip: shellsAvailable[k] ? SHELL_WARNING[k] : undefined,
       selected: k === shellKind,
-      // Missing WSL2 explains how to set it up
       enabled: shellsAvailable[k] || k === "wsl",
       action: () => {
         if (!shellsAvailable[k]) return showWslHint();
@@ -1195,7 +1137,6 @@ overlay.addEventListener("change", (e) => {
   saveSettings();
 });
 
-// Start folder is saved while typing: Escape closes the dialog without a change event
 overlay.addEventListener("input", (e) => {
   const el = e.target as HTMLInputElement;
   if (el.dataset.setting !== "startDir") return;
@@ -1260,8 +1201,6 @@ $(".side-resize").addEventListener("pointerdown", (e) => {
   h.addEventListener("pointerup", up);
 });
 
-// ---------- Keyboard shortcuts ----------
-
 function shortcutFor(e: KeyboardEvent): (() => void) | null {
   if (e.altKey || e.metaKey || !e.ctrlKey) return null;
   const k = e.key.toLowerCase();
@@ -1310,7 +1249,6 @@ function cycleTab(d: number) {
 window.addEventListener(
   "keydown",
   (e) => {
-    // With a menu open (e.g. the font size list), Escape only closes the menu
     if (e.key === "Escape" && !overlay.classList.contains("hidden") && !menuOpen()) {
       setOverlay(false);
       return;
@@ -1327,11 +1265,8 @@ window.addEventListener(
   true,
 );
 
-// ---------- Usage limits ----------
-
 async function refreshUsage(acc: Account) {
   const prev = usage.get(acc.id);
-  // After a 429, pause for ten minutes; every further request would extend the block
   if (prev?.limitedAt && Date.now() - prev.limitedAt < 10 * 60_000) return;
   usage.set(acc.id, { ...prev, loading: true });
   scheduleRender();
@@ -1340,7 +1275,6 @@ async function refreshUsage(acc: Account) {
   storeUsage();
 }
 
-/** Reads the limits the statusline wrote; true if they were newer than what is shown */
 async function readStatusline(acc: Account): Promise<boolean> {
   if (acc.kind === "codex") return false;
   const got = statuslineUsage(await invoke("read_statusline_limits", { configDir: acc.configDir }).catch(() => null));
@@ -1352,12 +1286,8 @@ async function readStatusline(acc: Account): Promise<boolean> {
   return true;
 }
 
-/**
- * After a Claude turn: take the limits from the statusline file (no API request). Without a
- * statusline that writes them, ask the API instead, at most once a minute per account.
- */
+/** Refreshes an account's limits after a Claude turn. */
 async function afterTurn(acc: Account) {
-  // the statusline runs right after the turn; give it a moment
   await new Promise((r) => setTimeout(r, 1500));
   if (await readStatusline(acc)) return;
   const u = usage.get(acc.id);
@@ -1368,8 +1298,6 @@ function storeUsage() {
   const ok = Object.fromEntries([...usage].filter(([, s]) => s.data).map(([id, s]) => [id, { data: s.data, fetchedAt: s.fetchedAt }]));
   localStorage.setItem(USAGE_STORE, JSON.stringify(ok));
 }
-
-// ---------- Accounts ----------
 
 async function loadAccounts() {
   const list = await invoke<Account[]>("list_accounts", { wslUncHome: wsl.uncHome, wslHome: wsl.home }).catch(() => []);
@@ -1405,11 +1333,9 @@ function showAddAccount(kind: "claude" | "codex" = "claude") {
   overlay.querySelector<HTMLInputElement>("[data-account-name]")!.focus();
 }
 
-/** Bash: install Claude Code first if it is missing (asks), then start it */
 const START_CLAUDE =
   "clear; command -v claude >/dev/null 2>&1 || { printf '\\nClaude Code is not installed yet. Install it now (curl -fsSL https://claude.ai/install.sh | bash)? [y/N] '; read a; [ \"$a\" = y ] && curl -fsSL https://claude.ai/install.sh | bash && export PATH=\"$HOME/.local/bin:$PATH\"; }; claude\r";
 
-/** `codex login` for a CODEX_HOME, in the pane's shell */
 function codexLogin(kind: ShellSpec["kind"], dir: string): string {
   if (kind === "pwsh" || kind === "powershell") return `$env:CODEX_HOME = '${dir.replace(/'/g, "''")}'; codex login\r`;
   if (kind === "cmd") return `set "CODEX_HOME=${dir}" && codex login\r`;
@@ -1434,7 +1360,6 @@ async function createAccount() {
     saveSettings();
     setOverlay(false);
     if (kind === "codex") {
-      // Codex runs on Windows: the workspace gets a Windows shell, whatever the setting says
       const shell = windowsShell();
       const cwd = startDir();
       const ws = createWorkspace({ cwd, customName: `${name} login`, root: { kind: "term", cwd, shell } });
@@ -1454,7 +1379,6 @@ async function createAccount() {
   }
 }
 
-/** Looks for the new account's credentials every few seconds until the login is done */
 function waitForLogin(id: string) {
   const started = Date.now();
   const timer = setInterval(async () => {
@@ -1482,7 +1406,6 @@ overlay.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && (e.target as HTMLElement).matches("[data-account-name]")) createAccount();
 });
 
-/** Whether an account may take over by itself when another reaches its limit (Codex: off by default) */
 function autoHandover(a: Account): boolean {
   return settings.autoHandover[a.id] ?? a.kind !== "codex";
 }
@@ -1528,8 +1451,6 @@ overlay.addEventListener("change", (e) => {
   loadAccounts();
 });
 
-// ---------- Save / load ----------
-
 let saveTimer = 0;
 function saveState() {
   clearTimeout(saveTimer);
@@ -1554,10 +1475,6 @@ function scheduleSave() {
   saveTimer = window.setTimeout(saveState, 400);
 }
 
-/**
- * Installing an update restarts shellrunner. Terminals in tmux keep running and get attached again;
- * only ask when Claude runs in a terminal that would end (no tmux, or not WSL).
- */
 function confirmRestart(): boolean {
   const claude = workspaces.some((ws) => allViews(ws).some((v) => v.kind === "term" && v.isClaude && !v.session));
   if (claude && !confirm("Installing the update restarts shellrunner. Claude runs in a terminal that will end (no tmux). Install now?")) return false;
@@ -1573,7 +1490,6 @@ async function boot() {
   windowsHome = env?.windowsHome ?? "~";
   pickShell();
   await loadAccounts();
-  // WSL2 was chosen but does not work (any more)
   if (!wsl.ok && settings.shell === "wsl") showWslHint();
   initTooltips();
   startUpdateChecks($(".update-bar"), confirmRestart);
@@ -1582,7 +1498,6 @@ async function boot() {
   try {
     saved = JSON.parse(localStorage.getItem(STORE) ?? "{}");
   } catch {}
-  // Terminals that kept running in tmux (after an update, a restart or a reload)
   const tmux =
     shellsAvailable.wsl
       ? await invoke<{ available: boolean; sessions: { name: string; path: string }[] }>("tmux_sessions", { distro: wsl.distro }).catch(() => null)
@@ -1593,15 +1508,12 @@ async function boot() {
     ? saved.workspaces
     : [{ customName: null, accountId: claudeAccounts()[0]?.id ?? "", cwd: startDir() }];
   for (const w of list) createWorkspace({ ...w, activate: false });
-  // Sessions no saved pane knows (e.g. created right before a crash): show them instead of
-  // leaving agents running unseen
   const known = new Set(workspaces.flatMap((w) => allViews(w)).map((v) => (v.kind === "term" ? v.session : undefined)));
   for (const s of tmux?.sessions ?? []) {
     if (known.has(s.name)) continue;
     createWorkspace({ activate: false, cwd: s.path, root: { kind: "term", cwd: s.path, session: s.name } });
   }
   activate(workspaces[Math.min(saved.active ?? 0, workspaces.length - 1)]);
-  // Agents in shellrunner's terminals talk to each other and hand over between accounts
   startAgents(shellsAvailable.wsl && wsl.distro && wsl.uncHome && wsl.home ? { distro: wsl.distro, uncHome: wsl.uncHome, home: wsl.home } : null, {
       accounts: () => accounts,
       allAccounts: () => allAccounts,
@@ -1612,13 +1524,10 @@ async function boot() {
       onMessage: (m) => {
         const to = termByPane(m.pane);
         if (!to) return;
-        // The sender by its workspace's name, not its pane id
         const sender = termByPane(m.from);
         const ws = sender ? wsName(sender.ws) : m.fromName;
         const name = m.from === "codex" ? "Codex" : ws ? `${ws} (${m.fromAccount})` : m.fromAccount || m.from;
         if (m.kind === "codex") {
-          // Codex has no hooks: the message itself is typed into its pane
-          // Typed only while Codex still runs there: never into the shell after it quit
           to.view.typeLine(`[shellrunner] Message from ${name}: ${m.text} (answer with the shellrunner send_message tool, to: "${m.from}")`, async () => {
             const st = await paneState(m.pane);
             return st?.kind === "codex" && st.status !== "ended";
@@ -1626,9 +1535,6 @@ async function boot() {
           notify(to.ws, to.view, "input", `Message for Codex from ${name}`, m.text.slice(0, 200));
           return;
         }
-        // Claude: its hooks hand the message over. An idle Claude (status from its hooks) is woken
-        // with a short line, unless the user has a draft there or typed since it became idle, or
-        // a takeover runs in the pane (a Claude at its limit is not woken).
         const wake = m.status === "idle" && !isTakingOver(m.pane) && to.view.canWake(m.since);
         const hint = m.status === "working" ? "Claude gets it at the end of its turn" : wake ? "Delivered to Claude" : "Claude gets it with your next prompt";
         to.view.showMessage(`From ${name}`, m.text, hint);
@@ -1645,21 +1551,15 @@ async function boot() {
       },
     });
 
-  // Limits load once on start. Show the last known ones right away and only refetch when they
-  // are older than a minute: fetching on every reload quickly leads to 429 (too many requests).
   try {
     for (const [id, st] of Object.entries(JSON.parse(localStorage.getItem(USAGE_STORE) ?? "{}") as Record<string, UsageState>)) usage.set(id, st);
   } catch {}
-  // The statusline file costs no request: prefer it, ask the API only when it is missing or old
   for (const a of accounts) {
     await readStatusline(a);
     const u = usage.get(a.id);
     if (!u?.fetchedAt || Date.now() - u.fetchedAt > 60_000) refreshUsage(a);
   }
-  // While Claude runs, the statusline keeps the file fresh; reading it is free
   setInterval(() => accounts.forEach(readStatusline), 15_000);
-  // Every 5 minutes every account is brought up to date: from its statusline file if that is
-  // fresh, otherwise from the API (accounts nobody uses right now)
   setInterval(async () => {
     for (const a of accounts) {
       await readStatusline(a);
@@ -1692,7 +1592,6 @@ async function boot() {
 
 boot();
 
-// Dev builds only: lets a test script drive panes over the WebView's debug port
 if (import.meta.env.DEV)
   Object.assign(window, {
     __shellrunnerTest: {
@@ -1707,7 +1606,6 @@ if (import.meta.env.DEV)
             .filter((v): v is TermView => v.kind === "term")
             .map((v) => ({ ws: wsName(ws), pane: v.pane, busy: v.busy, claude: v.isClaude, draft: v.hasDraft, title: v.title })),
         ),
-      /** Types like a user: through xterm's input, so draft tracking sees it */
       type: (pane: string, text: string) => termByPane(pane)?.view.term.input(text, true),
       screen(pane: string, lines = 40): string {
         const t = termByPane(pane)?.view.term;

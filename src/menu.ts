@@ -1,7 +1,3 @@
-// Context menu in the app's design (component .menu in styles/components.css).
-// Embedded browsers are native windows and would sit on top: while the menu is open,
-// the browsers it covers are hidden.
-
 import { setOccluder } from "./browser";
 
 export type MenuEntry =
@@ -12,9 +8,7 @@ export type MenuEntry =
       hint?: string;
       enabled?: boolean;
       danger?: boolean;
-      /** The current value in a select field: highlighted instead of a check mark */
       selected?: boolean;
-      /** Tooltip on hover */
       tip?: string;
     }
   | "-";
@@ -29,7 +23,6 @@ export function menuOpen(): boolean {
   return current !== null;
 }
 
-/** width: menu at least as wide as its trigger (select fields); wider options grow it to the left */
 export function openMenu(items: MenuEntry[], at: { x: number; y: number; width?: number }) {
   closeMenu();
   const el = document.createElement("div");
@@ -39,7 +32,6 @@ export function openMenu(items: MenuEntry[], at: { x: number; y: number; width?:
   el.setAttribute("role", "menu");
 
   const buttons: HTMLButtonElement[] = [];
-  // Lists without icons (select fields) get no empty icon column
   const anyIcon = items.some((i) => i !== "-" && i.icon);
   for (const item of items) {
     if (item === "-") {
@@ -112,15 +104,11 @@ export function openMenu(items: MenuEntry[], at: { x: number; y: number; width?:
   window.addEventListener("blur", onBlur);
   window.addEventListener("resize", onBlur);
 
-  // Attach invisibly, measure, then keep it inside the window
   el.style.visibility = "hidden";
   document.body.appendChild(el);
-  // Layout size, not getBoundingClientRect: a transform (e.g. in the opening animation) would
-  // change the measured size and shift the menu once it ends
   const width = el.offsetWidth;
   const height = el.offsetHeight;
   const margin = 6;
-  // A menu wider than its trigger keeps its right edge under the trigger's right edge
   const left = at.width && width > at.width ? at.x + at.width - width : at.x;
   const x = Math.min(left, window.innerWidth - width - margin);
   const y = at.y + height > window.innerHeight - margin ? Math.max(margin, at.y - height) : at.y;

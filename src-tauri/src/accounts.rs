@@ -1,10 +1,3 @@
-//! Claude accounts (one config folder each: ~/.claude, ~/.claude2, ~/.claude-xyz), Codex accounts
-//! (one CODEX_HOME each: ~/.codex, ~/.codex-xyz, see codex.rs) and their usage limits (5 h / 7 days).
-//!
-//! The limits come from the same endpoint Claude Code uses for /usage.
-//! shellrunner only reads the access token from `.credentials.json` and never refreshes it:
-//! that is left to Claude Code, so the two never rotate each other's refresh token away.
-
 use serde::Serialize;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -17,15 +10,9 @@ const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
 pub struct Account {
     id: String,
     name: String,
-    /// claude or codex
     kind: &'static str,
-    /// Where the folder lives: windows (user folder) or wsl (Linux home). Sessions are shared
-    /// between the accounts of one home only.
     home: &'static str,
-    /// Folder with the credentials (for the limits), as a Windows path
     config_dir: String,
-    /// The same account in WSL as CLAUDE_CONFIG_DIR, e.g. /home/max/.claude2;
-    /// logged in on Windows only: /mnt/c/Users/max/.claude2. None = Linux default (~/.claude)
     linux_config_dir: Option<String>,
     is_default: bool,
     subscription: Option<String>,
@@ -76,7 +63,6 @@ pub(crate) fn is_config_dir(name: &str) -> bool {
         })
 }
 
-/// Config folders with credentials in a home folder: (folder name, path)
 pub(crate) fn scan(home: &Path) -> Vec<(String, PathBuf)> {
     let Ok(entries) = std::fs::read_dir(home) else {
         return Vec::new();
@@ -92,7 +78,7 @@ pub(crate) fn scan(home: &Path) -> Vec<(String, PathBuf)> {
         .collect()
 }
 
-/// Windows path as seen from WSL (drives under /mnt), e.g. C:\Users\max → /mnt/c/Users/max
+/// A Windows path as WSL sees it: `C:\x` becomes `/mnt/c/x`.
 pub(crate) fn drvfs_path(path: &Path) -> Option<String> {
     let s = path.to_str()?;
     let mut chars = s.chars();
@@ -107,20 +93,14 @@ pub(crate) fn drvfs_path(path: &Path) -> Option<String> {
     ))
 }
 
-/// Accounts from the Windows home (preferred: Claude Code runs best in PowerShell 7 and Git Bash)
-/// and accounts that only exist in the WSL home, then the Codex accounts.
-/// `wsl_unc_home` is the Linux home as a Windows path, `wsl_home` the same folder as a Linux path.
-/// Async, so reading over \\wsl.localhost does not block the main thread.
 #[tauri::command]
 pub async fn list_accounts(
     wsl_unc_home: Option<String>,
     wsl_home: Option<String>,
 ) -> Result<Vec<Account>, String> {
     let linux_home = wsl_home.filter(|h| h.starts_with('/'));
-    // (folder name, Windows path, CLAUDE_CONFIG_DIR in WSL, home)
     let mut found: Vec<(String, PathBuf, Option<String>, &'static str)> = Vec::new();
     for (name, path) in scan(&home()?) {
-        // In WSL the same folder via /mnt, so the terminal and the limits belong to one account
         let linux = linux_home.as_ref().and_then(|_| drvfs_path(&path));
         found.push((name, path, linux, "windows"));
     }
@@ -129,7 +109,6 @@ pub async fn list_accounts(
             if found.iter().any(|(n, ..)| *n == name) {
                 continue;
             }
-            // ~/.claude is the default in WSL, so CLAUDE_CONFIG_DIR stays unset
             let linux = linux_home
                 .as_ref()
                 .filter(|_| name != ".claude")
@@ -223,7 +202,6 @@ pub async fn fetch_usage(config_dir: String) -> Result<Usage, String> {
     })
 }
 
-/// Limits of a Codex account (CODEX_HOME), in the same shape as Claude's
 #[tauri::command]
 pub async fn fetch_codex_usage(config_dir: String) -> Result<Usage, String> {
     let [five, week] = crate::codex::fetch_usage(Path::new(&config_dir)).await?;
@@ -239,9 +217,6 @@ pub async fn fetch_codex_usage(config_dir: String) -> Result<Usage, String> {
     })
 }
 
-/// Limits as Claude Code last passed them to the statusline, if the statusline writes them
-/// to `shellrunner-limits.json` in the config folder: `{"at": <unix seconds>, "rate_limits": {…}}`.
-/// Costs no API request, so it can be read as often as needed.
 #[tauri::command]
 pub async fn read_statusline_limits(config_dir: String) -> Option<Value> {
     let text = std::fs::read_to_string(Path::new(&config_dir).join(STATUSLINE_FILE)).ok()?;
@@ -258,7 +233,6 @@ pub struct NewAccount {
     linux_config_dir: Option<String>,
 }
 
-/// A name in lowercase letters, digits and dashes
 pub(crate) fn slug(name: &str) -> Option<String> {
     let mut slug = String::new();
     for c in name.trim().chars() {
@@ -272,13 +246,10 @@ pub(crate) fn slug(name: &str) -> Option<String> {
     (!slug.is_empty()).then(|| slug.to_string())
 }
 
-/// Folder name for a new Claude account: ".claude-" plus the name as a slug
 fn folder_for(name: &str) -> Option<String> {
     slug(name).map(|s| format!(".claude-{s}"))
 }
 
-/// Creates the config folder for a new account in the Windows home. Claude Code fills it when
-/// the user logs in with CLAUDE_CONFIG_DIR set to it, Codex with CODEX_HOME (`codex login`).
 #[tauri::command]
 pub async fn create_account(
     name: String,

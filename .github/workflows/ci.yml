@@ -10,7 +10,6 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # Only PRs cancel older runs: on main every commit needs its own result, the release waits for it
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -40,5 +39,4 @@ jobs:
         working-directory: src-tauri
       - run: cargo test
         working-directory: src-tauri
-      # Production build without installers: needs no signing key
       - run: pnpm tauri build --no-bundle

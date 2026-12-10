@@ -1,16 +1,10 @@
-//! WSL2: shellrunner prefers to run terminals as bash in the default distro.
-//! Checks whether WSL2 is usable and finds the Linux home folder.
-
 use serde::Serialize;
 use std::io::{ErrorKind, Read};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-/// Internal distros of other programs, never used as a work environment
 const INTERNAL: [&str; 3] = ["docker-desktop", "podman-machine", "rancher-desktop"];
 
-/// How long a call to wsl.exe may take (including a cold start of the VM).
-/// If the WSL service hangs, shellrunner still starts, then with Git Bash or PowerShell.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Serialize, Clone, Default)]
@@ -18,13 +12,9 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 pub struct WslInfo {
     ok: bool,
     distro: Option<String>,
-    /// Linux path, e.g. /home/max
     home: Option<String>,
-    /// The same folder as a Windows path, e.g. \\wsl.localhost\Ubuntu\home\max
     unc_home: Option<String>,
-    /// What is missing, for the notice to the user
     problem: Option<String>,
-    /// Command that fixes the problem
     fix: Option<String>,
 }
 
@@ -41,7 +31,6 @@ pub(crate) fn wsl(args: &[&str]) -> std::io::Result<Output> {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     let mut child = cmd.spawn()?;
-    // Read the output alongside, so a full pipe does not stall wsl.exe
     let mut stdout = child.stdout.take().ok_or(ErrorKind::BrokenPipe)?;
     let reader = std::thread::spawn(move || {
         let mut buf = Vec::new();
@@ -71,7 +60,6 @@ fn timed_out(res: &std::io::Result<Output>) -> bool {
     res.as_ref().is_err_and(|e| e.kind() == ErrorKind::TimedOut)
 }
 
-/// `wsl.exe -l -v` writes UTF-16LE
 fn decode(bytes: &[u8]) -> String {
     if bytes.len() >= 2 && bytes.iter().skip(1).step_by(2).take(8).all(|b| *b == 0) {
         let u16s: Vec<u16> = bytes
@@ -103,8 +91,6 @@ fn parse_list(text: &str) -> Vec<Distro> {
             let default = line.starts_with('*');
             let mut cols = line.trim_start_matches('*').split_whitespace();
             let name = cols.next()?.to_string();
-            // Last column: the state is localized and may be several words
-            // (German: "Wird ausgeführt")
             let version = cols.last().unwrap_or("").to_string();
             Some(Distro {
                 name,
@@ -131,7 +117,6 @@ fn detect() -> WslInfo {
     }
     let list = match list {
         Ok(out) if out.status.success() => decode(&out.stdout),
-        // `wsl -l -v` also fails when no distro is installed
         _ => return problem("WSL or a Linux distro is missing.", "wsl --install"),
     };
     let distros = parse_list(&list);
@@ -157,7 +142,6 @@ fn detect() -> WslInfo {
         "-e",
         "sh",
         "-c",
-        // `|| true`: if bash is missing, show the notice below instead of "could not be started"
         r#"echo "$HOME"; wslpath -w "$HOME"; command -v bash || true"#,
     ]);
     if timed_out(&probe) {

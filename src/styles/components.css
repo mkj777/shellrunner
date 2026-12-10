@@ -1,6 +1,3 @@
-/* shellrunner components: building blocks used in more than one place. Docs: docs/design-system.md */
-
-/* ---------- Icon button ---------- */
 .ib {
   display: inline-grid;
   place-items: center;
@@ -20,7 +17,6 @@
 .ib.sm svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 .ib.narrow { width: 16px; margin-left: calc(-1 * var(--space-2)); }
 
-/* ---------- Text button ---------- */
 .btn {
   height: 28px;
   padding: 0 var(--space-6);
@@ -37,7 +33,6 @@
 .btn.sm { height: 24px; padding: 0 var(--space-4); font-size: var(--text-sm); }
 .btn:disabled { opacity: .5; pointer-events: none; }
 
-/* Small close button in lists and tabs */
 .xb {
   display: grid;
   place-items: center;
@@ -51,7 +46,6 @@
 }
 .xb:hover { background: var(--color-bg-control-hover); color: var(--color-text); }
 
-/* ---------- Input ---------- */
 .input {
   min-width: 0;
   padding: 1px var(--space-3);
@@ -65,7 +59,6 @@
 }
 .input:focus { border-color: var(--color-accent); }
 
-/* ---------- Small indicators ---------- */
 .kbd {
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-xs);
@@ -94,7 +87,6 @@
 .dot.unread { background: var(--color-accent); }
 .dot.busy { background: var(--color-claude); animation: pulse 1.2s ease-in-out infinite; }
 
-/* ---------- Card ---------- */
 .card {
   padding: 9px var(--space-6) var(--space-5);
   border-radius: var(--radius-lg);
@@ -103,7 +95,6 @@
 }
 .card:hover { background: var(--color-bg-raised-hover); }
 
-/* ---------- Context menu ---------- */
 .menu {
   position: fixed;
   z-index: var(--z-menu);
@@ -118,7 +109,6 @@
   outline: none;
   animation: menu-in var(--duration-fast) var(--ease-out);
 }
-/* ---------- Tooltip ---------- */
 .tooltip {
   position: fixed;
   z-index: var(--z-tooltip);
@@ -160,7 +150,6 @@
 .menu-item:disabled .menu-icon { color: var(--color-text-faint); }
 .menu-sep { height: 1px; margin: var(--space-2) var(--space-3); background: var(--color-border-overlay); }
 
-/* ---------- Dialog ---------- */
 .overlay {
   position: absolute;
   inset: 0;
@@ -184,7 +173,6 @@
 .field { display: flex; align-items: center; justify-content: space-between; gap: var(--space-7); min-height: 32px; }
 .field > span { color: var(--color-text); }
 
-/* Select: button with value and chevron; the list is the context menu (openMenu) */
 .select-trigger {
   display: inline-flex;
   align-items: center;
@@ -200,7 +188,6 @@
   font-size: var(--text-md);
 }
 .select-trigger svg { flex: none; color: var(--color-text-muted); }
-/* Marks in front of a choice: fine (green) or works but not recommended (orange, reason on hover) */
 .ok-mark, .warn-mark { display: inline-grid; place-items: center; flex: none; }
 .ok-mark, .ok-mark svg, .select-trigger .ok-mark svg, .menu-item .ok-mark svg { color: var(--color-success); }
 .warn-mark, .warn-mark svg, .select-trigger .warn-mark svg, .menu-item .warn-mark svg { color: var(--color-caution); }
@@ -209,7 +196,6 @@
 .select-trigger:hover { background: var(--color-bg-hover); }
 .select-trigger:focus-visible { outline: none; border-color: var(--color-accent); box-shadow: 0 0 0 2px var(--color-accent-ring); }
 
-/* Input with an attached button, e.g. path + choose folder */
 .input-group {
   display: flex;
   flex: 0 1 280px;
@@ -245,7 +231,6 @@
 }
 .input-group button:hover { background: var(--color-bg-hover); color: var(--color-text); }
 
-/* Toggle */
 .toggle {
   appearance: none;
   position: relative;
@@ -273,20 +258,16 @@
 .toggle:focus-visible, .select:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .dialog p { margin: var(--space-6) 0 0; font-size: var(--text-sm); }
 
-/* ---------- Motion ---------- */
 @keyframes pulse { 50% { opacity: .35; } }
 @keyframes spin { to { transform: rotate(360deg); } }
-@keyframes menu-in { from { opacity: 0; } } /* fade only: a moving or scaling menu makes its icons jump */
+@keyframes menu-in { from { opacity: 0; } }
 
-/* Account rows in the settings: name, then one toggle column each (sidebar, takes over) */
 .account-row { display: grid; grid-template-columns: 1fr 72px 72px; align-items: center; gap: var(--space-4); min-height: 32px; }
 .account-row > span { display: flex; justify-content: center; }
 .account-head { min-height: 0; font-size: var(--text-xs); color: var(--color-text-muted); }
 
-/* Two or three buttons as one choice; the chosen one is .primary */
 .segmented { display: inline-flex; gap: var(--space-2); }
 
-/* Messages from other agents at the top right of a terminal, until Claude reads them */
 .pane-msgs { position: absolute; top: var(--space-4); right: var(--space-4); z-index: 5; display: flex; flex-direction: column; gap: var(--space-3); width: min(340px, calc(100% - 2 * var(--space-4))); pointer-events: none; }
 .pane-msg { pointer-events: auto; padding: var(--space-4) var(--space-5); border: 1px solid var(--color-border-overlay); border-radius: var(--radius-md); background: var(--color-bg-overlay); box-shadow: var(--shadow-overlay); font-size: var(--text-sm); }
 .pane-msg-head { display: flex; align-items: center; gap: var(--space-3); }

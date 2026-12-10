@@ -1,14 +1,3 @@
-//! Agents talking to each other and handing work over between accounts, for every shell
-//! (PowerShell, Git Bash, cmd, WSL).
-//!
-//! Claude Code runs shellrunner's helper as hook and MCP server (agent_cli.rs); they meet on the bus
-//! (bus.rs). shellrunner sets everything up on start (install.rs) and watches the bus's events: messages
-//! reach Claude only through its hooks, the UI shows them in the receiving pane until then. shellrunner
-//! types into a pane only for a takeover: it ends the pane's Claude with /exit and starts the next
-//! one in the same pane, either
-//! `claude --resume <session>` on another Claude account (the whole context stays) or `codex`
-//! with a pointer to the transcript. Which account takes over is decided in the UI (agents.ts).
-
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::HashSet;
@@ -23,7 +12,6 @@ use crate::pty::{Family, PtyState};
 #[derive(Default)]
 pub struct AgentState {
     started: AtomicBool,
-    /// Panes with a takeover in progress: a second one would type into the first one's Claude
     taking_over: Mutex<HashSet<String>>,
 }
 
@@ -35,7 +23,6 @@ pub struct WslHomeArg {
     home: String,
 }
 
-/// Sets up the accounts and watches the bus; later calls (a reload of the UI) keep it running
 #[tauri::command]
 pub fn agents_start(
     app: AppHandle,
@@ -54,8 +41,6 @@ pub fn agents_start(
         unc_home: w.unc_home.into(),
         home: w.home,
     });
-    // Dev builds only install when there is no helper yet: they would replace the installed
-    // app's helper with a debug build on every start otherwise
     if !cfg!(debug_assertions) || !crate::install::helper_path().is_file() {
         std::thread::spawn(move || {
             for line in crate::install::install(wsl) {
@@ -69,9 +54,7 @@ pub fn agents_start(
 
 fn watch(app: AppHandle) {
     let bus = Bus::new(bus::own_bus());
-    // Pane files and inboxes of panes that are gone (Windows panes get a new id on every start)
     bus.clean(Duration::from_secs(3 * 86_400));
-    // Events from while shellrunner was not running are too old to act on
     if let Ok(entries) = std::fs::read_dir(bus.dir.join("events")) {
         for e in entries.flatten() {
             let old = e
@@ -100,7 +83,6 @@ fn watch(app: AppHandle) {
     }
 }
 
-/// A pane's state on the bus: the UI asks right before it types into the pane
 #[tauri::command]
 pub fn agents_pane(pane: String) -> Option<bus::PaneState> {
     if !bus::valid_id(&pane) {
@@ -109,7 +91,6 @@ pub fn agents_pane(pane: String) -> Option<bus::PaneState> {
     Bus::new(bus::own_bus()).pane(&pane)
 }
 
-/// The UI tells agents where each pane sits (workspace and tab names)
 #[tauri::command]
 pub fn agents_names(
     webview: tauri::Webview,
@@ -130,19 +111,14 @@ pub fn agents_names(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Target {
-    /// claude or codex
     kind: String,
     name: String,
-    /// Windows path of the account folder
     config_dir: Option<String>,
-    /// The same in WSL (null: the Linux default ~/.claude)
     linux_config_dir: Option<String>,
     is_default: bool,
-    /// limit or handover
     reason: String,
 }
 
-/// Continues a pane's session on another account, in the same pane
 #[tauri::command]
 pub fn agents_takeover(
     app: AppHandle,
@@ -193,8 +169,6 @@ fn takeover(app: &AppHandle, pane: &str, target: &Target) -> Result<(), String> 
         .clone()
         .filter(|s| bus::valid_session_id(s))
         .ok_or("shellrunner does not know this session")?;
-    // A requested handover waits until the turn is over. A turn the user interrupted (Esc) runs no
-    // Stop hook: its transcript then ends with the interruption.
     let until = Instant::now() + Duration::from_secs(15 * 60);
     while st.status == "working" && Instant::now() < until {
         if st.transcript.as_deref().is_some_and(interrupted) {
@@ -231,7 +205,6 @@ fn takeover(app: &AppHandle, pane: &str, target: &Target) -> Result<(), String> 
              is in the JSONL transcript {transcript}; read the end of it to see where it \
              stopped.{last}{note} Continue the task in this folder."
         );
-        // The default account (~/.codex) runs without CODEX_HOME
         let dir = target
             .config_dir
             .clone()
@@ -256,9 +229,6 @@ fn takeover(app: &AppHandle, pane: &str, target: &Target) -> Result<(), String> 
         )
     };
 
-    // End this Claude; its SessionEnd hook marks the pane as ended. The Stop hook runs before
-    // Claude takes input again, so give it a moment; if /exit got lost, clear the input (Ctrl+C
-    // empties a non-empty input) and try again.
     if st.status != "ended" {
         std::thread::sleep(Duration::from_millis(1500));
         let ended = || bus.pane(pane).is_some_and(|p| p.status == "ended");
@@ -290,7 +260,6 @@ fn takeover(app: &AppHandle, pane: &str, target: &Target) -> Result<(), String> 
         if !done {
             return Err("Claude did not exit".into());
         }
-        // Let the shell print its prompt
         std::thread::sleep(Duration::from_millis(1000));
     }
     let mut st = bus.pane(pane).unwrap_or(st);
@@ -302,7 +271,6 @@ fn takeover(app: &AppHandle, pane: &str, target: &Target) -> Result<(), String> 
     pty.write_pane(pane, "\r")
 }
 
-/// The transcript's last entry is the user interrupting the turn (Esc), so no Stop hook comes
 fn interrupted(transcript: &str) -> bool {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(mut f) = std::fs::File::open(transcript) else {
@@ -319,7 +287,7 @@ fn interrupted(transcript: &str) -> bool {
         .is_some_and(|l| l.contains("[Request interrupted by user"))
 }
 
-/// One line for the pane's shell: change to `cwd`, set (or clear) `var` for this program, run it
+/// Shell line that changes to `cwd`, sets or clears `var` and runs the program.
 pub fn command_line(
     family: Family,
     cwd: Option<&str>,
@@ -327,8 +295,6 @@ pub fn command_line(
     value: Option<&str>,
     argv: &[String],
 ) -> String {
-    // The line is typed into the shell: a line break would run it early, other control characters
-    // act as keys (Tab completes, Ctrl+C or Ctrl+U drop what was typed, Esc starts a sequence)
     let flat = |s: &str| -> String {
         s.chars()
             .map(|c| if c.is_control() { ' ' } else { c })
@@ -349,8 +315,6 @@ pub fn command_line(
             out
         }
         Family::Pwsh => {
-            // Typographic quotes count as quotes in PowerShell; double quotes get lost on the
-            // way to native programs in Windows PowerShell 5
             let q = |s: &str| {
                 format!(
                     "'{}'",
@@ -361,7 +325,6 @@ pub fn command_line(
             };
             let mut out = String::new();
             if let Some(c) = cwd {
-                // Stop: without the folder the session cannot be resumed (bash and cmd use &&)
                 out.push_str(&format!(
                     "Set-Location -LiteralPath {} -ErrorAction Stop; ",
                     q(c)

@@ -1,45 +1,37 @@
-/* shellrunner design tokens. The single source for colors, spacing, radii, type and depth.
-   Components and layout use only these variables. Docs: docs/design-system.md */
-
 :root {
-  /* Surfaces, back to front */
-  --color-bg-canvas: #1e1e1e;        /* terminal, main area */
-  --color-bg-sidebar: #232325;       /* sidebar, active tab */
-  --color-bg-raised: #2b2b2e;        /* cards */
+  --color-bg-canvas: #1e1e1e;
+  --color-bg-sidebar: #232325;
+  --color-bg-raised: #2b2b2e;
   --color-bg-raised-hover: #303034;
-  --color-bg-overlay: #2c2c2f;       /* menus, dialogs */
+  --color-bg-overlay: #2c2c2f;
   --color-bg-input: #1b1b1d;
   --color-bg-hover: #2e2e31;
   --color-bg-hover-subtle: rgba(255, 255, 255, .04);
   --color-bg-selected: #353538;
-  --color-bg-control-hover: #45454a; /* small close buttons */
-  --color-bg-track: #3a3a3e;         /* empty bars, counters */
+  --color-bg-control-hover: #45454a;
+  --color-bg-track: #3a3a3e;
   --color-bg-backdrop: rgba(0, 0, 0, .45);
 
-  /* Lines */
-  --color-border-subtle: #333336;    /* separators between bars */
-  --color-border-window: #3a3a3d;    /* window border */
-  --color-border-overlay: #424246;   /* border of menus and dialogs */
-  --color-divider: rgba(255, 255, 255, .1); /* between split panes */
+  --color-border-subtle: #333336;
+  --color-border-window: #3a3a3d;
+  --color-border-overlay: #424246;
+  --color-divider: rgba(255, 255, 255, .1);
 
-  /* Text */
   --color-text: #e6e6e8;
   --color-text-secondary: #b9b9be;
   --color-text-muted: #8e8e93;
   --color-text-faint: #5a5a5f;
   --color-text-on-accent: #ffffff;
 
-  /* Meaning */
-  --color-accent: #3d8bfd;           /* selection, focus, unread */
-  --color-accent-ring: rgba(61, 139, 253, .25); /* focus ring around fields */
-  --color-success: #3fb950;          /* limit < 50 % */
-  --color-warning: #f0b232;          /* limit 50–84 % */
-  --color-danger: #f0605a;           /* limit from 85 %, delete */
-  --color-claude: #d97757;           /* Claude is working */
-  --color-caution: #f08a3e;          /* works, but not recommended (warning sign) */
-  --color-window-close: #c42b1c;     /* Windows close red */
+  --color-accent: #3d8bfd;
+  --color-accent-ring: rgba(61, 139, 253, .25);
+  --color-success: #3fb950;
+  --color-warning: #f0b232;
+  --color-danger: #f0605a;
+  --color-claude: #d97757;
+  --color-caution: #f08a3e;
+  --color-window-close: #c42b1c;
 
-  /* Spacing: 2 px grid */
   --space-1: 2px;
   --space-2: 4px;
   --space-3: 6px;
@@ -49,14 +41,12 @@
   --space-7: 16px;
   --space-8: 20px;
 
-  /* Radii */
-  --radius-xs: 4px;   /* counters, key hints */
-  --radius-sm: 6px;   /* small buttons, inputs, menu items */
-  --radius-md: 8px;   /* list items, menus */
-  --radius-lg: 10px;  /* cards */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
   --radius-window: 12px;
 
-  /* Type */
   --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
   --text-2xs: 10.5px;
@@ -70,7 +60,6 @@
   --weight-semibold: 600;
   --weight-bold: 700;
 
-  /* Sizes */
   --size-titlebar: 36px;
   --size-tabbar: 30px;
   --size-control: 28px;
@@ -79,15 +68,12 @@
   --size-icon: 16px;
   --size-icon-sm: 14px;
 
-  /* Depth */
   --shadow-overlay: 0 12px 32px rgba(0, 0, 0, .45), 0 2px 6px rgba(0, 0, 0, .3);
 
-  /* Motion */
   --duration-fast: .12s;
   --duration-base: .2s;
   --ease-out: cubic-bezier(.2, .8, .2, 1);
 
-  /* Layers */
   --z-divider: 2;
   --z-sidebar-resize: 5;
   --z-window-resize: 50;

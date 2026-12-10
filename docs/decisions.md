@@ -66,3 +66,4 @@
 - 2026-12-10 After a restart agent sessions are only resumed; nothing continues on its own.
 - 2026-12-10 The first start offers to add the permissions for shellrunner's agent tools.
 - 2026-12-10 The app is called shellrunner everywhere, repository and folder included, with no code for earlier names.
+- 2026-12-10 Code comments only say briefly what a function does; decisions and approaches are not written into the code.
