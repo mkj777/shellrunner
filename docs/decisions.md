@@ -83,3 +83,8 @@
 - 2026-12-10 "Newer" for an entry of a settings file is when its value was first seen, not the time of the file, which Claude Code rewrites often.
 - 2026-12-10 Whether a paired device is a phone or a computer is fixed at pairing, so a phone can never ask for the setup.
 - 2026-12-10 Setup sync leaves what it cannot read alone on both sides; only a missing file or entry counts as deleted.
+- 2026-12-10 The window is built with React, Base UI and Tailwind instead of framework-free TypeScript, so that new features share accessible components and tokens.
+- 2026-12-10 Base UI is used for interactive controls only; layout and domain views are plain elements.
+- 2026-12-10 The UI is split into domain, infra, app, ui and features; terminal and browser views stay plain DOM.
+- 2026-12-10 Brand: graphite surfaces, one signal lime, the 2 px cursor bar for selection, mono micro labels; the app icon follows it.
+- 2026-12-10 Claude and Codex are shown with their icons from LobeHub Icons, the one exception to Lucide besides the own mark.

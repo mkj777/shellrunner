@@ -70,4 +70,4 @@ The pipeline checks, builds, signs and publishes the release. Installed apps the
 
 ## Thanks
 
-Inspired by cmux for macOS. Icons by [Lucide](https://lucide.dev), terminal by [xterm.js](https://xtermjs.org), built with [Tauri](https://tauri.app).
+Inspired by cmux for macOS. Icons by [Lucide](https://lucide.dev) and [LobeHub](https://github.com/lobehub/lobe-icons), components by [Base UI](https://base-ui.com), terminal by [xterm.js](https://xtermjs.org), built with [Tauri](https://tauri.app).

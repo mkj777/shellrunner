@@ -428,14 +428,16 @@ computer without copying them.
 
 ## 6. Design Considerations
 
-- Dark and calm, one accent color, flat panes separated by thin lines, Lucide icons only.
+- Dark and calm, one brand accent, flat sections separated by thin lines, no cards in the sidebar;
+  tokens, components and brand as in `design-system.md`. Lucide icons, plus the Claude and Codex icons.
+- Interactive controls are built on Base UI and Tailwind; layout and domain views do not need it.
 - macOS uses its own window buttons, Cmd shortcuts and key hints.
 - The iOS app is built around one list: computers, their workspaces, and which agent is waiting. One
   tap opens the chat.
 
 ## 7. Technical Considerations
 
-- Tauri 2, Rust, TypeScript without a framework, xterm.js, `portable-pty` (ConPTY on Windows).
+- Tauri 2, Rust, React with TypeScript, Base UI, Tailwind, xterm.js, `portable-pty` (ConPTY on Windows).
 
 - WKWebView on macOS differs from WebView2: terminal rendering and child web views are early risks.
 

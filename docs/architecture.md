@@ -4,7 +4,7 @@ shellrunner is one program with several modes. A background process, the **sessi
 everything that must survive; the Tauri window and, later, the phone are its clients.
 
 ```
-shellrunner            window (Tauri 2, WebView2 / WKWebView, TypeScript, xterm.js)
+shellrunner            window (Tauri 2, WebView2 / WKWebView, React, xterm.js)
         │  named pipe / Unix socket
 shellrunner host       session host: terminals, layout, accounts, limits, agents, remote access
         │  ConPTY / pty                                   │  WebSocket over Tailscale
@@ -46,17 +46,21 @@ the helper, `endpoint` prints the pipe or socket name.
 
 ## UI (`src`)
 
-| File | Purpose |
+React with Base UI and Tailwind, in layers that only depend downwards:
+
+| Folder | Purpose |
 | --- | --- |
-| `main.ts` | Draws the state the host sends (sidebar, splits, tabs) and sends what the user does. Only the sidebar, the active workspace and the focused pane are the window's own. |
-| `host.ts` | Protocol client and state types. |
-| `terminal.ts` | `TermView`: xterm.js showing one terminal of the host; copy, paste, dropped files, links. |
-| `browser.ts` | `BrowserView`: address bar and the placeholder the native WebView is laid over. |
-| `dialogs.ts` | Settings, add account, first-start setup, pairing, confirmations. |
-| `migrate.ts` | Hands the state earlier versions kept in `localStorage` over to the host, once. |
-| `usage.ts` | Limit cards and the weekly forecast. |
-| `menu.ts`, `tooltip.ts`, `update.ts`, `icons.ts`, `settings.ts` | Context menu, tooltips, auto-update, Lucide icons, window-only settings (font size, notifications). |
-| `styles/` | Design system, see `design-system.md`. |
+| `domain/` | State types and rules without UI: split layout, limits and forecast text, addresses. |
+| `infra/` | Host protocol, what the window stores itself, platform, migration of earlier state. |
+| `app/` | The window's state (`store.ts`), what the user can do (`commands.ts`), shortcuts, the host session, updates. |
+| `ui/` | The design system's components, see `design-system.md`. Knows no features. |
+| `features/` | `sidebar`, `window`, `workspaces`, `terminal`, `browser`, `settings`, `accounts`, `devices`, `setup`. |
+| `main.tsx`, `App.tsx` | Start, global keys and drops; the window's layout, dialogs and menu. |
+
+The host's state is drawn from one small store; there is no state library. `TermView` (xterm.js) and
+`BrowserView` (placeholder under the native WebView) are plain DOM objects that React only places;
+they are disposed when their tab leaves the state, not when they leave the screen, and terminal
+output never passes through React.
 
 ## Session host
 
