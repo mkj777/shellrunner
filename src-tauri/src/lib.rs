@@ -9,6 +9,7 @@ mod codex;
 mod host;
 mod input;
 mod install;
+mod inventory;
 mod limits;
 mod model;
 mod paths;

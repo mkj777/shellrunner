@@ -80,8 +80,31 @@ export interface SyncNote {
   saved?: string;
 }
 
+export interface SetupEntry {
+  key: string;
+  status: "same" | "new" | "newer" | "removed" | "here" | "conflict" | "blocked";
+  mine: string | null;
+  theirs: string | null;
+  newer: "here" | "there" | null;
+  reason: string | null;
+}
+
+export interface Ignored {
+  name: string;
+  place: string;
+  reason: string;
+}
+
+export interface Comparison {
+  entries: SetupEntry[];
+  error: string | null;
+  ignored: Ignored[];
+  theirIgnored: Ignored[];
+}
+
 export interface Sync {
   on: boolean;
+  auto: boolean;
   last: number | null;
   error: string | null;
   conflicts: SyncNote[];

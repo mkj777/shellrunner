@@ -88,3 +88,5 @@
 - 2026-12-10 The UI is split into domain, infra, app, ui and features; terminal and browser views stay plain DOM.
 - 2026-12-10 Brand: graphite surfaces, one signal lime, the 2 px cursor bar for selection, mono micro labels; the app icon follows it.
 - 2026-12-10 Claude and Codex are shown with their icons from LobeHub Icons, the one exception to Lucide besides the own mark.
+- 2026-12-10 Setup sync compares first and copies what the user picks; syncing automatically is its own switch, off by default, also for computers that synced before.
+- 2026-12-10 Codex config.toml is listed as not synced instead of being written; plugins marked @inline or @synced come with the account and are not synced.

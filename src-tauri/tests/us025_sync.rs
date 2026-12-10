@@ -42,8 +42,21 @@ async fn lets_in(user: &mut Client, owner: &mut Client) {
     until(user, "online", |s| s["peers"][0]["online"] == true).await;
 }
 
-/// Two computers that may use each other, with sync switched on.
+/// Two computers that may use each other and sync automatically.
 async fn synced(ha: &Host, hb: &Host) -> (Client, Client) {
+    let mut a = ha.connect().await;
+    let mut b = hb.connect().await;
+    lets_in(&mut a, &mut b).await;
+    lets_in(&mut b, &mut a).await;
+    for c in [&mut a, &mut b] {
+        c.request("sync.enable", json!({"on": true})).await.unwrap();
+        c.request("sync.auto", json!({"on": true})).await.unwrap();
+    }
+    (a, b)
+}
+
+/// Two computers that share their setup but copy only what the user picks.
+async fn shared(ha: &Host, hb: &Host) -> (Client, Client) {
     let mut a = ha.connect().await;
     let mut b = hb.connect().await;
     lets_in(&mut a, &mut b).await;
@@ -54,8 +67,38 @@ async fn synced(ha: &Host, hb: &Host) -> (Client, Client) {
     (a, b)
 }
 
+async fn compare(c: &mut Client) -> Value {
+    let peer = state(c).await["peers"][0]["id"].clone();
+    c.request("sync.compare", json!({"peer": peer}))
+        .await
+        .unwrap()
+}
+
+fn entry<'a>(compared: &'a Value, key: &str) -> &'a Value {
+    compared["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["key"] == key)
+        .unwrap_or_else(|| panic!("{key} is missing in {compared}"))
+}
+
+/// Takes the other computer's version of these entries, as compared.
+async fn take(c: &mut Client, compared: &Value, keys: &[&str]) -> Value {
+    let peer = state(c).await["peers"][0]["id"].clone();
+    let choices: Vec<Value> = keys.iter().map(|k| entry(compared, k).clone()).collect();
+    c.request("sync.apply", json!({"peer": peer, "entries": choices}))
+        .await
+        .unwrap()
+}
+
 async fn sync(c: &mut Client) {
     c.request("sync.now", json!({})).await.unwrap();
+}
+
+/// Long enough for the host's own sync to have run, if it were on.
+async fn sync_ticks() {
+    tokio::time::sleep(Duration::from_millis(2500)).await;
 }
 
 /// Past the resolution of file times, so that "newer" means something.
@@ -348,4 +391,143 @@ async fn only_a_paired_computer_can_read_the_setup() {
     }
     assert!(answers[1]["error"].is_string(), "{:?}", answers[1]);
     assert!(answers[2]["error"].is_string(), "{:?}", answers[2]);
+}
+
+#[tokio::test]
+async fn comparing_shows_the_differences_and_copies_nothing() {
+    let (ha, hb) = (computer(), computer());
+    write(&ha, ".claude/CLAUDE.md", "from a");
+    write(&ha, ".claude/agents/review.md", "reviews");
+    write(&ha, ".claude/agents/both.md", "same");
+    write(&hb, ".claude/agents/both.md", "same");
+    write(&hb, ".claude/agents/mine.md", "only b");
+    let (_a, mut b) = shared(&ha, &hb).await;
+    sync_ticks().await;
+    assert_eq!(read(&hb, ".claude/CLAUDE.md"), "", "nothing by itself");
+
+    let c = compare(&mut b).await;
+    for (key, status) in [
+        ("claude/CLAUDE.md", "new"),
+        ("claude/agents/review.md", "new"),
+        ("claude/agents/both.md", "same"),
+        ("claude/agents/mine.md", "here"),
+    ] {
+        assert_eq!(entry(&c, key)["status"], status, "{key}");
+    }
+    assert_eq!(read(&hb, ".claude/CLAUDE.md"), "");
+    assert_eq!(read(&hb, ".claude/agents/review.md"), "");
+
+    let peer = state(&mut b).await["peers"][0]["id"].clone();
+    let both = b
+        .request(
+            "sync.entry",
+            json!({"peer": peer, "key": "claude/CLAUDE.md"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(both["theirs"], "from a");
+    assert!(both["mine"].is_null(), "{both}");
+}
+
+#[tokio::test]
+async fn only_what_is_picked_is_synced() {
+    let (ha, hb) = (computer(), computer());
+    write(&ha, ".claude/agents/one.md", "one");
+    write(&ha, ".claude/agents/two.md", "two");
+    write(&ha, ".claude/CLAUDE.md", "from a");
+    write(&hb, ".claude/CLAUDE.md", "from b");
+    let (_a, mut b) = shared(&ha, &hb).await;
+    let c = compare(&mut b).await;
+    assert_eq!(entry(&c, "claude/CLAUDE.md")["status"], "conflict");
+
+    take(&mut b, &c, &["claude/agents/one.md", "claude/CLAUDE.md"]).await;
+    assert_eq!(read(&hb, ".claude/agents/one.md"), "one");
+    assert_eq!(read(&hb, ".claude/agents/two.md"), "");
+    assert_eq!(read(&hb, ".claude/CLAUDE.md"), "from a");
+    assert!(holds(&hb.data(), "from b"), "what was replaced is kept");
+    let after = compare(&mut b).await;
+    assert_eq!(entry(&after, "claude/agents/one.md")["status"], "same");
+}
+
+#[tokio::test]
+async fn what_changed_since_the_comparison_is_left_alone() {
+    let (ha, hb) = (computer(), computer());
+    write(&ha, ".claude/agents/one.md", "one");
+    write(&ha, ".claude/agents/two.md", "two");
+    let (_a, mut b) = shared(&ha, &hb).await;
+    let c = compare(&mut b).await;
+    write(&ha, ".claude/agents/one.md", "one, edited");
+    write(&hb, ".claude/agents/two.md", "written meanwhile");
+    let report = take(
+        &mut b,
+        &c,
+        &["claude/agents/one.md", "claude/agents/two.md"],
+    )
+    .await;
+    assert_eq!(read(&hb, ".claude/agents/one.md"), "");
+    assert_eq!(read(&hb, ".claude/agents/two.md"), "written meanwhile");
+    assert_eq!(report["skipped"].as_array().unwrap().len(), 2, "{report}");
+}
+
+#[tokio::test]
+async fn what_is_found_but_not_synced_is_named() {
+    let h = computer();
+    h.claude_account(".claude2");
+    write(&h, ".claude/skills/tdd/SKILL.md", "tests first");
+    write(&h, ".claude/skills/tdd/.env", "x");
+    write(&h, ".claude2/skills/other/SKILL.md", "elsewhere");
+    write(&h, ".agents/skills/loose/SKILL.md", "not linked");
+    write(
+        &h,
+        ".claude-lab/skills/foreign-app/SKILL.md",
+        "not an account",
+    );
+    write(
+        &h,
+        ".claude.json",
+        r#"{"mcpServers":{"docs":{"command":"npx","env":{"TOKEN":"very-secret"}}},
+            "projects":{"x":{"mcpServers":{"local-db":{}}}}}"#,
+    );
+    write(
+        &h,
+        ".claude/settings.json",
+        r#"{"enabledPlugins":{"review@team":true,"design@inline":true}}"#,
+    );
+    write(
+        &h,
+        ".codex/config.toml",
+        "[mcp_servers.browser]\ncommand = 'x'\n[mcp_servers.browser.env]\n[plugins.\"pdf@openai\"]\n",
+    );
+    let mut c = h.connect().await;
+    let compared = c.request("sync.compare", json!({})).await.unwrap();
+
+    for key in [
+        "claude/skills/tdd/SKILL.md",
+        "mcp/docs",
+        "plugin/review@team",
+    ] {
+        assert_eq!(entry(&compared, key)["status"], "here");
+    }
+    let ignored = compared["ignored"].to_string();
+    for name in [
+        "other",
+        "loose",
+        "local-db",
+        "design@inline",
+        "browser",
+        "pdf@openai",
+        ".env",
+    ] {
+        assert!(ignored.contains(name), "{name} in {ignored}");
+    }
+    assert!(!ignored.contains("foreign-app"), "{ignored}");
+    let docs = c
+        .request("sync.entry", json!({"key": "mcp/docs"}))
+        .await
+        .unwrap();
+    let shown = docs["mine"].as_str().unwrap();
+    assert!(
+        shown.contains("TOKEN") && !shown.contains("very-secret"),
+        "{shown}"
+    );
 }

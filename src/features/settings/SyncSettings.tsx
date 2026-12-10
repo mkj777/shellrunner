@@ -1,4 +1,4 @@
-import { showError, useApp } from "../../app/store";
+import { openDialog, showError, useApp } from "../../app/store";
 import { when } from "../../domain/limits";
 import { call } from "../../infra/host";
 import { Button } from "../../ui/Button";
@@ -13,7 +13,7 @@ export function SyncSettings() {
   const { host } = useApp();
   if (!host) return null;
   const s = host.sync;
-  const status = !s.on ? "Off" : (s.error ?? (s.last ? `Last synced ${when(s.last)}` : "Waiting for a computer"));
+  const status = s.error ?? (s.last ? `Last synced ${when(s.last)}` : "Waiting for a computer");
   const notes = [
     ...s.conflicts.map((c) => ({ key: c.key, text: `Changed on both sides. Older one saved in ${c.saved}` })),
     ...s.skipped.map((c) => ({ key: c.key, text: `Not copied: ${c.reason}` })),
@@ -21,13 +21,16 @@ export function SyncSettings() {
   return (
     <>
       <div className="divide-y divide-line">
-        <SettingRow title="Sync setup" hint="Switch it on on both computers">
-          <Switch label="Sync setup" checked={s.on} onChange={(on) => call("sync.enable", { on }).catch(failed)} />
+        <SettingRow title="Share setup" hint="Lets your other computers compare. Switch it on on both">
+          <Switch label="Share setup" checked={s.on} onChange={(on) => call("sync.enable", { on }).catch(failed)} />
         </SettingRow>
-        <SettingRow title="Status" hint={status}>
-          <Button disabled={!s.on} onClick={() => call("sync.now").catch(failed)}>
-            Sync now
+        <SettingRow title="Compare" hint="Search, see the differences, pick what to copy">
+          <Button variant="primary" onClick={() => openDialog({ kind: "compare" })}>
+            Compare…
           </Button>
+        </SettingRow>
+        <SettingRow title="Sync automatically" hint={s.auto ? status : "Off. Nothing is copied by itself"}>
+          <Switch label="Sync automatically" checked={s.auto} disabled={!s.on} onChange={(on) => call("sync.auto", { on }).catch(failed)} />
         </SettingRow>
       </div>
 

@@ -11,7 +11,7 @@ One window for many Claude Code and Codex sessions: workspaces in the sidebar, t
 - 5-hour and 7-day limits for all your Claude Code and Codex accounts, with a forecast for the week
 - Every Claude Code conversation can be resumed on every account; at a usage limit a session continues on another account you allowed to take over
 - Agents message each other across workspaces, read each other's transcripts and give Codex tasks such as images; a red number and a notification show when one needs you
-- Your computers show each other as online and use each other's terminals, and can keep Claude Code and Codex instructions, skills, plugins and MCP servers alike
+- Your computers show each other as online and use each other's terminals, and compare their Claude Code and Codex instructions, skills, plugins and MCP servers, to copy what you pick or keep them alike automatically
 
 ## Installation
 

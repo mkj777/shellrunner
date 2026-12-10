@@ -76,6 +76,9 @@ impl Core {
             }
             return;
         }
+        if !remote && ["sync.compare", "sync.entry", "sync.apply"].contains(&method.as_str()) {
+            return self.sync_by_hand(client, message);
+        }
         if !remote && method == "sync.now" {
             return self.sync_now(Some((client, message)));
         }
@@ -627,6 +630,12 @@ impl Core {
             }
             "sync.enable" => {
                 self.settings.sync = flag(p, "on");
+                self.save_settings();
+                self.sync_now(None);
+                ok
+            }
+            "sync.auto" => {
+                self.settings.autosync = flag(p, "on");
                 self.save_settings();
                 self.sync_now(None);
                 ok

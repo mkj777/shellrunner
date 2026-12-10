@@ -240,11 +240,33 @@ test("another computer is shown as online and its terminals can be used", async 
   mkdirSync(join(other.root, "home", ".claude"), { recursive: true });
   writeFileSync(join(other.root, "home", ".claude", "CLAUDE.md"), "from the other computer");
   writeFileSync(join(other.root, "home", ".claude.json"), JSON.stringify({ mcpServers: { mac: { command: "/Users/me/tool" } } }));
+  mkdirSync(join(other.root, "home", ".claude", "agents"), { recursive: true });
+  writeFileSync(join(other.root, "home", ".claude", "agents", "review.md"), "reviews");
   await settingsTab("Sync");
-  await dialog().getByRole("switch", { name: "Sync setup" }).click();
+  await dialog().getByRole("switch", { name: "Share setup" }).click();
+  await expect(dialog().getByRole("switch", { name: "Share setup" })).toBeChecked();
+  expect(app.read(".claude", "CLAUDE.md")).toBe("");
+  await dialog().getByRole("button", { name: "Compare…" }).click();
+
+  const unit = (name: string) => dialog().locator("[data-unit]", { hasText: name });
+  await expect(unit("CLAUDE.md")).toContainText("New there");
+  await expect(unit("review.md")).toContainText("New there");
+  await expect(unit("mac")).toContainText("Cannot sync");
+  await dialog().getByRole("textbox", { name: "Search setup" }).fill("claude.md");
+  await expect(dialog().locator("[data-unit]")).toHaveCount(1);
+  await unit("CLAUDE.md").getByRole("button").click();
+  await expect(dialog().locator("[data-diff]")).toContainText("from the other computer");
+  await dialog().getByRole("textbox", { name: "Search setup" }).fill("");
+  await dialog().getByRole("checkbox", { name: "Sync review.md" }).click();
+  expect(app.read(".claude", "CLAUDE.md")).toBe("");
+
+  await dialog().getByRole("button", { name: "Sync selected (1)" }).click();
   await expect.poll(() => app.read(".claude", "CLAUDE.md")).toBe("from the other computer");
-  await expect(dialog().locator("[data-sync-note]")).toContainText("mcp/mac");
-  await dialog().getByRole("button", { name: "Close" }).click();
+  expect(app.read(".claude", "agents", "review.md")).toBe("");
+  await expect(unit("CLAUDE.md")).toHaveCount(0);
+  await dialog().getByRole("button", { name: "Not synced" }).click();
+  await expect(dialog()).toContainText("never synced");
+  await dialog().getByRole("button", { name: "Close", exact: true }).first().click();
 
   const head = page.locator("[data-peer]");
   await expect(head.locator('[data-tone="ok"]')).toBeVisible();

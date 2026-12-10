@@ -27,7 +27,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `host/usage.rs` | Fetches and caches the limits. |
 | `host/remote.rs` | WebSocket server, pairing, device tokens, keeping the computer awake. |
 | `host/peers.rs`, `peers.rs` | Paired computers: the link to each, their terminals in the window's state, forwarding. |
-| `host/sync.rs`, `sync.rs` | Setup sync: when it runs, what is offered, comparing and writing. |
+| `host/sync.rs`, `sync.rs`, `inventory.rs` | Setup sync: when it runs, what is offered, comparing and writing; what stays and how an entry is shown. |
 | `proto.rs` | The protocol between host and clients; its version. |
 | `bridge.rs` | The window's side: starts the host if needed and forwards messages. |
 | `spawn.rs` | Starts the host from its own copy, outside the window's process group and job. |
@@ -54,7 +54,7 @@ React with Base UI and Tailwind, in layers that only depend downwards:
 | `infra/` | Host protocol, what the window stores itself, platform, migration of earlier state. |
 | `app/` | The window's state (`store.ts`), what the user can do (`commands.ts`), shortcuts, the host session, updates. |
 | `ui/` | The design system's components, see `design-system.md`. Knows no features. |
-| `features/` | `sidebar`, `window`, `workspaces`, `terminal`, `browser`, `settings`, `accounts`, `devices`, `setup`. |
+| `features/` | `sidebar`, `window`, `workspaces`, `terminal`, `browser`, `settings`, `accounts`, `sync`, `devices`, `setup`. |
 | `main.tsx`, `App.tsx` | Start, global keys and drops; the window's layout, dialogs and menu. |
 
 The host's state is drawn from one small store; there is no state library. `TermView` (xterm.js) and
@@ -156,8 +156,17 @@ through. They are never offered on to a third computer, and never resized from h
 
 Off until switched on, and it only works between computers that both switched it on. Each computer
 only pulls: it asks for a list (`sync.list`: entry, hash, time), fetches single entries
-(`sync.get`) and writes locally. This happens when a computer comes online, every 30 seconds and
-on "Sync now".
+(`sync.get`) and writes locally.
+
+By hand: `sync.compare` returns every entry of both sides with its status and writes no setup;
+`sync.entry` returns one entry's two versions, with the values of `env` and `headers` masked;
+`sync.apply` copies the chosen entries and skips any that changed since the comparison. With
+"Sync automatically" on, this also happens by itself when a computer comes online and every
+30 seconds.
+
+`inventory.rs` names what is found and stays here: hidden files, plugins that come with the account,
+MCP servers of single projects, what only other accounts have, skills in `~/.agents` that nothing
+links, and the MCP servers, plugins and marketplaces of Codex's `config.toml`.
 
 - **Entries:** files of `~/.claude` (`CLAUDE.md`, `agents`, `commands`, `skills`, `output-styles`)
   and `~/.codex` (`AGENTS.md`, `skills`), and single entries of `mcpServers`, `enabledPlugins` and

@@ -69,7 +69,7 @@ fn gone(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
 }
 
-fn hash(content: &[u8]) -> String {
+pub fn hash(content: &[u8]) -> String {
     Sha256::digest(content)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -161,6 +161,11 @@ fn plain(part: &str) -> bool {
         && !part.contains(['\\', ':', '/'])
 }
 
+/// Whether a plugin comes with the Claude account and cannot be installed.
+fn from_account(plugin: &str) -> bool {
+    plugin.ends_with("@synced") || plugin.ends_with("@inline")
+}
+
 /// Whether a key, which another computer may have sent, names something synced.
 pub fn safe(key: &str) -> bool {
     let Some((area, rest)) = key.split_once('/') else {
@@ -170,7 +175,7 @@ pub fn safe(key: &str) -> bool {
     match area {
         "mcp" => !rest.is_empty() && rest != "shellrunner",
         "market" => !rest.is_empty(),
-        "plugin" => !rest.is_empty() && !rest.ends_with("@synced"),
+        "plugin" => !rest.is_empty() && !from_account(rest),
         "claude" | "codex" if parts.iter().all(|p| plain(p)) => match (area, parts.as_slice()) {
             ("claude", ["CLAUDE.md"]) | ("codex", ["AGENTS.md"]) => true,
             ("claude", [folder, _, ..]) => {
@@ -481,19 +486,125 @@ struct Theirs {
     tied: Option<String>,
 }
 
-/// Brings what another computer changed over to this one. Only writes here.
-pub async fn pull(peer: &str, link: Handle) -> Result<Report, String> {
+/// Both setups side by side, as they are right now.
+struct Look {
+    home: PathBuf,
+    state: PathBuf,
+    mine: Items,
+    report: Report,
+    theirs: BTreeMap<String, Theirs>,
+    their_held: Vec<String>,
+    their_os: String,
+    their_ignored: Value,
+    base: BTreeMap<String, String>,
+    manifest: PathBuf,
+}
+
+/// Why an entry cannot be copied; without a reason it is not worth naming.
+struct Blocked(Option<String>);
+
+impl Look {
+    fn keys(&self) -> Vec<String> {
+        let mut keys: Vec<&String> = self
+            .theirs
+            .keys()
+            .chain(self.mine.keys())
+            .chain(self.base.keys())
+            .collect();
+        keys.sort();
+        keys.dedup();
+        keys.into_iter().cloned().collect()
+    }
+
+    fn held(&self, key: &str) -> bool {
+        is_held(&self.report.held, key) || is_held(&self.their_held, key)
+    }
+
+    fn blocked(&self, key: &str) -> Option<Blocked> {
+        let theirs = self.theirs.get(key);
+        if let Some(system) = theirs.and_then(|r| r.tied.as_deref()).filter(|s| *s != OS) {
+            return Some(Blocked(Some(format!("only works on {system}"))));
+        }
+        let tied_here = self.mine.get(key).and_then(|l| tied(key, &l.content));
+        if tied_here.is_some_and(|system| system != self.their_os) {
+            return Some(Blocked(None));
+        }
+        let step = self.step(key);
+        if matches!(step, Step::Take | Step::TakeOver) && linked(&self.home, key) {
+            return Some(Blocked(Some("it is a link here".into())));
+        }
+        None
+    }
+
+    fn step(&self, key: &str) -> Step {
+        decide(
+            self.mine.get(key).map(|i| (i.hash.as_str(), i.changed)),
+            self.theirs.get(key).map(|i| (i.hash.as_str(), i.changed)),
+            self.base.get(key).map(String::as_str),
+        )
+    }
+
+    fn status(&self, key: &str) -> &'static str {
+        if self.held(key) {
+            return "blocked";
+        }
+        let (mine, theirs) = (self.mine.get(key), self.theirs.get(key));
+        if mine.map(|m| &m.hash) == theirs.map(|t| &t.hash) {
+            return "same";
+        }
+        if self.blocked(key).is_some() {
+            return "blocked";
+        }
+        match self.step(key) {
+            Step::Same => "same",
+            Step::Keep => "here",
+            Step::Take if theirs.is_none() => "removed",
+            Step::Take if mine.is_none() => "new",
+            Step::Take => "newer",
+            Step::TakeOver | Step::KeepOver => "conflict",
+        }
+    }
+
+    /// Remembers what both have, so that a later change is known to be one.
+    fn save(&self) -> Result<(), String> {
+        std::fs::create_dir_all(self.state.join("sync")).map_err(|e| e.to_string())?;
+        bus::write_json(&self.manifest, &self.base).map_err(|e| e.to_string())
+    }
+}
+
+fn lost() -> String {
+    "The computer is not reachable".into()
+}
+
+fn here() -> Result<Look, String> {
     let home = crate::paths::home().ok_or("No home folder")?;
     let state = crate::paths::state_dir();
-    let manifest = state.join("sync").join(format!("{peer}.json"));
-    let lost = || "The computer is not reachable".to_string();
+    let (mut mine, report) = scan(&home);
+    stamp(&mut mine, &report.held);
+    Ok(Look {
+        home,
+        manifest: state.join("sync").join("none.json"),
+        state,
+        mine,
+        report,
+        theirs: BTreeMap::new(),
+        their_held: Vec::new(),
+        their_os: OS.into(),
+        their_ignored: json!([]),
+        base: BTreeMap::new(),
+    })
+}
 
+async fn look(peer: &str, link: &Handle) -> Result<Look, String> {
     let listed = link
         .request("sync.list", json!({}))
         .await
         .map_err(|_| lost())??;
-    let their_os = listed["os"].as_str().unwrap_or("").to_string();
-    let theirs: BTreeMap<String, Theirs> = listed["items"]
+    let mut out = here()?;
+    out.manifest = out.state.join("sync").join(format!("{peer}.json"));
+    out.base = bus::read_json(&out.manifest).unwrap_or_default();
+    out.their_os = listed["os"].as_str().unwrap_or("").to_string();
+    out.theirs = listed["items"]
         .as_array()
         .into_iter()
         .flatten()
@@ -507,79 +618,85 @@ pub async fn pull(peer: &str, link: Handle) -> Result<Report, String> {
             Some((key, item))
         })
         .collect();
-    let their_held: Vec<String> = listed["held"]
+    out.their_held = listed["held"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|k| k.as_str().map(str::to_owned))
         .collect();
+    if listed["ignored"].is_array() {
+        out.their_ignored = listed["ignored"].clone();
+    }
+    Ok(out)
+}
 
-    let (mut mine, mut report) = scan(&home);
-    stamp(&mut mine, &report.held);
-    let mut base: BTreeMap<String, String> = bus::read_json(&manifest).unwrap_or_default();
-    let mut keys: Vec<&String> = theirs
-        .keys()
-        .chain(mine.keys())
-        .chain(base.keys())
-        .collect();
-    keys.sort();
-    keys.dedup();
-    let keys: Vec<String> = keys.into_iter().cloned().collect();
+async fn content_of(link: &Handle, key: &str) -> Result<Vec<u8>, String> {
+    let got = link
+        .request("sync.get", json!({"key": key}))
+        .await
+        .map_err(|_| lost())??;
+    got["data"]
+        .as_str()
+        .and_then(from_hex)
+        .ok_or_else(|| "The computer sent nothing readable".into())
+}
 
-    for key in keys {
-        if is_held(&report.held, &key) || is_held(&their_held, &key) {
+/// Replaces what is here and returns where the replaced content was kept.
+fn take(
+    look: &Look,
+    key: &str,
+    content: Option<&[u8]>,
+    conflict: bool,
+) -> Result<Option<String>, String> {
+    let old = look.mine.get(key).map(|l| l.content.as_slice());
+    let folder = if conflict {
+        "sync-conflicts"
+    } else {
+        "sync-backup"
+    };
+    let saved = old
+        .map(|old| keep(&look.state.join(folder), key, old))
+        .transpose()?;
+    apply(&look.home, key, old, content)?;
+    Ok(saved.map(|p| p.to_string_lossy().into_owned()))
+}
+
+fn skip(report: &mut Report, key: &str, reason: String) {
+    report.skipped.push(Note {
+        key: key.into(),
+        reason: Some(reason),
+        saved: None,
+    });
+}
+
+/// Brings what another computer changed over to this one. Only writes here.
+pub async fn pull(peer: &str, link: Handle) -> Result<Report, String> {
+    let mut look = look(peer, &link).await?;
+    let mut report = look.report.clone();
+    for key in look.keys() {
+        if look.held(&key) {
             continue;
         }
-        let l = mine.get(&key);
-        let r = theirs.get(&key);
-        if let Some(system) = r.and_then(|r| r.tied.as_deref()).filter(|s| *s != OS) {
-            report.skipped.push(Note {
-                key,
-                reason: Some(format!("only works on {system}")),
-                saved: None,
-            });
+        if let Some(Blocked(reason)) = look.blocked(&key) {
+            if let Some(reason) = reason {
+                skip(&mut report, &key, reason);
+            }
             continue;
         }
-        if l.and_then(|l| tied(&key, &l.content))
-            .is_some_and(|system| system != their_os)
-        {
-            continue;
-        }
-        let step = decide(
-            l.map(|i| (i.hash.as_str(), i.changed)),
-            r.map(|i| (i.hash.as_str(), i.changed)),
-            base.get(&key).map(String::as_str),
-        );
-        if matches!(step, Step::Take | Step::TakeOver) && linked(&home, &key) {
-            report.skipped.push(Note {
-                key,
-                reason: Some("it is a link here".into()),
-                saved: None,
-            });
-            continue;
-        }
+        let step = look.step(&key);
+        let theirs = look.theirs.get(&key).map(|r| r.hash.clone());
         let content = match step {
-            Step::Take | Step::TakeOver | Step::KeepOver if r.is_some() => {
-                let got = link
-                    .request("sync.get", json!({"key": key}))
-                    .await
-                    .map_err(|_| lost())??;
-                Some(
-                    got["data"]
-                        .as_str()
-                        .and_then(from_hex)
-                        .ok_or("The computer sent nothing readable")?,
-                )
+            Step::Take | Step::TakeOver | Step::KeepOver if theirs.is_some() => {
+                Some(content_of(&link, &key).await?)
             }
             _ => None,
         };
-        let theirs_hash = r.map(|r| r.hash.clone());
         match step {
             Step::Keep => continue,
             Step::Same => {}
             Step::KeepOver => {
                 if let Some(content) = &content {
-                    let saved = keep(&state.join("sync-conflicts"), &key, content)?;
+                    let saved = keep(&look.state.join("sync-conflicts"), &key, content)?;
                     report.conflicts.push(Note {
                         key: key.clone(),
                         reason: None,
@@ -588,43 +705,172 @@ pub async fn pull(peer: &str, link: Handle) -> Result<Report, String> {
                 }
             }
             Step::Take | Step::TakeOver => {
-                let old = l.map(|l| l.content.as_slice());
-                let saved = match old {
-                    Some(old) => {
-                        let folder = if step == Step::TakeOver {
-                            "sync-conflicts"
-                        } else {
-                            "sync-backup"
-                        };
-                        Some(keep(&state.join(folder), &key, old)?)
-                    }
-                    None => None,
-                };
-                if let Err(reason) = apply(&home, &key, old, content.as_deref()) {
-                    report.skipped.push(Note {
-                        key,
-                        reason: Some(reason),
-                        saved: None,
-                    });
-                    continue;
-                }
-                if step == Step::TakeOver {
-                    report.conflicts.push(Note {
+                let conflict = step == Step::TakeOver;
+                match take(&look, &key, content.as_deref(), conflict) {
+                    Ok(saved) if conflict => report.conflicts.push(Note {
                         key: key.clone(),
                         reason: None,
-                        saved: saved.map(|p| p.to_string_lossy().into_owned()),
-                    });
+                        saved,
+                    }),
+                    Ok(_) => {}
+                    Err(reason) => {
+                        skip(&mut report, &key, reason);
+                        continue;
+                    }
                 }
             }
         }
-        match theirs_hash {
-            Some(hash) => base.insert(key, hash),
-            None => base.remove(&key),
+        match theirs {
+            Some(hash) => look.base.insert(key, hash),
+            None => look.base.remove(&key),
         };
     }
-    std::fs::create_dir_all(state.join("sync")).map_err(|e| e.to_string())?;
-    bus::write_json(&manifest, &base).map_err(|e| e.to_string())?;
+    look.save()?;
     Ok(report)
+}
+
+/// What differs between this computer and another one. Copies nothing.
+pub async fn compare(other: Option<(String, Handle)>) -> Result<Value, String> {
+    let mut error = None;
+    let mut look = match &other {
+        Some((peer, link)) => match look(peer, link).await {
+            Ok(look) => look,
+            Err(e) => {
+                error = Some(e);
+                here()?
+            }
+        },
+        None => here()?,
+    };
+    let compared = other.is_some() && error.is_none();
+    let mut entries = Vec::new();
+    for key in look.keys() {
+        let mine = look.mine.get(&key);
+        let theirs = look.theirs.get(&key);
+        if mine.is_none() && theirs.is_none() {
+            continue;
+        }
+        let status = if compared { look.status(&key) } else { "here" };
+        let reason = match look.blocked(&key) {
+            Some(Blocked(reason)) if status == "blocked" => {
+                reason.or_else(|| Some("only works on this system".into()))
+            }
+            _ => (mine.is_some() && linked(&look.home, &key)).then(|| "linked here".into()),
+        };
+        let newer = mine.zip(theirs).map(|(m, t)| {
+            if t.changed > m.changed {
+                "there"
+            } else {
+                "here"
+            }
+        });
+        entries.push(
+            json!({"key": key, "status": status, "reason": reason, "newer": newer,
+            "mine": mine.map(|m| &m.hash), "theirs": theirs.map(|t| &t.hash)}),
+        );
+    }
+    for note in &look.report.skipped {
+        if look.mine.contains_key(&note.key) || look.theirs.contains_key(&note.key) {
+            continue;
+        }
+        entries.push(
+            json!({"key": note.key, "status": "blocked", "reason": note.reason,
+            "mine": null, "theirs": null, "newer": null}),
+        );
+    }
+    if compared {
+        let same: Vec<(String, String)> = look
+            .mine
+            .iter()
+            .filter(|(key, m)| look.theirs.get(*key).is_some_and(|t| t.hash == m.hash))
+            .map(|(key, m)| (key.clone(), m.hash.clone()))
+            .collect();
+        look.base.extend(same);
+        look.save()?;
+    }
+    Ok(json!({"entries": entries, "error": error,
+        "ignored": crate::inventory::ignored(&look.home), "theirIgnored": look.their_ignored}))
+}
+
+/// Takes the other computer's version of the chosen entries, as long as both
+/// sides are still what the comparison showed.
+pub async fn apply_chosen(peer: &str, link: Handle, chosen: &[Value]) -> Result<Report, String> {
+    let mut look = look(peer, &link).await?;
+    let mut report = Report::default();
+    for choice in chosen {
+        let Some(key) = choice["key"].as_str().filter(|k| safe(k)) else {
+            continue;
+        };
+        let mine = look.mine.get(key).map(|m| m.hash.as_str());
+        let theirs = look.theirs.get(key).map(|t| t.hash.clone());
+        if mine != choice["mine"].as_str() || theirs.as_deref() != choice["theirs"].as_str() {
+            skip(&mut report, key, "changed since you compared".into());
+            continue;
+        }
+        let status = look.status(key);
+        if status == "blocked" {
+            let reason = look.blocked(key).and_then(|b| b.0);
+            skip(
+                &mut report,
+                key,
+                reason.unwrap_or("cannot be copied".into()),
+            );
+            continue;
+        }
+        if status == "same" || (theirs.is_none() && status != "removed") {
+            continue;
+        }
+        if linked(&look.home, key) {
+            skip(&mut report, key, "it is a link here".into());
+            continue;
+        }
+        let content = match &theirs {
+            Some(expected) => {
+                let content = content_of(&link, key).await?;
+                if hash(&content) != *expected {
+                    skip(&mut report, key, "changed since you compared".into());
+                    continue;
+                }
+                Some(content)
+            }
+            None => None,
+        };
+        let conflict = status == "conflict";
+        match take(&look, key, content.as_deref(), conflict) {
+            Ok(saved) if conflict => report.conflicts.push(Note {
+                key: key.into(),
+                reason: None,
+                saved,
+            }),
+            Ok(_) => {}
+            Err(reason) => {
+                skip(&mut report, key, reason);
+                continue;
+            }
+        }
+        match theirs {
+            Some(hash) => look.base.insert(key.into(), hash),
+            None => look.base.remove(key),
+        };
+    }
+    look.save()?;
+    Ok(report)
+}
+
+/// The content of one entry on both sides, with keys and tokens masked.
+pub async fn entry(other: Option<Handle>, key: &str) -> Result<Value, String> {
+    let home = crate::paths::home().ok_or("No home folder")?;
+    if !safe(key) {
+        return Err("There is no such entry".into());
+    }
+    let mine = one(&home, key).remove(key).map(|i| i.content);
+    let theirs = match &other {
+        Some(link) => content_of(link, key).await.ok(),
+        None => None,
+    };
+    let text = |c: &Option<Vec<u8>>| c.as_deref().and_then(|c| crate::inventory::shown(key, c));
+    Ok(json!({"mine": text(&mine), "theirs": text(&theirs),
+        "mineSize": mine.as_ref().map(Vec::len), "theirsSize": theirs.as_ref().map(Vec::len)}))
 }
 
 /// Reads only what one key names.
@@ -707,7 +953,8 @@ pub fn offer() -> Value {
                 "tied": tied(key, &i.content)})
         })
         .collect();
-    json!({"os": OS, "items": items, "held": report.held})
+    json!({"os": OS, "items": items, "held": report.held,
+        "ignored": crate::inventory::ignored(&home)})
 }
 
 /// The content of one offered entry.
@@ -748,6 +995,7 @@ mod tests {
             "codex/config.toml",
             "mcp/shellrunner",
             "plugin/docs@synced",
+            "plugin/design@inline",
             "home/x",
         ] {
             assert!(!safe(key), "{key}");

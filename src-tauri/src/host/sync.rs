@@ -18,6 +18,7 @@ impl Core {
     pub(super) fn sync_state(&self) -> Value {
         json!({
             "on": self.settings.sync,
+            "auto": self.settings.autosync,
             "last": self.sync.last,
             "conflicts": self.sync.report.conflicts,
             "skipped": self.sync.report.skipped,
@@ -56,7 +57,7 @@ impl Core {
 
     /// Pulls from every computer that is online; answers `reply` when done.
     pub(super) fn sync_now(&mut self, reply: Option<(u64, Value)>) {
-        if !self.settings.sync {
+        if !self.settings.sync || (reply.is_none() && !self.settings.autosync) {
             if let Some((client, request)) = reply {
                 self.answer(client, request, Ok(Value::Null));
             }
@@ -85,6 +86,50 @@ impl Core {
                 if let Some((client, request)) = reply {
                     core.answer(client, request, Ok(Value::Null));
                 }
+            })));
+        };
+        self.runtime.spawn_blocking(move || runtime.block_on(work));
+    }
+
+    /// Compares with a paired computer, shows an entry or copies chosen ones.
+    pub(super) fn sync_by_hand(&mut self, client: u64, request: Value) {
+        let params = request["params"].clone();
+        let peer = params["peer"].as_str().map(str::to_owned);
+        let other = peer
+            .as_ref()
+            .and_then(|peer| self.online_links().into_iter().find(|(id, _)| id == peer));
+        if peer.is_some() && other.is_none() {
+            let offline = Err("The computer is not reachable".into());
+            return self.answer(client, request, offline);
+        }
+        let method = request["method"].as_str().unwrap_or("").to_string();
+        let one = self.sync.one.clone();
+        let tx = self.tx.clone();
+        let runtime = self.runtime.clone();
+        let work = async move {
+            let _only = one.lock().await;
+            let result = match method.as_str() {
+                "sync.compare" => crate::sync::compare(other).await,
+                "sync.entry" => {
+                    let key = params["key"].as_str().unwrap_or("");
+                    crate::sync::entry(other.map(|o| o.1), key).await
+                }
+                _ => match other {
+                    Some((peer, link)) => {
+                        let chosen = params["entries"].as_array().cloned().unwrap_or_default();
+                        crate::sync::apply_chosen(&peer, link, &chosen)
+                            .await
+                            .map(|report| json!(report))
+                    }
+                    None => Err("Choose a computer".into()),
+                },
+            };
+            let _ = tx.send(Msg::Run(Box::new(move |core| {
+                if method == "sync.apply" && result.is_ok() {
+                    core.sync.last = Some(crate::bus::now());
+                    core.state_dirty = true;
+                }
+                core.answer(client, request, result);
             })));
         };
         self.runtime.spawn_blocking(move || runtime.block_on(work));

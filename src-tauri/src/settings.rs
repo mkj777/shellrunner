@@ -13,6 +13,7 @@ pub struct Settings {
     pub allow_tools: bool,
     pub remote: bool,
     pub sync: bool,
+    pub autosync: bool,
 }
 
 impl Default for Settings {
@@ -27,6 +28,7 @@ impl Default for Settings {
             allow_tools: false,
             remote: false,
             sync: false,
+            autosync: false,
         }
     }
 }

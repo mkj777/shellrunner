@@ -51,6 +51,7 @@ the wrappers in `src/ui`, never Base UI directly.
 | `Button` | `primary` (one per view), `secondary`, `quiet`; `md`, `sm` | Button |
 | `IconButton` | `md`, `sm`, `xs`; its label is name and tooltip | Button |
 | `Switch` | on, off, disabled | Switch |
+| `Checkbox` | on, off, mixed, disabled | Checkbox |
 | `Select` | | Select |
 | `Dialog`, `DialogBody`, `DialogActions` | | Dialog |
 | `SideTabs` | sections listed on the left | Tabs |

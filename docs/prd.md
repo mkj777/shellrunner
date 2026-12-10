@@ -366,6 +366,15 @@ computer without copying them.
 
 **Acceptance Criteria:**
 - [ ] Off until switched on, on both computers; switching it on says what is synced
+- [ ] Comparing comes first: switching it on copies nothing. Syncing automatically is its own
+      switch, off until switched on
+- [ ] A comparison lists every entry of both computers with what differs, can be searched and
+      filtered, and shows both versions side by side as a diff; keys and tokens of MCP servers are
+      masked
+- [ ] Only the entries the user selects are synced; deletions and entries changed on both sides are
+      never preselected; an entry that changed since the comparison is left alone
+- [ ] The comparison shows what was detected and what was found but is not synced, with the reason,
+      also without a second computer
 - [ ] Synced: `CLAUDE.md`, subagents, commands, skills and output styles of `~/.claude`; `AGENTS.md`
       and skills of `~/.codex`; user MCP servers; enabled plugins and their marketplaces, which Claude
       Code then installs itself
@@ -373,7 +382,7 @@ computer without copying them.
       caches and what Claude Code syncs from claude.ai
 - [ ] An MCP server or marketplace that only works on the other system is not copied and is named
 - [ ] A change on one side travels; a deletion travels unless the other side changed the entry
-- [ ] Changed on both sides: the newer one wins, the other is kept in shellrunner's data folder and
+- [ ] Syncing automatically, changed on both sides: the newer one wins, the other is kept in shellrunner's data folder and
       named
 - [ ] What gets overwritten or deleted is backed up
 - [ ] Nothing is written through a link; the content of a linked skill is sent
