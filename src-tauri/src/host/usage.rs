@@ -23,6 +23,9 @@ impl Limits {
     }
 }
 
+/// The 5-hour, weekly and monthly window, and the plan if the answer names it.
+type Fetched = ([Option<Window>; 3], Option<String>);
+
 impl Core {
     fn read_statusline(&mut self, id: &str) -> bool {
         let Some(account) = self
@@ -75,30 +78,35 @@ impl Core {
             let result = if account.kind == "codex" {
                 crate::codex::fetch_usage(&account.config_dir)
                     .await
-                    .map(|windows| {
-                        windows.map(|w| {
+                    .map(|limits| {
+                        let windows = limits.windows.map(|w| {
                             w.map(|(used, resets_at)| Window {
                                 utilization: Some(used),
                                 resets_at,
                             })
-                        })
+                        });
+                        (windows, limits.plan)
                     })
             } else {
-                crate::accounts::fetch_usage(&account.config_dir).await
+                crate::accounts::fetch_usage(&account.config_dir)
+                    .await
+                    .map(|[five_hour, seven_day]| ([five_hour, seven_day, None], None))
             };
             let id = account.id;
             let _ = tx.send(Msg::Run(Box::new(move |core| core.fetched(&id, result))));
         });
     }
 
-    fn fetched(&mut self, id: &str, result: Result<[Option<Window>; 2], String>) {
+    fn fetched(&mut self, id: &str, result: Result<Fetched, String>) {
         let now = bus::now();
         let usage = self.usage.by_account.entry(id.to_string()).or_default();
         usage.loading = false;
         match result {
-            Ok([five_hour, seven_day]) => {
+            Ok(([five_hour, seven_day, monthly], plan)) => {
                 usage.five_hour = five_hour;
                 usage.seven_day = seven_day;
+                usage.monthly = monthly;
+                usage.plan = plan;
                 usage.fetched_at = Some(now * 1000.0);
                 usage.error = None;
             }

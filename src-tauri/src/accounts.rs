@@ -79,16 +79,19 @@ fn keychain(_: &Path, _: bool) -> Option<String> {
     None
 }
 
+/// The plan stored with the login, read again every 5 minutes.
 fn subscription(config_dir: &Path) -> Option<String> {
-    static KNOWN: LazyLock<Mutex<HashMap<PathBuf, String>>> = LazyLock::new(Mutex::default);
+    type Known = HashMap<PathBuf, (String, Instant)>;
+    static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Mutex::default);
     let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(found) = known.get(config_dir) {
+    let last = known.get(config_dir);
+    if let Some((found, _)) = last.filter(|(_, at)| at.elapsed() < Duration::from_secs(300)) {
         return Some(found.clone());
     }
     let found = read_credentials(config_dir).ok()?["claudeAiOauth"]["subscriptionType"]
         .as_str()?
         .to_owned();
-    known.insert(config_dir.to_path_buf(), found.clone());
+    known.insert(config_dir.to_path_buf(), (found.clone(), Instant::now()));
     Some(found)
 }
 

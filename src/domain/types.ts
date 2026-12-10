@@ -6,6 +6,8 @@ export interface UsageWindow {
 export interface Usage {
   fiveHour: UsageWindow | null;
   sevenDay: UsageWindow | null;
+  monthly?: UsageWindow | null;
+  plan?: string | null;
   fetchedAt: number | null;
   error: string | null;
   loading: boolean;

@@ -16,7 +16,7 @@ function Limit({ label, window }: { label: string; window: UsageWindow | null | 
   return (
     <div className="mt-1.5">
       <div className="mb-1 flex items-baseline gap-2 font-mono text-micro">
-        <span className="w-4 text-ink-muted">{label}</span>
+        <span className="w-5 text-ink-muted">{label}</span>
         <span className={cn("font-bold", pct === null ? "text-ink-muted" : TEXT[state])}>{pct === null ? "–" : `${pct}%`}</span>
         <span className="ml-auto text-ink-muted">{pct === null ? "" : resetIn(window!.resetsAt)}</span>
       </div>
@@ -27,6 +27,8 @@ function Limit({ label, window }: { label: string; window: UsageWindow | null | 
 
 function AccountRow({ account, usage }: { account: Account; usage?: Usage }) {
   const meta = usage?.loading && !usage.fetchedAt ? "loading…" : ago(usage?.fetchedAt);
+  const plan = usage?.plan ?? account.subscription;
+  const monthlyOnly = !!usage?.monthly && !usage.fiveHour && !usage.sevenDay;
   return (
     <Tip label={usage?.error ? `${usage.error} · Click to refresh` : "Click to refresh"} side="right">
       <button
@@ -37,11 +39,15 @@ function AccountRow({ account, usage }: { account: Account; usage?: Usage }) {
       >
         <div className="flex items-center gap-2">
           <ProviderIcon provider={account.kind} />
-          <span className="min-w-0 flex-1 truncate text-lg font-semibold">{account.name}</span>
+          <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+            <span className="truncate text-lg font-semibold">{account.name}</span>
+            {plan && <span data-plan className="shrink-0 text-xs text-ink-muted capitalize">{plan}</span>}
+          </span>
           <span className="font-mono text-micro text-ink-faint">{meta}</span>
         </div>
-        <Limit label="5h" window={usage?.fiveHour} />
-        <Limit label="7d" window={usage?.sevenDay} />
+        {!monthlyOnly && <Limit label="5h" window={usage?.fiveHour} />}
+        {!monthlyOnly && <Limit label="7d" window={usage?.sevenDay} />}
+        {usage?.monthly && <Limit label="30d" window={usage.monthly} />}
       </button>
     </Tip>
   );

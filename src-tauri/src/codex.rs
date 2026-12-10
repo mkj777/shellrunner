@@ -322,21 +322,34 @@ fn parse_window(w: &Value, now_secs: i64) -> Option<(i64, f64, Option<String>)> 
     Some((window, used, reset))
 }
 
-/// 5-hour and weekly window of a Codex account: used percent and reset time.
-pub fn parse_usage(v: &Value, now_secs: i64) -> [Option<(f64, Option<String>)>; 2] {
+/// Used percent and reset time of one window.
+type Used = Option<(f64, Option<String>)>;
+
+/// The windows and plan of a Codex account.
+pub struct Limits {
+    /// 5-hour, weekly and monthly window.
+    pub windows: [Used; 3],
+    pub plan: Option<String>,
+}
+
+pub fn parse_usage(v: &Value, now_secs: i64) -> Limits {
     let rl = &v["rate_limit"];
-    let mut out: [Option<(f64, Option<String>)>; 2] = [None, None];
+    let mut out: [Used; 3] = [None, None, None];
     for (i, key) in ["primary_window", "secondary_window"].iter().enumerate() {
         if let Some((window, used, reset)) = parse_window(&rl[*key], now_secs) {
             let slot = match window {
                 0 => i,
                 w if w <= 6 * 3600 => 0,
-                _ => 1,
+                w if w <= 8 * 86_400 => 1,
+                _ => 2,
             };
             out[slot] = Some((used, reset));
         }
     }
-    out
+    Limits {
+        windows: out,
+        plan: v["plan_type"].as_str().map(str::to_owned),
+    }
 }
 
 fn usage_url() -> String {
@@ -346,7 +359,7 @@ fn usage_url() -> String {
         .unwrap_or_else(|| USAGE_URL.into())
 }
 
-pub async fn fetch_usage(codex_home: &Path) -> Result<[Option<(f64, Option<String>)>; 2], String> {
+pub async fn fetch_usage(codex_home: &Path) -> Result<Limits, String> {
     let text = std::fs::read_to_string(codex_home.join("auth.json"))
         .map_err(|_| "Not logged in".to_string())?;
     let auth: Value = serde_json::from_str(&text).map_err(|_| "Login unreadable".to_string())?;
@@ -451,10 +464,22 @@ mod tests {
             "primary_window": {"used_percent": 12.0, "limit_window_seconds": 18000, "reset_at": 1_765_065_600},
             "secondary_window": {"used_percent": 40, "limit_window_seconds": 604800, "reset_after_seconds": 60}
         }});
-        let [five, week] = parse_usage(&v, 1000);
+        let [five, week, month] = parse_usage(&v, 1000).windows;
+        assert_eq!(month, None);
         assert_eq!(five, Some((12.0, Some("2025-12-07T00:00:00Z".into()))));
         assert_eq!(week, Some((40.0, Some(iso(1060)))));
-        assert_eq!(parse_usage(&json!({}), 0), [None, None]);
+        assert_eq!(parse_usage(&json!({}), 0).windows, [None, None, None]);
+    }
+
+    #[test]
+    fn a_free_plan_has_one_monthly_window() {
+        let v = json!({"plan_type": "free", "rate_limit": {
+            "primary_window": {"used_percent": 1, "limit_window_seconds": 2_592_000, "reset_after_seconds": 60},
+            "secondary_window": null
+        }});
+        let limits = parse_usage(&v, 0);
+        assert_eq!(limits.plan.as_deref(), Some("free"));
+        assert_eq!(limits.windows, [None, None, Some((1.0, Some(iso(60))))]);
     }
 
     #[test]

@@ -147,6 +147,8 @@ crashes.
 
 **Acceptance Criteria:**
 - [ ] The 5-hour and 7-day limits of every account show after install, with reset times
+- [ ] An account with only a monthly limit, as on a free plan, shows that one bar as 30d
+- [ ] The subscription shows behind the account name
 - [ ] A line above them says whether the weekly limit of all accounts together lasts until the reset
 - [ ] Requests follow the budget in FR-9
 - [ ] A failed request keeps the last values and shows the reason in a tooltip

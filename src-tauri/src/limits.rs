@@ -18,6 +18,9 @@ pub struct Window {
 pub struct Usage {
     pub five_hour: Option<Window>,
     pub seven_day: Option<Window>,
+    pub monthly: Option<Window>,
+    /// The subscription as the limits answer names it.
+    pub plan: Option<String>,
     pub fetched_at: Option<f64>,
     pub error: Option<String>,
     pub loading: bool,
@@ -79,7 +82,7 @@ pub fn unix_time(iso: &str) -> Option<f64> {
 
 /// Until when an account is used up, if it is.
 pub fn full_until(usage: &Usage, now: f64) -> Option<f64> {
-    let window = [&usage.five_hour, &usage.seven_day]
+    let window = [&usage.five_hour, &usage.seven_day, &usage.monthly]
         .into_iter()
         .flatten()
         .find(|w| w.utilization.unwrap_or(0.0) >= 100.0)?;
