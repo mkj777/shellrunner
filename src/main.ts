@@ -5,7 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { BrowserView, syncBrowsers } from "./browser";
 import { ask, closeDialog, dialogOpen, initDialogs, isMac, refreshDialog, type SetupStatus, showAddAccount, showError, showSettings, showSetup } from "./dialogs";
 import { call, connect, type Node, type Pane, panes, PROTOCOL, type State, type Workspace } from "./host";
@@ -19,13 +19,22 @@ import { startUpdateChecks } from "./update";
 import { renderLimits } from "./usage";
 
 type ResizeDirection = Parameters<ReturnType<typeof getCurrentWindow>["startResizeDragging"]>[0];
-type View = TermView | BrowserView;
+type View = TermView | BrowserView | NoteView;
 
 interface Group {
   el: HTMLDivElement;
   tabs: HTMLDivElement;
   body: HTMLDivElement;
   html: string;
+}
+
+/** Stands where another computer shows a browser. */
+interface NoteView {
+  kind: "note";
+  el: HTMLDivElement;
+  mount(): void;
+  focus(): void;
+  dispose(): void;
 }
 
 const UI = "shellrunner.ui.v1";
@@ -50,6 +59,8 @@ const groups = new Map<string, Group>();
 const stages = new Map<string, { el: HTMLDivElement; shape: string }>();
 const messages = new Map<string, { from: string; text: string; hint: string }[]>();
 const browserUrls = new Map<string, string>();
+/** The tab shown per pane of another computer, which this window picks for itself. */
+const shownThere = new Map<string, string>();
 
 try {
   const saved = JSON.parse(localStorage.getItem(UI) ?? "{}");
@@ -123,6 +134,19 @@ function setHtml(el: HTMLElement, value: string) {
 
 const activeWs = (): Workspace | undefined => state?.workspaces.find((w) => w.id === activeId);
 const findWs = (id?: string) => state?.workspaces.find((w) => w.id === id);
+const peerOf = (id?: string) => state?.peers.find((p) => p.id === id);
+const ownWorkspaces = () => state?.workspaces.filter((w) => !w.peer) ?? [];
+
+/** The state as drawn: other computers' workspaces behind the own ones. */
+function adopt(next: State): State {
+  const there = next.peers.flatMap((p) => p.workspaces.map((w) => ({ ...w, peer: p.id, pinned: false })));
+  for (const ws of there)
+    for (const pane of panes(ws.root)) {
+      const shown = shownThere.get(pane.id);
+      if (shown && pane.tabs.includes(shown)) pane.active = shown;
+    }
+  return { ...next, workspaces: [...next.workspaces, ...there] };
+}
 
 function focusedPane(ws: Workspace): Pane {
   const all = panes(ws.root);
@@ -190,7 +214,7 @@ function applyWanted() {
 }
 
 async function newWorkspace(params: { cwd?: string; account?: string } = {}) {
-  const account = params.account ?? activeWs()?.account;
+  const account = params.account ?? (activeWs()?.peer ? undefined : activeWs()?.account);
   reveal(await request("workspace.create", { ...params, account: account || undefined }));
 }
 
@@ -208,8 +232,9 @@ function selectTab(ws: Workspace, pane: Pane, tab: string) {
   saveUi();
   if (pane.active === tab) return render();
   pane.active = tab;
+  if (ws.peer) shownThere.set(pane.id, tab);
   render();
-  request("tab.select", { tab });
+  if (!ws.peer) request("tab.select", { tab });
 }
 
 function reportFocus() {
@@ -225,7 +250,12 @@ function viewFor(tab: string): View {
   if (existing) return existing;
   const t = state!.tabs[tab];
   let view: View;
-  if (t.kind === "browser") {
+  if (t.kind === "browser" && t.peer) {
+    const el = document.createElement("div");
+    el.className = "pane note";
+    el.textContent = `This browser tab is on ${peerOf(t.peer)?.name ?? "the other computer"}: ${t.url}`;
+    view = { kind: "note", el, mount() {}, focus() {}, dispose: () => el.remove() };
+  } else if (t.kind === "browser") {
     browserUrls.set(tab, t.url);
     const browser: BrowserView = new BrowserView({
       url: t.url,
@@ -240,10 +270,11 @@ function viewFor(tab: string): View {
     const term: TermView = new TermView({
       tab,
       windows: !state!.home.startsWith("/"),
+      fixedSize: t.peer ? () => state?.tabs[tab]?.size ?? null : undefined,
       fontSize: settings.fontSize,
       isAppShortcut: (e) => shortcutFor(e) !== null,
       onFocus: () => focusView(tab),
-      onLink: async (url) => reveal(await request("tab.link", { tab, url })),
+      onLink: async (url) => (t.peer ? void openUrl(url) : reveal(await request("tab.link", { tab, url }))),
       onContextMenu: (v) => termMenu(v),
     });
     for (const m of messages.get(tab) ?? []) term.showMessage(m.from, m.text, m.hint);
@@ -390,6 +421,7 @@ function renderStages(s: State) {
       stages.set(ws.id, (st = { el, shape: "" }));
     }
     const shape = shapeOf(ws.root);
+    st.el.classList.toggle("foreign", !!ws.peer);
     if (st.shape !== shape) {
       st.shape = shape;
       const root = buildNode(ws.id, ws.root);
@@ -433,6 +465,7 @@ function renderPanes(s: State) {
       for (const tab of pane.tabs) {
         const view = views.get(tab);
         if (!view) continue;
+        if (view.kind === "term" && s.tabs[tab].peer) view.scheduleFit();
         if (view.el.parentElement !== group.body) group.body.append(view.el);
         view.el.classList.toggle("visible", tab === pane.active);
         view.el.classList.toggle("dim", unfocused && view.kind === "term");
@@ -463,21 +496,32 @@ function renderPanes(s: State) {
   }
 }
 
-function renderSidebar(s: State) {
-  setHtml(usageEl, renderLimits(s));
-  let list = "";
-  s.workspaces.forEach((ws, i) => {
-    if (i > 0 && s.workspaces[i - 1].pinned && !ws.pinned) list += `<div class="ws-sep"></div>`;
-    const label =
-      renaming?.kind === "ws" && renaming.id === ws.id ? `<input class="input rename" value="${esc(renaming.value)}" />` : `<span class="ws-name">${esc(ws.name)}</span>`;
-    list += `<div class="ws-item${ws.id === activeId ? " active" : ""}${ws.pinned ? " pinned" : ""}" data-ws="${esc(ws.id)}">
+function wsItem(ws: Workspace): string {
+  const label =
+    renaming?.kind === "ws" && renaming.id === ws.id ? `<input class="input rename" value="${esc(renaming.value)}" />` : `<span class="ws-name">${esc(ws.name)}</span>`;
+  return `<div class="ws-item${ws.id === activeId ? " active" : ""}${ws.pinned ? " pinned" : ""}" data-ws="${esc(ws.id)}">
       <div class="ws-line">${ws.busy ? `<span class="dot busy" title="Working"></span>` : ""}${label}
         ${ws.pinned ? `<span class="pin" title="Pinned">${icons.pin}</span>` : ""}
         ${ws.waiting ? `<span class="badge danger" title="${ws.waiting} terminal${ws.waiting > 1 ? "s" : ""} waiting for you">${ws.waiting}</span>` : ""}
         ${ws.pinned ? "" : `<button class="xb ws-close" data-close-ws="${esc(ws.id)}" title="Close">${icons.close}</button>`}
       </div>
     </div>`;
+}
+
+function renderSidebar(s: State) {
+  setHtml(usageEl, renderLimits(s));
+  const own = s.workspaces.filter((w) => !w.peer);
+  let list = "";
+  own.forEach((ws, i) => {
+    if (i > 0 && own[i - 1].pinned && !ws.pinned) list += `<div class="ws-sep"></div>`;
+    list += wsItem(ws);
   });
+  for (const peer of s.peers) {
+    const status = peer.online ? "" : `<span class="peer-status">offline</span>`;
+    list += `<div class="peer-head" title="${esc(peer.online ? "Online" : (peer.error ?? "Offline"))}">
+      <span class="dot ${peer.online ? "green" : "grey"}"></span><span class="ws-name">${esc(peer.name)}</span>${status}</div>`;
+    list += s.workspaces.filter((w) => w.peer === peer.id).map(wsItem).join("");
+  }
   setHtml(wsList, list);
   focusRenameInput(wsList);
   const detached = s.detached
@@ -502,7 +546,9 @@ function render() {
   renderSidebar(s);
   renderStages(s);
   renderPanes(s);
-  const title = activeWs()?.name ?? "";
+  const shown = activeWs();
+  const computer = peerOf(shown?.peer)?.name;
+  const title = shown ? (computer ? `${shown.name} · ${computer}` : shown.name) : "";
   $(".ws-title").textContent = title;
   document.title = title ? `${title} – shellrunner` : "shellrunner";
   syncBrowsers();
@@ -586,7 +632,12 @@ const claudeAccounts = () => state?.accounts.filter((a) => a.kind === "claude" &
 const hint = (keys: string) => (isMac ? keys.replace("Ctrl+", "⌘+") : keys);
 
 function wsMenu(ws: Workspace) {
-  const others = state!.workspaces.filter((w) => w.id !== ws.id && !w.pinned);
+  if (ws.peer)
+    return popup([
+      { text: "Rename", icon: icons.pencil, action: () => startRename("ws", ws.id) },
+      { text: "Close", icon: icons.closeMenu, danger: true, action: () => closeWorkspace(ws) },
+    ]);
+  const others = ownWorkspaces().filter((w) => w.id !== ws.id && !w.pinned);
   popup([
     { text: "Rename", icon: icons.pencil, hint: hint("Ctrl+⇧+R"), action: () => startRename("ws", ws.id) },
     { text: ws.pinned ? "Unpin" : "Pin", icon: ws.pinned ? icons.pinOff : icons.pinMenu, action: () => request("workspace.pin", { workspace: ws.id, pinned: !ws.pinned }) },
@@ -622,7 +673,7 @@ function tabMenu(tab: string) {
   const place = placeOf(tab);
   if (!place) return;
   const others = place.pane.tabs.filter((t) => t !== tab);
-  const detach: MenuEntry[] = state!.tabs[tab].kind === "term" ? [{ text: "Detach, keeps running", action: () => request("tab.detach", { tab }) }] : [];
+  const detach: MenuEntry[] = state!.tabs[tab].kind === "term" && !state!.tabs[tab].peer ? [{ text: "Detach, keeps running", action: () => request("tab.detach", { tab }) }] : [];
   popup([
     { text: "Rename", icon: icons.pencil, action: () => startRename("tab", tab) },
     "-",
@@ -878,7 +929,7 @@ getCurrentWebview().onDragDropEvent((e) => {
   const y = e.payload.position.y / devicePixelRatio;
   const tab = document.elementFromPoint(x, y)?.closest<HTMLElement>(".term")?.dataset.tab;
   const view = tab ? views.get(tab) : undefined;
-  if (view?.kind === "term") view.dropPaths(e.payload.paths);
+  if (view?.kind === "term" && !state?.tabs[tab!]?.peer) view.dropPaths(e.payload.paths);
 });
 
 window.addEventListener("focus", reportFocus);
@@ -887,7 +938,7 @@ window.addEventListener("shellrunner:show", (e) => reveal((e as CustomEvent).det
 
 function onEvent(name: string, data: any) {
   if (name === "state") {
-    state = data;
+    state = adopt(data);
     applyWanted();
     ensureWorkspace();
     requestRender();
@@ -908,7 +959,7 @@ function onEvent(name: string, data: any) {
 }
 
 async function ensureWorkspace() {
-  if (starting || !state || state.workspaces.length) return;
+  if (starting || !state || ownWorkspaces().length) return;
   starting = true;
   await newWorkspace().finally(() => (starting = false));
 }
@@ -932,7 +983,7 @@ async function link(): Promise<{ version: string }> {
 }
 
 async function load() {
-  state = await call<State>("state");
+  state = adopt(await call<State>("state"));
   applyWanted();
   render();
 }

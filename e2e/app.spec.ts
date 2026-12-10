@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { App } from "./app";
+import { join } from "node:path";
+import { App, Computer } from "./app";
 
 const app = new App();
 const page = () => app.page;
@@ -198,10 +199,45 @@ test("remote access is switched on in the settings and shows a QR code", async (
   await expect(toggle).not.toBeChecked();
   await toggle.check();
   await expect(dialog()).toContainText("Listening on 127.0.0.1:");
-  await dialog().getByRole("button", { name: "Pair a phone" }).click();
+  await dialog().getByRole("button", { name: "Pair a device" }).click();
   await expect(dialog().locator(".qr svg")).toBeVisible();
   await dialog().getByRole("button", { name: "Done" }).click();
   await app.call("remote.enable", { on: false });
+});
+
+test("another computer is shown as online and its terminals can be used", async () => {
+  const other = new Computer();
+  await other.start();
+  await other.call("workspace.create", { cwd: join(other.root, "work"), name: "over there" });
+  await other.call("remote.enable", { on: true });
+  const { url } = await other.call<{ url: string }>("remote.pair");
+  const page = app.page;
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  await dialog().getByRole("textbox", { name: "Pairing link" }).fill(url);
+  await dialog().getByRole("button", { name: "Add computer" }).click();
+  await expect(dialog().locator(".computer")).toContainText("online");
+  await dialog().getByRole("button", { name: "Close" }).click();
+
+  const head = page.locator(".peer-head");
+  await expect(head.locator(".dot.green")).toBeVisible();
+  await page.locator(".ws-item", { hasText: "over there" }).click();
+  await expect(visible().locator(".pane.term.visible .xterm")).toBeVisible();
+  await app.type("'from here ' + (40 + 2)");
+  const there = (await app.focused())!;
+  expect(there.startsWith("@")).toBe(true);
+  await app.expectScreen(there, "from here 42");
+
+  await other.stop();
+  await expect(head.locator(".dot.grey")).toBeVisible({ timeout: 10_000 });
+  await expect(head).toContainText("offline");
+  await expect(page.locator(".ws-item", { hasText: "over there" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  await dialog().locator(".computer").getByRole("button", { name: "Remove" }).click();
+  await expect(dialog().locator(".computer")).toHaveCount(0);
+  await dialog().getByRole("button", { name: "Close" }).click();
+  await expect(head).toHaveCount(0);
 });
 
 test("everything comes back after the session host restarts", async () => {

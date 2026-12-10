@@ -249,3 +249,10 @@ button { font: inherit; color: inherit; }
 .changes { margin: var(--space-4) 0; padding-left: var(--space-7); font-size: var(--text-sm); overflow-wrap: anywhere; }
 #app.mac .winctl, #app.mac .resize { display: none; }
 #app.mac .side-top, #app.mac.sidebar-hidden .header { padding-left: 78px; }
+.peer-head { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-6) var(--space-6) var(--space-2); color: var(--color-text-muted); font-size: var(--text-sm); }
+.peer-status { margin-left: auto; color: var(--color-text-faint); }
+.pane.term.foreign .term-body { overflow: auto; }
+.ws-stage.foreign [data-new="browser"] { display: none; }
+.ws-stage.foreign .divider { pointer-events: none; }
+.pane.note { padding: var(--space-8); color: var(--color-text-muted); }
+.pane.note:not(.visible) { display: none; }

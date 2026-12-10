@@ -112,9 +112,31 @@ function accountRows(state: State): string {
 function remoteRows(state: State): string {
   const r = state.remote;
   const status = r.error ?? (r.address ? `Listening on ${r.address}` : "Off");
-  return `<div class="field"><span>Allow my iPhone to reach this computer over Tailscale</span>
+  return `<div class="field"><span>Allow my other devices to reach this computer over Tailscale</span>
       <input type="checkbox" class="toggle" data-remote-on aria-label="Remote access"${r.enabled ? " checked" : ""} /></div>
-    <div class="field"><span class="muted">${esc(status)}</span><button type="button" class="btn" data-pair${r.address ? "" : " disabled"}>Pair a phone</button></div>`;
+    <div class="field"><span class="muted">${esc(status)}</span><button type="button" class="btn" data-pair${r.address ? "" : " disabled"}>Pair a device</button></div>`;
+}
+
+const when = (at: number) => new Date(at * 1000).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+const presence = (online: boolean, at: number) =>
+  `<span class="dot ${online ? "green" : "grey"}"></span> <span class="muted">${online ? "online" : at ? `offline, last seen ${when(at)}` : "offline"}</span>`;
+
+function deviceRows(state: State): string {
+  return state.devices
+    .map(
+      (d) =>
+        `<div class="field device"><span>${esc(d.name)} <span class="muted">may use this computer</span> ${presence(d.online, d.lastUsed)}</span><button type="button" class="btn sm" data-revoke="${esc(d.id)}">Remove</button></div>`,
+    )
+    .join("");
+}
+
+function peerRows(state: State): string {
+  return state.peers
+    .map(
+      (p) =>
+        `<div class="field computer"><span title="${esc(p.error ?? "")}">${esc(p.name)} ${presence(p.online, p.lastSeen)}${p.error?.includes("update") ? ` <span class="muted">${esc(p.error)}</span>` : ""}</span><button type="button" class="btn sm" data-forget="${esc(p.id)}">Remove</button></div>`,
+    )
+    .join("");
 }
 
 function setupRows(state: State): string {
@@ -137,21 +159,9 @@ export function refreshDialog() {
   if (open !== "settings" || !state) return;
   section("accounts", accountRows(state));
   section("remote", remoteRows(state));
+  section("devices", deviceRows(state));
+  section("peers", peerRows(state));
   section("setup", setupRows(state));
-}
-
-async function loadDevices() {
-  const list = await call<{ id: string; name: string; lastUsed: number }[]>("remote.devices").catch(() => []);
-  if (open !== "settings") return;
-  section(
-    "devices",
-    list
-      .map((d) => {
-        const used = new Date(d.lastUsed * 1000).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
-        return `<div class="field"><span>${esc(d.name)} <span class="muted">last used ${used}</span></span><button type="button" class="btn sm" data-revoke="${esc(d.id)}">Remove</button></div>`;
-      })
-      .join(""),
-  );
 }
 
 export function showSettings() {
@@ -175,9 +185,13 @@ export function showSettings() {
     <div data-section="accounts"></div>
     <p class="muted">When an account reaches its limit, its session continues on the account with the most room among those with "Takes over".</p>
     <div class="field"><span class="muted">Rename an account or hide it from the sidebar</span><button type="button" class="btn" data-add-account>Add account</button></div>
-    <div class="section-title">iPhone</div>
+    <div class="section-title">Devices</div>
     <div data-section="remote"></div>
     <div data-section="devices"></div>
+    <div class="section-title">Other computers</div>
+    <div data-section="peers"></div>
+    <div class="field"><span class="input-group"><input data-peer-link spellcheck="false" aria-label="Pairing link" placeholder="Pairing link shown on the other computer" /></span>
+      <button type="button" class="btn" data-add-peer>Add computer</button></div>
     <div class="section-title">Agents</div>
     <div data-section="setup"></div>
     <div class="section-title">Updates</div>
@@ -187,7 +201,6 @@ export function showSettings() {
     true,
   );
   refreshDialog();
-  loadDevices();
   mountUpdateSetting(overlay.querySelector<HTMLElement>("[data-update-row]")!);
 }
 
@@ -246,13 +259,15 @@ export function showSetup(status: SetupStatus, onSkip: () => void = () => {}) {
 }
 
 async function showPairing() {
-  const p = await call<{ address: string; qr: string }>("remote.pair");
+  const p = await call<{ address: string; url: string; qr: string }>("remote.pair");
   show(
     "other",
-    "Pair a phone",
-    `<p>Scan this code with the shellrunner app on your iPhone. It works once and expires after 5 minutes.</p>
+    "Pair a device",
+    `<p>Scan this code with the shellrunner app on your iPhone, or paste the link on another computer under "Other computers". It works once and expires after 5 minutes.</p>
     <div class="qr">${p.qr}</div>
     <p class="muted">${esc(p.address)}</p>
+    <div class="field"><span class="input-group"><input readonly aria-label="Pairing link to copy" value="${esc(p.url)}" /></span>
+      <button type="button" class="btn" data-copy="${esc(p.url)}">Copy link</button></div>
     <div class="dialog-actions"><button class="btn primary" data-close-dialog>Done</button></div>`,
   );
 }
@@ -314,7 +329,15 @@ function clicked(e: MouseEvent) {
   const copy = hit("[data-copy]");
   if (copy) return void writeText(copy.dataset.copy!);
   const revoke = hit("[data-revoke]");
-  if (revoke) return void call("remote.revoke", { device: revoke.dataset.revoke }).then(loadDevices);
+  if (revoke) return void call("remote.revoke", { device: revoke.dataset.revoke });
+  const forget = hit("[data-forget]");
+  if (forget) return void call("peer.remove", { peer: forget.dataset.forget });
+  if (hit("[data-add-peer]")) {
+    const input = overlay.querySelector<HTMLInputElement>("[data-peer-link]")!;
+    return void call("peer.add", { link: input.value })
+      .then(() => (input.value = ""))
+      .catch((err) => showError(String(err)));
+  }
   if (hit("[data-consent]")) {
     const allowTools = !!overlay.querySelector<HTMLInputElement>("[data-allow-tools]")?.checked;
     dismissed = null;
@@ -334,7 +357,7 @@ function changed(e: Event) {
   }
   if (d.autostart !== undefined) call("settings.set", { autostart: el.checked });
   if (d.startDir !== undefined) call("settings.set", { startDir: el.value });
-  if (d.remoteOn !== undefined) call("remote.enable", { on: el.checked }).then(loadDevices);
+  if (d.remoteOn !== undefined) call("remote.enable", { on: el.checked });
   if (d.accountRename) call("account.set", { account: d.accountRename, name: el.value.trim() });
   if (d.accountShow) call("account.set", { account: d.accountShow, hidden: !el.checked });
   if (d.accountAuto) call("account.set", { account: d.accountAuto, takesOver: el.checked });

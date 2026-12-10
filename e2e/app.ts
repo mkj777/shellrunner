@@ -1,7 +1,8 @@
 import { chromium, expect, type Browser, type Page } from "@playwright/test";
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
+import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 
@@ -146,5 +147,72 @@ export class App {
   read(...parts: string[]): string {
     const file = join(this.home, ...parts);
     return existsSync(file) ? readFileSync(file, "utf8") : "";
+  }
+}
+
+/** The session host of a second computer, without a window. */
+export class Computer {
+  root = mkdtempSync(join(tmpdir(), "sr-e2e-other-"));
+  private process: ChildProcess | null = null;
+  private socket: Socket | null = null;
+  private next = 0;
+  private waiting = new Map<number, (v: any) => void>();
+
+  async start() {
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    for (const key of ["SHELLRUNNER_PANE", "SHELLRUNNER_BUS", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]) delete env[key];
+    for (const dir of ["home", "data", "work"]) mkdirSync(join(this.root, dir), { recursive: true });
+    Object.assign(env, {
+      SHELLRUNNER_DATA: join(this.root, "data"),
+      SHELLRUNNER_HOME: join(this.root, "home"),
+      SHELLRUNNER_NO_PROFILE: "1",
+      SHELLRUNNER_REMOTE_BIND: "127.0.0.1",
+      SHELLRUNNER_USAGE_URL: "http://127.0.0.1:9/usage",
+    });
+    const endpoint = execFileSync(EXE, ["endpoint"], { env }).toString().trim();
+    this.process = spawn(EXE, ["host"], { env, stdio: "ignore" });
+    await expect
+      .poll(
+        () =>
+          new Promise<boolean>((ok) => {
+            const socket = connect(endpoint);
+            socket.once("connect", () => {
+              this.socket = socket;
+              ok(true);
+            });
+            socket.once("error", () => ok(false));
+          }),
+      )
+      .toBe(true);
+    let buffered = Buffer.alloc(0);
+    this.socket!.on("data", (data) => {
+      buffered = Buffer.concat([buffered, data]);
+      while (buffered.length >= 4 && buffered.length >= 4 + buffered.readUInt32LE(0)) {
+        const body = buffered.subarray(4, 4 + buffered.readUInt32LE(0));
+        buffered = buffered.subarray(4 + body.length);
+        if (body[0] !== 0) continue;
+        const message = JSON.parse(body.subarray(1).toString());
+        this.waiting.get(message.id)?.(message);
+      }
+    });
+    await this.call("hello", { protocol: 1, client: "window" });
+  }
+
+  call<T = any>(method: string, params: object = {}): Promise<T> {
+    const id = ++this.next;
+    const body = Buffer.concat([Buffer.from([0]), Buffer.from(JSON.stringify({ id, method, params }))]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32LE(body.length);
+    return new Promise<T>((ok, fail) => {
+      this.waiting.set(id, (m) => (m.error === undefined ? ok(m.ok) : fail(new Error(m.error))));
+      this.socket!.write(Buffer.concat([length, body]));
+    });
+  }
+
+  async stop() {
+    this.socket?.destroy();
+    const gone = new Promise((ok) => this.process?.once("exit", ok));
+    this.process?.kill();
+    await gone;
   }
 }

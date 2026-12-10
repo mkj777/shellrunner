@@ -36,6 +36,9 @@ export interface Tab {
   busy: boolean;
   waiting: boolean;
   account: string;
+  size: [number, number] | null;
+  /** The paired computer it runs on; none for this one. */
+  peer?: string;
 }
 
 export type Node =
@@ -52,6 +55,24 @@ export interface Workspace {
   root: Node;
   waiting: number;
   busy: boolean;
+  peer?: string;
+}
+
+export interface Peer {
+  id: string;
+  name: string;
+  online: boolean;
+  lastSeen: number;
+  error: string | null;
+  workspaces: Workspace[];
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  kind: "phone" | "computer";
+  online: boolean;
+  lastUsed: number;
 }
 
 export interface State {
@@ -64,6 +85,8 @@ export interface State {
   remote: { enabled: boolean; address: string | null; error: string | null };
   settings: { startDir: string; autostart: boolean; consented: boolean };
   home: string;
+  peers: Peer[];
+  devices: Device[];
 }
 
 export interface Handlers {

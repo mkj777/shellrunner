@@ -37,6 +37,8 @@ export const theme = {
 export interface TermOptions {
   tab: string;
   windows: boolean;
+  /** The size of a terminal another computer owns; it is never resized from here. */
+  fixedSize?: () => [number, number] | null;
   fontSize: number;
   isAppShortcut: (e: KeyboardEvent) => boolean;
   onFocus: () => void;
@@ -92,7 +94,7 @@ export class TermView {
 
   constructor(private opts: TermOptions) {
     this.el = document.createElement("div");
-    this.el.className = "pane term";
+    this.el.className = opts.fixedSize ? "pane term foreign" : "pane term";
     this.el.dataset.tab = opts.tab;
     this.term = new Terminal({
       fontFamily: FONT,
@@ -172,6 +174,11 @@ export class TermView {
     if (this.disposed) return;
     this.snapCells();
     if (!this.el.offsetWidth || !this.el.offsetHeight) return;
+    if (this.opts.fixedSize) {
+      const [cols, rows] = this.opts.fixedSize() ?? [this.term.cols, this.term.rows];
+      if (cols !== this.term.cols || rows !== this.term.rows) this.term.resize(cols, rows);
+      return;
+    }
     this.fit.fit();
     const size = `${this.term.cols}x${this.term.rows}`;
     if (size === this.size) return;
