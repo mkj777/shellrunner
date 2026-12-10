@@ -362,7 +362,8 @@ impl Core {
     fn setup_status(&self) -> Value {
         let found = |names: &[&str]| names.iter().any(|n| crate::shells::on_path(n).is_some());
         let requirement = |name: &str, found: bool, install: &str| json!({"name": name, "found": found, "install": install});
-        let requirements = if cfg!(windows) {
+        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+        let mut requirements = if cfg!(windows) {
             vec![
                 requirement(
                     "PowerShell 7",
@@ -410,6 +411,14 @@ impl Core {
                 ),
             ]
         };
+        #[cfg(target_os = "macos")]
+        if crate::install::needs_moving() {
+            requirements.push(requirement(
+                "shellrunner in Applications",
+                false,
+                "Drag shellrunner into Applications and open it again",
+            ));
+        }
         json!({
             "consented": self.settings.consented,
             "allowTools": self.settings.allow_tools,

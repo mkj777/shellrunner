@@ -30,7 +30,62 @@ pub fn helper_path() -> PathBuf {
     crate::paths::data_dir().join("agent").join(HELPER)
 }
 
-/// Copies this program to `target`, also while an older copy runs.
+/// The program inside its app bundle, if it runs from one.
+#[cfg(target_os = "macos")]
+fn in_bundle(program: &Path) -> Option<PathBuf> {
+    let real = std::fs::canonicalize(program).ok()?;
+    real.to_string_lossy()
+        .contains(".app/Contents/MacOS/")
+        .then_some(real)
+}
+
+/// False on a mounted disk image or in the temporary folder macOS runs downloads from.
+#[cfg(target_os = "macos")]
+fn stays_put(program: &Path) -> bool {
+    let path = program.to_string_lossy();
+    !path.starts_with("/Volumes/") && !path.contains("/AppTranslocation/")
+}
+
+/// Whether this app runs from where it will not stay.
+#[cfg(target_os = "macos")]
+pub fn needs_moving() -> bool {
+    let me = std::env::current_exe().ok();
+    me.and_then(|me| in_bundle(&me))
+        .is_some_and(|program| !stays_put(&program))
+}
+
+/// Points the existing host and helper links at where the app is now.
+#[cfg(target_os = "macos")]
+pub fn relink() {
+    if std::env::current_exe()
+        .ok()
+        .and_then(|me| in_bundle(&me))
+        .is_none()
+    {
+        return;
+    }
+    for target in [crate::spawn::host_path(), helper_path()] {
+        if target.symlink_metadata().is_ok() {
+            if let Err(e) = copy_program(&target) {
+                eprintln!("shellrunner: could not link {}: {e}", target.display());
+            }
+        }
+    }
+}
+
+/// Puts a link to `program` at `target`.
+#[cfg(target_os = "macos")]
+fn link_to(program: &Path, target: &Path) -> Result<(), String> {
+    if std::fs::read_link(target).is_ok_and(|t| t == program) {
+        return Ok(());
+    }
+    let tmp = target.with_extension("tmp");
+    let _ = std::fs::remove_file(&tmp);
+    std::os::unix::fs::symlink(program, &tmp).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, target).map_err(|e| e.to_string())
+}
+
+/// Puts this program at `target`, also while an older copy runs.
 pub fn copy_program(target: &Path) -> Result<(), String> {
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     if me == target {
@@ -38,6 +93,13 @@ pub fn copy_program(target: &Path) -> Result<(), String> {
     }
     let dir = target.parent().ok_or("No folder")?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    #[cfg(target_os = "macos")]
+    if let Some(program) = in_bundle(&me) {
+        if !stays_put(&program) {
+            return Err("shellrunner is not in Applications".into());
+        }
+        return link_to(&program, target);
+    }
     if let Ok(entries) = std::fs::read_dir(dir) {
         for e in entries.flatten() {
             if e.path().extension().is_some_and(|x| x == "old") {

@@ -66,7 +66,8 @@ output never passes through React.
 ## Session host
 
 The window starts the host if no pipe answers. The host runs from a copy in
-`<data>/host`, so updates can replace the app while terminals keep running. If the copy is of
+`<data>/host`, so updates can replace the app while terminals keep running (from a macOS app bundle
+it is a link into the bundle, since a copy would lose its signature). If the copy is of
 another version than the window, the window asks before restarting it and lists the running agents.
 The data folder is `%LOCALAPPDATA%\shellrunner-agents`; dev builds use `state-dev` and `bus-dev`
 in it and therefore their own pipe.

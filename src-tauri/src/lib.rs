@@ -40,6 +40,8 @@ pub fn endpoint() -> String {
 }
 
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    install::relink();
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
