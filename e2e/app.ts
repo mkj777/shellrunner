@@ -9,6 +9,19 @@ import { delimiter, join, resolve } from "node:path";
 const EXE = resolve("src-tauri/target/debug/shellrunner.exe");
 const PORT = 9333;
 
+/** What the browser processes of the window were started with. */
+function diagnosis(): string {
+  const script =
+    "$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators'); \"elevated: $admin\"; " +
+    "Get-CimInstance Win32_Process -Filter \"name='msedgewebview2.exe'\" | Where-Object CommandLine -notmatch '--type=' | ForEach-Object CommandLine; " +
+    "netstat -ano | Select-String LISTENING | Select-String ':9333|:1430'";
+  try {
+    return execFileSync("powershell", ["-NoProfile", "-Command", script]).toString();
+  } catch (e) {
+    return String(e);
+  }
+}
+
 /** A running dev build with its own data folder, home folder and fake accounts. */
 export class App {
   root = mkdtempSync(join(tmpdir(), "sr-e2e-"));
@@ -68,8 +81,15 @@ export class App {
       WEBVIEW2_USER_DATA_FOLDER: join(this.root, "webview"),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`,
     });
-    this.process = spawn(EXE, [], { env, stdio: "ignore" });
-    await expect.poll(() => this.debugPort(), { timeout: 30_000 }).toBe(true);
+    this.process = spawn(EXE, [], { env, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    for (const stream of [this.process.stdout, this.process.stderr]) stream!.on("data", (d) => (output += d));
+    await expect
+      .poll(() => this.debugPort(), { timeout: 30_000 })
+      .toBe(true)
+      .catch((e) => {
+        throw new Error(`${e.message}\nexit code: ${this.process!.exitCode}\noutput: ${output}\n${diagnosis()}`);
+      });
     this.browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`);
     await expect.poll(() => this.find() !== undefined, { timeout: 30_000 }).toBe(true);
     this.page = this.find()!;
