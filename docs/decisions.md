@@ -93,3 +93,4 @@
 - 2026-12-10 Codex MCP servers, plugins and marketplaces are synced by editing only their tables of config.toml (toml_edit); what the Codex app sets up itself stays.
 - 2026-12-10 Code comments are short explanations of what complex code does, without justifications or decisions.
 - 2026-12-10 CI opens the window's debug port through the machine-wide WebView2 policy, because the runner is elevated.
+- 2026-12-10 A dev build opens the WebView2 debug port named by SHELLRUNNER_DEBUG_PORT, because an elevated process, as on CI, ignores WebView2's own variable.

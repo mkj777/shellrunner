@@ -79,7 +79,7 @@ export class App {
       SHELLRUNNER_USAGE_URL: `${this.limits}/usage`,
       SHELLRUNNER_CODEX_USAGE_URL: `${this.limits}/codex`,
       WEBVIEW2_USER_DATA_FOLDER: join(this.root, "webview"),
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`,
+      SHELLRUNNER_DEBUG_PORT: String(PORT),
     });
     this.process = spawn(EXE, [], { env, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";

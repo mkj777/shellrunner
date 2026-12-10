@@ -36,6 +36,14 @@ pub fn endpoint() -> String {
     paths::endpoint()
 }
 
+/// The WebView2 arguments that open the debug port of a dev build, for the app tests.
+fn debug_browser_args() -> Option<String> {
+    let port = std::env::var("SHELLRUNNER_DEBUG_PORT").ok()?;
+    cfg!(debug_assertions).then(|| {
+        format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}")
+    })
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -45,6 +53,15 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(bridge::Link::default())
+        .setup(|app| {
+            let config = &app.config().app.windows[0];
+            let window = tauri::WebviewWindowBuilder::from_config(app, config)?;
+            match debug_browser_args() {
+                Some(args) => window.additional_browser_args(&args).build()?,
+                None => window.build()?,
+            };
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             bridge::host_connect,
             bridge::host_send,
