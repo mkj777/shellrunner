@@ -256,3 +256,4 @@ button { font: inherit; color: inherit; }
 .ws-stage.foreign .divider { pointer-events: none; }
 .pane.note { padding: var(--space-8); color: var(--color-text-muted); }
 .pane.note:not(.visible) { display: none; }
+.sync-note { font-size: var(--text-sm); overflow-wrap: anywhere; margin-bottom: var(--space-2); }

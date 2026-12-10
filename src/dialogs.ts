@@ -139,6 +139,18 @@ function peerRows(state: State): string {
     .join("");
 }
 
+function syncRows(state: State): string {
+  const s = state.sync;
+  const note = (key: string, text: string) => `<div class="sync-note"><span>${esc(key)}</span> <span class="muted">${esc(text)}</span></div>`;
+  const status = !s.on ? "Off" : (s.error ?? (s.last ? `Last synced ${when(s.last)}` : "Waiting for a computer"));
+  return `<div class="field"><span>Keep the agent setup like on my other computers</span>
+      <input type="checkbox" class="toggle" data-sync-on aria-label="Sync setup"${s.on ? " checked" : ""} /></div>
+    <p class="muted">Synced: CLAUDE.md, subagents, commands, skills, output styles, AGENTS.md and Codex skills, your MCP servers (including any keys written in them), plugins and marketplaces. Logins, prompt history, hooks and other settings stay here. Switch it on on both computers.</p>
+    <div class="field"><span class="muted">${esc(status)}</span><button type="button" class="btn" data-sync-now${s.on ? "" : " disabled"}>Sync now</button></div>
+    ${s.conflicts.map((c) => note(c.key, `changed on both sides, the older one is saved in ${c.saved}`)).join("")}
+    ${s.skipped.map((c) => note(c.key, `not copied: ${c.reason}`)).join("")}`;
+}
+
 function setupRows(state: State): string {
   return state.settings.consented
     ? `<div class="field"><span class="muted">Hooks and tools are set up in your accounts</span><button type="button" class="btn" data-setup-remove>Remove</button></div>`
@@ -161,6 +173,7 @@ export function refreshDialog() {
   section("remote", remoteRows(state));
   section("devices", deviceRows(state));
   section("peers", peerRows(state));
+  section("sync", syncRows(state));
   section("setup", setupRows(state));
 }
 
@@ -192,6 +205,7 @@ export function showSettings() {
     <div data-section="peers"></div>
     <div class="field"><span class="input-group"><input data-peer-link spellcheck="false" aria-label="Pairing link" placeholder="Pairing link shown on the other computer" /></span>
       <button type="button" class="btn" data-add-peer>Add computer</button></div>
+    <div data-section="sync"></div>
     <div class="section-title">Agents</div>
     <div data-section="setup"></div>
     <div class="section-title">Updates</div>
@@ -330,6 +344,7 @@ function clicked(e: MouseEvent) {
   if (copy) return void writeText(copy.dataset.copy!);
   const revoke = hit("[data-revoke]");
   if (revoke) return void call("remote.revoke", { device: revoke.dataset.revoke });
+  if (hit("[data-sync-now]")) return void call("sync.now").catch((err) => showError(String(err)));
   const forget = hit("[data-forget]");
   if (forget) return void call("peer.remove", { peer: forget.dataset.forget });
   if (hit("[data-add-peer]")) {
@@ -358,6 +373,7 @@ function changed(e: Event) {
   if (d.autostart !== undefined) call("settings.set", { autostart: el.checked });
   if (d.startDir !== undefined) call("settings.set", { startDir: el.value });
   if (d.remoteOn !== undefined) call("remote.enable", { on: el.checked });
+  if (d.syncOn !== undefined) call("sync.enable", { on: el.checked });
   if (d.accountRename) call("account.set", { account: d.accountRename, name: el.value.trim() });
   if (d.accountShow) call("account.set", { account: d.accountShow, hidden: !el.checked });
   if (d.accountAuto) call("account.set", { account: d.accountAuto, takesOver: el.checked });

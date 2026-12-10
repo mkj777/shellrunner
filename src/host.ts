@@ -75,6 +75,20 @@ export interface Device {
   lastUsed: number;
 }
 
+export interface SyncNote {
+  key: string;
+  reason?: string;
+  saved?: string;
+}
+
+export interface Sync {
+  on: boolean;
+  last: number | null;
+  error: string | null;
+  conflicts: SyncNote[];
+  skipped: SyncNote[];
+}
+
 export interface State {
   workspaces: Workspace[];
   tabs: Record<string, Tab>;
@@ -87,6 +101,7 @@ export interface State {
   home: string;
   peers: Peer[];
   devices: Device[];
+  sync: Sync;
 }
 
 export interface Handlers {

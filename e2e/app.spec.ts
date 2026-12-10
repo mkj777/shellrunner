@@ -1,3 +1,4 @@
+import { mkdirSync, writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { join } from "node:path";
 import { App, Computer } from "./app";
@@ -217,6 +218,13 @@ test("another computer is shown as online and its terminals can be used", async 
   await dialog().getByRole("textbox", { name: "Pairing link" }).fill(url);
   await dialog().getByRole("button", { name: "Add computer" }).click();
   await expect(dialog().locator(".computer")).toContainText("online");
+  await other.call("sync.enable", { on: true });
+  mkdirSync(join(other.root, "home", ".claude"), { recursive: true });
+  writeFileSync(join(other.root, "home", ".claude", "CLAUDE.md"), "from the other computer");
+  writeFileSync(join(other.root, "home", ".claude.json"), JSON.stringify({ mcpServers: { mac: { command: "/Users/me/tool" } } }));
+  await dialog().getByRole("checkbox", { name: "Sync setup" }).check();
+  await expect.poll(() => app.read(".claude", "CLAUDE.md")).toBe("from the other computer");
+  await expect(dialog().locator(".sync-note")).toContainText("mcp/mac");
   await dialog().getByRole("button", { name: "Close" }).click();
 
   const head = page.locator(".peer-head");
