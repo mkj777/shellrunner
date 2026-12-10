@@ -1,12 +1,33 @@
-#[cfg(windows)]
 use std::path::PathBuf;
 
 /// The first program of this name on the PATH.
-pub fn on_path(exe: &str) -> Option<std::path::PathBuf> {
-    let path = std::env::var_os("PATH")?;
+pub fn on_path(exe: &str) -> Option<PathBuf> {
+    first_on_path(&[exe])
+}
+
+/// The first folder on the PATH, or usual install folder, that has one of these programs.
+pub fn first_on_path(names: &[&str]) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
     std::env::split_paths(&path)
-        .map(|dir| dir.join(exe))
+        .chain(usual_folders())
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
         .find(|p| p.is_file())
+}
+
+#[cfg(unix)]
+fn usual_folders() -> Vec<PathBuf> {
+    let home = dirs::home_dir().unwrap_or_default();
+    vec![
+        home.join(".local/bin"),
+        home.join(".claude/local"),
+        PathBuf::from("/opt/homebrew/bin"),
+        PathBuf::from("/usr/local/bin"),
+    ]
+}
+
+#[cfg(not(unix))]
+fn usual_folders() -> Vec<PathBuf> {
+    Vec::new()
 }
 
 #[cfg(windows)]

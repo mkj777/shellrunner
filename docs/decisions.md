@@ -82,3 +82,4 @@
 - 2026-12-10 Synced is an explicit list (instructions, agents, commands, skills, output styles, MCP servers, plugins); conversations, logins and other settings are not; "agent.md" covers Claude subagents and Codex AGENTS.md.
 - 2026-12-10 "Newer" for an entry of a settings file is when its value was first seen, not the time of the file, which Claude Code rewrites often.
 - 2026-12-10 Whether a paired device is a phone or a computer is fixed at pairing, so a phone can never ask for the setup.
+- 2026-12-10 Setup sync leaves what it cannot read alone on both sides; only a missing file or entry counts as deleted.

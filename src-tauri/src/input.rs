@@ -25,7 +25,8 @@ pub struct Input {
 impl Input {
     pub fn typed(&mut self, data: &str, now: f64) {
         self.last = now;
-        self.draft = !data.ends_with(['\r', '\x03']);
+        let new_line = data.ends_with("\x1b\r");
+        self.draft = new_line || !data.ends_with(['\r', '\x03']);
     }
 
     pub fn has_draft(&self) -> bool {
@@ -119,6 +120,15 @@ mod tests {
         assert!(!i.enter_due(100.1));
         assert!(i.enter_due(100.4));
         assert!(!i.enter_due(100.5));
+    }
+
+    #[test]
+    fn a_new_line_with_shift_enter_sends_nothing() {
+        let mut i = Input::default();
+        i.typed("first line", 1.0);
+        i.typed("\x1b\r", 2.0);
+        assert!(i.has_draft());
+        assert_eq!(i.ready(1000.0), None);
     }
 
     #[test]

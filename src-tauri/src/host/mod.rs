@@ -127,6 +127,7 @@ pub struct Core {
     bus: Bus,
     home: String,
     state_dirty: bool,
+    peers_dirty: bool,
     save_at: Option<Instant>,
     ticks: u64,
     set_up: Vec<(String, bool)>,
@@ -157,6 +158,7 @@ impl Core {
                 .map(|h| h.to_string_lossy().into_owned())
                 .unwrap_or_default(),
             state_dirty: false,
+            peers_dirty: false,
             save_at: None,
             ticks: 0,
             set_up: Vec::new(),
@@ -402,8 +404,8 @@ impl Core {
         state
     }
 
-    fn send_state(&self) {
-        for remote in [false, true] {
+    fn send_state(&self, to_devices: bool) {
+        for remote in [false, true].into_iter().take(1 + usize::from(to_devices)) {
             let to: Vec<&Client> = self
                 .clients
                 .values()
@@ -621,14 +623,17 @@ impl Core {
             self.refresh_limits();
         }
         if self.ticks.is_multiple_of(300) {
+            self.retry_remote();
             self.state_dirty = true;
         }
         if self.save_at.is_some_and(|at| Instant::now() >= at) {
             self.save();
         }
-        if self.state_dirty && self.clients.values().any(|c| c.greeted) {
-            self.state_dirty = false;
-            self.send_state();
+        let dirty = self.state_dirty || self.peers_dirty;
+        if dirty && self.clients.values().any(|c| c.greeted) {
+            self.peers_dirty = false;
+            let to_devices = std::mem::take(&mut self.state_dirty);
+            self.send_state(to_devices);
         }
     }
 

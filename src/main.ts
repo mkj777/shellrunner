@@ -208,6 +208,10 @@ function applyWanted() {
   if (!ws || (wanted.tab && !place)) return;
   activeId = ws.id;
   if (place) focusedPanes[ws.id] = place.pane.id;
+  if (place && wanted.tab && ws.peer) {
+    shownThere.set(place.pane.id, wanted.tab);
+    place.pane.active = wanted.tab;
+  }
   wanted = null;
   shownFocus = "";
   saveUi();
@@ -1028,7 +1032,11 @@ async function start(): Promise<void> {
       outdated ? "Restart" : "Try again",
     );
     if (!retry) return;
-    if (outdated) await restartHost();
+    if (outdated) {
+      reconnecting = true;
+      await restartHost();
+      reconnecting = false;
+    }
     return start();
   }
   const own = await invoke<string>("host_version").catch(() => version);

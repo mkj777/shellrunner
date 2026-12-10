@@ -76,16 +76,26 @@ mod shell {
     use portable_pty::CommandBuilder;
 
     const HOOK: &str = r#"
-_shellrunner_cwd() { printf '\033]7;file://%s%s\033\\' "${HOST}" "${PWD}" }
+_shellrunner_cwd() {
+  [[ -n "$SHELLRUNNER_ACCOUNT" ]] && export CLAUDE_CONFIG_DIR="$SHELLRUNNER_ACCOUNT"
+  printf '\033]7;file://%s%s\033\\' "${HOST}" "${PWD//\%/%25}"
+}
 autoload -Uz add-zsh-hook
 add-zsh-hook precmd _shellrunner_cwd
 "#;
 
-    fn wrap(name: &str, extra: &str) -> String {
+    /// Moves the history file to the user's folder.
+    const HISTORY: &str =
+        "[[ \"$HISTFILE\" == \"$_sr_dir/.zsh_history\" ]] && HISTFILE=\"$ZDOTDIR/.zsh_history\"\n";
+
+    /// Points ZDOTDIR at our folder again, for the next startup file.
+    const NEXT: &str = "ZDOTDIR=\"$_sr_dir\"\n";
+
+    fn wrap(name: &str, before: &str, after: &str) -> String {
         format!(
-            "_sr_dir=\"$ZDOTDIR\"\nZDOTDIR=\"${{SHELLRUNNER_ZDOTDIR:-$HOME}}\"\n\
+            "_sr_dir=\"$ZDOTDIR\"\nZDOTDIR=\"${{SHELLRUNNER_ZDOTDIR:-$HOME}}\"\n{before}\
              [[ -f \"$ZDOTDIR/{name}\" ]] && source \"$ZDOTDIR/{name}\"\n\
-             SHELLRUNNER_ZDOTDIR=\"$ZDOTDIR\"\n{extra}ZDOTDIR=\"$_sr_dir\"\n"
+             SHELLRUNNER_ZDOTDIR=\"$ZDOTDIR\"\n{after}"
         )
     }
 
@@ -93,10 +103,14 @@ add-zsh-hook precmd _shellrunner_cwd
     pub fn command() -> CommandBuilder {
         let dir = crate::paths::data_dir().join("zsh");
         let _ = std::fs::create_dir_all(&dir);
-        let _ = std::fs::write(dir.join(".zshenv"), wrap(".zshenv", ""));
-        let _ = std::fs::write(dir.join(".zprofile"), wrap(".zprofile", ""));
-        let _ = std::fs::write(dir.join(".zshrc"), wrap(".zshrc", HOOK));
-        let _ = std::fs::write(dir.join(".zlogin"), wrap(".zlogin", ""));
+        for (name, before, after) in [
+            (".zshenv", "", NEXT.to_string()),
+            (".zprofile", "", NEXT.to_string()),
+            (".zshrc", HISTORY, format!("{HOOK}{NEXT}")),
+            (".zlogin", "", NEXT.to_string()),
+        ] {
+            let _ = std::fs::write(dir.join(name), wrap(name, before, &after));
+        }
         let mut cmd = CommandBuilder::new("/bin/zsh");
         cmd.arg("-l");
         if let Some(own) = std::env::var_os("ZDOTDIR") {
@@ -135,6 +149,11 @@ impl Pty {
         match s.config_dir {
             Some(dir) => cmd.env("CLAUDE_CONFIG_DIR", dir),
             None => cmd.env_remove("CLAUDE_CONFIG_DIR"),
+        };
+        #[cfg(unix)]
+        match s.config_dir {
+            Some(dir) => cmd.env("SHELLRUNNER_ACCOUNT", dir),
+            None => cmd.env_remove("SHELLRUNNER_ACCOUNT"),
         };
 
         let pair = native_pty_system()
@@ -202,6 +221,26 @@ pub fn start_folder(cwd: &str) -> PathBuf {
         .unwrap_or_default()
 }
 
+/// The text as one word that PowerShell or zsh takes literally, without control characters.
+pub fn quote(windows: bool, text: &str) -> String {
+    let flat: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    if !windows {
+        return format!("'{}'", flat.replace('\'', r"'\''"));
+    }
+    let mut out = String::from("'");
+    for c in flat.chars() {
+        if matches!(c, '\'' | '\u{2018}'..='\u{201b}') {
+            out.push(c);
+        }
+        out.push(c);
+    }
+    out.push('\'');
+    out
+}
+
 /// Shell line that changes to `cwd`, sets or clears `var` and runs the program.
 pub fn command_line(
     windows: bool,
@@ -210,24 +249,12 @@ pub fn command_line(
     value: Option<&str>,
     argv: &[String],
 ) -> String {
-    let flat = |s: &str| -> String {
-        s.chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .collect()
-    };
+    let q = |s: &str| quote(windows, s);
     let (program, args) = argv
         .split_first()
         .map_or(("", &[][..]), |(p, a)| (p.as_str(), a));
     let mut out = String::new();
     if windows {
-        let q = |s: &str| {
-            format!(
-                "'{}'",
-                flat(s)
-                    .replace(['\u{2018}', '\u{2019}', '\u{201a}', '\u{201b}', '"'], "'")
-                    .replace('\'', "''")
-            )
-        };
         if let Some(c) = cwd {
             out.push_str(&format!(
                 "Set-Location -LiteralPath {} -ErrorAction Stop; ",
@@ -241,21 +268,23 @@ pub fn command_line(
         out.push_str(program);
         for a in args {
             out.push(' ');
-            out.push_str(&q(a));
+            out.push_str(&q(&a.replace('"', "'")));
         }
     } else {
-        let q = |s: &str| format!("'{}'", flat(s).replace('\'', r"'\''"));
         if let Some(c) = cwd {
             out.push_str(&format!("cd {} && ", q(c)));
         }
         match value {
             Some(v) => out.push_str(&format!("{var}={} ", q(v))),
-            None => out.push_str(&format!("env -u {var} ")),
+            None => out.push_str(&format!("(unset {var} && ")),
         }
         out.push_str(program);
         for a in args {
             out.push(' ');
             out.push_str(&q(a));
+        }
+        if value.is_none() {
+            out.push(')');
         }
     }
     out
@@ -286,8 +315,8 @@ mod tests {
             ),
             r#"cd '/Users/m/p q' && CLAUDE_CONFIG_DIR='/Users/m/.claude2' claude '--resume' 'abc-123' 'it'\''s "done" next'"#
         );
-        assert!(command_line(false, None, "CODEX_HOME", None, &argv())
-            .starts_with("env -u CODEX_HOME claude"));
+        let cleared = command_line(false, None, "CODEX_HOME", None, &argv());
+        assert!(cleared.starts_with("(unset CODEX_HOME && claude") && cleared.ends_with("')"));
     }
 
     #[test]
@@ -304,6 +333,15 @@ mod tests {
         );
         assert!(command_line(true, None, "CODEX_HOME", None, &argv())
             .starts_with("Remove-Item Env:CODEX_HOME -ErrorAction Ignore; claude"));
+    }
+
+    #[test]
+    fn curly_quotes_stay_part_of_a_path() {
+        assert_eq!(
+            quote(true, "C:\\John\u{2019}s"),
+            "'C:\\John\u{2019}\u{2019}s'"
+        );
+        assert_eq!(quote(false, "John\u{2019}s"), "'John\u{2019}s'");
     }
 
     #[test]

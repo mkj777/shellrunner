@@ -222,3 +222,17 @@ async fn a_computer_never_passes_on_a_third_one() {
     let reached = a.request("term.attach", json!({"tab": nested})).await;
     assert!(reached.is_err(), "{reached:?}");
 }
+
+#[tokio::test]
+async fn computers_paired_both_ways_come_to_rest() {
+    let (ha, hb) = (computer(), computer());
+    let mut a = ha.connect().await;
+    let mut b = hb.connect().await;
+    pair(&mut a, &mut b).await;
+    pair(&mut b, &mut a).await;
+    a.wait(std::time::Duration::from_secs(2), |_| false).await;
+    a.events.clear();
+    a.wait(std::time::Duration::from_secs(3), |_| false).await;
+    let states = a.events.iter().filter(|e| e["event"] == "state").count();
+    assert!(states < 10, "{states} states in 3 s");
+}

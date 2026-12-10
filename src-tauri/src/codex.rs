@@ -35,19 +35,17 @@ pub fn folder_for(name: &str) -> Option<String> {
 }
 
 pub fn codex_exe() -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path) {
-        for name in ["codex.exe", "codex.cmd"] {
-            let p = dir.join(name);
-            if p.is_file() {
-                return Some(p);
-            }
-        }
-    }
-    dirs::data_local_dir()
-        .filter(|_| cfg!(windows))
-        .map(|d| d.join(r"Programs\OpenAI\Codex\bin\codex.exe"))
-        .filter(|p| p.is_file())
+    let names: &[&str] = if cfg!(windows) {
+        &["codex.exe", "codex.cmd"]
+    } else {
+        &["codex"]
+    };
+    crate::shells::first_on_path(names).or_else(|| {
+        dirs::data_local_dir()
+            .filter(|_| cfg!(windows))
+            .map(|d| d.join(r"Programs\OpenAI\Codex\bin\codex.exe"))
+            .filter(|p| p.is_file())
+    })
 }
 
 fn resolve_home(account: Option<&str>) -> Result<Option<PathBuf>, String> {
@@ -91,12 +89,11 @@ fn job_alive(job: &Job) -> bool {
     if procs.is_empty() {
         return true;
     }
-    procs
-        .iter()
-        .any(|(p, _, name)| *p == pid && name.to_ascii_lowercase().starts_with("codex"))
-        || procs
-            .iter()
-            .any(|(p, _, name)| *p == pid && name.eq_ignore_ascii_case("cmd.exe"))
+    let wrapper = if cfg!(windows) { "cmd.exe" } else { "node" };
+    procs.iter().any(|(p, _, name)| {
+        let name = name.to_ascii_lowercase();
+        *p == pid && (name.starts_with("codex") || name == wrapper)
+    })
 }
 
 #[cfg(windows)]
@@ -379,8 +376,8 @@ pub async fn fetch_usage(codex_home: &Path) -> Result<[Option<(f64, Option<Strin
     Ok(parse_usage(&v, now_secs))
 }
 
-/// Id of the newest Codex session that ran in `cwd` since `since`.
-pub fn session_for(home: &Path, cwd: &str, since: f64) -> Option<String> {
+/// Id of the newest Codex session that ran in `cwd` since `since` and no terminal has yet.
+pub fn session_for(home: &Path, cwd: &str, since: f64, taken: &[String]) -> Option<String> {
     use std::io::BufRead;
     let since = SystemTime::UNIX_EPOCH + Duration::from_secs_f64(since.max(0.0));
     let norm = |p: &str| p.replace('\\', "/").trim_end_matches('/').to_lowercase();
@@ -409,7 +406,10 @@ pub fn session_for(home: &Path, cwd: &str, since: f64) -> Option<String> {
             if payload["cwd"].as_str().map(norm) != Some(norm(cwd)) {
                 continue;
             }
-            if let Some(id) = payload["id"].as_str() {
+            if let Some(id) = payload["id"]
+                .as_str()
+                .filter(|i| !taken.iter().any(|t| t == i))
+            {
                 best = Some((modified, id.to_string()));
             }
         }
@@ -468,10 +468,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            session_for(&home, "c:/dev/api/", 0.0).as_deref(),
+            session_for(&home, "c:/dev/api/", 0.0, &[]).as_deref(),
             Some("abc")
         );
-        assert_eq!(session_for(&home, "c:/dev/web", 0.0), None);
+        assert_eq!(session_for(&home, "c:/dev/web", 0.0, &[]), None);
+        let taken = ["abc".to_string()];
+        assert_eq!(session_for(&home, "c:/dev/api", 0.0, &taken), None);
         assert!(session_file(&home, "abc").is_some());
         let _ = std::fs::remove_dir_all(home);
     }

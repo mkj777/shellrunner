@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use super::Core;
 use crate::bus::{self, PaneState};
 use crate::model::Agent;
-use crate::term::command_line;
+use crate::term::{command_line, quote};
 
 const DRAFT_WAIT: f64 = 30.0 * 60.0;
 const TURN_WAIT: f64 = 15.0 * 60.0;
@@ -45,16 +45,6 @@ fn interrupted(transcript: &str) -> bool {
         .rev()
         .find(|l| !l.trim().is_empty())
         .is_some_and(|l| l.contains("[Request interrupted by user"))
-}
-
-fn quote(text: &str) -> String {
-    format!(
-        "'{}'",
-        text.chars()
-            .filter(|c| !c.is_control())
-            .collect::<String>()
-            .replace(['\u{2018}', '\u{2019}', '\''], "’")
-    )
 }
 
 impl Core {
@@ -100,13 +90,17 @@ impl Core {
         let Some(t) = self.layout.tabs.get_mut(tab) else {
             return;
         };
-        let known = t.agent.as_ref().and_then(|a| a.session.clone());
+        let known = t
+            .agent
+            .clone()
+            .filter(|a| codex && a.kind == "codex")
+            .unwrap_or_default();
         let agent = Agent {
             kind: if codex { "codex" } else { "claude" }.into(),
-            session: pane.session_id.clone().or(if codex { known } else { None }),
-            config_dir: pane.account.clone(),
+            session: pane.session_id.clone().or(known.session),
+            config_dir: pane.account.clone().or(known.config_dir),
             cwd: pane.cwd.clone(),
-            transcript: pane.transcript.clone(),
+            transcript: pane.transcript.clone().or(known.transcript),
         };
         if t.agent.as_ref() != Some(&agent) {
             t.agent = Some(agent);
@@ -130,10 +124,16 @@ impl Core {
             })
             .collect();
         for (tab, agent, since) in missing {
+            let taken: Vec<String> = self
+                .layout
+                .tabs
+                .values()
+                .filter_map(|t| t.agent.as_ref()?.session.clone())
+                .collect();
             let (Some(home), Some(cwd)) = (codex_home(&agent), agent.cwd.as_deref()) else {
                 continue;
             };
-            let Some(session) = crate::codex::session_for(&home, cwd, since) else {
+            let Some(session) = crate::codex::session_for(&home, cwd, since, &taken) else {
                 continue;
             };
             if let Some(a) = self
@@ -182,7 +182,7 @@ impl Core {
             let text =
                 format!("shellrunner could not resume the {name} session {session}: {problem}.");
             let print = if cfg!(windows) { "Write-Host" } else { "echo" };
-            term.write(&format!("{print} {}", quote(&text)));
+            term.write(&format!("{print} {}", quote(cfg!(windows), &text)));
             term.enters.push(bus::now() + 0.2);
             if let Some(t) = self.layout.tabs.get_mut(tab) {
                 t.agent = None;

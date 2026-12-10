@@ -129,7 +129,8 @@ current windows.
 
 ## Remote access
 
-Off by default. The host listens only on the computer's Tailscale address (port 47615). Pairing
+Off by default. The host listens only on the computer's Tailscale address (port 47615); while
+that address is not there, it tries again every 30 seconds. Pairing
 shows a QR code and a link with a one-time code that expires after five minutes; the device gets a
 token of which only a hash is stored. Connections with an `Origin` header are rejected. A device may list,
 attach, type, send, read the conversation and open and close terminals; it cannot resize them or
@@ -157,7 +158,8 @@ on "Sync now".
 - **Entries:** files of `~/.claude` (`CLAUDE.md`, `agents`, `commands`, `skills`, `output-styles`)
   and `~/.codex` (`AGENTS.md`, `skills`), and single entries of `mcpServers`, `enabledPlugins` and
   `extraKnownMarketplaces`. The list is checked on both sides, so a computer cannot name anything
-  else. Files over 1 MiB are skipped.
+  else. Files over 1 MiB are skipped. What is there but cannot be read, or is too large, is left
+  alone on both sides and listed as not copied; it does not count as deleted.
 - **Merge:** per computer the host remembers the hash of every entry both had. Only one side
   changed: that change travels, deletions included. Both changed: a change beats a deletion,
   otherwise the newer one wins and the other is kept in `<state>/sync-conflicts`. For entries of a

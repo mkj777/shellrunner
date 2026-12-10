@@ -7,8 +7,8 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { call } from "./host";
 import { icons } from "./icons";
 
-const QUERY_REPLY = /^\x1b\[[?>=]?[\d;]*[Rc]$/;
-const REPORT = /^\x1b(\[[IO]|\][\s\S]*(\x07|\x1b\\)|P[\s\S]*\x1b\\)$/;
+const QUERY_REPLY = /^\x1b\[([?>=]?[\d;]*[Rc]|0n)$/;
+const REPORT = /^\x1b(\[([IO]|<[\d;]+[Mm]|\??[\d;]*\$y)|\][\s\S]*(\x07|\x1b\\)|P[\s\S]*\x1b\\)$/;
 
 export const theme = {
   background: "#1e1e1e",
@@ -278,6 +278,13 @@ export class TermView {
     }
     if (e.key === "Enter" && e.shiftKey && !e.ctrlKey && !e.altKey) {
       if (e.type === "keydown") this.send("\x1b\r");
+      return false;
+    }
+    if (e.key === "F3" && (e.shiftKey || e.ctrlKey || e.altKey)) {
+      if (e.type === "keydown") {
+        e.preventDefault();
+        this.send(`\x1b[1;${1 + Number(e.shiftKey) + 2 * Number(e.altKey) + 4 * Number(e.ctrlKey)}R`);
+      }
       return false;
     }
     return true;

@@ -147,7 +147,7 @@ impl Core {
                 state: Value::Null,
             },
         );
-        self.state_dirty = true;
+        self.peers_dirty = true;
     }
 
     pub(super) fn start_peers(&mut self) {
@@ -214,7 +214,7 @@ impl Core {
         self.peers.remove(id);
         self.drop_attachments(id);
         self.save_peers();
-        self.state_dirty = true;
+        self.peers_dirty = true;
     }
 
     fn drop_attachments(&mut self, peer: &str) {
@@ -241,7 +241,7 @@ impl Core {
                 peer.online = true;
                 peer.error = None;
                 peer.saved.last_seen = bus::now();
-                self.state_dirty = true;
+                self.peers_dirty = true;
                 self.sync_now(None);
             }
             Event::Offline(why) => {
@@ -256,7 +256,7 @@ impl Core {
                 peer.state = Value::Null;
                 self.drop_attachments(id);
                 self.save_peers();
-                self.state_dirty = true;
+                self.peers_dirty = true;
             }
             Event::Output { tab, data } => {
                 let tab = here(id, &tab);
@@ -276,7 +276,7 @@ impl Core {
                 match name.as_str() {
                     "state" => {
                         peer.state = data;
-                        self.state_dirty = true;
+                        self.peers_dirty = true;
                     }
                     "notify" | "message" | "delivered" => {
                         if data["tab"].is_string() {

@@ -209,6 +209,31 @@ async fn changes_and_deletions_travel_both_ways() {
 }
 
 #[tokio::test]
+async fn what_cannot_be_read_does_not_count_as_deleted() {
+    let (ha, hb) = (computer(), computer());
+    write(&ha, ".claude/CLAUDE.md", "be brief");
+    write(
+        &ha,
+        ".claude/settings.json",
+        r#"{"enabledPlugins":{"review@team":true}}"#,
+    );
+    let (mut a, mut b) = synced(&ha, &hb).await;
+    sync(&mut b).await;
+    sync(&mut a).await;
+
+    later().await;
+    write(&ha, ".claude/CLAUDE.md", &"x".repeat(1024 * 1024 + 1));
+    write(&ha, ".claude/settings.json", "{ broken");
+    sync(&mut b).await;
+    sync(&mut a).await;
+    assert_eq!(read(&hb, ".claude/CLAUDE.md"), "be brief");
+    assert_eq!(
+        json_at(&hb, ".claude/settings.json")["enabledPlugins"],
+        json!({"review@team": true})
+    );
+}
+
+#[tokio::test]
 async fn changed_on_both_sides_the_newer_wins_and_the_other_is_kept() {
     let (ha, hb) = (computer(), computer());
     write(&ha, ".claude/CLAUDE.md", "start");

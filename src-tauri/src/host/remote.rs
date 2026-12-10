@@ -184,9 +184,11 @@ async fn serve_client(stream: tokio::net::TcpStream, tx: Sender<Msg>) {
                     Some(output) => Message::binary(output.encode().split_off(1)),
                     None => break,
                 };
+                let began = Instant::now();
                 if ws.send(message).await.is_err() {
                     break;
                 }
+                heard += began.elapsed();
             }
             incoming = ws.next() => {
                 let Some(Ok(message)) = incoming else { break };
@@ -221,8 +223,11 @@ impl Core {
                 tokio::net::TcpListener::from_std(listener).map_err(|e| e.to_string())?;
             let tx = self.tx.clone();
             let task = self.runtime.spawn(async move {
-                while let Ok((stream, _)) = listener.accept().await {
-                    tokio::spawn(serve_client(stream, tx.clone()));
+                loop {
+                    match listener.accept().await {
+                        Ok((stream, _)) => drop(tokio::spawn(serve_client(stream, tx.clone()))),
+                        Err(_) => tokio::time::sleep(Duration::from_secs(1)).await,
+                    }
                 }
             });
             Ok((address.to_string(), task))
@@ -236,6 +241,12 @@ impl Core {
             Err(e) => self.remote.error = Some(e),
         }
         self.state_dirty = true;
+    }
+
+    pub(super) fn retry_remote(&mut self) {
+        if self.settings.remote && self.remote.listener.is_none() {
+            self.start_remote();
+        }
     }
 
     pub(super) fn stop_remote(&mut self) {

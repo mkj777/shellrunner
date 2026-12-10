@@ -176,7 +176,8 @@ fn read_obj(path: &Path) -> Result<Option<Value>, String> {
             .filter(Value::is_object)
             .map(Some)
             .ok_or_else(|| format!("{} is not valid JSON, left alone", path.display())),
-        Err(_) => Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{}: {e}, left alone", path.display())),
     }
 }
 
@@ -256,8 +257,9 @@ pub fn merge_codex_config(toml: &str, block: &str) -> Option<String> {
     for line in toml.lines() {
         let t = line.trim();
         if t.starts_with('[') {
-            skipping =
-                t == "[mcp_servers.shellrunner]" || t.starts_with("[mcp_servers.shellrunner.");
+            let approval = t.starts_with("[mcp_servers.shellrunner.tools.");
+            skipping = t == "[mcp_servers.shellrunner]"
+                || t.starts_with("[mcp_servers.shellrunner.") && !(approval && !block.is_empty());
         }
         if !skipping {
             out.push(line);
@@ -285,7 +287,19 @@ pub fn merge_codex_config(toml: &str, block: &str) -> Option<String> {
 fn write_codex(block: &str, log: &mut Vec<String>) {
     for (name, dir) in crate::codex::homes() {
         let path = dir.join("config.toml");
-        let current = std::fs::read_to_string(&path).unwrap_or_default();
+        let path = if path.is_symlink() {
+            std::fs::canonicalize(&path).unwrap_or(path)
+        } else {
+            path
+        };
+        let current = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => {
+                log.push(format!("{name}: config.toml: {e}, left alone"));
+                continue;
+            }
+        };
         if block.is_empty() && !current.contains("[mcp_servers.shellrunner") {
             continue;
         }
@@ -374,6 +388,7 @@ fn share_folder(name: &str, dir: &Path, shared: &Path, folder: &str, log: &mut V
     if is_link(&p) || std::fs::create_dir_all(shared).is_err() {
         return;
     }
+    let mut moved = None;
     if p.is_dir() {
         let mut backup = dir.join(format!("{folder}.{BACKUP}"));
         if backup.exists() {
@@ -388,10 +403,17 @@ fn share_folder(name: &str, dir: &Path, shared: &Path, folder: &str, log: &mut V
             let _ = std::fs::rename(&backup, &p);
             return;
         }
+        moved = Some(backup);
     }
     match link(&p, shared) {
         Ok(()) => log.push(format!("{name}: shares {folder} with {}", shared.display())),
-        Err(e) => log.push(format!("{name}: could not link {folder}: {e}")),
+        Err(e) => {
+            log.push(format!("{name}: could not link {folder}: {e}"));
+            if let Some(backup) = moved {
+                let _ = std::fs::remove_dir(&p);
+                let _ = std::fs::rename(&backup, &p);
+            }
+        }
     }
 }
 
@@ -415,7 +437,8 @@ fn unshare(accounts: &[(String, PathBuf)], log: &mut Vec<String>) {
     for (name, dir) in accounts.iter().filter(|(_, d)| d != owner_dir) {
         for folder in SHARED {
             let p = dir.join(folder);
-            if !is_link(&p) {
+            let shared = std::fs::canonicalize(owner_dir.join(folder)).ok();
+            if !is_link(&p) || std::fs::canonicalize(&p).ok() != shared {
                 continue;
             }
             if let Err(e) = unlink(&p) {
@@ -674,6 +697,14 @@ mod tests {
         );
         assert_eq!(merge_codex_config(&once, &block), None);
         let other = codex_mcp_block(Path::new(r"D:\b\shellrunner-agent.exe"));
+        let approved = format!(
+            "{once}\n[mcp_servers.shellrunner.tools.codex_start]\napproval_mode = \"approve\"\n"
+        );
+        let kept = merge_codex_config(&approved, &block).unwrap();
+        assert!(kept.contains("approval_mode") && merge_codex_config(&kept, &block).is_none());
+        assert!(!merge_codex_config(&kept, "")
+            .unwrap()
+            .contains("shellrunner"));
         let twice = merge_codex_config(&once, &other).unwrap();
         assert_eq!(twice.matches("[mcp_servers.shellrunner]").count(), 1);
         assert!(twice.contains("D:\\b") && twice.contains("[mcp_servers.playwright]"));

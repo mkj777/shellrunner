@@ -1,11 +1,16 @@
 use futures_util::{SinkExt, Stream, StreamExt};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::io;
+use std::pin::Pin;
+use std::task::{Context, Poll};
 use std::time::Duration;
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::{Error, Message};
-use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
+use tokio_tungstenite::{client_async, WebSocketStream};
 
 use crate::proto::{Frame, VERSION};
 
@@ -14,7 +19,7 @@ const SILENCE: Duration = Duration::from_secs(4);
 const PATIENCE: Duration = Duration::from_secs(10);
 
 type Answer = Result<Value, String>;
-type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+type Socket = WebSocketStream<Heard>;
 type Request = (String, Value, oneshot::Sender<Answer>);
 
 pub enum Event {
@@ -39,10 +44,56 @@ impl Handle {
     }
 }
 
+/// A connection that notes when bytes last arrived.
+struct Heard {
+    stream: TcpStream,
+    at: Instant,
+}
+
+impl AsyncRead for Heard {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let before = buf.filled().len();
+        let done = Pin::new(&mut self.stream).poll_read(cx, buf);
+        if buf.filled().len() > before {
+            self.at = Instant::now();
+        }
+        done
+    }
+}
+
+impl AsyncWrite for Heard {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.stream).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
+}
+
 async fn open(address: &str) -> Result<Socket, String> {
-    let connecting = connect_async(format!("ws://{address}/"));
+    let connecting = async {
+        let stream = TcpStream::connect(address).await.ok()?;
+        let heard = Heard {
+            stream,
+            at: Instant::now(),
+        };
+        client_async(format!("ws://{address}/"), heard).await.ok()
+    };
     match tokio::time::timeout(Duration::from_secs(3), connecting).await {
-        Ok(Ok((socket, _))) => Ok(socket),
+        Ok(Some((socket, _))) => Ok(socket),
         _ => Err("Not reachable".into()),
     }
 }
@@ -119,13 +170,11 @@ async fn session(
         .send(message(state_id, "state", json!({})))
         .await
         .map_err(|_| lost())?;
-    let mut heard = Instant::now();
     let mut beat = tokio::time::interval(Duration::from_secs(1));
     loop {
         tokio::select! {
             incoming = socket.next() => {
                 let Some(Ok(incoming)) = incoming else { return Err(lost()) };
-                heard = Instant::now();
                 match incoming {
                     Message::Text(text) => {
                         let Ok(mut v) = serde_json::from_str::<Value>(text.as_str()) else {
@@ -163,7 +212,7 @@ async fn session(
                 socket.send(message(next, &method, params)).await.map_err(|_| lost())?;
             }
             _ = beat.tick() => {
-                if heard.elapsed() > SILENCE {
+                if socket.get_ref().at.elapsed() > SILENCE {
                     return Err(lost());
                 }
                 socket.send(Message::Ping(Default::default())).await.map_err(|_| lost())?;

@@ -42,6 +42,31 @@ pub struct Note {
 pub struct Report {
     pub skipped: Vec<Note>,
     pub conflicts: Vec<Note>,
+    #[serde(skip)]
+    held: Vec<String>,
+}
+
+impl Report {
+    /// Notes a key or folder that is there but cannot be read.
+    fn hold(&mut self, key: String, reason: &str) {
+        self.held.push(key.clone());
+        self.skipped.push(Note {
+            key,
+            reason: Some(reason.into()),
+            saved: None,
+        });
+    }
+}
+
+/// Whether `key` is one of the held keys or below a held folder.
+fn is_held(held: &[String], key: &str) -> bool {
+    held.iter()
+        .any(|h| key == h || (h.ends_with('/') && key.starts_with(h.as_str())))
+}
+
+/// Whether there is nothing at all at this path.
+fn gone(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
 }
 
 fn hash(content: &[u8]) -> String {
@@ -189,19 +214,23 @@ pub fn decide(mine: Option<(&str, f64)>, theirs: Option<(&str, f64)>, base: Opti
 }
 
 fn walk(dir: &Path, key: &str, depth: usize, out: &mut Items, report: &mut Report) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(_) if gone(dir) => return,
+        Err(_) => return report.hold(format!("{key}/"), "cannot be read"),
     };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let key = format!("{key}/{name}");
         let path = entry.path();
-        let Ok(meta) = std::fs::metadata(&path) else {
-            continue;
-        };
         if !plain(&name) || key == "claude/skills/synced" {
             continue;
         }
+        let Ok(meta) = std::fs::metadata(&path) else {
+            report.held.push(format!("{key}/"));
+            report.hold(key, "cannot be read");
+            continue;
+        };
         if meta.is_dir() {
             if depth < MAX_DEPTH {
                 walk(&path, &key, depth + 1, out, report);
@@ -214,35 +243,39 @@ fn walk(dir: &Path, key: &str, depth: usize, out: &mut Items, report: &mut Repor
 
 fn file(path: &Path, key: String, size: u64, out: &mut Items, report: &mut Report) {
     if size > MAX_FILE {
-        report.skipped.push(Note {
-            key,
-            reason: Some("larger than 1 MB".into()),
-            saved: None,
-        });
-        return;
+        return report.hold(key, "larger than 1 MB");
     }
-    if let Ok(content) = std::fs::read(path) {
-        let item = Item {
-            hash: hash(&content),
-            changed: modified(path),
-            content,
-        };
-        out.insert(key, item);
+    match std::fs::read(path) {
+        Ok(content) => {
+            let item = Item {
+                hash: hash(&content),
+                changed: modified(path),
+                content,
+            };
+            out.insert(key, item);
+        }
+        Err(_) => report.hold(key, "cannot be read"),
     }
 }
 
-fn object(path: &Path) -> Map<String, Value> {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(t.trim_start_matches('\u{feff}')).ok())
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default()
+/// The object in a settings file; `None` if the file is there but cannot be read.
+fn object(path: &Path) -> Option<Map<String, Value>> {
+    match std::fs::read_to_string(path) {
+        Ok(t) => serde_json::from_str::<Value>(t.trim_start_matches('\u{feff}'))
+            .ok()
+            .and_then(|v| v.as_object().cloned()),
+        Err(_) => gone(path).then(Map::new),
+    }
 }
 
-fn entries(file: &Path, field: &str, prefix: &str, out: &mut Items) {
+/// Adds the entries of one settings field; false if the file cannot be read.
+fn entries(file: &Path, field: &str, prefix: &str, out: &mut Items) -> bool {
     let changed = modified(file);
-    let Some(Value::Object(map)) = object(file).remove(field) else {
-        return;
+    let Some(mut settings) = object(file) else {
+        return false;
+    };
+    let Some(Value::Object(map)) = settings.remove(field) else {
+        return true;
     };
     for (name, value) in map {
         let key = format!("{prefix}/{name}");
@@ -257,6 +290,7 @@ fn entries(file: &Path, field: &str, prefix: &str, out: &mut Items) {
         };
         out.insert(key, item);
     }
+    true
 }
 
 /// Everything of the default accounts that is synced.
@@ -268,8 +302,10 @@ pub fn scan(home: &Path) -> (Items, Report) {
         (claude.join("CLAUDE.md"), "claude/CLAUDE.md"),
         (codex.join("AGENTS.md"), "codex/AGENTS.md"),
     ] {
-        if let Ok(meta) = std::fs::metadata(&path) {
-            file(&path, key.into(), meta.len(), &mut out, &mut report);
+        match std::fs::metadata(&path) {
+            Ok(meta) => file(&path, key.into(), meta.len(), &mut out, &mut report),
+            Err(_) if gone(&path) => {}
+            Err(_) => report.hold(key.into(), "cannot be read"),
         }
     }
     for folder in CLAUDE_FOLDERS {
@@ -283,9 +319,13 @@ pub fn scan(home: &Path) -> (Items, Report) {
         &mut out,
         &mut report,
     );
-    entries(&home.join(".claude.json"), "mcpServers", "mcp", &mut out);
+    if !entries(&home.join(".claude.json"), "mcpServers", "mcp", &mut out) {
+        report.hold("mcp/".into(), ".claude.json cannot be read");
+    }
     for (prefix, field) in SETTINGS {
-        entries(&claude.join("settings.json"), field, prefix, &mut out);
+        if !entries(&claude.join("settings.json"), field, prefix, &mut out) {
+            report.hold(format!("{prefix}/"), "settings.json cannot be read");
+        }
     }
     (out, report)
 }
@@ -342,12 +382,18 @@ fn put_file(root: &Path, relative: &str, content: Option<&[u8]>) -> Result<(), S
         Some(content) => {
             let parent = path.parent().ok_or("No folder")?;
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-            std::fs::write(&path, content).map_err(|e| e.to_string())
+            std::fs::write(&path, content).map_err(|e| e.to_string())?;
+            #[cfg(unix)]
+            if content.starts_with(b"#!") {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
+            }
+            Ok(())
         }
         None => {
             std::fs::remove_file(&path).map_err(|e| e.to_string())?;
             for dir in path.ancestors().skip(1) {
-                if dir.parent() == Some(root) || std::fs::remove_dir(dir).is_err() {
+                if dir == root || dir.parent() == Some(root) || std::fs::remove_dir(dir).is_err() {
                     break;
                 }
             }
@@ -461,9 +507,15 @@ pub async fn pull(peer: &str, link: Handle) -> Result<Report, String> {
             Some((key, item))
         })
         .collect();
+    let their_held: Vec<String> = listed["held"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|k| k.as_str().map(str::to_owned))
+        .collect();
 
     let (mut mine, mut report) = scan(&home);
-    stamp(&mut mine);
+    stamp(&mut mine, &report.held);
     let mut base: BTreeMap<String, String> = bus::read_json(&manifest).unwrap_or_default();
     let mut keys: Vec<&String> = theirs
         .keys()
@@ -475,6 +527,9 @@ pub async fn pull(peer: &str, link: Handle) -> Result<Report, String> {
     let keys: Vec<String> = keys.into_iter().cloned().collect();
 
     for key in keys {
+        if is_held(&report.held, &key) || is_held(&their_held, &key) {
+            continue;
+        }
         let l = mine.get(&key);
         let r = theirs.get(&key);
         if let Some(system) = r.and_then(|r| r.tied.as_deref()).filter(|s| *s != OS) {
@@ -594,7 +649,9 @@ fn one(home: &Path, key: &str) -> Items {
                 );
             }
         }
-        "mcp" => entries(&home.join(".claude.json"), "mcpServers", area, &mut out),
+        "mcp" => {
+            entries(&home.join(".claude.json"), "mcpServers", area, &mut out);
+        }
         _ => {
             for (prefix, field) in SETTINGS.iter().filter(|(p, _)| *p == area) {
                 let settings = home.join(".claude").join("settings.json");
@@ -607,7 +664,7 @@ fn one(home: &Path, key: &str) -> Items {
 
 /// Gives each settings entry the time its value was first seen, because the
 /// time of the whole file says nothing about one entry.
-fn stamp(items: &mut Items) {
+fn stamp(items: &mut Items, held: &[String]) {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE.lock();
     let file = crate::paths::state_dir().join("sync").join("stamps.json");
@@ -626,7 +683,7 @@ fn stamp(items: &mut Items) {
             }
         }
     }
-    stamps.retain(|key, _| items.contains_key(key));
+    stamps.retain(|key, _| items.contains_key(key) || is_held(held, key));
     if (changed || stamps.len() != before)
         && file
             .parent()
@@ -641,8 +698,8 @@ pub fn offer() -> Value {
     let Some(home) = crate::paths::home() else {
         return json!({"os": OS, "items": []});
     };
-    let (mut mine, _) = scan(&home);
-    stamp(&mut mine);
+    let (mut mine, report) = scan(&home);
+    stamp(&mut mine, &report.held);
     let items: Vec<Value> = mine
         .iter()
         .map(|(key, i)| {
@@ -650,7 +707,7 @@ pub fn offer() -> Value {
                 "tied": tied(key, &i.content)})
         })
         .collect();
-    json!({"os": OS, "items": items})
+    json!({"os": OS, "items": items, "held": report.held})
 }
 
 /// The content of one offered entry.
