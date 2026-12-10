@@ -30,12 +30,15 @@ async function pair() {
 export function DeviceSettings() {
   const { host } = useApp();
   const [link, setLink] = useState("");
+  const [error, setError] = useState("");
   if (!host) return null;
   const { remote, devices, peers } = host;
-  const add = () =>
+  const add = () => {
+    setError("");
     call("peer.add", { link })
       .then(() => setLink(""))
-      .catch(failed);
+      .catch((e) => setError(String(e)));
+  };
 
   return (
     <>
@@ -91,6 +94,7 @@ export function DeviceSettings() {
             <TextField aria-label="Pairing link" className="flex-1" placeholder="Paste the other computer's pairing link" value={link} onChange={(e) => setLink(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
             <Button onClick={add}>Add computer</Button>
           </div>
+          {error && <p className="m-0 py-2 text-sm text-danger [overflow-wrap:anywhere]">{error}</p>}
         </div>
       </section>
     </>

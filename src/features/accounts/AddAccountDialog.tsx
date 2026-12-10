@@ -1,5 +1,3 @@
-import { Toggle } from "@base-ui/react/toggle";
-import { ToggleGroup } from "@base-ui/react/toggle-group";
 import { useRef, useState } from "react";
 import { reveal } from "../../app/commands";
 import { closeDialog } from "../../app/store";
@@ -7,6 +5,7 @@ import type { Provider } from "../../domain/types";
 import { call } from "../../infra/host";
 import { Button } from "../../ui/Button";
 import { ProviderIcon } from "../../ui/brand/ProviderIcon";
+import { Choice } from "../../ui/Choice";
 import { Dialog, DialogActions, DialogBody } from "../../ui/Dialog";
 import { Kbd } from "../../ui/Parts";
 import { TextField } from "../../ui/TextField";
@@ -36,14 +35,20 @@ export function AddAccountDialog() {
   return (
     <Dialog title="Add account" onClose={closeDialog} initialFocus={input}>
       <DialogBody>
-        <ToggleGroup aria-label="Type" value={[kind]} onValueChange={(v) => v[0] && setKind(v[0] as Provider)} className="flex gap-2">
-          {KINDS.map((k) => (
-            <Toggle key={k.value} value={k.value} className="flex h-9 flex-1 items-center justify-center gap-2 rounded-sm border border-line-strong hover:bg-hover focus-ring data-pressed:border-accent data-pressed:bg-selected">
-              <ProviderIcon provider={k.value} />
-              {k.name}
-            </Toggle>
-          ))}
-        </ToggleGroup>
+        <Choice
+          label="Type"
+          value={kind}
+          onChange={setKind}
+          options={KINDS.map((k) => ({
+            value: k.value,
+            content: (
+              <>
+                <ProviderIcon provider={k.value} />
+                {k.name}
+              </>
+            ),
+          }))}
+        />
         <p className="mt-3 mb-4 text-sm text-ink-muted">
           {kind === "codex" ? (
             <>

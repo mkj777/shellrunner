@@ -80,6 +80,12 @@ export function openDialog(dialog: Dialog) {
   changed();
 }
 
+/** Closes a dialog whose question was answered, without its dismissal. */
+export function finishDialog() {
+  app.dialog = null;
+  changed();
+}
+
 export function closeDialog() {
   const old = app.dialog;
   app.dialog = null;

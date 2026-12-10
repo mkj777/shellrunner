@@ -41,6 +41,16 @@ test("a first start says what changes and touches nothing before consent", async
   await expect.poll(() => app.read(".claude", "settings.json")).toContain("agent hook");
 });
 
+test("agreeing to the offered setup does not count as skipping it", async () => {
+  const skipped = () => page().evaluate(() => localStorage.getItem("shellrunner.setup.skipped"));
+  await app.call("setup.remove");
+  await page().evaluate(() => localStorage.removeItem("shellrunner.setup.skipped"));
+  await page().reload();
+  await dialog().getByRole("button", { name: "Apply changes" }).click();
+  await expect.poll(() => app.read(".claude", "settings.json")).toContain("agent hook");
+  expect(await skipped()).toBeNull();
+});
+
 test("limits of every account show with a weekly forecast", async () => {
   await expect(accounts()).toHaveCount(2);
   await expect(accounts().first()).toContainText("41%");

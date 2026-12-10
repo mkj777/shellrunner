@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { focus, focusedTab, reportFocus } from "./app/commands";
-import { app, closeDialog, closeMenu, useApp } from "./app/store";
+import { app, closeDialog, closeMenu, finishDialog, useApp } from "./app/store";
 import { AddAccountDialog } from "./features/accounts/AddAccountDialog";
 import { setOccluder, suppressBrowsers, syncBrowsers } from "./features/browser/BrowserView";
 import { PairDialog } from "./features/devices/PairDialog";
@@ -46,8 +46,7 @@ function DialogHost() {
     case "confirm": {
       const yes = () => {
         dialog.answer(true);
-        app.dialog = null;
-        closeDialog();
+        finishDialog();
       };
       return (
         <Dialog title={dialog.title} onClose={closeDialog} initialFocus={ok}>

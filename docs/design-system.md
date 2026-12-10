@@ -20,7 +20,7 @@ All values live in `src/styles/tokens.css`, in layers that only read the layer a
 
 | Layer | Holds | Read by |
 | --- | --- | --- |
-| Primitives | `--graphite-*`, `--lime-*`, `--teal-400`, … raw colors | the next two layers |
+| Primitives | `--graphite-*`, `--lime-*`, `--ansi-*`, … raw colors | the next two layers |
 | Brand | `--brand`, `--brand-hover`, `--brand-ink` | semantics |
 | Semantics | surfaces, lines, ink, accent, states, `--term-*` | components and `TermView` |
 | Tailwind theme | colors, fonts, type sizes, radii, shadow, spacing | utility classes |
@@ -44,8 +44,7 @@ No fonts or images are loaded from the network.
 ## Components
 
 Interactive behavior comes from [Base UI](https://base-ui.com), styled with Tailwind. Features use
-the wrappers in `src/ui`, not Base UI directly, except for a pattern used in one place (settings
-tabs, the account type toggle).
+the wrappers in `src/ui`, never Base UI directly.
 
 | Component | Variants and sizes | Built on |
 | --- | --- | --- |
@@ -54,6 +53,8 @@ tabs, the account type toggle).
 | `Switch` | on, off, disabled | Switch |
 | `Select` | | Select |
 | `Dialog`, `DialogBody`, `DialogActions` | | Dialog |
+| `SideTabs` | sections listed on the left | Tabs |
+| `Choice` | two or three buttons as one choice | Toggle Group |
 | `PointMenu` | items with icon, shortcut, check, `danger`, separators | Menu |
 | `Tip`, `TooltipProvider` | `top`, `bottom`, `left`, `right` | Tooltip |
 | `TextField` | with or without a trailing button | Input |

@@ -1,7 +1,7 @@
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { Copy } from "lucide";
 import { useRef, useState } from "react";
-import { closeDialog, showError } from "../../app/store";
+import { closeDialog, finishDialog, showError } from "../../app/store";
 import type { SetupStatus } from "../../domain/types";
 import { call } from "../../infra/host";
 import { Button, IconButton } from "../../ui/Button";
@@ -15,8 +15,8 @@ export function SetupDialog({ status }: { status: SetupStatus }) {
   const dismiss = useRef<HTMLButtonElement>(null);
   const missing = status.requirements.filter((r) => !r.found);
   const apply = () => {
+    finishDialog();
     call("setup.consent", { allowTools }).catch((e) => showError(String(e)));
-    closeDialog();
   };
   return (
     <Dialog title="Set up shellrunner" onClose={closeDialog} initialFocus={dismiss} className="w-140">
