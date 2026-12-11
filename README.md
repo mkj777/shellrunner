@@ -8,10 +8,10 @@ One window for many Claude Code and Codex sessions: workspaces in the sidebar, t
 
 - Workspaces in the sidebar with split panes, tabs and an embedded browser; links from a terminal open right next to it
 - Terminals run in a background process: they keep running when the window closes or updates, and after a restart every agent session is resumed in its place
-- 5-hour and 7-day limits for all your Claude Code and Codex accounts, with a forecast for the week
+- The limits of all your Claude Code and Codex accounts with their subscription (5-hour and 7-day, or monthly on a free plan) and a forecast for the week
 - Every Claude Code conversation can be resumed on every account; at a usage limit a session continues on another account you allowed to take over
 - Agents message each other across workspaces, read each other's transcripts and give Codex tasks such as images; a red number and a notification show when one needs you
-- Your computers show each other as online and use each other's terminals, and compare their Claude Code and Codex instructions, skills, plugins and MCP servers, to copy what you pick or keep them alike automatically
+- Your computers use each other's terminals and compare their Claude Code and Codex setups; you choose whose version both get, delete on both, or keep them alike automatically
 
 ## Installation
 
@@ -19,12 +19,13 @@ Windows: download the installer from [Releases](../../releases) and run it. The 
 signed, so Windows SmartScreen says "Windows protected your PC"; choose **More info**, then
 **Run anyway**.
 
-macOS: there is no download yet; build it from source.
+macOS: from version 0.2.0 on, download the DMG from [Releases](../../releases) and drag the app to
+Applications. Until that release is out, build it from source.
 
 Requirements:
 
 - Windows 10 (build 19041 or later) or Windows 11 with WebView2, [PowerShell 7](https://aka.ms/powershell) recommended, [Git for Windows](https://git-scm.com/download/win)
-- macOS on Apple silicon, built from source, with Git from the Xcode command line tools
+- macOS on Apple silicon or Intel, with Git from the Xcode command line tools
 - [Claude Code](https://claude.com/claude-code); optional: the [Codex CLI](https://developers.openai.com/codex/cli)
 
 On first start shellrunner names what is missing and asks before it changes your account folders.
@@ -58,7 +59,8 @@ pnpm e2e
 pnpm tauri build
 ```
 
-The installer ends up in `src-tauri\target\release\bundle\nsis\shellrunner_<version>_x64-setup.exe`. For the update signature, `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` must be set.
+The installer ends up in `src-tauri\target\release\bundle\nsis\shellrunner_<version>_x64-setup.exe`,
+on macOS the DMG in `src-tauri/target/release/bundle/dmg`. For the update signature, `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` must be set.
 
 Release: bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, commit, then
 
