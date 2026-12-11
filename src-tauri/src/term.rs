@@ -132,9 +132,9 @@ add-zsh-hook preexec _shellrunner_zsh
         };
         let dir = crate::paths::data_dir().join("zsh");
         let _ = std::fs::create_dir_all(&dir);
-        let env = format!("if [[ -o interactive || -o login ]]; then {NEXT}else {LAST}fi\n");
+        let startup = format!("if [[ -o interactive || -o login ]]; then {NEXT}else {LAST}fi\n");
         for (name, before, after) in [
-            (".zshenv", "", env),
+            (".zshenv", "", startup),
             (".zprofile", "", NEXT.to_string()),
             (
                 ".zshrc",
