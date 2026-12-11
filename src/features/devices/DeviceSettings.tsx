@@ -40,9 +40,9 @@ function Presence({ online, at }: { online: boolean; at: number }) {
   );
 }
 
-async function pair() {
+async function invite() {
   try {
-    const { address, code, qr } = await call<{ address: string; code: string; qr: string }>("remote.pair");
+    const { address, code, qr } = await call<{ address: string; code: string; qr: string }>("group.invite");
     openDialog({ kind: "pair", address, code, qr });
   } catch (e) {
     failed(e);
@@ -53,14 +53,16 @@ export function DeviceSettings() {
   const { host } = useApp();
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
+  const [joining, setJoining] = useState(false);
   if (!host) return null;
-  const { remote, peers } = host;
-  const devices = host.devices.filter((d) => !d.linked);
-  const add = () => {
+  const { remote, members } = host;
+  const join = () => {
     setError("");
-    call("peer.add", { code })
+    setJoining(true);
+    call("group.join", { code })
       .then(() => setCode(""))
-      .catch((e) => setError(String(e)));
+      .catch((e) => setError(String(e)))
+      .finally(() => setJoining(false));
   };
 
   return (
@@ -70,54 +72,47 @@ export function DeviceSettings() {
           <Switch label="Remote access" checked={remote.enabled} onChange={(on) => call("remote.enable", { on }).catch(failed)} />
         </SettingRow>
         <SettingRow title="New device" hint="A phone or another computer">
-          <Button disabled={!remote.address} onClick={pair}>
-            Pair a device
-          </Button>
+          <Button onClick={invite}>Add a device</Button>
         </SettingRow>
       </div>
 
-      {devices.length > 0 && (
-        <section className="mt-5">
-          <SectionLabel className="mb-1">May use this computer</SectionLabel>
-          <div className="divide-y divide-line border-t border-line">
-            {devices.map((d) => (
-              <div key={d.id} data-device={d.id}>
-                <SettingRow title={<Name name={d.name} save={(name) => call("remote.rename", { device: d.id, name }).catch(failed)} />} hint={<Presence online={d.online} at={d.lastUsed} />}>
-                  <Button size="sm" onClick={() => call("remote.revoke", { device: d.id }).catch(failed)}>
-                    Remove
-                  </Button>
-                </SettingRow>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
       <section className="mt-5">
-        <SectionLabel className="mb-1">Other computers</SectionLabel>
+        <SectionLabel className="mb-1">Your group</SectionLabel>
         <div className="divide-y divide-line border-t border-line">
-          {peers.map((p) => (
-            <div key={p.id} data-computer={p.id}>
+          {members.map((m) => (
+            <div key={m.id} data-member={m.kind}>
               <SettingRow
-                title={<Name name={p.name} save={(name) => call("peer.rename", { peer: p.id, name }).catch(failed)} />}
+                title={<Name name={m.name} save={(name) => call("group.rename", { member: m.id, name }).catch(failed)} />}
                 hint={
                   <>
-                    <Presence online={p.online} at={p.lastSeen} />
-                    {p.error?.includes("update") && <span>{p.error}</span>}
+                    <Presence online={m.online} at={m.lastSeen} />
+                    {m.error?.includes("update") && <span>{m.error}</span>}
                   </>
                 }
               >
-                <Button size="sm" onClick={() => call("peer.remove", { peer: p.id }).catch(failed)}>
+                <Button size="sm" onClick={() => call("group.remove", { member: m.id }).catch(failed)}>
                   Remove
                 </Button>
               </SettingRow>
             </div>
           ))}
-          <div className="flex items-center gap-2 py-2">
-            <TextField aria-label="Pairing code" inputMode="numeric" className="flex-1" placeholder="6-digit code of the other computer" value={code} onChange={(e) => setCode(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
-            <Button onClick={add}>Add computer</Button>
-          </div>
-          <p className="m-0 py-2 text-sm text-ink-muted">Both computers can then use each other's terminals and compare their setups, including MCP servers and their keys. Nothing is copied until you pick it. Remote access is switched on here for that, which keeps this computer awake.</p>
+          {members.length > 0 ? (
+            <SettingRow title="This computer" hint="Leaving keeps your terminals and settings here">
+              <Button size="sm" onClick={() => call("group.leave").catch(failed)}>
+                Leave group
+              </Button>
+            </SettingRow>
+          ) : (
+            <>
+              <div className="flex items-center gap-2 py-2">
+                <TextField aria-label="Pairing code" inputMode="numeric" className="flex-1" placeholder="6-digit code from a device in the group" value={code} onChange={(e) => setCode(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && !joining && join()} />
+                <Button disabled={joining} onClick={join}>
+                  Join group
+                </Button>
+              </div>
+              <p className="m-0 py-2 text-sm text-ink-muted">Every device of the group can then control the terminals of this computer. Its computers can compare setups, including MCP servers and their keys; nothing is copied until you pick it. Remote access is switched on here for that, which keeps this computer awake.</p>
+            </>
+          )}
           {error && <p className="m-0 py-2 text-sm text-danger [overflow-wrap:anywhere]">{error}</p>}
         </div>
       </section>

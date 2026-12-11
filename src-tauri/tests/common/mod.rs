@@ -389,3 +389,52 @@ pub fn panes(node: &Value) -> Vec<&Value> {
         vec![node]
     }
 }
+
+/// Computers of one tailnet whose remote access listens on this machine only.
+pub fn computers(n: usize, prepare: impl Fn(&mut Host)) -> Vec<Host> {
+    let free: Vec<std::net::TcpListener> = (0..n)
+        .map(|_| std::net::TcpListener::bind("127.0.0.1:0").unwrap())
+        .collect();
+    let addresses: Vec<String> = free
+        .iter()
+        .map(|l| l.local_addr().unwrap().to_string())
+        .collect();
+    drop(free);
+    addresses
+        .iter()
+        .map(|own| {
+            let mut h = Host::dirs()
+                .env("SHELLRUNNER_REMOTE_BIND", own)
+                .env("SHELLRUNNER_PEERS", &addresses.join(","));
+            prepare(&mut h);
+            h.run();
+            h
+        })
+        .collect()
+}
+
+/// A code of `owner` for one more device of its group.
+pub async fn invite(owner: &mut Client) -> Value {
+    owner.request("group.invite", json!({})).await.unwrap()
+}
+
+/// Brings `joiner` into the group of `owner` and returns the owner's member id.
+pub async fn join(joiner: &mut Client, owner: &mut Client) -> String {
+    let code = invite(owner).await["code"].clone();
+    let id = joiner
+        .request("group.join", json!({"code": code}))
+        .await
+        .unwrap()["peer"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    until(joiner, "online", |s| {
+        s["peers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["id"] == id.as_str() && p["online"] == true)
+    })
+    .await;
+    id
+}

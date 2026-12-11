@@ -41,15 +41,7 @@ impl Core {
         })
     }
 
-    /// Whether this client is a paired computer; phones get no setup.
-    pub(super) fn is_computer(&self, client: u64) -> bool {
-        self.clients
-            .get(&client)
-            .and_then(|c| c.device.as_deref())
-            .is_some_and(|id| self.is_computer_device(id))
-    }
-
-    /// Answers a paired computer's question about the setup, off the main thread.
+    /// Answers another computer's question about the setup, off the main thread.
     pub(super) fn offer_sync(&mut self, client: u64, request: Value) -> Result<(), String> {
         if !self.settings.sync || !self.is_computer(client) {
             return Err("Sync is not switched on here".into());
@@ -114,7 +106,7 @@ impl Core {
         self.runtime.spawn_blocking(move || runtime.block_on(work));
     }
 
-    /// Compares with a paired computer, shows an entry or copies chosen ones.
+    /// Compares with a chosen computer, shows an entry or copies chosen ones.
     pub(super) fn sync_by_hand(&mut self, client: u64, request: Value) {
         let params = request["params"].clone();
         let peer = params["peer"].as_str().map(str::to_owned);

@@ -1,5 +1,6 @@
 mod agents;
 mod chats;
+mod group;
 mod peers;
 mod remote;
 mod requests;
@@ -50,8 +51,6 @@ struct Client {
     remote: bool,
     greeted: bool,
     device: Option<String>,
-    /// Came in with a pairing code and may still send the way back.
-    coded: bool,
     attached: HashSet<String>,
     focus: Option<String>,
     chat: Option<Watched>,
@@ -137,7 +136,10 @@ pub struct Core {
     usage: usage::Limits,
     exhausted: HashMap<String, f64>,
     remote: remote::Remote,
+    devices: group::Devices,
     peers: HashMap<String, peers::Peer>,
+    /// Computers to report as connected once they are.
+    announced: HashSet<String>,
     sync: sync::Syncing,
     bus: Bus,
     home: String,
@@ -167,7 +169,7 @@ impl Core {
             accounts: crate::accounts::list(),
             usage: usage::Limits::load(),
             exhausted: HashMap::new(),
-            remote: remote::Remote::load(),
+            remote: Default::default(),
             bus: Bus::new(crate::paths::bus_dir()),
             home: dirs::home_dir()
                 .map(|h| h.to_string_lossy().into_owned())
@@ -177,7 +179,9 @@ impl Core {
             save_at: None,
             ticks: 0,
             set_up: Vec::new(),
+            devices: group::Devices::load(),
             peers: HashMap::new(),
+            announced: HashSet::new(),
             sync: Default::default(),
             stop: false,
         }
@@ -211,7 +215,7 @@ impl Core {
         if self.settings.remote {
             self.start_remote();
         }
-        self.start_peers();
+        self.link_members();
     }
 
     fn apply_autostart(&self) {
@@ -415,7 +419,7 @@ impl Core {
     fn state_for(&self, remote: bool) -> Value {
         let mut state = self.snapshot();
         if !remote {
-            state["devices"] = self.devices();
+            state["members"] = self.members();
             self.add_peers(&mut state);
             state["sync"] = self.sync_state();
         }
@@ -733,7 +737,6 @@ impl Core {
                         remote,
                         greeted: false,
                         device: None,
-                        coded: false,
                         attached: HashSet::new(),
                         focus: None,
                         chat: None,
@@ -744,7 +747,9 @@ impl Core {
                 self.leave_peers(client);
                 self.stop_driving(client, None);
                 if let Some(c) = self.clients.remove(&client) {
-                    self.left(c.device);
+                    if let Some(id) = c.device {
+                        self.seen_member(&id);
+                    }
                 }
             }
             Msg::Request { client, message } => self.request(client, message),

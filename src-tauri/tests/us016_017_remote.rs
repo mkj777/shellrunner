@@ -5,6 +5,7 @@ mod common;
 use common::*;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
+use shellrunner_lib::proto::VERSION;
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
@@ -90,12 +91,9 @@ fn remote_host() -> Host {
     h
 }
 
-/// Switches remote access on and returns the address and a fresh code.
+/// Returns the address and a fresh code for one more device.
 async fn pairing(c: &mut shellrunner_lib::proto::Client) -> (String, String) {
-    c.request("remote.enable", json!({"on": true}))
-        .await
-        .unwrap();
-    let p = c.request("remote.pair", json!({})).await.unwrap();
+    let p = invite(c).await;
     assert!(p["qr"].as_str().unwrap().contains("<svg"));
     assert!(p["url"]
         .as_str()
@@ -107,15 +105,29 @@ async fn pairing(c: &mut shellrunner_lib::proto::Client) -> (String, String) {
     )
 }
 
-async fn paired(address: &str, code: &str) -> (Phone, String) {
+const TOKEN: &str = "token-of-the-phone";
+
+fn hash(token: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(token.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn joining(code: &str) -> Value {
+    json!({"protocol": VERSION, "code": code, "member":
+        {"id": "00000000000000ab", "name": "iPhone", "kind": "phone", "hash": hash(TOKEN)}})
+}
+
+fn returning(token: &str) -> Value {
+    json!({"protocol": VERSION, "id": "00000000000000ab", "token": token})
+}
+
+async fn paired(address: &str, code: &str) -> Phone {
     let mut p = Phone::open(address).await;
-    let hello = p
-        .request(
-            "hello",
-            json!({"protocol": 1, "code": code, "name": "iPhone"}),
-        )
-        .await;
-    (p, hello["token"].as_str().unwrap().to_string())
+    p.request("hello", joining(code)).await;
+    p
 }
 
 #[tokio::test]
@@ -125,7 +137,6 @@ async fn remote_access_is_off_until_switched_on() {
     let s = state(&mut c).await;
     assert_eq!(s["remote"]["enabled"], false);
     assert!(s["remote"]["address"].is_null());
-    assert!(c.request("remote.pair", json!({})).await.is_err());
 }
 
 #[tokio::test]
@@ -140,28 +151,21 @@ async fn pairing_works_once_and_every_request_needs_the_token() {
         .await
         .is_none_or(|v| v.get("ok").is_none()));
 
-    let (mut phone, token) = paired(&address, &code).await;
+    let mut phone = paired(&address, &code).await;
     phone.request("state", json!({})).await;
 
     let mut again = Phone::open(&address).await;
-    assert!(again
-        .error("hello", json!({"protocol": 1, "code": code}))
-        .await
-        .contains("code"));
+    assert!(again.error("hello", joining(&code)).await.contains("code"));
 
     let mut back = Phone::open(&address).await;
-    back.request("hello", json!({"protocol": 1, "token": token}))
-        .await;
+    back.request("hello", returning(TOKEN)).await;
     let mut wrong = Phone::open(&address).await;
-    assert!(!wrong
-        .error("hello", json!({"protocol": 1, "token": "nope"}))
-        .await
-        .is_empty());
-    let devices = c.request("remote.devices", json!({})).await.unwrap();
-    assert_eq!(devices[0]["name"], "iPhone");
-    assert!(devices[0]["lastUsed"].as_f64().unwrap() > 0.0);
-    let stored = std::fs::read_to_string(h.data().join("state-dev/devices.json")).unwrap();
-    assert!(!stored.contains(&token), "only a hash is kept");
+    assert!(!wrong.error("hello", returning("nope")).await.is_empty());
+    let s = state(&mut c).await;
+    assert_eq!(s["members"][0]["name"], "iPhone");
+    assert!(s["members"][0]["lastSeen"].as_f64().unwrap() > 0.0);
+    let stored = std::fs::read_to_string(h.data().join("state-dev/group.json")).unwrap();
+    assert!(!stored.contains(TOKEN), "only a hash of it is kept");
 }
 
 #[tokio::test]
@@ -180,18 +184,38 @@ async fn removing_a_device_cuts_it_off_at_once() {
     let h = remote_host();
     let mut c = h.connect().await;
     let (address, code) = pairing(&mut c).await;
-    let (mut phone, token) = paired(&address, &code).await;
-    let devices = c.request("remote.devices", json!({})).await.unwrap();
-    c.request("remote.revoke", json!({"device": devices[0]["id"]}))
+    let mut phone = paired(&address, &code).await;
+    let id = state(&mut c).await["members"][0]["id"].clone();
+    c.request("group.remove", json!({"member": id}))
         .await
         .unwrap();
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(phone.try_request("state", json!({})).await.is_none());
     let mut back = Phone::open(&address).await;
-    assert!(!back
-        .error("hello", json!({"protocol": 1, "token": token}))
+    assert!(back
+        .error("hello", returning(TOKEN))
+        .await
+        .contains("removed"));
+}
+
+#[tokio::test]
+async fn a_phone_invites_and_leaves_but_removes_nobody() {
+    let h = remote_host();
+    let mut c = h.connect().await;
+    let (address, code) = pairing(&mut c).await;
+    let mut phone = paired(&address, &code).await;
+    let more = phone.request("group.invite", json!({})).await;
+    assert_eq!(more["code"].as_str().unwrap().len(), 6);
+    assert!(!phone
+        .error("group.remove", json!({"member": "00000000000000ab"}))
         .await
         .is_empty());
+    assert_eq!(state(&mut c).await["members"].as_array().unwrap().len(), 1);
+    phone.request("group.leave", json!({})).await;
+    until(&mut c, "left", |s| {
+        s["members"].as_array().unwrap().is_empty()
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -201,7 +225,7 @@ async fn a_phone_works_with_terminals_but_never_resizes_them() {
         let mut c = h.connect().await;
         pairing(&mut c).await
     };
-    let (mut phone, _) = paired(&address, &code).await;
+    let mut phone = paired(&address, &code).await;
 
     let made = phone
         .request("workspace.create", json!({"cwd": h.work()}))
@@ -232,7 +256,7 @@ async fn a_phone_works_with_terminals_but_never_resizes_them() {
         .is_empty());
     for forbidden in [
         "setup.consent",
-        "remote.pair",
+        "group.remove",
         "host.shutdown",
         "account.add",
     ] {
@@ -257,7 +281,7 @@ async fn an_old_app_gets_a_clear_message() {
     let mut c = h.connect().await;
     let (address, code) = pairing(&mut c).await;
     let mut p = Phone::open(&address).await;
-    let e = p.error("hello", json!({"protocol": 0, "code": code})).await;
+    let e = p.error("hello", json!({"protocol": 1, "code": code})).await;
     assert!(e.contains("update"), "{e}");
 }
 
@@ -274,7 +298,7 @@ async fn a_phone_gets_the_conversation_and_the_questions_on_screen() {
     expect_text(&mut c, &tab, "FAKE CLAUDE READY").await;
     until(&mut c, "agent", |s| s["tabs"][&tab]["agent"] == "claude").await;
     let (address, code) = pairing(&mut c).await;
-    let (mut phone, _) = paired(&address, &code).await;
+    let mut phone = paired(&address, &code).await;
     let chat = phone.request("chat.get", json!({"tab": tab})).await;
     assert_eq!(chat["items"][0]["role"], "user");
     assert_eq!(chat["items"][0]["text"], "hello from the fake");
@@ -320,7 +344,7 @@ async fn a_phone_reads_a_plain_shell_as_text_and_gets_new_output() {
     let mut c = h.connect().await;
     let (_, tab) = workspace(&h, &mut c).await;
     let (address, code) = pairing(&mut c).await;
-    let (mut phone, _) = paired(&address, &code).await;
+    let mut phone = paired(&address, &code).await;
     let chat = phone.request("chat.get", json!({"tab": tab})).await;
     assert_eq!(chat["items"][0]["role"], "output");
     type_line(&mut c, &tab, "'made ' + (6 * 7)").await;

@@ -5,15 +5,17 @@
 shellrunner is a terminal app for working with many coding agents at once, on Windows and macOS.
 Workspaces sit in a sidebar, terminals and browsers sit side by side, and the limits of all Claude
 Code and Codex accounts are always visible. When one account runs out, the session continues on
-another one. Terminals keep running when the window is closed. An iOS app reaches every own computer
-over Tailscale and shows each agent as a chat in the look of a terminal.
+another one. Terminals keep running when the window is closed. The own devices form a group: every
+member reaches every computer in it over Tailscale. An iOS app, which follows the first release,
+shows each agent as a chat in the look of a terminal.
 
 **Who it is for:** developers who run several Claude Code and Codex sessions in parallel, often with
 more than one account. It is released publicly.
 
-**The typical setup:** shellrunner runs on a MacBook and on a home PC. From the iPhone, on the road,
-the user sees both and works in either. This setup comes first: a feature is done when it works
-there.
+**The typical setup:** shellrunner runs on a MacBook and on a home PC, both in one group; the iPhone
+joins that group, and from the road the user sees both computers and works in either. This setup
+comes first: a feature is done when it works there. The Windows and macOS release comes before the
+iPhone app.
 
 ## 2. Goals
 
@@ -21,6 +23,7 @@ there.
 - One shell per system: PowerShell on Windows, zsh on macOS.
 - Limits of every account are visible without any setup by the user.
 - Every Claude Code conversation can be resumed from every account.
+- A device is added once, to the group, and then reaches every computer in it.
 - Every own computer can use the terminals of the others while both are on, and shows which are.
 - Claude Code and Codex have the same instructions, agents, skills, plugins and tools on every own
   computer.
@@ -236,18 +239,21 @@ where it was.
 - [ ] Tested with a real reboot on both systems
 - [ ] Checks pass
 
-### Milestone 4: Remote control from the iPhone
+### Milestone 4: Devices in a group
 
-#### US-016: The computer accepts paired devices over Tailscale
-**Description:** As a user, I want my phone to reach shellrunner, and nobody else.
+Typical use: a MacBook works in the terminals of the Windows PC at home, and the other way round.
+
+#### US-016: The computer accepts the devices of its group over Tailscale
+**Description:** As a user, I want my own devices to reach shellrunner, and nobody else.
 
 **Acceptance Criteria:**
-- [ ] Remote access is off until switched on in the settings or a computer is added
+- [ ] Remote access is off until switched on in the settings, a code is shown or the computer joins a group
 - [ ] The session host listens only on the computer's Tailscale address; without Tailscale it says so
       and listens nowhere
-- [ ] A device is paired by scanning a QR code on the computer; the code works once and expires
-- [ ] Every request needs the device's token; web pages are rejected
-- [ ] Paired devices are listed with last use; removing one cuts its connection at once
+- [ ] A device joins with a 6-digit code, also shown as a QR code with the address; the code works
+      once, expires after 5 minutes and stops after 5 wrong tries
+- [ ] Every request needs the token of a group member; web pages are rejected
+- [ ] Members are listed with last use; removing one cuts its connection at once
 - [ ] While remote access is on, the app keeps the computer from going to sleep
 - [ ] Checks pass
 - [ ] Verified in the app
@@ -269,84 +275,27 @@ where it was.
 - [ ] Works with the window closed
 - [ ] Checks pass
 
-#### US-018: iOS app with all computers
-**Description:** As a user, I want to see all my computers and their agents on the iPhone.
+#### US-023: Devices form a group
+**Description:** As a user, I want to add a device once and have it work with all my computers.
 
 **Acceptance Criteria:**
-- [ ] Native Swift app; adds a computer by scanning its QR code and keeps the token in the Keychain
-- [ ] Shows every computer as online or not reachable, with workspaces, agent status and limits
-- [ ] Reconnects by itself after the background or a network change
-- [ ] Builds and tests pass in CI; tried on a real iPhone against a Mac and a Windows PC
-
-#### US-019: Chatting with an agent on the iPhone
-**Description:** As a user, I want to read and steer an agent on the phone as in a chat, without a
-squeezed terminal.
-
-**Acceptance Criteria:**
-- [ ] The view looks like a terminal (dark, monospace) but is a chat: wrapped messages and an input
-      field, in an interface made for the phone, not a mirror of the desktop terminal
-- [ ] Lines wrap to the screen; code and tables scroll sideways inside their block
-- [ ] Tool calls are one line each and open on tap
-- [ ] A permission question or menu shows as buttons; Esc and Shift+Tab are one tap away
-- [ ] Messages can be typed, pasted and dictated; the working state of the agent is visible
-- [ ] A plain shell shows its output as wrapped text and takes commands
-- [ ] Terminals, tabs and workspaces can be opened and closed; closing a running agent asks first
-- [ ] Tests turn recorded real sessions and terminal output into the expected chat items
-- [ ] Tried on a real iPhone with a long answer, a permission question, a menu and a resumed session
-- [ ] Builds and tests pass in CI
-
-### Milestone 5: Public release
-
-#### US-020: Signed releases with auto-update
-**Description:** As a user, I want to install and update shellrunner without warnings.
-
-**Acceptance Criteria:**
-- [ ] A version tag builds a Windows installer and a universal macOS app, after checks passed
-- [ ] The Mac app is signed with a Developer ID and notarized; the Windows installer is unsigned for
-      now, and the README says what Windows will show
-- [ ] Both are started in a smoke test before publishing; a live check follows
-- [ ] Installed apps update themselves; a session host update asks first and lists running agents
-- [ ] Rollback is documented
-
-#### US-021: iOS release
-**Description:** As a user, I want to install the iOS app without building it.
-
-**Acceptance Criteria:**
-- [ ] The app lives in `ios/` in this repository
-- [ ] A version tag uploads a build to TestFlight; no App Store release for now
-- [ ] Rollback is documented
-
-#### US-022: A first start that explains itself
-**Description:** As a new user, I want to know what is missing and what the app changes.
-
-**Acceptance Criteria:**
-- [ ] Missing requirements are named with how to install them
-- [ ] The app offers to allow the shellrunner tools in each account and adds the permissions itself
-      if the user agrees
-- [ ] Before the first change to account folders the app says what it will change and asks
-- [ ] The README covers install on both systems and says that reading the login token and switching
-      accounts automatically may conflict with the providers' terms
-- [ ] Checks pass
-- [ ] Verified in the app
-
-### Milestone 6: Own computers working together
-
-Typical use: a MacBook works in the terminals of the Windows PC at home, and the other way round.
-
-#### US-023: Computers pair and show whether they are active
-**Description:** As a user, I want to see which of my computers and phones are reachable right now.
-
-**Acceptance Criteria:**
-- [ ] A computer is added by typing the 6-digit code the other one shows; it is found in the tailnet,
-      and the code works once and stops after 5 wrong tries
-- [ ] One code pairs both directions: after entering B's code on A, each can use the other
-- [ ] Both computers say that they are connected and show the comparison of their setups
-- [ ] The window and the settings show every paired computer as online or offline, and when it was
-      last seen; offline within 6 seconds after its session host is gone
-- [ ] Devices that may reach this computer show whether they are connected right now
+- [ ] A computer shows a 6-digit code; a device that enters it joins that computer's group, which the
+      first invitation creates
+- [ ] Without any further step the new member reaches every computer of the group, and every computer
+      of the group reaches the others
+- [ ] A computer that was off learns of new and removed members when it is on again; a new member
+      is let in by it as soon as it has heard of that member
+- [ ] A device is in exactly one group; to join another it leaves first
+- [ ] Computers invite and remove members and can leave; a phone invites (through a computer) and
+      leaves, but cannot remove others
+- [ ] A removed member is cut off at once by every computer that is on, and by the others when they
+      are on again; it never comes back without a new code
+- [ ] Both computers of a join say so and show the comparison of their setups
+- [ ] The window and the settings show every member, computers as online or offline with when they
+      were last seen; offline within 6 seconds after its session host is gone
 - [ ] A computer with another protocol version says that it needs an update
-- [ ] Removing a computer on either side ends both directions at once
-- [ ] The link works with the window closed
+- [ ] Pairings of earlier builds are dropped
+- [ ] The group works with the window closed
 - [ ] Checks pass
 - [ ] Verified in the app
 
@@ -357,8 +306,8 @@ Typical use: a MacBook works in the terminals of the Windows PC at home, and the
 - [ ] The sidebar lists the workspaces of every online computer under its name
 - [ ] Its terminals show their history and new output, and take input
 - [ ] Workspaces and tabs can be opened and closed there; closing a running agent asks first
-- [ ] Paired computers and devices can be renamed here; the own workspaces carry this computer's name
-      once one is paired
+- [ ] Members of the group can be renamed here; the own workspaces carry this computer's name once
+      the group has another member
 - [ ] A terminal has the size of the computer that last focused it or typed into it, and every view
       shows that size
 - [ ] Its agents' waiting marks and notifications show here too
@@ -372,10 +321,12 @@ Typical use: a MacBook works in the terminals of the Windows PC at home, and the
 computer without copying them.
 
 **Acceptance Criteria:**
-- [ ] Off until two computers are paired or it is switched on; pairing switches it on at both ends
-      and says what is shared
+- [ ] Off until a group has two computers or it is switched on; joining switches it on and says what
+      is shared
 - [ ] Comparing comes first: switching it on copies nothing. Syncing automatically is its own
       switch, off until switched on
+- [ ] With more than two computers, the comparison is with one chosen computer of the group and writes
+      only there and here; syncing automatically pulls from every computer that is on
 - [ ] A comparison lists every entry of both computers with what differs, can be searched and
       filtered, and shows both versions side by side as a diff; the values of `env` and `headers`
       of MCP servers are masked
@@ -406,6 +357,72 @@ computer without copying them.
 - [ ] Checks pass
 - [ ] Verified in the app
 
+### Milestone 5: Public release
+
+#### US-020: Signed releases with auto-update
+**Description:** As a user, I want to install and update shellrunner without warnings.
+
+**Acceptance Criteria:**
+- [ ] A version tag builds a Windows installer and a universal macOS app, after checks passed
+- [ ] The Mac app is signed with a Developer ID and notarized; the Windows installer is unsigned for
+      now, and the README says what Windows will show
+- [ ] Both are started in a smoke test before publishing; a live check follows
+- [ ] Installed apps update themselves; a session host update asks first and lists running agents
+- [ ] Rollback is documented
+
+#### US-022: A first start that explains itself
+**Description:** As a new user, I want to know what is missing and what the app changes.
+
+**Acceptance Criteria:**
+- [ ] Missing requirements are named with how to install them
+- [ ] The app offers to allow the shellrunner tools in each account and adds the permissions itself
+      if the user agrees
+- [ ] Before the first change to account folders the app says what it will change and asks
+- [ ] The README covers install on both systems and says that reading the login token and switching
+      accounts automatically may conflict with the providers' terms
+- [ ] Checks pass
+- [ ] Verified in the app
+
+### Milestone 6: The iPhone
+
+Starts after the first release of Windows and macOS.
+
+#### US-018: iOS app with all computers
+**Description:** As a user, I want to see all my computers and their agents on the iPhone.
+
+**Acceptance Criteria:**
+- [ ] Native Swift app; joins the group by scanning a computer's QR code or typing its code, sees all
+      its computers at once and keeps its token in the Keychain
+- [ ] Can invite another device and can leave the group; cannot remove others
+- [ ] Shows every computer as online or not reachable, with workspaces, agent status and limits
+- [ ] Reconnects by itself after the background or a network change
+- [ ] Builds and tests pass in CI; tried on a real iPhone against a Mac and a Windows PC
+
+#### US-019: Chatting with an agent on the iPhone
+**Description:** As a user, I want to read and steer an agent on the phone as in a chat, without a
+squeezed terminal.
+
+**Acceptance Criteria:**
+- [ ] The view looks like a terminal (dark, monospace) but is a chat: wrapped messages and an input
+      field, in an interface made for the phone, not a mirror of the desktop terminal
+- [ ] Lines wrap to the screen; code and tables scroll sideways inside their block
+- [ ] Tool calls are one line each and open on tap
+- [ ] A permission question or menu shows as buttons; Esc and Shift+Tab are one tap away
+- [ ] Messages can be typed, pasted and dictated; the working state of the agent is visible
+- [ ] A plain shell shows its output as wrapped text and takes commands
+- [ ] Terminals, tabs and workspaces can be opened and closed; closing a running agent asks first
+- [ ] Tests turn recorded real sessions and terminal output into the expected chat items
+- [ ] Tried on a real iPhone with a long answer, a permission question, a menu and a resumed session
+- [ ] Builds and tests pass in CI
+
+#### US-021: iOS release
+**Description:** As a user, I want to install the iOS app without building it.
+
+**Acceptance Criteria:**
+- [ ] The app lives in `ios/` in this repository
+- [ ] A version tag uploads a build to TestFlight; no App Store release for now
+- [ ] Rollback is documented
+
 ## 4. Functional Requirements
 
 | ID | Requirement |
@@ -425,14 +442,14 @@ computer without copying them.
 | FR-13 | Agents find each other, exchange messages and read transcripts, across workspaces |
 | FR-14 | Claude can give Codex a task and get its result |
 | FR-15 | Nothing is ever typed into a terminal that holds unsent input |
-| FR-16 | Remote access is optional, only over Tailscale, only for paired devices, each removable |
+| FR-16 | Remote access is optional, only over Tailscale, only for members of the group, each removable |
 | FR-17 | One iOS app connects to several computers, shows their agents as chats in a terminal look, and opens and closes terminals |
 | FR-18 | The app updates itself |
 | FR-19 | With autostart (on by default), shellrunner starts at login and resumes every agent session in its place, without continuing its work |
 | FR-20 | While remote access is on, the computer does not go to sleep on its own |
-| FR-21 | Own computers pair with each other and show whether the others are online |
-| FR-22 | The terminals of a paired computer can be used from this one, in the size of whoever uses them |
-| FR-23 | Instructions, agents, skills, plugins and MCP servers of Claude Code and Codex are synced between paired computers, after consent |
+| FR-21 | Own devices form one group: a code adds a device to all of it, and computers show whether the others are online |
+| FR-22 | The terminals of another computer in the group can be used from this one, in the size of whoever uses them |
+| FR-23 | Instructions, agents, skills, plugins and MCP servers of Claude Code and Codex are synced between the computers of a group, after consent |
 
 ## 5. Non-Goals
 
@@ -489,7 +506,7 @@ computer without copying them.
 
 ### Remote access
 
-- Remote access means running any command on the computer: pairing, tokens and binding to the
+- Remote access means running any command on the computer: group membership, tokens and binding to the
   Tailscale address are required.
 - The computer has to be on and awake with the user logged in.
 - A MacBook with its lid closed sleeps unless it is on power with an external display. The sidebar
@@ -510,9 +527,12 @@ computer without copying them.
 
 ### Between computers
 
-- MCP server definitions can hold API keys; with sync on they travel to the paired computer over
-  Tailscale.
-- The token for another computer is kept in shellrunner's data folder, not in a keychain.
+- MCP server definitions can hold API keys; with sync on they travel to the other computers of the
+  group over Tailscale.
+- Every device has one token of its own; the computers share the member list with the tokens' hashes,
+  without a server. A computer that is off when a member is removed lets it in until it has heard of
+  the removal.
+- A device's token is kept in shellrunner's data folder, not in a keychain.
 
 ### Claude Code and Codex
 
@@ -526,7 +546,7 @@ computer without copying them.
 - The same page says the advertised limits assume ordinary, individual usage. Automatic rotation
   between accounts is not named there. Decided: it stays automatic, and the risk is documented.
 - The limit endpoints are not public APIs and can change without notice.
-- On macOS, Claude Code probably keeps its login in the Keychain. Check on the MacBook.
+- On macOS, Claude Code keeps its login in the Keychain.
 - On Windows, Claude Code runs hooks in Git Bash, so Git for Windows is a requirement.
 
 ## 8. Success Metrics
@@ -534,7 +554,7 @@ computer without copying them.
 - Account limits show within one minute after install, with no configuration.
 - A handover finishes without input in 10 of 10 test runs on each system.
 - From opening the iOS app to typing into a waiting agent takes less than 10 seconds.
-- A device that is not paired gets no data and can send no input.
+- A device outside the group gets no data and can send no input.
 - Installing on a clean Mac shows no security warning.
 - After a reboot, every agent session is back in its place without a click.
 - No release reaches users without green checks and a smoke test.

@@ -9,6 +9,7 @@ import { delimiter, join, resolve } from "node:path";
 const EXE = resolve("src-tauri/target/debug/shellrunner.exe");
 const PORT = 9333;
 const PEER = "127.0.0.1:47931";
+const HOME = "127.0.0.1:47932";
 
 /** What the browser processes of the window were started with. */
 function diagnosis(): string {
@@ -77,7 +78,7 @@ export class App {
       SHELLRUNNER_HOME: this.home,
       SHELLRUNNER_NO_PROFILE: "1",
       NO_COLOR: "1",
-      SHELLRUNNER_REMOTE_BIND: "127.0.0.1",
+      SHELLRUNNER_REMOTE_BIND: HOME,
       SHELLRUNNER_PEERS: PEER,
       SHELLRUNNER_USAGE_URL: `${this.limits}/usage`,
       SHELLRUNNER_CODEX_USAGE_URL: `${this.limits}/codex`,
@@ -190,6 +191,7 @@ export class Computer {
       SHELLRUNNER_HOME: join(this.root, "home"),
       SHELLRUNNER_NO_PROFILE: "1",
       SHELLRUNNER_REMOTE_BIND: PEER,
+      SHELLRUNNER_PEERS: HOME,
       SHELLRUNNER_USAGE_URL: "http://127.0.0.1:9/usage",
     });
     const endpoint = execFileSync(EXE, ["endpoint"], { env }).toString().trim();
@@ -218,7 +220,7 @@ export class Computer {
         this.waiting.get(message.id)?.(message);
       }
     });
-    await this.call("hello", { protocol: 1, client: "window" });
+    await this.call("hello", { protocol: 2, client: "window" });
   }
 
   call<T = any>(method: string, params: object = {}): Promise<T> {

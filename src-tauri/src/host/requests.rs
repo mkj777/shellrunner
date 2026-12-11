@@ -6,7 +6,7 @@ use crate::model::{Dir, Kind, Node, Tab};
 use crate::proto::{Frame, VERSION};
 
 /// What a paired phone may do.
-const REMOTE: [&str; 26] = [
+const REMOTE: [&str; 28] = [
     "hello",
     "state",
     "term.attach",
@@ -32,7 +32,9 @@ const REMOTE: [&str; 26] = [
     "sync.list",
     "sync.get",
     "sync.put",
-    "peer.back",
+    "group.sync",
+    "group.invite",
+    "group.leave",
 ];
 
 fn text<'a>(p: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -61,9 +63,12 @@ impl Core {
         };
         let (remote, greeted) = (c.remote, c.greeted);
         if !remote {
+            if method == "group.leave" {
+                return self.leave_group(client, message);
+            }
             let deferred = match method.as_str() {
-                "peer.add" => text(params, "code")
-                    .and_then(|link| self.add_peer(client, message.clone(), link))
+                "group.join" => text(params, "code")
+                    .and_then(|code| self.join_group(client, message.clone(), code))
                     .map(|()| true),
                 _ => self.forward(client, &message),
             };
@@ -72,6 +77,15 @@ impl Core {
                 Ok(false) => {}
                 Err(error) => return self.answer(client, message, Err(error)),
             }
+        }
+        if remote && greeted && method == "group.leave" {
+            let id = self.clients.get(&client).and_then(|c| c.device.clone());
+            self.answer(client, message, Ok(Value::Null));
+            let _ = id.map(|id| self.remove_member(&id));
+            return;
+        }
+        if remote && greeted && method == "group.sync" {
+            return self.group_sync(client, message);
         }
         if remote && greeted && ["sync.list", "sync.get", "sync.put"].contains(&method.as_str()) {
             if let Err(error) = self.offer_sync(client, message.clone()) {
@@ -660,19 +674,15 @@ impl Core {
                 self.sync_now(None);
                 ok
             }
-            "peer.back" => self.pair_back(client, p),
-            "peer.rename" => {
-                self.rename_peer(text(p, "peer")?, text(p, "name")?)?;
+            "group.rename" => {
+                self.rename_member(text(p, "member")?, text(p, "name")?)?;
                 ok
             }
-            "remote.rename" => {
-                self.name_device(text(p, "device")?, text(p, "name")?)?;
+            "group.remove" => {
+                self.remove_member(text(p, "member")?)?;
                 ok
             }
-            "peer.remove" => {
-                self.forget_peer(text(p, "peer")?);
-                ok
-            }
+            "group.invite" => self.invite(),
             "term.resize" => {
                 let tab = text(p, "tab")?;
                 let size = |k: &str| p[k].as_u64().map(|n| n.clamp(2, 1000) as u16);
@@ -734,12 +744,6 @@ impl Core {
                     self.stop_remote();
                 }
                 Ok(self.remote_state())
-            }
-            "remote.pair" => self.pair(),
-            "remote.devices" => Ok(self.devices()),
-            "remote.revoke" => {
-                self.forget_device(text(p, "device")?);
-                ok
             }
             "host.info" => {
                 let agents: Vec<String> = self

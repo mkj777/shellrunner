@@ -8,12 +8,13 @@ use shellrunner_lib::proto::Client;
 use std::path::Path;
 use std::time::Duration;
 
-fn computer() -> Host {
-    let mut h = Host::dirs().env("SHELLRUNNER_REMOTE_BIND", "127.0.0.1");
-    h.claude_account(".claude");
-    h.codex_account(".codex");
-    h.run();
-    h
+/// Two computers of one tailnet with a Claude and a Codex account.
+fn two() -> [Host; 2] {
+    let both = computers(2, |h| {
+        h.claude_account(".claude");
+        h.codex_account(".codex");
+    });
+    both.try_into().ok().unwrap()
 }
 
 fn write(h: &Host, path: &str, content: &str) {
@@ -30,40 +31,21 @@ fn json_at(h: &Host, path: &str) -> Value {
     serde_json::from_str(&read(h, path)).unwrap_or_default()
 }
 
-async fn lets_in(user: &mut Client, owner: &mut Client) {
-    owner
-        .request("remote.enable", json!({"on": true}))
-        .await
-        .unwrap();
-    let link = owner.request("remote.pair", json!({})).await.unwrap()["url"].clone();
-    user.request("peer.add", json!({"code": link}))
-        .await
-        .unwrap();
-    until(user, "online", |s| s["peers"][0]["online"] == true).await;
-}
-
-/// Two computers that may use each other and sync automatically.
+/// Two computers of a group that sync automatically.
 async fn synced(ha: &Host, hb: &Host) -> (Client, Client) {
-    let mut a = ha.connect().await;
-    let mut b = hb.connect().await;
-    lets_in(&mut a, &mut b).await;
-    lets_in(&mut b, &mut a).await;
+    let (mut a, mut b) = shared(ha, hb).await;
     for c in [&mut a, &mut b] {
-        c.request("sync.enable", json!({"on": true})).await.unwrap();
         c.request("sync.auto", json!({"on": true})).await.unwrap();
     }
     (a, b)
 }
 
-/// Two computers that share their setup but copy only what the user picks.
+/// Two computers of a group that copy only what the user picks.
 async fn shared(ha: &Host, hb: &Host) -> (Client, Client) {
     let mut a = ha.connect().await;
     let mut b = hb.connect().await;
-    lets_in(&mut a, &mut b).await;
-    lets_in(&mut b, &mut a).await;
-    for c in [&mut a, &mut b] {
-        c.request("sync.enable", json!({"on": true})).await.unwrap();
-    }
+    join(&mut a, &mut b).await;
+    until(&mut b, "online", |s| s["peers"][0]["online"] == true).await;
     (a, b)
 }
 
@@ -121,11 +103,12 @@ fn holds(dir: &Path, content: &str) -> bool {
 
 #[tokio::test]
 async fn nothing_is_synced_until_both_computers_switch_it_on() {
-    let (ha, hb) = (computer(), computer());
+    let [ha, hb] = two();
     write(&ha, ".claude/CLAUDE.md", "be brief");
     let mut a = ha.connect().await;
     let mut b = hb.connect().await;
-    lets_in(&mut b, &mut a).await;
+    join(&mut b, &mut a).await;
+    until(&mut a, "online", |s| s["peers"][0]["online"] == true).await;
     b.request("sync.auto", json!({"on": true})).await.unwrap();
     a.request("sync.enable", json!({"on": false}))
         .await
@@ -139,7 +122,7 @@ async fn nothing_is_synced_until_both_computers_switch_it_on() {
 
 #[tokio::test]
 async fn the_setup_travels_and_nothing_private_with_it() {
-    let (ha, hb) = (computer(), computer());
+    let [ha, hb] = two();
     write(&ha, ".claude/CLAUDE.md", "be brief");
     write(&ha, ".claude/agents/review.md", "reviews");
     write(&ha, ".claude/commands/ship.md", "ships");
@@ -200,7 +183,7 @@ async fn the_setup_travels_and_nothing_private_with_it() {
 
 #[tokio::test]
 async fn what_only_works_on_the_other_system_stays_and_is_named() {
-    let (ha, hb) = (computer(), computer());
+    let [ha, hb] = two();
     write(
         &ha,
         ".claude.json",
@@ -221,7 +204,7 @@ async fn what_only_works_on_the_other_system_stays_and_is_named() {
 
 #[tokio::test]
 async fn changes_and_deletions_travel_both_ways() {
-    let (ha, hb) = (computer(), computer());
+    let [ha, hb] = two();
     write(&ha, ".claude/agents/one.md", "one");
     write(&ha, ".claude/agents/two.md", "two");
     let (mut a, mut b) = synced(&ha, &hb).await;
@@ -254,7 +237,7 @@ async fn changes_and_deletions_travel_both_ways() {
 
 #[tokio::test]
 async fn what_cannot_be_read_does_not_count_as_deleted() {
-    let (ha, hb) = (computer(), computer());
+    let [ha, hb] = two();
     write(&ha, ".claude/CLAUDE.md", "be brief");
     write(
         &ha,
@@ -279,7 +262,7 @@ async fn what_cannot_be_read_does_not_count_as_deleted() {
 
 #[tokio::test]
 async fn changed_on_both_sides_the_newer_wins_and_the_other_is_kept() {
-    let (ha, hb) = (computer(), computer());
+    let [ha, hb] = two();
     write(&ha, ".claude/CLAUDE.md", "start");
     let (mut a, mut b) = synced(&ha, &hb).await;
     sync(&mut b).await;
@@ -302,7 +285,7 @@ async fn changed_on_both_sides_the_newer_wins_and_the_other_is_kept() {
 
 #[tokio::test]
 async fn a_linked_skill_is_sent_and_nothing_is_written_through_a_link() {
-    let (ha, hb) = (computer(), computer());
+    let [ha, hb] = two();
     write(&ha, "repo/SKILL.md", "linked skill");
     write(&hb, "mine/SKILL.md", "my own repo");
     for (h, target) in [(&ha, "repo"), (&hb, "mine")] {
@@ -341,7 +324,7 @@ async fn a_linked_skill_is_sent_and_nothing_is_written_through_a_link() {
 
 #[tokio::test]
 async fn a_change_reaches_the_other_accounts_that_did_not_change_it() {
-    let (ha, hb) = (computer(), computer());
+    let [ha, hb] = two();
     hb.claude_account(".claude2");
     hb.claude_account(".claude3");
     write(&hb, ".claude3/CLAUDE.md", "my own rules");
@@ -353,24 +336,26 @@ async fn a_change_reaches_the_other_accounts_that_did_not_change_it() {
 }
 
 #[tokio::test]
-async fn only_a_paired_computer_can_read_the_setup() {
+async fn only_a_computer_of_the_group_can_read_the_setup() {
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message;
 
-    let h = computer();
+    let [h, _other] = two();
     let mut c = h.connect().await;
     c.request("sync.enable", json!({"on": true})).await.unwrap();
-    c.request("remote.enable", json!({"on": true}))
-        .await
-        .unwrap();
-    let p = c.request("remote.pair", json!({})).await.unwrap();
+    let p = invite(&mut c).await;
     let address = p["address"].as_str().unwrap();
     let (mut phone, _) = tokio_tungstenite::connect_async(format!("ws://{address}/"))
         .await
         .unwrap();
     let mut answers = Vec::new();
     for (id, method, params) in [
-        (1, "hello", json!({"protocol": 1, "code": p["code"]})),
+        (
+            1,
+            "hello",
+            json!({"protocol": 2, "code": p["code"], "member":
+                {"id": "00000000000000ab", "name": "iPhone", "kind": "phone", "hash": "0".repeat(64)}}),
+        ),
         (2, "sync.list", json!({})),
         (3, "sync.get", json!({"key": "mcp/docs"})),
         (
@@ -395,6 +380,7 @@ async fn only_a_paired_computer_can_read_the_setup() {
             }
         }
     }
+    assert!(answers[0]["error"].is_null(), "{:?}", answers[0]);
     assert!(answers[1]["error"].is_string(), "{:?}", answers[1]);
     assert!(answers[2]["error"].is_string(), "{:?}", answers[2]);
     assert!(answers[3]["error"].is_string(), "{:?}", answers[3]);
@@ -403,7 +389,7 @@ async fn only_a_paired_computer_can_read_the_setup() {
 
 #[tokio::test]
 async fn comparing_shows_the_differences_and_copies_nothing() {
-    let (ha, hb) = (computer(), computer());
+    let [ha, hb] = two();
     write(&ha, ".claude/CLAUDE.md", "from a");
     write(&ha, ".claude/agents/review.md", "reviews");
     write(&ha, ".claude/agents/both.md", "same");
@@ -439,7 +425,7 @@ async fn comparing_shows_the_differences_and_copies_nothing() {
 
 #[tokio::test]
 async fn only_what_is_picked_is_synced() {
-    let (ha, hb) = (computer(), computer());
+    let [ha, hb] = two();
     write(&ha, ".claude/agents/one.md", "one");
     write(&ha, ".claude/agents/two.md", "two");
     write(&ha, ".claude/CLAUDE.md", "from a");
@@ -459,7 +445,7 @@ async fn only_what_is_picked_is_synced() {
 
 #[tokio::test]
 async fn what_changed_since_the_comparison_is_left_alone() {
-    let (ha, hb) = (computer(), computer());
+    let [ha, hb] = two();
     write(&ha, ".claude/agents/one.md", "one");
     write(&ha, ".claude/agents/two.md", "two");
     let (_a, mut b) = shared(&ha, &hb).await;
@@ -479,7 +465,7 @@ async fn what_changed_since_the_comparison_is_left_alone() {
 
 #[tokio::test]
 async fn what_is_found_but_not_synced_is_named() {
-    let h = computer();
+    let [h, _other] = two();
     h.claude_account(".claude2");
     write(&h, ".claude/skills/tdd/SKILL.md", "tests first");
     write(&h, ".claude/skills/tdd/.env", "x");
@@ -547,7 +533,7 @@ async fn what_is_found_but_not_synced_is_named() {
 
 #[tokio::test]
 async fn codex_servers_plugins_and_marketplaces_travel_and_the_rest_of_the_config_stays() {
-    let (ha, hb) = (computer(), computer());
+    let [ha, hb] = two();
     write(
         &ha,
         ".codex/config.toml",
@@ -612,7 +598,7 @@ async fn codex_servers_plugins_and_marketplaces_travel_and_the_rest_of_the_confi
 
 #[tokio::test]
 async fn what_the_codex_app_set_up_here_is_never_replaced() {
-    let (ha, hb) = (computer(), computer());
+    let [ha, hb] = two();
     write(
         &ha,
         ".codex/config.toml",
@@ -630,7 +616,7 @@ async fn what_the_codex_app_set_up_here_is_never_replaced() {
 
 #[tokio::test]
 async fn only_real_differences_count_as_different() {
-    let (ha, hb) = (computer(), computer());
+    let [ha, hb] = two();
     let same = [
         (
             ".claude/skills/draw/SKILL.md",
@@ -714,7 +700,7 @@ async fn choose(c: &mut Client, compared: &Value, choices: &[(&str, &str)]) -> V
 
 #[tokio::test]
 async fn either_side_can_be_chosen_and_deletions_reach_both() {
-    let (ha, hb) = (computer(), computer());
+    let [ha, hb] = two();
     write(&ha, ".claude/CLAUDE.md", "from a");
     write(&hb, ".claude/CLAUDE.md", "from b");
     write(&ha, ".claude/agents/extra.md", "only on a");
@@ -768,7 +754,7 @@ async fn either_side_can_be_chosen_and_deletions_reach_both() {
 
 #[tokio::test]
 async fn nothing_is_written_there_if_it_changed_or_sharing_is_off() {
-    let (ha, hb) = (computer(), computer());
+    let [ha, hb] = two();
     write(&ha, ".claude/CLAUDE.md", "from a");
     write(&hb, ".claude/CLAUDE.md", "from b");
     let (mut a, mut b) = shared(&ha, &hb).await;

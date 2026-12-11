@@ -219,7 +219,7 @@ test("remote access is switched on in the settings and shows a QR code", async (
   await expect(toggle).not.toBeChecked();
   await toggle.click();
   await expect(dialog()).toContainText("Listening on 127.0.0.1:");
-  await dialog().getByRole("button", { name: "Pair a device" }).click();
+  await dialog().getByRole("button", { name: "Add a device" }).click();
   await expect(dialog().locator("[data-qr] svg")).toBeVisible();
   await dialog().getByRole("button", { name: "Done" }).click();
   await app.call("remote.enable", { on: false });
@@ -241,14 +241,13 @@ test("another computer is shown as online and its terminals can be used", async 
   writeFileSync(join(other.root, "home", ".claude", "CLAUDE.md"), "from the other computer");
   writeFileSync(join(other.root, "home", ".claude.json"), JSON.stringify({ mcpServers: { mac: { command: "/Users/me/tool" } } }));
   writeFileSync(join(other.root, "home", ".claude", "agents", "review.md"), "reviews");
-  await other.call("remote.enable", { on: true });
-  const { code } = await other.call<{ code: string }>("remote.pair");
+  const { code } = await other.call<{ code: string }>("group.invite");
   const page = app.page;
 
   await page.getByRole("button", { name: "Settings" }).click();
   await settingsTab("Devices");
   await dialog().getByRole("textbox", { name: "Pairing code" }).fill(code);
-  await dialog().getByRole("button", { name: "Add computer" }).click();
+  await dialog().getByRole("button", { name: "Join group" }).click();
   await expect(dialog().locator("[data-connected]")).toContainText("Connected to");
   await expect.poll(async () => (await other!.call<any>("state")).peers[0]?.workspaces.length ?? 0).toBeGreaterThan(0);
   expect(app.read(".claude", "CLAUDE.md")).toBe("");
@@ -316,8 +315,8 @@ test("another computer is shown as online and its terminals can be used", async 
   await expect(dialog().getByTitle("Rename")).toHaveText("Studio");
   await expect(head).toContainText("Studio");
   await expect(page.locator("[data-own-computer]")).toBeVisible();
-  await dialog().locator("[data-computer]").getByRole("button", { name: "Remove" }).click();
-  await expect(dialog().locator("[data-computer]")).toHaveCount(0);
+  await dialog().locator('[data-member="computer"]').getByRole("button", { name: "Remove" }).click();
+  await expect(dialog().locator("[data-member]")).toHaveCount(0);
   await dialog().getByRole("button", { name: "Close" }).click();
   await expect(head).toHaveCount(0);
   await expect(page.locator("[data-own-computer]")).toHaveCount(0);
@@ -332,10 +331,9 @@ test("the computer that shows the code says who connected and can use that one t
   await settingsTab("Devices");
   const access = dialog().getByRole("switch", { name: "Remote access" });
   if (!(await access.isChecked())) await access.click();
-  await dialog().getByRole("button", { name: "Pair a device" }).click();
+  await dialog().getByRole("button", { name: "Add a device" }).click();
   const code = (await dialog().locator("[data-code]").innerText()).replace(/\s/g, "");
-  const address = (await dialog().getByText(/127\.0\.0\.1:\d+/).last().innerText()).trim();
-  await other.call("peer.add", { code: `shellrunner://pair?address=${address}&code=${code}` });
+  await other.call("group.join", { code });
   await expect(dialog().locator("[data-connected]")).toContainText("Connected to");
   await dialog().getByRole("button", { name: "Close", exact: true }).first().click();
   await expect(page.locator("[data-ws]", { hasText: "came to me" })).toBeVisible();

@@ -109,3 +109,8 @@
 - 2026-12-10 Renaming a paired device is a label kept on this computer; the other side keeps its own name.
 - 2026-12-11 Choices made by hand in the comparison may write and delete on the other computer, replacing pull-only; syncing automatically still only pulls.
 - 2026-12-11 Setup texts are compared without byte order mark and line ends, which differ between Windows and macOS without meaning anything.
+- 2026-12-11 Own devices form one group instead of pairing two by two: a code adds a device to all of it, and a device is in only one group.
+- 2026-12-11 Every device has one token for all computers; the computers replicate the member list (id, name, kind, address, token hash) without a server, and a removed id never returns.
+- 2026-12-11 Computers invite and remove members, phones invite only; earlier pairings are dropped without migration.
+- 2026-12-11 Windows and macOS are released before the iPhone app.
+- 2026-12-11 With three or more computers a setup comparison is with one chosen computer and writes only there and here; automatic sync pulls from every computer that is on.

@@ -5,7 +5,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::Instant;
 
 /// Raised when a change breaks older windows or phones.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 const MAX_FRAME: usize = 16 * 1024 * 1024;
 

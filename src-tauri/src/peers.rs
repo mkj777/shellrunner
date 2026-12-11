@@ -143,49 +143,26 @@ async fn answer_to(socket: &mut Socket, id: u64) -> Answer {
         .map_err(|_| "No answer".to_string())?
 }
 
-pub struct Paired {
-    pub address: String,
-    pub name: String,
-    pub token: String,
-    /// Whether the other computer can use this one as well.
-    pub both: bool,
-}
-
-/// Trades a pairing code for a lasting token and hands `back`, the way to this
-/// computer, to the one that accepted the code.
-pub async fn pair(
-    address: String,
-    code: String,
-    name: String,
-    back: Option<Value>,
-) -> Result<Paired, String> {
+/// Trades a code for a place in the group of the computer that shows it, and
+/// returns who else is in it.
+pub async fn join(address: String, code: String, member: Value) -> Answer {
     let mut socket = open(&address).await?;
-    let ok = hello(&mut socket, json!({"code": code, "name": name})).await?;
-    let token = ok["token"].as_str().ok_or("The computer gave no token")?;
-    let mut both = false;
-    if let Some(back) = back {
-        let sent = socket.send(message(2, "peer.back", back)).await;
-        both = sent.is_ok() && answer_to(&mut socket, 2).await.is_ok();
-    }
+    let ok = hello(&mut socket, json!({"code": code, "member": member})).await?;
     let _ = socket.close(None).await;
-    Ok(Paired {
-        name: ok["name"].as_str().unwrap_or(&address).to_owned(),
-        token: token.to_owned(),
-        address,
-        both,
-    })
+    Ok(ok)
 }
 
 /// One connection, from hello until it breaks.
 async fn session(
     address: &str,
+    id: &str,
     token: &str,
     queued: &mut mpsc::UnboundedReceiver<Request>,
     on: &(impl Fn(Event) + Send + Sync),
     pending: &mut HashMap<u64, oneshot::Sender<Answer>>,
 ) -> Result<(), String> {
     let mut socket = open(address).await?;
-    hello(&mut socket, json!({"token": token})).await?;
+    hello(&mut socket, json!({"id": id, "token": token})).await?;
     while let Ok((_, _, answer)) = queued.try_recv() {
         let _ = answer.send(Err("The computer was not reachable".into()));
     }
@@ -248,10 +225,11 @@ async fn session(
     }
 }
 
-/// Keeps a link to a paired computer until the task is ended.
+/// Keeps a link to another computer of the group until the task is ended.
 pub fn spawn(
     runtime: &tokio::runtime::Handle,
     address: String,
+    id: String,
     token: String,
     on: impl Fn(Event) + Send + Sync + 'static,
 ) -> (Handle, tokio::task::JoinHandle<()>) {
@@ -259,7 +237,7 @@ pub fn spawn(
     let task = runtime.spawn(async move {
         loop {
             let mut pending = HashMap::new();
-            let ended = session(&address, &token, &mut queued, &on, &mut pending).await;
+            let ended = session(&address, &id, &token, &mut queued, &on, &mut pending).await;
             for (_, answer) in pending.drain() {
                 let _ = answer.send(Err("The connection to the computer was lost".into()));
             }

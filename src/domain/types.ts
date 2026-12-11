@@ -37,7 +37,7 @@ export interface Tab {
   waiting: boolean;
   account: string;
   size: [number, number] | null;
-  /** The paired computer it runs on; none for this one. */
+  /** The other computer it runs on; none for this one. */
   peer?: string;
 }
 
@@ -68,14 +68,15 @@ export interface Peer {
   workspaces: Workspace[];
 }
 
-export interface Device {
+/** Another device of the group. */
+export interface Member {
   id: string;
   name: string;
   kind: "phone" | "computer";
+  address: string;
   online: boolean;
-  lastUsed: number;
-  /** Whether this computer can be used from here as well. */
-  linked: boolean;
+  lastSeen: number;
+  error: string | null;
 }
 
 export interface SyncNote {
@@ -128,7 +129,7 @@ export interface State {
   /** The name of this computer. */
   computer?: string;
   peers: Peer[];
-  devices: Device[];
+  members: Member[];
   sync: Sync;
 }
 

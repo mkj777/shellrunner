@@ -1,6 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 export interface Handlers {
   event: (name: string, data: any) => void;

@@ -8,7 +8,7 @@ shellrunner            window (Tauri 2, WebView2 / WKWebView, React, xterm.js)
         │  named pipe / Unix socket
 shellrunner host       session host: terminals, layout, accounts, limits, agents, remote access
         │  ConPTY / pty                                   │  WebSocket over Tailscale
-        PowerShell / zsh in every terminal                paired phones and computers
+        PowerShell / zsh in every terminal                phones and computers of the group
 shellrunner-agent      the same program as Claude Code hook and MCP server inside the terminals
 ```
 
@@ -22,11 +22,12 @@ the helper, `endpoint` prints the pipe or socket name.
 | `host/mod.rs` | The host's core: one thread owns all state and handles requests, terminal output and a 100 ms tick. |
 | `host/server.rs` | Named pipe that only the same Windows user may open and that rejects remote clients; Unix socket with mode 600. A second host on the same data folder exits. |
 | `host/chats.rs` | The conversation a client reads, pushed when it changes. |
-| `host/requests.rs` | The methods of the protocol and what a paired device may call. |
+| `host/requests.rs` | The methods of the protocol and what another device of the group may call. |
 | `host/agents.rs` | Agent status, waiting marks, messages, handover, resume after a restart. |
 | `host/usage.rs` | Fetches and caches the limits. |
-| `host/remote.rs` | WebSocket server, pairing, device tokens, keeping the computer awake. |
-| `host/peers.rs`, `peers.rs` | Paired computers: the link to each, their terminals in the window's state, forwarding. |
+| `host/remote.rs` | WebSocket server, codes, who is let in, keeping the computer awake. |
+| `host/group.rs` | The device group: members, joining, leaving, keeping the list the same everywhere. |
+| `host/peers.rs`, `peers.rs` | The link to each other computer of the group, their terminals in the window's state, forwarding. |
 | `host/sync.rs`, `sync.rs`, `inventory.rs`, `codex_config.rs` | Setup sync: when it runs, what is offered, comparing and writing; what stays and how an entry is shown. |
 | `proto.rs` | The protocol between host and clients; its version. |
 | `bridge.rs` | The window's side: starts the host if needed and forwards messages. |
@@ -139,24 +140,33 @@ current windows.
 ## Remote access
 
 Off by default. The host listens only on the computer's Tailscale address (port 47615); while
-that address is not there, it tries again every 30 seconds. Pairing
-shows a 6-digit one-time code, also as a QR code with the address; it expires after five minutes or
-5 wrong tries, and the device gets a
-token of which only a hash is stored. Connections with an `Origin` header are rejected. A device may list,
-attach, type, send, read the conversation and open and close terminals; phones cannot resize them or
-change settings. The connection is not encrypted beyond Tailscale itself. Whether a device is a
-phone or a computer is fixed when it pairs; only computers may ask for the setup.
+that address is not there, it tries again every 30 seconds. Connections with an `Origin` header
+are rejected. A device of the group may list, attach, type, send, read the conversation and open and
+close terminals; phones cannot resize them or change settings. The connection is not encrypted beyond
+Tailscale itself.
 
-## Paired computers
+## Device group
 
-A computer is a client of another one's host, over the same protocol as a phone. It is added by the
-code alone, which is offered to every online computer of the tailnet. The link lives in
-the host, so it works with the window closed. One code pairs both directions: the computer
-that entered it sends the accepting one, and only it, its address and a new token (`peer.back`).
-Pairing switches remote access on where the code is entered and setup sharing on at both ends;
-syncing automatically stays off. Removing the computer on one side ends both directions. The token
-is kept in `peers.json` in the data folder. Both sides ping every second or two; after four to six
-seconds of silence the other counts as offline and the link is retried every second.
+A device belongs to at most one group. A computer invites with a 6-digit one-time code, also as a
+QR code with the address; it expires after five minutes or 5 wrong tries. The joining computer needs
+only the code, which it offers to every online computer of the tailnet. The first invitation creates
+the group.
+
+Each device makes up its own id and token and hands out only the token's hash. The member list (id,
+name, kind, address, hash) is kept in `group.json` on every computer, so every member is let in
+everywhere without a further step and no server is involved. Computers give each other the whole
+list when a link comes up and after every change (`group.sync`). A removed id is remembered and never
+returns; a computer that was off learns of the removal from the next member it reaches, and until
+then still lets the removed device in. Whether a device is a phone or a computer is fixed when it
+joins: only computers may ask for the setup and remove members, phones may invite and leave.
+
+## Between computers
+
+A computer is a client of another one's host, over the same protocol as a phone. Each keeps one link
+to every other computer of the group. The link lives in the host, so it works with the window closed.
+Joining switches remote access and setup sharing on; syncing automatically stays off. Both sides ping
+every second or two; after four to six seconds of silence the other counts as offline and the link is
+retried every second. Names the user gives members stay on that computer (`known.json`).
 
 The host adds the other computer's workspaces and tabs to the state of its own window, with ids
 written `@<computer>/<id>`, and forwards what names such an id. Output of those terminals is passed
@@ -171,7 +181,7 @@ with the output, and those that only watch are redrawn once the size rests. Phon
 Off until switched on, and it only works between computers that both switched it on. A computer
 asks for a list (`sync.list`: entry, hash, time) and fetches single entries (`sync.get`). Syncing
 automatically only pulls and writes locally. Choices made by hand may also write or delete on the
-other computer (`sync.put`), which accepts it from a paired computer only, checks that its entry is
+other computer (`sync.put`), which accepts it from a computer of the group only, checks that its entry is
 still the compared one and keeps a copy of what it replaces. Texts are hashed without byte order
 mark and with Unix line ends; the bytes themselves are written as they are.
 

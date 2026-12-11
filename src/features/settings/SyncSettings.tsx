@@ -21,7 +21,7 @@ export function SyncSettings() {
   return (
     <>
       <div className="divide-y divide-line">
-        <SettingRow title="Share setup" hint="Lets your paired computers compare. Pairing a computer switches it on">
+        <SettingRow title="Share setup" hint="Lets the computers of your group compare. Joining a group switches it on">
           <Switch label="Share setup" checked={s.on} onChange={(on) => call("sync.enable", { on }).catch(failed)} />
         </SettingRow>
         <SettingRow title="Compare" hint="Search, see the differences, pick what to copy">

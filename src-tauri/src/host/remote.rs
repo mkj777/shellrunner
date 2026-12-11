@@ -1,5 +1,4 @@
 use futures_util::{SinkExt, StreamExt};
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::sync::mpsc::Sender;
@@ -7,7 +6,7 @@ use std::time::{Duration, Instant};
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::Message;
 
-use super::{server::next_client, state_file, Core, Msg};
+use super::{server::next_client, Core, Msg};
 use crate::bus;
 use crate::proto::Frame;
 
@@ -21,40 +20,14 @@ pub(super) fn label(typed: &str, own: &str) -> Option<String> {
     (!typed.is_empty() && typed != own).then_some(typed)
 }
 
-#[derive(Serialize, Deserialize, Clone, Default)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Device {
-    pub id: String,
-    pub name: String,
-    pub kind: String,
-    hash: String,
-    pub last_used: f64,
-    #[serde(default)]
-    label: Option<String>,
-}
-
 #[derive(Default)]
 pub struct Remote {
-    devices: Vec<Device>,
     code: Option<(String, f64)>,
     wrong_codes: u8,
     address: Option<String>,
     error: Option<String>,
     listener: Option<tokio::task::JoinHandle<()>>,
     awake: Option<Awake>,
-}
-
-impl Remote {
-    pub fn load() -> Remote {
-        Remote {
-            devices: bus::read_json(&state_file("devices.json")).unwrap_or_default(),
-            ..Default::default()
-        }
-    }
-
-    fn store(&self) {
-        let _ = bus::write_json(&state_file("devices.json"), &self.devices);
-    }
 }
 
 pub(super) fn secret(bytes: usize) -> Result<String, String> {
@@ -68,7 +41,7 @@ fn six_digits() -> Result<String, String> {
     Ok(format!("{:06}", n % 1_000_000))
 }
 
-fn hash(token: &str) -> String {
+pub(super) fn hash(token: &str) -> String {
     Sha256::digest(token.as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -276,6 +249,7 @@ impl Core {
                 self.remote.address = Some(address);
                 self.remote.listener = Some(task);
                 self.remote.awake = Some(keep_awake());
+                self.update_own_entry();
             }
             Err(e) => self.remote.error = Some(e),
         }
@@ -309,7 +283,7 @@ impl Core {
     }
 
     /// A one-time code and its QR code for a new device.
-    pub(super) fn pair(&mut self) -> Result<Value, String> {
+    pub(super) fn show_code(&mut self) -> Result<Value, String> {
         let address = self.remote.address.clone().ok_or("Remote access is off")?;
         let code = six_digits()?;
         self.remote.wrong_codes = 0;
@@ -324,180 +298,62 @@ impl Core {
         Ok(json!({"address": address, "code": code, "url": url, "qr": qr, "expiresIn": CODE_LIVES}))
     }
 
-    /// Lets a phone in with its token, or with a pairing code for a new one.
-    pub(super) fn authenticate(&mut self, client: u64, params: &Value) -> Result<Value, String> {
-        let now = bus::now();
-        let mut token = None;
-        let device = if let Some(given) = params["token"].as_str() {
-            let hashed = hash(given);
-            self.remote
-                .devices
-                .iter_mut()
-                .find(|d| d.hash == hashed)
-                .ok_or(super::peers::NOT_PAIRED)?
+    /// Takes a code once; too many wrong ones end it.
+    fn use_code(&mut self, code: &str) -> bool {
+        let valid = self
+            .remote
+            .code
+            .as_ref()
+            .is_some_and(|(c, until)| c == code && bus::now() < *until);
+        if valid {
+            self.remote.code = None;
         } else {
-            let code = params["code"].as_str().unwrap_or("");
-            let valid = self
-                .remote
-                .code
-                .as_ref()
-                .is_some_and(|(c, until)| c == code && now < *until);
-            if !valid {
-                self.remote.wrong_codes = self.remote.wrong_codes.saturating_add(1);
-                if self.remote.wrong_codes >= CODE_TRIES {
-                    self.remote.code = None;
-                }
+            self.remote.wrong_codes = self.remote.wrong_codes.saturating_add(1);
+            if self.remote.wrong_codes >= CODE_TRIES {
+                self.remote.code = None;
+            }
+        }
+        valid
+    }
+
+    /// Lets a member in with its token, or a new device with a code.
+    pub(super) fn authenticate(&mut self, client: u64, params: &Value) -> Result<Value, String> {
+        let (id, out) = if let Some(token) = params["token"].as_str() {
+            let given = params["id"].as_str().unwrap_or_default();
+            let group = &self.devices.group;
+            if group.removed.iter().any(|r| r == given) {
+                return Err(super::group::REMOVED.into());
+            }
+            let hashed = hash(token);
+            let member = group
+                .members
+                .iter()
+                .find(|m| m.hash == hashed && m.id != group.me)
+                .ok_or(super::group::NOT_MEMBER)?;
+            let mut out = group.roster();
+            out["id"] = json!(group.me);
+            out["name"] = json!(super::peers::computer_name());
+            (member.id.clone(), out)
+        } else {
+            if !self.use_code(params["code"].as_str().unwrap_or("")) {
                 return Err("This pairing code does not work (any more)".into());
             }
-            self.remote.code = None;
-            let name: String = params["name"]
-                .as_str()
-                .unwrap_or("Phone")
-                .chars()
-                .filter(|c| !c.is_control())
-                .take(60)
-                .collect();
-            let kind = match params["kind"].as_str() {
-                Some("computer") => "computer",
-                _ => "phone",
-            };
-            let (id, fresh) = self.add_device(&name, kind)?;
-            token = Some(fresh);
-            if let Some(c) = self.clients.get_mut(&client) {
-                c.coded = true;
-            }
-            self.tell_windows("paired", json!({"name": name, "kind": kind}));
-            self.remote
-                .devices
-                .iter_mut()
-                .find(|d| d.id == id)
-                .ok_or("No device")?
+            self.admit(params)?
         };
-        device.last_used = now;
-        let id = device.id.clone();
-        self.remote.store();
         if let Some(c) = self.clients.get_mut(&client) {
-            c.device = Some(id);
+            c.device = Some(id.clone());
         }
-        self.state_dirty = true;
-        Ok(json!({"token": token, "name": super::peers::computer_name()}))
-    }
-
-    /// Registers a device and returns its id and the token it gets in with.
-    pub(super) fn add_device(
-        &mut self,
-        name: &str,
-        kind: &str,
-    ) -> Result<(String, String), String> {
-        let (id, token) = (secret(8)?, secret(32)?);
-        self.remote.devices.push(Device {
-            id: id.clone(),
-            name: name.into(),
-            kind: kind.into(),
-            hash: hash(&token),
-            last_used: bus::now(),
-            label: None,
-        });
-        self.remote.store();
-        self.state_dirty = true;
-        Ok((id, token))
-    }
-
-    pub(super) fn rename_device(&mut self, id: &str, name: &str) {
-        if let Some(d) = self.remote.devices.iter_mut().find(|d| d.id == id) {
-            d.name = name.into();
-            self.remote.store();
-            self.state_dirty = true;
-        }
-    }
-
-    /// Names a device in the lists here; its own name stays for pairing again.
-    pub(super) fn label_device(&mut self, id: &str, label: Option<String>) -> bool {
-        let Some(d) = self.remote.devices.iter_mut().find(|d| d.id == id) else {
-            return false;
-        };
-        d.label = label;
-        self.remote.store();
-        self.state_dirty = true;
-        true
-    }
-
-    pub(super) fn name_device(&mut self, id: &str, name: &str) -> Result<(), String> {
-        let device = self.remote.devices.iter().find(|d| d.id == id);
-        let label = label(name, &device.ok_or("No such device")?.name);
-        self.label_device(id, label);
-        Ok(())
-    }
-
-    /// Id and name of the computer that just came in with a code; only once.
-    pub(super) fn coded_computer(&mut self, client: u64) -> Option<(String, String)> {
-        let c = self.clients.get_mut(&client)?;
-        if !std::mem::take(&mut c.coded) {
-            return None;
-        }
-        let id = c.device.clone()?;
-        let device = self.remote.devices.iter().find(|d| d.id == id)?;
-        (device.kind == "computer").then(|| (id, device.name.clone()))
-    }
-
-    /// Drops what an earlier pairing of the same computer left behind.
-    pub(super) fn revoke_stale_computers(&mut self, name: &str, keep: &[String]) {
-        let stale: Vec<String> = self
-            .remote
-            .devices
-            .iter()
-            .filter(|d| d.kind == "computer" && d.name == name && !keep.contains(&d.id))
-            .map(|d| d.id.clone())
-            .collect();
-        stale.iter().for_each(|id| self.revoke(id));
+        self.seen_member(&id);
+        Ok(out)
     }
 
     pub(super) fn remote_address(&self) -> Option<String> {
         self.remote.address.clone()
     }
 
-    pub(super) fn devices(&self) -> Value {
-        let linked: Vec<String> = self.linked_devices().collect();
-        self.remote
-            .devices
-            .iter()
-            .map(|d| {
-                let online = self
-                    .clients
-                    .values()
-                    .any(|c| c.device.as_deref() == Some(d.id.as_str()));
-                json!({"id": d.id, "name": d.label.as_ref().unwrap_or(&d.name), "kind": d.kind, "online": online,
-                    "lastUsed": d.last_used, "linked": linked.contains(&d.id)})
-            })
-            .collect()
-    }
-
-    pub(super) fn is_computer_device(&self, id: &str) -> bool {
-        self.remote
-            .devices
-            .iter()
-            .any(|d| d.id == id && d.kind == "computer")
-    }
-
-    /// Notes when a device was last there.
-    pub(super) fn left(&mut self, device: Option<String>) {
-        let Some(id) = device else {
-            return;
-        };
-        if let Some(d) = self.remote.devices.iter_mut().find(|d| d.id == id) {
-            d.last_used = bus::now();
-            self.remote.store();
-        }
-        self.state_dirty = true;
-    }
-
-    /// Forgets a device and cuts its connections.
-    pub(super) fn revoke(&mut self, device: &str) {
-        self.remote.devices.retain(|d| d.id != device);
-        self.remote.store();
-        self.state_dirty = true;
-        self.clients
-            .retain(|_, c| c.device.as_deref() != Some(device));
+    pub(super) fn remote_error(&self) -> String {
+        let error = self.remote.error.clone();
+        error.unwrap_or_else(|| "Remote access is off".into())
     }
 }
 
