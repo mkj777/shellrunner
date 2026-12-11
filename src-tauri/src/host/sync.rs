@@ -98,6 +98,7 @@ impl Core {
                     Ok(mut r) => {
                         report.skipped.append(&mut r.skipped);
                         report.conflicts.append(&mut r.conflicts);
+                        error = r.lost.or(error);
                     }
                     Err(e) if e.contains("not switched on") => {}
                     Err(e) => error = Some(e),

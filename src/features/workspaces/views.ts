@@ -22,6 +22,8 @@ export type View = TermView | BrowserView | NoteView;
 /** The terminals and browsers of the tabs seen so far. */
 export const views = new Map<string, View>();
 const browserUrls = new Map<string, string>();
+/** Address reports of a browser the host has not answered yet. */
+const unanswered = new WeakMap<BrowserView, number>();
 
 preferenceListeners.add((p) => {
   for (const view of views.values()) if (view.kind === "term") view.setFontSize(p.fontSize);
@@ -44,7 +46,10 @@ export function viewFor(tab: string): View | undefined {
     const browser: BrowserView = new BrowserView({
       url: t.url,
       onChange: () => {
-        call("tab.url", { tab, url: browser.url, title: browser.title }).catch(() => {});
+        unanswered.set(browser, (unanswered.get(browser) ?? 0) + 1);
+        call("tab.url", { tab, url: browser.url, title: browser.title })
+          .catch(() => {})
+          .finally(() => unanswered.set(browser, unanswered.get(browser)! - 1));
         changed();
       },
       onFocus: () => focusView(tab),
@@ -82,7 +87,7 @@ export function pruneViews() {
     }
   for (const [tab, view] of views) {
     const url = host.tabs[tab]?.url;
-    if (view.kind !== "browser" || !url || browserUrls.get(tab) === url) continue;
+    if (view.kind !== "browser" || !url || unanswered.get(view) || browserUrls.get(tab) === url) continue;
     browserUrls.set(tab, url);
     if (view.url !== url) view.navigate(url);
   }

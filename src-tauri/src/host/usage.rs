@@ -12,8 +12,11 @@ pub struct Limits {
 
 impl Limits {
     pub fn load() -> Limits {
+        let mut by_account: HashMap<String, Usage> =
+            bus::read_json(&state_file("usage.json")).unwrap_or_default();
+        by_account.values_mut().for_each(|u| u.loading = false);
         Limits {
-            by_account: bus::read_json(&state_file("usage.json")).unwrap_or_default(),
+            by_account,
             budgets: HashMap::new(),
         }
     }

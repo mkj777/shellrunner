@@ -292,7 +292,10 @@ impl Core {
     fn refresh_accounts(&mut self) {
         let found = crate::accounts::list();
         let changed = found.len() != self.accounts.len()
-            || found.iter().zip(&self.accounts).any(|(a, b)| a.id != b.id);
+            || found
+                .iter()
+                .zip(&self.accounts)
+                .any(|(a, b)| a.id != b.id || a.subscription != b.subscription);
         if changed {
             let new: Vec<String> = found
                 .iter()

@@ -45,6 +45,9 @@ pub struct Report {
     pub conflicts: Vec<Note>,
     #[serde(skip)]
     held: Vec<String>,
+    /// Why the other computer stopped answering halfway.
+    #[serde(skip)]
+    pub lost: Option<String>,
 }
 
 impl Report {
@@ -513,7 +516,7 @@ fn put_codex(file: &Path, area: &str, name: &str, content: Option<&[u8]>) -> Res
         }
         std::fs::create_dir_all(file.parent().ok_or("No folder")?).map_err(|e| e.to_string())?;
         let tmp = file.with_extension(format!("shellrunner-{}.tmp", bus::unique()));
-        std::fs::write(&tmp, new).map_err(|e| e.to_string())?;
+        crate::install::write_like(&tmp, &file, new.as_bytes()).map_err(|e| e.to_string())?;
         if modified(&file) != before {
             let _ = std::fs::remove_file(&tmp);
             std::thread::sleep(std::time::Duration::from_millis(200));
@@ -810,7 +813,17 @@ pub async fn pull(peer: &str, link: Handle) -> Result<Report, String> {
         let theirs = look.theirs.get(&key).map(|r| r.hash.clone());
         let content = match step {
             Step::Take | Step::TakeOver | Step::KeepOver if theirs.is_some() => {
-                Some(content_of(&link, &key).await?)
+                match content_of(&link, &key).await {
+                    Ok(content) => Some(content),
+                    Err(e) if e == lost() => {
+                        report.lost = Some(e);
+                        break;
+                    }
+                    Err(e) => {
+                        skip(&mut report, &key, e);
+                        continue;
+                    }
+                }
             }
             _ => None,
         };
@@ -819,12 +832,17 @@ pub async fn pull(peer: &str, link: Handle) -> Result<Report, String> {
             Step::Same => {}
             Step::KeepOver => {
                 if let Some(content) = &content {
-                    let saved = keep(&look.state.join("sync-conflicts"), &key, content)?;
-                    report.conflicts.push(Note {
-                        key: key.clone(),
-                        reason: None,
-                        saved: Some(saved.to_string_lossy().into_owned()),
-                    });
+                    match keep(&look.state.join("sync-conflicts"), &key, content) {
+                        Ok(saved) => report.conflicts.push(Note {
+                            key: key.clone(),
+                            reason: None,
+                            saved: Some(saved.to_string_lossy().into_owned()),
+                        }),
+                        Err(reason) => {
+                            skip(&mut report, &key, reason);
+                            continue;
+                        }
+                    }
                 }
             }
             Step::Take | Step::TakeOver => {

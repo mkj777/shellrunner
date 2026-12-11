@@ -98,6 +98,11 @@ fn rename_node(node: &mut Value, peer: &str) {
 }
 
 pub(super) fn computer_name() -> String {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(read_computer_name).clone()
+}
+
+fn read_computer_name() -> String {
     let name = std::env::var("COMPUTERNAME").unwrap_or_else(|_| {
         std::process::Command::new("hostname")
             .output()

@@ -247,6 +247,18 @@ fn modified(path: &Path) -> Option<std::time::SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
+/// Writes `tmp` with the permissions of the file it is going to replace.
+pub(crate) fn write_like(tmp: &Path, target: &Path, content: &[u8]) -> std::io::Result<()> {
+    let mut file = std::fs::File::create(tmp)?;
+    #[cfg(unix)]
+    if let Ok(meta) = std::fs::metadata(target) {
+        file.set_permissions(meta.permissions())?;
+    }
+    #[cfg(not(unix))]
+    let _ = target;
+    std::io::Write::write_all(&mut file, content)
+}
+
 /// Reads a JSON object, applies `change` and writes it back if it changed.
 pub(crate) fn update_obj(
     path: &Path,
@@ -271,7 +283,7 @@ pub(crate) fn update_obj(
         let mut text = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
         text.push('\n');
         let tmp = path.with_extension(format!("shellrunner-{}.tmp", bus::unique()));
-        std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+        write_like(&tmp, &path, text.as_bytes()).map_err(|e| e.to_string())?;
         if modified(&path) != before {
             let _ = std::fs::remove_file(&tmp);
             std::thread::sleep(std::time::Duration::from_millis(200));
@@ -372,7 +384,8 @@ fn write_codex(block: &str, log: &mut Vec<String>) {
             merged = merged.replace("\r\n", "\n").replace('\n', "\r\n");
         }
         let tmp = path.with_extension(format!("shellrunner-{}.tmp", bus::unique()));
-        let res = std::fs::write(&tmp, merged).and_then(|_| std::fs::rename(&tmp, &path));
+        let res =
+            write_like(&tmp, &path, merged.as_bytes()).and_then(|_| std::fs::rename(&tmp, &path));
         match res {
             Ok(()) => log.push(format!("{name}: config.toml updated")),
             Err(e) => {

@@ -14,6 +14,8 @@ export interface Terminals {
   output: (tab: string, data: Uint8Array) => void;
   resize: (tab: string, cols: number, rows: number) => void;
   reset: () => void;
+  /** Drops what is shown of tabs that are gone. */
+  prune: () => void;
 }
 
 let terminals: Terminals;
@@ -23,6 +25,7 @@ let reconnecting = false;
 
 function adopt(next: State) {
   app.host = withPeerWorkspaces(next, shownThere);
+  terminals.prune();
   for (const tab of app.messages.keys()) if (!app.host.tabs[tab]) app.messages.delete(tab);
   const list = app.host.workspaces;
   if (!list.some((w) => w.id === app.place.active)) {
@@ -97,7 +100,7 @@ async function reconnect() {
 }
 
 /** Connects, replacing a session host of another version if the user agrees. */
-async function connectHost(): Promise<void> {
+async function connectHost(): Promise<boolean> {
   let version: string;
   try {
     version = (await link()).version;
@@ -108,7 +111,7 @@ async function connectHost(): Promise<void> {
       outdated ? "It is from another version of shellrunner. Restarting ends running terminals; agent sessions are resumed." : String(e),
       outdated ? "Restart" : "Try again",
     );
-    if (!retry) return;
+    if (!retry) return false;
     if (outdated) {
       reconnecting = true;
       await restartHost();
@@ -128,6 +131,7 @@ async function connectHost(): Promise<void> {
     }
   }
   await load();
+  return true;
 }
 
 async function offerSetup() {
@@ -140,8 +144,7 @@ async function offerSetup() {
 export async function startSession(sink: Terminals) {
   terminals = sink;
   await invoke("browser_close_all").catch(() => {});
-  await connectHost();
-  await migrate(!app.host?.workspaces.length).catch(() => {});
+  if (await connectHost()) await migrate(!app.host?.workspaces.length).catch(() => {});
   await load().catch(() => {});
   starting = false;
   await ensureWorkspace();
