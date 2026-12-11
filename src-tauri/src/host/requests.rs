@@ -188,6 +188,15 @@ impl Core {
                 v["name"] = json!(self.layout.workspace_name(w, &self.home));
                 v["waiting"] = json!(terms().filter(|t| t.waiting).count());
                 v["busy"] = json!(terms().any(|t| t.busy()));
+                let mut repos: Vec<String> = Vec::new();
+                for tab in mine.iter().filter_map(|t| self.layout.tabs.get(t)) {
+                    if let Some(repo) = crate::repo::github(&tab.cwd) {
+                        if !repos.contains(&repo) {
+                            repos.push(repo);
+                        }
+                    }
+                }
+                v["repos"] = json!(repos);
                 v
             })
             .collect();

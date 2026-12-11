@@ -33,7 +33,7 @@ import { listMenu, newWorkspaceMenu, workspaceMenu } from "../workspaces/menus";
 import { AccountLimits } from "./AccountLimits";
 
 const BAR_BUTTON = isMac ? "xs" : "md";
-const ROW = "group flex h-9 w-full items-center gap-2 pr-2 pl-3";
+const ROW = "group flex min-h-9 w-full items-center gap-2 pr-2 pl-3";
 
 const RowAction = ({ children }: { children: ReactNode }) => <span className="hidden group-focus-within:flex group-hover:flex">{children}</span>;
 
@@ -82,7 +82,14 @@ function WorkspaceRow({ ws }: { ws: Workspace }) {
           onDone={finishRename}
         />
       ) : (
-        <span className="min-w-0 flex-1 truncate text-lg">{ws.name}</span>
+        <span className="flex min-w-0 flex-1 flex-col py-1">
+          <span className="truncate text-lg">{ws.name}</span>
+          {ws.repos?.map((repo) => (
+            <span key={repo} data-repo className="truncate font-mono text-micro font-normal text-ink-muted">
+              {repo}
+            </span>
+          ))}
+        </span>
       )}
       {ws.pinned && (
         <span data-pinned role="img" aria-label="Pinned" className="text-ink-muted">

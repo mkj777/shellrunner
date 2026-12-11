@@ -55,6 +55,8 @@ export interface Workspace {
   root: Node;
   waiting: number;
   busy: boolean;
+  /** GitHub repositories its tabs are in, as `owner/repo`. */
+  repos?: string[];
   peer?: string;
 }
 

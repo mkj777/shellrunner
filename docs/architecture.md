@@ -19,6 +19,7 @@ the helper, `endpoint` prints the pipe or socket name.
 
 | File | Purpose |
 | --- | --- |
+| `repo.rs` | The GitHub repository of a folder, from its git config. |
 | `host/mod.rs` | The host's core: one thread owns all state and handles requests, terminal output and a 100 ms tick. |
 | `host/server.rs` | Named pipe that only the same Windows user may open and that rejects remote clients; Unix socket with mode 600. A second host on the same data folder exits. |
 | `host/chats.rs` | The conversation a client reads, pushed when it changes. |

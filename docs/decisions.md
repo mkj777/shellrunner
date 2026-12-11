@@ -114,3 +114,4 @@
 - 2026-12-11 Computers invite and remove members, phones invite only; earlier pairings are dropped without migration.
 - 2026-12-11 Windows and macOS are released before the iPhone app.
 - 2026-12-11 With three or more computers a setup comparison is with one chosen computer and writes only there and here; automatic sync pulls from every computer that is on.
+- 2026-12-11 The sidebar's repository names are read from the git config of each tab's folder, GitHub remotes only, `origin` first; no git process runs.

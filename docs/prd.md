@@ -95,6 +95,7 @@ crashes.
 - [ ] Create a workspace in a chosen folder, switch, rename, pin and close it
 - [ ] The name follows the first terminal until it is renamed or a second tab opens
 - [ ] Closing a workspace with a running agent asks first
+- [ ] Under its name a workspace lists the GitHub repositories its tabs are in, one per line
 - [ ] Checks pass
 - [ ] Verified in the app
 

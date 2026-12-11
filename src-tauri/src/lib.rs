@@ -16,6 +16,7 @@ mod model;
 mod paths;
 pub mod peers;
 pub mod proto;
+mod repo;
 mod screen;
 mod settings;
 mod shells;

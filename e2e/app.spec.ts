@@ -95,6 +95,18 @@ test("workspaces are renamed, pinned and closed", async () => {
   await expect(items()).toHaveCount(count);
 });
 
+test("a workspace names the GitHub repository it is in", async () => {
+  const repo = join(app.root, "repo");
+  mkdirSync(join(repo, ".git"), { recursive: true });
+  writeFileSync(join(repo, ".git", "config"), '[remote "origin"]\n\turl = https://github.com/someone/thing.git\n');
+  const before = await items().count();
+  const made = await app.call<{ workspace: string }>("workspace.create", { cwd: repo, name: "cloned" });
+  await expect(item("cloned").locator("[data-repo]")).toHaveText("someone/thing");
+  await app.call("workspace.close", { workspace: made.workspace });
+  await expect(items()).toHaveCount(before);
+  await item("Project").click();
+});
+
 test("closing a workspace with a running agent asks first", async () => {
   const tab = await newWorkspace();
   const count = await items().count();
