@@ -1,8 +1,3 @@
-//! Embedded browser: one WebView2 per browser pane, as a child of the main window.
-//! The UI reports the position and size of the placeholder; navigation and page
-//! title go back as events.
-//! Web pages get no permissions: the capability only applies to the main webview.
-
 use serde::Serialize;
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewUrl};
@@ -44,7 +39,7 @@ pub async fn browser_open(
     w: f64,
     h: f64,
 ) -> Result<(), String> {
-    let window = app.get_window("main").ok_or("Hauptfenster fehlt")?;
+    let window = app.get_window("main").ok_or("Main window is missing")?;
     let target = parse(&url)?;
 
     let (a1, l1) = (app.clone(), label.clone());
@@ -72,7 +67,6 @@ pub async fn browser_open(
                 },
             );
         })
-        // Open target=_blank links in the same pane instead of a popup window
         .on_new_window(move |url, _features| {
             if let Some(wv) = a3.get_webview(&l3) {
                 let _ = wv.navigate(url);
@@ -119,7 +113,6 @@ pub fn browser_navigate(app: AppHandle, label: String, url: String) -> Result<()
         .map_err(|e| e.to_string())
 }
 
-/// back | forward | reload
 #[tauri::command]
 pub fn browser_action(app: AppHandle, label: String, action: String) -> Result<(), String> {
     let js = match action.as_str() {
@@ -145,11 +138,8 @@ pub fn browser_close(app: AppHandle, label: String) {
     }
 }
 
-/// On UI start: remove browsers of an earlier session (e.g. after a reload)
 #[tauri::command]
 pub fn browser_close_all(app: AppHandle, webview: Webview) {
-    // Only the main UI cleans up: if a browser pane loads winmux itself
-    // (e.g. localhost:1430), its start must not close all browsers.
     if webview.label() != "main" {
         return;
     }

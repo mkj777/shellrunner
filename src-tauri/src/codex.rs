@@ -1,0 +1,511 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, SystemTime};
+
+use crate::bus::{self, now, Bus, Message};
+
+pub fn homes() -> Vec<(String, PathBuf)> {
+    let Some(home) = crate::paths::home() else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(&home) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(String, PathBuf)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let ok =
+                name == ".codex" || name.strip_prefix(".codex-").is_some_and(|s| !s.is_empty());
+            (ok && e.path().join("auth.json").is_file()).then(|| (name, e.path()))
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        (a.0 != ".codex")
+            .cmp(&(b.0 != ".codex"))
+            .then(a.0.cmp(&b.0))
+    });
+    out
+}
+
+pub fn folder_for(name: &str) -> Option<String> {
+    crate::accounts::slug(name).map(|s| format!(".codex-{s}"))
+}
+
+pub fn codex_exe() -> Option<PathBuf> {
+    let names: &[&str] = if cfg!(windows) {
+        &["codex.exe", "codex.cmd"]
+    } else {
+        &["codex"]
+    };
+    crate::shells::first_on_path(names).or_else(|| {
+        dirs::data_local_dir()
+            .filter(|_| cfg!(windows))
+            .map(|d| d.join(r"Programs\OpenAI\Codex\bin\codex.exe"))
+            .filter(|p| p.is_file())
+    })
+}
+
+fn resolve_home(account: Option<&str>) -> Result<Option<PathBuf>, String> {
+    let all = homes();
+    let Some(want) = account.map(str::trim).filter(|a| !a.is_empty()) else {
+        return Ok(None);
+    };
+    all.iter()
+        .find(|(id, _)| {
+            id.eq_ignore_ascii_case(want) || bus::account_name(Some(id)).eq_ignore_ascii_case(want)
+        })
+        .map(|(id, p)| (id != ".codex").then(|| p.clone()))
+        .ok_or_else(|| {
+            let names: Vec<String> = all
+                .iter()
+                .map(|(id, _)| bus::account_name(Some(id)))
+                .collect();
+            format!("No Codex account {want:?}. Accounts: {}", names.join(", "))
+        })
+}
+
+fn jobs_dir() -> PathBuf {
+    crate::paths::data_dir().join("codex-jobs")
+}
+
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default)]
+struct Job {
+    id: String,
+    folder: String,
+    codex_home: Option<String>,
+    started: f64,
+    done: bool,
+    code: Option<i32>,
+    pid: Option<u32>,
+}
+
+fn job_alive(job: &Job) -> bool {
+    let Some(pid) = job.pid else { return true };
+    let procs = bus::processes();
+    if procs.is_empty() {
+        return true;
+    }
+    let wrapper = if cfg!(windows) { "cmd.exe" } else { "node" };
+    procs.iter().any(|(p, _, name)| {
+        let name = name.to_ascii_lowercase();
+        *p == pid && (name.starts_with("codex") || name == wrapper)
+    })
+}
+
+#[cfg(windows)]
+fn no_window(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    cmd.creation_flags(CREATE_NO_WINDOW);
+}
+#[cfg(not(windows))]
+fn no_window(_cmd: &mut Command) {}
+
+pub fn start_job(
+    task: &str,
+    folder: &Path,
+    account: Option<&str>,
+    model: Option<&str>,
+    notify: Option<(PathBuf, String)>,
+) -> Result<String, String> {
+    let exe = codex_exe().ok_or("The Codex CLI is not installed.")?;
+    let folder = &std::path::absolute(folder).map_err(|e| e.to_string())?;
+    if !folder.is_dir() {
+        return Err(format!("Folder not found: {}", folder.display()));
+    }
+    let codex_home = resolve_home(account)?;
+    let id = format!("cx-{}", &bus::unique()[8..20]);
+    let dir = jobs_dir().join(&id);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let log = std::fs::File::create(dir.join("log.txt")).map_err(|e| e.to_string())?;
+    let log2 = log.try_clone().map_err(|e| e.to_string())?;
+
+    let mut cmd = Command::new(&exe);
+    cmd.args([
+        "exec",
+        "--skip-git-repo-check",
+        "-s",
+        "workspace-write",
+        "-C",
+    ])
+    .arg(folder)
+    .arg("-o")
+    .arg(dir.join("out.md"));
+    if let Some(m) = model.filter(|m| !m.trim().is_empty()) {
+        cmd.args(["-m", m]);
+    }
+    cmd.arg("-")
+        .current_dir(folder)
+        .stdin(Stdio::piped())
+        .stdout(log)
+        .stderr(log2);
+    match &codex_home {
+        Some(h) => cmd.env("CODEX_HOME", h),
+        None => cmd.env_remove("CODEX_HOME"),
+    };
+    cmd.env_remove("SHELLRUNNER_PANE")
+        .env_remove("SHELLRUNNER_BUS");
+    no_window(&mut cmd);
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Could not start Codex: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        use std::io::Write;
+        let _ = stdin.write_all(task.as_bytes());
+    }
+    let job = Job {
+        id: id.clone(),
+        folder: folder.to_string_lossy().into_owned(),
+        codex_home: codex_home
+            .as_ref()
+            .map(|h| h.to_string_lossy().into_owned()),
+        started: now(),
+        done: false,
+        code: None,
+        pid: Some(child.id()),
+    };
+    bus::write_json(&dir.join("job.json"), &job).map_err(|e| e.to_string())?;
+
+    let job_id = id.clone();
+    std::thread::spawn(move || {
+        let code = child.wait().ok().and_then(|s| s.code());
+        let path = dir.join("job.json");
+        let mut job: Job = bus::read_json(&path).unwrap_or_default();
+        job.done = true;
+        job.code = code;
+        let _ = bus::write_json(&path, &job);
+        if let Some((bus_dir, pane)) = notify {
+            let bus = Bus::new(bus_dir);
+            let state = if code == Some(0) { "is done" } else { "failed" };
+            let _ = bus.send(
+                &pane,
+                &Message {
+                    from: "codex".into(),
+                    from_account: "Codex".into(),
+                    from_folder: job.folder.clone(),
+                    text: format!("Codex job {job_id} {state}. Get the result with codex_result."),
+                    at: now(),
+                },
+            );
+        }
+    });
+    Ok(id)
+}
+
+fn new_images(job: &Job) -> Vec<PathBuf> {
+    let base = job
+        .codex_home
+        .as_ref()
+        .map(PathBuf::from)
+        .or_else(|| crate::paths::home().map(|h| h.join(".codex")));
+    let Some(base) = base else { return Vec::new() };
+    let since = SystemTime::UNIX_EPOCH + Duration::from_secs_f64((job.started - 2.0).max(0.0));
+    let mut out = Vec::new();
+    let mut stack = vec![base.join("generated_images")];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if e
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|m| m >= since)
+            {
+                out.push(p);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+fn tail(text: &str, max: usize) -> &str {
+    let start = text.len().saturating_sub(max);
+    let start = (start..text.len())
+        .find(|&i| text.is_char_boundary(i))
+        .unwrap_or(text.len());
+    &text[start..]
+}
+
+pub fn job_result(id: &str, wait: u64) -> Result<String, String> {
+    if !id.starts_with("cx-") || !bus::valid_id(id) {
+        return Err(format!("No Codex job {id:?}."));
+    }
+    let dir = jobs_dir().join(id);
+    let deadline = now() + wait as f64;
+    let job: Job = loop {
+        let job: Job =
+            bus::read_json(&dir.join("job.json")).ok_or(format!("No Codex job {id:?}."))?;
+        if job.done || dir.join("out.md").is_file() || !job_alive(&job) || now() >= deadline {
+            break job;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    };
+    let out = std::fs::read_to_string(dir.join("out.md")).unwrap_or_default();
+    let log = std::fs::read_to_string(dir.join("log.txt")).unwrap_or_default();
+    let mut text = String::new();
+    let finished = job.done || dir.join("out.md").is_file() || !job_alive(&job);
+    if !finished {
+        let mins = ((now() - job.started) / 60.0).floor();
+        text.push_str(&format!(
+            "Codex job {id} is still running ({mins} min so far).\n"
+        ));
+        let t = tail(&log, 1500).trim();
+        if !t.is_empty() {
+            text.push_str(&format!("\nLatest output:\n{t}\n"));
+        }
+        return Ok(text);
+    }
+    text.push_str(&match (job.done, job.code) {
+        (false, _) if !dir.join("out.md").is_file() => {
+            format!("Codex job {id} ended without a final message.\n")
+        }
+        (false, _) | (true, Some(0)) => format!("Codex job {id} is done.\n"),
+        (true, Some(c)) => format!("Codex job {id} failed (exit code {c}).\n"),
+        (true, None) => format!("Codex job {id} was stopped.\n"),
+    });
+    if !out.trim().is_empty() {
+        text.push_str(&format!(
+            "\nFinal message:\n{}\n",
+            tail(&out, 20_000).trim()
+        ));
+    } else {
+        text.push_str(&format!("\nOutput:\n{}\n", tail(&log, 3000).trim()));
+    }
+    let images = new_images(&job);
+    if !images.is_empty() {
+        text.push_str("\nGenerated images:\n");
+        for p in images {
+            text.push_str(&format!("- {}\n", p.display()));
+        }
+    }
+    Ok(text)
+}
+
+const USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
+
+pub fn iso(secs: i64) -> String {
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
+}
+
+fn parse_window(w: &Value, now_secs: i64) -> Option<(i64, f64, Option<String>)> {
+    let used = w["used_percent"].as_f64()?;
+    let window = w["limit_window_seconds"].as_i64().unwrap_or(0);
+    let reset = w["reset_at"]
+        .as_i64()
+        .or_else(|| w["reset_after_seconds"].as_i64().map(|s| now_secs + s))
+        .map(iso);
+    Some((window, used, reset))
+}
+
+/// Used percent and reset time of one window.
+type Used = Option<(f64, Option<String>)>;
+
+/// The windows and plan of a Codex account.
+pub struct Limits {
+    /// 5-hour, weekly and monthly window.
+    pub windows: [Used; 3],
+    pub plan: Option<String>,
+}
+
+pub fn parse_usage(v: &Value, now_secs: i64) -> Limits {
+    let rl = &v["rate_limit"];
+    let mut out: [Used; 3] = [None, None, None];
+    for (i, key) in ["primary_window", "secondary_window"].iter().enumerate() {
+        if let Some((window, used, reset)) = parse_window(&rl[*key], now_secs) {
+            let slot = match window {
+                0 => i,
+                w if w <= 6 * 3600 => 0,
+                w if w <= 8 * 86_400 => 1,
+                _ => 2,
+            };
+            out[slot] = Some((used, reset));
+        }
+    }
+    Limits {
+        windows: out,
+        plan: v["plan_type"].as_str().map(str::to_owned),
+    }
+}
+
+fn usage_url() -> String {
+    std::env::var("SHELLRUNNER_CODEX_USAGE_URL")
+        .ok()
+        .filter(|_| cfg!(debug_assertions))
+        .unwrap_or_else(|| USAGE_URL.into())
+}
+
+pub async fn fetch_usage(codex_home: &Path) -> Result<Limits, String> {
+    let text = std::fs::read_to_string(codex_home.join("auth.json"))
+        .map_err(|_| "Not logged in".to_string())?;
+    let auth: Value = serde_json::from_str(&text).map_err(|_| "Login unreadable".to_string())?;
+    let token = auth["tokens"]["access_token"]
+        .as_str()
+        .ok_or("No ChatGPT login (API key only)")?;
+    let mut req = reqwest::Client::new()
+        .get(usage_url())
+        .bearer_auth(token)
+        .header("User-Agent", "shellrunner")
+        .timeout(Duration::from_secs(15));
+    if let Some(acc) = auth["tokens"]["account_id"].as_str() {
+        req = req.header("ChatGPT-Account-Id", acc);
+    }
+    let resp = req.send().await.map_err(|_| "Offline".to_string())?;
+    match resp.status().as_u16() {
+        200 => {}
+        401 | 403 => return Err("Token expired – start codex once".into()),
+        429 => return Err("Too many requests".into()),
+        s => return Err(format!("Error {s}")),
+    }
+    let v: Value = resp.json().await.map_err(|e| e.to_string())?;
+    let now_secs = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    Ok(parse_usage(&v, now_secs))
+}
+
+/// Id of the newest Codex session that ran in `cwd` since `since` and no terminal has yet.
+pub fn session_for(home: &Path, cwd: &str, since: f64, taken: &[String]) -> Option<String> {
+    use std::io::BufRead;
+    let since = SystemTime::UNIX_EPOCH + Duration::from_secs_f64(since.max(0.0));
+    let norm = |p: &str| p.replace('\\', "/").trim_end_matches('/').to_lowercase();
+    let mut stack = vec![home.join("sessions")];
+    let mut best: Option<(SystemTime, String)> = None;
+    while let Some(dir) = stack.pop() {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let Ok(modified) = e.metadata().and_then(|m| m.modified()) else {
+                continue;
+            };
+            if modified < since || best.as_ref().is_some_and(|b| b.0 >= modified) {
+                continue;
+            }
+            let Ok(file) = std::fs::File::open(&path) else {
+                continue;
+            };
+            let mut first = String::new();
+            let _ = std::io::BufReader::new(file).read_line(&mut first);
+            let meta: Value = serde_json::from_str(&first).unwrap_or_default();
+            let payload = &meta["payload"];
+            if payload["cwd"].as_str().map(norm) != Some(norm(cwd)) {
+                continue;
+            }
+            if let Some(id) = payload["id"]
+                .as_str()
+                .filter(|i| !taken.iter().any(|t| t == i))
+            {
+                best = Some((modified, id.to_string()));
+            }
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// The session file of a Codex session id.
+pub fn session_file(home: &Path, id: &str) -> Option<PathBuf> {
+    let mut stack = vec![home.join("sessions")];
+    while let Some(dir) = stack.pop() {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if e.file_name().to_string_lossy().contains(id) {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn iso_times() {
+        assert_eq!(iso(0), "1970-01-01T00:00:00Z");
+        assert_eq!(iso(1_765_065_600), "2025-12-07T00:00:00Z");
+        assert_eq!(iso(951_782_400 + 3661), "2000-02-29T01:01:01Z");
+    }
+
+    #[test]
+    fn usage_windows_by_length() {
+        let v = json!({"rate_limit": {
+            "primary_window": {"used_percent": 12.0, "limit_window_seconds": 18000, "reset_at": 1_765_065_600},
+            "secondary_window": {"used_percent": 40, "limit_window_seconds": 604800, "reset_after_seconds": 60}
+        }});
+        let [five, week, month] = parse_usage(&v, 1000).windows;
+        assert_eq!(month, None);
+        assert_eq!(five, Some((12.0, Some("2025-12-07T00:00:00Z".into()))));
+        assert_eq!(week, Some((40.0, Some(iso(1060)))));
+        assert_eq!(parse_usage(&json!({}), 0).windows, [None, None, None]);
+    }
+
+    #[test]
+    fn a_free_plan_has_one_monthly_window() {
+        let v = json!({"plan_type": "free", "rate_limit": {
+            "primary_window": {"used_percent": 1, "limit_window_seconds": 2_592_000, "reset_after_seconds": 60},
+            "secondary_window": null
+        }});
+        let limits = parse_usage(&v, 0);
+        assert_eq!(limits.plan.as_deref(), Some("free"));
+        assert_eq!(limits.windows, [None, None, Some((1.0, Some(iso(60))))]);
+    }
+
+    #[test]
+    fn the_session_of_a_folder_is_found() {
+        let home = std::env::temp_dir().join(format!("shellrunner-codex-{}", bus::unique()));
+        let day = home.join("sessions/2026/01/02");
+        std::fs::create_dir_all(&day).unwrap();
+        std::fs::write(
+            day.join("rollout-x-abc.jsonl"),
+            r#"{"type":"session_meta","payload":{"id":"abc","cwd":"C:\\dev\\api"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            session_for(&home, "c:/dev/api/", 0.0, &[]).as_deref(),
+            Some("abc")
+        );
+        assert_eq!(session_for(&home, "c:/dev/web", 0.0, &[]), None);
+        let taken = ["abc".to_string()];
+        assert_eq!(session_for(&home, "c:/dev/api", 0.0, &taken), None);
+        assert!(session_file(&home, "abc").is_some());
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn folders() {
+        assert_eq!(folder_for("Art Work").as_deref(), Some(".codex-art-work"));
+        assert_eq!(folder_for("!"), None);
+    }
+}

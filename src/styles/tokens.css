@@ -1,97 +1,151 @@
-/* winmux design tokens. The single source for colors, spacing, radii, type and depth.
-   Components and layout use only these variables. Docs: docs/design-system.md */
+:root {
+  --graphite-950: #111214;
+  --graphite-900: #161719;
+  --graphite-850: #1b1d1f;
+  --graphite-800: #222427;
+  --graphite-750: #2a2d30;
+  --graphite-700: #34373b;
+  --graphite-600: #4a4e53;
+  --graphite-500: #666b71;
+  --graphite-400: #8b9096;
+  --graphite-200: #c4c8cc;
+  --graphite-100: #e8eaec;
+  --lime-400: #c6f24e;
+  --lime-300: #d6f87f;
+  --lime-950: #161c05;
+  --teal-400: #3ecf8e;
+  --amber-400: #f2a93b;
+  --coral-400: #f4665c;
+  --clay-400: #d97757;
+  --red-700: #c42b1c;
+  --white: #ffffff;
+  --ansi-foreground: #d9dcdf;
+  --ansi-selection: #3b4326;
+  --ansi-red: #f4776e;
+  --ansi-green: #7fd88f;
+  --ansi-yellow: #f0c460;
+  --ansi-blue: #74b3f2;
+  --ansi-magenta: #c99bea;
+  --ansi-cyan: #6ad6d3;
+  --ansi-bright-black: #777d83;
+  --ansi-bright-red: #ff938b;
+  --ansi-bright-green: #9ae8a8;
+  --ansi-bright-yellow: #ffd778;
+  --ansi-bright-blue: #92c6ff;
+  --ansi-bright-magenta: #dbb2ff;
+  --ansi-bright-cyan: #86e9e6;
+}
 
 :root {
-  /* Surfaces, back to front */
-  --color-bg-canvas: #1e1e1e;        /* terminal, main area */
-  --color-bg-sidebar: #232325;       /* sidebar, active tab */
-  --color-bg-raised: #2b2b2e;        /* cards */
-  --color-bg-raised-hover: #303034;
-  --color-bg-overlay: #2c2c2f;       /* menus, dialogs */
-  --color-bg-input: #1b1b1d;
-  --color-bg-hover: #2e2e31;
-  --color-bg-hover-subtle: rgba(255, 255, 255, .04);
-  --color-bg-selected: #353538;
-  --color-bg-control-hover: #45454a; /* small close buttons */
-  --color-bg-track: #3a3a3e;         /* empty bars, counters */
-  --color-bg-backdrop: rgba(0, 0, 0, .45);
+  --brand: var(--lime-400);
+  --brand-hover: var(--lime-300);
+  --brand-ink: var(--lime-950);
+}
 
-  /* Lines */
-  --color-border-subtle: #333336;    /* separators between bars */
-  --color-border-window: #3a3a3d;    /* window border */
-  --color-border-overlay: #424246;   /* border of menus and dialogs */
-  --color-divider: rgba(255, 255, 255, .1); /* between split panes */
+:root {
+  --canvas: var(--graphite-900);
+  --chrome: var(--graphite-850);
+  --overlay: var(--graphite-800);
+  --field: var(--graphite-950);
+  --hover: color-mix(in srgb, var(--white) 5%, transparent);
+  --selected: color-mix(in srgb, var(--white) 9%, transparent);
+  --track: var(--graphite-700);
+  --scrim: color-mix(in srgb, var(--graphite-950) 62%, transparent);
+  --line: var(--graphite-750);
+  --line-strong: var(--graphite-700);
+  --line-hover: var(--graphite-600);
 
-  /* Text */
-  --color-text: #e6e6e8;
-  --color-text-secondary: #b9b9be;
-  --color-text-muted: #8e8e93;
-  --color-text-faint: #5a5a5f;
-  --color-text-on-accent: #ffffff;
+  --ink: var(--graphite-100);
+  --ink-secondary: var(--graphite-200);
+  --ink-muted: var(--graphite-400);
+  --ink-faint: var(--graphite-500);
 
-  /* Meaning */
-  --color-accent: #3d8bfd;           /* selection, focus, unread */
-  --color-accent-ring: rgba(61, 139, 253, .25); /* focus ring around fields */
-  --color-success: #3fb950;          /* limit < 50 % */
-  --color-warning: #f0b232;          /* limit 50–84 % */
-  --color-danger: #f0605a;           /* limit from 85 %, delete */
-  --color-claude: #d97757;           /* Claude is working */
-  --color-caution: #f08a3e;          /* works, but not recommended (warning sign) */
-  --color-window-close: #c42b1c;     /* Windows close red */
+  --accent: var(--brand);
+  --accent-hover: var(--brand-hover);
+  --accent-ink: var(--brand-ink);
+  --ok: var(--teal-400);
+  --warn: var(--amber-400);
+  --danger: var(--coral-400);
+  --danger-ink: var(--graphite-950);
+  --claude: var(--clay-400);
+  --close: var(--red-700);
+  --close-ink: var(--white);
 
-  /* Spacing: 2 px grid */
-  --space-1: 2px;
-  --space-2: 4px;
-  --space-3: 6px;
-  --space-4: 8px;
-  --space-5: 10px;
-  --space-6: 12px;
-  --space-7: 16px;
-  --space-8: 20px;
+  --term-background: var(--canvas);
+  --term-foreground: var(--ansi-foreground);
+  --term-cursor: var(--brand);
+  --term-selection: var(--ansi-selection);
+  --term-black: var(--graphite-900);
+  --term-red: var(--ansi-red);
+  --term-green: var(--ansi-green);
+  --term-yellow: var(--ansi-yellow);
+  --term-blue: var(--ansi-blue);
+  --term-magenta: var(--ansi-magenta);
+  --term-cyan: var(--ansi-cyan);
+  --term-white: var(--ansi-foreground);
+  --term-bright-black: var(--ansi-bright-black);
+  --term-bright-red: var(--ansi-bright-red);
+  --term-bright-green: var(--ansi-bright-green);
+  --term-bright-yellow: var(--ansi-bright-yellow);
+  --term-bright-blue: var(--ansi-bright-blue);
+  --term-bright-magenta: var(--ansi-bright-magenta);
+  --term-bright-cyan: var(--ansi-bright-cyan);
+  --term-bright-white: var(--white);
+}
 
-  /* Radii */
-  --radius-xs: 4px;   /* counters, key hints */
-  --radius-sm: 6px;   /* small buttons, inputs, menu items */
-  --radius-md: 8px;   /* list items, menus */
-  --radius-lg: 10px;  /* cards */
-  --radius-window: 12px;
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-canvas: var(--canvas);
+  --color-chrome: var(--chrome);
+  --color-overlay: var(--overlay);
+  --color-field: var(--field);
+  --color-hover: var(--hover);
+  --color-selected: var(--selected);
+  --color-track: var(--track);
+  --color-scrim: var(--scrim);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-line-hover: var(--line-hover);
+  --color-ink: var(--ink);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-ink: var(--accent-ink);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-danger: var(--danger);
+  --color-danger-ink: var(--danger-ink);
+  --color-claude: var(--claude);
+  --color-close: var(--close);
+  --color-close-ink: var(--close-ink);
 
-  /* Type */
-  --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
-  --text-2xs: 10.5px;
+  --font-*: initial;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+  --text-*: initial;
+  --text-micro: 10.5px;
   --text-xs: 11.5px;
   --text-sm: 12.5px;
-  --text-md: 13px;
-  --text-lg: 13.5px;
-  --text-xl: 15px;
-  --weight-regular: 400;
-  --weight-medium: 500;
-  --weight-semibold: 600;
-  --weight-bold: 700;
+  --text-base: 13px;
+  --text-lg: 14px;
+  --text-title: 16px;
 
-  /* Sizes */
-  --size-titlebar: 36px;
-  --size-tabbar: 30px;
-  --size-control: 28px;
-  --size-control-sm: 24px;
-  --size-menu-item: 28px;
-  --size-icon: 16px;
-  --size-icon-sm: 14px;
+  --radius-*: initial;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-window: 12px;
 
-  /* Depth */
-  --shadow-overlay: 0 12px 32px rgba(0, 0, 0, .45), 0 2px 6px rgba(0, 0, 0, .3);
+  --shadow-*: initial;
+  --shadow-overlay: 0 16px 40px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.35);
 
-  /* Motion */
-  --duration-fast: .12s;
-  --duration-base: .2s;
-  --ease-out: cubic-bezier(.2, .8, .2, 1);
-
-  /* Layers */
-  --z-divider: 2;
-  --z-sidebar-resize: 5;
-  --z-window-resize: 50;
-  --z-overlay: 90;
-  --z-menu: 100;
-  --z-tooltip: 110;
+  --spacing-titlebar: 36px;
+  --spacing-tabbar: 32px;
+  --spacing-control: 28px;
+  --spacing-control-sm: 24px;
 }

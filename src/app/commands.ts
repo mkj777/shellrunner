@@ -1,0 +1,193 @@
+import { open as pickPath } from "@tauri-apps/plugin-dialog";
+import { focusedPane, placeOf } from "../domain/layout";
+import type { Pane, Workspace } from "../domain/types";
+import { call } from "../infra/host";
+import { savePreferences, type Preferences } from "../infra/preferences";
+import { app, ask, changed, closeMenu, keepPlace, openDialog, showError } from "./store";
+
+let wanted: { tab?: string; workspace?: string } | null = null;
+/** The tab shown per pane of another computer. */
+export const shownThere = new Map<string, string>();
+/** Which terminal last got the keyboard. */
+export const focus = { shown: "", reported: undefined as string | null | undefined };
+
+export const activeWs = (): Workspace | undefined => app.host?.workspaces.find((w) => w.id === app.place.active);
+export const findWs = (id?: string) => app.host?.workspaces.find((w) => w.id === id);
+export const peerOf = (id?: string) => app.host?.peers.find((p) => p.id === id);
+export const ownWorkspaces = () => app.host?.workspaces.filter((w) => !w.peer) ?? [];
+export const claudeAccounts = () => app.host?.accounts.filter((a) => a.kind === "claude" && !a.hidden) ?? [];
+
+export function focusedTab(): string | null {
+  const ws = activeWs();
+  return ws ? focusedPane(ws, app.place.focused).active : null;
+}
+
+export async function request<T = any>(method: string, params: object = {}): Promise<T | undefined> {
+  try {
+    return await call<T>(method, params);
+  } catch (e) {
+    showError(String(e));
+  }
+}
+
+/** Closes something, asking first if an agent runs there. */
+async function close(method: "tab.close" | "workspace.close", params: object, what: string) {
+  try {
+    await call(method, params);
+  } catch (e) {
+    if (!String(e).startsWith("agent_running")) return showError(String(e));
+    if (await ask(`Close ${what}?`, "An agent is still running there. Closing ends it.", "Close")) await request(method, { ...params, force: true });
+  }
+}
+
+export const closeTab = (tab: string) => close("tab.close", { tab }, `"${app.host?.tabs[tab]?.label ?? "tab"}"`);
+export const closeWorkspace = (ws: Workspace) => close("workspace.close", { workspace: ws.id }, `"${ws.name}"`);
+
+export function activate(id: string) {
+  if (app.place.active !== id) closeMenu();
+  app.place.active = id;
+  focus.shown = "";
+  keepPlace();
+  changed();
+}
+
+/** Shows what a request just made, once the host's state has it. */
+export function reveal(made?: { tab?: string; workspace?: string }) {
+  if (!made) return;
+  wanted = made;
+  applyWanted();
+  changed();
+}
+
+export function applyWanted() {
+  if (!wanted || !app.host) return;
+  const place = wanted.tab ? placeOf(app.host, wanted.tab) : undefined;
+  const ws = place?.ws ?? findWs(wanted.workspace);
+  if (!ws || (wanted.tab && !place)) return;
+  app.place.active = ws.id;
+  if (place) app.place.focused[ws.id] = place.pane.id;
+  if (place && wanted.tab && ws.peer) {
+    shownThere.set(place.pane.id, wanted.tab);
+    place.pane.active = wanted.tab;
+  }
+  wanted = null;
+  focus.shown = "";
+  keepPlace();
+}
+
+export async function newWorkspace(params: { cwd?: string; account?: string } = {}) {
+  const account = params.account ?? (activeWs()?.peer ? undefined : activeWs()?.account);
+  reveal(await request("workspace.create", { ...params, account: account || undefined }));
+}
+
+export const newWorkspaceOn = async (peer: string) => reveal(await request("workspace.create", { peer }));
+
+export async function pickFolder() {
+  const dir = await pickPath({ directory: true, multiple: false, title: "Folder for the workspace" });
+  if (typeof dir === "string") await newWorkspace({ cwd: dir });
+}
+
+export async function newTab(ws: Workspace, pane: Pane, kind: "term" | "browser" = "term") {
+  reveal(await request("tab.new", { workspace: ws.id, pane: pane.id, kind }));
+}
+
+export function newTabHere(kind: "term" | "browser" = "term") {
+  const ws = activeWs();
+  if (ws && !(kind === "browser" && ws.peer)) newTab(ws, focusedPane(ws, app.place.focused), kind);
+}
+
+export async function split(dir: "row" | "col", tab = focusedTab()) {
+  if (tab) reveal(await request("tab.split", { tab, dir }));
+}
+
+export function selectTab(ws: Workspace, pane: Pane, tab: string) {
+  app.place.focused[ws.id] = pane.id;
+  focus.shown = "";
+  keepPlace();
+  if (pane.active !== tab) {
+    pane.active = tab;
+    if (ws.peer) shownThere.set(pane.id, tab);
+    else request("tab.select", { tab });
+  }
+  changed();
+}
+
+export function focusPane(ws: string, pane: string) {
+  if (app.place.focused[ws] === pane) return;
+  app.place.focused[ws] = pane;
+  keepPlace();
+  changed();
+}
+
+/** A click or a tab key put the keyboard into this tab's pane. */
+export function focusView(tab: string) {
+  const place = placeOf(app.host, tab);
+  if (!place || app.place.focused[place.ws.id] === place.pane.id) return reportFocus();
+  app.place.focused[place.ws.id] = place.pane.id;
+  focus.shown = `${place.ws.id}/${tab}`;
+  keepPlace();
+  changed();
+}
+
+/** Tells the host what the user looks at. */
+export function reportFocus() {
+  const tab = document.hasFocus() && !app.dialog ? focusedTab() : null;
+  const waiting = !!tab && !!app.host?.tabs[tab]?.waiting;
+  if (tab === focus.reported && !waiting) return;
+  focus.reported = tab;
+  call("focus", { tab }).catch(() => (focus.reported = undefined));
+}
+
+export function toggleSidebar() {
+  app.place.sidebarHidden = !app.place.sidebarHidden;
+  keepPlace();
+  changed();
+}
+
+export function openSettings() {
+  openDialog({ kind: "settings" });
+  reportFocus();
+}
+
+export function startRename(kind: "ws" | "tab", id: string) {
+  if (kind === "ws") app.place.sidebarHidden = false;
+  else {
+    const place = placeOf(app.host, id);
+    if (place) app.place.active = place.ws.id;
+  }
+  app.renaming = { kind, id, value: (kind === "ws" ? findWs(id)?.name : app.host?.tabs[id]?.label) ?? "" };
+  changed();
+}
+
+export function finishRename(keep: boolean) {
+  const r = app.renaming;
+  if (!r) return;
+  app.renaming = null;
+  focus.shown = "";
+  const name = r.value.trim();
+  if (keep) request(r.kind === "ws" ? "workspace.rename" : "tab.rename", r.kind === "ws" ? { workspace: r.id, name } : { tab: r.id, name });
+  changed();
+}
+
+export function cycleWorkspace(d: number) {
+  const list = app.host?.workspaces ?? [];
+  const i = list.findIndex((w) => w.id === app.place.active);
+  if (i >= 0 && list.length > 1) activate(list[(i + d + list.length) % list.length].id);
+}
+
+export function cycleTab(d: number) {
+  const ws = activeWs();
+  if (!ws) return;
+  const pane = focusedPane(ws, app.place.focused);
+  if (pane.tabs.length < 2) return;
+  selectTab(ws, pane, pane.tabs[(pane.tabs.indexOf(pane.active) + d + pane.tabs.length) % pane.tabs.length]);
+}
+
+export const preferenceListeners = new Set<(p: Preferences) => void>();
+
+export function setPreferences(next: Partial<Preferences>) {
+  Object.assign(app.preferences, next);
+  savePreferences(app.preferences);
+  preferenceListeners.forEach((l) => l(app.preferences));
+  changed();
+}

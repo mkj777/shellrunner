@@ -1,31 +1,61 @@
 mod accounts;
+mod agent_cli;
+mod autostart;
+mod bridge;
 mod browser;
-mod pty;
+mod bus;
+mod chat;
+mod codex;
+mod codex_config;
+mod host;
+pub mod identity;
+mod input;
+mod install;
+mod inventory;
+mod limits;
+mod model;
+mod paths;
+pub mod peers;
+pub mod proto;
+mod repo;
+mod screen;
+mod settings;
 mod shells;
-mod wsl;
+mod sleep;
+mod spawn;
+pub mod sync;
+mod term;
+#[cfg(target_os = "macos")]
+mod window;
+
+pub fn agent(args: &[String]) -> i32 {
+    agent_cli::run(args)
+}
+
+/// Runs the session host.
+pub fn host() -> i32 {
+    host::run()
+}
+
+pub fn endpoint() -> String {
+    paths::endpoint()
+}
 
 pub fn run() {
-    tauri::Builder::default()
+    #[cfg(target_os = "macos")]
+    install::relink();
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .manage(pty::PtyState::default())
+        .manage(bridge::Link::default())
         .invoke_handler(tauri::generate_handler![
-            pty::pty_spawn,
-            pty::pty_write,
-            pty::pty_resize,
-            pty::pty_kill,
-            pty::pty_kill_all,
-            pty::tmux_sessions,
-            pty::tmux_kill,
-            shells::shell_env,
-            accounts::list_accounts,
-            accounts::fetch_usage,
-            accounts::read_statusline_limits,
-            accounts::create_account,
+            bridge::host_connect,
+            bridge::host_send,
+            bridge::host_version,
             browser::browser_open,
             browser::browser_bounds,
             browser::browser_visible,
@@ -34,7 +64,20 @@ pub fn run() {
             browser::browser_focus,
             browser::browser_close,
             browser::browser_close_all,
-        ])
+            sleep::sleep_disabled,
+            sleep::set_sleep_disabled,
+        ]);
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(window::menu)
+        .on_menu_event(|app, event| window::on_menu(app, event.id().as_ref()))
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = tauri::Manager::app_handle(window).hide();
+            }
+        });
+    builder
         .run(tauri::generate_context!())
-        .expect("winmux failed to start");
+        .expect("shellrunner failed to start");
 }

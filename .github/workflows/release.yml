@@ -1,13 +1,5 @@
 name: Release
 
-# A release is only made from a tag v<version> on main that matches the version in tauri.conf.json.
-# Flow: check tag → build and sign → upload as draft → smoke test → CI green for this commit
-# → publish → live check. The build runs alongside CI; lint, typecheck and tests are not
-# repeated. If CI fails, the release stays an invisible draft.
-# Only publishing makes the update visible to installed apps (releases/latest).
-# Rollback: delete the broken release or turn it back into a draft; releases/latest then
-# points to the previous one and the apps stay there.
-
 on:
   push:
     tags: ["v*"]
@@ -20,32 +12,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    runs-on: windows-latest
-    environment: release
+  draft:
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-      # read the CI result of the tagged commit
-      actions: read
     env:
-      # Tag names go into scripts only as an environment variable, never as ${{ }} in run:
       TAG: ${{ github.ref_name }}
+    outputs:
+      id: ${{ steps.create.outputs.id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Full history, so the tag can be checked against main
           fetch-depth: 0
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 11
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: pnpm
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: src-tauri
 
       - name: Tag is on main and matches app version
         shell: pwsh
@@ -55,37 +33,109 @@ jobs:
           $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           if ("v$version" -ne $env:TAG) { throw "Tag $env:TAG does not match version $version" }
 
+      - name: Create the draft release
+        id: create
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$TAG" -f name="shellrunner $TAG" -F draft=true -F generate_release_notes=true --jq .id)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: draft
+    strategy:
+      max-parallel: 1
+      matrix:
+        include:
+          - os: windows-latest
+          - os: macos-latest
+            args: --target universal-apple-darwin
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: ${{ matrix.targets }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+
       - run: pnpm install --frozen-lockfile
 
-      - name: Build, sign, upload as draft
-        id: build
+      - name: Write the App Store Connect key for notarization
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: printf '%s' "$KEY" > "$RUNNER_TEMP/AuthKey.p8"
+
+      - name: Build, sign, upload to the draft
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_API_KEY: ${{ runner.os == 'macOS' && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_ISSUER: ${{ runner.os == 'macOS' && secrets.APPLE_API_ISSUER || '' }}
+          APPLE_API_KEY_PATH: ${{ runner.os == 'macOS' && format('{0}/AuthKey.p8', runner.temp) || '' }}
         with:
+          releaseId: ${{ needs.draft.outputs.id }}
           tagName: ${{ github.ref_name }}
-          releaseName: winmux ${{ github.ref_name }}
-          releaseDraft: true
-          generateReleaseNotes: true
+          args: ${{ matrix.args }}
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
 
       - name: Smoke test (app starts and stays open for 20 s)
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $p = Start-Process src-tauri/target/release/winmux.exe -PassThru
+          $p = Start-Process src-tauri/target/release/shellrunner.exe -PassThru
           Start-Sleep -Seconds 20
-          if ($p.HasExited) { throw "winmux exited on start (exit code $($p.ExitCode))" }
+          if ($p.HasExited) { throw "shellrunner exited on start (exit code $($p.ExitCode))" }
           Stop-Process -Id $p.Id -Force
 
+      - name: Smoke test (signed, notarized and stays open for 20 s)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          app=src-tauri/target/universal-apple-darwin/release/bundle/macos/shellrunner.app
+          codesign --verify --deep --strict "$app"
+          spctl -a -vv "$app"
+          xcrun stapler validate "$app"
+          SHELLRUNNER_DATA="$RUNNER_TEMP/smoke" "$app/Contents/MacOS/shellrunner" &
+          pid=$!
+          sleep 20
+          kill -0 $pid
+          kill $pid
+
+  publish:
+    needs: [draft, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
       - name: CI passed for this commit
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # CI runs alongside the build; wait for it here if needed (checks every 20 s, gives up after 20 min)
           for ($i = 0; $i -lt 60; $i++) {
             $runs = @(gh run list --repo $env:GITHUB_REPOSITORY --workflow ci.yml --commit $env:GITHUB_SHA --json status,conclusion | ConvertFrom-Json)
             if ($runs | Where-Object conclusion -eq 'success') { exit 0 }
@@ -97,7 +147,9 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit "$env:TAG" --draft=false --latest
+          ID: ${{ needs.draft.outputs.id }}
+        shell: bash
+        run: gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$ID" -F draft=false -f make_latest=true
 
       - name: Live check (installed apps see the new version)
         shell: pwsh
@@ -106,7 +158,9 @@ jobs:
           $want = $env:TAG -replace '^v', ''
           for ($i = 0; $i -lt 10; $i++) {
             try {
-              if (((Invoke-RestMethod $url).version -replace '^v', '') -eq $want) { exit 0 }
+              $latest = Invoke-RestMethod $url
+              $platforms = $latest.platforms.PSObject.Properties.Name
+              if (($latest.version -replace '^v', '') -eq $want -and $platforms -contains 'windows-x86_64' -and $platforms -contains 'darwin-aarch64' -and $platforms -contains 'darwin-x86_64') { exit 0 }
             } catch {}
             Start-Sleep -Seconds 15
           }

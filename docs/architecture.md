@@ -1,110 +1,249 @@
 # Architecture
 
-winmux is a Tauri 2 app: one Rust process with a WebView2 window. The UI is TypeScript without
-a framework; the terminals are xterm.js.
+shellrunner is one program with several modes. A background process, the **session host**, owns
+everything that must survive; the Tauri window and, later, the phone are its clients.
 
 ```
-Window "main" (frameless, transparent, 12 px rounding via CSS)
-├── WebView "main": the UI (src/)
-└── WebViews "b…": one per embedded browser pane, as children of the window
+shellrunner            window (Tauri 2, WebView2 / WKWebView, React, xterm.js)
+        │  named pipe / Unix socket
+shellrunner host       session host: terminals, layout, accounts, limits, agents, remote access
+        │  ConPTY / pty                                   │  WebSocket over Tailscale
+        PowerShell / zsh in every terminal                phones and computers of the group
+shellrunner-agent      the same program as Claude Code hook and MCP server inside the terminals
 ```
+
+`main.rs` picks the mode: no argument opens the window, `host` runs the session host, `agent …` is
+the helper, `endpoint` prints the pipe or socket name.
 
 ## Rust (`src-tauri/src`)
 
 | File | Purpose |
 | --- | --- |
-| `wsl.rs` | Checks whether WSL2 is usable (`wsl -l -v`), picks the default distro (skipping docker-desktop, podman-machine, rancher-desktop) and finds the Linux home folder with its UNC path. |
-| `shells.rs` | Finds Git Bash (default install locations, otherwise next to `git.exe`), PowerShell 7 (`pwsh.exe`), Windows PowerShell 5 and cmd (`%ComSpec%`); `shell_env` tells the UI what is available. |
-| `pty.rs` | Terminals via ConPTY (`portable-pty`). In WSL each pane runs in its own tmux session (`tmux -L winmux new-session -A`, invisible config: no prefix, no status bar, no alternate screen, title and passthrough on), so it outlives the app; on attach the session's history is printed first, so the scrollback is back too. `pty_kill` ends the session, quitting only detaches; `tmux_sessions` lists what still runs. The shell comes from the settings (until one is chosen: WSL2, otherwise Git Bash, otherwise PowerShell 7, otherwise 5) and is saved per pane; a pane with a tmux session always comes back as WSL. Rust resolves the program paths itself. cmd reports its folder via OSC 9;9 in `PROMPT` and never starts in a UNC folder. WSL: `wsl.exe -d <distro> --exec sh -c …` changes to the folder (Windows paths via `wslpath`) and starts `bash -l`; variables reach Linux through `WSLENV`. bash reports the folder via OSC 7 (`PROMPT_COMMAND`), which also sets `CLAUDE_CONFIG_DIR` back to the workspace's account in case `~/.bashrc` overwrote it and sets a white prompt, slightly darker typed input and colorless `ls`, PowerShell via OSC 9;9. Output goes as raw bytes over a Tauri channel, process exit as the `pty-exit` event. |
-| `accounts.rs` | Finds Claude accounts (`.claude`, `.claude2`, `.claude-*`) in the WSL home and the Windows home, creates the folder for a new one (`.claude-<name>`), fetches limits and reads the statusline's `winmux-limits.json`. In WSL an account gets its `CLAUDE_CONFIG_DIR` as a Linux path; if it is only logged in on Windows, via `/mnt/<drive>/…`. |
-| `browser.rs` | Creates, moves, shows and closes browser WebViews. Navigation and title go back as events. |
-
-The cleanup commands (`browser_close_all`, `pty_kill_all`) run when the UI starts and only
-accept calls from the `main` WebView.
+| `repo.rs` | The GitHub repository of a folder, from its git config. |
+| `host/mod.rs` | The host's core: one thread owns all state and handles requests, terminal output and a 100 ms tick. |
+| `host/server.rs` | Named pipe that only the same Windows user may open and that rejects remote clients; Unix socket with mode 600. A second host on the same data folder exits. |
+| `host/chats.rs` | The conversation a client reads, pushed when it changes. |
+| `host/requests.rs` | The methods of the protocol and what another device of the group may call. |
+| `host/agents.rs` | Agent status, waiting marks, messages, handover, resume after a restart. |
+| `host/usage.rs` | Fetches and caches the limits. |
+| `host/remote.rs` | WebSocket server, codes, who is let in, keeping the computer awake. |
+| `host/group.rs` | The device group: members, joining, leaving, keeping the list the same everywhere. |
+| `identity.rs` | The key pair of a device, its member id and what it signs. |
+| `host/peers.rs`, `peers.rs` | The link to each other computer of the group, their terminals in the window's state, forwarding. |
+| `host/sync.rs`, `sync.rs`, `inventory.rs`, `codex_config.rs` | Setup sync: when it runs, what is offered, comparing and writing; what stays and how an entry is shown. |
+| `proto.rs` | The protocol between host and clients; its version. |
+| `bridge.rs` | The window's side: starts the host if needed and forwards messages. |
+| `spawn.rs` | Starts the host from its own copy, outside the window's process group and job. |
+| `autostart.rs` | Start at login: the `Run` registry key on Windows, a LaunchAgent on macOS. |
+| `window.rs`, `sleep.rs` | macOS: the menu with Cmd+W for tabs; the switch that keeps the MacBook awake with its lid closed. |
+| `term.rs` | A terminal: PowerShell (7, else 5) or a zsh login shell, with the variables of its account and the folder tracking. |
+| `screen.rs` | Headless terminal emulator and scrollback, to redraw a terminal on attach. |
+| `input.rs` | Tracks unsent input; the only way the host types lines by itself. |
+| `model.rs` | Workspaces, split panes, tabs and detached tabs. |
+| `chat.rs` | Turns Claude Code and Codex session files into chat messages and reads questions off the screen. |
+| `limits.rs` | Request budget, reset times, weekly forecast. |
+| `settings.rs`, `paths.rs` | Settings kept by the host; data and home folders. |
+| `accounts.rs`, `codex.rs` | Claude Code and Codex accounts, their limits, Codex tasks. |
+| `bus.rs`, `agent_cli.rs` | Files shared with the helper; hook and MCP server. |
+| `install.rs` | What shellrunner adds to account folders, and removes again. |
+| `browser.rs`, `shells.rs` | Embedded browser WebViews; finding programs. |
 
 ## UI (`src`)
 
-| File | Purpose |
+React with Base UI and Tailwind, in layers that only depend downwards:
+
+| Folder | Purpose |
 | --- | --- |
-| `main.ts` | State (workspaces → tabs → tree of panes), rendering, keyboard shortcuts, persistence |
-| `terminal.ts` | `TermView`: xterm.js plus PTY, title, notifications (bell, OSC 9, OSC 777), copy and paste, files dropped from Explorer (Tauri's drag-drop event; paths pasted in the shell's spelling, e.g. `/mnt/c/…` in WSL, quoted); hides Ubuntu's sudo notice when a shell starts |
-| `browser.ts` | `BrowserView`: address bar and the placeholder the native WebView is laid over |
-| `menu.ts` | Context menu in the app's design, also used as the list of select fields |
-| `tooltip.ts` | Tooltips in the app's design instead of native `title` tooltips |
-| `usage.ts` | Usage limit cards and the weekly forecast above them |
-| `settings.ts` | Settings (font size, start folder, notifications) in localStorage |
-| `update.ts` | Auto-update: checks on start and every 6 hours, notice at the bottom of the sidebar, installs on click; the settings have a "Check for updates" button that becomes "Install x.y.z" |
-| `icons.ts` | Lucide icons as SVG strings |
-| `styles/` | Design system, see `design-system.md` |
+| `domain/` | State types and rules without UI: split layout, limits and forecast text, addresses. |
+| `infra/` | Host protocol, what the window stores itself, platform, migration of earlier state. |
+| `app/` | The window's state (`store.ts`), what the user can do (`commands.ts`), shortcuts, the host session, updates. |
+| `ui/` | The design system's components, see `design-system.md`. Knows no features. |
+| `features/` | `sidebar`, `window`, `workspaces`, `terminal`, `browser`, `settings`, `accounts`, `sync`, `devices`, `setup`. |
+| `main.tsx`, `App.tsx` | Start, global keys and drops; the window's layout, dialogs and menu. |
 
-### Data model
+The host's state is drawn from one small store; there is no state library. `TermView` (xterm.js) and
+`BrowserView` (placeholder under the native WebView) are plain DOM objects that React only places;
+they are disposed when their tab leaves the state, not when they leave the screen, and terminal
+output never passes through React.
 
-- **Workspace:** name, account, pinned, tabs. The name is the custom one, else the first tab's
-  name (Claude's title or folder) until a second tab opens; from then on it stays fixed, so
-  switching tabs never renames the workspace.
-- **Tab:** tree of panes. A leaf is a `TermView` or `BrowserView`, a node is a split
-  (`row`/`col`) with a ratio.
-- **Before anything asynchronous** the UI applies the saved sidebar width and renders the
-  last known accounts and limits, so nothing shifts while winmux starts.
-- **Saved** in `localStorage`: name, account, pinned state, tabs and the tree of panes per
-  workspace, with each terminal's folder and tmux session and each browser's URL. On start
-  terminals attach to their tmux session again (a new one if it ended). Dev builds run on
-  another origin and tmux socket, so they never touch the installed app's state or sessions.
+## Session host
 
-### Waiting terminals
+The window starts the host if no pipe answers. The host runs from a copy in
+`<data>/host`, so updates can replace the app while terminals keep running (from a macOS app bundle
+it is a link into the bundle, since a copy would lose its signature). If the copy is of
+another version than the window, the window asks before restarting it and lists the running agents.
+The data folder is `%LOCALAPPDATA%\shellrunner-agents`; dev builds use `state-dev` and `bus-dev`
+in it and therefore their own pipe.
 
-Every `TermView` has an `attention` flag. It is set when Claude finishes (the braille spinner
-in the window title disappears) or signals via bell, OSC 9 or OSC 777, unless the user is
-looking at exactly that terminal. It is cleared on focus or input. The sidebar shows the
-number of flagged terminals per workspace. If winmux is not in front, a Windows notification
-is shown as well.
+**Protocol:** frames of JSON requests, answers and events, plus binary terminal output. A client
+says `hello` with the protocol version first; another version is refused with a message to update.
+On every change the host sends the whole state.
 
-### Browsers above the HTML
+**Terminals:** the host feeds all output into its own terminal emulator and answers terminal
+queries itself, so programs work without a window. On attach it sends a snapshot (history, screen,
+modes) and then the live output. Only the window sets the size.
 
-A native WebView always sits above the HTML. `BrowserView.sync()` keeps it aligned with its
-placeholder, hides it when the pane is invisible, a dialog is open or a menu covers it, and
-leaves 4 px free at the window edges (rounded corners, resize handles).
+**Restore:** the layout, folders, names and each agent's session are saved as they change. After a
+reboot or a host restart each terminal starts in its folder; where an agent ran, the host types
+`claude --resume <id>` or `codex resume <id>` without a prompt, with the same account. If the
+folder or transcript is gone, the terminal says why.
 
-### Usage limits
+**Waiting terminals:** a terminal is marked when its agent finishes a turn or hits a limit, when
+the title spinner stops, on bell, OSC 9 or OSC 777 and when a message arrives, unless a window is
+looking at it. Focus or input clears the mark.
 
-`fetch_usage` reads the access token from `.credentials.json` and queries
-`api.anthropic.com/api/oauth/usage`, the same endpoint `/usage` in Claude Code uses.
-winmux never refreshes the token itself, so it never rotates Claude Code's refresh token away.
-Claude Code also passes the limits to the statusline. A statusline that writes them to
-`<config dir>/winmux-limits.json` (`{"at": <unix seconds>, "rate_limits": {…}}`) feeds winmux
-without any request: winmux reads that file on start, every 15 seconds and after each Claude
-turn and when the window gets focus. Every 5 minutes each account is brought up to date: from
-its file if fresh, otherwise from the API. The API is also asked on start and on click when the
-file is missing or older than a minute, and after a turn when there is no fresh file, at most
-once a minute per account; after a 429 there are no requests for ten minutes. A failed request
-keeps the last values and only shows in the card's tooltip.
+## Agents and handover
 
-The account cards sit in one frame whose first line says whether the 7-day limit of all
-accounts together lasts ("You will have room to spare until your reset" or "You will hit your
-limit at …"):
-each account burns at the pace of its current window so far (counted as at least 6 hours), the
-remaining shares are pooled, and if that lasts past the first account's reset it says so.
+Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus folder).
 
-### Accounts
+- **Setup** happens only after the user agreed: hooks in every Claude account's `settings.json`, the
+  MCP server `shellrunner` in every Claude account and Codex home, optionally the permission for its
+  tools, and shared session folders (below). A file that cannot be read is left alone.
+- **Shared sessions:** `projects` (transcripts), `file-history` (rewind), `tasks`, `plans` and
+  `paste-cache` of every Claude account are junctions or symlinks to those of `~/.claude`, so
+  `claude --resume` finds every session on every account. An account's own folder is merged in and
+  kept as `<folder>.shellrunner-backup`. An account added in the app is linked before Claude starts
+  in it; one that appears later or a folder that was in use is linked within seconds. Prompt history,
+  settings and logins stay per account. Claude Code's own clean-up (`cleanupPeriodDays`) of any
+  account removes old sessions from the shared folders.
+- **Bus** (`<data>/bus`): per terminal the session, folder, transcript, account, status, last prompt
+  and note; an inbox per terminal; events for the host. A helper that lost the variables (Codex)
+  finds its terminal through its parent processes. Codex has no hooks: the host finds it by its
+  process and reads its session id from its session files.
+- **Messages:** a working Claude gets a message at the end of its turn, an idle one is woken by a
+  typed line if its input is empty and untouched since it went idle, and not within 15 seconds of
+  the last keystroke. Codex gets the whole message typed. The window shows it on the receiving
+  terminal.
+- **MCP tools:** `list_agents`, `send_message`, `read_messages`, `read_agent_transcript`,
+  `hand_over`, `codex_start`, `codex_result`.
+- **Handover:** the account the agent named, or the visible one with the lowest 5-hour use that may
+  take over and is not full, Claude before Codex. The host waits until unsent input is sent or
+  cleared (30 minutes) and the turn is over, types `/exit`, then
+  `claude --resume <id> '<prompt>'` with the other account and answers Claude Code's question about
+  the session of another account. Before that it marks the folder as trusted for that account if the
+  previous one trusts it; otherwise Claude Code's trust question stays on screen, the terminal is
+  marked as waiting and the handover goes on once the user answered. Codex gets a prompt with a
+  pointer to the transcript.
+- **Codex tasks:** `codex_start` runs `codex exec` in the background with the task on stdin;
+  `codex_result` returns the final message and new images. A job whose process is gone counts as
+  finished.
 
-Accounts come from the config folders. "Add account" creates `~/.claude-<name>` (in WSL),
-opens a workspace for it and starts `claude` there with `CLAUDE_CONFIG_DIR` set; if Claude
-Code is missing, the shell asks to install it first. winmux looks for the new credentials every
-3 seconds until the login is done. Names and hidden accounts are winmux settings; folders are
-never deleted.
+## Limits
+
+The access token is read from `.credentials.json` (Claude; on macOS else from the Keychain) or
+`auth.json` (Codex) and never refreshed. Per account: on demand at most once a minute, in the background every 5 minutes, ten
+minutes pause after "too many requests". A failed request keeps the last values. A statusline may
+write `<config dir>/shellrunner-limits.json` (`{"at": <unix seconds>, "rate_limits": {…}}`), which
+the host reads as an extra source.
+
+The forecast pools what is left of every account's 7-day limit and burns it at the pace of the
+current windows.
+
+## Remote access
+
+Off by default. The host listens only on the computer's Tailscale address (port 47615; dev builds 47616); while
+that address is not there, it tries again every 30 seconds. Connections with an `Origin` header
+are rejected. A device of the group may list, attach, type, send, read the conversation and open and
+close terminals; phones cannot resize them or change settings. The connection is not encrypted beyond
+Tailscale itself.
+
+## Device group
+
+A device belongs to at most one group. A computer invites with a 6-digit one-time code, also as a
+QR code with the address; it expires after five minutes or 5 wrong tries. The joining computer needs
+only the code, which it offers to every online computer of the tailnet. The first invitation creates
+the group.
+
+Each device has an Ed25519 key pair; its private key never leaves it. The member id is the start of
+the public key's SHA-256, and a device signs its own entry (id, kind, key, rev, address, name), so no
+other member can change it. The member list is kept in `group.json` on every computer, so every
+member is let in everywhere without a further step and no server is involved. Computers give each
+other the whole list when a link comes up and after every change (`group.sync`).
+
+To get in, a device says its id and the id of the computer it means (`hello` with `id` and `to`),
+gets a random `challenge` and answers with its signature over both ids and the challenge. What one
+computer sees is useless at another. A computer that entered a code becomes a member when it first
+proves its key, within five minutes; a phone at once.
+
+A removed id is remembered and never returns; a computer that was off learns of the removal from the
+next member it reaches, and until then still lets the removed device in. A computer that left tells
+whoever still asks for its old id. Leaving ends a code that is still shown. Whether a device is a
+phone or a computer is fixed when it joins: only computers may ask for the setup and remove members,
+phones may invite and leave.
+
+## Between computers
+
+A computer is a client of another one's host, over the same protocol as a phone. Each keeps one link
+to every other computer of the group. The link lives in the host, so it works with the window closed.
+Joining switches remote access and setup sharing on; syncing automatically stays off. Both sides ping
+every second or two; after four to six seconds of silence the other counts as offline and the link is
+retried every second. Names the user gives members stay on that computer (`known.json`).
+
+The host adds the other computer's workspaces and tabs to the state of its own window, with ids
+written `@<computer>/<id>`, and forwards what names such an id. Output of those terminals is passed
+through. They are never offered on to a third computer.
+
+A terminal has one size. The client that last claimed it, by focusing or typing, drives it; a
+layout change elsewhere does not resize it. Every attached client gets a `resized` event in order
+with the output, and those that only watch are redrawn once the size rests. Phones cannot resize.
+
+## Setup sync
+
+Off until switched on, and it only works between computers that both switched it on. A computer
+asks for a list (`sync.list`: entry, hash, time) and fetches single entries (`sync.get`). Syncing
+automatically only pulls and writes locally. Choices made by hand may also write or delete on the
+other computer (`sync.put`), which accepts it from a computer of the group only, checks that its entry is
+still the compared one and keeps a copy of what it replaces. Texts are hashed without byte order
+mark and with Unix line ends; the bytes themselves are written as they are.
+
+By hand: `sync.compare` returns every entry of both sides with its status and writes no setup;
+`sync.entry` returns one entry's two versions, with the values of `env` and `headers` masked;
+`sync.apply` carries out the chosen side per entry and skips any that changed since the comparison. With
+"Sync automatically" on, this also happens by itself when a computer comes online and every
+30 seconds.
+
+`inventory.rs` names what is found and stays here: hidden files, plugins that come with the account,
+MCP servers of single projects, what only other accounts have, skills in `~/.agents` that nothing
+links, and what the Codex app sets up in `config.toml`.
+
+- **Entries:** files of `~/.claude` (`CLAUDE.md`, `agents`, `commands`, `skills`, `output-styles`)
+  and `~/.codex` (`AGENTS.md`, `skills`), and single entries of `mcpServers`, `enabledPlugins` and
+  `extraKnownMarketplaces`, and of `mcp_servers`, `plugins` and `marketplaces` in Codex's
+  `config.toml` (`codex_config.rs` changes only that table and keeps a copy of the file). Codex
+  entries the app sets up itself stay: servers with `CODEX_CLI_PATH` or `CODEX_HOME` in their `env`,
+  local marketplaces and their plugins. The list is checked on both sides, so a computer cannot name anything
+  else. Files over 1 MiB are skipped. What is there but cannot be read, or is too large, is left
+  alone on both sides and listed as not copied; it does not count as deleted.
+- **Merge:** per computer the host remembers the hash of every entry both had. Only one side
+  changed: that change travels, deletions included. Both changed: a change beats a deletion,
+  otherwise the newer one wins and the other is kept in `<state>/sync-conflicts`. For entries of a
+  settings file "newer" is when the value was first seen. Overwritten files are copied to
+  `<state>/sync-backup`.
+- **Limits:** an MCP server or marketplace whose commands or paths only work on one system stays
+  there. Nothing is written through a link. A change also reaches the other Claude accounts that
+  still had the previous version.
+
+## Tests
+
+- `cargo test`: unit tests, and per user story integration tests (`src-tauri/tests`, Windows) that
+  start a real host with its own data folder, fake accounts and a stand-in for Claude Code and
+  Codex.
+- `pnpm e2e`: Playwright drives the dev build over the WebView's debug port, with the same
+  isolation.
+
+Debug builds take these variables for tests: `SHELLRUNNER_DATA`, `SHELLRUNNER_HOME`,
+`SHELLRUNNER_NO_PROFILE`, `SHELLRUNNER_REMOTE_BIND`, `SHELLRUNNER_USAGE_URL`,
+`SHELLRUNNER_CODEX_USAGE_URL`.
 
 ## Updates and releases
 
 A tag `v<version>` starts `.github/workflows/release.yml`: check that the tag is on `main` and
-matches the version, build the NSIS installer with `tauri-action` while CI still runs, sign it
-with the private key from the `release` environment (their signatures go into `latest.json`),
-upload as a draft, smoke test (the app must run for 20 s), wait until CI passed for exactly this
-commit (lint, typecheck and tests are not run a second time; if CI fails, the draft stays), publish, then check that
-`releases/latest/download/latest.json` serves the new version. The app fetches `releases/latest/download/latest.json` and verifies
-the signature against the public key in `tauri.conf.json`. Rollback: delete the release or
-turn it back into a draft; the previous one then counts as `latest`.
+matches the version, build the NSIS installer with `tauri-action`, sign the update with the key from
+the `release` environment, upload as a draft, smoke test, wait until CI passed for this commit,
+publish, then check that `releases/latest/download/latest.json` serves the new version. Rollback:
+delete the release or turn it back into a draft; the previous one then counts as `latest`.
 
 ## Permissions
 
-`src-tauri/capabilities/default.json` applies only to the `main` WebView. Pages in browser
-panes have no access to Tauri commands.
+`src-tauri/capabilities/default.json` applies only to the `main` WebView, and the commands that
+reach the session host check the WebView's label. Pages in browser panes have no access.

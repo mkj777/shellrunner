@@ -1,0 +1,89 @@
+import "@xterm/xterm/css/xterm.css";
+import "./styles/index.css";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { createRoot } from "react-dom/client";
+import { App } from "./App";
+import { listen } from "@tauri-apps/api/event";
+import { closeTab, focusedTab, reportFocus } from "./app/commands";
+import { startSession } from "./app/session";
+import { shortcutFor } from "./app/shortcuts";
+import { app, changed, closeMenu } from "./app/store";
+import { startUpdateChecks } from "./app/updates";
+import { syncBrowsers } from "./features/browser/BrowserView";
+import { disposeViews, pruneViews, resizeView, views, writeOutput } from "./features/workspaces/views";
+import { call } from "./infra/host";
+import { isMac } from "./infra/platform";
+
+const root = document.getElementById("app")!;
+
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (app.dialog || (e.target as HTMLElement).matches?.("input")) return;
+    const run = shortcutFor(e);
+    if (!run) return;
+    e.preventDefault();
+    e.stopPropagation();
+    closeMenu();
+    run();
+  },
+  true,
+);
+document.addEventListener("contextmenu", (e) => {
+  if (!(e.target as HTMLElement).closest("input")) e.preventDefault();
+});
+window.addEventListener("focus", reportFocus);
+window.addEventListener("blur", () => {
+  closeMenu();
+  reportFocus();
+});
+window.addEventListener("resize", closeMenu);
+
+getCurrentWebview().onDragDropEvent((e) => {
+  if (e.payload.type !== "drop" || !e.payload.paths.length) return;
+  const scale = isMac ? 1 : devicePixelRatio;
+  const x = e.payload.position.x / scale;
+  const y = e.payload.position.y / scale;
+  const tab = document.elementFromPoint(x, y)?.closest<HTMLElement>(".term")?.dataset.tab;
+  const view = tab ? views.get(tab) : undefined;
+  if (view?.kind === "term" && !app.host?.tabs[tab!]?.peer) view.dropPaths(e.payload.paths);
+});
+
+const win = getCurrentWindow();
+const syncMaximized = async () => {
+  app.maximized = await win.isMaximized();
+  root.classList.toggle("maximized", app.maximized);
+  changed();
+  syncBrowsers();
+};
+win.onResized(syncMaximized);
+syncMaximized();
+
+listen("close-tab", () => {
+  const tab = focusedTab();
+  if (app.dialog) return;
+  if (tab) closeTab(tab);
+  else win.close();
+});
+
+createRoot(root).render(<App />);
+startUpdateChecks();
+startSession({ output: writeOutput, resize: resizeView, reset: disposeViews, prune: pruneViews });
+
+if (import.meta.env.DEV)
+  Object.assign(window, {
+    __shellrunnerTest: {
+      state: () => app.host,
+      call,
+      focused: () => focusedTab(),
+      screen(tab: string, lines = 40): string {
+        const view = views.get(tab);
+        if (view?.kind !== "term") return "";
+        const b = view.term.buffer.active;
+        const out: string[] = [];
+        for (let i = Math.max(0, b.baseY + b.cursorY - lines + 1); i <= b.baseY + b.cursorY; i++) out.push(b.getLine(i)?.translateToString(true) ?? "");
+        return out.join("\n");
+      },
+    },
+  });

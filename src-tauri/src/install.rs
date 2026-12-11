@@ -1,0 +1,894 @@
+use serde_json::{json, Map, Value};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use crate::accounts::{config_dirs, scan};
+use crate::bus;
+
+/// What belongs to a Claude session and is therefore one for all accounts.
+const SHARED: [&str; 5] = ["projects", "file-history", "tasks", "plans", "paste-cache"];
+const BACKUP: &str = "shellrunner-backup";
+/// Held while accounts are changed; `true` once the user removed the setup.
+static REMOVED: Mutex<bool> = Mutex::new(false);
+const PERMISSION: &str = "mcp__shellrunner";
+
+const HOOK_EVENTS: [&str; 5] = [
+    "SessionStart",
+    "UserPromptSubmit",
+    "Stop",
+    "StopFailure",
+    "SessionEnd",
+];
+
+const HELPER: &str = if cfg!(windows) {
+    "shellrunner-agent.exe"
+} else {
+    "shellrunner-agent"
+};
+
+pub fn helper_path() -> PathBuf {
+    crate::paths::data_dir().join("agent").join(HELPER)
+}
+
+/// The program inside its app bundle, if it runs from one.
+#[cfg(target_os = "macos")]
+fn in_bundle(program: &Path) -> Option<PathBuf> {
+    let real = std::fs::canonicalize(program).ok()?;
+    real.to_string_lossy()
+        .contains(".app/Contents/MacOS/")
+        .then_some(real)
+}
+
+/// False on a mounted disk image or in the temporary folder macOS runs downloads from.
+#[cfg(target_os = "macos")]
+fn stays_put(program: &Path) -> bool {
+    let path = program.to_string_lossy();
+    !path.starts_with("/Volumes/") && !path.contains("/AppTranslocation/")
+}
+
+/// Whether this app runs from where it will not stay.
+#[cfg(target_os = "macos")]
+pub fn needs_moving() -> bool {
+    let me = std::env::current_exe().ok();
+    me.and_then(|me| in_bundle(&me))
+        .is_some_and(|program| !stays_put(&program))
+}
+
+/// Points the existing host and helper links at where the app is now.
+#[cfg(target_os = "macos")]
+pub fn relink() {
+    if std::env::current_exe()
+        .ok()
+        .and_then(|me| in_bundle(&me))
+        .is_none()
+    {
+        return;
+    }
+    for target in [crate::spawn::host_path(), helper_path()] {
+        if target.symlink_metadata().is_ok() {
+            if let Err(e) = copy_program(&target) {
+                eprintln!("shellrunner: could not link {}: {e}", target.display());
+            }
+        }
+    }
+}
+
+/// Puts a link to `program` at `target`.
+#[cfg(target_os = "macos")]
+fn link_to(program: &Path, target: &Path) -> Result<(), String> {
+    if std::fs::read_link(target).is_ok_and(|t| t == program) {
+        return Ok(());
+    }
+    let tmp = target.with_extension("tmp");
+    let _ = std::fs::remove_file(&tmp);
+    std::os::unix::fs::symlink(program, &tmp).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, target).map_err(|e| e.to_string())
+}
+
+/// Puts this program at `target`, also while an older copy runs.
+pub fn copy_program(target: &Path) -> Result<(), String> {
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    if me == target {
+        return Ok(());
+    }
+    let dir = target.parent().ok_or("No folder")?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    #[cfg(target_os = "macos")]
+    if let Some(program) = in_bundle(&me) {
+        if !stays_put(&program) {
+            return Err("shellrunner is not in Applications".into());
+        }
+        return link_to(&program, target);
+    }
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for e in entries.flatten() {
+            if e.path().extension().is_some_and(|x| x == "old") {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    let mine = std::fs::read(&me).map_err(|e| e.to_string())?;
+    if std::fs::read(target).is_ok_and(|t| t == mine) {
+        return Ok(());
+    }
+    if target.exists() {
+        let old = dir.join(format!("shellrunner-{}.old", bus::unique()));
+        std::fs::rename(target, &old).map_err(|e| format!("helper busy: {e}"))?;
+    }
+    let tmp = target.with_extension("tmp");
+    std::fs::write(&tmp, &mine).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755));
+    }
+    std::fs::rename(&tmp, target).map_err(|e| e.to_string())
+}
+
+/// The hook line; Claude Code runs hooks in bash on both systems.
+pub fn hook_command(helper: &Path) -> String {
+    let path = helper.to_string_lossy().replace('\\', "/");
+    format!("'{}' agent hook", path.replace('\'', r"'\''"))
+}
+
+fn is_ours(command: &str) -> bool {
+    command.contains("shellrunner-agent")
+}
+
+/// Adds or updates the hook for every event; true if something changed.
+pub fn merge_hooks(settings: &mut Value, command: &str) -> bool {
+    let Some(obj) = settings.as_object_mut() else {
+        return false;
+    };
+    let hooks = obj.entry("hooks").or_insert_with(|| json!({}));
+    let Some(hooks) = hooks.as_object_mut() else {
+        return false;
+    };
+    let mut changed = false;
+    for ev in HOOK_EVENTS {
+        let groups = hooks.entry(ev).or_insert_with(|| json!([]));
+        let Some(groups) = groups.as_array_mut() else {
+            continue;
+        };
+        let mut found = false;
+        for g in groups.iter_mut() {
+            let Some(list) = g.get_mut("hooks").and_then(Value::as_array_mut) else {
+                continue;
+            };
+            let before = list.len();
+            list.retain(|h| {
+                let c = h["command"].as_str().unwrap_or("");
+                if !is_ours(c) {
+                    return true;
+                }
+                if c == command && !found {
+                    found = true;
+                    return true;
+                }
+                false
+            });
+            changed |= list.len() != before;
+        }
+        groups.retain(|g| {
+            g.get("hooks")
+                .and_then(Value::as_array)
+                .is_none_or(|l| !l.is_empty())
+        });
+        if !found {
+            groups.push(json!({"hooks": [{"type": "command", "command": command, "timeout": 10}]}));
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Takes shellrunner's hooks out again; true if something changed.
+pub fn strip_hooks(settings: &mut Value) -> bool {
+    let Some(hooks) = settings.get_mut("hooks").and_then(Value::as_object_mut) else {
+        return false;
+    };
+    let mut changed = false;
+    for groups in hooks.values_mut().filter_map(Value::as_array_mut) {
+        for list in groups
+            .iter_mut()
+            .filter_map(|g| g.get_mut("hooks").and_then(Value::as_array_mut))
+        {
+            let before = list.len();
+            list.retain(|h| !is_ours(h["command"].as_str().unwrap_or("")));
+            changed |= list.len() != before;
+        }
+        groups.retain(|g| {
+            g.get("hooks")
+                .and_then(Value::as_array)
+                .is_none_or(|l| !l.is_empty())
+        });
+    }
+    hooks.retain(|_, groups| groups.as_array().is_none_or(|g| !g.is_empty()));
+    changed
+}
+
+fn allow(settings: &mut Value, on: bool) -> bool {
+    let Some(obj) = settings.as_object_mut() else {
+        return false;
+    };
+    if !on && !obj.contains_key("permissions") {
+        return false;
+    }
+    let permissions = obj.entry("permissions").or_insert_with(|| json!({}));
+    let Some(permissions) = permissions.as_object_mut() else {
+        return false;
+    };
+    let list = permissions.entry("allow").or_insert_with(|| json!([]));
+    let Some(list) = list.as_array_mut() else {
+        return false;
+    };
+    let had = list.iter().any(|p| p == PERMISSION);
+    match (on, had) {
+        (true, false) => list.push(json!(PERMISSION)),
+        (false, true) => list.retain(|p| p != PERMISSION),
+        _ => return false,
+    }
+    true
+}
+
+fn read_obj(path: &Path) -> Result<Option<Value>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}'))
+            .ok()
+            .filter(Value::is_object)
+            .map(Some)
+            .ok_or_else(|| format!("{} is not valid JSON, left alone", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{}: {e}, left alone", path.display())),
+    }
+}
+
+fn modified(path: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+/// Writes `tmp` with the permissions of the file it is going to replace.
+pub(crate) fn write_like(tmp: &Path, target: &Path, content: &[u8]) -> std::io::Result<()> {
+    let mut file = std::fs::File::create(tmp)?;
+    #[cfg(unix)]
+    if let Ok(meta) = std::fs::metadata(target) {
+        file.set_permissions(meta.permissions())?;
+    }
+    #[cfg(not(unix))]
+    let _ = target;
+    std::io::Write::write_all(&mut file, content)
+}
+
+/// Reads a JSON object, applies `change` and writes it back if it changed.
+pub(crate) fn update_obj(
+    path: &Path,
+    create: bool,
+    mut change: impl FnMut(&mut Value) -> bool,
+) -> Result<bool, String> {
+    let path = if path.is_symlink() {
+        std::fs::canonicalize(path).map_err(|e| e.to_string())?
+    } else {
+        path.to_path_buf()
+    };
+    for _ in 0..5 {
+        let before = modified(&path);
+        let mut v = match read_obj(&path)? {
+            Some(v) => v,
+            None if create => json!({}),
+            None => return Ok(false),
+        };
+        if !change(&mut v) {
+            return Ok(false);
+        }
+        let mut text = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
+        text.push('\n');
+        let tmp = path.with_extension(format!("shellrunner-{}.tmp", bus::unique()));
+        write_like(&tmp, &path, text.as_bytes()).map_err(|e| e.to_string())?;
+        if modified(&path) != before {
+            let _ = std::fs::remove_file(&tmp);
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            continue;
+        }
+        return std::fs::rename(&tmp, &path).map(|_| true).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            e.to_string()
+        });
+    }
+    Err(format!("{} kept changing, left alone", path.display()))
+}
+
+fn install_mcp(claude_json: &Path, command: &str) -> Result<bool, String> {
+    let want = json!({"type": "stdio", "command": command, "args": ["agent", "mcp"], "env": {}});
+    update_obj(claude_json, false, |v| {
+        let Some(obj) = v.as_object_mut() else {
+            return false;
+        };
+        let servers = obj
+            .entry("mcpServers")
+            .or_insert_with(|| Value::Object(Map::new()));
+        let Some(servers) = servers.as_object_mut() else {
+            return false;
+        };
+        if servers.get("shellrunner") == Some(&want) {
+            return false;
+        }
+        servers.insert("shellrunner".into(), want.clone());
+        true
+    })
+}
+
+pub fn codex_mcp_block(helper: &Path) -> String {
+    let exe = helper.to_string_lossy().replace('\'', "");
+    format!(
+        "[mcp_servers.shellrunner]\ncommand = '{exe}'\nargs = [\"agent\", \"mcp\"]\nenv_vars = [\"SHELLRUNNER_PANE\", \"SHELLRUNNER_BUS\", \"CODEX_HOME\"]\n"
+    )
+}
+
+/// Replaces shellrunner's table in a Codex `config.toml`; `None` if nothing changed.
+pub fn merge_codex_config(toml: &str, block: &str) -> Option<String> {
+    let mut out: Vec<&str> = Vec::new();
+    let mut skipping = false;
+    for line in toml.lines() {
+        let t = line.trim();
+        if t.starts_with('[') {
+            let approval = t.starts_with("[mcp_servers.shellrunner.tools.");
+            skipping = t == "[mcp_servers.shellrunner]"
+                || t.starts_with("[mcp_servers.shellrunner.") && !(approval && !block.is_empty());
+        }
+        if !skipping {
+            out.push(line);
+        }
+    }
+    let mut kept = out.join("\n");
+    while kept.ends_with('\n') {
+        kept.pop();
+    }
+    let merged = if block.is_empty() {
+        if kept.is_empty() {
+            kept
+        } else {
+            format!("{kept}\n")
+        }
+    } else if kept.is_empty() {
+        block.to_string()
+    } else {
+        format!("{kept}\n\n{block}")
+    };
+    let normalized = toml.replace("\r\n", "\n");
+    (merged.trim_end() != normalized.trim_end()).then_some(merged)
+}
+
+fn write_codex(block: &str, log: &mut Vec<String>) {
+    for (name, dir) in crate::codex::homes() {
+        let path = dir.join("config.toml");
+        let path = if path.is_symlink() {
+            std::fs::canonicalize(&path).unwrap_or(path)
+        } else {
+            path
+        };
+        let current = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => {
+                log.push(format!("{name}: config.toml: {e}, left alone"));
+                continue;
+            }
+        };
+        if block.is_empty() && !current.contains("[mcp_servers.shellrunner") {
+            continue;
+        }
+        let Some(mut merged) = merge_codex_config(&current, block) else {
+            continue;
+        };
+        if current.contains("\r\n") {
+            merged = merged.replace("\r\n", "\n").replace('\n', "\r\n");
+        }
+        let tmp = path.with_extension(format!("shellrunner-{}.tmp", bus::unique()));
+        let res =
+            write_like(&tmp, &path, merged.as_bytes()).and_then(|_| std::fs::rename(&tmp, &path));
+        match res {
+            Ok(()) => log.push(format!("{name}: config.toml updated")),
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                log.push(format!("{name}: config.toml: {e}"));
+            }
+        }
+    }
+}
+
+/// Copies files from `src` that `dst` lacks, or that are newer and not shorter.
+fn merge_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for e in std::fs::read_dir(src)?.flatten() {
+        let from = e.path();
+        let to = dst.join(e.file_name());
+        let meta = e.metadata()?;
+        if meta.is_dir() {
+            merge_tree(&from, &to)?;
+        } else if meta.is_file() {
+            let copy = match std::fs::metadata(&to) {
+                Err(_) => true,
+                Ok(t) => meta.len() >= t.len() && meta.modified().ok() > t.modified().ok(),
+            };
+            if copy {
+                std::fs::copy(&from, &to)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn is_link(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
+}
+
+#[cfg(windows)]
+fn link(link: &Path, target: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    // cmd expands variables once, so a `%` in either path stays as it is.
+    let out = std::process::Command::new(crate::shells::cmd())
+        .raw_arg(r#"/C mklink /J "%SHELLRUNNER_LINK%" "%SHELLRUNNER_TARGET%""#)
+        .env("SHELLRUNNER_LINK", link)
+        .env("SHELLRUNNER_TARGET", target)
+        .creation_flags(0x0800_0000)
+        .output()
+        .map_err(|e| e.to_string())?;
+    out.status
+        .success()
+        .then_some(())
+        .ok_or_else(|| String::from_utf8_lossy(&out.stderr).trim().to_string())
+}
+
+#[cfg(unix)]
+fn link(link: &Path, target: &Path) -> Result<(), String> {
+    std::os::unix::fs::symlink(target, link).map_err(|e| e.to_string())
+}
+
+fn unlink(link: &Path) -> std::io::Result<()> {
+    if cfg!(windows) {
+        std::fs::remove_dir(link)
+    } else {
+        std::fs::remove_file(link)
+    }
+}
+
+fn owner(accounts: &[(String, PathBuf)]) -> Option<&(String, PathBuf)> {
+    accounts
+        .iter()
+        .find(|(n, _)| n == ".claude")
+        .or_else(|| accounts.first())
+}
+
+/// Points one folder of an account at the shared one, merging what it held.
+fn share_folder(name: &str, dir: &Path, shared: &Path, folder: &str, log: &mut Vec<String>) {
+    let p = dir.join(folder);
+    if is_link(&p) || std::fs::create_dir_all(shared).is_err() {
+        return;
+    }
+    let mut moved = None;
+    if p.is_dir() {
+        let mut backup = dir.join(format!("{folder}.{BACKUP}"));
+        if backup.exists() {
+            backup = dir.join(format!("{folder}.{BACKUP}-{}", bus::unique()));
+        }
+        if let Err(e) = std::fs::rename(&p, &backup) {
+            log.push(format!("{name}: {folder} folder busy: {e}"));
+            return;
+        }
+        if let Err(e) = merge_tree(&backup, shared) {
+            log.push(format!("{name}: could not merge {folder}: {e}"));
+            let _ = std::fs::rename(&backup, &p);
+            return;
+        }
+        moved = Some(backup);
+    }
+    match link(&p, shared) {
+        Ok(()) => log.push(format!("{name}: shares {folder} with {}", shared.display())),
+        Err(e) => {
+            log.push(format!("{name}: could not link {folder}: {e}"));
+            if let Some(backup) = moved {
+                let _ = std::fs::remove_dir(&p);
+                let _ = std::fs::rename(&backup, &p);
+            }
+        }
+    }
+}
+
+/// Points the session folders of all accounts at the first one's.
+fn share(accounts: &[(String, PathBuf)], log: &mut Vec<String>) {
+    let Some((_, owner_dir)) = owner(accounts) else {
+        return;
+    };
+    for (name, dir) in accounts.iter().filter(|(_, d)| d != owner_dir) {
+        for folder in SHARED {
+            share_folder(name, dir, &owner_dir.join(folder), folder, log);
+        }
+    }
+}
+
+/// Gives every account its own session folders again, with all sessions.
+fn unshare(accounts: &[(String, PathBuf)], log: &mut Vec<String>) {
+    let Some((_, owner_dir)) = owner(accounts) else {
+        return;
+    };
+    let logged_in = accounts.iter().find(|(_, d)| crate::accounts::logged_in(d));
+    let owners = [Some(owner_dir), logged_in.map(|(_, d)| d)];
+    for (name, dir) in accounts.iter().filter(|(_, d)| d != owner_dir) {
+        for folder in SHARED {
+            let p = dir.join(folder);
+            if !is_link(&p) {
+                continue;
+            }
+            let Ok(shared) = std::fs::canonicalize(&p) else {
+                continue;
+            };
+            let ours = owners
+                .iter()
+                .flatten()
+                .filter(|o| **o != dir)
+                .any(|o| std::fs::canonicalize(o.join(folder)).is_ok_and(|f| f == shared));
+            if !ours {
+                continue;
+            }
+            if let Err(e) = unlink(&p) {
+                log.push(format!("{name}: could not unlink {folder}: {e}"));
+                continue;
+            }
+            let backup = dir.join(format!("{folder}.{BACKUP}"));
+            if backup.is_dir() {
+                let _ = std::fs::rename(&backup, &p);
+            }
+            if let Err(e) = merge_tree(&shared, &p) {
+                log.push(format!("{name}: could not copy {folder} back: {e}"));
+            }
+        }
+    }
+}
+
+fn accounts() -> Vec<(String, PathBuf)> {
+    crate::paths::home().map(|h| scan(&h)).unwrap_or_default()
+}
+
+/// Whether an account still keeps session folders of its own.
+pub fn unshared() -> bool {
+    let accounts = accounts();
+    let Some((_, owner_dir)) = owner(&accounts) else {
+        return false;
+    };
+    accounts
+        .iter()
+        .filter(|(_, d)| d != owner_dir)
+        .any(|(_, d)| SHARED.iter().any(|f| !is_link(&d.join(f))))
+}
+
+/// The accounts and whether Claude has set each one up; a change calls for `keep_up`.
+pub fn signature() -> Vec<(String, bool)> {
+    accounts()
+        .into_iter()
+        .map(|(name, dir)| (name, dir.join(".claude.json").is_file()))
+        .collect()
+}
+
+/// Adds the hooks to one account.
+fn add_hooks(name: &str, dir: &Path, hook: &str, allow_tools: bool, log: &mut Vec<String>) {
+    let settings = dir.join("settings.json");
+    let hooks = update_obj(&settings, true, |s| merge_hooks(s, hook));
+    note(name, hooks, "hooks added", log);
+    if allow_tools {
+        let allowed = update_obj(&settings, true, |s| allow(s, true));
+        note(name, allowed, "tools allowed", log);
+    }
+}
+
+/// Sets up a new, still empty account before Claude first runs in it.
+pub fn join(name: &str, allow_tools: bool) -> Vec<String> {
+    let removed = REMOVED.lock().unwrap_or_else(|e| e.into_inner());
+    let mut log = Vec::new();
+    if *removed {
+        return log;
+    }
+    let accounts = accounts();
+    let (Some((_, owner_dir)), Some(home)) = (owner(&accounts), crate::paths::home()) else {
+        return log;
+    };
+    let dir = &home.join(name);
+    add_hooks(
+        name,
+        dir,
+        &hook_command(&helper_path()),
+        allow_tools,
+        &mut log,
+    );
+    if dir != owner_dir {
+        for folder in SHARED {
+            share_folder(name, dir, &owner_dir.join(folder), folder, &mut log);
+        }
+    }
+    log
+}
+
+fn trusts(config: &Value, folder: &str) -> bool {
+    Path::new(folder).ancestors().any(|dir| {
+        let key = dir.to_string_lossy().replace('\\', "/");
+        config["projects"][key.as_str()]["hasTrustDialogAccepted"] == true
+    })
+}
+
+fn add_trust(config: &mut Value, folder: &str) -> bool {
+    if trusts(config, folder) {
+        return false;
+    }
+    let Some(projects) = config
+        .as_object_mut()
+        .map(|c| c.entry("projects").or_insert_with(|| json!({})))
+        .and_then(Value::as_object_mut)
+    else {
+        return false;
+    };
+    let key = folder.replace('\\', "/");
+    let Some(project) = projects
+        .entry(key)
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+    else {
+        return false;
+    };
+    project.insert("hasTrustDialogAccepted".into(), json!(true));
+    true
+}
+
+/// Lets the Claude account `to` trust `folder` if the account `from` already does.
+pub fn carry_trust(from: &str, to: &str, folder: &str) -> Result<bool, String> {
+    let Some(home) = crate::paths::home() else {
+        return Ok(false);
+    };
+    let config = |account: &str| match account {
+        ".claude" => home.join(".claude.json"),
+        _ => home.join(account).join(".claude.json"),
+    };
+    if !read_obj(&config(from))?.is_some_and(|c| trusts(&c, folder)) {
+        return Ok(false);
+    }
+    update_obj(&config(to), false, |c| add_trust(c, folder))
+}
+
+fn claude_jsons(name: &str, dir: &Path) -> Vec<PathBuf> {
+    let mut out = vec![dir.join(".claude.json")];
+    if name == ".claude" {
+        if let Some(home) = crate::paths::home() {
+            out.push(home.join(".claude.json"));
+        }
+    }
+    out
+}
+
+fn note(label: &str, result: Result<bool, String>, done: &str, log: &mut Vec<String>) {
+    match result {
+        Ok(true) => log.push(format!("{label}: {done}")),
+        Ok(false) => {}
+        Err(e) => log.push(format!("{label}: {e}")),
+    }
+}
+
+/// Adds hooks and the MCP server to every account and shares the sessions.
+pub fn install(allow_tools: bool) -> Vec<String> {
+    let mut removed = REMOVED.lock().unwrap_or_else(|e| e.into_inner());
+    *removed = false;
+    apply(allow_tools)
+}
+
+/// Does `install` again for what appeared since, unless the user removed the setup meanwhile.
+pub fn keep_up(allow_tools: bool) -> Vec<String> {
+    let removed = REMOVED.lock().unwrap_or_else(|e| e.into_inner());
+    if *removed {
+        return Vec::new();
+    }
+    apply(allow_tools)
+}
+
+/// Tries once more to share the folders that were in use.
+pub fn share_again() -> Vec<String> {
+    let removed = REMOVED.lock().unwrap_or_else(|e| e.into_inner());
+    let mut log = Vec::new();
+    if !*removed {
+        share(&accounts(), &mut log);
+    }
+    log
+}
+
+fn apply(allow_tools: bool) -> Vec<String> {
+    let mut log = Vec::new();
+    let helper = helper_path();
+    if let Err(e) = copy_program(&helper) {
+        log.push(format!("helper: {e}"));
+    }
+    if !helper.is_file() {
+        return log;
+    }
+    let hook = hook_command(&helper);
+    let accounts = crate::paths::home().map(|h| scan(&h)).unwrap_or_default();
+    for (name, dir) in &accounts {
+        add_hooks(name, dir, &hook, allow_tools, &mut log);
+        for f in claude_jsons(name, dir) {
+            let added = install_mcp(&f, &helper.to_string_lossy());
+            note(name, added, "MCP server registered", &mut log);
+        }
+    }
+    share(&accounts, &mut log);
+    write_codex(&codex_mcp_block(&helper), &mut log);
+    log
+}
+
+/// Takes out of the accounts everything `install` added.
+pub fn remove() -> Vec<String> {
+    let mut removed = REMOVED.lock().unwrap_or_else(|e| e.into_inner());
+    *removed = true;
+    let mut log = Vec::new();
+    let accounts = crate::paths::home()
+        .map(|h| config_dirs(&h))
+        .unwrap_or_default();
+    for (name, dir) in &accounts {
+        let settings = dir.join("settings.json");
+        let cleaned = update_obj(&settings, false, |s| {
+            let hooks = strip_hooks(s);
+            allow(s, false) || hooks
+        });
+        note(name, cleaned, "hooks removed", &mut log);
+        for f in claude_jsons(name, dir) {
+            let removed = update_obj(&f, false, |v| {
+                v.get_mut("mcpServers")
+                    .and_then(Value::as_object_mut)
+                    .is_some_and(|s| s.remove("shellrunner").is_some())
+            });
+            note(name, removed, "MCP server removed", &mut log);
+        }
+    }
+    unshare(&accounts, &mut log);
+    write_codex("", &mut log);
+    log
+}
+
+/// What `install` would change, in words.
+pub fn changes() -> Vec<String> {
+    let accounts = crate::paths::home().map(|h| scan(&h)).unwrap_or_default();
+    let mut out = Vec::new();
+    for (_, dir) in &accounts {
+        out.push(format!(
+            "{}: add shellrunner's hooks and MCP server",
+            dir.display()
+        ));
+    }
+    if let Some((_, owner_dir)) = owner(&accounts).filter(|_| accounts.len() > 1) {
+        out.push(format!(
+            "Share the Claude sessions of all accounts in {}, with their rewind states, tasks, plans and pasted text ({}; a backup of each folder stays). Accounts added later, also outside shellrunner, are set up the same way",
+            owner_dir.display(),
+            SHARED.join(", ")
+        ));
+    }
+    for (_, dir) in crate::codex::homes() {
+        out.push(format!(
+            "{}: add shellrunner's MCP server",
+            dir.join("config.toml").display()
+        ));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trust_is_taken_from_the_folder_or_one_above_it() {
+        let source = json!({"projects": {"/a": {"hasTrustDialogAccepted": true}}});
+        assert!(trusts(&source, "/a"));
+        assert!(trusts(&source, "/a/b/c"));
+        assert!(!trusts(&source, "/other"));
+        let mut target = json!({"theme": "dark", "projects": {"/a/b": {"allowedTools": []}}});
+        assert!(add_trust(&mut target, "/a/b"));
+        assert_eq!(
+            target,
+            json!({"theme": "dark", "projects": {"/a/b": {"allowedTools": [], "hasTrustDialogAccepted": true}}})
+        );
+        assert!(!add_trust(&mut target, "/a/b"));
+    }
+
+    #[test]
+    fn hooks_are_added_once_and_updated() {
+        let mut s = json!({"model": "opus", "hooks": {"Stop": [
+            {"hooks": [{"type": "command", "command": "echo mine"}]},
+            {"hooks": [{"type": "command", "command": "'C:/old/shellrunner-agent.exe' agent hook"}]}
+        ]}});
+        assert!(merge_hooks(
+            &mut s,
+            "'C:/x/shellrunner-agent.exe' agent hook"
+        ));
+        assert!(!merge_hooks(
+            &mut s,
+            "'C:/x/shellrunner-agent.exe' agent hook"
+        ));
+        let stop = s["hooks"]["Stop"].as_array().unwrap();
+        assert_eq!(stop.len(), 2);
+        assert_eq!(stop[0]["hooks"][0]["command"], "echo mine");
+        assert_eq!(
+            stop[1]["hooks"][0]["command"],
+            "'C:/x/shellrunner-agent.exe' agent hook"
+        );
+        for ev in HOOK_EVENTS {
+            assert!(s["hooks"][ev].is_array(), "{ev}");
+        }
+        assert!(merge_hooks(
+            &mut s,
+            "'D:/y/shellrunner-agent.exe' agent hook"
+        ));
+        let stop = s["hooks"]["Stop"].as_array().unwrap();
+        assert_eq!(stop.len(), 2);
+        assert_eq!(
+            stop[1]["hooks"][0]["command"],
+            "'D:/y/shellrunner-agent.exe' agent hook"
+        );
+        assert_eq!(s["model"], "opus");
+        assert!(allow(&mut s, true) && !allow(&mut s, true));
+        assert!(strip_hooks(&mut s));
+        assert!(allow(&mut s, false));
+        assert_eq!(s["hooks"]["Stop"].as_array().unwrap().len(), 1);
+        assert!(s["hooks"]["SessionStart"].is_null());
+    }
+
+    #[test]
+    fn codex_table_is_added_and_replaced() {
+        let block = codex_mcp_block(Path::new(r"C:\a\shellrunner-agent.exe"));
+        let base = "model = \"x\"\n\n[mcp_servers.playwright]\ncommand = \"npx\"\n";
+        let once = merge_codex_config(base, &block).unwrap();
+        assert!(once.starts_with(base.trim_end()));
+        assert!(
+            once.contains("[mcp_servers.shellrunner]\ncommand = 'C:\\a\\shellrunner-agent.exe'")
+        );
+        assert_eq!(merge_codex_config(&once, &block), None);
+        let other = codex_mcp_block(Path::new(r"D:\b\shellrunner-agent.exe"));
+        let approved = format!(
+            "{once}\n[mcp_servers.shellrunner.tools.codex_start]\napproval_mode = \"approve\"\n"
+        );
+        let kept = merge_codex_config(&approved, &block).unwrap();
+        assert!(kept.contains("approval_mode") && merge_codex_config(&kept, &block).is_none());
+        assert!(!merge_codex_config(&kept, "")
+            .unwrap()
+            .contains("shellrunner"));
+        let twice = merge_codex_config(&once, &other).unwrap();
+        assert_eq!(twice.matches("[mcp_servers.shellrunner]").count(), 1);
+        assert!(twice.contains("D:\\b") && twice.contains("[mcp_servers.playwright]"));
+        assert_eq!(
+            merge_codex_config(&twice, "").as_deref(),
+            Some(base.trim_end().to_string() + "\n").as_deref()
+        );
+    }
+
+    #[test]
+    fn hook_command_is_quoted_for_bash() {
+        assert_eq!(
+            hook_command(Path::new(r"C:\Users\O'Brien\a.exe")),
+            r#"'C:/Users/O'\''Brien/a.exe' agent hook"#
+        );
+    }
+
+    #[test]
+    fn merge_copies_missing_and_newer() {
+        let base = std::env::temp_dir().join(format!("shellrunner-merge-{}", bus::unique()));
+        let (src, dst) = (base.join("src"), base.join("dst"));
+        std::fs::create_dir_all(src.join("p")).unwrap();
+        std::fs::create_dir_all(dst.join("p")).unwrap();
+        std::fs::write(dst.join("p/keep.jsonl"), "longer line here").unwrap();
+        std::fs::write(src.join("p/new.jsonl"), "a").unwrap();
+        std::fs::write(src.join("p/keep.jsonl"), "short").unwrap();
+        merge_tree(&src, &dst).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dst.join("p/new.jsonl")).unwrap(),
+            "a"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dst.join("p/keep.jsonl")).unwrap(),
+            "longer line here"
+        );
+        let _ = std::fs::remove_dir_all(base);
+    }
+}

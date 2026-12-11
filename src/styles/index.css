@@ -1,0 +1,88 @@
+@import "tailwindcss";
+@import "./tokens.css";
+@import "./views.css";
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    background: transparent;
+    color: var(--ink);
+    font: var(--text-base) / 1.4 var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+  body {
+    position: relative;
+  }
+  #app {
+    isolation: isolate;
+    height: 100vh;
+  }
+  input,
+  textarea {
+    user-select: text;
+  }
+}
+
+@utility cursor-bar {
+  position: relative;
+  &::before {
+    content: "";
+    position: absolute;
+    inset-block: 6px;
+    left: 0;
+    width: 2px;
+    background: var(--accent);
+  }
+}
+
+@utility label-mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+@utility focus-ring {
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+}
+
+@utility scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+@utility layer-raised {
+  z-index: 2;
+}
+
+@utility layer-handle {
+  z-index: 5;
+}
+
+@utility layer-notice {
+  z-index: 10;
+}
+
+@utility layer-edge {
+  z-index: 50;
+}
+
+@utility layer-dialog {
+  z-index: 90;
+}
+
+@utility layer-popup {
+  z-index: 100;
+}
+
+@utility layer-tooltip {
+  z-index: 110;
+}

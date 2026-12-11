@@ -1,0 +1,775 @@
+use serde_json::{json, Value};
+
+use super::{Core, Watched};
+use crate::bus;
+use crate::model::{Dir, Kind, Node, Tab};
+use crate::proto::{Frame, VERSION};
+
+/// What a paired phone may do.
+const REMOTE: [&str; 28] = [
+    "hello",
+    "state",
+    "term.attach",
+    "term.detach",
+    "term.input",
+    "term.resize",
+    "term.send",
+    "term.text",
+    "term.seen",
+    "chat.get",
+    "usage.refresh",
+    "workspace.create",
+    "workspace.rename",
+    "workspace.pin",
+    "workspace.close",
+    "workspace.account",
+    "tab.new",
+    "tab.close",
+    "tab.split",
+    "tab.detach",
+    "tab.show",
+    "tab.rename",
+    "sync.list",
+    "sync.get",
+    "sync.put",
+    "group.sync",
+    "group.invite",
+    "group.leave",
+];
+
+fn text<'a>(p: &'a Value, key: &str) -> Result<&'a str, String> {
+    p[key].as_str().ok_or_else(|| format!("{key} is missing"))
+}
+
+fn flag(p: &Value, key: &str) -> bool {
+    p[key].as_bool().unwrap_or(false)
+}
+
+fn web_address(url: &str) -> Result<&str, String> {
+    let ok = ["http://", "https://", "file://"]
+        .iter()
+        .any(|s| url.starts_with(s))
+        || url == "about:blank";
+    ok.then_some(url)
+        .ok_or_else(|| format!("Invalid address: {url}"))
+}
+
+impl Core {
+    pub(super) fn request(&mut self, client: u64, message: Value) {
+        let method = message["method"].as_str().unwrap_or("").to_string();
+        let params = &message["params"];
+        let Some(c) = self.clients.get(&client) else {
+            return;
+        };
+        let (remote, greeted) = (c.remote, c.greeted);
+        if !remote {
+            if method == "group.leave" {
+                return self.leave_group(client, message);
+            }
+            let deferred = match method.as_str() {
+                "group.join" => text(params, "code")
+                    .and_then(|code| self.join_group(client, message.clone(), code))
+                    .map(|()| true),
+                _ => self.forward(client, &message),
+            };
+            match deferred {
+                Ok(true) => return,
+                Ok(false) => {}
+                Err(error) => return self.answer(client, message, Err(error)),
+            }
+        }
+        if remote && greeted && method == "group.leave" {
+            let id = self.clients.get(&client).and_then(|c| c.device.clone());
+            self.answer(client, message, Ok(Value::Null));
+            let _ = id.map(|id| self.remove_member(&id));
+            return;
+        }
+        if remote && greeted && method == "group.sync" {
+            return self.group_sync(client, message);
+        }
+        if remote && greeted && ["sync.list", "sync.get", "sync.put"].contains(&method.as_str()) {
+            if let Err(error) = self.offer_sync(client, message.clone()) {
+                self.answer(client, message, Err(error));
+            }
+            return;
+        }
+        if !remote && ["sync.compare", "sync.entry", "sync.apply"].contains(&method.as_str()) {
+            return self.sync_by_hand(client, message);
+        }
+        if !remote && ["setup.consent", "setup.remove"].contains(&method.as_str()) {
+            return self.change_setup(client, message);
+        }
+        if !remote && method == "sync.now" {
+            return self.sync_now(Some((client, message)));
+        }
+        let result = if method == "hello" {
+            self.hello(client, remote, params)
+        } else if remote && !greeted {
+            Err("This device is not paired".into())
+        } else if remote
+            && (!REMOTE.contains(&method.as_str())
+                || method == "term.resize" && !self.is_computer(client))
+        {
+            Err("Only the computer itself may do this".into())
+        } else {
+            self.call(client, &method, params)
+        };
+        let failed_hello = result.is_err() && method == "hello" && remote;
+        self.answer(client, message, result);
+        if failed_hello {
+            self.clients.remove(&client);
+        }
+    }
+
+    pub(super) fn answer(&self, client: u64, request: Value, result: Result<Value, String>) {
+        let id = &request["id"];
+        match result {
+            Ok(ok) => self.send(client, json!({"id": id, "ok": ok})),
+            Err(error) => self.send(client, json!({"id": id, "error": error})),
+        }
+    }
+
+    fn hello(&mut self, client: u64, remote: bool, params: &Value) -> Result<Value, String> {
+        if params["protocol"].as_u64() != Some(VERSION.into()) {
+            return Err(
+                "This app and this computer speak different versions: update shellrunner on both"
+                    .into(),
+            );
+        }
+        let mut out = if remote {
+            self.authenticate(client, params)?
+        } else {
+            json!({})
+        };
+        let greeted = out["challenge"].is_null();
+        if let Some(c) = self.clients.get_mut(&client) {
+            c.greeted = greeted;
+        }
+        out["protocol"] = json!(VERSION);
+        out["version"] = json!(env!("CARGO_PKG_VERSION"));
+        Ok(out)
+    }
+
+    pub(super) fn snapshot(&self) -> Value {
+        let tabs: serde_json::Map<String, Value> = self
+            .layout
+            .tabs
+            .iter()
+            .map(|(id, t)| {
+                let term = self.terms.get(id);
+                let agent = t
+                    .agent
+                    .as_ref()
+                    .map(|a| a.kind.as_str())
+                    .or_else(|| term.is_some_and(|x| x.claude_title).then_some("claude"));
+                let state = json!({
+                    "kind": t.kind,
+                    "name": t.name,
+                    "label": self.layout.label(id, &self.home),
+                    "cwd": t.cwd,
+                    "url": t.url,
+                    "agent": agent,
+                    "status": term.map(|x| x.status.as_str()).filter(|s| !s.is_empty()),
+                    "busy": term.is_some_and(|x| x.busy()),
+                    "waiting": term.is_some_and(|x| x.waiting),
+                    "account": t.account,
+                    "size": term.map(|x| x.screen.size()),
+                });
+                (id.clone(), state)
+            })
+            .collect();
+        let workspaces: Vec<Value> = self
+            .layout
+            .workspaces
+            .iter()
+            .map(|w| {
+                let mine = self.layout.tabs_of(&w.id);
+                let terms = || mine.iter().filter_map(|t| self.terms.get(t));
+                let mut v = serde_json::to_value(w).unwrap_or_default();
+                v["name"] = json!(self.layout.workspace_name(w, &self.home));
+                v["waiting"] = json!(terms().filter(|t| t.waiting).count());
+                v["busy"] = json!(terms().any(|t| t.busy()));
+                let mut repos: Vec<String> = Vec::new();
+                for tab in mine.iter().filter_map(|t| self.layout.tabs.get(t)) {
+                    if let Some(repo) = crate::repo::github(&tab.cwd) {
+                        if !repos.contains(&repo) {
+                            repos.push(repo);
+                        }
+                    }
+                }
+                v["repos"] = json!(repos);
+                v
+            })
+            .collect();
+        let accounts: Vec<Value> = self
+            .accounts
+            .iter()
+            .map(|a| {
+                json!({
+                    "id": a.id,
+                    "name": self.settings.name_of(&a.id),
+                    "kind": a.kind,
+                    "isDefault": a.is_default,
+                    "subscription": a.subscription,
+                    "hidden": self.settings.hidden_accounts.contains(&a.id),
+                    "takesOver": self.settings.takes_over(&a.id),
+                })
+            })
+            .collect();
+        let claude = self
+            .accounts
+            .iter()
+            .filter(|a| a.kind == "claude" && !self.settings.hidden_accounts.contains(&a.id))
+            .filter_map(|a| self.usage.by_account.get(&a.id));
+        json!({
+            "workspaces": workspaces,
+            "tabs": tabs,
+            "detached": self.layout.detached,
+            "accounts": accounts,
+            "usage": self.usage.by_account,
+            "forecast": crate::limits::forecast(claude, bus::now()),
+            "remote": self.remote_state(),
+            "settings": {
+                "startDir": self.settings.start_dir,
+                "autostart": self.settings.autostart,
+                "consented": self.settings.consented,
+            },
+            "home": self.home,
+        })
+    }
+
+    fn start_dir(&self) -> String {
+        Some(self.settings.start_dir.clone())
+            .filter(|d| !d.trim().is_empty())
+            .unwrap_or_else(|| self.home.clone())
+    }
+
+    /// A new tab of the wanted kind, not yet placed.
+    fn new_tab(&self, params: &Value, account: &str, cwd: String) -> Result<Tab, String> {
+        let browser = params["kind"] == "browser";
+        let url = match params["url"].as_str() {
+            Some(u) => web_address(u)?.to_string(),
+            None if browser => "about:blank".into(),
+            None => String::new(),
+        };
+        Ok(Tab {
+            kind: if browser { Kind::Browser } else { Kind::Term },
+            url,
+            cwd: params["cwd"].as_str().map(str::to_owned).unwrap_or(cwd),
+            account: account.into(),
+            ..Default::default()
+        })
+    }
+
+    /// Starts the shell of a tab that was just placed.
+    fn placed(&mut self, tab: &str) -> Value {
+        if self
+            .layout
+            .tabs
+            .get(tab)
+            .is_some_and(|t| t.kind == Kind::Term)
+        {
+            self.open_term(tab, false);
+            self.sync_live();
+        }
+        self.changed();
+        json!({"tab": tab})
+    }
+
+    /// Account and folder a tab next to `near` starts with.
+    fn beside(&self, workspace: &str, near: Option<&str>) -> (String, String) {
+        let account = self
+            .layout
+            .workspace(workspace)
+            .map(|w| w.account.clone())
+            .unwrap_or_default();
+        let cwd = near
+            .and_then(|t| self.layout.tabs.get(t))
+            .map(|t| t.cwd.clone())
+            .unwrap_or_else(|| self.start_dir());
+        (account, cwd)
+    }
+
+    fn active_tab(&self, workspace: &str, pane: Option<&str>) -> Option<String> {
+        let root: &Node = &self.layout.workspace(workspace)?.root;
+        let panes = root.panes();
+        panes
+            .iter()
+            .find(|p| Some(p.0) == pane)
+            .or_else(|| panes.first())
+            .map(|p| p.2.to_string())
+    }
+
+    fn running_agent(&self, tabs: &[String]) -> bool {
+        tabs.iter().any(|t| {
+            self.layout.tabs.get(t).is_some_and(|x| x.agent.is_some())
+                || self.terms.get(t).is_some_and(|x| x.claude_title)
+        })
+    }
+
+    fn create_workspace(&mut self, params: &Value) -> Result<Value, String> {
+        let account = params["account"]
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or_else(|| self.default_account());
+        let tab = self.new_tab(params, &account, self.start_dir())?;
+        let (workspace, tab) = self.layout.create_workspace(tab, &account);
+        if let Some(name) = params["name"].as_str() {
+            self.layout.workspace_mut(&workspace)?.custom_name = Some(name.into());
+        }
+        let mut out = self.placed(&tab);
+        out["workspace"] = json!(workspace);
+        Ok(out)
+    }
+
+    fn add_account(&mut self, params: &Value) -> Result<Value, String> {
+        let name = text(params, "name")?.trim().to_string();
+        let codex = params["kind"] == "codex";
+        let id = crate::accounts::create(&name, codex)?;
+        self.settings.account_names.insert(id.clone(), name.clone());
+        self.settings.hidden_accounts.retain(|a| a != &id);
+        self.save_settings();
+        if !codex && self.settings.consented {
+            for line in crate::install::join(&id, self.settings.allow_tools) {
+                eprintln!("shellrunner: {line}");
+            }
+        }
+        let account = if codex {
+            self.default_account()
+        } else {
+            id.clone()
+        };
+        let label = if codex { format!("{name} login") } else { name };
+        let mut out = self.create_workspace(&json!({"account": account, "name": label}))?;
+        let line = if codex {
+            let dir = crate::paths::home()
+                .unwrap_or_default()
+                .join(&id)
+                .to_string_lossy()
+                .into_owned();
+            crate::term::command_line(
+                cfg!(windows),
+                None,
+                "CODEX_HOME",
+                Some(&dir),
+                &["codex".into(), "login".into()],
+            )
+        } else {
+            "claude".into()
+        };
+        if let Some(term) = out["tab"].as_str().and_then(|t| self.terms.get_mut(t)) {
+            term.write(&line);
+            term.enters.push(bus::now() + 0.2);
+        }
+        out["account"] = json!(id);
+        Ok(out)
+    }
+
+    fn set_account(&mut self, params: &Value) -> Result<Value, String> {
+        let id = text(params, "account")?.to_string();
+        if let Some(name) = params["name"].as_str() {
+            if name.trim().is_empty() {
+                self.settings.account_names.remove(&id);
+            } else {
+                self.settings
+                    .account_names
+                    .insert(id.clone(), name.trim().into());
+            }
+        }
+        if let Some(hidden) = params["hidden"].as_bool() {
+            self.settings.hidden_accounts.retain(|a| a != &id);
+            if hidden {
+                self.settings.hidden_accounts.push(id.clone());
+            }
+        }
+        if let Some(on) = params["takesOver"].as_bool() {
+            self.settings.takes_over.insert(id, on);
+        }
+        self.save_settings();
+        Ok(Value::Null)
+    }
+
+    fn setup_status(&self) -> Value {
+        let found = |names: &[&str]| names.iter().any(|n| crate::shells::on_path(n).is_some());
+        let requirement = |name: &str, found: bool, install: &str| json!({"name": name, "found": found, "install": install});
+        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+        let mut requirements = if cfg!(windows) {
+            vec![
+                requirement(
+                    "PowerShell 7",
+                    crate::shells::on_path("pwsh.exe").is_some(),
+                    "winget install Microsoft.PowerShell",
+                ),
+                requirement(
+                    "Git for Windows",
+                    found(&["git.exe"]),
+                    "winget install Git.Git",
+                ),
+                requirement(
+                    "Claude Code",
+                    found(&["claude.exe", "claude.cmd", "claude.ps1"]),
+                    "irm https://claude.ai/install.ps1 | iex",
+                ),
+                requirement(
+                    "Codex (optional)",
+                    crate::codex::codex_exe().is_some(),
+                    "winget install OpenAI.Codex",
+                ),
+                requirement(
+                    "Tailscale (optional, for the iPhone)",
+                    found(&["tailscale.exe"]),
+                    "winget install Tailscale.Tailscale",
+                ),
+            ]
+        } else {
+            vec![
+                requirement("Git", found(&["git"]), "xcode-select --install"),
+                requirement(
+                    "Claude Code",
+                    found(&["claude"]),
+                    "curl -fsSL https://claude.ai/install.sh | bash",
+                ),
+                requirement(
+                    "Codex (optional)",
+                    found(&["codex"]),
+                    "brew install --cask codex",
+                ),
+                requirement(
+                    "Tailscale (optional, for the iPhone)",
+                    found(&["tailscale"]),
+                    "brew install --cask tailscale",
+                ),
+            ]
+        };
+        #[cfg(target_os = "macos")]
+        if crate::install::needs_moving() {
+            requirements.push(requirement(
+                "shellrunner in Applications",
+                false,
+                "Drag shellrunner into Applications and open it again",
+            ));
+        }
+        json!({
+            "consented": self.settings.consented,
+            "allowTools": self.settings.allow_tools,
+            "changes": crate::install::changes(),
+            "requirements": requirements,
+        })
+    }
+
+    fn call(&mut self, client: u64, method: &str, p: &Value) -> Result<Value, String> {
+        let home = self.home.clone();
+        let ok = Ok(Value::Null);
+        match method {
+            "state" => {
+                let remote = self.clients.get(&client).is_some_and(|c| c.remote);
+                Ok(self.state_for(remote))
+            }
+            "focus" => {
+                let tab = p["tab"].as_str().map(str::to_owned);
+                if let Some(c) = self.clients.get_mut(&client) {
+                    c.focus = tab.clone();
+                }
+                if let Some(tab) = tab {
+                    self.seen(&tab);
+                }
+                ok
+            }
+            "workspace.create" => self.create_workspace(p),
+            "workspace.rename" => {
+                let name = p["name"].as_str().map(str::trim).filter(|n| !n.is_empty());
+                self.layout
+                    .workspace_mut(text(p, "workspace")?)?
+                    .custom_name = name.map(str::to_owned);
+                self.changed();
+                self.save();
+                ok
+            }
+            "workspace.pin" => {
+                self.layout.pin(text(p, "workspace")?, flag(p, "pinned"))?;
+                self.changed();
+                ok
+            }
+            "workspace.move" => {
+                let to = p["to"].as_u64().unwrap_or(0) as usize;
+                self.layout.move_workspace(text(p, "workspace")?, to)?;
+                self.changed();
+                ok
+            }
+            "workspace.account" => {
+                let account = text(p, "account")?.to_string();
+                self.layout.workspace_mut(text(p, "workspace")?)?.account = account;
+                self.changed();
+                ok
+            }
+            "workspace.close" => {
+                let ws = text(p, "workspace")?;
+                let tabs = self.layout.tabs_of(ws);
+                if !flag(p, "force") && self.running_agent(&tabs) {
+                    return Err("agent_running: an agent is still running there".into());
+                }
+                for t in tabs {
+                    self.drop_tab(&t);
+                }
+                ok
+            }
+            "tab.new" => {
+                let ws = text(p, "workspace")?;
+                let pane = p["pane"].as_str();
+                let near = self.active_tab(ws, pane);
+                let (account, cwd) = self.beside(ws, near.as_deref());
+                let tab = self.new_tab(p, &account, cwd)?;
+                let id = self.layout.add_tab(ws, pane, tab, &home)?;
+                Ok(self.placed(&id))
+            }
+            "tab.split" => {
+                let at = text(p, "tab")?;
+                let (ws, _) = self.layout.place_of(at).ok_or("There is no such tab")?;
+                let (account, cwd) = self.beside(&ws, Some(at));
+                let tab = self.new_tab(p, &account, cwd)?;
+                let dir = if p["dir"] == "col" {
+                    Dir::Col
+                } else {
+                    Dir::Row
+                };
+                let id = self.layout.split(at, dir, tab)?;
+                Ok(self.placed(&id))
+            }
+            "tab.link" => {
+                let from = text(p, "tab")?;
+                let url = web_address(text(p, "url")?)?.to_string();
+                let (ws, _) = self.layout.place_of(from).ok_or("There is no such tab")?;
+                let existing = self.layout.tabs_of(&ws).into_iter().find(|t| {
+                    self.layout
+                        .tabs
+                        .get(t)
+                        .is_some_and(|t| t.kind == Kind::Browser)
+                });
+                match existing {
+                    Some(id) => {
+                        if let Some(t) = self.layout.tabs.get_mut(&id) {
+                            t.url = url;
+                            t.title.clear();
+                        }
+                        self.layout.select(&id)?;
+                        self.event("navigate", json!({"tab": id}));
+                        self.changed();
+                        Ok(json!({"tab": id}))
+                    }
+                    None => {
+                        let (account, cwd) = self.beside(&ws, Some(from));
+                        let tab =
+                            self.new_tab(&json!({"kind": "browser", "url": url}), &account, cwd)?;
+                        let id = self.layout.split(from, Dir::Row, tab)?;
+                        Ok(self.placed(&id))
+                    }
+                }
+            }
+            "tab.url" => {
+                let id = text(p, "tab")?;
+                if let Some(t) = self.layout.tabs.get_mut(id) {
+                    if let Some(url) = p["url"].as_str() {
+                        t.url = web_address(url)?.to_string();
+                    }
+                    if let Some(title) = p["title"].as_str() {
+                        t.title = title.to_string();
+                    }
+                    self.changed();
+                }
+                ok
+            }
+            "tab.close" => {
+                let id = text(p, "tab")?.to_string();
+                if !self.layout.tabs.contains_key(&id) {
+                    return Err("There is no such tab".into());
+                }
+                if !flag(p, "force") && self.running_agent(std::slice::from_ref(&id)) {
+                    return Err("agent_running: an agent is still running there".into());
+                }
+                self.drop_tab(&id);
+                ok
+            }
+            "tab.detach" => {
+                self.layout.detach(text(p, "tab")?, &home)?;
+                self.changed();
+                ok
+            }
+            "tab.show" => {
+                self.layout.show(text(p, "tab")?, text(p, "pane")?, &home)?;
+                self.changed();
+                ok
+            }
+            "tab.select" => {
+                let id = text(p, "tab")?;
+                self.layout.select(id)?;
+                self.seen(id);
+                self.changed();
+                ok
+            }
+            "tab.rename" => {
+                let name = p["name"].as_str().map(str::trim).filter(|n| !n.is_empty());
+                let t = self
+                    .layout
+                    .tabs
+                    .get_mut(text(p, "tab")?)
+                    .ok_or("There is no such tab")?;
+                t.name = name.map(str::to_owned);
+                self.changed();
+                ok
+            }
+            "split.ratio" => {
+                let ratio = p["ratio"].as_f64().ok_or("ratio is missing")?;
+                self.layout
+                    .ratio(text(p, "workspace")?, text(p, "split")?, ratio)?;
+                self.changed();
+                ok
+            }
+            "term.attach" => {
+                let tab = text(p, "tab")?;
+                let term = self.terms.get(tab).ok_or("There is no such terminal")?;
+                let (cols, rows) = term.screen.size();
+                let data = term.screen.snapshot();
+                if let Some(c) = self.clients.get_mut(&client) {
+                    let _ = c.out.send(super::resized(tab, cols, rows));
+                    let _ = c.out.send(Frame::Output {
+                        tab: tab.to_string(),
+                        data,
+                    });
+                    c.attached.insert(tab.to_string());
+                }
+                Ok(json!({"cols": cols, "rows": rows}))
+            }
+            "term.detach" => {
+                let tab = text(p, "tab")?;
+                self.stop_driving(client, Some(tab));
+                if let Some(c) = self.clients.get_mut(&client) {
+                    c.attached.remove(tab);
+                }
+                ok
+            }
+            "term.input" => {
+                let tab = text(p, "tab")?;
+                let data = text(p, "data")?;
+                let term = self.terms.get_mut(tab).ok_or("There is no such terminal")?;
+                let user = p["user"].as_bool().unwrap_or(true);
+                if user {
+                    term.input.typed(data, bus::now());
+                }
+                term.write(data);
+                if user {
+                    self.seen(tab);
+                }
+                ok
+            }
+            "term.send" => {
+                let tab = text(p, "tab")?;
+                let line = text(p, "text")?;
+                let term = self.terms.get_mut(tab).ok_or("There is no such terminal")?;
+                let now = bus::now();
+                term.input.typed("\r", now);
+                term.write(&line.replace("\r\n", "\n").replace('\n', "\x1b\r"));
+                term.enters.push(now + 0.3);
+                self.seen(tab);
+                ok
+            }
+            "sync.enable" => {
+                self.settings.sync = flag(p, "on");
+                self.save_settings();
+                self.sync_now(None);
+                ok
+            }
+            "sync.auto" => {
+                self.settings.autosync = flag(p, "on");
+                self.save_settings();
+                self.sync_now(None);
+                ok
+            }
+            "group.rename" => {
+                self.rename_member(text(p, "member")?, text(p, "name")?)?;
+                ok
+            }
+            "group.remove" => {
+                self.remove_member(text(p, "member")?)?;
+                ok
+            }
+            "group.invite" => self.invite(),
+            "term.resize" => {
+                let tab = text(p, "tab")?;
+                let size = |k: &str| p[k].as_u64().map(|n| n.clamp(2, 1000) as u16);
+                let (cols, rows) = size("cols").zip(size("rows")).ok_or("Size is missing")?;
+                let claim = p["claim"].as_bool().unwrap_or(true);
+                if !self.resize(client, tab, cols, rows, claim) {
+                    return Err("There is no such terminal".into());
+                }
+                ok
+            }
+            "term.text" => {
+                let term = self
+                    .terms
+                    .get(text(p, "tab")?)
+                    .ok_or("There is no such terminal")?;
+                let lines = p["lines"].as_u64().unwrap_or(200) as usize;
+                Ok(json!({"text": term.screen.text(lines)}))
+            }
+            "term.seen" => {
+                self.seen(text(p, "tab")?);
+                ok
+            }
+            "chat.get" => {
+                let tab = text(p, "tab")?;
+                let seen = self.chat_stamp(tab).ok_or("There is no such terminal")?;
+                let chat = self.chat(tab).ok_or("There is no such terminal")?;
+                if let Some(c) = self.clients.get_mut(&client) {
+                    c.chat = Some(Watched {
+                        tab: tab.to_string(),
+                        seen,
+                    });
+                }
+                Ok(chat)
+            }
+            "account.add" => self.add_account(p),
+            "account.set" => self.set_account(p),
+            "usage.refresh" => {
+                self.after_turn(text(p, "account")?);
+                ok
+            }
+            "settings.set" => {
+                if let Some(dir) = p["startDir"].as_str() {
+                    self.settings.start_dir = dir.trim().into();
+                }
+                if let Some(on) = p["autostart"].as_bool() {
+                    self.settings.autostart = on;
+                    self.apply_autostart();
+                }
+                self.save_settings();
+                ok
+            }
+            "setup.status" => Ok(self.setup_status()),
+            "remote.enable" => {
+                self.settings.remote = flag(p, "on");
+                self.save_settings();
+                if self.settings.remote {
+                    self.retry_remote();
+                } else {
+                    self.stop_remote();
+                }
+                Ok(self.remote_state())
+            }
+            "host.info" => {
+                let agents: Vec<String> = self
+                    .layout
+                    .tabs
+                    .iter()
+                    .filter(|(_, t)| t.agent.is_some())
+                    .map(|(id, _)| self.layout.label(id, &self.home))
+                    .collect();
+                Ok(json!({"version": env!("CARGO_PKG_VERSION"), "agents": agents}))
+            }
+            "host.shutdown" => {
+                self.stop = true;
+                ok
+            }
+            _ => Err(format!("Unknown method {method}")),
+        }
+    }
+}

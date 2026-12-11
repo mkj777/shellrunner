@@ -1,0 +1,363 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { expect, test } from "@playwright/test";
+import { join } from "node:path";
+import { App, Computer } from "./app";
+
+const app = new App();
+const page = () => app.page;
+const items = () => page().locator("[data-ws-list] [data-ws]");
+const item = (name: string | RegExp) => items().filter({ hasText: name });
+const visible = () => page().locator("[data-stage][data-visible]");
+const tabs = () => visible().getByRole("tab");
+const dialog = () => page().locator("[data-dialog]");
+const accounts = () => page().locator("[data-account]");
+const settingsTab = async (name: string) => dialog().getByRole("tab", { name }).click();
+
+/** Opens a workspace and returns its terminal once it has the focus. */
+async function newWorkspace(): Promise<string> {
+  const before = await app.focused();
+  await page().getByRole("button", { name: "New workspace" }).click();
+  await expect.poll(() => app.focused()).not.toBe(before);
+  return app.focused();
+}
+
+test.describe.configure({ mode: "serial" });
+
+test.beforeAll(async () => {
+  await app.setup();
+});
+
+test.afterAll(async () => {
+  await app.shutdown();
+});
+
+test("a first start says what changes and touches nothing before consent", async () => {
+  await expect(dialog()).toContainText("What shellrunner changes");
+  await dialog().getByRole("button", { name: "Not now" }).click();
+  expect(app.read(".claude", "settings.json")).toBe("");
+  await page().getByRole("button", { name: "Settings" }).click();
+  await dialog().getByRole("button", { name: "Set up" }).click();
+  await dialog().getByRole("button", { name: "Apply changes" }).click();
+  await expect.poll(() => app.read(".claude", "settings.json")).toContain("agent hook");
+});
+
+test("agreeing to the offered setup does not count as skipping it", async () => {
+  const skipped = () => page().evaluate(() => localStorage.getItem("shellrunner.setup.skipped"));
+  await app.call("setup.remove");
+  await page().evaluate(() => localStorage.removeItem("shellrunner.setup.skipped"));
+  await page().reload();
+  await dialog().getByRole("button", { name: "Apply changes" }).click();
+  await expect.poll(() => app.read(".claude", "settings.json")).toContain("agent hook");
+  expect(await skipped()).toBeNull();
+});
+
+test("limits of every account show with a weekly forecast", async () => {
+  await expect(accounts()).toHaveCount(2);
+  await expect(accounts().first()).toContainText("41%");
+  await expect(page().locator("[data-forecast]")).toContainText("room to spare");
+});
+
+test("a new terminal runs PowerShell and takes input", async () => {
+  await app.call("settings.set", { startDir: app.work });
+  const tab = await newWorkspace();
+  await expect(item("work")).toHaveAttribute("data-active");
+  await app.expectScreen(tab, "work>");
+  await app.type('"sum=$(40+2)"');
+  await app.expectScreen(tab, "sum=42");
+  await app.type('"color=[$env:NO_COLOR]"');
+  await app.expectScreen(tab, "color=[]");
+});
+
+test("terminals outlive the window with their scrollback", async () => {
+  const tab = await app.focused();
+  await app.closeWindow();
+  await app.open();
+  await app.expectScreen(tab, "sum=42");
+  await app.type('"still=$(6*7)"');
+  await app.expectScreen(tab, "still=42");
+});
+
+test("workspaces are renamed, pinned and closed", async () => {
+  await item("work").dblclick();
+  await page().getByRole("textbox", { name: "New name" }).fill("Project");
+  await page().keyboard.press("Enter");
+  await expect(item("Project")).toBeVisible();
+  await item("Project").click({ button: "right" });
+  await page().getByRole("menuitem", { name: "Pin" }).click();
+  await expect(items().first()).toContainText("Project");
+  await expect(item("Project").locator("[data-pinned]")).toBeVisible();
+  const count = await items().count();
+  await page().getByRole("button", { name: "New workspace" }).click();
+  await expect(items()).toHaveCount(count + 1);
+  await items().last().hover();
+  await items().last().hover();
+  await items().last().getByRole("button", { name: "Close" }).click();
+  await expect(items()).toHaveCount(count);
+});
+
+test("a workspace names the GitHub repository it is in", async () => {
+  const repo = join(app.root, "repo");
+  mkdirSync(join(repo, ".git"), { recursive: true });
+  writeFileSync(join(repo, ".git", "config"), '[remote "origin"]\n\turl = https://github.com/someone/thing.git\n');
+  const before = await items().count();
+  const made = await app.call<{ workspace: string }>("workspace.create", { cwd: repo, name: "cloned" });
+  await expect(item("cloned").locator("[data-repo]")).toHaveText("someone/thing");
+  await app.call("workspace.close", { workspace: made.workspace });
+  await expect(items()).toHaveCount(before);
+  await item("Project").click();
+});
+
+test("closing a workspace with a running agent asks first", async () => {
+  const tab = await newWorkspace();
+  const count = await items().count();
+  await app.expectScreen(tab, ">");
+  await app.type('$Host.UI.RawUI.WindowTitle = "$([char]0x2733) review"');
+  await expect(tabs().locator('[data-provider="claude"]')).toBeVisible();
+  await items().last().hover();
+  await items().last().hover();
+  await items().last().getByRole("button", { name: "Close" }).click();
+  await expect(dialog()).toContainText("An agent is still running there");
+  await dialog().getByRole("button", { name: "Cancel" }).click();
+  await expect(items()).toHaveCount(count);
+  await items().last().hover();
+  await items().last().hover();
+  await items().last().getByRole("button", { name: "Close" }).click();
+  await dialog().getByRole("button", { name: "Close", exact: true }).last().click();
+  await expect(items()).toHaveCount(count - 1);
+});
+
+test("panes split, resize their terminals and keep detached ones running", async () => {
+  await item("Project").click();
+  const first = await app.focused();
+  await app.type('"cols=$($Host.UI.RawUI.WindowSize.Width)"');
+  const before = await app.number(first, /cols=(\d+)/);
+  await visible().getByRole("button", { name: "Split right" }).click();
+  await expect(visible().locator("[data-pane]")).toHaveCount(2);
+  await expect.poll(() => app.focused()).not.toBe(first);
+  const second = await app.focused();
+  await app.expectScreen(second, ">");
+  await app.type('"second=$(1+1)"');
+  await app.expectScreen(second, "second=2");
+  await page().locator(`.term[data-tab="${first}"]`).click();
+  await app.type('"now=$($Host.UI.RawUI.WindowSize.Width)"');
+  expect(await app.number(first, /now=(\d+)/)).toBeLessThan(before);
+
+  await visible().locator(`[data-tab-id="${second}"]`).click({ button: "right" });
+  await page().getByRole("menuitem", { name: "Detach, keeps running" }).click();
+  await expect(visible().locator("[data-pane]")).toHaveCount(1);
+  await expect(page().locator("[data-detached]")).toHaveCount(1);
+  await page().locator("[data-detached]").click();
+  await expect(tabs()).toHaveCount(2);
+  await app.expectScreen(second, "second=2");
+});
+
+test("a browser tab sits next to the terminal and takes links", async () => {
+  await visible().getByRole("button", { name: "Open browser" }).click();
+  const bar = visible().getByRole("textbox", { name: "Address" });
+  await bar.fill(`${app.url}/page/one`);
+  await bar.press("Enter");
+  await expect(tabs().filter({ hasText: "Test page" })).toBeVisible();
+  const first = (await app.state()).workspaces[0].root.tabs[0];
+  await app.call("tab.link", { tab: first, url: `${app.url}/page/two` });
+  await expect(bar).toHaveValue(`${app.url}/page/two`);
+  const pane = visible().locator(".pane.browser.visible");
+  const loaded = async (path: string) => {
+    await expect(() => app.web(`${app.url}${path}`)).toPass();
+    await app.web(`${app.url}${path}`).waitForLoadState("load");
+  };
+  await loaded("/page/two");
+  await pane.getByRole("button", { name: "Back" }).click();
+  await loaded("/page/one");
+  await expect(bar).toHaveValue(`${app.url}/page/one`);
+  await pane.getByRole("button", { name: "Forward" }).click();
+  await expect(bar).toHaveValue(`${app.url}/page/two`);
+
+  await expect(() => app.web(`${app.url}/page/two`)).toPass();
+  const site = app.web(`${app.url}/page/two`);
+  await site.waitForLoadState("load");
+  await site.evaluate(() => ((window as any).marked = true));
+  await pane.getByRole("button", { name: "Reload" }).click();
+  await expect.poll(() => site.evaluate(() => (window as any).marked ?? false).catch(() => true)).toBe(false);
+  await site.waitForLoadState("load");
+
+  const reached = await site.evaluate(async () => {
+    const tauri = (window as any).__TAURI_INTERNALS__;
+    if (!tauri) return "no bridge";
+    try {
+      await tauri.invoke("host_send", { message: { id: 1, method: "state" } });
+      return "allowed";
+    } catch {
+      return "refused";
+    }
+  });
+  expect(reached).not.toBe("allowed");
+
+  await visible().locator(".pane.browser.visible").getByRole("button", { name: "Close browser" }).click();
+  await expect(visible().locator(".pane.browser")).toHaveCount(0);
+});
+
+test("a terminal that rings in another workspace gets a red number", async () => {
+  await item("Project").click();
+  await tabs().first().click();
+  const tab = await app.focused();
+  await app.type("Start-Sleep 3; [Console]::Write([char]7)");
+  await newWorkspace();
+  await expect(item("Project").locator("[data-badge]")).toHaveText("1");
+  await item("Project").click();
+  await page().locator(`.term[data-tab="${tab}"]`).click();
+  await expect(item("Project").locator("[data-badge]")).toHaveCount(0);
+});
+
+test("accounts can be renamed, hidden and added", async () => {
+  await page().getByRole("button", { name: "Settings" }).click();
+  await settingsTab("Accounts");
+  const name = dialog().getByRole("textbox", { name: "Name of .claude2" });
+  await name.fill("Team");
+  await name.press("Enter");
+  await expect(accounts().filter({ hasText: "Team" })).toBeVisible();
+  await dialog().getByRole("switch", { name: "Show .claude2" }).click();
+  await expect(accounts()).toHaveCount(1);
+  await dialog().getByRole("button", { name: "Add account" }).click();
+  await dialog().getByRole("textbox", { name: "Account name" }).fill("Work");
+  await dialog().getByRole("button", { name: "Add and log in" }).click();
+  await expect(item(/^\s*Work\s*$/)).toHaveAttribute("data-active");
+  await app.expectScreen(await app.focused(), "FAKE CLAUDE");
+});
+
+test("remote access is switched on in the settings and shows a QR code", async () => {
+  await page().getByRole("button", { name: "Settings" }).click();
+  await settingsTab("Devices");
+  const toggle = dialog().getByRole("switch", { name: "Remote access" });
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect(dialog()).toContainText("Listening on 127.0.0.1:");
+  await dialog().getByRole("button", { name: "Add a device" }).click();
+  await expect(dialog().locator("[data-qr] svg")).toBeVisible();
+  await dialog().getByRole("button", { name: "Done" }).click();
+  await app.call("remote.enable", { on: false });
+});
+
+let other: Computer | undefined;
+
+test.afterEach(async () => {
+  await other?.stop();
+  other = undefined;
+});
+
+test("another computer is shown as online and its terminals can be used", async () => {
+  other = new Computer();
+  await other.start();
+  const first = await other.call<{ tab: string }>("workspace.create", { cwd: join(other.root, "work"), name: "over there" });
+  await other.call("term.input", { tab: first.tab, data: "'first ' + 'message'\r", user: true });
+  mkdirSync(join(other.root, "home", ".claude", "agents"), { recursive: true });
+  writeFileSync(join(other.root, "home", ".claude", "CLAUDE.md"), "from the other computer");
+  writeFileSync(join(other.root, "home", ".claude.json"), JSON.stringify({ mcpServers: { mac: { command: "/Users/me/tool" } } }));
+  writeFileSync(join(other.root, "home", ".claude", "agents", "review.md"), "reviews");
+  const { code } = await other.call<{ code: string }>("group.invite");
+  const page = app.page;
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  await settingsTab("Devices");
+  await dialog().getByRole("textbox", { name: "Pairing code" }).fill(code);
+  await dialog().getByRole("button", { name: "Join group" }).click();
+  await expect(dialog().locator("[data-connected]")).toContainText("Connected to");
+  await expect.poll(async () => (await other!.call<any>("state")).peers[0]?.workspaces.length ?? 0).toBeGreaterThan(0);
+  expect(app.read(".claude", "CLAUDE.md")).toBe("");
+
+  const unit = (name: string) => dialog().locator("[data-unit]", { hasText: name });
+  await expect(unit("CLAUDE.md")).toContainText("Add here");
+  await expect(unit("review.md")).toContainText("Add here");
+  await expect(unit("mac")).toContainText("Cannot sync");
+  await dialog().getByRole("textbox", { name: "Search setup" }).fill("claude.md");
+  await expect(dialog().locator("[data-unit]")).toHaveCount(1);
+  await unit("CLAUDE.md").getByRole("button", { name: /^CLAUDE\.md/ }).click();
+  await expect(dialog().locator("[data-diff]")).toContainText("from the other computer");
+  await dialog().getByRole("textbox", { name: "Search setup" }).fill("");
+  await expect(dialog().locator('[data-tool="claude"]')).toContainText("Claude Code");
+  await dialog().getByRole("button", { name: /^Use (?!this computer).*'s review\.md$/ }).click();
+  await expect(unit("review.md")).toContainText("New there");
+  expect(app.read(".claude", "CLAUDE.md")).toBe("");
+
+  await dialog().getByRole("button", { name: "Sync selected (1)" }).click();
+  await expect.poll(() => app.read(".claude", "CLAUDE.md")).toBe("from the other computer");
+  expect(app.read(".claude", "agents", "review.md")).toBe("");
+  await expect(unit("CLAUDE.md")).toHaveCount(0);
+
+  await unit("review.md").getByRole("button", { name: "Use this computer's review.md" }).click();
+  await expect(unit("review.md")).toContainText("Delete on");
+  await expect(dialog().locator("footer")).toContainText("0 changed here, 1 on");
+  await dialog().getByRole("button", { name: "Sync selected (1)" }).click();
+  await expect(unit("review.md")).toHaveCount(0);
+  await dialog().getByRole("button", { name: "Not synced" }).click();
+  await expect(dialog()).toContainText("never synced");
+  await dialog().getByRole("button", { name: "Close", exact: true }).first().click();
+
+  const head = page.locator("[data-peer]");
+  await expect(head.locator('[data-tone="ok"]')).toBeVisible();
+  const before = await page.locator("[data-ws]").count();
+  await head.getByRole("button", { name: "New workspace there" }).click();
+  await expect(page.locator("[data-ws]")).toHaveCount(before + 1);
+  await expect(page.locator("[data-title]")).toContainText("·");
+  await page.locator("[data-ws][data-active]").hover();
+  await page.locator("[data-ws][data-active]").getByRole("button", { name: "Close" }).click();
+  await expect(page.locator("[data-ws]")).toHaveCount(before);
+  await page.locator("[data-ws]", { hasText: "over there" }).click();
+  await expect(visible().locator(".pane.term.visible .xterm")).toBeVisible();
+  await app.type("'from here ' + (40 + 2)");
+  const there = (await app.focused())!;
+  expect(there.startsWith("@")).toBe(true);
+  await app.expectScreen(there, "first message");
+  const widthThere = async () => (await other!.call<any>("state")).tabs[first.tab].size[0];
+  await expect.poll(widthThere).toBeGreaterThan(80);
+  await app.type("'width ' + [Console]::WindowWidth");
+  await app.expectScreen(there, `width ${await widthThere()}`);
+  await app.expectScreen(there, "from here 42");
+
+  await other.stop();
+  await expect(head.locator('[data-tone="off"]')).toBeVisible({ timeout: 10_000 });
+  await expect(head).toContainText("offline");
+  await expect(head).toHaveAttribute("data-status", /last seen/);
+  await expect(page.locator("[data-ws]", { hasText: "over there" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  await settingsTab("Devices");
+  await dialog().getByTitle("Rename").click();
+  await dialog().getByLabel("New name").fill("Studio");
+  await dialog().getByLabel("New name").press("Enter");
+  await expect(dialog().getByTitle("Rename")).toHaveText("Studio");
+  await expect(head).toContainText("Studio");
+  await expect(page.locator("[data-own-computer]")).toBeVisible();
+  await dialog().locator('[data-member="computer"]').getByRole("button", { name: "Remove" }).click();
+  await expect(dialog().locator("[data-member]")).toHaveCount(0);
+  await dialog().getByRole("button", { name: "Close" }).click();
+  await expect(head).toHaveCount(0);
+  await expect(page.locator("[data-own-computer]")).toHaveCount(0);
+});
+
+test("the computer that shows the code says who connected and can use that one too", async () => {
+  other = new Computer();
+  await other.start();
+  await other.call("workspace.create", { cwd: join(other.root, "work"), name: "came to me" });
+  const page = app.page;
+  await page.getByRole("button", { name: "Settings" }).click();
+  await settingsTab("Devices");
+  const access = dialog().getByRole("switch", { name: "Remote access" });
+  if (!(await access.isChecked())) await access.click();
+  await dialog().getByRole("button", { name: "Add a device" }).click();
+  const code = (await dialog().locator("[data-code]").innerText()).replace(/\s/g, "");
+  await other.call("group.join", { code });
+  await expect(dialog().locator("[data-connected]")).toContainText("Connected to");
+  await dialog().getByRole("button", { name: "Close", exact: true }).first().click();
+  await expect(page.locator("[data-ws]", { hasText: "came to me" })).toBeVisible();
+});
+
+test("everything comes back after the session host restarts", async () => {
+  const before = await app.state();
+  const names = before.workspaces.filter((w: any) => !w.id.startsWith("@")).map((w: any) => w.name);
+  await app.call("host.shutdown");
+  await app.closeWindow();
+  await app.open();
+  await expect(items()).toHaveCount(names.length);
+  await item("Project").click();
+  await app.expectScreen(await app.focused(), "work>");
+});

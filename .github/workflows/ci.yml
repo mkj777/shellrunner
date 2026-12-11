@@ -10,12 +10,15 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # Only PRs cancel older runs: on main every commit needs its own result, the release waits for it
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -40,5 +43,13 @@ jobs:
         working-directory: src-tauri
       - run: cargo test
         working-directory: src-tauri
-      # Production build without installers: needs no signing key
+      - name: Open the debug port of the elevated window
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $key -Force | Out-Null
+          Set-ItemProperty $key -Name shellrunner.exe -Value '--remote-debugging-port=9333'
+      - run: pnpm e2e
+        if: runner.os == 'Windows'
       - run: pnpm tauri build --no-bundle

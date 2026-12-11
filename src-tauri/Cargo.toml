@@ -1,11 +1,11 @@
 [package]
-name = "winmux"
-version = "0.1.33"
-description = "Terminal multiplexer for Claude Code on Windows"
+name = "shellrunner"
+version = "0.2.0"
+description = "A terminal for working with many coding agents at once"
 edition = "2021"
 
 [lib]
-name = "winmux_lib"
+name = "shellrunner_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -18,13 +18,25 @@ tauri-plugin-notification = "2"
 tauri-plugin-clipboard-manager = "2"
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 portable-pty = "0.9"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 base64 = "0.22"
 dirs = "6"
 tauri-plugin-updater = "2.14.1"
 tauri-plugin-process = "2.4.0"
+vt100 = "0.18.1"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros"] }
+tokio-tungstenite = "0.30.0"
+futures-util = "0.3.34"
+qrcode = "0.15.0"
+getrandom = "0.4.4"
+sha2 = "0.11.3"
+toml_edit = "0.25"
+ed25519-dalek = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Power", "Win32_System_Registry", "Win32_System_Threading"] }
 
 [profile.release]
 codegen-units = 1

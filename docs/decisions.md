@@ -2,10 +2,10 @@
 
 - 2026-12-06 Tauri 2 with Rust and framework-free TypeScript; terminals with xterm.js over ConPTY (portable-pty).
 - 2026-12-06 Window without the Windows frame, transparent, 12 px rounding via CSS like macOS; Windows-style window controls at the top right.
-- 2026-12-06 Limits via Claude Code's OAuth usage endpoint; wslmux only reads the token and never refreshes it.
+- 2026-12-06 Limits via Claude Code's OAuth usage endpoint; shellrunner only reads the token and never refreshes it.
 - 2026-12-06 A workspace belongs to one account; its shells get the matching CLAUDE_CONFIG_DIR.
 - 2026-12-06 Browser panes as native child WebViews instead of iframes, because many sites forbid being embedded in an iframe.
-- 2026-12-06 Clicking a link opens it in wslmux, Ctrl+click in the default browser.
+- 2026-12-06 Clicking a link opens it in shellrunner, Ctrl+click in the default browser.
 - 2026-12-06 Split panes without gaps or rounding, only a 1 px line between them.
 - 2026-12-06 Lucide icons only, no hand-drawn ones.
 - 2026-12-06 Context menus as our own HTML component in the app's design instead of native Windows menus; covered browsers are hidden meanwhile.
@@ -17,19 +17,18 @@
 - 2026-12-06 Waiting terminals are counted per terminal (done = the title spinner stops, needs an answer = bell/OSC 9/OSC 777) and shown as a red number on the workspace; cleared on focus or typing.
 - 2026-12-06 Settings (font size, notifications) stored in localStorage.
 - 2026-12-06 Limits cached; after a 429 no requests for ten minutes. Limits load on start, on click, and when Claude finishes a turn in a workspace of that account (at most once a minute); no periodic API refresh.
-- 2026-12-06 Live limits come from the statusline: it writes Claude Code's rate_limits to wslmux-limits.json in the account folder, wslmux reads that file (free) and only falls back to the API.
-- 2026-12-06 Accounts are added in the app (name → ~/.claude-<name>, workspace with claude for the login), renamed and hidden in the settings; wslmux never deletes an account folder.
+- 2026-12-06 Live limits come from the statusline: it writes Claude Code's rate_limits to shellrunner-limits.json in the account folder, shellrunner reads that file (free) and only falls back to the API.
+- 2026-12-06 Accounts are added in the app (name → ~/.claude-<name>, workspace with claude for the login), renamed and hidden in the settings; shellrunner never deletes an account folder.
 - 2026-12-06 The workspace's CLAUDE_CONFIG_DIR is set again before every prompt, because rc files often export their own.
-- 2026-12-06 Terminals run in WSL2 with bash, because agents work most reliably there. Without WSL2, wslmux shows a notice with the fix command (can be dismissed for good) and uses Git Bash, or PowerShell if Git Bash is missing. Shell choice removed from the settings.
+- 2026-12-06 Terminals run in WSL2 with bash, because agents work most reliably there. Without WSL2, shellrunner shows a notice with the fix command (can be dismissed for good) and uses Git Bash, or PowerShell if Git Bash is missing. Shell choice removed from the settings.
 - 2026-12-06 Start folder for new workspaces is configurable (empty = home); tabs and splits stay in their workspace's folder.
 - 2026-12-06 Ubuntu's sudo notice when a WSL shell starts is filtered from the output, and the first prompt clears the screen once when the notice was printed (so a ConPTY repaint cannot bring it back), instead of creating ~/.sudo_as_admin_successful.
 - 2026-12-06 Auto-update via tauri-plugin-updater with GitHub releases (latest.json); installs only on click. Releases only from tags via CI, actions pinned by SHA, signing key only in the `release` environment.
 - 2026-12-06 Select fields, tooltips and the folder input as our own components in the app's design; no native `<select>` or `title` tooltips.
 - 2026-12-06 Project, UI, code comments and docs in English.
 - 2026-12-06 Terminal font matches Windows Terminal (Cascadia Mono 16 px, line height 1.2); the cell width is rounded to the nearest device pixel via letterSpacing, because xterm rounds it down and letters crowd at fractional scaling.
-- 2026-12-06 Renamed from wmux to wslmux. The bundle identifier (dev.wmux.app) and the localStorage keys stay, so installed apps keep their data and get updates.
-- 2026-12-06 WSL terminals run in one tmux session per pane (socket `wslmux`, dev builds `wslmux-dev`), so shells and agents keep running while wslmux quits, updates or reloads; the next start attaches again and restores tabs and splits. Closing a pane ends its session; sessions no saved pane knows open as their own workspace. tmux over an own Windows daemon, because the installer could not replace a running daemon and tmux already keeps the screen. Without tmux, terminals end with the app as before.
-- 2026-12-06 wslmux sets the look of bash in its terminals (via PROMPT_COMMAND, after ~/.bashrc): white prompt "user@host /full/path$ ", the typed command a little darker (#a0a0a6, reset by PS0), output white, and ls without colors, because on /mnt/c every folder looks world-writable and got a green background. Programs like Claude Code keep their colors.
+- 2026-12-06 WSL terminals run in one tmux session per pane (socket `shellrunner`, dev builds `shellrunner-dev`), so shells and agents keep running while shellrunner quits, updates or reloads; the next start attaches again and restores tabs and splits. Closing a pane ends its session; sessions no saved pane knows open as their own workspace. tmux over an own Windows daemon, because the installer could not replace a running daemon and tmux already keeps the screen. Without tmux, terminals end with the app as before.
+- 2026-12-06 shellrunner sets the look of bash in its terminals (via PROMPT_COMMAND, after ~/.bashrc): white prompt "user@host /full/path$ ", the typed command a little darker (#a0a0a6, reset by PS0), output white, and ls without colors, because on /mnt/c every folder looks world-writable and got a green background. Programs like Claude Code keep their colors.
 - 2026-12-06 tmux config sets CLAUDE_CODE_TMUX_TRUECOLOR, because Claude Code otherwise drops to 256 colors inside tmux (its orange turned pink), and enables usstyle and hyperlinks, so styled underlines and links survive tmux.
 - 2026-12-06 Release pipeline no longer repeats lint, typecheck and tests; it builds alongside CI and requires a green CI run for the tagged commit before publishing. Only the NSIS installer is built (no MSI); the updater uses it anyway.
 - 2026-12-06 Terminals have no scrollbar (the wheel still scrolls); sidebar items show only the workspace name, no folder; one weekly forecast for all accounts together instead of one per account.
@@ -41,6 +40,80 @@
 - 2026-12-07 Shell setting without an "automatic" entry; PowerShell 7 and 5 are separate choices. Select fields highlight the current value instead of a check mark. The "This week" card became a frame around the account cards with one sentence on whether the weekly limit lasts.
 - 2026-12-07 Shells are marked with a green check or an orange warning sign (PowerShell 5, cmd) instead of "(not recommended)" in the name; the reason shows on hover. Menus can show tooltips on their own items.
 - 2026-12-07 Settings rows are plain containers, not <label>: only the control itself reacts to a click, not the whole row.
-- 2026-12-07 Renamed from wslmux to winmux. Kept internal so nothing running or saved is lost: bundle id dev.wmux.app, localStorage keys wmux.*, tmux sockets wslmux/wslmux-dev, ~/.config/wslmux and the WSLMUX_* variables. The statusline file is winmux-limits.json; wslmux-limits.json is still read. Menus open with a fade only.
-- 2026-12-07 No installer step to remove the old wslmux after the rename: there is a single install, cleaned up by hand.
-- 2026-12-07 All internal names follow winmux too (bundle id dev.winmux.app, localStorage winmux.*, tmux sockets winmux/winmux-dev, ~/.config/winmux, WINMUX_* variables); the old install was removed first, so nothing had to be kept. Only winmux-limits.json is read.
+- 2026-12-07 All accounts of one home share one projects folder (the default account's; a junction on Windows, a symlink in WSL), so any account can resume any session; each account's own folder is merged in and kept as projects.shellrunner-backup.
+- 2026-12-07 Agents talk through a file bus in %LOCALAPPDATA%\shellrunner-agents instead of a server in shellrunner, because WSL2 cannot reach Windows' localhost by default and messaging then works without the UI. Hook and MCP server are shellrunner's own exe in a helper mode (a copy in %LOCALAPPDATA%\shellrunner-agents\agent, so they never lock the installed app); agents in WSL run the same exe via /mnt/c. No Python, no tmux needed, so it works in PowerShell, Git Bash, cmd and WSL alike.
+- 2026-12-07 At a usage limit (StopFailure hook, rate_limit) shellrunner resumes the same session in the same pane (claude --resume, not a fork) on the account with the lowest 5-hour use among those allowed to take over. It types /exit and waits for the SessionEnd hook first, so only one process ever writes the transcript.
+- 2026-12-07 PowerShell 7 with Git Bash installed is the default stack; WSL2 only when chosen, for sandboxed work. The WSL notice no longer shows by itself, only when WSL2 is chosen but not working. Accounts in the Windows home come first; a Linux-home account only shows when no Windows account has its name.
+- 2026-12-07 Codex accounts (CODEX_HOME ~/.codex, ~/.codex-<name>, logged in with `codex login` from "Add account") show their limits in the sidebar (chatgpt.com/backend-api/wham/usage, like Codex's /status). Per account a setting decides whether it takes over automatically; Codex is off by default and takes over only when an agent names it in hand_over (it gets a pointer to the transcript, since it cannot resume Claude sessions).
+- 2026-12-07 Messages between agents reach Claude only through its hooks (next prompt, end of a turn); shellrunner no longer types a wake-up line into idle panes, because that could send a prompt the user was writing. The UI shows pending messages in the receiving pane instead, until the hook took them.
+- 2026-12-07 Agents talk directly across workspaces: an idle Claude that gets a message is woken by a typed line, but only if the user typed nothing in its pane since its last turn and not in the last 15 seconds; otherwise the hooks deliver it with the next prompt. list_agents shows workspace, tab and project; send_message also takes a workspace name.
+- 2026-12-07 Codex shows up as an agent through the shellrunner MCP server registered in its config.toml (clientInfo codex…, env_vars for the pane variables), since Codex has no hooks; messages to Codex are typed into its pane. Claude Code's channels (push into an idle session) were not used: they need a start flag with a confirmation dialog on every start.
+- 2026-12-07 The helper finds its pane through its parent processes when SHELLRUNNER_PANE is missing: shellrunner records each pane's shell pid in pids.json. Codex did not pass the variables to its MCP server even with env_vars, so Codex agents never registered.
+- 2026-12-07 Waking an idle Claude follows the status its hooks report, not the terminal title (the title spinner was missing, so messages were never pushed). Codex panes are found by looking for codex.exe below each pane's shell, since Codex starts its MCP server only on first use.
+- 2026-12-07 On start shellrunner removes bus files (pane state, inbox) untouched for three days whose pane is not open.
+- 2026-12-07 Claude gives Codex tasks through the MCP tools codex_start/codex_result: `codex exec` in the background (workspace-write sandbox, task over stdin), result and newly generated images returned; the agent gets a message when the job ends.
+- 2026-12-07 shellrunner only types into a pane when nothing unsent is in its input (typed text without Enter or Ctrl+C after it) and checks the receiver again right before typing; a takeover waits for the draft to be sent or cleared. Codex accounts allowed to take over are picked after Claude accounts.
+- 2026-12-07 Default terminal font size is 14 px instead of 16 px; a stored 16 px is reset to the new default once.
+- 2026-12-10 Workspaces have no tabs of their own any more: tabs belong to a pane, as in cmux, and every pane has its tab bar with new terminal, browser, split right and split down.
+- 2026-12-10 shellrunner is a public app for Windows (PowerShell only) and macOS (zsh); limits are fetched from the APIs, the statusline file is only an extra source. A native iOS app controls the terminals of all own computers over Tailscale. Requirements in prd.md.
+- 2026-12-10 shellrunner's terminals run in its own background process on Windows and macOS, apart from window and panes; no tmux.
+- 2026-12-10 The user builds and tests the macOS and iOS versions on their MacBook.
+- 2026-12-10 shellrunner reads the stored login token to fetch limits and switches accounts automatically, although Anthropic's terms may forbid it; the risk is accepted and documented.
+- 2026-12-10 shellrunner is built in this repository, renamed and reduced to PowerShell and zsh.
+- 2026-12-10 shellrunner can start at login and resumes every agent session in its place; remote access keeps the computer awake.
+- 2026-12-10 The iOS app lives in ios/ with its own phone interface and goes to TestFlight only; the Mac app is notarized, the Windows installer stays unsigned for now.
+- 2026-12-10 On the iPhone an agent is a chat in a terminal look, built from its transcript, not a mirrored terminal; the phone never resizes the computer's terminal.
+- 2026-12-10 After a restart agent sessions are only resumed; nothing continues on its own.
+- 2026-12-10 The first start offers to add the permissions for shellrunner's agent tools.
+- 2026-12-10 The app is called shellrunner everywhere, repository and folder included, with no code for earlier names.
+- 2026-12-10 Code comments only say briefly what a function does; decisions and approaches are not written into the code.
+- 2026-12-10 The session host holds layout, settings, limits, agents and remote access, not only the terminals; the window is a client that draws the state the host sends, over the same protocol a phone uses.
+- 2026-12-10 The terminal emulator in the host is the vt100 crate with its own scrollback; on attach it sends a snapshot and then the raw output.
+- 2026-12-10 The host starts at login through the Run registry key (Windows) or a LaunchAgent (macOS), not a scheduled task, because it needs no elevated rights.
+- 2026-12-10 Account folders are changed only after the user agreed on first start; without it the app shows limits but agents do not report.
+- 2026-12-10 The question Claude Code asks about a session of another account is answered by reading the screen, as before.
+- 2026-12-10 Remote access is a WebSocket on the Tailscale address without its own TLS; whether iOS accepts that is checked with the iOS app.
+- 2026-12-10 Tests run the real host against temporary data and home folders with stand-ins for Claude Code and Codex, selected by variables only debug builds read.
+- 2026-12-10 All Claude accounts share projects, file-history, tasks, plans and paste-cache, so every conversation can be resumed completely on every account; prompt history stays per account.
+- 2026-12-10 Computers connect host to host over the remote protocol; the window stays a client of its own host, so everything works with the window closed.
+- 2026-12-10 Each direction between two computers is paired on its own.
+- 2026-12-10 Another computer's terminal keeps its size; only its own window resizes it.
+- 2026-12-10 Setup sync only pulls and writes locally, so a paired computer never gets write access; two-way sync needs pairing in both directions.
+- 2026-12-10 Synced is an explicit list (instructions, agents, commands, skills, output styles, MCP servers, plugins); conversations, logins and other settings are not; "agent.md" covers Claude subagents and Codex AGENTS.md.
+- 2026-12-10 "Newer" for an entry of a settings file is when its value was first seen, not the time of the file, which Claude Code rewrites often.
+- 2026-12-10 Whether a paired device is a phone or a computer is fixed at pairing, so a phone can never ask for the setup.
+- 2026-12-10 Setup sync leaves what it cannot read alone on both sides; only a missing file or entry counts as deleted.
+- 2026-12-10 The window is built with React, Base UI and Tailwind instead of framework-free TypeScript, so that new features share accessible components and tokens.
+- 2026-12-10 Base UI is used for interactive controls only; layout and domain views are plain elements.
+- 2026-12-10 The UI is split into domain, infra, app, ui and features; terminal and browser views stay plain DOM.
+- 2026-12-10 Brand: graphite surfaces, one signal lime, the 2 px cursor bar for selection, mono micro labels; the app icon follows it.
+- 2026-12-10 Claude and Codex are shown with their icons from LobeHub Icons, the one exception to Lucide besides the own mark.
+- 2026-12-10 Setup sync compares first and copies what the user picks; syncing automatically is its own switch, off by default, also for computers that synced before.
+- 2026-12-10 Plugins marked @inline or @synced come with the account and are not synced.
+- 2026-12-10 Codex MCP servers, plugins and marketplaces are synced by editing only their tables of config.toml (toml_edit); what the Codex app sets up itself stays.
+- 2026-12-10 Code comments are short explanations of what complex code does, without justifications or decisions.
+- 2026-12-10 CI opens the window's debug port through the machine-wide WebView2 policy, because the runner is elevated.
+- 2026-12-10 On macOS the Claude login is read from the Keychain through `/usr/bin/security`: the secret only to fetch limits and the plan, otherwise just whether the entry exists.
+- 2026-12-10 Computers pair with a 6-digit code that is offered to every online computer of the tailnet, instead of a pasted link; 5 wrong tries end the code.
+- 2026-12-10 On macOS Cmd+W closes the tab and the red button hides the app; only Cmd+Q quits.
+- 2026-12-10 A sidebar switch sets `pmset disablesleep` with the administrator password each time, rather than installing a sudoers rule.
+- 2026-12-10 From a macOS app bundle the host and helper are links to the program, because macOS kills a signed program copied out of its bundle.
+- 2026-12-10 The macOS release is a signed and notarized universal DMG, built after the Windows installer into the same draft release.
+- 2026-12-10 A handover carries folder trust over from the previous account; shellrunner never answers Claude Code's trust question itself.
+- 2026-12-10 The window starts the session host without NO_COLOR, so a launch from an agent's or CI shell does not turn every terminal colorless.
+- 2026-12-10 One code pairs both computers: the one that entered it sends the accepting one its address and a token, switching its own remote access on for that.
+- 2026-12-10 Pairing two computers switches setup sharing on at both ends and opens the comparison; nothing is copied by itself.
+- 2026-12-10 The next release is 0.2.0.
+- 2026-12-10 A pairing code is offered only to computers of the same Tailscale user, because whoever accepts it gets the way back.
+- 2026-12-10 A terminal takes the size of the computer that last focused it or typed into it, replacing the fixed size of its own computer, which wasted space and left artifacts.
+- 2026-12-10 Renaming a paired device is a label kept on this computer; the other side keeps its own name.
+- 2026-12-11 Choices made by hand in the comparison may write and delete on the other computer, replacing pull-only; syncing automatically still only pulls.
+- 2026-12-11 Setup texts are compared without byte order mark and line ends, which differ between Windows and macOS without meaning anything.
+- 2026-12-11 Own devices form one group instead of pairing two by two: a code adds a device to all of it, and a device is in only one group.
+- 2026-12-11 Every device has one token for all computers; the computers replicate the member list (id, name, kind, address, token hash) without a server, and a removed id never returns.
+- 2026-12-11 Computers invite and remove members, phones invite only; earlier pairings are dropped without migration.
+- 2026-12-11 Windows and macOS are released before the iPhone app.
+- 2026-12-11 With three or more computers a setup comparison is with one chosen computer and writes only there and here; automatic sync pulls from every computer that is on.
+- 2026-12-11 The sidebar's repository names are read from the git config of each tab's folder, GitHub remotes only, `origin` first; no git process runs.
+- 2026-12-11 Devices of a group prove themselves with a key pair instead of a token, and sign their own member entry: a shared token let every computer act as any other. Protocol 3; groups of earlier builds are dropped and joined again.
+- 2026-12-11 Dev builds keep their own host copy and port, so an installed shellrunner runs untouched next to development.

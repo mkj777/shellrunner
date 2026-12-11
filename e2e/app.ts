@@ -1,0 +1,244 @@
+import { chromium, expect, type Browser, type Page } from "@playwright/test";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { connect, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { delimiter, join, resolve } from "node:path";
+
+const EXE = resolve("src-tauri/target/debug/shellrunner.exe");
+const PORT = 9333;
+const PEER = "127.0.0.1:47931";
+const HOME = "127.0.0.1:47932";
+
+/** What the browser processes of the window were started with. */
+function diagnosis(): string {
+  const script =
+    "$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators'); \"elevated: $admin\"; " +
+    "Get-CimInstance Win32_Process -Filter \"name='msedgewebview2.exe'\" | Where-Object CommandLine -notmatch '--type=' | ForEach-Object CommandLine; " +
+    "netstat -ano | Select-String LISTENING | Select-String ':9333|:1430'";
+  try {
+    return execFileSync("powershell", ["-NoProfile", "-Command", script]).toString();
+  } catch (e) {
+    return String(e);
+  }
+}
+
+/** A running dev build with its own data folder, home folder and fake accounts. */
+export class App {
+  root = mkdtempSync(join(tmpdir(), "sr-e2e-"));
+  home = join(this.root, "home");
+  work = join(this.root, "work");
+  page!: Page;
+  private bin = join(this.root, "bin");
+  private process: ChildProcess | null = null;
+  private browser: Browser | null = null;
+  private server: Server | null = null;
+  private limits = "";
+
+  async setup() {
+    for (const dir of [this.home, this.work, this.bin, join(this.root, "data")]) mkdirSync(dir, { recursive: true });
+    for (const id of [".claude", ".claude2"]) {
+      const dir = join(this.home, id);
+      mkdirSync(dir);
+      writeFileSync(join(dir, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "test", expiresAt: 9999999999999, subscriptionType: "max" } }));
+      writeFileSync(join(dir, ".claude.json"), "{}");
+    }
+    writeFileSync(join(this.bin, "claude.ps1"), 'Write-Host "FAKE CLAUDE in $env:CLAUDE_CONFIG_DIR"\n');
+    writeFileSync(join(this.bin, "claude.cmd"), "@echo the real claude must never run in tests\r\n");
+    this.limits = await this.serve((url) =>
+      url.startsWith("/page")
+        ? ["text/html", `<title>Test page</title><h1>Hello from ${url}</h1>`]
+        : ["application/json", JSON.stringify({ five_hour: { utilization: 41, resets_at: "2099-01-01T00:00:00Z" }, seven_day: { utilization: 0, resets_at: "2099-01-05T00:00:00Z" } })],
+    );
+    await this.open();
+  }
+
+  get url() {
+    return this.limits;
+  }
+
+  private serve(answer: (url: string) => [string, string]): Promise<string> {
+    this.server = createServer((req, res) => {
+      const [type, body] = answer(req.url ?? "/");
+      res.writeHead(200, { "content-type": type });
+      res.end(body);
+    });
+    return new Promise((ok) => this.server!.listen(0, "127.0.0.1", () => ok(`http://127.0.0.1:${(this.server!.address() as { port: number }).port}`)));
+  }
+
+  /** Starts the window; the session host comes with it. */
+  async open() {
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    for (const key of ["SHELLRUNNER_PANE", "SHELLRUNNER_BUS", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]) delete env[key];
+    const path = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+    env[path] = `${this.bin}${delimiter}${env[path]}`;
+    Object.assign(env, {
+      SHELLRUNNER_DATA: join(this.root, "data"),
+      SHELLRUNNER_HOME: this.home,
+      SHELLRUNNER_NO_PROFILE: "1",
+      NO_COLOR: "1",
+      SHELLRUNNER_REMOTE_BIND: HOME,
+      SHELLRUNNER_PEERS: PEER,
+      SHELLRUNNER_USAGE_URL: `${this.limits}/usage`,
+      SHELLRUNNER_CODEX_USAGE_URL: `${this.limits}/codex`,
+      WEBVIEW2_USER_DATA_FOLDER: join(this.root, "webview"),
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`,
+    });
+    this.process = spawn(EXE, [], { env, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    for (const stream of [this.process.stdout, this.process.stderr]) stream!.on("data", (d) => (output += d));
+    await expect
+      .poll(() => this.debugPort(), { timeout: 30_000 })
+      .toBe(true)
+      .catch((e) => {
+        throw new Error(`${e.message}\nexit code: ${this.process!.exitCode}\noutput: ${output}\n${diagnosis()}`);
+      });
+    this.browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`);
+    await expect.poll(() => this.find() !== undefined, { timeout: 30_000 }).toBe(true);
+    this.page = this.find()!;
+    await this.page.waitForFunction(() => !!(window as any).__shellrunnerTest?.state());
+  }
+
+  private async debugPort(): Promise<boolean> {
+    return (await fetch(`http://127.0.0.1:${PORT}/json/version`).catch(() => null))?.ok ?? false;
+  }
+
+  /** The embedded browser showing this address. */
+  web(url: string): Page {
+    const page = this.browser!.contexts()
+      .flatMap((c) => c.pages())
+      .find((p) => p.url() === url);
+    if (!page) throw new Error(`no browser shows ${url}`);
+    return page;
+  }
+
+  private find(): Page | undefined {
+    return this.browser!.contexts()
+      .flatMap((c) => c.pages())
+      .find((p) => p.url().includes("localhost:1430"));
+  }
+
+  /** Ends the window process, as closing or killing it would. */
+  async closeWindow() {
+    await this.browser?.close().catch(() => {});
+    const gone = new Promise((ok) => this.process?.once("exit", ok));
+    this.process?.kill();
+    await gone;
+    await expect.poll(() => this.debugPort(), { timeout: 30_000 }).toBe(false);
+  }
+
+  async shutdown() {
+    await this.call("host.shutdown").catch(() => {});
+    await this.closeWindow();
+    this.server?.close();
+  }
+
+  call<T = any>(method: string, params: object = {}): Promise<T> {
+    return this.page.evaluate(([m, p]) => (window as any).__shellrunnerTest.call(m, p), [method, params] as const);
+  }
+
+  state(): Promise<any> {
+    return this.page.evaluate(() => (window as any).__shellrunnerTest.state());
+  }
+
+  focused(): Promise<string> {
+    return this.page.evaluate(() => (window as any).__shellrunnerTest.focused());
+  }
+
+  screen(tab: string): Promise<string> {
+    return this.page.evaluate((t) => (window as any).__shellrunnerTest.screen(t, 200), tab);
+  }
+
+  async expectScreen(tab: string, text: string) {
+    await expect.poll(() => this.screen(tab), { timeout: 20_000 }).toContain(text);
+  }
+
+  /** Waits for a number to be printed and returns it. */
+  async number(tab: string, pattern: RegExp): Promise<number> {
+    await expect.poll(() => this.screen(tab), { timeout: 20_000 }).toMatch(pattern);
+    return Number((await this.screen(tab)).match(pattern)![1]);
+  }
+
+  /** Types into the focused terminal like the user would. */
+  async type(line: string) {
+    const tab = await this.focused();
+    await expect(this.page.locator(`.term[data-tab="${tab}"] textarea`)).toBeFocused();
+    await this.page.keyboard.type(line);
+    await this.page.keyboard.press("Enter");
+  }
+
+  read(...parts: string[]): string {
+    const file = join(this.home, ...parts);
+    return existsSync(file) ? readFileSync(file, "utf8") : "";
+  }
+}
+
+/** The session host of a second computer, without a window. */
+export class Computer {
+  root = mkdtempSync(join(tmpdir(), "sr-e2e-other-"));
+  private process: ChildProcess | null = null;
+  private socket: Socket | null = null;
+  private next = 0;
+  private waiting = new Map<number, (v: any) => void>();
+
+  async start() {
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    for (const key of ["SHELLRUNNER_PANE", "SHELLRUNNER_BUS", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]) delete env[key];
+    for (const dir of ["home", "data", "work"]) mkdirSync(join(this.root, dir), { recursive: true });
+    Object.assign(env, {
+      SHELLRUNNER_DATA: join(this.root, "data"),
+      SHELLRUNNER_HOME: join(this.root, "home"),
+      SHELLRUNNER_NO_PROFILE: "1",
+      SHELLRUNNER_REMOTE_BIND: PEER,
+      SHELLRUNNER_PEERS: HOME,
+      SHELLRUNNER_USAGE_URL: "http://127.0.0.1:9/usage",
+    });
+    const endpoint = execFileSync(EXE, ["endpoint"], { env }).toString().trim();
+    this.process = spawn(EXE, ["host"], { env, stdio: "ignore" });
+    await expect
+      .poll(
+        () =>
+          new Promise<boolean>((ok) => {
+            const socket = connect(endpoint);
+            socket.once("connect", () => {
+              this.socket = socket;
+              ok(true);
+            });
+            socket.once("error", () => ok(false));
+          }),
+      )
+      .toBe(true);
+    let buffered = Buffer.alloc(0);
+    this.socket!.on("data", (data) => {
+      buffered = Buffer.concat([buffered, data]);
+      while (buffered.length >= 4 && buffered.length >= 4 + buffered.readUInt32LE(0)) {
+        const body = buffered.subarray(4, 4 + buffered.readUInt32LE(0));
+        buffered = buffered.subarray(4 + body.length);
+        if (body[0] !== 0) continue;
+        const message = JSON.parse(body.subarray(1).toString());
+        this.waiting.get(message.id)?.(message);
+      }
+    });
+    await this.call("hello", { protocol: 3, client: "window" });
+  }
+
+  call<T = any>(method: string, params: object = {}): Promise<T> {
+    const id = ++this.next;
+    const body = Buffer.concat([Buffer.from([0]), Buffer.from(JSON.stringify({ id, method, params }))]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32LE(body.length);
+    return new Promise<T>((ok, fail) => {
+      this.waiting.set(id, (m) => (m.error === undefined ? ok(m.ok) : fail(new Error(m.error))));
+      this.socket!.write(Buffer.concat([length, body]));
+    });
+  }
+
+  async stop() {
+    if (!this.process || this.process.exitCode !== null || this.process.signalCode) return;
+    this.socket?.destroy();
+    const gone = new Promise((ok) => this.process?.once("exit", ok));
+    this.process?.kill();
+    await gone;
+  }
+}

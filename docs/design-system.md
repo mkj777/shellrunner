@@ -1,103 +1,101 @@
 # Design system
 
-winmux looks like a dark macOS window with Windows window controls: calm grays, one accent
-color, thin 1 px lines instead of boxes. Everything visible builds on three files:
+shellrunner is a console grown out of its app icon: graphite surfaces, thin lines instead of boxes,
+one signal color. It is dense and quiet, and the terminal is the largest thing on screen.
 
-| File | Contents |
+## Brand
+
+| Element | Rule |
 | --- | --- |
-| `src/styles/tokens.css` | Tokens: colors, spacing, radii, type, sizes, depth, motion, layers |
-| `src/styles/components.css` | Reusable components |
-| `src/styles.css` | App layout, using only tokens and components |
-
-New values are added as tokens first. The layout contains no hard-coded colors.
-
-## Principles
-
-- **Flat:** panes are separated by 1 px lines, not by gaps or cards. Cards are only used for
-  the limits in the sidebar.
-- **One accent color:** blue for selection, focus and toggles that are on. Green, yellow and
-  red for limits, red also for the number of waiting terminals, orange only for "Claude is
-  working".
-- **Window:** 12 px radius, 1 px border. Maximized without rounding or border.
-- **Icons:** only [Lucide](https://lucide.dev) via `src/icons.ts`. Stroke width is given in
-  real pixels so small icons stay sharp. No hand-drawn icons.
-- **No native controls:** no `<select>`, no `title` tooltips, no native menus. The app's own
-  components replace them.
+| Mark | Prompt chevron and lime cursor (`ui/brand/BrandMark.tsx`, app icon `ui/brand/app-icon.svg`) |
+| Signal color | Lime. It means "yours, selected, on": primary button, switch, focus ring, cursor bar |
+| Cursor bar | A 2 px lime bar marks the selected row or tab (`cursor-bar`), never a filled color |
+| Micro labels | Mono, uppercase, spaced, muted (`label-mono`) for section names and column heads |
+| Runway | Limits are 20 segments, green below 50 %, amber from 50 %, red from 85 % |
+| Voice | Short labels; at most one hint line per setting; no explanations of how it works |
 
 ## Tokens
 
-### Colors
+All values live in `src/styles/tokens.css`, in layers that only read the layer above:
 
-| Token | Value | Use |
+| Layer | Holds | Read by |
 | --- | --- | --- |
-| `--color-bg-canvas` | `#1e1e1e` | Terminal, main area |
-| `--color-bg-sidebar` | `#232325` | Sidebar, active tab, browser bar |
-| `--color-bg-raised` | `#2b2b2e` | Cards |
-| `--color-bg-overlay` | `#2c2c2f` | Menus, dialogs, tooltips |
-| `--color-bg-input` | `#1b1b1d` | Inputs, select fields |
-| `--color-bg-hover` | `#2e2e31` | Hover in lists and on buttons |
-| `--color-bg-selected` | `#353538` | Active workspace, menu item under the pointer |
-| `--color-border-subtle` | `#333336` | Lines between bars |
-| `--color-border-overlay` | `#424246` | Borders and separators in menus, dialogs and fields |
-| `--color-divider` | `rgba(255,255,255,.1)` | Line between split panes |
-| `--color-text` | `#e6e6e8` | Text |
-| `--color-text-secondary` | `#b9b9be` | Icons at rest |
-| `--color-text-muted` | `#8e8e93` | Paths, times, inactive tabs |
-| `--color-text-faint` | `#5a5a5f` | Disabled, shortcuts in menus |
-| `--color-accent` | `#3d8bfd` | Selection, focus, unread |
-| `--color-accent-ring` | `rgba(61,139,253,.25)` | Focus ring around select fields and input groups |
-| `--color-success` / `-warning` / `-danger` | `#3fb950` / `#f0b232` / `#f0605a` | Limits below 50 %, 50–84 %, from 85 %; danger also for close in menus |
-| `--color-claude` | `#d97757` | Claude is working (✳, pulsing dot) |
-| `--color-caution` | `#f08a3e` | Warning sign on a choice that works but is not recommended |
+| Primitives | `--graphite-*`, `--lime-*`, `--ansi-*`, … raw colors | the next two layers |
+| Brand | `--brand`, `--brand-hover`, `--brand-ink` | semantics |
+| Semantics | surfaces, lines, ink, accent, states, `--term-*` | components and `TermView` |
+| Tailwind theme | colors, fonts, type sizes, radii, shadow, spacing | utility classes |
 
-### Spacing, radii, type, sizes
+A theme overrides the brand and semantic layers; components do not change. The Tailwind theme
+removes the default colors, fonts, sizes, radii and shadows, so only these names exist.
 
-- **Spacing:** 2 px grid, `--space-1` (2 px) to `--space-8` (20 px).
-- **Radii:** `--radius-xs` 4 px (counters, key hints), `-sm` 6 px (buttons, inputs, menu
-  items, tooltips), `-md` 8 px (list items, menus), `-lg` 10 px (cards), `-window` 12 px.
-- **Type:** `--font-ui` Segoe UI Variable, `--font-mono` Cascadia Mono.
-  Sizes from `--text-2xs` (10.5 px) to `--text-xl` (15 px), base size `--text-md` 13 px.
-- **Sizes:** title bar 36 px, tab bar 30 px, icon button 28 px or 24 px small, menu item 28 px,
-  fields 28 px.
-- **Depth:** only `--shadow-overlay`, for menus, dialogs and tooltips.
-- **Motion:** `--duration-fast` 120 ms (menu, tooltip, backdrop), `--duration-base` 200 ms.
-- **Layers:** overlay 90, menu 100, tooltip 110.
+| Group | Names |
+| --- | --- |
+| Surfaces | `canvas` (terminal), `chrome` (bars, sidebar, dialogs), `overlay` (menus, tooltips), `field` (inputs), `hover`, `selected`, `track`, `scrim` |
+| Lines | `line`, `line-strong`, `line-hover` |
+| Text | `ink`, `ink-secondary`, `ink-muted`, `ink-faint` |
+| States | `accent`, `ok`, `warn`, `danger`, `claude`, `close` |
+| Type | `micro` 10.5, `xs` 11.5, `sm` 12.5, `base` 13, `lg` 14, `title` 16 px; `font-sans`, `font-mono` |
+| Radii | `xs` 2, `sm` 4, `md` 6, `window` 12 px |
+| Sizes | `titlebar` 36, `tabbar` 32, `control` 28, `control-sm` 24 px |
+| Layers | `layer-raised`, `-handle`, `-notice`, `-edge`, `-dialog`, `-popup`, `-tooltip` (`styles/index.css`) |
+
+On macOS the buttons in the bar of the window buttons are `xs`, so they match them in size.
+
+No fonts or images are loaded from the network.
 
 ## Components
 
-| Class | Purpose |
-| --- | --- |
-| `.ib`, `.ib.sm`, `.ib.narrow` | Icon button without background, hover lightens |
-| `.btn`, `.btn.primary`, `.btn.sm` | Text button in dialogs; primary = accent color, at most one per dialog |
-| `.dialog-actions` | Button row at the bottom right of a dialog |
-| `.xb` | Small close button in lists and tabs |
-| `.input` | Input, accent border on focus |
-| `.kbd` | Keyboard shortcut |
-| `.badge.danger` | Red number on a workspace: this many terminals are done or need an answer |
-| `.count` | Small number in text (number of panes in a tab) |
-| `.dot` + `green`/`amber`/`red`/`grey`/`unread`/`busy` | Status dot |
-| `.card`, `.card.empty` | Card, only for limits; `empty` with "Add account" when there is no account |
-| `.limits`, `.limits-note` | Frame around the account cards; the note on top says whether the weekly limit lasts, amber or red when it runs out before a reset |
-| `.ok-mark`, `.warn-mark` | Green check or orange warning sign in front of a choice (e.g. shells); the warning's reason shows on hover |
-| `.menu`, `.menu-item`, `.menu-sep` | Context menu, see below; in select fields the current value is `.selected` (accent color) instead of a check mark |
-| `.overlay`, `.dialog`, `.dialog-head` | Dimmed backdrop with dialog and a header with close button |
-| `.section-title` | Section heading in a dialog, uppercase, muted |
-| `.field` | Row with a label on the left and a control on the right |
-| `.select-trigger` | Select: button with value and chevron; the list is the context menu, as wide as the trigger, with a check mark on the current value |
-| `.toggle` | Switch (checkbox), on = accent color |
-| `.input-group` | Input with an attached button in one border, e.g. path and "choose folder" |
-| `.tooltip` | Tooltip in the style of menus. Elements simply get a `title`; `src/tooltip.ts` shows it after 450 ms below the element (above it when an embedded browser lies below) |
-| `.update-bar` | Update notice at the bottom of the sidebar, with `.btn.primary.sm` |
+Interactive behavior comes from [Base UI](https://base-ui.com), styled with Tailwind. Features use
+the wrappers in `src/ui`, never Base UI directly.
 
-### Context menu
+| Component | Variants and sizes | Built on |
+| --- | --- | --- |
+| `Button` | `primary` (one per view), `secondary`, `quiet`; `md`, `sm` | Button |
+| `IconButton` | `md`, `sm`, `xs`; its label is name and tooltip | Button |
+| `Switch` | on, off, disabled | Switch |
+| `Checkbox` | on, off, mixed, disabled | Checkbox |
+| `Select` | | Select |
+| `Dialog`, `DialogBody`, `DialogActions` | | Dialog |
+| `SideTabs` | sections listed on the left | Tabs |
+| `Choice` | two or three buttons as one choice | Toggle Group |
+| `PointMenu` | items with icon, shortcut, check, `danger`, separators | Menu |
+| `Tip`, `TooltipProvider` | `top`, `bottom`, `left`, `right` | Tooltip |
+| `TextField` | with or without a trailing button | Input |
+| `RenameInput` | rename in place | Input |
+| `SettingRow`, `SectionLabel`, `StatusDot`, `Badge`, `Kbd`, `Runway` | presentation only | plain elements |
+| `ProviderIcon` | `claude`, `codex` | SVG |
 
-`openMenu(items, { x, y, width? })` from `src/menu.ts`. An item has text, optionally a
-Lucide icon (15 px), a hint on the right (shortcut), `enabled` and `danger`. `"-"` is a
-separator. The menu stays inside the window, works with arrow keys, Enter and Esc, and
-closes on a click outside or when the window loses focus.
+States, the same everywhere: hover raises the surface (`hover`), selected is `selected` plus the
+cursor bar, keyboard focus is a lime outline (`focus-ring`), disabled is faded and takes no input.
 
-Order of items: edit (rename, copy …) → arrange (split, browser) → close. Destructive items
-go last and are `danger`.
+## Layout
 
-Embedded browsers are native windows above the HTML. While a menu is open, the browsers it
-covers are hidden.
+- **Sidebar:** full-width sections (limits, workspaces, other computers, detached, update) separated
+  by 1 px lines. No cards. Rows span the whole width.
+- **Settings:** a dialog with vertical tabs: General, Accounts, Devices, Sync, Shortcuts. One
+  `SettingRow` per setting, rows separated by lines, no cards.
+- **Window:** 12 px radius, 1 px border; maximized without either.
+
+## Icons
+
+[Lucide](https://lucide.dev) through `ui/Icon.tsx`, stroke width in real pixels. The only others are
+the BrandMark and the Claude and Codex icons from
+[LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT); the marks belong to Anthropic and
+OpenAI and only name their accounts and terminals.
+
+## Rules for new features
+
+1. Use semantic tokens. A value that does not exist becomes a token first.
+2. Use a component from `ui`. A new interactive pattern is a new wrapper around Base UI there.
+   Layout and domain views need no Base UI.
+3. `ui` knows nothing about features, hosts or accounts.
+4. Rules and calculations go to `domain`, as functions without UI.
+5. Embedded browsers are native windows above the HTML: whatever floats over a pane must report it
+   (`setOccluder`, `suppressBrowsers`).
+6. Tests select by role, name or `data-*`, never by styling classes.
+
+## What the rework replaced
+
+The old UI had hand-built menus, selects, tooltips and dialogs, `title` tooltips, one settings page
+with every topic and long explanations, cards in the sidebar and status dots for providers. Kept:
+the terminal and browser views as plain DOM, the host protocol and every function.
