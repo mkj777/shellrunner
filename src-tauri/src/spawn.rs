@@ -9,7 +9,7 @@ const NAME: &str = if cfg!(windows) {
 
 /// Where the copy of the program that the host runs from is.
 pub fn host_path() -> PathBuf {
-    crate::paths::data_dir().join("host").join(NAME)
+    crate::paths::host_dir().join(NAME)
 }
 
 fn command(program: &Path) -> Command {

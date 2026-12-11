@@ -27,6 +27,11 @@ pub fn home() -> Option<PathBuf> {
     env_dir("SHELLRUNNER_HOME").or_else(dirs::home_dir)
 }
 
+/// Where the copy of the program that the host runs from is kept.
+pub fn host_dir() -> PathBuf {
+    data_dir().join(format!("host{SUFFIX}"))
+}
+
 pub fn state_dir() -> PathBuf {
     data_dir().join(format!("state{SUFFIX}"))
 }

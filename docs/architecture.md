@@ -141,7 +141,7 @@ current windows.
 
 ## Remote access
 
-Off by default. The host listens only on the computer's Tailscale address (port 47615); while
+Off by default. The host listens only on the computer's Tailscale address (port 47615; dev builds 47616); while
 that address is not there, it tries again every 30 seconds. Connections with an `Origin` header
 are rejected. A device of the group may list, attach, type, send, read the conversation and open and
 close terminals; phones cannot resize them or change settings. The connection is not encrypted beyond

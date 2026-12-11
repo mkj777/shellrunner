@@ -9,7 +9,7 @@ use super::{server::next_client, Core, Msg};
 use crate::proto::Frame;
 use crate::{bus, identity};
 
-const PORT: u16 = 47615;
+const PORT: u16 = if cfg!(debug_assertions) { 47616 } else { 47615 };
 const CODE_LIVES: f64 = 300.0;
 const CODE_TRIES: u8 = 5;
 

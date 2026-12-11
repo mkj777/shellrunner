@@ -116,3 +116,4 @@
 - 2026-12-11 With three or more computers a setup comparison is with one chosen computer and writes only there and here; automatic sync pulls from every computer that is on.
 - 2026-12-11 The sidebar's repository names are read from the git config of each tab's folder, GitHub remotes only, `origin` first; no git process runs.
 - 2026-12-11 Devices of a group prove themselves with a key pair instead of a token, and sign their own member entry: a shared token let every computer act as any other. Protocol 3; groups of earlier builds are dropped and joined again.
+- 2026-12-11 Dev builds keep their own host copy and port, so an installed shellrunner runs untouched next to development.
