@@ -19,8 +19,7 @@ Windows: download the installer from [Releases](../../releases) and run it. The 
 signed, so Windows SmartScreen says "Windows protected your PC"; choose **More info**, then
 **Run anyway**.
 
-macOS: from version 0.2.0 on, download the DMG from [Releases](../../releases) and drag the app to
-Applications. Until that release is out, build it from source.
+macOS: download the DMG from [Releases](../../releases) and drag the app to Applications.
 
 Requirements:
 
