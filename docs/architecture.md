@@ -71,9 +71,21 @@ output never passes through React.
 The window starts the host if no pipe answers. The host runs from a copy in
 `<data>/host`, so updates can replace the app while terminals keep running (from a macOS app bundle
 it is a link into the bundle, since a copy would lose its signature). If the copy is of
-another version than the window, the window asks before restarting it and lists the running agents.
+another version than the window, the window restarts it by itself: terminals and agents keep running.
 The data folder is `%LOCALAPPDATA%\shellrunner-agents`; dev builds use `state-dev` and `bus-dev`
 in it and therefore their own pipe.
+
+**Terminal keeper:** every shell and agent process belongs to the keeper (`shellrunner keeper`, run
+from a copy in `<data>/keeper`), a small separate process with its own pipe. It holds each
+terminal's pty and the last 2 MiB of its output and does nothing else, so it almost never changes.
+The host connects to it, starts it if it is missing and, after a restart or crash, takes every
+terminal over again: it feeds the kept output into a fresh emulator and, for a full-screen program,
+resizes the terminal by one row and back so that the program redraws. Only when the keeper's own
+protocol changes does the window ask before quitting everything. A keeper without terminals and
+without a host ends after 60 seconds. The host ends itself after the same time when no window or
+phone is connected, no terminal runs and neither remote access, a group nor start at login is on.
+`shellrunner status`, `restart-host` and `quit` show, restart and end both from the command line,
+the settings show them under General and the app menu has "Quit shellrunner Completely".
 
 **Protocol:** frames of JSON requests, answers and events, plus binary terminal output. A client
 says `hello` with the protocol version first; another version is refused with a message to update.

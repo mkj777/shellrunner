@@ -372,10 +372,14 @@ test("the computer that shows the code says who connected and can use that one t
 test("everything comes back after the session host restarts", async () => {
   const before = await app.state();
   const names = before.workspaces.filter((w: any) => !w.id.startsWith("@")).map((w: any) => w.name);
-  await app.call("host.shutdown");
+  const kept = await app.call("background.status");
+  await app.call("background.restart_host");
   await app.closeWindow();
   await app.open();
   await expect(items()).toHaveCount(names.length);
   await item("Project").click();
   await app.expectScreen(await app.focused(), "work>");
+  const after = await app.call("background.status");
+  expect(after.keeper.pid).toBe(kept.keeper.pid);
+  expect(after.host.pid).not.toBe(kept.host.pid);
 });

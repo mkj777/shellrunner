@@ -69,6 +69,8 @@ pub fn run() {
             bridge::host_connect,
             bridge::host_send,
             bridge::host_version,
+            bridge::exit_app,
+            bridge::restart_app,
             browser::browser_open,
             browser::browser_bounds,
             browser::browser_visible,

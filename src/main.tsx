@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { listen } from "@tauri-apps/api/event";
 import { closeTab, focusedTab, reportFocus } from "./app/commands";
-import { startSession } from "./app/session";
+import { quitEverything, startSession } from "./app/session";
 import { shortcutFor } from "./app/shortcuts";
 import { app, changed, closeMenu } from "./app/store";
 import { startUpdateChecks } from "./app/updates";
@@ -66,6 +66,8 @@ listen("close-tab", () => {
   if (tab) closeTab(tab);
   else win.close();
 });
+
+listen("quit-all", quitEverything);
 
 createRoot(root).render(<App />);
 startUpdateChecks();
