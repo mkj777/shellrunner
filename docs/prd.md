@@ -148,8 +148,10 @@ real terminals.
       session or the session host of the installed app, and the other way round
 - [ ] The installed app and a development build can both be on, also in one tailnet, without taking
       each other's port or answering for each other's group
-- [ ] What both must share, the hooks and the MCP entry in the accounts, works with either build: the
-      helper they point to speaks the same protocol as every host that is still running
+- [ ] A development build leaves the real accounts alone: it does not add hooks, the MCP entry or
+      shared folders to them and does not remove them; the installed app's hooks serve it, and a
+      development build keeps its own helper copy. Tests and the end-to-end tests use their own
+      accounts and are not affected
 - [ ] Rust, Cargo or frontend files may be edited from a terminal of the installed app; the
       installer of a new version does not close a development build that is running, and the
       development build does not block the installer
@@ -362,9 +364,9 @@ computer without copying them.
       this computer's version", "Take <name>'s version" (named after the other computer) and "Delete
       on both". Whichever is chosen, both computers end the same; replacing and deleting reach the
       other computer too
-- [ ] An outcome that does not fit the entry says what it does instead: where the other computer
-      has no such entry, taking this computer's version reads "Copy to <name>", and taking the other's
-      reads "Delete here"; one that cannot be chosen is disabled and says why
+- [ ] Only outcomes that differ are offered: an entry that only one computer has offers taking that
+      computer's version and "Delete on both"; each outcome says what it does to each computer
+      ("This computer: added, <name>: unchanged"); one that cannot be chosen is disabled and says why
 - [ ] The list shows for each entry what each computer has, under the computers' names ("This
       computer" and the other's): the entry, a different version, a newer version, or "missing"; a
       colour is never the only carrier of this

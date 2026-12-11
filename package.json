@@ -8,7 +8,7 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "e2e": "cargo build --manifest-path src-tauri/Cargo.toml && playwright test",
-    "tauri": "tauri"
+    "tauri": "node scripts/tauri.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

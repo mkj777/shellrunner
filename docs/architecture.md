@@ -171,6 +171,14 @@ whoever still asks for its old id. Leaving ends a code that is still shown. Whet
 phone or a computer is fixed when it joins: only computers may ask for the setup and remove members,
 phones may invite and leave.
 
+## Development next to an installed app
+
+A debug build keeps `state-dev`, `bus-dev`, `host-dev` and `agent-dev` beside the installed app's folders in
+the data folder, listens on port 47616 instead of 47615 and gets its own WebView2 data folder from
+`scripts/tauri.mjs`. Outside tests (`SHELLRUNNER_DATA` set) it does not touch hooks, the MCP entry or
+shared folders of the real accounts, so a rebuild or a crash cannot change what the installed app's
+agents report to. Both start their session host from a copy of their own program.
+
 ## Between computers
 
 A computer is a client of another one's host, over the same protocol as a phone. Each keeps one link

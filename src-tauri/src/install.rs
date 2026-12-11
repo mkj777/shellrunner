@@ -27,7 +27,7 @@ const HELPER: &str = if cfg!(windows) {
 };
 
 pub fn helper_path() -> PathBuf {
-    crate::paths::data_dir().join("agent").join(HELPER)
+    crate::paths::agent_dir().join(HELPER)
 }
 
 /// The program inside its app bundle, if it runs from one.
@@ -582,6 +582,9 @@ fn add_hooks(name: &str, dir: &Path, hook: &str, allow_tools: bool, log: &mut Ve
 
 /// Sets up a new, still empty account before Claude first runs in it.
 pub fn join(name: &str, allow_tools: bool) -> Vec<String> {
+    if crate::paths::is_dev_on_real_accounts() {
+        return Vec::new();
+    }
     let removed = REMOVED.lock().unwrap_or_else(|e| e.into_inner());
     let mut log = Vec::new();
     if *removed {
@@ -670,8 +673,13 @@ fn note(label: &str, result: Result<bool, String>, done: &str, log: &mut Vec<Str
     }
 }
 
+const DEV: &str = "Development build: the accounts are left to the installed shellrunner";
+
 /// Adds hooks and the MCP server to every account and shares the sessions.
 pub fn install(allow_tools: bool) -> Vec<String> {
+    if crate::paths::is_dev_on_real_accounts() {
+        return vec![DEV.into()];
+    }
     let mut removed = REMOVED.lock().unwrap_or_else(|e| e.into_inner());
     *removed = false;
     apply(allow_tools)
@@ -679,6 +687,9 @@ pub fn install(allow_tools: bool) -> Vec<String> {
 
 /// Does `install` again for what appeared since, unless the user removed the setup meanwhile.
 pub fn keep_up(allow_tools: bool) -> Vec<String> {
+    if crate::paths::is_dev_on_real_accounts() {
+        return Vec::new();
+    }
     let removed = REMOVED.lock().unwrap_or_else(|e| e.into_inner());
     if *removed {
         return Vec::new();
@@ -688,6 +699,9 @@ pub fn keep_up(allow_tools: bool) -> Vec<String> {
 
 /// Tries once more to share the folders that were in use.
 pub fn share_again() -> Vec<String> {
+    if crate::paths::is_dev_on_real_accounts() {
+        return Vec::new();
+    }
     let removed = REMOVED.lock().unwrap_or_else(|e| e.into_inner());
     let mut log = Vec::new();
     if !*removed {
@@ -721,6 +735,9 @@ fn apply(allow_tools: bool) -> Vec<String> {
 
 /// Takes out of the accounts everything `install` added.
 pub fn remove() -> Vec<String> {
+    if crate::paths::is_dev_on_real_accounts() {
+        return vec![DEV.into()];
+    }
     let mut removed = REMOVED.lock().unwrap_or_else(|e| e.into_inner());
     *removed = true;
     let mut log = Vec::new();

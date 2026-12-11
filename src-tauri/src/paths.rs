@@ -32,6 +32,16 @@ pub fn host_dir() -> PathBuf {
     data_dir().join(format!("host{SUFFIX}"))
 }
 
+/// Where the helper that the accounts' hooks and MCP entry point to is kept.
+pub fn agent_dir() -> PathBuf {
+    data_dir().join(format!("agent{SUFFIX}"))
+}
+
+/// A development build outside a test: it must leave the real accounts alone.
+pub fn is_dev_on_real_accounts() -> bool {
+    cfg!(debug_assertions) && !is_isolated()
+}
+
 pub fn state_dir() -> PathBuf {
     data_dir().join(format!("state{SUFFIX}"))
 }

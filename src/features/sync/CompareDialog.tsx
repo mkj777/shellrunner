@@ -1,7 +1,7 @@
-import { ArrowLeft, ArrowRight, RefreshCw } from "lucide";
+import { RefreshCw } from "lucide";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { closeDialog, useApp } from "../../app/store";
-import { CATEGORIES, choosable, effect, statusText, suggested, TOOLS, units, type Side, type Status, type Unit } from "../../domain/setup";
+import { actions, CATEGORIES, choosable, held, outcomesOf, suggested, TOOLS, units, type Act, type Outcome, type Unit } from "../../domain/setup";
 import type { Comparison, Ignored, SyncNote } from "../../domain/types";
 import { call } from "../../infra/host";
 import { Button, IconButton } from "../../ui/Button";
@@ -12,36 +12,41 @@ import { Dialog } from "../../ui/Dialog";
 import { SectionLabel } from "../../ui/Parts";
 import { Select } from "../../ui/Select";
 import { TextField } from "../../ui/TextField";
-import { EntryDetail } from "./EntryDetail";
+import { EntryDetail, type Names } from "./EntryDetail";
 
 type Filter = "different" | "all" | "ignored";
 
-const TONE: Record<Status, string> = {
-  new: "text-ok",
-  newer: "text-ok",
-  removed: "text-danger",
-  conflict: "text-warn",
-  here: "text-ink-muted",
-  blocked: "text-warn",
-  same: "text-ink-faint",
-};
+const TITLE = (names: Names): Record<Outcome, string> => ({
+  mine: "Take this computer's version",
+  theirs: `Take ${names.there}'s version`,
+  none: "Delete on both",
+});
 
-function unitStatus(unit: Unit): string {
-  const entry = unit.entries.find((e) => e.status === unit.status)!;
-  return statusText(entry);
+const SHORT = (names: Names): Record<Outcome, string> => ({
+  mine: `${names.here}'s version`,
+  theirs: `${names.there}'s version`,
+  none: "Delete on both",
+});
+
+const WORD: Record<Exclude<Act, null>, string> = { added: "added", replaced: "replaced", deleted: "deleted" };
+
+/** The entry of a unit that decides how the unit is shown. */
+const lead = (unit: Unit) => unit.entries.find((e) => e.status === unit.status)!;
+
+/** What an outcome does to a unit on each computer, in words. */
+function consequence(unit: Unit, outcome: Outcome, names: Names): string[] {
+  const entries = unit.entries.filter((e) => choosable(e, outcome));
+  return (["here", "there"] as const).map((side) => {
+    const kinds = [...new Set(entries.map((e) => actions(e, outcome)[side]).filter((a): a is Exclude<Act, null> => a !== null))].map((a) => WORD[a]);
+    return `${names[side]}: ${kinds.length ? kinds.join(" and ") : "unchanged"}`;
+  });
 }
 
-/** What the choices for a unit will do, in the words of its row. */
-function planned(unit: Unit, picked: Map<string, Side>, name: string): { text: string; deletes: boolean } | null {
-  const chosen = unit.entries.filter((e) => picked.has(e.key));
-  const effects = chosen.map((e) => effect(e, picked.get(e.key)!));
-  if (!effects.length) return null;
-  const deletes = effects.every((e) => e.startsWith("delete"));
-  const adds = chosen.every((e, i) => !effects[i].startsWith("delete") && (picked.get(e.key) === "theirs" ? e.mine : e.theirs) === null);
-  const here = effects.every((e) => e.endsWith(" here"));
-  const there = effects.every((e) => e.endsWith(" there"));
-  const where = here ? "here" : there ? `on ${name}` : "on both";
-  return { text: `${deletes ? "Delete" : adds ? "Add" : "Replace"} ${where}`, deletes };
+/** The outcome all picked entries of a unit share, if they share one. */
+function pickedOutcome(unit: Unit, picked: Map<string, Outcome>): Outcome | "mixed" | null {
+  const set = new Set(unit.entries.filter((e) => picked.has(e.key)).map((e) => picked.get(e.key)!));
+  if (!set.size) return null;
+  return set.size === 1 ? [...set][0] : "mixed";
 }
 
 function IgnoredList({ title, list }: { title: string; list: Ignored[] }) {
@@ -65,21 +70,71 @@ function IgnoredList({ title, list }: { title: string; list: Ignored[] }) {
   );
 }
 
-/** Both setups next to each other; copies only what is selected. */
+/** The three things that can happen to an entry, as one choice with what each does. */
+function Outcomes({ unit, picked, names, busy, onChoose }: { unit: Unit; picked: Map<string, Outcome>; names: Names; busy: boolean; onChoose: (o: Outcome) => void }) {
+  const current = pickedOutcome(unit, picked);
+  const title = TITLE(names);
+  const blocked = unit.entries.filter((e) => e.status === "blocked");
+  const options = outcomesOf(unit);
+  return (
+    <div className="flex flex-col gap-2 border-b border-line p-3">
+      <SectionLabel>What should both computers have?</SectionLabel>
+      <div role="radiogroup" aria-label={`What both computers get of ${unit.name}`} className={cn("grid gap-2", options.length === 3 ? "grid-cols-3" : "grid-cols-2")}>
+      {options.map((outcome) => {
+        const on = current === outcome;
+        const possible = unit.entries.some((e) => choosable(e, outcome));
+        return (
+          <button
+            key={outcome}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            data-outcome={outcome}
+            disabled={busy || !possible}
+            onClick={() => onChoose(outcome)}
+            className={cn(
+              "flex flex-col items-start gap-1 rounded-sm border px-3 py-2 text-left focus-ring disabled:opacity-45",
+              on ? (outcome === "none" ? "border-danger bg-danger/10" : "border-accent bg-selected") : "border-line-strong hover:bg-hover",
+            )}
+          >
+            <span className={cn("font-semibold", on && outcome === "none" && "text-danger")}>{title[outcome]}</span>
+            <span className="flex min-w-0 flex-col text-sm text-ink-muted">
+              {(possible ? consequence(unit, outcome, names) : ["Not possible, see below"]).map((line) => (
+                <span key={line} className="truncate">
+                  {line}
+                </span>
+              ))}
+            </span>
+          </button>
+        );
+      })}
+      </div>
+      {blocked.map((e) => (
+        <p key={e.key} data-blocked className="m-0 text-sm text-warn">
+          {e.key}: {e.reason ?? "cannot be taken over"}
+        </p>
+      ))}
+      {current === "mixed" && <p className="m-0 text-sm text-warn">The files of this entry have different outcomes. Choose one to set them all.</p>}
+      {current === null && <p className="m-0 text-sm text-ink-muted">Nothing chosen: this entry stays as it is. Click a chosen outcome again to undo it.</p>}
+    </div>
+  );
+}
+
+/** Both setups next to each other; changes only what is chosen. */
 export function CompareDialog({ first, connected }: { first?: string; connected?: string }) {
   const { host } = useApp();
   const peers = host?.peers ?? [];
   const [peer, setPeer] = useState(() => first ?? (peers.find((p) => p.online) ?? peers[0])?.id);
   const [found, setFound] = useState<Comparison | null>(null);
-  const [picked, setPicked] = useState<Map<string, Side>>(new Map());
-  const [deleting, setDeleting] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Map<string, Outcome>>(new Map());
   const [open, setOpen] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("different");
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
   const [skipped, setSkipped] = useState<SyncNote[]>([]);
   const [busy, setBusy] = useState(true);
-  const name = peers.find((p) => p.id === peer)?.name ?? "the other computer";
+  const other = peers.find((p) => p.id === peer)?.name ?? "the other computer";
+  const names: Names = { here: "This computer", there: other };
 
   const latest = useRef(0);
   const selected = useRef(peer);
@@ -89,7 +144,6 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
     const run = ++latest.current;
     setBusy(true);
     setError("");
-    setDeleting(null);
     try {
       const next = await call<Comparison>("sync.compare", { peer }).catch(async (e) => {
         if (run === latest.current) setError(String(e));
@@ -120,18 +174,18 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
   const ignored = (list: Ignored[]) => list.filter((i) => matches(`${i.name} ${i.place} ${i.reason}`));
   const opened = all.find((u) => u.id === open);
 
-  const choose = (unit: Unit, side: Side) => {
-    const keys = unit.entries.filter((e) => choosable(e, side));
-    const on = keys.every((e) => picked.get(e.key) === side);
+  const choose = (unit: Unit, outcome: Outcome) => {
+    const entries = unit.entries.filter((e) => choosable(e, outcome));
+    const on = entries.every((e) => picked.get(e.key) === outcome);
     const next = new Map(picked);
     unit.entries.forEach((e) => next.delete(e.key));
-    if (!on) keys.forEach((e) => next.set(e.key, side));
+    if (!on) entries.forEach((e) => next.set(e.key, outcome));
     setPicked(next);
   };
-  const apply = async (entries: object[]) => {
+  const apply = async () => {
+    const entries = found!.entries.filter((e) => picked.has(e.key)).map((e) => ({ ...e, use: picked.get(e.key) }));
     setBusy(true);
     setError("");
-    setDeleting(null);
     try {
       const report = await call<{ skipped: SyncNote[] }>("sync.apply", { peer, entries });
       if (selected.current !== peer) return;
@@ -143,18 +197,27 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
       setBusy(false);
     }
   };
-  const chosen = () => found!.entries.filter((e) => picked.has(e.key)).map((e) => ({ ...e, use: picked.get(e.key) }));
-  const effects = (found?.entries ?? []).filter((e) => picked.has(e.key)).map((e) => effect(e, picked.get(e.key)!));
-  const toHere = effects.filter((e) => e.endsWith(" here")).length;
-  const deletions = effects.filter((e) => e.startsWith("delete")).length;
-  const summary = effects.length
-    ? `${toHere} changed here, ${effects.length - toHere} on ${name}${deletions ? `, ${deletions} of them deleted` : ""}. What is replaced is kept.`
-    : `Pick per entry whose version both computers get.`;
+
+  const chosen = (found?.entries ?? []).filter((e) => picked.has(e.key));
+  const total = { here: { changed: 0, deleted: 0 }, there: { changed: 0, deleted: 0 } };
+  for (const e of chosen)
+    for (const side of ["here", "there"] as const) {
+      const act = actions(e, picked.get(e.key)!)[side];
+      if (act === "deleted") total[side].deleted++;
+      else if (act) total[side].changed++;
+    }
+  const count = (side: "here" | "there") => {
+    const { changed, deleted } = total[side];
+    return `${names[side]}: ${changed ? `${changed} changed` : ""}${changed && deleted ? ", " : ""}${deleted ? `${deleted} deleted` : ""}${changed || deleted ? "" : "no change"}`;
+  };
+  const changes = new Set(chosen.map((e) => all.find((u) => u.entries.includes(e))?.id)).size;
+  const deletes = total.here.deleted + total.there.deleted;
+  const short = SHORT(names);
 
   return (
-    <Dialog title="Compare setup" onClose={closeDialog} className="h-160 w-240">
+    <Dialog title="Compare setup" onClose={closeDialog} className="h-[min(52rem,calc(100vh-4rem))] w-[min(76rem,calc(100vw-4rem))]">
       <div className="flex shrink-0 items-center gap-3 border-b border-line px-3 py-2">
-        {peers.length > 1 && <Select label="Computer" value={peer!} options={peers.map((p) => ({ value: p.id, text: p.name }))} onChange={setPeer} />}
+        {peers.length > 1 && <Select label="Compare with" value={peer!} options={peers.map((p) => ({ value: p.id, text: p.name }))} onChange={setPeer} />}
         <TextField aria-label="Search setup" className="min-w-0 flex-1" placeholder="Search" value={search} onChange={(e) => setSearch(e.currentTarget.value)} />
         <div className="w-80">
           <Choice
@@ -170,7 +233,17 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
         </div>
         <IconButton label="Compare again" icon={RefreshCw} onClick={load} />
       </div>
-      {connected && <p data-connected className="m-0 shrink-0 border-b border-line px-3 py-1.5 text-sm text-ok">Connected to {connected}. Nothing is copied until you pick it.</p>}
+      {compared && (
+        <p data-help className="m-0 shrink-0 border-b border-line px-3 py-1.5 text-sm text-ink-muted">
+          <strong className="font-semibold text-ink">{names.here}</strong> ({host?.computer ?? "this one"}) and <strong className="font-semibold text-ink">{names.there}</strong>. For each entry choose what both
+          computers should have. Nothing changes until you press Apply.
+        </p>
+      )}
+      {connected && (
+        <p data-connected className="m-0 shrink-0 border-b border-line px-3 py-1.5 text-sm text-ok">
+          Connected to {connected}. Nothing is copied until you choose it.
+        </p>
+      )}
       {error && <p className="m-0 shrink-0 border-b border-line px-3 py-1.5 text-sm text-danger">{error}</p>}
       {!peer && <p className="m-0 shrink-0 border-b border-line px-3 py-1.5 text-sm text-ink-muted">No other computer yet. This is what was detected here.</p>}
       {skipped.length > 0 && (
@@ -188,9 +261,9 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
             <IgnoredList title="Found here, stays here" list={ignored(found?.ignored ?? [])} />
             {compared &&
               (found!.theirIgnored ? (
-                <IgnoredList title={`Found on ${name}, stays there`} list={ignored(found!.theirIgnored)} />
+                <IgnoredList title={`Found on ${other}, stays there`} list={ignored(found!.theirIgnored)} />
               ) : (
-                <p className="px-3 text-sm text-ink-muted">{name} does not report this yet. Update shellrunner there.</p>
+                <p className="px-3 text-sm text-ink-muted">{other} does not report this yet. Update shellrunner there.</p>
               ))}
             <p className="px-3 text-sm text-ink-muted">Logins, history, hooks, the status line and other settings are never synced.</p>
           </div>
@@ -215,32 +288,31 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
                             {category} · {rows.length}
                           </SectionLabel>
                           {rows.map((unit) => {
-                            const plan = planned(unit, picked, name ?? "");
+                            const outcome = pickedOutcome(unit, picked);
+                            const entry = lead(unit);
                             return (
-                              <div key={unit.id} data-unit={unit.id} className={cn("flex h-8 items-center gap-1 pr-2", open === unit.id ? "cursor-bar bg-selected" : "hover:bg-hover")}>
-                                <button type="button" className="flex h-full min-w-0 flex-1 items-center gap-2 pl-3 text-left focus-ring" onClick={() => (setOpen(unit.id), setDeleting(null))}>
+                              <button
+                                key={unit.id}
+                                type="button"
+                                data-unit={unit.id}
+                                data-picked={outcome ?? ""}
+                                className={cn("flex w-full flex-col items-stretch gap-0.5 px-3 py-1.5 text-left focus-ring", open === unit.id ? "cursor-bar bg-selected" : "hover:bg-hover")}
+                                onClick={() => setOpen(unit.id)}
+                              >
+                                <span className="flex items-baseline gap-2">
                                   <span className="min-w-0 flex-1 truncate">{unit.name}</span>
-                                  {compared && <span className={cn("shrink-0 text-xs", plan ? (plan.deletes ? "font-semibold text-danger" : "font-semibold text-accent") : TONE[unit.status])}>{plan?.text ?? unitStatus(unit)}</span>}
-                                </button>
-                                {compared &&
-                                  (["theirs", "mine"] as const).map((side) => {
-                                    const can = unit.entries.some((e) => choosable(e, side));
-                                    const on = can && unit.entries.filter((e) => choosable(e, side)).every((e) => picked.get(e.key) === side);
-                                    const label = side === "theirs" ? `Use ${name}'s ${unit.name}` : `Use this computer's ${unit.name}`;
-                                    return (
-                                      <IconButton
-                                        key={side}
-                                        label={label}
-                                        icon={side === "theirs" ? ArrowLeft : ArrowRight}
-                                        size="xs"
-                                        aria-pressed={on}
-                                        disabled={!can}
-                                        className={cn(on && "bg-accent/20 text-accent")}
-                                        onClick={() => choose(unit, side)}
-                                      />
-                                    );
-                                  })}
-                              </div>
+                                  {compared && (
+                                    <span data-chosen className={cn("shrink-0 text-xs font-semibold", outcome === "none" ? "text-danger" : outcome ? "text-accent" : "text-ink-faint")}>
+                                      {outcome === "mixed" ? "Mixed" : outcome ? short[outcome] : unit.status === "same" ? "Same" : "Not chosen"}
+                                    </span>
+                                  )}
+                                </span>
+                                {compared && unit.status !== "same" && (
+                                  <span className="truncate text-xs text-ink-muted">
+                                    {unit.status === "blocked" ? "Cannot sync" : `${names.here}: ${held(entry, "here")} · ${names.there}: ${held(entry, "there")}`}
+                                  </span>
+                                )}
+                              </button>
                             );
                           })}
                         </Fragment>
@@ -254,32 +326,35 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
             <div className="min-w-0 flex-1 overflow-y-auto scroll-thin">
               {opened ? (
                 <>
-                  {compared && (
-                    <div className="flex items-center gap-2 border-b border-line px-3 py-1.5">
-                      <span className="min-w-0 flex-1 truncate font-semibold">{opened.name}</span>
-                      <Button
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => (deleting === opened.id ? apply(opened.entries.map((e) => ({ ...e, use: "none" }))) : setDeleting(opened.id))}
-                      >
-                        {deleting === opened.id ? "Really delete on both?" : "Delete on both"}
-                      </Button>
-                    </div>
-                  )}
-                  {opened.entries.filter((e) => filter === "all" || !compared || e.status !== "same").map((e) => <EntryDetail key={e.key} entry={e} peer={compared ? peer : undefined} />)}
+                  <header className="flex items-baseline gap-2 border-b border-line px-3 py-2">
+                    <span className="min-w-0 flex-1 truncate font-semibold">{opened.name}</span>
+                    <span className="text-xs text-ink-muted">{opened.category}</span>
+                  </header>
+                  {compared && <Outcomes unit={opened} picked={picked} names={names} busy={busy} onChoose={(o) => choose(opened, o)} />}
+                  {opened.entries
+                    .filter((e) => filter === "all" || !compared || e.status !== "same" || opened.status === "same")
+                    .map((e) => (
+                      <EntryDetail key={e.key} entry={e} peer={compared ? peer : undefined} names={names} />
+                    ))}
                 </>
               ) : (
-                <p className="px-3 text-sm text-ink-muted">Select an entry to see it.</p>
+                <p className="px-3 py-2 text-sm text-ink-muted">Select an entry to compare it and to choose what both computers get.</p>
               )}
             </div>
           </>
         )}
       </div>
       <footer className="flex shrink-0 items-center gap-3 border-t border-line px-3 py-2.5">
-        <span className="min-w-0 flex-1 text-sm text-ink-muted">{compared ? summary : `${found?.entries.length ?? 0} entries detected`}</span>
+        <span data-summary className={cn("min-w-0 flex-1 text-sm", deletes ? "text-danger" : "text-ink-muted")}>
+          {compared
+            ? chosen.length
+              ? `${count("here")} · ${count("there")}. What is replaced or deleted is kept as a backup.`
+              : "Nothing chosen yet."
+            : `${found?.entries.length ?? 0} entries detected`}
+        </span>
         <Button onClick={closeDialog}>Close</Button>
-        <Button variant="primary" disabled={!compared || busy || !picked.size} onClick={() => apply(chosen())}>
-          Sync selected ({picked.size})
+        <Button variant="primary" disabled={!compared || busy || !chosen.length} onClick={apply}>
+          Apply {changes} {changes === 1 ? "change" : "changes"}
         </Button>
       </footer>
     </Dialog>
