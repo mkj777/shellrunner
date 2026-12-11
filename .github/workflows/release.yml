@@ -123,7 +123,7 @@ jobs:
           kill $pid
 
   publish:
-    needs: build
+    needs: [draft, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -147,8 +147,9 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ID: ${{ needs.draft.outputs.id }}
         shell: bash
-        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+        run: gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$ID" -F draft=false -f make_latest=true
 
       - name: Live check (installed apps see the new version)
         shell: pwsh

@@ -343,7 +343,7 @@ impl Core {
                 .as_ref()
                 .is_some_and(|(c, until)| c == code && now < *until);
             if !valid {
-                self.remote.wrong_codes += 1;
+                self.remote.wrong_codes = self.remote.wrong_codes.saturating_add(1);
                 if self.remote.wrong_codes >= CODE_TRIES {
                     self.remote.code = None;
                 }

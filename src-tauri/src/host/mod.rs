@@ -738,6 +738,7 @@ impl Core {
                 );
             }
             Msg::Disconnect(client) => {
+                self.leave_peers(client);
                 self.stop_driving(client, None);
                 if let Some(c) = self.clients.remove(&client) {
                     self.left(c.device);

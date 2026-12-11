@@ -386,6 +386,31 @@ impl Core {
         }
     }
 
+    /// Lets go of the other computers' terminals that only this client showed.
+    pub(super) fn leave_peers(&mut self, client: u64) {
+        let Some(c) = self.clients.get_mut(&client) else {
+            return;
+        };
+        let shown: Vec<String> = c
+            .attached
+            .iter()
+            .filter(|t| there(t).is_some())
+            .cloned()
+            .collect();
+        c.attached.retain(|t| there(t).is_none());
+        for tab in shown {
+            if self.clients.values().any(|c| c.attached.contains(&tab)) {
+                continue;
+            }
+            let Some((id, theirs)) = there(&tab) else {
+                continue;
+            };
+            if let Some(peer) = self.peers.get(id) {
+                drop(peer.handle.request("term.detach", json!({"tab": theirs})));
+            }
+        }
+    }
+
     /// An event for the windows of this computer.
     pub(super) fn tell_windows(&self, name: &str, data: Value) {
         let frame = Frame::Json(json!({"event": name, "data": data}));

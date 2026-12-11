@@ -66,7 +66,10 @@ function onEvent(name: string, data: any) {
 
 async function link(): Promise<{ version: string }> {
   await connect({ event: onEvent, output: (tab, data) => terminals.output(tab, data) });
-  return call("hello", { protocol: PROTOCOL, client: "window" });
+  const hello = await call<{ version: string }>("hello", { protocol: PROTOCOL, client: "window" });
+  terminals.reset();
+  focus.reported = undefined;
+  return hello;
 }
 
 async function load() {
@@ -82,8 +85,6 @@ async function restartHost() {
 async function reconnect() {
   if (reconnecting) return;
   reconnecting = true;
-  terminals.reset();
-  focus.reported = undefined;
   await new Promise((r) => setTimeout(r, 1000));
   try {
     await link();

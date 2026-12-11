@@ -86,10 +86,11 @@ export class TermView {
   readonly term: Terminal;
   private fit = new FitAddon();
   private opened = false;
-  private attached = false;
   private disposed = false;
   /** The size the host last reported, as `cols x rows`. */
   private hostSize = "";
+  /** The size that fitted into the pane at the last look. */
+  private paneSize = "";
   private fitQueued = false;
 
   constructor(private opts: TermOptions) {
@@ -162,7 +163,6 @@ export class TermView {
   private async attach() {
     try {
       await call("term.attach", { tab: this.tab });
-      this.attached = true;
       this.fitNow();
     } catch (e) {
       this.term.write(`\r\n\x1b[31m${e}\x1b[0m\r\n`);
@@ -187,13 +187,17 @@ export class TermView {
     });
   }
 
-  /** Asks for the size of this pane; `claim` when the user works here. */
-  private fitNow(claim = document.hasFocus()) {
+  /** Asks for the size of this pane; `claim` when the user works here, by default when they resized it. */
+  private fitNow(claim?: boolean) {
     if (this.disposed || !this.opened) return;
     this.snapCells();
     if (!this.el.offsetWidth || !this.el.offsetHeight) return;
     const fits = this.fit.proposeDimensions();
-    if (!fits || !fits.cols || !fits.rows || `${fits.cols}x${fits.rows}` === this.hostSize) return;
+    if (!fits || !fits.cols || !fits.rows) return;
+    const size = `${fits.cols}x${fits.rows}`;
+    claim ??= size !== this.paneSize && document.hasFocus();
+    this.paneSize = size;
+    if (size === this.hostSize) return;
     call("term.resize", { tab: this.tab, cols: fits.cols, rows: fits.rows, claim }).catch(() => {});
   }
 
@@ -262,7 +266,7 @@ export class TermView {
     if (this.disposed) return;
     this.disposed = true;
     live.delete(this);
-    if (this.attached) call("term.detach", { tab: this.tab }).catch(() => {});
+    if (this.opened) call("term.detach", { tab: this.tab }).catch(() => {});
     this.term.dispose();
     this.el.remove();
   }

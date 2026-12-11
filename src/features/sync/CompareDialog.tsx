@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, RefreshCw } from "lucide";
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { closeDialog, useApp } from "../../app/store";
 import { CATEGORIES, choosable, effect, statusText, suggested, TOOLS, units, type Side, type Status, type Unit } from "../../domain/setup";
 import type { Comparison, Ignored, SyncNote } from "../../domain/types";
@@ -81,24 +81,31 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
   const [busy, setBusy] = useState(true);
   const name = peers.find((p) => p.id === peer)?.name ?? "the other computer";
 
+  const latest = useRef(0);
+
   const load = useCallback(async () => {
+    const run = ++latest.current;
     setBusy(true);
     setError("");
     try {
       const next = await call<Comparison>("sync.compare", { peer }).catch(async (e) => {
-        setError(String(e));
+        if (run === latest.current) setError(String(e));
         return call<Comparison>("sync.compare", {});
       });
+      if (run !== latest.current) return;
       if (next.error) setError(next.error);
       setFound(next);
       setPicked(new Map(next.entries.filter(suggested).map((e) => [e.key, "theirs" as const])));
     } catch (e) {
+      if (run !== latest.current) return;
       setError(String(e));
     }
     setBusy(false);
   }, [peer]);
   useEffect(() => {
     setSkipped([]);
+    setFound(null);
+    setPicked(new Map());
     load();
   }, [load]);
 
