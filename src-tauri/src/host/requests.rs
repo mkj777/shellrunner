@@ -1,4 +1,5 @@
 use serde_json::{json, Value};
+use std::time::{Duration, Instant};
 
 use super::{Core, Watched};
 use crate::bus;
@@ -765,11 +766,41 @@ impl Core {
                     .collect();
                 Ok(json!({"version": env!("CARGO_PKG_VERSION"), "agents": agents}))
             }
-            "host.shutdown" => {
-                self.stop = true;
+            "host.shutdown" | "background.restart_host" => {
+                self.stop_at = Some(Instant::now() + Duration::from_millis(300));
                 ok
             }
+            "background.quit" => {
+                self.quit_all = true;
+                self.stop_at = Some(Instant::now() + Duration::from_millis(300));
+                ok
+            }
+            "background.status" => Ok(self.background_status()),
             _ => Err(format!("Unknown method {method}")),
         }
+    }
+}
+
+impl Core {
+    /// Both background processes, as the settings and the command line show them.
+    fn background_status(&self) -> Value {
+        let agents = self
+            .terms
+            .keys()
+            .filter(|id| self.layout.tabs.get(*id).is_some_and(|t| t.agent.is_some()))
+            .count();
+        let keeper = crate::keeper::status().unwrap_or_else(|e| json!({"error": e}));
+        json!({
+            "host": {
+                "version": env!("CARGO_PKG_VERSION"),
+                "pid": std::process::id(),
+                "since": self.since,
+                "terminals": self.terms.len(),
+                "agents": agents,
+                "stays": self.needed(),
+            },
+            "keeper": keeper,
+            "error": self.keeper_error,
+        })
     }
 }

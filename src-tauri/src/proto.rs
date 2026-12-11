@@ -100,13 +100,20 @@ pub struct Client {
     next: u64,
     pub events: VecDeque<Value>,
     pub output: HashMap<String, Vec<u8>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
 }
 
 impl Client {
     pub async fn connect(endpoint: &str) -> std::io::Result<Client> {
         let (mut read, writer) = tokio::io::split(open_endpoint(endpoint).await?);
         let (tx, reader) = tokio::sync::mpsc::unbounded_channel();
-        tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             while let Ok(frame) = read_frame(&mut read).await {
                 if tx.send(frame).is_err() {
                     break;
@@ -119,6 +126,7 @@ impl Client {
             next: 0,
             events: VecDeque::new(),
             output: HashMap::new(),
+            task,
         })
     }
 

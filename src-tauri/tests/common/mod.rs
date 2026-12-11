@@ -101,6 +101,12 @@ impl Host {
         }
     }
 
+    /// Ends the host and the keeper with every terminal, as a reboot does.
+    pub fn reboot(&mut self) {
+        self.kill();
+        let _ = self.command().arg("quit").output();
+    }
+
     pub fn log(&self) -> String {
         std::fs::read_to_string(self.root.join("host.log")).unwrap_or_default()
     }
@@ -302,6 +308,7 @@ Write-Host 'FAKE CLAUDE BYE'
 impl Drop for Host {
     fn drop(&mut self) {
         self.kill();
+        let _ = self.command().arg("quit").output();
         for _ in 0..20 {
             if std::fs::remove_dir_all(&self.root).is_ok() {
                 break;

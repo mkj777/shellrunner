@@ -18,11 +18,12 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::accounts::Account;
 use crate::bus::{self, Bus};
 use crate::input::Input;
+use crate::keeper::Pty;
 use crate::model::{self, Kind, Layout, Tab};
 use crate::proto::Frame;
 use crate::screen::{Screen, Signal};
 use crate::settings::Settings;
-use crate::term::{Pty, PtyEvent, Spawn};
+use crate::term::{PtyEvent, Spawn};
 
 const COLS: u16 = 80;
 const ROWS: u16 = 24;
@@ -151,6 +152,15 @@ pub struct Core {
     ticks: u64,
     set_up: Vec<(String, bool)>,
     stop: bool,
+    /// When the host was asked to end, so that the answer gets out first.
+    stop_at: Option<Instant>,
+    /// Ends the terminals and the keeper too.
+    quit_all: bool,
+    since: f64,
+    idle_since: Option<Instant>,
+    /// The terminals the keeper held when the host started.
+    held: HashMap<String, bool>,
+    keeper_error: Option<String>,
 }
 
 fn state_file(name: &str) -> PathBuf {
@@ -186,11 +196,21 @@ impl Core {
             announced: HashSet::new(),
             sync: Default::default(),
             stop: false,
+            stop_at: None,
+            quit_all: false,
+            since: bus::now(),
+            idle_since: None,
+            held: HashMap::new(),
+            keeper_error: None,
         }
     }
 
     fn start(&mut self) {
         self.bus.clean(Duration::from_secs(3 * 86_400));
+        match crate::keeper::connect(&self.runtime) {
+            Ok(_) => self.held = crate::keeper::held().into_iter().collect(),
+            Err(e) => self.keeper_error = Some(e),
+        }
         let tabs: Vec<(String, Tab)> = self
             .layout
             .tabs
@@ -200,6 +220,11 @@ impl Core {
             .collect();
         for (id, tab) in tabs {
             self.open_term(&id, tab.agent.is_some());
+        }
+        for (stray, _) in std::mem::take(&mut self.held) {
+            if let Ok(link) = crate::keeper::link() {
+                let _ = link.request("kill", json!({"tab": stray}));
+            }
         }
         self.sync_live();
         if self.settings.consented {
@@ -239,6 +264,14 @@ impl Core {
             .map(|a| a.config_dir.clone())
             .unwrap_or_else(|| self.config_dir(&tab.account));
         let cwd = crate::term::start_folder(&tab.cwd);
+        if self.held.remove(id) == Some(true) && self.adopt_term(id) {
+            return;
+        }
+        if self.held.contains_key(id) {
+            if let Ok(link) = crate::keeper::link() {
+                let _ = link.request("kill", json!({"tab": id}));
+            }
+        }
         let mut term = Term::new();
         term.resume = resume;
         if let Some(mut stale) = self.bus.pane(id) {
@@ -258,6 +291,7 @@ impl Core {
                 config_dir: account.as_deref().map(std::path::Path::new),
                 pane: id,
                 bus: &self.bus.dir,
+                env: &[],
             },
             move |event| {
                 let _ = events.send(Msg::Pty {
@@ -275,6 +309,61 @@ impl Core {
         }
         self.terms.insert(id.to_string(), term);
         self.state_dirty = true;
+    }
+
+    /// Takes over a terminal that kept running while the host was away.
+    fn adopt_term(&mut self, id: &str) -> bool {
+        let events = self.tx.clone();
+        let name = id.to_string();
+        let Ok((pty, held)) = Pty::adopt(id, move |event| {
+            let _ = events.send(Msg::Pty {
+                tab: name.clone(),
+                event,
+            });
+        }) else {
+            return false;
+        };
+        if !held.alive {
+            return false;
+        }
+        let mut term = Term::new();
+        term.ready = true;
+        term.screen = Screen::new(held.cols, held.rows);
+        let signals = term.screen.feed(&held.replay);
+        term.screen.take_replies();
+        term.pty = Some(pty);
+        let full_screen = term.screen.alternate();
+        self.terms.insert(id.to_string(), term);
+        for signal in signals {
+            if matches!(signal, Signal::Cwd(_) | Signal::Title(_)) {
+                self.signal(id, signal);
+            }
+        }
+        if full_screen {
+            self.nudge(id, held.cols, held.rows);
+        }
+        self.state_dirty = true;
+        true
+    }
+
+    /// Makes a full-screen program draw itself again by resizing its terminal one row and back.
+    fn nudge(&mut self, id: &str, cols: u16, rows: u16) {
+        let Some(term) = self.terms.get_mut(id) else {
+            return;
+        };
+        let Some(pty) = term.pty.as_ref() else {
+            return;
+        };
+        pty.resize(cols, rows.saturating_sub(1).max(2));
+        let (tx, tab) = (self.tx.clone(), id.to_string());
+        self.runtime.spawn(async move {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            let _ = tx.send(Msg::Run(Box::new(move |core| {
+                if let Some(pty) = core.terms.get(&tab).and_then(|t| t.pty.as_ref()) {
+                    pty.resize(cols, rows);
+                }
+            })));
+        });
     }
 
     /// The `CLAUDE_CONFIG_DIR` of an account; none for the default one.
@@ -674,9 +763,38 @@ impl Core {
         }
     }
 
+    /// Whether anything still needs this host: a window, a phone, a terminal, a group,
+    /// remote access or start at login.
+    fn needed(&self) -> Option<&'static str> {
+        if !self.clients.is_empty() {
+            Some("a window or device is connected")
+        } else if !self.terms.is_empty() {
+            Some("terminals are running")
+        } else if self.settings.remote {
+            Some("remote access is on")
+        } else if !self.devices.group.me.is_empty() {
+            Some("this computer is in a group")
+        } else if self.settings.autostart && !crate::paths::is_isolated() {
+            Some("start at login is on")
+        } else {
+            None
+        }
+    }
+
     fn tick(&mut self) {
         self.ticks += 1;
         let now = bus::now();
+        if self.needed().is_some() {
+            self.idle_since = None;
+        } else {
+            let since = *self.idle_since.get_or_insert_with(Instant::now);
+            if since.elapsed() >= Duration::from_secs(crate::paths::idle_secs()) {
+                self.stop = true;
+            }
+        }
+        if self.stop_at.is_some_and(|at| Instant::now() >= at) {
+            self.stop = true;
+        }
         let tabs: Vec<String> = self.terms.keys().cloned().collect();
         for tab in &tabs {
             self.type_queued(tab, now);
@@ -780,10 +898,8 @@ impl Core {
             }
         }
         self.save();
-        for term in self.terms.values_mut() {
-            if let Some(pty) = term.pty.as_mut() {
-                pty.kill();
-            }
+        if self.quit_all {
+            crate::keeper::quit();
         }
     }
 }

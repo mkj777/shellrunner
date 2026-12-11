@@ -187,7 +187,7 @@ async fn everything_comes_back_after_a_restart_and_waits_for_the_user() {
         tokio::time::sleep(Duration::from_millis(1500)).await;
         (tab, session)
     };
-    h.kill();
+    h.reboot();
     h.run();
     let end = std::time::Instant::now() + Duration::from_secs(60);
     while h.claude_calls().len() < 2 {
@@ -211,7 +211,7 @@ async fn a_session_that_cannot_be_resumed_leaves_a_shell_and_says_why() {
         tokio::time::sleep(Duration::from_millis(1500)).await;
         tab
     };
-    h.kill();
+    h.reboot();
     std::fs::remove_dir_all(h.home().join(".claude/projects")).unwrap();
     h.run();
     let mut c = h.connect().await;
@@ -233,7 +233,7 @@ async fn an_agent_the_user_ended_is_not_resumed() {
         tokio::time::sleep(Duration::from_secs(5)).await;
         tab
     };
-    h.kill();
+    h.reboot();
     h.run();
     let mut c = h.connect().await;
     expect_text(&mut c, &tab, "> ").await;

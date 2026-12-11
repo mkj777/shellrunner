@@ -8,7 +8,7 @@ pub enum PtyEvent {
     Exit(Option<u32>),
 }
 
-pub struct Pty {
+pub struct LocalPty {
     master: Box<dyn MasterPty + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
     input: Sender<Vec<u8>>,
@@ -22,6 +22,8 @@ pub struct Spawn<'a> {
     pub config_dir: Option<&'a Path>,
     pub pane: &'a str,
     pub bus: &'a Path,
+    /// The environment of the program that asked, laid over the keeper's own.
+    pub env: &'a [(String, String)],
 }
 
 fn pty_size(cols: u16, rows: u16) -> PtySize {
@@ -163,10 +165,16 @@ fn search_path(system: Option<&std::ffi::OsStr>) -> std::ffi::OsString {
     std::env::join_paths(paths).unwrap_or(own)
 }
 
-impl Pty {
+impl LocalPty {
     /// Starts the system's shell; its output and end are sent to `on`.
-    pub fn spawn(s: &Spawn, on: impl Fn(PtyEvent) + Send + Clone + 'static) -> Result<Pty, String> {
+    pub fn spawn(
+        s: &Spawn,
+        on: impl Fn(PtyEvent) + Send + Clone + 'static,
+    ) -> Result<LocalPty, String> {
         let mut cmd: CommandBuilder = shell::command();
+        for (name, value) in s.env {
+            cmd.env(name, value);
+        }
         cmd.cwd(s.cwd);
         #[cfg(windows)]
         cmd.env("PATH", search_path(cmd.get_env("PATH")));
@@ -221,7 +229,7 @@ impl Pty {
             let code = child.wait().ok().map(|s| s.exit_code());
             on(PtyEvent::Exit(code));
         });
-        Ok(Pty {
+        Ok(LocalPty {
             master: pair.master,
             killer,
             input,
