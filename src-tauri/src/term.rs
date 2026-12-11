@@ -274,17 +274,20 @@ pub fn command_line(
         if let Some(c) = cwd {
             out.push_str(&format!("cd {} && ", q(c)));
         }
+        // The prompt hook restores the Claude folder from SHELLRUNNER_ACCOUNT.
+        let also = (var == "CLAUDE_CONFIG_DIR").then_some("SHELLRUNNER_ACCOUNT");
+        let vars = [var].into_iter().chain(also);
         match value {
-            Some(v) => out.push_str(&format!("{var}={} ", q(v))),
-            None => out.push_str(&format!("(unset {var} && ")),
+            Some(v) => {
+                let set: Vec<String> = vars.map(|n| format!("{n}={}", q(v))).collect();
+                out.push_str(&format!("export {} && ", set.join(" ")));
+            }
+            None => out.push_str(&format!("unset {} && ", vars.collect::<Vec<_>>().join(" "))),
         }
         out.push_str(program);
         for a in args {
             out.push(' ');
             out.push_str(&q(a));
-        }
-        if value.is_none() {
-            out.push(')');
         }
     }
     out
@@ -313,10 +316,12 @@ mod tests {
                 Some("/Users/m/.claude2"),
                 &argv()
             ),
-            r#"cd '/Users/m/p q' && CLAUDE_CONFIG_DIR='/Users/m/.claude2' claude '--resume' 'abc-123' 'it'\''s "done" next'"#
+            r#"cd '/Users/m/p q' && export CLAUDE_CONFIG_DIR='/Users/m/.claude2' SHELLRUNNER_ACCOUNT='/Users/m/.claude2' && claude '--resume' 'abc-123' 'it'\''s "done" next'"#
         );
         let cleared = command_line(false, None, "CODEX_HOME", None, &argv());
-        assert!(cleared.starts_with("(unset CODEX_HOME && claude") && cleared.ends_with("')"));
+        assert!(cleared.starts_with("unset CODEX_HOME && claude"));
+        let default = command_line(false, None, "CLAUDE_CONFIG_DIR", None, &argv());
+        assert!(default.starts_with("unset CLAUDE_CONFIG_DIR SHELLRUNNER_ACCOUNT && claude"));
     }
 
     #[test]
