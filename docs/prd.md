@@ -85,6 +85,9 @@ crashes.
       Unix socket on macOS)
 - [ ] After closing or killing the window, every terminal is still running and shows its scrollback
       and an intact full-screen interface when the window opens again
+- [ ] Updating the app (installer or auto-update) and starting a newer version leaves every terminal
+      running; the host runs from its own copy under another name than the app, so the installer
+      neither closes nor blocks it
 - [ ] Checks pass
 - [ ] Verified in the app
 
@@ -131,6 +134,29 @@ crashes.
 - [ ] If the window is not in front, a system notification appears
 - [ ] Checks pass
 - [ ] Verified in the app
+
+#### US-026: Developing shellrunner inside an installed shellrunner
+**Description:** As the developer, I want to work on shellrunner in the installed app and run my
+changes next to it, so that building, testing and crashing the development copy never touches my
+real terminals.
+
+**Acceptance Criteria:**
+- [ ] A development build (`pnpm tauri dev`, `cargo test`, the end-to-end tests) and the installed
+      app share nothing they could collide on: data folder, session host and its copy, pipe or
+      socket, remote port, window data and start-at-login are separate; tests use their own folders
+- [ ] Rebuilding, restarting or killing the development copy never ends a terminal, an agent
+      session or the session host of the installed app, and the other way round
+- [ ] The installed app and a development build can both be on, also in one tailnet, without taking
+      each other's port or answering for each other's group
+- [ ] What both must share, the hooks and the MCP entry in the accounts, works with either build: the
+      helper they point to speaks the same protocol as every host that is still running
+- [ ] Rust, Cargo or frontend files may be edited from a terminal of the installed app; the
+      installer of a new version does not close a development build that is running, and the
+      development build does not block the installer
+- [ ] Documented in the README (Development)
+- [ ] Checks pass
+- [ ] Verified in the app: terminal of the installed app open, development build started, rebuilt
+      and killed, terminal still there; installer run over the installed app, terminal still there
 
 ### Milestone 2: Accounts and limits
 
@@ -329,14 +355,31 @@ computer without copying them.
       switch, off until switched on
 - [ ] With more than two computers, the comparison is with one chosen computer of the group and writes
       only there and here; syncing automatically pulls from every computer that is on
-- [ ] A comparison lists every entry of both computers with what differs, can be searched and
-      filtered, and shows both versions side by side as a diff; the values of `env` and `headers`
-      of MCP servers are masked
+- [ ] A comparison lists every entry of both computers with what differs and can be searched and
+      filtered; the values of `env` and `headers` of MCP servers are masked
 - [ ] Claude Code and Codex are listed apart, each with its icon
-- [ ] Per entry the user picks whose version both computers get, or deletes it on both; replacing
-      and deleting reach the other computer too
+- [ ] Every entry has exactly three outcomes, written in words and never as arrows or "add": "Take
+      this computer's version", "Take <name>'s version" (named after the other computer) and "Delete
+      on both". Whichever is chosen, both computers end the same; replacing and deleting reach the
+      other computer too
+- [ ] An outcome that does not fit the entry says what it does instead: where the other computer
+      has no such entry, taking this computer's version reads "Copy to <name>", and taking the other's
+      reads "Delete here"; one that cannot be chosen is disabled and says why
+- [ ] The list shows for each entry what each computer has, under the computers' names ("This
+      computer" and the other's): the entry, a different version, a newer version, or "missing"; a
+      colour is never the only carrier of this
+- [ ] A chosen outcome shows on its row, before anything is applied, what each computer ends with
+      (for example "This computer: replaced, <name>: unchanged"); one click chooses, a second click
+      on the same outcome undoes it
+- [ ] The diff names both computers over its two sides, aligns equal lines and marks lines that
+      only one side has, with a legend that says "Only on <name>" (never a bare red or green) and a
+      count of added and removed lines; for an entry that only one computer has, it says so instead
+      of showing a diff against nothing
+- [ ] The footer says what Apply will do, per computer ("3 changed here, 2 on <name>, 1 deleted on
+      both") and that what is replaced is kept; Apply is named after that ("Apply 6 changes")
 - [ ] Only what the user selects is changed; deletions and entries changed on both sides are never
-      preselected; an entry that changed since the comparison is left alone
+      preselected; entries that are new or changed only on the other computer are preselected as
+      "Take <name>'s version" and visibly so; an entry that changed since the comparison is left alone
 - [ ] Line ends and a byte order mark alone are no difference
 - [ ] The comparison shows what was detected and what was found but is not synced, with the reason,
       also without a second computer
@@ -356,6 +399,10 @@ computer without copying them.
 - [ ] Nothing is written through a link; the content of a linked skill is sent
 - [ ] A change reaches every Claude account of the receiving computer that has not changed it itself
 - [ ] Phones cannot read any of it
+- [ ] Checked once with a real skill folder (several files), a plugin with its marketplace and an MCP
+      server, for Claude Code and for Codex: made on one computer, compared, taken over on the other,
+      changed there, taken back, and deleted on both; between Windows and macOS (the Mac is reached
+      through the Mac's own shellrunner agent)
 - [ ] Checks pass
 - [ ] Verified in the app
 
@@ -452,6 +499,8 @@ squeezed terminal.
 | FR-21 | Own devices form one group: a code adds a device to all of it, and computers show whether the others are online |
 | FR-22 | The terminals of another computer in the group can be used from this one, in the size of whoever uses them |
 | FR-23 | Instructions, agents, skills, plugins and MCP servers of Claude Code and Codex are synced between the computers of a group, after consent |
+| FR-24 | A comparison of setups always names both computers and offers three outcomes per entry: take this computer's version, take the other's, delete on both |
+| FR-25 | A development build and an installed shellrunner can run side by side without sharing data, host, port or window data; neither's terminals end because of the other |
 
 ## 5. Non-Goals
 
