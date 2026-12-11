@@ -129,6 +129,12 @@ impl Host {
         }
     }
 
+    /// Runs a command of the program, such as `status`, and returns what it printed.
+    pub fn cli(&self, args: &[&str]) -> String {
+        let out = self.command().args(args).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
     /// Runs the agent helper (hook or MCP server) as a pane would.
     pub fn helper(&self, args: &[&str], pane: &str, input: &str) -> String {
         let mut child = self
@@ -456,4 +462,73 @@ pub fn device(of: char, name: &str, kind: &str) -> Device {
     let sig = identity::sign(&secret, &signed).unwrap();
     let member = json!({"id": id, "name": name, "kind": kind, "key": key, "rev": 1, "address": "", "sig": sig});
     Device { secret, id, member }
+}
+
+/// Whether a process with this id still runs.
+pub fn alive(pid: u64) -> bool {
+    #[cfg(windows)]
+    {
+        let out = Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).contains(&pid.to_string())
+    }
+    #[cfg(unix)]
+    {
+        Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .output()
+            .is_ok_and(|o| o.status.success())
+    }
+}
+
+/// Waits until `check` holds, up to the given seconds.
+pub async fn eventually(seconds: u64, check: impl Fn() -> bool) -> bool {
+    let end = Instant::now() + Duration::from_secs(seconds);
+    while Instant::now() < end {
+        if check() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    check()
+}
+
+/// A line that prints `mark-2` without containing that text itself.
+pub fn print_mark() -> &'static str {
+    if cfg!(windows) {
+        "echo \"mark-$(1+1)\""
+    } else {
+        "echo \"mark-$((1+1))\""
+    }
+}
+
+pub fn set_kept() -> &'static str {
+    if cfg!(windows) {
+        "$env:KEPT = 'kept-value'"
+    } else {
+        "export KEPT=kept-value"
+    }
+}
+
+pub fn show_kept() -> &'static str {
+    if cfg!(windows) {
+        "echo \"got=$env:KEPT\""
+    } else {
+        "echo \"got=$KEPT\""
+    }
+}
+
+/// The process id of the shell in a terminal, as the background status reports it.
+pub async fn shell_pid(c: &mut Client, tab: &str) -> u64 {
+    let status = c.request("background.status", json!({})).await.unwrap();
+    status["keeper"]["terminals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["tab"] == tab)
+        .unwrap_or_else(|| panic!("the keeper does not hold {tab}: {status:#}"))["pid"]
+        .as_u64()
+        .unwrap()
 }

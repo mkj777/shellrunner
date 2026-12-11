@@ -1,0 +1,201 @@
+mod common;
+
+use common::*;
+use serde_json::json;
+use std::time::Duration;
+
+async fn marked_workspace(h: &Host, c: &mut shellrunner_lib::proto::Client) -> (String, u64) {
+    let (_, tab) = workspace(h, c).await;
+    type_line(c, &tab, set_kept()).await;
+    type_line(c, &tab, print_mark()).await;
+    expect_text(c, &tab, "mark-2").await;
+    let pid = shell_pid(c, &tab).await;
+    (tab, pid)
+}
+
+#[tokio::test]
+async fn the_status_names_both_background_processes() {
+    let h = Host::start();
+    let mut c = h.connect().await;
+    let (tab, pid) = marked_workspace(&h, &mut c).await;
+    let status = c.request("background.status", json!({})).await.unwrap();
+    for part in ["host", "keeper"] {
+        assert!(status[part]["pid"].as_u64().unwrap() > 0, "{status:#}");
+        assert!(status[part]["version"].is_string(), "{status:#}");
+        assert!(status[part]["since"].as_f64().unwrap() > 0.0, "{status:#}");
+    }
+    assert_ne!(status["host"]["pid"], status["keeper"]["pid"]);
+    assert_eq!(status["host"]["terminals"], 1);
+    assert!(status["keeper"]["protocol"].as_u64().is_some());
+    assert_eq!(status["keeper"]["terminals"][0]["tab"], json!(tab));
+    assert_eq!(status["keeper"]["terminals"][0]["pid"], json!(pid));
+}
+
+#[tokio::test]
+async fn a_killed_host_leaves_the_terminals_running() {
+    let mut h = Host::start();
+    let (tab, pid) = {
+        let mut c = h.connect().await;
+        marked_workspace(&h, &mut c).await
+    };
+    h.kill();
+    assert!(
+        eventually(2, || !alive(pid)).await.eq(&false),
+        "the shell must not end with the host"
+    );
+
+    h.run();
+    let mut c = h.connect().await;
+    until(&mut c, "the tab is back", |s| !s["tabs"][&tab].is_null()).await;
+    let before = expect_text(&mut c, &tab, "mark-2").await;
+    assert!(before.contains("mark-2"), "scrollback is replayed");
+    assert_eq!(shell_pid(&mut c, &tab).await, pid, "the same shell");
+    type_line(&mut c, &tab, show_kept()).await;
+    expect_text(&mut c, &tab, "got=kept-value").await;
+}
+
+#[tokio::test]
+async fn restarting_the_host_keeps_every_terminal() {
+    let mut h = Host::start();
+    let (tab, pid, old_host) = {
+        let mut c = h.connect().await;
+        let (tab, pid) = marked_workspace(&h, &mut c).await;
+        let before = c.request("background.status", json!({})).await.unwrap();
+        c.request("background.restart_host", json!({}))
+            .await
+            .unwrap();
+        (tab, pid, before["host"]["pid"].as_u64().unwrap())
+    };
+    assert!(
+        eventually(15, || !alive(old_host)).await,
+        "the old host ends"
+    );
+    assert!(alive(pid), "the shell goes on");
+
+    h.run();
+    let mut c = h.connect().await;
+    let status = c.request("background.status", json!({})).await.unwrap();
+    assert_ne!(status["host"]["pid"].as_u64().unwrap(), old_host);
+    assert_eq!(shell_pid(&mut c, &tab).await, pid);
+    type_line(&mut c, &tab, show_kept()).await;
+    expect_text(&mut c, &tab, "got=kept-value").await;
+}
+
+#[tokio::test]
+async fn a_full_screen_program_is_redrawn_after_the_host_restarts() {
+    let mut h = Host::start();
+    let (_, tab) = {
+        let mut c = h.connect().await;
+        let (ws, tab) = workspace(&h, &mut c).await;
+        let line = if cfg!(windows) {
+            "$e=[char]27; Write-Host -NoNewline \"$e[?1049h$e[2J$e[3;5HFULL-SCREEN$('-UI')\"; Start-Sleep 60"
+        } else {
+            "printf '\\033[?1049h\\033[2J\\033[3;5HFULL-SCREEN-UI'; sleep 60"
+        };
+        type_line(&mut c, &tab, line).await;
+        expect_text(&mut c, &tab, "FULL-SCREEN-UI").await;
+        (ws, tab)
+    };
+    h.kill();
+    h.run();
+    let mut c = h.connect().await;
+    c.request("term.attach", json!({"tab": tab})).await.unwrap();
+    assert!(
+        c.wait(Duration::from_secs(10), |c| {
+            c.output
+                .get(&tab)
+                .is_some_and(|o| String::from_utf8_lossy(o).contains("FULL-SCREEN-UI"))
+        })
+        .await
+    );
+}
+
+#[tokio::test]
+async fn host_shutdown_ends_only_the_host() {
+    let mut h = Host::start();
+    let (tab, pid) = {
+        let mut c = h.connect().await;
+        let marked = marked_workspace(&h, &mut c).await;
+        c.request("host.shutdown", json!({})).await.unwrap();
+        marked
+    };
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(alive(pid), "{tab} keeps running");
+    h.run();
+    let mut c = h.connect().await;
+    assert_eq!(shell_pid(&mut c, &tab).await, pid);
+}
+
+#[tokio::test]
+async fn quitting_everything_ends_the_terminals_and_both_processes() {
+    let h = Host::start();
+    let mut c = h.connect().await;
+    let (_, pid) = marked_workspace(&h, &mut c).await;
+    let status = c.request("background.status", json!({})).await.unwrap();
+    let (host, keeper) = (
+        status["host"]["pid"].as_u64().unwrap(),
+        status["keeper"]["pid"].as_u64().unwrap(),
+    );
+    let _ = c.request("background.quit", json!({})).await;
+    assert!(eventually(15, || !alive(host)).await, "the host ends");
+    assert!(eventually(15, || !alive(keeper)).await, "the keeper ends");
+    assert!(eventually(15, || !alive(pid)).await, "the shell ends");
+}
+
+#[tokio::test]
+async fn the_command_line_shows_restarts_and_quits() {
+    let h = Host::start();
+    let mut c = h.connect().await;
+    let (tab, pid) = marked_workspace(&h, &mut c).await;
+    let shown = h.cli(&["status"]);
+    let status: serde_json::Value = serde_json::from_str(shown.trim()).unwrap_or_default();
+    assert_eq!(
+        status["keeper"]["terminals"][0]["tab"],
+        json!(tab),
+        "{shown}"
+    );
+
+    h.cli(&["restart-host"]);
+    let mut c = h.connect().await;
+    assert_eq!(
+        shell_pid(&mut c, &tab).await,
+        pid,
+        "a restart keeps the shell"
+    );
+
+    h.cli(&["quit"]);
+    assert!(eventually(15, || !alive(pid)).await);
+}
+
+#[tokio::test]
+async fn an_idle_host_ends_itself_and_so_does_its_keeper() {
+    let h = Host::dirs().env("SHELLRUNNER_IDLE_SECS", "2");
+    let mut h = h;
+    h.run();
+    let (host, keeper) = {
+        let mut c = h.connect().await;
+        let status = c.request("background.status", json!({})).await.unwrap();
+        (
+            status["host"]["pid"].as_u64().unwrap(),
+            status["keeper"]["pid"].as_u64().unwrap(),
+        )
+    };
+    assert!(eventually(20, || !alive(host)).await, "the host ends");
+    assert!(eventually(20, || !alive(keeper)).await, "the keeper ends");
+}
+
+#[tokio::test]
+async fn a_host_with_a_terminal_does_not_end_itself() {
+    let h = Host::dirs().env("SHELLRUNNER_IDLE_SECS", "2");
+    let mut h = h;
+    h.run();
+    let host = {
+        let mut c = h.connect().await;
+        marked_workspace(&h, &mut c).await;
+        c.request("background.status", json!({})).await.unwrap()["host"]["pid"]
+            .as_u64()
+            .unwrap()
+    };
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    assert!(alive(host), "a terminal keeps the host");
+}
