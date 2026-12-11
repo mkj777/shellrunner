@@ -120,7 +120,7 @@ async function connectHost(): Promise<boolean> {
     return connectHost();
   }
   const own = await invoke<string>("host_version").catch(() => version);
-  if (version !== own && !restarted) {
+  if (version !== own && !restarted && (await keepsTerminals(version))) {
     restarted = true;
     reconnecting = true;
     await restartHost();
@@ -133,6 +133,14 @@ async function connectHost(): Promise<boolean> {
 }
 
 let restarted = false;
+
+/** Whether restarting the running host leaves the terminals running; asks first if it would end them. */
+async function keepsTerminals(version: string): Promise<boolean> {
+  if (await call("background.status").then(() => true, () => false)) return true;
+  const { agents } = await call<{ agents: string[] }>("host.info").catch(() => ({ agents: [] as string[] }));
+  const list = agents.length ? ` Running agents, which are resumed afterwards: ${agents.join(", ")}.` : "";
+  return ask("Restart the background process?", `It still runs version ${version}. Restarting ends running programs.${list}`, "Restart", "Later");
+}
 
 /** The terminal keeper of another version cannot be replaced without ending terminals, so only then the user decides. */
 async function offerKeeperRestart() {

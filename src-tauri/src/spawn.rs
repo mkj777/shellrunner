@@ -82,11 +82,12 @@ fn detached(program: &Path, mode: &str) -> Result<(), String> {
         CreateProcessW, CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW,
         CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION, STARTUPINFOW,
     };
-    const WITHOUT: [&str; 4] = [
+    const WITHOUT: [&str; 5] = [
         "SHELLRUNNER_PANE",
         "SHELLRUNNER_BUS",
         "CLAUDE_CONFIG_DIR",
         "NO_COLOR",
+        "WEBVIEW2_USER_DATA_FOLDER",
     ];
     let wide = |text: &std::ffi::OsStr| -> Vec<u16> { text.encode_wide().chain([0]).collect() };
     let mut line = wide(std::ffi::OsStr::new(&format!(
@@ -94,7 +95,11 @@ fn detached(program: &Path, mode: &str) -> Result<(), String> {
         program.display()
     )));
     let mut environment: Vec<u16> = Vec::new();
-    for (name, value) in std::env::vars_os().filter(|(n, _)| !WITHOUT.iter().any(|w| n == *w)) {
+    for (name, value) in std::env::vars_os().filter(|(n, _)| {
+        !WITHOUT
+            .iter()
+            .any(|w| n.to_string_lossy().eq_ignore_ascii_case(w))
+    }) {
         environment.extend(name.encode_wide());
         environment.push(u16::from(b'='));
         environment.extend(value.encode_wide());

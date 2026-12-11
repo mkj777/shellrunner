@@ -7,7 +7,13 @@ use tauri::{AppHandle, Emitter, Runtime};
 pub fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let name = &app.package_info().name;
     let close_tab = MenuItem::with_id(app, "close-tab", "Close Tab", true, Some("CmdOrCtrl+W"))?;
-    let quit_all = MenuItem::with_id(app, "quit-all", "Quit shellrunner Completely", true, None::<&str>)?;
+    let quit_all = MenuItem::with_id(
+        app,
+        "quit-all",
+        "Quit shellrunner Completely",
+        true,
+        None::<&str>,
+    )?;
     Menu::with_items(
         app,
         &[

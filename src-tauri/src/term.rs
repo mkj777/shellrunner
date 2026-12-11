@@ -61,9 +61,12 @@ function global:prompt {
     }
 
     /// PowerShell 7, or Windows PowerShell if 7 is missing.
-    pub fn command() -> CommandBuilder {
+    pub fn command(env: &[(String, String)]) -> CommandBuilder {
         let exe = crate::shells::pwsh().unwrap_or_else(|| PathBuf::from("powershell.exe"));
         let mut cmd = CommandBuilder::new(exe);
+        for (name, value) in env {
+            cmd.env(name, value);
+        }
         cmd.arg("-NoLogo");
         if cfg!(debug_assertions) && std::env::var_os("SHELLRUNNER_NO_PROFILE").is_some() {
             cmd.arg("-NoProfile");
@@ -120,7 +123,13 @@ add-zsh-hook preexec _shellrunner_zsh
     }
 
     /// zsh as a login shell, with the user's files plus the folder report.
-    pub fn command() -> CommandBuilder {
+    pub fn command(env: &[(String, String)]) -> CommandBuilder {
+        let var = |name: &str| {
+            env.iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| std::ffi::OsString::from(v))
+                .or_else(|| std::env::var_os(name))
+        };
         let dir = crate::paths::data_dir().join("zsh");
         let _ = std::fs::create_dir_all(&dir);
         let env = format!("if [[ -o interactive || -o login ]]; then {NEXT}else {LAST}fi\n");
@@ -138,13 +147,16 @@ add-zsh-hook preexec _shellrunner_zsh
         }
         let mut cmd = CommandBuilder::new("/bin/zsh");
         cmd.arg("-l");
-        if let Some(own) = std::env::var_os("ZDOTDIR") {
+        for (name, value) in env {
+            cmd.env(name, value);
+        }
+        if let Some(own) = var("ZDOTDIR") {
             cmd.env("SHELLRUNNER_ZDOTDIR", own);
         }
         cmd.env("ZDOTDIR", dir);
         if ["LC_ALL", "LC_CTYPE", "LANG"]
             .iter()
-            .all(|name| std::env::var_os(name).is_none())
+            .all(|name| var(name).is_none())
         {
             cmd.env("LANG", "en_US.UTF-8");
         }
@@ -171,10 +183,7 @@ impl LocalPty {
         s: &Spawn,
         on: impl Fn(PtyEvent) + Send + Clone + 'static,
     ) -> Result<LocalPty, String> {
-        let mut cmd: CommandBuilder = shell::command();
-        for (name, value) in s.env {
-            cmd.env(name, value);
-        }
+        let mut cmd: CommandBuilder = shell::command(s.env);
         cmd.cwd(s.cwd);
         #[cfg(windows)]
         cmd.env("PATH", search_path(cmd.get_env("PATH")));

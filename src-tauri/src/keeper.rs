@@ -45,6 +45,7 @@ mod server {
         kept: Vec<u8>,
         ended: Option<Option<u32>>,
         watched: bool,
+        generation: u64,
     }
 
     struct State {
@@ -69,8 +70,11 @@ mod server {
     }
 
     fn spawn(shared: &Shared, params: &Value) -> Result<Value, String> {
+        static GENERATION: AtomicU64 = AtomicU64::new(1);
+        let generation = GENERATION.fetch_add(1, Ordering::Relaxed);
         let tab = text(params, "tab");
-        if tab.is_empty() || lock(shared).terms.contains_key(&tab) {
+        let mut state = lock(shared);
+        if tab.is_empty() || state.terms.contains_key(&tab) {
             return Err("There is a terminal with this id already".into());
         }
         let env: Vec<(String, String)> = params["env"]
@@ -89,7 +93,11 @@ mod server {
                 let mut state = lock(&shared);
                 match event {
                     PtyEvent::Data(data) => {
-                        let Some(t) = state.terms.get_mut(&tab) else {
+                        let Some(t) = state
+                            .terms
+                            .get_mut(&tab)
+                            .filter(|t| t.generation == generation)
+                        else {
                             return;
                         };
                         t.kept.extend_from_slice(&data);
@@ -108,7 +116,11 @@ mod server {
                         }
                     }
                     PtyEvent::Exit(code) => {
-                        if let Some(t) = state.terms.get_mut(&tab) {
+                        if let Some(t) = state
+                            .terms
+                            .get_mut(&tab)
+                            .filter(|t| t.generation == generation)
+                        {
                             t.ended = Some(code);
                             tell(
                                 &state,
@@ -132,7 +144,7 @@ mod server {
             on,
         )?;
         let pid = pty.pid;
-        lock(shared).terms.insert(
+        state.terms.insert(
             tab,
             Held {
                 pty,
@@ -141,6 +153,7 @@ mod server {
                 kept: Vec::new(),
                 ended: None,
                 watched: true,
+                generation,
             },
         );
         Ok(json!({"pid": pid}))
@@ -205,14 +218,6 @@ mod server {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let (mut read, mut write) = tokio::io::split(stream);
         let (out, mut queued) = unbounded_channel::<Frame>();
-        {
-            let mut state = lock(&shared);
-            state.host = Some((id, out.clone()));
-            state.alone_since = None;
-            for held in state.terms.values_mut() {
-                held.watched = false;
-            }
-        }
         tokio::spawn(async move {
             while let Some(frame) = queued.recv().await {
                 if write_frame(&mut write, &frame).await.is_err() {
@@ -229,6 +234,14 @@ mod server {
                 }
                 Frame::Json(message) => {
                     let method = text(&message, "method");
+                    if method == "hello" && message["params"]["host"] == json!(true) {
+                        let mut state = lock(&shared);
+                        state.host = Some((id, out.clone()));
+                        state.alone_since = None;
+                        for held in state.terms.values_mut() {
+                            held.watched = false;
+                        }
+                    }
                     let answer = match request(&shared, &method, &message["params"]) {
                         Ok(v) => json!({"id": message["id"], "ok": v}),
                         Err(e) => json!({"id": message["id"], "error": e}),
@@ -319,6 +332,7 @@ pub struct Link {
     sinks: Mutex<HashMap<String, Sink>>,
     replays: Mutex<HashMap<String, Vec<u8>>>,
     alive: AtomicBool,
+    reader: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 static LINK: Mutex<Option<Arc<Link>>> = Mutex::new(None);
@@ -389,6 +403,7 @@ async fn reader(link: Arc<Link>, mut read: tokio::io::ReadHalf<Box<dyn crate::pr
         }
     }
     link.alive.store(false, Ordering::Relaxed);
+    lock(&link.waiting).clear();
     let sinks: Vec<Sink> = lock(&link.sinks).values().cloned().collect();
     for sink in sinks {
         sink(PtyEvent::Exit(None));
@@ -418,6 +433,7 @@ async fn open_link(handle: &tokio::runtime::Handle, start: bool) -> Result<Arc<L
         sinks: Mutex::new(HashMap::new()),
         replays: Mutex::new(HashMap::new()),
         alive: AtomicBool::new(true),
+        reader: Mutex::new(None),
     });
     handle.spawn(async move {
         while let Some(frame) = queued.recv().await {
@@ -426,16 +442,33 @@ async fn open_link(handle: &tokio::runtime::Handle, start: bool) -> Result<Arc<L
             }
         }
     });
-    handle.spawn(reader(link.clone(), read));
+    *lock(&link.reader) = Some(handle.spawn(reader(link.clone(), read)));
     Ok(link)
+}
+
+impl Link {
+    /// Closes the connection once the last reference is gone.
+    fn close(&self) {
+        self.alive.store(false, Ordering::Relaxed);
+        if let Some(task) = lock(&self.reader).take() {
+            task.abort();
+        }
+    }
 }
 
 /// Connects to the keeper, starting it if it is not there. Call from a thread that is not a runtime's.
 pub fn connect(handle: &tokio::runtime::Handle) -> Result<Arc<Link>, String> {
     *lock(&RUNTIME) = Some(handle.clone());
     let link = handle.block_on(open_link(handle, true))?;
-    let hello = link.request("hello", json!({}))?;
+    let hello = match link.request("hello", json!({"host": true})) {
+        Ok(hello) => hello,
+        Err(e) => {
+            link.close();
+            return Err(e);
+        }
+    };
     if hello["protocol"] != json!(PROTOCOL) {
+        link.close();
         return Err(MISMATCH.into());
     }
     *lock(&LINK) = Some(link.clone());
@@ -454,6 +487,7 @@ pub async fn status_if_running(handle: &tokio::runtime::Handle) -> Option<Value>
 pub async fn quit_if_running(handle: &tokio::runtime::Handle) {
     if let Ok(link) = open_link(handle, false).await {
         let _ = link.request("quit", json!({}));
+        link.close();
         drop(link);
         let until = Instant::now() + Duration::from_secs(10);
         while Instant::now() < until
@@ -492,6 +526,10 @@ pub fn status() -> Result<Value, String> {
 pub fn quit() {
     if let Ok(link) = link() {
         let _ = link.request("quit", json!({}));
+    } else if let Some(handle) = lock(&RUNTIME).clone() {
+        if let Ok(link) = handle.block_on(open_link(&handle, false)) {
+            let _ = link.request("quit", json!({}));
+        }
     }
 }
 

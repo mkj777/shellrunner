@@ -27,8 +27,12 @@ fn holder() -> Option<u32> {
 }
 
 #[cfg(target_os = "macos")]
+static HOLDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(target_os = "macos")]
 fn hold_screen() {
     use std::os::unix::process::CommandExt;
+    let _one = HOLDING.lock().unwrap_or_else(|e| e.into_inner());
     if holder().is_some() {
         return;
     }
@@ -46,6 +50,7 @@ fn hold_screen() {
 
 #[cfg(target_os = "macos")]
 fn release_screen() {
+    let _one = HOLDING.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(pid) = holder() {
         let _ = std::process::Command::new("/bin/kill")
             .arg(pid.to_string())
@@ -63,6 +68,8 @@ fn read() -> Result<bool, String> {
     let on = String::from_utf8_lossy(&out.stdout).contains("\"SleepDisabled\" = Yes");
     if on {
         hold_screen();
+    } else {
+        release_screen();
     }
     Ok(on)
 }

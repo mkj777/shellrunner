@@ -264,10 +264,11 @@ impl Core {
             .map(|a| a.config_dir.clone())
             .unwrap_or_else(|| self.config_dir(&tab.account));
         let cwd = crate::term::start_folder(&tab.cwd);
-        if self.held.remove(id) == Some(true) && self.adopt_term(id) {
+        let held = self.held.remove(id);
+        if held == Some(true) && self.adopt_term(id) {
             return;
         }
-        if self.held.contains_key(id) {
+        if held.is_some() {
             if let Ok(link) = crate::keeper::link() {
                 let _ = link.request("kill", json!({"tab": id}));
             }
