@@ -80,8 +80,23 @@ _shellrunner_cwd() {
   [[ -n "$SHELLRUNNER_ACCOUNT" ]] && export CLAUDE_CONFIG_DIR="$SHELLRUNNER_ACCOUNT"
   printf '\033]7;file://%s%s\033\\' "${HOST}" "${PWD//\%/%25}"
 }
+_shellrunner_dir="$_sr_dir"
+_shellrunner_zsh() {
+  local words=(${(z)3})
+  [[ ${words[1]} == exec ]] && shift words
+  [[ ${words[1]:t} == zsh ]] || return 0
+  [[ -n "$ZDOTDIR" ]] && export SHELLRUNNER_ZDOTDIR="$ZDOTDIR"
+  export ZDOTDIR="$_shellrunner_dir"
+}
+_shellrunner_restore() {
+  [[ "$ZDOTDIR" == "$_shellrunner_dir" ]] || return 0
+  ZDOTDIR="${SHELLRUNNER_ZDOTDIR:-$HOME}"
+  if [[ "$ZDOTDIR" == "$HOME" ]]; then unset ZDOTDIR; fi
+}
 autoload -Uz add-zsh-hook
 add-zsh-hook precmd _shellrunner_cwd
+add-zsh-hook precmd _shellrunner_restore
+add-zsh-hook preexec _shellrunner_zsh
 "#;
 
     /// Moves the history file to the user's folder.
@@ -90,6 +105,9 @@ add-zsh-hook precmd _shellrunner_cwd
 
     /// Points ZDOTDIR at our folder again, for the next startup file.
     const NEXT: &str = "ZDOTDIR=\"$_sr_dir\"\n";
+
+    /// Leaves ZDOTDIR as the user had it, after the last startup file.
+    const LAST: &str = "if [[ \"$ZDOTDIR\" == \"$HOME\" ]]; then unset ZDOTDIR; fi\n";
 
     fn wrap(name: &str, before: &str, after: &str) -> String {
         format!(
@@ -106,8 +124,12 @@ add-zsh-hook precmd _shellrunner_cwd
         for (name, before, after) in [
             (".zshenv", "", NEXT.to_string()),
             (".zprofile", "", NEXT.to_string()),
-            (".zshrc", HISTORY, format!("{HOOK}{NEXT}")),
-            (".zlogin", "", NEXT.to_string()),
+            (
+                ".zshrc",
+                HISTORY,
+                format!("{HOOK}if [[ -o login ]]; then {NEXT}else {LAST}fi\n"),
+            ),
+            (".zlogin", "", LAST.to_string()),
         ] {
             let _ = std::fs::write(dir.join(name), wrap(name, before, &after));
         }
@@ -117,6 +139,12 @@ add-zsh-hook precmd _shellrunner_cwd
             cmd.env("SHELLRUNNER_ZDOTDIR", own);
         }
         cmd.env("ZDOTDIR", dir);
+        if ["LC_ALL", "LC_CTYPE", "LANG"]
+            .iter()
+            .all(|name| std::env::var_os(name).is_none())
+        {
+            cmd.env("LANG", "en_US.UTF-8");
+        }
         cmd
     }
 }
