@@ -4,7 +4,7 @@ mod common;
 
 use common::*;
 use serde_json::{json, Value};
-use shellrunner_lib::proto::Client;
+use shellrunner_lib::proto::{Client, VERSION};
 use std::path::Path;
 use std::time::Duration;
 
@@ -353,8 +353,8 @@ async fn only_a_computer_of_the_group_can_read_the_setup() {
         (
             1,
             "hello",
-            json!({"protocol": 2, "code": p["code"], "member":
-                {"id": "00000000000000ab", "name": "iPhone", "kind": "phone", "hash": "0".repeat(64)}}),
+            json!({"protocol": VERSION, "code": p["code"],
+                "member": device('a', "iPhone", "phone").member}),
         ),
         (2, "sync.list", json!({})),
         (3, "sync.get", json!({"key": "mcp/docs"})),

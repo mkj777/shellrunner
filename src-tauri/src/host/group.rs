@@ -6,10 +6,13 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use super::{state_file, Core, Msg};
-use crate::bus;
+use crate::{bus, identity};
 
 pub(super) const NOT_MEMBER: &str = "This device is not paired";
 pub(super) const REMOVED: &str = "This device was removed from the group";
+pub(super) const LEFT: &str = "This computer left the group";
+/// How long a computer that entered a code has to prove its key.
+const PENDING: f64 = 300.0;
 
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
 #[serde(default)]
@@ -19,10 +22,12 @@ pub struct Member {
     pub kind: String,
     /// Where a computer listens; empty for a phone.
     pub address: String,
-    /// The hash of the token this device gets in with.
-    pub hash: String,
+    /// The public key this device proves itself with.
+    pub key: String,
     /// Counts the changes the device made to its own entry.
     pub rev: u64,
+    /// The device's signature of this entry.
+    pub sig: String,
 }
 
 impl Member {
@@ -30,19 +35,35 @@ impl Member {
         self.kind == "computer"
     }
 
-    /// The entry as another device sent it, if it is one.
-    fn checked(mut self) -> Option<Member> {
-        let hex = |s: &str, len: usize| s.len() == len && s.bytes().all(|b| b.is_ascii_hexdigit());
+    fn signed_text(&self) -> String {
+        identity::entry(
+            &self.id,
+            &self.kind,
+            &self.key,
+            self.rev,
+            &self.address,
+            &self.name,
+        )
+    }
+
+    /// The entry signed with the private key of its device.
+    pub(super) fn signed(mut self, secret: &str) -> Member {
+        self.sig = identity::sign(secret, &self.signed_text()).unwrap_or_default();
+        self
+    }
+
+    /// The entry as another device sent it, if its own device signed it.
+    fn checked(self) -> Option<Member> {
         let address =
             self.address.is_empty() || self.address.parse::<std::net::SocketAddr>().is_ok();
         let kind = self.kind == "computer" || self.kind == "phone";
-        self.name = self
-            .name
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(60)
-            .collect();
-        (hex(&self.id, 16) && hex(&self.hash, 64) && address && kind).then_some(self)
+        let name = self.name.chars().count() <= 60 && !self.name.chars().any(char::is_control);
+        (address
+            && kind
+            && name
+            && self.id == identity::id(&self.key)
+            && identity::verify(&self.key, &self.signed_text(), &self.sig))
+        .then_some(self)
     }
 }
 
@@ -51,9 +72,12 @@ impl Member {
 pub struct Group {
     /// This computer's member id; empty if it is in no group.
     pub me: String,
-    pub token: String,
+    /// This computer's private key.
+    pub secret: String,
     pub members: Vec<Member>,
     pub removed: Vec<String>,
+    /// The ids this computer had in groups it left.
+    pub left: Vec<String>,
 }
 
 impl Group {
@@ -113,6 +137,9 @@ pub struct Known {
 pub struct Devices {
     pub group: Group,
     pub known: HashMap<String, Known>,
+    /// Computers that entered a code and have not proven their key, with the
+    /// time they have for it.
+    pub pending: HashMap<String, (Member, f64)>,
     joining: bool,
 }
 
@@ -121,23 +148,48 @@ impl Devices {
         // Pairings of earlier builds.
         let _ = std::fs::remove_file(state_file("peers.json"));
         let _ = std::fs::remove_file(state_file("devices.json"));
+        let mut group: Group = bus::read_json(&state_file("group.json")).unwrap_or_default();
+        if !group.me.is_empty() && group.secret.is_empty() {
+            group = Group::default();
+        }
         Devices {
-            group: bus::read_json(&state_file("group.json")).unwrap_or_default(),
+            group,
             known: bus::read_json(&state_file("known.json")).unwrap_or_default(),
+            pending: HashMap::new(),
             joining: false,
         }
     }
 
     pub fn save(&self) {
-        let file = state_file("group.json");
-        let _ = bus::write_json(&file, &self.group);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600));
-        }
+        let _ = write_private(&state_file("group.json"), &self.group);
+        self.save_known();
+    }
+
+    fn save_known(&self) {
         let _ = bus::write_json(&state_file("known.json"), &self.known);
     }
+}
+
+/// Like `bus::write_json`, for a file no other user may read at any moment.
+fn write_private<T: Serialize>(path: &std::path::Path, data: &T) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension(format!("{}.tmp", bus::unique()));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options
+        .open(&tmp)?
+        .write_all(&serde_json::to_vec_pretty(data)?)?;
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
 }
 
 pub(super) fn roster_of(value: &Value) -> (Vec<Member>, Vec<String>) {
@@ -181,15 +233,18 @@ async fn find(code: String, me: Value) -> Result<(String, Value), String> {
 }
 
 impl Core {
-    fn own_member(&self, id: &str, token: &str) -> Member {
-        Member {
-            id: id.into(),
-            name: super::peers::computer_name(),
+    fn own_member(&self, secret: &str) -> Result<Member, String> {
+        let key = identity::key(secret).ok_or("The key is unreadable")?;
+        let member = Member {
+            id: identity::id(&key),
+            name: super::peers::computer_name().chars().take(60).collect(),
             kind: "computer".into(),
             address: self.remote_address().unwrap_or_default(),
-            hash: super::remote::hash(token),
+            key,
             rev: 1,
-        }
+            sig: String::new(),
+        };
+        Ok(member.signed(secret))
     }
 
     /// Tells the others when this computer's name or address changed.
@@ -197,8 +252,9 @@ impl Core {
         let Some(address) = self.remote_address() else {
             return;
         };
-        let name = super::peers::computer_name();
+        let name: String = super::peers::computer_name().chars().take(60).collect();
         let me = self.devices.group.me.clone();
+        let secret = self.devices.group.secret.clone();
         let Some(own) = self.devices.group.members.iter_mut().find(|m| m.id == me) else {
             return;
         };
@@ -207,6 +263,7 @@ impl Core {
         }
         (own.address, own.name) = (address, name);
         own.rev += 1;
+        *own = own.clone().signed(&secret);
         self.devices.save();
         self.push_roster();
     }
@@ -275,16 +332,41 @@ impl Core {
         }
     }
 
-    /// Takes in the device that entered the code shown here.
+    /// Takes in the device that entered the code shown here. A computer counts
+    /// as a member once it comes back and proves its key, so that one that never
+    /// got the answer leaves nothing behind.
     pub(super) fn admit(&mut self, params: &Value) -> Result<(String, Value), String> {
         let sent: Member =
             serde_json::from_value(params["member"].clone()).map_err(|_| "Incomplete")?;
-        let member = Member { rev: 1, ..sent }.checked().ok_or("Incomplete")?;
+        let member = sent.checked().ok_or("Incomplete")?;
         let group = &self.devices.group;
+        if group.me.is_empty() {
+            return Err("This computer left its group: show a new code".into());
+        }
         if group.member(&member.id).is_some() || group.removed.contains(&member.id) {
             return Err("This device already joined once".into());
         }
-        let (id, name, computer) = (member.id.clone(), member.name.clone(), member.computer());
+        let id = member.id.clone();
+        let mut out = group.roster();
+        if member.computer() {
+            let until = bus::now() + PENDING;
+            if let Some(list) = out["members"].as_array_mut() {
+                list.push(json!(member));
+            }
+            self.devices.pending.insert(id.clone(), (member, until));
+        } else {
+            self.take_in(member);
+            out = self.devices.group.roster();
+        }
+        out["id"] = json!(self.devices.group.me);
+        out["name"] = json!(super::peers::computer_name());
+        Ok((id, out))
+    }
+
+    /// Makes a device a member of the group.
+    pub(super) fn take_in(&mut self, member: Member) {
+        let (id, name, kind) = (member.id.clone(), member.name.clone(), member.kind.clone());
+        let computer = member.computer();
         self.devices.group.members.push(member);
         if computer {
             self.settings.sync = true;
@@ -292,14 +374,7 @@ impl Core {
             self.announce(&id);
         }
         self.group_changed();
-        self.tell_windows(
-            "paired",
-            json!({"name": name, "kind": params["member"]["kind"]}),
-        );
-        let mut out = self.devices.group.roster();
-        out["id"] = json!(self.devices.group.me);
-        out["name"] = json!(super::peers::computer_name());
-        Ok((id, out))
+        self.tell_windows("paired", json!({"name": name, "kind": kind}));
     }
 
     /// Shows a code for one more device; the first one starts the group.
@@ -311,13 +386,14 @@ impl Core {
             return Err(self.remote_error());
         }
         if self.devices.group.me.is_empty() {
-            let (id, token) = (super::remote::secret(8)?, super::remote::secret(32)?);
-            let own = self.own_member(&id, &token);
+            let secret = identity::secret()?;
+            let own = self.own_member(&secret)?;
             self.devices.group = Group {
-                me: id,
-                token,
+                me: own.id.clone(),
+                secret,
                 members: vec![own],
                 removed: Vec::new(),
+                left: std::mem::take(&mut self.devices.group.left),
             };
             self.group_changed();
         }
@@ -338,7 +414,7 @@ impl Core {
         if self.devices.joining {
             return Err("Already joining".into());
         }
-        let (id, token) = (super::remote::secret(8)?, super::remote::secret(32)?);
+        let secret = identity::secret()?;
         let before = (self.settings.remote, self.settings.sync);
         self.settings.remote = true;
         self.settings.sync = true;
@@ -349,7 +425,8 @@ impl Core {
             self.restore_access(before);
             return Err(error);
         }
-        let me = json!(self.own_member(&id, &token));
+        let own = self.own_member(&secret)?;
+        let me = json!(own);
         self.devices.joining = true;
         let tx = self.tx.clone();
         self.runtime.spawn(async move {
@@ -357,7 +434,7 @@ impl Core {
             let _ = tx.send(Msg::Run(Box::new(move |core| {
                 core.devices.joining = false;
                 let result = match found {
-                    Ok((by, roster)) => core.joined(id, token, &by, &roster),
+                    Ok((by, roster)) => core.joined(own.id, secret, &by, &roster),
                     Err(error) => {
                         core.restore_access(before);
                         Err(error)
@@ -372,7 +449,7 @@ impl Core {
     fn joined(
         &mut self,
         id: String,
-        token: String,
+        secret: String,
         by: &str,
         roster: &Value,
     ) -> Result<Value, String> {
@@ -384,9 +461,10 @@ impl Core {
             .ok_or("The computer did not take this one in")?;
         let mut group = Group {
             me: id,
-            token,
+            secret,
             members: vec![own],
             removed: Vec::new(),
+            left: std::mem::take(&mut self.devices.group.left),
         };
         group.merge(members, removed);
         self.drop_links();
@@ -423,6 +501,8 @@ impl Core {
         if me.is_empty() {
             return self.answer(client, request, Ok(Value::Null));
         }
+        self.end_code();
+        self.devices.group.left.push(me.clone());
         self.devices.group.remove(&me);
         let roster = self.devices.group.roster();
         let told: Vec<_> = self
@@ -447,12 +527,28 @@ impl Core {
     /// Forgets the group, after this computer left it or was removed.
     pub(super) fn clear_group(&mut self) {
         self.drop_links();
-        self.devices.group = Group::default();
+        self.end_code();
+        let left = std::mem::take(&mut self.devices.group.left);
+        self.devices.group = Group {
+            left,
+            ..Group::default()
+        };
+        self.devices.pending.clear();
         self.devices.known.clear();
         self.clients.retain(|_, c| !c.remote);
         self.devices.save();
         self.state_dirty = true;
         self.peers_dirty = true;
+    }
+
+    /// A computer of the group left it while this one was not there to hear it.
+    pub(super) fn member_left(&mut self, id: &str) {
+        if self.devices.group.member(id).is_none() {
+            return;
+        }
+        self.devices.group.remove(id);
+        self.devices.known.remove(id);
+        self.group_changed();
     }
 
     pub(super) fn rename_member(&mut self, id: &str, name: &str) -> Result<(), String> {
@@ -488,7 +584,7 @@ impl Core {
             .entry(id.to_string())
             .or_default()
             .last_seen = bus::now();
-        self.devices.save();
+        self.devices.save_known();
         self.state_dirty = true;
     }
 
@@ -526,15 +622,22 @@ impl Core {
 mod tests {
     use super::*;
 
-    fn member(id: char) -> Member {
+    fn seed(of: char) -> String {
+        of.to_string().repeat(64)
+    }
+
+    fn member(of: char) -> Member {
+        let key = identity::key(&seed(of)).unwrap();
         Member {
-            id: id.to_string().repeat(16),
-            name: id.to_string(),
+            id: identity::id(&key),
+            name: of.to_string(),
             kind: "computer".into(),
             address: "127.0.0.1:1".into(),
-            hash: id.to_string().repeat(64),
+            key,
             rev: 1,
+            sig: String::new(),
         }
+        .signed(&seed(of))
     }
 
     #[test]
@@ -552,7 +655,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_newer_entry_replaces_one_and_never_the_own() {
+    fn only_a_newer_entry_of_the_device_itself_replaces_one_and_never_the_own() {
         let (a, mut b) = (member('a'), member('b'));
         let mut mine = Group {
             me: a.id.clone(),
@@ -560,12 +663,21 @@ mod tests {
             ..Default::default()
         };
         b.address = "127.0.0.1:2".into();
-        assert!(!mine.merge(vec![b.clone()], vec![]));
         b.rev = 2;
-        assert!(mine.merge(vec![b.clone()], vec![]));
+        assert!(!mine.merge(vec![b.clone()], vec![]), "not signed");
+        assert!(
+            !mine.merge(vec![b.clone().signed(&seed('c'))], vec![]),
+            "signed by another"
+        );
+        let mut taken = member('c');
+        taken.id = b.id.clone();
+        taken.rev = u64::MAX;
+        assert!(!mine.merge(vec![taken.signed(&seed('c'))], vec![]));
+        assert!(mine.merge(vec![b.clone().signed(&seed('b'))], vec![]));
+        assert_eq!(mine.member(&b.id).unwrap().address, "127.0.0.1:2");
         let mut other = a.clone();
         (other.rev, other.name) = (9, "not me".into());
-        assert!(!mine.merge(vec![other], vec![]));
+        assert!(!mine.merge(vec![other.signed(&seed('a'))], vec![]));
         assert!(!mine.merge(vec![Member::default()], vec![]));
     }
 

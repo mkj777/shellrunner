@@ -5,6 +5,7 @@ mod common;
 use common::*;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
+use shellrunner_lib::identity;
 use shellrunner_lib::proto::VERSION;
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -105,23 +106,33 @@ async fn pairing(c: &mut shellrunner_lib::proto::Client) -> (String, String) {
     )
 }
 
-const TOKEN: &str = "token-of-the-phone";
-
-fn hash(token: &str) -> String {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(token.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+fn phone_device() -> Device {
+    device('a', "iPhone", "phone")
 }
 
 fn joining(code: &str) -> Value {
-    json!({"protocol": VERSION, "code": code, "member":
-        {"id": "00000000000000ab", "name": "iPhone", "kind": "phone", "hash": hash(TOKEN)}})
+    json!({"protocol": VERSION, "code": code, "member": phone_device().member})
 }
 
-fn returning(token: &str) -> Value {
-    json!({"protocol": VERSION, "id": "00000000000000ab", "token": token})
+impl Phone {
+    /// Says who it is and signs what `server` asks it to with `secret`.
+    async fn log_in(&mut self, server: &str, id: &str, secret: &str) -> Value {
+        let mut auth = json!({"protocol": VERSION, "id": id, "to": server});
+        let asked = self.try_request("hello", auth.clone()).await.unwrap();
+        let Some(nonce) = asked["ok"]["challenge"].as_str() else {
+            return asked;
+        };
+        let greeting = identity::greeting(server, id, nonce);
+        auth["signature"] = json!(identity::sign(secret, &greeting));
+        self.try_request("hello", auth).await.unwrap()
+    }
+}
+
+/// The computer's own member id, from its group file.
+fn server_id(h: &Host) -> String {
+    let stored = std::fs::read_to_string(h.data().join("state-dev/group.json")).unwrap();
+    let group: Value = serde_json::from_str(&stored).unwrap();
+    group["me"].as_str().unwrap().to_string()
 }
 
 async fn paired(address: &str, code: &str) -> Phone {
@@ -157,15 +168,23 @@ async fn pairing_works_once_and_every_request_needs_the_token() {
     let mut again = Phone::open(&address).await;
     assert!(again.error("hello", joining(&code)).await.contains("code"));
 
+    let server = server_id(&h);
+    let me = phone_device();
     let mut back = Phone::open(&address).await;
-    back.request("hello", returning(TOKEN)).await;
+    let answer = back.log_in(&server, &me.id, &me.secret).await;
+    assert!(answer["ok"]["members"].is_array(), "{answer}");
+    let other = device('b', "other", "phone");
     let mut wrong = Phone::open(&address).await;
-    assert!(!wrong.error("hello", returning("nope")).await.is_empty());
+    let answer = wrong.log_in(&server, &me.id, &other.secret).await;
+    assert!(
+        answer["error"].is_string(),
+        "another key is not let in: {answer}"
+    );
     let s = state(&mut c).await;
     assert_eq!(s["members"][0]["name"], "iPhone");
     assert!(s["members"][0]["lastSeen"].as_f64().unwrap() > 0.0);
     let stored = std::fs::read_to_string(h.data().join("state-dev/group.json")).unwrap();
-    assert!(!stored.contains(TOKEN), "only a hash of it is kept");
+    assert!(!stored.contains(&me.secret), "only its public key is known");
 }
 
 #[tokio::test]
@@ -191,11 +210,13 @@ async fn removing_a_device_cuts_it_off_at_once() {
         .unwrap();
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(phone.try_request("state", json!({})).await.is_none());
+    let me = phone_device();
     let mut back = Phone::open(&address).await;
-    assert!(back
-        .error("hello", returning(TOKEN))
-        .await
-        .contains("removed"));
+    let answer = back.log_in(&server_id(&h), &me.id, &me.secret).await;
+    assert!(
+        answer["error"].as_str().unwrap().contains("removed"),
+        "{answer}"
+    );
 }
 
 #[tokio::test]

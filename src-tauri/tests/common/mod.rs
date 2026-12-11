@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 use serde_json::{json, Value};
+use shellrunner_lib::identity;
 use shellrunner_lib::proto::{Client, VERSION};
 use std::io::Write;
 use std::path::PathBuf;
@@ -437,4 +438,22 @@ pub async fn join(joiner: &mut Client, owner: &mut Client) -> String {
     })
     .await;
     id
+}
+
+/// A device that can join a group, with the key that `of` stands for.
+pub struct Device {
+    pub secret: String,
+    pub id: String,
+    /// The entry it joins with.
+    pub member: Value,
+}
+
+pub fn device(of: char, name: &str, kind: &str) -> Device {
+    let secret = of.to_string().repeat(64);
+    let key = identity::key(&secret).unwrap();
+    let id = identity::id(&key);
+    let signed = identity::entry(&id, kind, &key, 1, "", name);
+    let sig = identity::sign(&secret, &signed).unwrap();
+    let member = json!({"id": id, "name": name, "kind": kind, "key": key, "rev": 1, "address": "", "sig": sig});
+    Device { secret, id, member }
 }

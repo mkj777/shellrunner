@@ -220,7 +220,7 @@ export class Computer {
         this.waiting.get(message.id)?.(message);
       }
     });
-    await this.call("hello", { protocol: 2, client: "window" });
+    await this.call("hello", { protocol: 3, client: "window" });
   }
 
   call<T = any>(method: string, params: object = {}): Promise<T> {

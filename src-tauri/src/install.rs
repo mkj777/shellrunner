@@ -425,13 +425,11 @@ fn is_link(p: &Path) -> bool {
 #[cfg(windows)]
 fn link(link: &Path, target: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
-    let mut line = std::ffi::OsString::from("/C mklink /J \"");
-    line.push(link);
-    line.push("\" \"");
-    line.push(target);
-    line.push("\"");
+    // cmd expands variables once, so a `%` in either path stays as it is.
     let out = std::process::Command::new(crate::shells::cmd())
-        .raw_arg(line)
+        .raw_arg(r#"/C mklink /J "%SHELLRUNNER_LINK%" "%SHELLRUNNER_TARGET%""#)
+        .env("SHELLRUNNER_LINK", link)
+        .env("SHELLRUNNER_TARGET", target)
         .creation_flags(0x0800_0000)
         .output()
         .map_err(|e| e.to_string())?;

@@ -141,8 +141,9 @@ impl Core {
         } else {
             json!({})
         };
+        let greeted = out["challenge"].is_null();
         if let Some(c) = self.clients.get_mut(&client) {
-            c.greeted = true;
+            c.greeted = greeted;
         }
         out["protocol"] = json!(VERSION);
         out["version"] = json!(env!("CARGO_PKG_VERSION"));

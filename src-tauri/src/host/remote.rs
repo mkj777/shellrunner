@@ -1,14 +1,13 @@
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::Message;
 
 use super::{server::next_client, Core, Msg};
-use crate::bus;
 use crate::proto::Frame;
+use crate::{bus, identity};
 
 const PORT: u16 = 47615;
 const CODE_LIVES: f64 = 300.0;
@@ -39,13 +38,6 @@ pub(super) fn secret(bytes: usize) -> Result<String, String> {
 fn six_digits() -> Result<String, String> {
     let n = getrandom::u32().map_err(|e| e.to_string())?;
     Ok(format!("{:06}", n % 1_000_000))
-}
-
-pub(super) fn hash(token: &str) -> String {
-    Sha256::digest(token.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
 }
 
 fn tailscale(args: &[&str]) -> Option<String> {
@@ -89,7 +81,7 @@ fn own_computers(status: &Value) -> Vec<String> {
         .into_iter()
         .flat_map(|peers| peers.values())
         .filter(|p| !me.is_null() && p["UserID"] == *me && p["ShareeNode"] != true)
-        .filter(|p| p["Online"] == true && p["OS"] != "iOS")
+        .filter(|p| p["Online"] == true && p["OS"] != "iOS" && p["OS"] != "android")
         .filter_map(|p| p["TailscaleIPs"][0].as_str())
         .map(|ip| format!("{ip}:{PORT}"))
         .collect()
@@ -298,6 +290,10 @@ impl Core {
         Ok(json!({"address": address, "code": code, "url": url, "qr": qr, "expiresIn": CODE_LIVES}))
     }
 
+    pub(super) fn end_code(&mut self) {
+        self.remote.code = None;
+    }
+
     /// Takes a code once; too many wrong ones end it.
     fn use_code(&mut self, code: &str) -> bool {
         let valid = self
@@ -316,35 +312,81 @@ impl Core {
         valid
     }
 
-    /// Lets a member in with its token, or a new device with a code.
+    /// Lets a member in once it signed the challenge it was given, or a new
+    /// device with a code.
     pub(super) fn authenticate(&mut self, client: u64, params: &Value) -> Result<Value, String> {
-        let (id, out) = if let Some(token) = params["token"].as_str() {
-            let given = params["id"].as_str().unwrap_or_default();
-            let group = &self.devices.group;
-            if group.removed.iter().any(|r| r == given) {
-                return Err(super::group::REMOVED.into());
+        let (id, out) = match params["id"].as_str() {
+            Some(id) => match self.prove(client, id, params)? {
+                Some(out) => (id.to_string(), out),
+                None => return self.challenge(client),
+            },
+            None => {
+                if !self.use_code(params["code"].as_str().unwrap_or("")) {
+                    return Err("This pairing code does not work (any more)".into());
+                }
+                self.admit(params)?
             }
-            let hashed = hash(token);
-            let member = group
-                .members
-                .iter()
-                .find(|m| m.hash == hashed && m.id != group.me)
-                .ok_or(super::group::NOT_MEMBER)?;
-            let mut out = group.roster();
-            out["id"] = json!(group.me);
-            out["name"] = json!(super::peers::computer_name());
-            (member.id.clone(), out)
-        } else {
-            if !self.use_code(params["code"].as_str().unwrap_or("")) {
-                return Err("This pairing code does not work (any more)".into());
-            }
-            self.admit(params)?
         };
-        if let Some(c) = self.clients.get_mut(&client) {
+        let member = self.devices.group.member(&id).is_some();
+        if let Some(c) = self.clients.get_mut(&client).filter(|_| member) {
             c.device = Some(id.clone());
         }
-        self.seen_member(&id);
+        if member {
+            self.seen_member(&id);
+        }
         Ok(out)
+    }
+
+    fn challenge(&mut self, client: u64) -> Result<Value, String> {
+        let nonce = secret(32)?;
+        if let Some(c) = self.clients.get_mut(&client) {
+            c.nonce = Some(nonce.clone());
+        }
+        Ok(json!({"challenge": nonce}))
+    }
+
+    /// The group's list if the signature is the member's, nothing without one.
+    fn prove(&mut self, client: u64, id: &str, params: &Value) -> Result<Option<Value>, String> {
+        let group = &self.devices.group;
+        let to = params["to"].as_str().unwrap_or_default();
+        if !to.is_empty() && to != group.me {
+            let left = group.left.iter().any(|l| l == to);
+            let why = if left {
+                super::group::LEFT
+            } else {
+                super::group::NOT_MEMBER
+            };
+            return Err(why.into());
+        }
+        if group.removed.iter().any(|r| r == id) {
+            return Err(super::group::REMOVED.into());
+        }
+        let Some(signature) = params["signature"].as_str() else {
+            return Ok(None);
+        };
+        let now = bus::now();
+        self.devices.pending.retain(|_, (_, until)| *until > now);
+        let member = self.devices.group.member(id);
+        let pending = self.devices.pending.get(id).map(|(m, _)| m);
+        let nonce = self.clients.get_mut(&client).and_then(|c| c.nonce.take());
+        let proven = member
+            .or(pending)
+            .filter(|m| m.id != self.devices.group.me)
+            .zip(nonce)
+            .is_some_and(|(m, nonce)| {
+                let greeting = identity::greeting(&self.devices.group.me, id, &nonce);
+                identity::verify(&m.key, &greeting, signature)
+            });
+        if !proven {
+            return Err(super::group::NOT_MEMBER.into());
+        }
+        if let Some((member, _)) = self.devices.pending.remove(id) {
+            self.take_in(member);
+        }
+        let mut out = self.devices.group.roster();
+        out["id"] = json!(self.devices.group.me);
+        out["name"] = json!(super::peers::computer_name());
+        Ok(Some(out))
     }
 
     pub(super) fn remote_address(&self) -> Option<String> {
@@ -377,6 +419,7 @@ mod tests {
             "c": node(1, "100.0.0.3", json!({"ShareeNode": true})),
             "d": node(1, "100.0.0.4", json!({"Online": false})),
             "e": node(1, "100.0.0.5", json!({"OS": "iOS"})),
+            "f": node(1, "100.0.0.6", json!({"OS": "android"})),
         }});
         assert_eq!(own_computers(&status), [format!("100.0.0.1:{PORT}")]);
         assert!(own_computers(&json!({"Peer": {"a": node(1, "100.0.0.1", json!({}))}})).is_empty());

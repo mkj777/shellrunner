@@ -253,7 +253,7 @@ Typical use: a MacBook works in the terminals of the Windows PC at home, and the
       and listens nowhere
 - [ ] A device joins with a 6-digit code, also shown as a QR code with the address; the code works
       once, expires after 5 minutes and stops after 5 wrong tries
-- [ ] Every request needs the token of a group member; web pages are rejected
+- [ ] Every connection proves the private key of a group member; web pages are rejected
 - [ ] Members are listed with last use; removing one cuts its connection at once
 - [ ] While remote access is on, the app keeps the computer from going to sleep
 - [ ] Checks pass
@@ -295,7 +295,8 @@ Typical use: a MacBook works in the terminals of the Windows PC at home, and the
 - [ ] The window and the settings show every member, computers as online or offline with when they
       were last seen; offline within 6 seconds after its session host is gone
 - [ ] A computer with another protocol version says that it needs an update
-- [ ] Pairings of earlier builds are dropped
+- [ ] No member can act as another one or change another one's entry
+- [ ] Pairings and groups of earlier builds are dropped
 - [ ] The group works with the window closed
 - [ ] Checks pass
 - [ ] Verified in the app
@@ -393,7 +394,7 @@ Starts after the first release of Windows and macOS.
 
 **Acceptance Criteria:**
 - [ ] Native Swift app; joins the group by scanning a computer's QR code or typing its code, sees all
-      its computers at once and keeps its token in the Keychain
+      its computers at once and keeps its private key in the Keychain
 - [ ] Can invite another device and can leave the group; cannot remove others
 - [ ] Shows every computer as online or not reachable, with workspaces, agent status and limits
 - [ ] Reconnects by itself after the background or a network change

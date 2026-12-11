@@ -2,24 +2,61 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 const KEPT: Duration = Duration::from_secs(10);
+const FORGOTTEN: Duration = Duration::from_secs(600);
 
-/// `owner/repo` of the folder's repository, if it is on GitHub.
+struct Seen {
+    found: Option<String>,
+    looked: Option<Instant>,
+    asked: Instant,
+    looking: bool,
+}
+
+static SEEN: LazyLock<Mutex<HashMap<String, Seen>>> = LazyLock::new(Mutex::default);
+static CHANGED: AtomicBool = AtomicBool::new(false);
+
+fn seen() -> std::sync::MutexGuard<'static, HashMap<String, Seen>> {
+    SEEN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Whether an answer of `github` changed since the last call.
+pub fn changed() -> bool {
+    CHANGED.swap(false, Ordering::Relaxed)
+}
+
+/// `owner/repo` of the folder's repository, if it is on GitHub. Never waits:
+/// the folder is read on its own thread, as a network drive may take long.
 pub fn github(cwd: &str) -> Option<String> {
-    type Seen = HashMap<String, (Option<String>, Instant)>;
-    static SEEN: LazyLock<Mutex<Seen>> = LazyLock::new(Mutex::default);
-    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((found, at)) = seen.get(cwd) {
-        if at.elapsed() < KEPT {
-            return found.clone();
-        }
+    let mut seen = seen();
+    seen.retain(|_, s| s.looking || s.asked.elapsed() < FORGOTTEN);
+    let entry = seen.entry(cwd.to_owned()).or_insert(Seen {
+        found: None,
+        looked: None,
+        asked: Instant::now(),
+        looking: false,
+    });
+    entry.asked = Instant::now();
+    let stale = entry.looked.is_none_or(|at| at.elapsed() >= KEPT);
+    if stale && !entry.looking && !cwd.starts_with(r"\wsl") {
+        entry.looking = true;
+        let cwd = cwd.to_owned();
+        std::thread::spawn(move || {
+            let found = look(Path::new(&cwd));
+            if let Some(entry) = self::seen().get_mut(&cwd) {
+                if entry.found != found {
+                    CHANGED.store(true, Ordering::Relaxed);
+                }
+                entry.found = found;
+                entry.looked = Some(Instant::now());
+                entry.looking = false;
+            }
+        });
     }
-    let found = look(Path::new(cwd));
-    seen.insert(cwd.to_owned(), (found.clone(), Instant::now()));
-    found
+    entry.found.clone()
 }
 
 fn look(cwd: &Path) -> Option<String> {
@@ -52,7 +89,8 @@ fn of_config(config: &str) -> Option<String> {
         if line.starts_with('[') {
             remote = line
                 .strip_prefix("[remote \"")
-                .and_then(|r| r.strip_suffix("\"]"));
+                .and_then(|r| r.split_once("\"]"))
+                .map(|(name, _)| name);
             continue;
         }
         let Some((name, (key, url))) = remote.zip(line.split_once('=')) else {
@@ -78,7 +116,9 @@ fn of_url(url: &str) -> Option<String> {
         None => url.split_once(':')?,
     };
     let host = host.rsplit('@').next()?.split(':').next()?;
-    if !["github.com", "ssh.github.com"].contains(&host.to_ascii_lowercase().as_str()) {
+    let host = host.to_ascii_lowercase();
+    let alias = host.starts_with("github.com-");
+    if !alias && !["github.com", "ssh.github.com"].contains(&host.as_str()) {
         return None;
     }
     let path = path.trim_matches('/');
@@ -100,6 +140,7 @@ mod tests {
             "https://user:secret@github.com/o/r",
             "git@github.com:o/r.git",
             "ssh://git@ssh.github.com:443/o/r.git",
+            "git@github.com-work:o/r.git",
         ] {
             assert_eq!(of_url(url).as_deref(), Some("o/r"), "{url}");
         }
@@ -114,6 +155,8 @@ mod tests {
 
     #[test]
     fn origin_wins_over_other_remotes() {
+        let noted = "[remote \"origin\"] ; mine\n\turl = https://github.com/o/r\n";
+        assert_eq!(of_config(noted).as_deref(), Some("o/r"));
         let config = "[remote \"fork\"]\n\turl = git@github.com:f/r.git\n\
                       [remote \"origin\"]\n\turl = https://github.com/o/r\n";
         assert_eq!(of_config(config).as_deref(), Some("o/r"));

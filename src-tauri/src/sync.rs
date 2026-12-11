@@ -393,6 +393,20 @@ fn through_link(root: &Path, path: &Path) -> bool {
     path.ancestors().take_while(|p| *p != root).any(is_link)
 }
 
+/// Whether Windows takes this file name for a device.
+fn reserved(name: &str) -> bool {
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let numbered = |p: &str| {
+        stem.strip_prefix(p)
+            .is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
+    };
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT")
+}
+
 /// Saves a copy, once per content.
 fn keep(dir: &Path, key: &str, content: &[u8]) -> Result<PathBuf, String> {
     let mut path = dir.join(&hash(content)[..12]);
@@ -400,7 +414,9 @@ fn keep(dir: &Path, key: &str, content: &[u8]) -> Result<PathBuf, String> {
         if part.trim_matches(['.', ' ']).is_empty() {
             path.push("_");
         } else {
-            path.push(part.replace(['<', '>', ':', '"', '\\', '|', '?', '*', '@'], "_"));
+            let part = part.replace(['<', '>', ':', '"', '\\', '|', '?', '*', '@'], "_");
+            let device = if reserved(&part) { "_" } else { "" };
+            path.push(format!("{device}{part}"));
         }
     }
     let parent = path.parent().ok_or("No folder")?;

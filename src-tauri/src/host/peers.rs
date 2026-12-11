@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 
-use super::group::REMOVED;
+use super::group::{LEFT, REMOVED};
 use super::{state_file, Core, Msg};
 use crate::peers::{Event, Handle};
 use crate::proto::Frame;
@@ -116,8 +116,11 @@ impl Core {
         let (handle, task) = crate::peers::spawn(
             &self.runtime,
             address.clone(),
-            group.me.clone(),
-            group.token.clone(),
+            crate::peers::Login {
+                me: group.me.clone(),
+                secret: group.secret.clone(),
+                to: member.clone(),
+            },
             move |event| {
                 let id = member.clone();
                 if let Ok(tx) = tx.lock() {
@@ -252,6 +255,9 @@ impl Core {
             Event::Offline(why) => {
                 if why == REMOVED {
                     return self.clear_group();
+                }
+                if why == LEFT {
+                    return self.member_left(id);
                 }
                 if !peer.online && peer.error.as_deref() == Some(&why) {
                     return;

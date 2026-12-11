@@ -28,6 +28,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `host/usage.rs` | Fetches and caches the limits. |
 | `host/remote.rs` | WebSocket server, codes, who is let in, keeping the computer awake. |
 | `host/group.rs` | The device group: members, joining, leaving, keeping the list the same everywhere. |
+| `identity.rs` | The key pair of a device, its member id and what it signs. |
 | `host/peers.rs`, `peers.rs` | The link to each other computer of the group, their terminals in the window's state, forwarding. |
 | `host/sync.rs`, `sync.rs`, `inventory.rs`, `codex_config.rs` | Setup sync: when it runs, what is offered, comparing and writing; what stays and how an entry is shown. |
 | `proto.rs` | The protocol between host and clients; its version. |
@@ -153,13 +154,22 @@ QR code with the address; it expires after five minutes or 5 wrong tries. The jo
 only the code, which it offers to every online computer of the tailnet. The first invitation creates
 the group.
 
-Each device makes up its own id and token and hands out only the token's hash. The member list (id,
-name, kind, address, hash) is kept in `group.json` on every computer, so every member is let in
-everywhere without a further step and no server is involved. Computers give each other the whole
-list when a link comes up and after every change (`group.sync`). A removed id is remembered and never
-returns; a computer that was off learns of the removal from the next member it reaches, and until
-then still lets the removed device in. Whether a device is a phone or a computer is fixed when it
-joins: only computers may ask for the setup and remove members, phones may invite and leave.
+Each device has an Ed25519 key pair; its private key never leaves it. The member id is the start of
+the public key's SHA-256, and a device signs its own entry (id, kind, key, rev, address, name), so no
+other member can change it. The member list is kept in `group.json` on every computer, so every
+member is let in everywhere without a further step and no server is involved. Computers give each
+other the whole list when a link comes up and after every change (`group.sync`).
+
+To get in, a device says its id and the id of the computer it means (`hello` with `id` and `to`),
+gets a random `challenge` and answers with its signature over both ids and the challenge. What one
+computer sees is useless at another. A computer that entered a code becomes a member when it first
+proves its key, within five minutes; a phone at once.
+
+A removed id is remembered and never returns; a computer that was off learns of the removal from the
+next member it reaches, and until then still lets the removed device in. A computer that left tells
+whoever still asks for its old id. Leaving ends a code that is still shown. Whether a device is a
+phone or a computer is fixed when it joins: only computers may ask for the setup and remove members,
+phones may invite and leave.
 
 ## Between computers
 

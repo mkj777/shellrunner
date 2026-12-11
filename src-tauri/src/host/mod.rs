@@ -51,6 +51,8 @@ struct Client {
     remote: bool,
     greeted: bool,
     device: Option<String>,
+    /// What a device that says who it is has to sign.
+    nonce: Option<String>,
     attached: HashSet<String>,
     focus: Option<String>,
     chat: Option<Watched>,
@@ -715,6 +717,7 @@ impl Core {
         if self.save_at.is_some_and(|at| Instant::now() >= at) {
             self.save();
         }
+        self.state_dirty |= crate::repo::changed();
         let dirty = self.state_dirty || self.peers_dirty;
         if dirty && self.clients.values().any(|c| c.greeted) {
             self.peers_dirty = false;
@@ -737,6 +740,7 @@ impl Core {
                         remote,
                         greeted: false,
                         device: None,
+                        nonce: None,
                         attached: HashSet::new(),
                         focus: None,
                         chat: None,

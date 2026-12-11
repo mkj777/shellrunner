@@ -12,6 +12,7 @@ use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::{client_async, WebSocketStream};
 
+use crate::identity;
 use crate::proto::{Frame, VERSION};
 
 /// A computer that stays silent this long counts as offline.
@@ -152,17 +153,38 @@ pub async fn join(address: String, code: String, member: Value) -> Answer {
     Ok(ok)
 }
 
+/// Who this computer is towards the one it connects to.
+pub struct Login {
+    /// This computer's member id and private key.
+    pub me: String,
+    pub secret: String,
+    /// The member id of the other computer.
+    pub to: String,
+}
+
+impl Login {
+    async fn log_in(&self, socket: &mut Socket) -> Result<(), String> {
+        let mut auth = json!({"id": self.me, "to": self.to});
+        let asked = hello(socket, auth.clone()).await?;
+        let nonce = asked["challenge"]
+            .as_str()
+            .ok_or("Update shellrunner there")?;
+        let greeting = identity::greeting(&self.to, &self.me, nonce);
+        auth["signature"] = json!(identity::sign(&self.secret, &greeting));
+        hello(socket, auth).await.map(drop)
+    }
+}
+
 /// One connection, from hello until it breaks.
 async fn session(
     address: &str,
-    id: &str,
-    token: &str,
+    login: &Login,
     queued: &mut mpsc::UnboundedReceiver<Request>,
     on: &(impl Fn(Event) + Send + Sync),
     pending: &mut HashMap<u64, oneshot::Sender<Answer>>,
 ) -> Result<(), String> {
     let mut socket = open(address).await?;
-    hello(&mut socket, json!({"id": id, "token": token})).await?;
+    login.log_in(&mut socket).await?;
     while let Ok((_, _, answer)) = queued.try_recv() {
         let _ = answer.send(Err("The computer was not reachable".into()));
     }
@@ -229,15 +251,14 @@ async fn session(
 pub fn spawn(
     runtime: &tokio::runtime::Handle,
     address: String,
-    id: String,
-    token: String,
+    login: Login,
     on: impl Fn(Event) + Send + Sync + 'static,
 ) -> (Handle, tokio::task::JoinHandle<()>) {
     let (tx, mut queued) = mpsc::unbounded_channel();
     let task = runtime.spawn(async move {
         loop {
             let mut pending = HashMap::new();
-            let ended = session(&address, &id, &token, &mut queued, &on, &mut pending).await;
+            let ended = session(&address, &login, &mut queued, &on, &mut pending).await;
             for (_, answer) in pending.drain() {
                 let _ = answer.send(Err("The connection to the computer was lost".into()));
             }

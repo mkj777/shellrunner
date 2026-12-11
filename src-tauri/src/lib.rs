@@ -8,6 +8,7 @@ mod chat;
 mod codex;
 mod codex_config;
 mod host;
+pub mod identity;
 mod input;
 mod install;
 mod inventory;

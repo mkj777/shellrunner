@@ -381,3 +381,41 @@ async fn another_computer_can_be_renamed_here() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn leaving_ends_the_code_that_is_still_shown() {
+    let [ha, hb, hc] = three();
+    let mut a = ha.connect().await;
+    let mut b = hb.connect().await;
+    let mut c = hc.connect().await;
+    join(&mut b, &mut a).await;
+    let code = invite(&mut a).await["code"].clone();
+    a.request("group.leave", json!({})).await.unwrap();
+    assert!(c
+        .request("group.join", json!({"code": code}))
+        .await
+        .is_err());
+    for host in [&mut a, &mut c] {
+        assert_eq!(count(&state(host).await, "members"), 0);
+    }
+    join(&mut c, &mut a).await;
+}
+
+#[tokio::test]
+async fn a_computer_that_left_is_dropped_by_one_that_was_off() {
+    let [ha, mut hb] = two();
+    let mut a = ha.connect().await;
+    let mut b = hb.connect().await;
+    join(&mut b, &mut a).await;
+    until(&mut a, "linked", |s| all_online(s, 1)).await;
+    drop(b);
+    hb.kill();
+    a.request("group.leave", json!({})).await.unwrap();
+
+    hb.run();
+    let mut b = hb.connect().await;
+    until(&mut b, "told when it came back", |s| {
+        count(s, "members") == 0
+    })
+    .await;
+}
