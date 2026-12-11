@@ -395,11 +395,14 @@ fn through_link(root: &Path, path: &Path) -> bool {
 
 /// Saves a copy, once per content.
 fn keep(dir: &Path, key: &str, content: &[u8]) -> Result<PathBuf, String> {
-    let name: String = key
-        .chars()
-        .map(|c| if "<>:\"\\|?*@".contains(c) { '_' } else { c })
-        .collect();
-    let path = dir.join(&hash(content)[..12]).join(name);
+    let mut path = dir.join(&hash(content)[..12]);
+    for part in key.split('/') {
+        if part.trim_matches(['.', ' ']).is_empty() {
+            path.push("_");
+        } else {
+            path.push(part.replace(['<', '>', ':', '"', '\\', '|', '?', '*', '@'], "_"));
+        }
+    }
     let parent = path.parent().ok_or("No folder")?;
     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     std::fs::write(&path, content).map_err(|e| e.to_string())?;
@@ -896,6 +899,7 @@ pub async fn compare(other: Option<(String, Handle)>) -> Result<Value, String> {
             Some(Blocked(reason)) if status == "blocked" => {
                 reason.or_else(|| Some("only works on this system".into()))
             }
+            _ if status == "blocked" => Some("cannot be read".into()),
             _ => (mine.is_some() && linked(&look.home, &key)).then(|| "linked here".into()),
         };
         let newer = mine.zip(theirs).map(|(m, t)| {
@@ -1226,6 +1230,22 @@ mod tests {
         ] {
             assert!(!safe(key), "{key}");
         }
+    }
+
+    #[test]
+    fn a_saved_copy_stays_in_its_folder() {
+        let dir = std::env::temp_dir().join(format!("shellrunner-keep-{}", std::process::id()));
+        for key in ["mcp/../../../x", "plugin/.. /.../x", "market//etc/x"] {
+            let path = keep(&dir, key, b"{}").unwrap();
+            assert!(path.starts_with(&dir), "{key}");
+            assert!(
+                path.canonicalize()
+                    .unwrap()
+                    .starts_with(dir.canonicalize().unwrap()),
+                "{key}"
+            );
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

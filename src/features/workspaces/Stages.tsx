@@ -57,14 +57,14 @@ function Split({ ws, node }: { ws: Workspace; node: Extract<Node, { type: "split
     };
     const up = async () => {
       handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("lostpointercapture", up);
       if (next === null) return;
       node.ratio = next;
       setDragged(null);
       await request("split.ratio", { workspace: ws.id, split: node.id, ratio: next });
     };
     handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", up);
+    handle.addEventListener("lostpointercapture", up);
   };
 
   return (

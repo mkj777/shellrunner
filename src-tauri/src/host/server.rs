@@ -153,8 +153,11 @@ mod platform {
             if server.connect().await.is_err() {
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             }
-            let Ok(next) = instance(&listener.name, false) else {
-                break;
+            let next = loop {
+                match instance(&listener.name, false) {
+                    Ok(next) => break next,
+                    Err(_) => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
+                }
             };
             serve_client(std::mem::replace(&mut server, next), tx.clone());
         }
@@ -182,8 +185,11 @@ mod platform {
     }
 
     pub async fn serve(listener: Listener, tx: Sender<Msg>) {
-        while let Ok((stream, _)) = listener.0.accept().await {
-            serve_client(stream, tx.clone());
+        loop {
+            match listener.0.accept().await {
+                Ok((stream, _)) => serve_client(stream, tx.clone()),
+                Err(_) => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
+            }
         }
     }
 }

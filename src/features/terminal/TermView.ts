@@ -120,9 +120,9 @@ export class TermView {
     });
     this.el.addEventListener("focusin", () => {
       this.opts.onFocus();
-      this.fitNow(true);
+      this.fitNow(true, true);
     });
-    this.el.addEventListener("mousedown", () => this.fitNow(true));
+    this.el.addEventListener("mousedown", () => this.fitNow(true, true));
     new ResizeObserver(() => this.scheduleFit()).observe(this.el);
     live.add(this);
   }
@@ -188,7 +188,7 @@ export class TermView {
   }
 
   /** Asks for the size of this pane; `claim` when the user works here, by default when they resized it. */
-  private fitNow(claim?: boolean) {
+  private fitNow(claim?: boolean, unchanged = false) {
     if (this.disposed || !this.opened) return;
     this.snapCells();
     if (!this.el.offsetWidth || !this.el.offsetHeight) return;
@@ -197,7 +197,7 @@ export class TermView {
     const size = `${fits.cols}x${fits.rows}`;
     claim ??= size !== this.paneSize && document.hasFocus();
     this.paneSize = size;
-    if (size === this.hostSize) return;
+    if (size === this.hostSize && !unchanged) return;
     call("term.resize", { tab: this.tab, cols: fits.cols, rows: fits.rows, claim }).catch(() => {});
   }
 

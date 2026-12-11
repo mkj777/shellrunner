@@ -39,7 +39,7 @@ pub async fn browser_open(
     w: f64,
     h: f64,
 ) -> Result<(), String> {
-    let window = app.get_window("main").ok_or("Hauptfenster fehlt")?;
+    let window = app.get_window("main").ok_or("Main window is missing")?;
     let target = parse(&url)?;
 
     let (a1, l1) = (app.clone(), label.clone());

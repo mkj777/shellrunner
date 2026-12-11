@@ -230,11 +230,11 @@ function resize(e: React.PointerEvent<HTMLDivElement>) {
   };
   const up = () => {
     handle.removeEventListener("pointermove", move);
-    handle.removeEventListener("pointerup", up);
+    handle.removeEventListener("lostpointercapture", up);
     keepPlace();
   };
   handle.addEventListener("pointermove", move);
-  handle.addEventListener("pointerup", up);
+  handle.addEventListener("lostpointercapture", up);
 }
 
 export function Sidebar() {

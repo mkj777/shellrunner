@@ -82,11 +82,14 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
   const name = peers.find((p) => p.id === peer)?.name ?? "the other computer";
 
   const latest = useRef(0);
+  const selected = useRef(peer);
+  selected.current = peer;
 
   const load = useCallback(async () => {
     const run = ++latest.current;
     setBusy(true);
     setError("");
+    setDeleting(null);
     try {
       const next = await call<Comparison>("sync.compare", { peer }).catch(async (e) => {
         if (run === latest.current) setError(String(e));
@@ -131,9 +134,11 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
     setDeleting(null);
     try {
       const report = await call<{ skipped: SyncNote[] }>("sync.apply", { peer, entries });
+      if (selected.current !== peer) return;
       await load();
-      setSkipped(report.skipped);
+      if (selected.current === peer) setSkipped(report.skipped);
     } catch (e) {
+      if (selected.current !== peer) return;
       setError(String(e));
       setBusy(false);
     }
@@ -213,7 +218,7 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
                             const plan = planned(unit, picked, name ?? "");
                             return (
                               <div key={unit.id} data-unit={unit.id} className={cn("flex h-8 items-center gap-1 pr-2", open === unit.id ? "cursor-bar bg-selected" : "hover:bg-hover")}>
-                                <button type="button" className="flex h-full min-w-0 flex-1 items-center gap-2 pl-3 text-left focus-ring" onClick={() => setOpen(unit.id)}>
+                                <button type="button" className="flex h-full min-w-0 flex-1 items-center gap-2 pl-3 text-left focus-ring" onClick={() => (setOpen(unit.id), setDeleting(null))}>
                                   <span className="min-w-0 flex-1 truncate">{unit.name}</span>
                                   {compared && <span className={cn("shrink-0 text-xs", plan ? (plan.deletes ? "font-semibold text-danger" : "font-semibold text-accent") : TONE[unit.status])}>{plan?.text ?? unitStatus(unit)}</span>}
                                 </button>

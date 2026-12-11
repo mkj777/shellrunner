@@ -13,6 +13,7 @@ import { startUpdateChecks } from "./app/updates";
 import { syncBrowsers } from "./features/browser/BrowserView";
 import { disposeViews, pruneViews, resizeView, views, writeOutput } from "./features/workspaces/views";
 import { call } from "./infra/host";
+import { isMac } from "./infra/platform";
 
 const root = document.getElementById("app")!;
 
@@ -41,8 +42,9 @@ window.addEventListener("resize", closeMenu);
 
 getCurrentWebview().onDragDropEvent((e) => {
   if (e.payload.type !== "drop" || !e.payload.paths.length) return;
-  const x = e.payload.position.x / devicePixelRatio;
-  const y = e.payload.position.y / devicePixelRatio;
+  const scale = isMac ? 1 : devicePixelRatio;
+  const x = e.payload.position.x / scale;
+  const y = e.payload.position.y / scale;
   const tab = document.elementFromPoint(x, y)?.closest<HTMLElement>(".term")?.dataset.tab;
   const view = tab ? views.get(tab) : undefined;
   if (view?.kind === "term" && !app.host?.tabs[tab!]?.peer) view.dropPaths(e.payload.paths);
