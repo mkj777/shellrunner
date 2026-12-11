@@ -119,3 +119,5 @@
 - 2026-12-11 Dev builds keep their own host copy and port, so an installed shellrunner runs untouched next to development.
 - 2026-12-11 A setup comparison offers three named outcomes per entry (this computer's version, the other's, delete on both) instead of arrows, and names both computers in the list and the diff.
 - 2026-12-11 Development runs next to the installed app: nothing may be shared that one can take from the other (data, host copy, port, window data); developing inside the installed app is a requirement.
+- 2026-12-11 Shells and agents belong to a small terminal keeper, not to the session host: updates and crashes restart the host (tools, messages, links) and leave every terminal and agent running. The keeper is replaced only when its own protocol changes.
+- 2026-12-11 The background processes are shown in the settings and the command line, can be restarted or quit, and end by themselves when nothing needs them.

@@ -79,17 +79,50 @@ MacBook.
 crashes.
 
 **Acceptance Criteria:**
-- [ ] A session host (the same program in another mode) owns every terminal and its scrollback; the
-      window only connects to it
+- [ ] A terminal keeper (the same program in another mode) owns every shell and agent process and
+      keeps their recent output; a session host does everything else (layout, accounts, tools,
+      messages, remote access, sync) and the window only connects to the host
 - [ ] It starts with the user's login and is reachable only by the same user (named pipe on Windows,
       Unix socket on macOS)
 - [ ] After closing or killing the window, every terminal is still running and shows its scrollback
       and an intact full-screen interface when the window opens again
 - [ ] Updating the app (installer or auto-update) and starting a newer version leaves every terminal
-      running; the host runs from its own copy under another name than the app, so the installer
-      neither closes nor blocks it
+      and running agent untouched; the host and the keeper run from copies of their own under other
+      names than the app, so the installer neither closes nor blocks them
 - [ ] Checks pass
 - [ ] Verified in the app
+
+#### US-027: Background processes can be seen, restarted and closed
+**Description:** As a user, I want to see what keeps running in the background, restart the part
+that does the work without losing a terminal, and close all of it when I want to.
+
+**Acceptance Criteria:**
+- [ ] Two background programs exist and are named in the app: the terminal keeper (shells and
+      agents, small, changes rarely) and the session host (everything else). The keeper has its own
+      endpoint and protocol version; the host connects to it and never owns a shell itself
+- [ ] A new version of the app restarts the session host by itself, without asking: tools (MCP),
+      messages, group links, remote connections and sync start again, every terminal and every
+      running agent keeps running, and each terminal shows its scrollback and an intact screen
+- [ ] Only a change of the keeper's own protocol needs the keeper to be replaced; the app then asks
+      first and lists the running agents, which are resumed afterwards as after a reboot
+- [ ] Killing or crashing the session host leaves every terminal running; the next start of the
+      app or the next login finds them again
+- [ ] Settings show both processes: version, running since, process id, number of terminals and
+      running agents, with "Restart session host" (terminals stay) and "Quit everything" (asks first,
+      lists the running agents, ends the terminals and both processes)
+- [ ] The same is available from the command line (`status`, `restart-host`, `quit`), so it can
+      be scripted and tested
+- [ ] The app's menu has "Quit shellrunner completely" next to closing the window, which only
+      closes the window
+- [ ] The host ends by itself 60 seconds after the last window and the last terminal are gone, unless
+      start at login, remote access or a group needs it; the keeper ends when it has no terminal and
+      no host. Settings say why a process stays
+- [ ] The tools an agent started (the helper behind hooks and the MCP entry) find a restarted host
+      again without the agent noticing
+- [ ] A development build has its own keeper and host and never touches the installed app's
+- [ ] Checks pass
+- [ ] Verified in the app: update path with a running agent, host killed, host restarted from
+      Settings, quit everything, idle exit
 
 #### US-004: Workspaces
 **Description:** As a user, I want one workspace per task in a sidebar.
@@ -326,6 +359,8 @@ Typical use: a MacBook works in the terminals of the Windows PC at home, and the
 - [ ] No member can act as another one or change another one's entry
 - [ ] Pairings and groups of earlier builds are dropped
 - [ ] The group works with the window closed
+- [ ] Two installed builds, also Windows and macOS, join and link; a failed join or link says which
+      step failed and why (not reachable, wrong code, other version, not a member)
 - [ ] Checks pass
 - [ ] Verified in the app
 
@@ -418,7 +453,8 @@ computer without copying them.
 - [ ] The Mac app is signed with a Developer ID and notarized; the Windows installer is unsigned for
       now, and the README says what Windows will show
 - [ ] Both are started in a smoke test before publishing; a live check follows
-- [ ] Installed apps update themselves; a session host update asks first and lists running agents
+- [ ] Installed apps update themselves; the session host restarts by itself and the terminals keep
+      running (US-027); only a replaced keeper asks first and lists running agents
 - [ ] Rollback is documented
 
 #### US-022: A first start that explains itself
@@ -481,7 +517,8 @@ squeezed terminal.
 | FR-1 | Workspaces in a sidebar with name, account, pinning, rename and context menu |
 | FR-2 | A workspace is a tree of split panes; every pane has its own tabs |
 | FR-3 | One shell per system: PowerShell on Windows, zsh on macOS |
-| FR-4 | Terminals belong to a session host, not to a window or pane, and survive closing, updating and crashes of the window |
+| FR-4 | Terminals belong to a terminal keeper, not to a window, pane or session host, and survive closing, updating and crashes of the window and of the host |
+| FR-26 | The background processes are visible in the settings and from the command line, and can be restarted (terminals stay) or quit completely; they end by themselves when nothing needs them |
 | FR-5 | Browser tabs with address bar; terminal links open there |
 | FR-6 | A finished or waiting agent is marked and, if the window is not in front, raises a system notification |
 | FR-7 | Several Claude Code and Codex accounts, found automatically, added in the app, never deleted |
@@ -539,10 +576,14 @@ squeezed terminal.
 
 - Daemon mode of the same program, started at login (logon task on Windows, LaunchAgent on macOS).
   WezTerm's multiplexer server is a precedent.
-- On Windows the host runs from its own copy of the program, so updates are not blocked, and outside
-  the window's process tree and job object, so killing the window does not end it.
-- Programs in a terminal end with the process that owns it. The protocol between window and host is
-  versioned and kept stable, so most updates leave the host running.
+- On Windows the host and the keeper run from their own copies of the program, so updates are not
+  blocked, and outside the window's process tree and job object, so killing the window does not end
+  them.
+- Programs in a terminal end with the process that owns it, the keeper. It does as little as
+  possible (start, write, resize, stop, keep the last output, report) and its protocol is small,
+  versioned and kept stable. Everything that changes often lives in the host, which can therefore
+  be replaced at any time; a new host replays the keeper's output into its terminal emulator and
+  asks full-screen programs to redraw.
 - Everything that writes to a terminal goes through the host, which therefore also tracks unsent
   input and runs handover and messages.
 - Showing a terminal again needs a headless terminal emulator in the host, since replaying raw output
