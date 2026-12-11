@@ -8,7 +8,7 @@ pub enum PtyEvent {
     Exit(Option<u32>),
 }
 
-pub struct Pty {
+pub struct LocalPty {
     master: Box<dyn MasterPty + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
     input: Sender<Vec<u8>>,
@@ -22,6 +22,8 @@ pub struct Spawn<'a> {
     pub config_dir: Option<&'a Path>,
     pub pane: &'a str,
     pub bus: &'a Path,
+    /// The environment of the program that asked, laid over the keeper's own.
+    pub env: &'a [(String, String)],
 }
 
 fn pty_size(cols: u16, rows: u16) -> PtySize {
@@ -59,9 +61,12 @@ function global:prompt {
     }
 
     /// PowerShell 7, or Windows PowerShell if 7 is missing.
-    pub fn command() -> CommandBuilder {
+    pub fn command(env: &[(String, String)]) -> CommandBuilder {
         let exe = crate::shells::pwsh().unwrap_or_else(|| PathBuf::from("powershell.exe"));
         let mut cmd = CommandBuilder::new(exe);
+        for (name, value) in env {
+            cmd.env(name, value);
+        }
         cmd.arg("-NoLogo");
         if cfg!(debug_assertions) && std::env::var_os("SHELLRUNNER_NO_PROFILE").is_some() {
             cmd.arg("-NoProfile");
@@ -118,12 +123,18 @@ add-zsh-hook preexec _shellrunner_zsh
     }
 
     /// zsh as a login shell, with the user's files plus the folder report.
-    pub fn command() -> CommandBuilder {
+    pub fn command(env: &[(String, String)]) -> CommandBuilder {
+        let var = |name: &str| {
+            env.iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| std::ffi::OsString::from(v))
+                .or_else(|| std::env::var_os(name))
+        };
         let dir = crate::paths::data_dir().join("zsh");
         let _ = std::fs::create_dir_all(&dir);
-        let env = format!("if [[ -o interactive || -o login ]]; then {NEXT}else {LAST}fi\n");
+        let startup = format!("if [[ -o interactive || -o login ]]; then {NEXT}else {LAST}fi\n");
         for (name, before, after) in [
-            (".zshenv", "", env),
+            (".zshenv", "", startup),
             (".zprofile", "", NEXT.to_string()),
             (
                 ".zshrc",
@@ -136,13 +147,16 @@ add-zsh-hook preexec _shellrunner_zsh
         }
         let mut cmd = CommandBuilder::new("/bin/zsh");
         cmd.arg("-l");
-        if let Some(own) = std::env::var_os("ZDOTDIR") {
+        for (name, value) in env {
+            cmd.env(name, value);
+        }
+        if let Some(own) = var("ZDOTDIR") {
             cmd.env("SHELLRUNNER_ZDOTDIR", own);
         }
         cmd.env("ZDOTDIR", dir);
         if ["LC_ALL", "LC_CTYPE", "LANG"]
             .iter()
-            .all(|name| std::env::var_os(name).is_none())
+            .all(|name| var(name).is_none())
         {
             cmd.env("LANG", "en_US.UTF-8");
         }
@@ -163,10 +177,13 @@ fn search_path(system: Option<&std::ffi::OsStr>) -> std::ffi::OsString {
     std::env::join_paths(paths).unwrap_or(own)
 }
 
-impl Pty {
+impl LocalPty {
     /// Starts the system's shell; its output and end are sent to `on`.
-    pub fn spawn(s: &Spawn, on: impl Fn(PtyEvent) + Send + Clone + 'static) -> Result<Pty, String> {
-        let mut cmd: CommandBuilder = shell::command();
+    pub fn spawn(
+        s: &Spawn,
+        on: impl Fn(PtyEvent) + Send + Clone + 'static,
+    ) -> Result<LocalPty, String> {
+        let mut cmd: CommandBuilder = shell::command(s.env);
         cmd.cwd(s.cwd);
         #[cfg(windows)]
         cmd.env("PATH", search_path(cmd.get_env("PATH")));
@@ -221,7 +238,7 @@ impl Pty {
             let code = child.wait().ok().map(|s| s.exit_code());
             on(PtyEvent::Exit(code));
         });
-        Ok(Pty {
+        Ok(LocalPty {
             master: pair.master,
             killer,
             input,

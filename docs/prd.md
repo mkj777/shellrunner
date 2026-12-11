@@ -79,14 +79,52 @@ MacBook.
 crashes.
 
 **Acceptance Criteria:**
-- [ ] A session host (the same program in another mode) owns every terminal and its scrollback; the
-      window only connects to it
+- [ ] A terminal keeper (the same program in another mode) owns every shell and agent process and
+      keeps their recent output; a session host does everything else (layout, accounts, tools,
+      messages, remote access, sync) and the window only connects to the host
 - [ ] It starts with the user's login and is reachable only by the same user (named pipe on Windows,
       Unix socket on macOS)
 - [ ] After closing or killing the window, every terminal is still running and shows its scrollback
       and an intact full-screen interface when the window opens again
+- [ ] Updating the app (installer or auto-update) and starting a newer version leaves every terminal
+      and running agent untouched; the host and the keeper run from copies of their own under other
+      names than the app, so the installer neither closes nor blocks them
 - [ ] Checks pass
 - [ ] Verified in the app
+
+#### US-027: Background processes can be seen, restarted and closed
+**Description:** As a user, I want to see what keeps running in the background, restart the part
+that does the work without losing a terminal, and close all of it when I want to.
+
+**Acceptance Criteria:**
+- [ ] Two background programs exist and are named in the app: the terminal keeper (shells and
+      agents, small, changes rarely) and the session host (everything else). The keeper has its own
+      endpoint and protocol version; the host connects to it and never owns a shell itself
+- [ ] A new version of the app restarts the session host by itself, without asking: tools (MCP),
+      messages, group links, remote connections and sync start again, every terminal and every
+      running agent keeps running, and each terminal shows its scrollback and an intact screen
+- [ ] Only a change of the keeper's own protocol needs the keeper to be replaced; the app then asks
+      first and lists the running agents, which are resumed afterwards as after a reboot
+- [ ] Killing or crashing the session host leaves every terminal running; the next start of the
+      app or the next login finds them again
+- [ ] Settings show both processes: version, running since, process id, number of terminals and
+      running agents, with "Restart session host" (terminals stay) and "Quit everything" (asks first,
+      lists the running agents, ends the terminals and both processes)
+- [ ] Quitting everything, from the settings, the menu or the command line, also closes the open
+      windows; none of them starts a new host.
+- [ ] The same is available from the command line (`status`, `restart-host`, `quit`), so it can
+      be scripted and tested
+- [ ] The app's menu has "Quit shellrunner completely" next to closing the window, which only
+      closes the window
+- [ ] The host ends by itself 60 seconds after the last window and the last terminal are gone, unless
+      start at login, remote access or a group needs it; the keeper ends when it has no terminal and
+      no host. Settings say why a process stays
+- [ ] The tools an agent started (the helper behind hooks and the MCP entry) find a restarted host
+      again without the agent noticing
+- [ ] A development build has its own keeper and host and never touches the installed app's
+- [ ] Checks pass
+- [ ] Verified in the app: update path with a running agent, host killed, host restarted from
+      Settings, quit everything, idle exit
 
 #### US-004: Workspaces
 **Description:** As a user, I want one workspace per task in a sidebar.
@@ -131,6 +169,31 @@ crashes.
 - [ ] If the window is not in front, a system notification appears
 - [ ] Checks pass
 - [ ] Verified in the app
+
+#### US-026: Developing shellrunner inside an installed shellrunner
+**Description:** As the developer, I want to work on shellrunner in the installed app and run my
+changes next to it, so that building, testing and crashing the development copy never touches my
+real terminals.
+
+**Acceptance Criteria:**
+- [ ] A development build (`pnpm tauri dev`, `cargo test`, the end-to-end tests) and the installed
+      app share nothing they could collide on: data folder, session host and its copy, pipe or
+      socket, remote port, window data and start-at-login are separate; tests use their own folders
+- [ ] Rebuilding, restarting or killing the development copy never ends a terminal, an agent
+      session or the session host of the installed app, and the other way round
+- [ ] The installed app and a development build can both be on, also in one tailnet, without taking
+      each other's port or answering for each other's group
+- [ ] A development build leaves the real accounts alone: it does not add hooks, the MCP entry or
+      shared folders to them and does not remove them; the installed app's hooks serve it, and a
+      development build keeps its own helper copy. Tests and the end-to-end tests use their own
+      accounts and are not affected
+- [ ] Rust, Cargo or frontend files may be edited from a terminal of the installed app; the
+      installer of a new version does not close a development build that is running, and the
+      development build does not block the installer
+- [ ] Documented in the README (Development)
+- [ ] Checks pass
+- [ ] Verified in the app: terminal of the installed app open, development build started, rebuilt
+      and killed, terminal still there; installer run over the installed app, terminal still there
 
 ### Milestone 2: Accounts and limits
 
@@ -256,6 +319,9 @@ Typical use: a MacBook works in the terminals of the Windows PC at home, and the
 - [ ] Every connection proves the private key of a group member; web pages are rejected
 - [ ] Members are listed with last use; removing one cuts its connection at once
 - [ ] While remote access is on, the app keeps the computer from going to sleep
+- [ ] On macOS the sidebar switch keeps the computer awake with the lid closed and also keeps the
+      screen from dimming, switching off and locking by itself; it stays on after quitting the app
+      and is restored after a restart while the switch is on
 - [ ] Checks pass
 - [ ] Verified in the app
 
@@ -298,6 +364,8 @@ Typical use: a MacBook works in the terminals of the Windows PC at home, and the
 - [ ] No member can act as another one or change another one's entry
 - [ ] Pairings and groups of earlier builds are dropped
 - [ ] The group works with the window closed
+- [ ] Two installed builds, also Windows and macOS, join and link; a failed join or link says which
+      step failed and why (not reachable, wrong code, other version, not a member)
 - [ ] Checks pass
 - [ ] Verified in the app
 
@@ -329,14 +397,31 @@ computer without copying them.
       switch, off until switched on
 - [ ] With more than two computers, the comparison is with one chosen computer of the group and writes
       only there and here; syncing automatically pulls from every computer that is on
-- [ ] A comparison lists every entry of both computers with what differs, can be searched and
-      filtered, and shows both versions side by side as a diff; the values of `env` and `headers`
-      of MCP servers are masked
+- [ ] A comparison lists every entry of both computers with what differs and can be searched and
+      filtered; the values of `env` and `headers` of MCP servers are masked
 - [ ] Claude Code and Codex are listed apart, each with its icon
-- [ ] Per entry the user picks whose version both computers get, or deletes it on both; replacing
-      and deleting reach the other computer too
+- [ ] Every entry has exactly three outcomes, written in words and never as arrows or "add": "Take
+      this computer's version", "Take <name>'s version" (named after the other computer) and "Delete
+      on both". Whichever is chosen, both computers end the same; replacing and deleting reach the
+      other computer too
+- [ ] Only outcomes that differ are offered: an entry that only one computer has offers taking that
+      computer's version and "Delete on both"; each outcome says what it does to each computer
+      ("This computer: added, <name>: unchanged"); one that cannot be chosen is disabled and says why
+- [ ] The list shows for each entry what each computer has, under the computers' names ("This
+      computer" and the other's): the entry, a different version, a newer version, or "missing"; a
+      colour is never the only carrier of this
+- [ ] A chosen outcome shows on its row, before anything is applied, what each computer ends with
+      (for example "This computer: replaced, <name>: unchanged"); one click chooses, a second click
+      on the same outcome undoes it
+- [ ] The diff names both computers over its two sides, aligns equal lines and marks lines that
+      only one side has, with a legend that says "Only on <name>" (never a bare red or green) and a
+      count of added and removed lines; for an entry that only one computer has, it says so instead
+      of showing a diff against nothing
+- [ ] The footer says what Apply will do, per computer ("3 changed here, 2 on <name>, 1 deleted on
+      both") and that what is replaced is kept; Apply is named after that ("Apply 6 changes")
 - [ ] Only what the user selects is changed; deletions and entries changed on both sides are never
-      preselected; an entry that changed since the comparison is left alone
+      preselected; entries that are new or changed only on the other computer are preselected as
+      "Take <name>'s version" and visibly so; an entry that changed since the comparison is left alone
 - [ ] Line ends and a byte order mark alone are no difference
 - [ ] The comparison shows what was detected and what was found but is not synced, with the reason,
       also without a second computer
@@ -356,6 +441,10 @@ computer without copying them.
 - [ ] Nothing is written through a link; the content of a linked skill is sent
 - [ ] A change reaches every Claude account of the receiving computer that has not changed it itself
 - [ ] Phones cannot read any of it
+- [ ] Checked once with a real skill folder (several files), a plugin with its marketplace and an MCP
+      server, for Claude Code and for Codex: made on one computer, compared, taken over on the other,
+      changed there, taken back, and deleted on both; between Windows and macOS (the Mac is reached
+      through the Mac's own shellrunner agent)
 - [ ] Checks pass
 - [ ] Verified in the app
 
@@ -369,7 +458,8 @@ computer without copying them.
 - [ ] The Mac app is signed with a Developer ID and notarized; the Windows installer is unsigned for
       now, and the README says what Windows will show
 - [ ] Both are started in a smoke test before publishing; a live check follows
-- [ ] Installed apps update themselves; a session host update asks first and lists running agents
+- [ ] Installed apps update themselves; the session host restarts by itself and the terminals keep
+      running (US-027); only a replaced keeper asks first and lists running agents
 - [ ] Rollback is documented
 
 #### US-022: A first start that explains itself
@@ -432,7 +522,8 @@ squeezed terminal.
 | FR-1 | Workspaces in a sidebar with name, account, pinning, rename and context menu |
 | FR-2 | A workspace is a tree of split panes; every pane has its own tabs |
 | FR-3 | One shell per system: PowerShell on Windows, zsh on macOS |
-| FR-4 | Terminals belong to a session host, not to a window or pane, and survive closing, updating and crashes of the window |
+| FR-4 | Terminals belong to a terminal keeper, not to a window, pane or session host, and survive closing, updating and crashes of the window and of the host |
+| FR-26 | The background processes are visible in the settings and from the command line, and can be restarted (terminals stay) or quit completely; they end by themselves when nothing needs them |
 | FR-5 | Browser tabs with address bar; terminal links open there |
 | FR-6 | A finished or waiting agent is marked and, if the window is not in front, raises a system notification |
 | FR-7 | Several Claude Code and Codex accounts, found automatically, added in the app, never deleted |
@@ -452,6 +543,8 @@ squeezed terminal.
 | FR-21 | Own devices form one group: a code adds a device to all of it, and computers show whether the others are online |
 | FR-22 | The terminals of another computer in the group can be used from this one, in the size of whoever uses them |
 | FR-23 | Instructions, agents, skills, plugins and MCP servers of Claude Code and Codex are synced between the computers of a group, after consent |
+| FR-24 | A comparison of setups always names both computers and offers three outcomes per entry: take this computer's version, take the other's, delete on both |
+| FR-25 | A development build and an installed shellrunner can run side by side without sharing data, host, port or window data; neither's terminals end because of the other |
 
 ## 5. Non-Goals
 
@@ -488,10 +581,14 @@ squeezed terminal.
 
 - Daemon mode of the same program, started at login (logon task on Windows, LaunchAgent on macOS).
   WezTerm's multiplexer server is a precedent.
-- On Windows the host runs from its own copy of the program, so updates are not blocked, and outside
-  the window's process tree and job object, so killing the window does not end it.
-- Programs in a terminal end with the process that owns it. The protocol between window and host is
-  versioned and kept stable, so most updates leave the host running.
+- On Windows the host and the keeper run from their own copies of the program, so updates are not
+  blocked, and outside the window's process tree and job object, so killing the window does not end
+  them.
+- Programs in a terminal end with the process that owns it, the keeper. It does as little as
+  possible (start, write, resize, stop, keep the last output, report) and its protocol is small,
+  versioned and kept stable. Everything that changes often lives in the host, which can therefore
+  be replaced at any time; a new host replays the keeper's output into its terminal emulator and
+  asks full-screen programs to redraw.
 - Everything that writes to a terminal goes through the host, which therefore also tracks unsent
   input and runs handover and messages.
 - Showing a terminal again needs a headless terminal emulator in the host, since replaying raw output
@@ -512,7 +609,9 @@ squeezed terminal.
   Tailscale address are required.
 - The computer has to be on and awake with the user logged in.
 - A MacBook with its lid closed sleeps unless it is on power with an external display. The sidebar
-  has a switch for `pmset disablesleep`; it asks for the administrator password.
+  has a switch for `pmset disablesleep`; it asks for the administrator password. With it on, a
+  `caffeinate -d -i` of its own holds the display and the idle system, so the screen neither dims
+  nor locks by itself; the switch restores it after a restart.
 - iOS will probably refuse unencrypted WebSocket connections to Tailscale names. Check this early;
   `tailscale cert` is the likely way.
 

@@ -28,6 +28,25 @@ async fn open() -> Result<Box<dyn Stream>, String> {
     Err(format!("The session host does not answer: {last}"))
 }
 
+/// Ends the window's program after the background processes were told to quit.
+#[tauri::command]
+pub fn exit_app(app: tauri::AppHandle, webview: tauri::Webview) -> Result<(), String> {
+    if webview.label() != "main" {
+        return Err("Not allowed".into());
+    }
+    app.exit(0);
+    Ok(())
+}
+
+/// Starts the window's program again.
+#[tauri::command]
+pub fn restart_app(app: tauri::AppHandle, webview: tauri::Webview) -> Result<(), String> {
+    if webview.label() != "main" {
+        return Err("Not allowed".into());
+    }
+    app.restart()
+}
+
 /// The version a freshly started session host would have.
 #[tauri::command]
 pub fn host_version() -> &'static str {

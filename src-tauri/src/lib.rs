@@ -5,6 +5,7 @@ mod bridge;
 mod browser;
 mod bus;
 mod chat;
+mod cli;
 mod codex;
 mod codex_config;
 mod host;
@@ -12,6 +13,8 @@ pub mod identity;
 mod input;
 mod install;
 mod inventory;
+mod ipc;
+mod keeper;
 mod limits;
 mod model;
 mod paths;
@@ -37,6 +40,16 @@ pub fn host() -> i32 {
     host::run()
 }
 
+/// The commands for the background processes: `status`, `restart-host` and `quit`.
+pub fn background(command: &str) -> i32 {
+    cli::run(command)
+}
+
+/// Runs the terminal keeper.
+pub fn keeper() -> i32 {
+    keeper::run()
+}
+
 pub fn endpoint() -> String {
     paths::endpoint()
 }
@@ -56,6 +69,8 @@ pub fn run() {
             bridge::host_connect,
             bridge::host_send,
             bridge::host_version,
+            bridge::exit_app,
+            bridge::restart_app,
             browser::browser_open,
             browser::browser_bounds,
             browser::browser_visible,

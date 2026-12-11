@@ -1,14 +1,14 @@
 {
   "name": "shellrunner",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "e2e": "cargo build --manifest-path src-tauri/Cargo.toml && playwright test",
-    "tauri": "tauri"
+    "tauri": "node scripts/tauri.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

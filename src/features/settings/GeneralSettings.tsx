@@ -7,6 +7,7 @@ import type { SetupStatus } from "../../domain/types";
 import { call } from "../../infra/host";
 import { Button, IconButton } from "../../ui/Button";
 import { SettingRow } from "../../ui/Parts";
+import { BackgroundSettings } from "./BackgroundSettings";
 import { Select } from "../../ui/Select";
 import { Switch } from "../../ui/Switch";
 import { TextField } from "../../ui/TextField";
@@ -27,6 +28,7 @@ export function GeneralSettings() {
   const commit = (value: string) => value !== startDir && set({ startDir: value });
 
   return (
+    <>
     <div className="divide-y divide-line">
       <SettingRow title="Terminal font size">
         <Select label="Font size" value={preferences.fontSize} options={FONT_SIZES} onChange={(fontSize) => setPreferences({ fontSize })} />
@@ -68,5 +70,7 @@ export function GeneralSettings() {
         )}
       </SettingRow>
     </div>
+    <BackgroundSettings />
+    </>
   );
 }

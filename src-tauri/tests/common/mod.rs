@@ -101,6 +101,12 @@ impl Host {
         }
     }
 
+    /// Ends the host and the keeper with every terminal, as a reboot does.
+    pub fn reboot(&mut self) {
+        self.kill();
+        let _ = self.command().arg("quit").output();
+    }
+
     pub fn log(&self) -> String {
         std::fs::read_to_string(self.root.join("host.log")).unwrap_or_default()
     }
@@ -127,6 +133,12 @@ impl Host {
                 Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
             }
         }
+    }
+
+    /// Runs a command of the program, such as `status`, and returns what it printed.
+    pub fn cli(&self, args: &[&str]) -> String {
+        let out = self.command().args(args).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
     }
 
     /// Runs the agent helper (hook or MCP server) as a pane would.
@@ -296,6 +308,7 @@ Write-Host 'FAKE CLAUDE BYE'
 impl Drop for Host {
     fn drop(&mut self) {
         self.kill();
+        let _ = self.command().arg("quit").output();
         for _ in 0..20 {
             if std::fs::remove_dir_all(&self.root).is_ok() {
                 break;
@@ -456,4 +469,73 @@ pub fn device(of: char, name: &str, kind: &str) -> Device {
     let sig = identity::sign(&secret, &signed).unwrap();
     let member = json!({"id": id, "name": name, "kind": kind, "key": key, "rev": 1, "address": "", "sig": sig});
     Device { secret, id, member }
+}
+
+/// Whether a process with this id still runs.
+pub fn alive(pid: u64) -> bool {
+    #[cfg(windows)]
+    {
+        let out = Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).contains(&pid.to_string())
+    }
+    #[cfg(unix)]
+    {
+        Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .output()
+            .is_ok_and(|o| o.status.success())
+    }
+}
+
+/// Waits until `check` holds, up to the given seconds.
+pub async fn eventually(seconds: u64, check: impl Fn() -> bool) -> bool {
+    let end = Instant::now() + Duration::from_secs(seconds);
+    while Instant::now() < end {
+        if check() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    check()
+}
+
+/// A line that prints `mark-2` without containing that text itself.
+pub fn print_mark() -> &'static str {
+    if cfg!(windows) {
+        "echo \"mark-$(1+1)\""
+    } else {
+        "echo \"mark-$((1+1))\""
+    }
+}
+
+pub fn set_kept() -> &'static str {
+    if cfg!(windows) {
+        "$env:KEPT = 'kept-value'"
+    } else {
+        "export KEPT=kept-value"
+    }
+}
+
+pub fn show_kept() -> &'static str {
+    if cfg!(windows) {
+        "echo \"got=$env:KEPT\""
+    } else {
+        "echo \"got=$KEPT\""
+    }
+}
+
+/// The process id of the shell in a terminal, as the background status reports it.
+pub async fn shell_pid(c: &mut Client, tab: &str) -> u64 {
+    let status = c.request("background.status", json!({})).await.unwrap();
+    status["keeper"]["terminals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["tab"] == tab)
+        .unwrap_or_else(|| panic!("the keeper does not hold {tab}: {status:#}"))["pid"]
+        .as_u64()
+        .unwrap()
 }

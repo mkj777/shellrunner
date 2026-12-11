@@ -32,6 +32,16 @@ pub fn host_dir() -> PathBuf {
     data_dir().join(format!("host{SUFFIX}"))
 }
 
+/// Where the helper that the accounts' hooks and MCP entry point to is kept.
+pub fn agent_dir() -> PathBuf {
+    data_dir().join(format!("agent{SUFFIX}"))
+}
+
+/// A development build outside a test: it must leave the real accounts alone.
+pub fn is_dev_on_real_accounts() -> bool {
+    cfg!(debug_assertions) && !is_isolated()
+}
+
 pub fn state_dir() -> PathBuf {
     data_dir().join(format!("state{SUFFIX}"))
 }
@@ -40,18 +50,41 @@ pub fn bus_dir() -> PathBuf {
     data_dir().join(format!("bus{SUFFIX}"))
 }
 
-/// The pipe or socket the session host of this data folder listens on.
-pub fn endpoint() -> String {
+fn endpoint_of(kind: &str) -> String {
     use sha2::{Digest, Sha256};
     let dir = state_dir();
     let hash = Sha256::digest(dir.to_string_lossy().to_lowercase().as_bytes());
     let tag: String = hash[..8].iter().map(|b| format!("{b:02x}")).collect();
     if cfg!(windows) {
-        format!(r"\\.\pipe\shellrunner-{tag}")
+        format!(r"\\.\pipe\shellrunner-{kind}{tag}")
     } else {
         std::env::temp_dir()
-            .join(format!("shellrunner-{tag}.sock"))
+            .join(format!("shellrunner-{kind}{tag}.sock"))
             .to_string_lossy()
             .into_owned()
     }
+}
+
+/// The pipe or socket the session host of this data folder listens on.
+pub fn endpoint() -> String {
+    endpoint_of("")
+}
+
+/// The pipe or socket the terminal keeper of this data folder listens on.
+pub fn keeper_endpoint() -> String {
+    endpoint_of("keeper-")
+}
+
+/// Where the copy of the program that the keeper runs from is kept.
+pub fn keeper_dir() -> PathBuf {
+    data_dir().join(format!("keeper{SUFFIX}"))
+}
+
+/// Seconds without anything to do after which a background process ends itself.
+pub fn idle_secs() -> u64 {
+    std::env::var("SHELLRUNNER_IDLE_SECS")
+        .ok()
+        .filter(|_| cfg!(debug_assertions))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(60)
 }

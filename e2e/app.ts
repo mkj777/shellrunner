@@ -129,7 +129,7 @@ export class App {
   }
 
   async shutdown() {
-    await this.call("host.shutdown").catch(() => {});
+    await this.call("background.quit").catch(() => {});
     await this.closeWindow();
     this.server?.close();
   }
@@ -236,9 +236,10 @@ export class Computer {
 
   async stop() {
     if (!this.process || this.process.exitCode !== null || this.process.signalCode) return;
-    this.socket?.destroy();
     const gone = new Promise((ok) => this.process?.once("exit", ok));
-    this.process?.kill();
+    await this.call("background.quit").catch(() => {});
+    this.socket?.destroy();
+    setTimeout(() => this.process?.kill(), 5_000);
     await gone;
   }
 }

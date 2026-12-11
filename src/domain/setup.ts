@@ -44,21 +44,48 @@ export function units(entries: SetupEntry[]): Unit[] {
   return [...found.values()].sort((a, b) => CATEGORIES.indexOf(a.category) - CATEGORIES.indexOf(b.category) || a.name.localeCompare(b.name));
 }
 
-/** The side that wins: the other computer's, this one's, or neither. */
-export type Side = "theirs" | "mine";
+/** What both computers end with: this computer's version, the other's, or nothing. */
+export type Outcome = "mine" | "theirs" | "none";
 
-/** Whether this side can be made the state of both computers. */
-export const choosable = (e: SetupEntry, side: Side) =>
-  e.status !== "same" && (side === "theirs" ? e.status !== "blocked" : e.mine !== null || (e.theirs !== null && e.status !== "blocked"));
+export const OUTCOMES: Outcome[] = ["mine", "theirs", "none"];
 
-/** What choosing a side does to the entry. */
-export function effect(e: SetupEntry, side: Side): "copy here" | "copy there" | "delete here" | "delete there" {
-  if (side === "theirs") return e.theirs === null ? "delete here" : "copy here";
-  return e.mine === null ? "delete there" : "copy there";
+/** Whether the outcome can be applied to this entry. */
+export const choosable = (e: SetupEntry, outcome: Outcome) => {
+  if (outcome === "none") return true;
+  if (e.status === "same") return false;
+  return outcome === "theirs" ? e.theirs !== null && e.status !== "blocked" : e.mine !== null;
+};
+
+export type Act = "added" | "replaced" | "deleted" | null;
+
+/** What an outcome does to the entry on each computer. */
+export function actions(e: SetupEntry, outcome: Outcome): { here: Act; there: Act } {
+  const target = outcome === "mine" ? e.mine : outcome === "theirs" ? e.theirs : null;
+  const on = (have: string | null): Act => (target === null ? (have === null ? null : "deleted") : have === null ? "added" : have === target ? null : "replaced");
+  return { here: on(e.mine), there: on(e.theirs) };
+}
+
+/** Which outcomes make sense for a unit: taking the version of a computer that has none is the same as deleting. */
+export function outcomesOf(unit: Unit): Outcome[] {
+  const has = (side: "mine" | "theirs") => unit.entries.some((e) => e[side] !== null);
+  return OUTCOMES.filter((o) => o === "none" || has(o));
 }
 
 /** Preselected: only what is new or changed over there and nowhere else. */
 export const suggested = (e: SetupEntry) => e.status === "new" || e.status === "newer";
+
+/** What one computer has of an entry, for the list. */
+export function held(e: SetupEntry, side: "here" | "there"): string {
+  const own = side === "here" ? e.mine : e.theirs;
+  const other = side === "here" ? e.theirs : e.mine;
+  if (own === null) return "Missing";
+  if (other === null) return "Has it";
+  if (e.status === "same") return "Same";
+  if (e.status === "blocked") return "Differs";
+  if (e.status === "conflict") return e.newer === side ? "Changed, newer" : "Changed";
+  const changed = (e.status === "newer") === (side === "there");
+  return changed ? "Changed" : "Unchanged";
+}
 
 export function statusText(entry: { status: Status; mine: string | null; theirs: string | null }): string {
   switch (entry.status) {

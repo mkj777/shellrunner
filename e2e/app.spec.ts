@@ -265,28 +265,46 @@ test("another computer is shown as online and its terminals can be used", async 
   expect(app.read(".claude", "CLAUDE.md")).toBe("");
 
   const unit = (name: string) => dialog().locator("[data-unit]", { hasText: name });
-  await expect(unit("CLAUDE.md")).toContainText("Add here");
-  await expect(unit("review.md")).toContainText("Add here");
-  await expect(unit("mac")).toContainText("Cannot sync");
+  await expect(dialog().locator("[data-help]")).toContainText("This computer");
+  await expect(unit("CLAUDE.md")).toContainText("This computer: Missing");
+  await expect(unit("CLAUDE.md").locator("[data-chosen]")).toContainText("'s version");
+  await expect(unit("review.md").locator("[data-chosen]")).toContainText("'s version");
+  await expect(dialog().locator('[data-unit="mcp/mac"]')).toContainText("Cannot sync");
   await dialog().getByRole("textbox", { name: "Search setup" }).fill("claude.md");
   await expect(dialog().locator("[data-unit]")).toHaveCount(1);
-  await unit("CLAUDE.md").getByRole("button", { name: /^CLAUDE\.md/ }).click();
+  await unit("CLAUDE.md").click();
   await expect(dialog().locator("[data-diff]")).toContainText("from the other computer");
+  await expect(dialog().locator("[data-alone]")).toContainText("Only on");
   await dialog().getByRole("textbox", { name: "Search setup" }).fill("");
   await expect(dialog().locator('[data-tool="claude"]')).toContainText("Claude Code");
-  await dialog().getByRole("button", { name: /^Use (?!this computer).*'s review\.md$/ }).click();
-  await expect(unit("review.md")).toContainText("New there");
+  await dialog().locator('[data-unit="mcp/mac"]').click();
+  await expect(dialog().getByRole("radio", { name: /^Take .*'s version/ })).toBeDisabled();
+  await expect(dialog().locator("[data-blocked]")).toBeVisible();
+  await unit("review.md").click();
+  await dialog().getByRole("radio", { name: /^Take .*'s version/ }).click();
+  await expect(unit("review.md").locator("[data-chosen]")).toHaveText("Not chosen");
   expect(app.read(".claude", "CLAUDE.md")).toBe("");
+  await expect(dialog().locator("[data-summary]")).toContainText("changed");
 
-  await dialog().getByRole("button", { name: "Sync selected (1)" }).click();
+  await dialog().getByRole("button", { name: "Apply 1 change" }).click();
   await expect.poll(() => app.read(".claude", "CLAUDE.md")).toBe("from the other computer");
   expect(app.read(".claude", "agents", "review.md")).toBe("");
   await expect(unit("CLAUDE.md")).toHaveCount(0);
 
-  await unit("review.md").getByRole("button", { name: "Use this computer's review.md" }).click();
-  await expect(unit("review.md")).toContainText("Delete on");
-  await expect(dialog().locator("footer")).toContainText("0 changed here, 1 on");
-  await dialog().getByRole("button", { name: "Sync selected (1)" }).click();
+  writeFileSync(join(app.home, ".claude", "CLAUDE.md"), "from the other computer\nonly on this one");
+  await dialog().getByRole("button", { name: "Compare again" }).click();
+  await unit("CLAUDE.md").click();
+  await expect(unit("CLAUDE.md")).toContainText("This computer: Changed");
+  await expect(dialog().locator('[data-pane="here"]')).toContainText("only on this one");
+  await expect(dialog().locator('[data-pane="there"]')).not.toContainText("only on this one");
+  await expect(dialog().locator("[data-legend]")).toContainText("Only on this computer: 1 line");
+
+  await unit("review.md").click();
+  await expect(dialog().getByRole("radio", { name: /^Take this computer's version/ })).toHaveCount(0);
+  await dialog().getByRole("radio", { name: /^Delete on both/ }).click();
+  await expect(unit("review.md").locator("[data-chosen]")).toHaveText("Delete on both");
+  await expect(dialog().locator("[data-summary]")).toContainText("deleted");
+  await dialog().getByRole("button", { name: "Apply 1 change" }).click();
   await expect(unit("review.md")).toHaveCount(0);
   await dialog().getByRole("button", { name: "Not synced" }).click();
   await expect(dialog()).toContainText("never synced");
@@ -354,10 +372,14 @@ test("the computer that shows the code says who connected and can use that one t
 test("everything comes back after the session host restarts", async () => {
   const before = await app.state();
   const names = before.workspaces.filter((w: any) => !w.id.startsWith("@")).map((w: any) => w.name);
-  await app.call("host.shutdown");
+  const kept = await app.call("background.status");
+  await app.call("background.restart_host");
   await app.closeWindow();
   await app.open();
   await expect(items()).toHaveCount(names.length);
   await item("Project").click();
   await app.expectScreen(await app.focused(), "work>");
+  const after = await app.call("background.status");
+  expect(after.keeper.pid).toBe(kept.keeper.pid);
+  expect(after.host.pid).not.toBe(kept.host.pid);
 });

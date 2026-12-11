@@ -62,6 +62,9 @@ function onEvent(name: string, data: any) {
   } else if (name === "delivered") {
     app.messages.delete(data.tab);
     changed();
+  } else if (name === "quit") {
+    reconnecting = true;
+    invoke("exit_app");
   } else if (name === "disconnected") {
     reconnect();
   }
@@ -120,18 +123,50 @@ async function connectHost(): Promise<boolean> {
     return connectHost();
   }
   const own = await invoke<string>("host_version").catch(() => version);
-  if (version !== own) {
-    const { agents } = await call<{ agents: string[] }>("host.info");
-    const list = agents.length ? ` Running agents, which are resumed afterwards: ${agents.join(", ")}.` : "";
-    if (await ask("Restart the background process?", `It still runs version ${version}. Restarting ends running programs.${list}`, "Restart", "Later")) {
-      reconnecting = true;
-      await restartHost();
-      reconnecting = false;
-      return connectHost();
-    }
+  if (version !== own && !restarted && (await keepsTerminals(version))) {
+    restarted = true;
+    reconnecting = true;
+    await restartHost();
+    reconnecting = false;
+    return connectHost();
   }
+  await offerKeeperRestart();
   await load();
   return true;
+}
+
+let restarted = false;
+
+/** Whether restarting the running host leaves the terminals running; asks first if it would end them. */
+async function keepsTerminals(version: string): Promise<boolean> {
+  if (await call("background.status").then(() => true, () => false)) return true;
+  const { agents } = await call<{ agents: string[] }>("host.info").catch(() => ({ agents: [] as string[] }));
+  const list = agents.length ? ` Running agents, which are resumed afterwards: ${agents.join(", ")}.` : "";
+  return ask("Restart the background process?", `It still runs version ${version}. Restarting ends running programs.${list}`, "Restart", "Later");
+}
+
+/** The terminal keeper of another version cannot be replaced without ending terminals, so only then the user decides. */
+async function offerKeeperRestart() {
+  const status = await call<{ error: string | null }>("background.status").catch(() => null);
+  if (!status?.error?.includes("another version")) return;
+  const { agents } = await call<{ agents: string[] }>("host.info");
+  const list = agents.length ? ` Running agents, which are resumed afterwards: ${agents.join(", ")}.` : "";
+  if (await ask("Quit shellrunner completely?", `The terminal keeper is from another version. Quitting it ends running terminals.${list}`, "Quit and start again", "Later")) {
+    await call("background.quit").catch(() => {});
+    await new Promise((r) => setTimeout(r, 800));
+    restarted = false;
+    await invoke("restart_app");
+  }
+}
+
+/** Ends the terminals, the terminal keeper and the session host, then the window. */
+export async function quitEverything() {
+  const { agents } = await call<{ agents: string[] }>("host.info").catch(() => ({ agents: [] as string[] }));
+  const list = agents.length ? ` Running agents: ${agents.join(", ")}.` : "";
+  if (!(await ask("Quit shellrunner completely?", `This ends all terminals, agents and the background processes.${list}`, "Quit"))) return;
+  reconnecting = true;
+  await call("background.quit").catch(() => {});
+  await invoke("exit_app");
 }
 
 async function offerSetup() {

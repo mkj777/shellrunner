@@ -42,6 +42,8 @@ pnpm install
 pnpm tauri dev
 ```
 
+A development build runs next to an installed shellrunner: it has its own data, session host, port and window data, and leaves your accounts' hooks to the installed app. You can develop inside the installed app.
+
 Checks:
 
 ```powershell

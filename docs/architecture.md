@@ -35,7 +35,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `bridge.rs` | The window's side: starts the host if needed and forwards messages. |
 | `spawn.rs` | Starts the host from its own copy, outside the window's process group and job. |
 | `autostart.rs` | Start at login: the `Run` registry key on Windows, a LaunchAgent on macOS. |
-| `window.rs`, `sleep.rs` | macOS: the menu with Cmd+W for tabs; the switch that keeps the MacBook awake with its lid closed. |
+| `window.rs`, `sleep.rs` | macOS: the menu with Cmd+W for tabs; the switch that keeps the MacBook awake with its lid closed and its screen on (`pmset disablesleep` plus a detached `caffeinate -d -i`). |
 | `term.rs` | A terminal: PowerShell (7, else 5) or a zsh login shell, with the variables of its account and the folder tracking. |
 | `screen.rs` | Headless terminal emulator and scrollback, to redraw a terminal on attach. |
 | `input.rs` | Tracks unsent input; the only way the host types lines by itself. |
@@ -71,9 +71,21 @@ output never passes through React.
 The window starts the host if no pipe answers. The host runs from a copy in
 `<data>/host`, so updates can replace the app while terminals keep running (from a macOS app bundle
 it is a link into the bundle, since a copy would lose its signature). If the copy is of
-another version than the window, the window asks before restarting it and lists the running agents.
+another version than the window, the window restarts it by itself: terminals and agents keep running.
 The data folder is `%LOCALAPPDATA%\shellrunner-agents`; dev builds use `state-dev` and `bus-dev`
 in it and therefore their own pipe.
+
+**Terminal keeper:** every shell and agent process belongs to the keeper (`shellrunner keeper`, run
+from a copy in `<data>/keeper`), a small separate process with its own pipe. It holds each
+terminal's pty and the last 2 MiB of its output and does nothing else, so it almost never changes.
+The host connects to it, starts it if it is missing and, after a restart or crash, takes every
+terminal over again: it feeds the kept output into a fresh emulator and, for a full-screen program,
+resizes the terminal by one row and back so that the program redraws. Only when the keeper's own
+protocol changes does the window ask before quitting everything. A keeper without terminals and
+without a host ends after 60 seconds. The host ends itself after the same time when no window or
+phone is connected, no terminal runs and neither remote access, a group nor start at login is on.
+`shellrunner status`, `restart-host` and `quit` show, restart and end both from the command line,
+the settings show them under General and the app menu has "Quit shellrunner Completely".
 
 **Protocol:** frames of JSON requests, answers and events, plus binary terminal output. A client
 says `hello` with the protocol version first; another version is refused with a message to update.
@@ -170,6 +182,14 @@ next member it reaches, and until then still lets the removed device in. A compu
 whoever still asks for its old id. Leaving ends a code that is still shown. Whether a device is a
 phone or a computer is fixed when it joins: only computers may ask for the setup and remove members,
 phones may invite and leave.
+
+## Development next to an installed app
+
+A debug build keeps `state-dev`, `bus-dev`, `host-dev` and `agent-dev` beside the installed app's folders in
+the data folder, listens on port 47616 instead of 47615 and gets its own WebView2 data folder from
+`scripts/tauri.mjs`. Outside tests (`SHELLRUNNER_DATA` set) it does not touch hooks, the MCP entry or
+shared folders of the real accounts, so a rebuild or a crash cannot change what the installed app's
+agents report to. Both start their session host from a copy of their own program.
 
 ## Between computers
 
