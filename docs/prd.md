@@ -110,6 +110,8 @@ that does the work without losing a terminal, and close all of it when I want to
 - [ ] Settings show both processes: version, running since, process id, number of terminals and
       running agents, with "Restart session host" (terminals stay) and "Quit everything" (asks first,
       lists the running agents, ends the terminals and both processes)
+- [ ] Quitting everything, from the settings, the menu or the command line, also closes the open
+      windows; none of them starts a new host.
 - [ ] The same is available from the command line (`status`, `restart-host`, `quit`), so it can
       be scripted and tested
 - [ ] The app's menu has "Quit shellrunner completely" next to closing the window, which only

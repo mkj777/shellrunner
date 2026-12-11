@@ -62,6 +62,9 @@ function onEvent(name: string, data: any) {
   } else if (name === "delivered") {
     app.messages.delete(data.tab);
     changed();
+  } else if (name === "quit") {
+    reconnecting = true;
+    invoke("exit_app");
   } else if (name === "disconnected") {
     reconnect();
   }

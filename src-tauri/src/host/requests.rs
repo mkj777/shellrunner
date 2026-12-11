@@ -772,6 +772,7 @@ impl Core {
             }
             "background.quit" => {
                 self.quit_all = true;
+                self.event("quit", json!({}));
                 self.stop_at = Some(Instant::now() + Duration::from_millis(300));
                 ok
             }
