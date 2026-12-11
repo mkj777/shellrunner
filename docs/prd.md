@@ -317,6 +317,9 @@ Typical use: a MacBook works in the terminals of the Windows PC at home, and the
 - [ ] Every connection proves the private key of a group member; web pages are rejected
 - [ ] Members are listed with last use; removing one cuts its connection at once
 - [ ] While remote access is on, the app keeps the computer from going to sleep
+- [ ] On macOS the sidebar switch keeps the computer awake with the lid closed and also keeps the
+      screen from dimming, switching off and locking by itself; it stays on after quitting the app
+      and is restored after a restart while the switch is on
 - [ ] Checks pass
 - [ ] Verified in the app
 
@@ -604,7 +607,9 @@ squeezed terminal.
   Tailscale address are required.
 - The computer has to be on and awake with the user logged in.
 - A MacBook with its lid closed sleeps unless it is on power with an external display. The sidebar
-  has a switch for `pmset disablesleep`; it asks for the administrator password.
+  has a switch for `pmset disablesleep`; it asks for the administrator password. With it on, a
+  `caffeinate -d -i` of its own holds the display and the idle system, so the screen neither dims
+  nor locks by itself; the switch restores it after a restart.
 - iOS will probably refuse unencrypted WebSocket connections to Tailscale names. Check this early;
   `tailscale cert` is the likely way.
 

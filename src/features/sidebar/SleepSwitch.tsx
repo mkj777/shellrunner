@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import { IconButton } from "../../ui/Button";
 import { cn } from "../../ui/cn";
 
-const ON = "Stays awake with the lid closed, also on battery and after quitting. Click to allow sleep";
-const OFF = "Keep awake with the lid closed (asks for your password)";
+const ON = "Stays awake with the lid closed, screen on and unlocked, also on battery and after quitting. Click to allow sleep";
+const OFF = "Keep awake with the lid closed and the screen on and unlocked (asks for your password)";
 
 export function SleepSwitch() {
   const [on, setOn] = useState(false);

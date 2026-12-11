@@ -1,4 +1,58 @@
-//! macOS only: whether the MacBook stays awake with its lid closed (`pmset disablesleep`).
+//! macOS only: whether the MacBook stays awake with its lid closed (`pmset disablesleep`) and
+//! keeps its screen on, undimmed and unlocked (a `caffeinate` that outlives the app).
+
+/// What the process that keeps the screen on holds: the display and the idle system.
+#[cfg(any(target_os = "macos", test))]
+const CAFFEINATE: [&str; 2] = ["-d", "-i"];
+
+#[cfg(target_os = "macos")]
+fn pid_file() -> std::path::PathBuf {
+    crate::paths::data_dir().join("awake.pid")
+}
+
+#[cfg(target_os = "macos")]
+fn holder() -> Option<u32> {
+    let pid: u32 = std::fs::read_to_string(pid_file())
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    let out = std::process::Command::new("/bin/ps")
+        .args(["-p", &pid.to_string(), "-o", "comm="])
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&out.stdout)
+        .contains("caffeinate")
+        .then_some(pid)
+}
+
+#[cfg(target_os = "macos")]
+fn hold_screen() {
+    use std::os::unix::process::CommandExt;
+    if holder().is_some() {
+        return;
+    }
+    let child = std::process::Command::new("/usr/bin/caffeinate")
+        .args(CAFFEINATE)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .process_group(0)
+        .spawn();
+    if let Ok(child) = child {
+        let _ = std::fs::write(pid_file(), child.id().to_string());
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn release_screen() {
+    if let Some(pid) = holder() {
+        let _ = std::process::Command::new("/bin/kill")
+            .arg(pid.to_string())
+            .output();
+    }
+    let _ = std::fs::remove_file(pid_file());
+}
 
 #[cfg(target_os = "macos")]
 fn read() -> Result<bool, String> {
@@ -6,7 +60,11 @@ fn read() -> Result<bool, String> {
         .args(["-r", "-c", "IOPMrootDomain", "-d", "1"])
         .output()
         .map_err(|e| e.to_string())?;
-    Ok(String::from_utf8_lossy(&out.stdout).contains("\"SleepDisabled\" = Yes"))
+    let on = String::from_utf8_lossy(&out.stdout).contains("\"SleepDisabled\" = Yes");
+    if on {
+        hold_screen();
+    }
+    Ok(on)
 }
 
 /// Asks for an administrator password; cancelling changes nothing.
@@ -21,7 +79,14 @@ fn write(on: bool) -> Result<(), String> {
         .output()
         .map_err(|e| e.to_string())?;
     let error = String::from_utf8_lossy(&out.stderr);
-    if out.status.success() || error.contains("-128") {
+    if out.status.success() {
+        if on {
+            hold_screen();
+        } else {
+            release_screen();
+        }
+        Ok(())
+    } else if error.contains("-128") {
         Ok(())
     } else {
         Err(error.trim().to_string())
@@ -55,4 +120,18 @@ pub async fn set_sleep_disabled(webview: tauri::Webview, on: bool) -> Result<boo
     tauri::async_runtime::spawn_blocking(move || write(on).and_then(|()| read()))
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CAFFEINATE;
+
+    #[test]
+    fn the_screen_is_held_awake_not_only_the_system() {
+        assert!(
+            CAFFEINATE.contains(&"-d"),
+            "display sleep, dimming and the lock after it"
+        );
+        assert!(CAFFEINATE.contains(&"-i"), "idle sleep of the system");
+    }
 }
