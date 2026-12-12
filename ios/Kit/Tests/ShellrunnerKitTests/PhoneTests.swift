@@ -96,16 +96,13 @@ final class PhoneTests: XCTestCase {
         XCTAssertEqual(store.load()?.secret, key)
     }
 
-    func testEveryComputerOfTheGroupIsShown() async throws {
+    func testEveryComputerOfTheGroupIsShownAlsoOneThatJoinsLater() async throws {
         let first = try host()
-        _ = try first.local("group.invite")
-        let address = try XCTUnwrap(try first.local("group.invite")["address"] as? String)
-        let second = try host(peers: address)
-        let code = try first.local("group.invite")["code"] as! String
-        _ = try second.local("group.join", ["code": code])
-        let phone = phone()
-        try await phone.join(link(to: first))
-        try await eventually("both computers") { phone.computers.filter(\.online).count == 2 }
+        let phone = try await joined(to: first)
+        let invite = try first.local("group.invite")
+        let second = try host(peers: invite["address"] as! String)
+        _ = try second.local("group.join", ["code": invite["code"] as! String])
+        try await eventually("both computers", seconds: 40) { phone.computers.filter(\.online).count == 2 }
     }
 
     func testAComputerThatGoesAwayIsNotReachableAndComesBack() async throws {
@@ -140,6 +137,7 @@ final class PhoneTests: XCTestCase {
         try await chat.send("echo sum-$((40+2))")
         try await eventually("the output") { chat.items.contains { $0.role == .output && $0.text.contains("sum-42") } }
         try await chat.send("sleep 30; echo slept")
+        try await Task.sleep(for: .seconds(1))
         try await chat.press(.interrupt)
         try await chat.send("echo after-$((1+1))")
         try await eventually("a prompt again", seconds: 10) { chat.items.contains { $0.text.contains("after-2") } }

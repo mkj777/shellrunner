@@ -19,6 +19,10 @@ final class TestHost: @unchecked Sendable {
             try FileManager.default.createDirectory(
                 at: root.appending(path: sub), withIntermediateDirectories: true)
         }
+        let claude = root.appending(path: "home/.claude")
+        try #"{"claudeAiOauth":{"accessToken":"test-token","expiresAt":9999999999999,"subscriptionType":"max"}}"#
+            .write(to: claude.appending(path: ".credentials.json"), atomically: true, encoding: .utf8)
+        try "{}".write(to: claude.appending(path: ".claude.json"), atomically: true, encoding: .utf8)
         env = ProcessInfo.processInfo.environment
         for name in ["SHELLRUNNER_PANE", "SHELLRUNNER_BUS", "CLAUDE_CONFIG_DIR", "CODEX_HOME"] {
             env[name] = nil
@@ -29,6 +33,8 @@ final class TestHost: @unchecked Sendable {
         env["SHELLRUNNER_NO_PROFILE"] = "1"
         env["SHELLRUNNER_REMOTE_BIND"] = port.map { "127.0.0.1:\($0)" } ?? "127.0.0.1"
         env["SHELLRUNNER_PEERS"] = peers
+        // Never ask the real service for the fake account's limits.
+        env["SHELLRUNNER_USAGE_URL"] = "http://127.0.0.1:1/"
         try start()
     }
 
