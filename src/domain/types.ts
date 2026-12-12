@@ -30,6 +30,8 @@ export interface Tab {
   name: string | null;
   label: string;
   cwd: string;
+  /** The GitHub repository it is in, as `owner/repo`. */
+  repo?: string | null;
   url: string;
   agent: Provider | null;
   status: string | null;

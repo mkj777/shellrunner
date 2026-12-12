@@ -223,6 +223,28 @@ cut lines on the screen.
 - [ ] Checks pass
 - [ ] Verified in the app
 
+#### US-040: Every entry in the sidebar says where it is
+**Description:** As a user, I want every workspace and detached terminal to have a second line, so the
+list reads evenly.
+
+**Acceptance Criteria:**
+- [ ] A workspace and a detached terminal name the GitHub repositories they are in
+- [ ] Without one they say "No repository"
+- [ ] The workspaces of other computers do the same
+- [ ] Checks pass
+- [ ] Verified in the app
+
+#### US-041: Workspaces are ordered by dragging
+**Description:** As a user, I want to drag workspaces in the sidebar into my own order.
+
+**Acceptance Criteria:**
+- [ ] Dragging a workspace of this computer up or down moves it there, and a line shows the place
+- [ ] Pinned workspaces stay above the others
+- [ ] The order survives a restart
+- [ ] A click, a double click and a middle click work as before
+- [ ] Checks pass
+- [ ] Verified in the app
+
 ## 4. Functional Requirements
 
 | ID | Requirement |
@@ -236,6 +258,8 @@ cut lines on the screen.
 | FR-33 | Wherever a device is connected, the app says that Tailscale is needed and whether it is ready |
 | FR-34 | An agent can start a new Claude session with a task, on any computer of the group |
 | FR-35 | A message to an idle agent is acted on at once, without any notice to the user |
+| FR-37 | Every workspace and detached terminal in the sidebar has a line naming its repository, or saying there is none |
+| FR-38 | The workspaces of this computer can be dragged into any order; pinned ones stay on top |
 | FR-36 | Every window shows each terminal as the host has it, through every change of size |
 
 ## 5. Non-Goals

@@ -46,10 +46,21 @@ export class App {
     }
     writeFileSync(join(this.bin, "claude.ps1"), 'Write-Host "FAKE CLAUDE in $env:CLAUDE_CONFIG_DIR"\n');
     writeFileSync(join(this.bin, "claude.cmd"), "@echo the real claude must never run in tests\r\n");
+    mkdirSync(join(this.home, ".codex"));
+    writeFileSync(join(this.home, ".codex", "auth.json"), JSON.stringify({ tokens: { access_token: "test", account_id: "test" } }));
+    writeFileSync(join(this.bin, "codex.ps1"), 'Write-Host "FAKE CODEX $args in $env:CODEX_HOME"\n');
+    writeFileSync(join(this.bin, "codex.cmd"), "@echo the real codex must never run in tests\r\n");
+    const claude = { five_hour: { utilization: 41, resets_at: "2099-01-01T00:00:00Z" }, seven_day: { utilization: 0, resets_at: "2099-01-05T00:00:00Z" } };
+    const codex = {
+      rate_limit: {
+        primary_window: { used_percent: 17, limit_window_seconds: 18000, reset_at: 4070908800 },
+        secondary_window: { used_percent: 3, limit_window_seconds: 604800, reset_at: 4071254400 },
+      },
+    };
     this.limits = await this.serve((url) =>
       url.startsWith("/page")
         ? ["text/html", `<title>Test page</title><h1>Hello from ${url}</h1>`]
-        : ["application/json", JSON.stringify({ five_hour: { utilization: 41, resets_at: "2099-01-01T00:00:00Z" }, seven_day: { utilization: 0, resets_at: "2099-01-05T00:00:00Z" } })],
+        : ["application/json", JSON.stringify(url.startsWith("/codex") ? codex : claude)],
     );
     await this.open();
   }

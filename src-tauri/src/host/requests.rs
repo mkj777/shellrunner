@@ -200,6 +200,7 @@ impl Core {
                     "name": t.name,
                     "label": self.layout.label(id, &self.home),
                     "cwd": t.cwd,
+                    "repo": crate::repo::github(&t.cwd),
                     "url": t.url,
                     "agent": agent,
                     "status": term.map(|x| x.status.as_str()).filter(|s| !s.is_empty()),
