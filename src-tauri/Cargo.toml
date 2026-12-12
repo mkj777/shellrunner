@@ -1,6 +1,6 @@
 [package]
 name = "shellrunner"
-version = "0.3.26"
+version = "0.3.27"
 description = "A terminal for working with many coding agents at once"
 edition = "2021"
 
