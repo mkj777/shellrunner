@@ -71,8 +71,11 @@ export function outcomesOf(unit: Unit): Outcome[] {
   return OUTCOMES.filter((o) => o === "none" || has(o));
 }
 
-/** Preselected: only what is new or changed over there and nowhere else. */
-export const suggested = (e: SetupEntry) => e.status === "new" || e.status === "newer";
+/** The direction of a change only one computer made; none for a deletion or a change on both sides. */
+export function oneSided(e: SetupEntry): Outcome | null {
+  if (e.status === "new" || e.status === "newer") return "theirs";
+  return e.status === "here" && e.mine !== null ? "mine" : null;
+}
 
 /** What one computer has of an entry, for the list. */
 export function held(e: SetupEntry, side: "here" | "there"): string {

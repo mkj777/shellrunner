@@ -1,7 +1,7 @@
 import { RefreshCw } from "lucide";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { closeDialog, useApp } from "../../app/store";
-import { actions, CATEGORIES, choosable, held, outcomesOf, suggested, TOOLS, units, type Act, type Outcome, type Unit } from "../../domain/setup";
+import { actions, CATEGORIES, choosable, held, oneSided, outcomesOf, TOOLS, units, type Act, type Outcome, type Unit } from "../../domain/setup";
 import type { Comparison, Ignored, SyncNote } from "../../domain/types";
 import { call } from "../../infra/host";
 import { Button, IconButton } from "../../ui/Button";
@@ -152,7 +152,7 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
       if (run !== latest.current) return;
       if (next.error) setError(next.error);
       setFound(next);
-      setPicked(new Map(next.entries.filter(suggested).map((e) => [e.key, "theirs" as const])));
+      setPicked(new Map());
     } catch (e) {
       if (run !== latest.current) return;
       setError(String(e));
@@ -182,8 +182,8 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
     if (!on) entries.forEach((e) => next.set(e.key, outcome));
     setPicked(next);
   };
-  const apply = async () => {
-    const entries = found!.entries.filter((e) => picked.has(e.key)).map((e) => ({ ...e, use: picked.get(e.key) }));
+  const apply = async (choices: Map<string, Outcome>) => {
+    const entries = found!.entries.filter((e) => choices.has(e.key)).map((e) => ({ ...e, use: choices.get(e.key) }));
     setBusy(true);
     setError("");
     try {
@@ -210,7 +210,12 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
     const { changed, deleted } = total[side];
     return `${names[side]}: ${changed ? `${changed} changed` : ""}${changed && deleted ? ", " : ""}${deleted ? `${deleted} deleted` : ""}${changed || deleted ? "" : "no change"}`;
   };
-  const changes = new Set(chosen.map((e) => all.find((u) => u.entries.includes(e))?.id)).size;
+  const everything = new Map(picked);
+  for (const e of found?.entries ?? []) {
+    const way = oneSided(e);
+    if (way && !picked.has(e.key)) everything.set(e.key, way);
+  }
+  const changes = (choices: Map<string, Outcome>) => all.filter((u) => u.entries.some((e) => choices.has(e.key))).length;
   const deletes = total.here.deleted + total.there.deleted;
   const short = SHORT(names);
 
@@ -236,7 +241,7 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
       {compared && (
         <p data-help className="m-0 shrink-0 border-b border-line px-3 py-1.5 text-sm text-ink-muted">
           <strong className="font-semibold text-ink">{names.here}</strong> ({host?.computer ?? "this one"}) and <strong className="font-semibold text-ink">{names.there}</strong>. For each entry choose what both
-          computers should have. Nothing changes until you press Apply.
+          computers should have. Nothing changes until you press an Apply button.
         </p>
       )}
       {connected && (
@@ -353,8 +358,11 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
             : `${found?.entries.length ?? 0} entries detected`}
         </span>
         <Button onClick={closeDialog}>Close</Button>
-        <Button variant="primary" disabled={!compared || busy || !chosen.length} onClick={apply}>
-          Apply {changes} {changes === 1 ? "change" : "changes"}
+        <Button disabled={!compared || busy || !everything.size} onClick={() => apply(everything)}>
+          Apply all ({changes(everything)})
+        </Button>
+        <Button variant="primary" disabled={!compared || busy || !chosen.length} onClick={() => apply(picked)}>
+          Apply selected ({changes(picked)})
         </Button>
       </footer>
     </Dialog>
