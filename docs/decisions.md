@@ -132,4 +132,4 @@
 - 2026-12-12 The comparison dialog groups by what the user can do and shows one line per entry: the per-computer state on every line, the consequences on every choice, the help line, the diff legend and the filter tabs are gone; Claude Code and Codex are told apart by their icon on each line instead of separate lists.
 - 2026-12-12 prd.md is frozen; new and changed requirements go into prd-2.md, which replaces its iPhone milestone.
 - 2026-12-12 Computers of a group pass limit values on for the same login; a computer still shows only its own accounts.
-- 2026-12-12 The iPhone gets push notifications through Apple's push service, sent by the computers with the user's own key and without conversation content: the one exception to staying inside Tailscale.
+- 2026-12-12 iPhone notifications go through a small push relay of the project that holds Apple's key, so users set up nothing; content is encrypted for the phone. It is the one exception to staying inside Tailscale.

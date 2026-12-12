@@ -8,8 +8,9 @@ requirements go here.
 What `prd.md` says still holds, with these exceptions:
 
 - Its milestone 6 (US-018, US-019, US-021) is replaced by the iPhone stories below.
-- Its non-goal "no relay server and no remote access outside Tailscale" gets one exception:
-  notifications to the iPhone go through Apple's push service (US-033).
+- Its non-goal "no relay server and no remote access outside Tailscale" gets one exception: the
+  iPhone's notifications go through a push relay of the project and Apple's push service (US-033).
+  Terminals and data still travel only over Tailscale.
 
 This PRD covers two things. Every computer of the group fetches the limits on its own today, although
 several of them often use the same accounts. And the iPhone can join a group by protocol, but there
@@ -21,7 +22,9 @@ is no app yet to read and steer the terminals with.
   another request.
 - From the iPhone, every terminal and agent of every own computer can be read comfortably and
   steered, and new terminals can be opened.
-- The iPhone says when an agent waits or is done, also while the app is closed.
+- The iPhone says when an agent waits or is done, also while the app is closed, without the user
+  setting anything up for it.
+- Before connecting a device, everyone knows that Tailscale is needed and whether it is ready.
 
 ## 3. User Stories
 
@@ -65,6 +68,9 @@ limits of my accounts.
       agent; waiting agents are marked
 - [ ] Shows the limits of every account of the group once, with the newest values
 - [ ] Reconnects by itself after the background or a network change
+- [ ] Before the first code is scanned or typed, the app says that Tailscale has to be on, signed in
+      to the same Tailscale account as the computers
+- [ ] When no computer can be reached, it says the same instead of only "not reachable"
 - [ ] An app that is too old for a computer's protocol says so
 - [ ] Checks pass on iOS
 - [ ] Tried on a real iPhone against a Mac and a Windows PC
@@ -109,14 +115,27 @@ squeezed terminal.
 - [ ] A tap opens that agent's chat
 - [ ] No notification for a terminal shown in a window that got input within the last minute
 - [ ] Notifications can be switched off on the iPhone, per computer
-- [ ] A computer sends directly to Apple's push service, with the push key of the developer who
-      built the iOS app, added once in the settings. Without a key it sends none and the settings
-      say so
-- [ ] The push key is never in the repository, in a release or in a log
+- [ ] Nobody enters a key or token: allowing notifications on the iPhone is all there is to do
+- [ ] A computer sends through the project's push relay (US-036); the content is encrypted for that
+      iPhone, so neither the relay nor Apple can read it
+- [ ] When the relay or the internet cannot be reached, everything else works as before
 - [ ] A removed iPhone gets no further notification
 - [ ] Checks pass
 - [ ] Checks pass on iOS
 - [ ] Tried on a real iPhone with the app closed, from a Mac and a Windows PC
+
+#### US-036: Push relay
+**Description:** As a maintainer, I want one small service that passes notifications to Apple, so
+that no user needs a key.
+
+**Acceptance Criteria:**
+- [ ] The relay lives in `relay/` in this repository and alone holds Apple's push key, as a secret
+      of its host
+- [ ] It takes a push address and an encrypted content, sends them on for the project's iOS app only
+      and stores and logs neither
+- [ ] It limits how often one push address can be used and rejects oversized requests
+- [ ] It is deployed by CI after the checks, followed by a test call; rolling back is documented
+- [ ] Checks pass
 
 #### US-034: iOS release
 **Description:** As a user, I want to install the iOS app without building it.
@@ -126,6 +145,24 @@ squeezed terminal.
 - [ ] A version tag uploads a build to TestFlight; no App Store release for now
 - [ ] Rollback is documented
 
+### Milestone 9: Tailscale is said before it is needed
+
+#### US-035: Devices tab, pairing and first start name Tailscale
+**Description:** As a user, I want to know that devices only connect over Tailscale before I try and
+fail.
+
+**Acceptance Criteria:**
+- [ ] The "Devices" tab of the settings, the dialog with the pairing code and the first start say that
+      devices connect over Tailscale and only when signed in to the same Tailscale account
+- [ ] The "Devices" tab says whether Tailscale on this computer is ready, not running or not
+      installed, before anything is connected, and notices a change while it is open
+- [ ] When it is not installed, the command to install it is shown and can be copied
+- [ ] While it is not ready, "Add a device" and "Join group" are disabled
+- [ ] No text calls Tailscale something only the iPhone needs
+- [ ] The same on Windows and macOS; the iPhone's part is in US-030
+- [ ] Checks pass
+- [ ] Verified in the app
+
 ## 4. Functional Requirements
 
 | ID | Requirement |
@@ -134,12 +171,16 @@ squeezed terminal.
 | FR-28 | Only usage values and a fingerprint of the login travel between computers, never a token or personal data |
 | FR-29 | One iOS app connects to all computers of the group and shows their agents as chats in a terminal look |
 | FR-30 | From the iPhone, terminals, tabs and workspaces can be opened and closed, and agents and shells take input |
-| FR-31 | The iPhone is notified of a waiting or finished agent through Apple's push service, with no conversation content |
+| FR-31 | The iPhone is notified of a waiting or finished agent, with no conversation content and nothing to set up |
+| FR-32 | A push relay of the project passes encrypted notifications to Apple and keeps nothing |
+| FR-33 | Wherever a device is connected, the app says that Tailscale is needed and whether it is ready |
 
 ## 5. Non-Goals
 
 - No mirrored desktop terminal on the iPhone, also not as a second view
-- No own push server or relay; no remote access outside Tailscale
+- No remote access outside Tailscale; the only server is the push relay, which cannot read what it
+  passes on and carries no terminal data
+- No push relay for self-built iOS apps of others
 - No accounts of other computers in a computer's sidebar
 - No sharing of logins or tokens between computers
 - No remote view of browser tabs, no file manager or editor in the iOS app
@@ -179,20 +220,20 @@ already receives the other computers' limits with their state but does not use t
 
 **Notifications**
 - Apple's push service only accepts a sender that signs with a key of the developer team that
-  publishes the app. It needs a paid developer account, and the public desktop app cannot ship such
-  a key. That is why each user adds their own.
+  publishes the app. The public desktop app cannot ship such a key, so the relay holds it. It speaks
+  HTTP/2 to Apple.
+- The iPhone gives each computer its push address and a key for the content over Tailscale. A
+  notification service extension decrypts the content on the iPhone.
 
 ## 8. Success Metrics
 
 - Two computers with the same accounts show the same limits.
 - From opening the iOS app to typing into a waiting agent takes less than 10 seconds.
 - A notification arrives within 10 seconds of the agent stopping.
+- A new user gets notifications without creating any account, key or token.
 - A device outside the group gets no data and can send no input.
 
 ## 9. Open Questions
 
-- Push works only for a user who has built and published the iOS app with their own developer
-  account. Others who install shellrunner get no notifications. Is that enough, or should a later
-  version offer them a way?
-- Should the push key be entered on every computer, or be passed on within the group?
+- Where does the relay run, and who pays if it has many users?
 - Who else gets the TestFlight build?
