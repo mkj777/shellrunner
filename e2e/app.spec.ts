@@ -360,11 +360,20 @@ test("another computer is shown as online and its terminals can be used", async 
   rmSync(theirNotes);
   writeFileSync(join(app.home, ".claude", "CLAUDE.md"), "changed here");
   writeFileSync(join(other.root, "home", ".claude", "CLAUDE.md"), "changed there");
+  const skill = (home: string) => join(home, ".claude", "skills", "pair");
+  for (const home of [app.home, join(other.root, "home")]) {
+    mkdirSync(skill(home), { recursive: true });
+    writeFileSync(join(skill(home), "SKILL.md"), home);
+  }
+  writeFileSync(join(skill(join(other.root, "home")), "extra.md"), "only there");
   await compareAgain();
   await expect(group("decide").locator("[data-unit]", { hasText: "notes.md" })).toContainText("Deleted on MacBook");
   await expect(group("decide").locator("[data-unit]", { hasText: "CLAUDE.md" })).toContainText("Different on both");
   await expect(take("CLAUDE.md")).toHaveCount(0);
   await expect(applyAll).toBeDisabled();
+  await expect(group("decide").locator('[data-unit="claude/skills/pair"]')).toHaveCount(1);
+  await dialog().locator('[data-unit="claude/skills/pair"]').getByRole("button").click();
+  await expect(dialog().locator('[data-entry="claude/skills/pair/extra.md"] [data-note]')).toHaveText("Only on MacBook");
   await open("CLAUDE.md");
   await choice("Use MacBook's").click();
   await expect(effect).toContainText("Replaces it here");

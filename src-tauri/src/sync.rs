@@ -691,10 +691,13 @@ impl Look {
         if self.blocked(key).is_some() {
             return "blocked";
         }
+        let known = self.base.contains_key(key);
         match self.step(key) {
             Step::Same => "same",
+            Step::Keep if theirs.is_none() && known => "conflict",
             Step::Keep => "here",
             Step::Take if theirs.is_none() => "removed",
+            Step::Take if mine.is_none() && known => "conflict",
             Step::Take if mine.is_none() => "new",
             Step::Take => "newer",
             Step::TakeOver | Step::KeepOver => "conflict",
@@ -1086,7 +1089,7 @@ async fn choose(
     if mine.is_none() && wanted.is_none() {
         return Ok(None);
     }
-    let conflict = wanted.is_some() && look.status(key) == "conflict";
+    let conflict = mine.is_some() && wanted.is_some() && look.status(key) == "conflict";
     let saved = take(look, key, content.as_deref(), conflict)?;
     if conflict {
         report.conflicts.push(Note {

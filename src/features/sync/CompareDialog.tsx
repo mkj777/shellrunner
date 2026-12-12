@@ -1,7 +1,7 @@
 import { RefreshCw } from "lucide";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { closeDialog, useApp } from "../../app/store";
-import { actions, choices, choosable, effect, groupOf, KIND, oneSided, state, units, why, type Group, type Outcome, type Unit } from "../../domain/setup";
+import { actions, choices, choosable, effect, groupOf, KIND, oneSided, remark, state, units, why, type Group, type Outcome, type Unit } from "../../domain/setup";
 import type { Comparison, Ignored, SyncNote } from "../../domain/types";
 import { call } from "../../infra/host";
 import { Button, IconButton } from "../../ui/Button";
@@ -178,10 +178,11 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
     return `${names[side]}: ${changed ? `${changed} changed` : ""}${changed && deleted ? ", " : ""}${deleted ? `${deleted} deleted` : ""}${changed || deleted ? "" : "no change"}`;
   };
   const everything = new Map(picked);
-  for (const e of found?.entries ?? []) {
-    const way = oneSided(e);
-    if (way && !picked.has(e.key)) everything.set(e.key, way);
-  }
+  for (const unit of all.filter((u) => ["from", "to"].includes(groupOf(u)) && !isPicked(u)))
+    for (const e of unit.entries) {
+      const way = oneSided(e);
+      if (way) everything.set(e.key, way);
+    }
   const changes = (choices: Map<string, Outcome>) => all.filter((u) => u.entries.some((e) => choices.has(e.key))).length;
   const deletes = total.here.deleted + total.there.deleted;
   const overwrites = chosen.some((e) => Object.values(actions(e, picked.get(e.key)!)).includes("replaced"));
@@ -315,7 +316,14 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
                   {opened.entries
                     .filter((e) => !compared || e.status !== "same" || groupOf(opened) === "same")
                     .map((e) => (
-                      <EntryDetail key={e.key} entry={e} peer={compared ? peer : undefined} names={names} title={opened.entries.length > 1 ? e.key.split("/").slice(3).join("/") || e.key : undefined} />
+                      <EntryDetail
+                        key={e.key}
+                        entry={e}
+                        peer={compared ? peer : undefined}
+                        names={names}
+                        title={opened.entries.length > 1 ? e.key.split("/").slice(3).join("/") || e.key : undefined}
+                        note={compared ? remark(opened, e, other) : (e.reason ?? "")}
+                      />
                     ))}
                 </>
               )}

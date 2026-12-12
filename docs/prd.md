@@ -526,7 +526,8 @@ what can come along, and what will happen.
       on both sides, or deleted on one), "From <name>" (new or changed only there), "To <name>" (new
       or changed only here), "Cannot sync"
 - [ ] An entry is one line: the icon of Claude Code or Codex, its name, its kind and a short state
-      ("New", "Changed", "Different on both", "Deleted on <name>", or why it cannot sync)
+      ("New", "Changed", "Different on both", "Deleted on <name>", "Some files deleted on <name>", or
+      why it cannot sync)
 - [ ] The first entry is open at once
 
 **What I can take**

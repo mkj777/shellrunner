@@ -419,6 +419,33 @@ async fn comparing_shows_the_differences_and_copies_nothing() {
 }
 
 #[tokio::test]
+async fn deleted_on_one_side_and_changed_on_the_other_is_a_conflict() {
+    let [ha, hb] = two();
+    for h in [&ha, &hb] {
+        write(h, ".claude/agents/here.md", "both");
+        write(h, ".claude/agents/there.md", "both");
+    }
+    let (_a, mut b) = shared(&ha, &hb).await;
+    compare(&mut b).await;
+    std::fs::remove_file(hb.home().join(".claude/agents/here.md")).unwrap();
+    write(&ha, ".claude/agents/here.md", "edited");
+    std::fs::remove_file(ha.home().join(".claude/agents/there.md")).unwrap();
+    write(&hb, ".claude/agents/there.md", "edited");
+
+    let c = compare(&mut b).await;
+    for key in ["claude/agents/here.md", "claude/agents/there.md"] {
+        assert_eq!(entry(&c, key)["status"], "conflict", "{key}");
+    }
+    let report = take(&mut b, &c, &["claude/agents/here.md"]).await;
+    assert_eq!(read(&hb, ".claude/agents/here.md"), "edited");
+    assert_eq!(
+        report["conflicts"],
+        json!([]),
+        "there was nothing to save: {report}"
+    );
+}
+
+#[tokio::test]
 async fn only_what_is_picked_is_synced() {
     let [ha, hb] = two();
     write(&ha, ".claude/agents/one.md", "one");

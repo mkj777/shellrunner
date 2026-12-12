@@ -98,7 +98,15 @@ export function groupOf(unit: Unit): Group {
   return "decide";
 }
 
+/** Whether a computer has the entry but could not read it, so a missing version proves nothing. */
+const unread = (e: SetupEntry) => e.status === "blocked" && (e.reason === "cannot be read" || (e.mine === null && e.theirs === null));
+
+const missing = (unit: Unit, side: "mine" | "theirs") => unit.entries.every((e) => e[side] === null && !unread(e));
+
 const all = (entries: SetupEntry[], check: (e: SetupEntry) => boolean) => entries.length > 0 && entries.every(check);
+
+/** Whether one computer deleted the entry; the other may have changed it since. */
+const deleted = (e: SetupEntry, side: "mine" | "theirs") => e[side] === null && ["conflict", side === "mine" ? "here" : "removed"].includes(e.status);
 
 /** A unit's difference in a few words, for its line in the list. */
 export function state(unit: Unit, there: string): string {
@@ -106,11 +114,11 @@ export function state(unit: Unit, there: string): string {
   const open = differing(unit).filter((e) => group === "cannot" || e.status !== "blocked");
   if (group === "same") return "Identical";
   if (group === "cannot") return open[0].reason ?? "Cannot sync";
-  if (group === "from") return all(open, (e) => e.mine === null) ? "New" : "Changed";
-  if (group === "to") return all(open, (e) => e.theirs === null) ? "New" : "Changed";
-  if (all(open, (e) => e.status === "removed")) return `Deleted on ${there}`;
-  if (all(open, (e) => e.status === "here" && e.mine === null)) return "Deleted here";
-  return all(open, (e) => e.status === "conflict") ? "Different on both" : "Files differ both ways";
+  if (group === "from") return missing(unit, "mine") ? "New" : "Changed";
+  if (group === "to") return missing(unit, "theirs") ? "New" : "Changed";
+  if (all(open, (e) => deleted(e, "theirs") || oneSided(e) === "theirs")) return missing(unit, "theirs") ? `Deleted on ${there}` : `Some files deleted on ${there}`;
+  if (all(open, (e) => deleted(e, "mine") || oneSided(e) === "mine")) return missing(unit, "mine") ? "Deleted here" : "Some files deleted here";
+  return all(open, (e) => e.status === "conflict" && e.mine !== null && e.theirs !== null) ? "Different on both" : "Files differ both ways";
 }
 
 /** Why the unit is listed, as one line above it. */
@@ -122,13 +130,23 @@ export function why(unit: Unit, there: string): string {
   if (group === "from") return short === "New" ? `Only on ${there}` : `Changed on ${there}`;
   if (group === "to") return short === "New" ? "Only on this computer" : "Changed on this computer";
   if (group === "cannot") {
-    const where = all(open, (e) => e.mine === null) ? `Only on ${there}, cannot sync` : all(open, (e) => e.theirs === null) ? "Only on this computer, cannot sync" : "Cannot sync";
+    const where = missing(unit, "mine") ? `Only on ${there}, cannot sync` : missing(unit, "theirs") ? "Only on this computer, cannot sync" : "Cannot sync";
     return `${where}: ${short}`;
   }
-  if (short === `Deleted on ${there}`) return `${short}, still on this computer`;
-  if (short === "Deleted here") return `Deleted on this computer, still on ${there}`;
+  const left = open.some((e) => e.status === "conflict") ? "changed" : "still";
+  if (short === `Deleted on ${there}`) return `${short}, ${left} on this computer`;
+  if (short === "Deleted here") return `Deleted on this computer, ${left} on ${there}`;
   const newer = open.find((e) => e.status === "conflict")?.newer;
   return newer ? `${short}, ${newer === "here" ? "this computer's" : `${there}'s`} is newer` : short;
+}
+
+/** What `why` leaves unsaid about one file of a unit: which computer has it, and its reason. */
+export function remark(unit: Unit, e: SetupEntry, there: string): string {
+  const shared = unit.entries.some((o) => o.mine !== null) && unit.entries.some((o) => o.theirs !== null);
+  const alone = shared && !unread(e) && (e.mine === null) !== (e.theirs === null);
+  const owner = alone ? (e.mine === null ? `Only on ${there}` : "Only on this computer") : null;
+  const said = unit.entries.length === 1 && e.status === "blocked";
+  return [owner, said ? null : e.reason].filter(Boolean).join(" · ");
 }
 
 export type Option = { outcome: Outcome; label: string; possible: boolean };
@@ -138,12 +156,12 @@ export function choices(unit: Unit, there: string): Option[] {
   const mine = unit.entries.some((e) => e.mine !== null);
   const theirs = unit.entries.some((e) => e.theirs !== null);
   const list: [Outcome, string][] =
-    mine && theirs
+    mine === theirs
       ? [["mine", "Use this computer's"], ["theirs", `Use ${there}'s`], ["none", "Delete on both"]]
       : mine
         ? [["mine", `Copy to ${there}`], ["none", "Delete here"]]
         : [["theirs", "Copy here"], ["none", `Delete on ${there}`]];
-  return list.map(([outcome, label]) => ({ outcome, label, possible: unit.entries.some((e) => choosable(e, outcome)) }));
+  return list.map(([outcome, label]) => ({ outcome, label, possible: unit.entries.some((e) => !unread(e) && choosable(e, outcome)) }));
 }
 
 const VERB: Record<Exclude<Act, null>, string> = { added: "adds", replaced: "replaces", deleted: "deletes" };
