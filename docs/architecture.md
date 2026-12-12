@@ -162,6 +162,9 @@ current windows.
 
 ## Remote control
 
+Before anything connects, the window asks with `tailscale.status` whether Tailscale is ready, not
+running or not installed.
+
 Off by default. The host listens only on the computer's Tailscale address (port 47615; dev builds 47616); while
 that address is not there, it tries again every 30 seconds. Connections with an `Origin` header
 are rejected. A device of the group may list, attach, type, send, read the conversation and open and
@@ -263,7 +266,7 @@ links, and what the Codex app sets up in `config.toml`.
 
 Debug builds take these variables for tests: `SHELLRUNNER_DATA`, `SHELLRUNNER_HOME`,
 `SHELLRUNNER_NO_PROFILE`, `SHELLRUNNER_REMOTE_BIND`, `SHELLRUNNER_USAGE_URL`,
-`SHELLRUNNER_CODEX_USAGE_URL`.
+`SHELLRUNNER_CODEX_USAGE_URL`, `SHELLRUNNER_TAILSCALE` (`off` or `missing`).
 
 ## Updates and releases
 
