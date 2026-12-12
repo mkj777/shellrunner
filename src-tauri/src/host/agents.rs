@@ -63,6 +63,73 @@ fn interrupted(transcript: &str) -> bool {
         .is_some_and(|l| l.contains("[Request interrupted by user"))
 }
 
+fn find_transcript(config_dirs: &[PathBuf], session: &str) -> Option<(PathBuf, PathBuf)> {
+    let file = format!("{session}.jsonl");
+    config_dirs.iter().find_map(|dir| {
+        std::fs::read_dir(dir.join("projects"))
+            .ok()?
+            .flatten()
+            .map(|project| project.path().join(&file))
+            .find(|path| path.is_file())
+            .map(|path| (path, dir.clone()))
+    })
+}
+
+/// The folder a Claude session was started in.
+/// The project folder is named after it, with every other character replaced by a dash.
+fn session_folder(transcript: &Path) -> Option<String> {
+    use std::io::BufRead;
+    let project = transcript.parent()?.file_name()?.to_str()?;
+    let file = std::io::BufReader::new(std::fs::File::open(transcript).ok()?);
+    let mut first = None;
+    for line in file.lines().map_while(Result::ok) {
+        let Ok(record) = serde_json::from_str::<serde_json::Value>(&line) else {
+            continue;
+        };
+        let Some(cwd) = record["cwd"].as_str() else {
+            continue;
+        };
+        let slug: String = cwd
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        if slug == project {
+            return Some(cwd.to_string());
+        }
+        first.get_or_insert_with(|| cwd.to_string());
+    }
+    first
+}
+
+/// Points a Claude agent at its transcript and at the folder it can be resumed from.
+fn locate(agent: &mut Agent, config_dirs: &[PathBuf], default: Option<&Path>) {
+    let stored = agent.transcript.as_deref().map(PathBuf::from);
+    let transcript = match stored.filter(|t| t.is_file()) {
+        Some(transcript) => transcript,
+        None => {
+            let Some(session) = agent
+                .session
+                .as_deref()
+                .filter(|s| bus::valid_session_id(s))
+            else {
+                return;
+            };
+            let Some((transcript, dir)) = find_transcript(config_dirs, session) else {
+                return;
+            };
+            if config_dirs.first() != Some(&dir) {
+                agent.config_dir =
+                    (Some(dir.as_path()) != default).then(|| dir.to_string_lossy().into_owned());
+            }
+            agent.transcript = Some(transcript.to_string_lossy().into_owned());
+            transcript
+        }
+    };
+    if let Some(folder) = session_folder(&transcript) {
+        agent.cwd = Some(folder);
+    }
+}
+
 impl Core {
     /// Takes over what the hooks and helpers report about each terminal.
     pub(super) fn watch_agents(&mut self, now: f64) {
@@ -174,10 +241,33 @@ impl Core {
         if !std::mem::take(&mut term.resume) {
             return;
         }
-        let Some(agent) = self.layout.tabs.get(tab).and_then(|t| t.agent.clone()) else {
+        let Some(mut agent) = self.layout.tabs.get(tab).and_then(|t| t.agent.clone()) else {
             return;
         };
         let codex = agent.kind == "codex";
+        if !codex {
+            let own = agent
+                .config_dir
+                .as_deref()
+                .map(PathBuf::from)
+                .or_else(|| crate::paths::home().map(|h| h.join(".claude")));
+            let others = self.accounts.iter().filter(|a| a.kind == "claude");
+            let dirs: Vec<PathBuf> = own
+                .into_iter()
+                .chain(others.map(|a| a.config_dir.clone()))
+                .collect();
+            let default = dirs::home_dir().map(|h| h.join(".claude"));
+            locate(&mut agent, &dirs, default.as_deref());
+            if let Some(t) = self.layout.tabs.get_mut(tab) {
+                if t.agent.as_ref() != Some(&agent) {
+                    t.agent = Some(agent.clone());
+                    self.changed();
+                }
+            }
+        }
+        let Some(term) = self.terms.get_mut(tab) else {
+            return;
+        };
         let name = if codex { "Codex" } else { "Claude" };
         let cwd = agent.cwd.clone().unwrap_or_default();
         let problem = if agent.session.is_none() {
@@ -615,6 +705,10 @@ impl Core {
                 .map(|d| d.to_string_lossy().into_owned());
             ("CODEX_HOME", dir, vec!["codex".to_string(), prompt])
         } else {
+            let started = pane.transcript.as_deref().map(Path::new);
+            if let Some(folder) = started.and_then(session_folder) {
+                pane.cwd = Some(folder);
+            }
             if let Some(cwd) = pane.cwd.as_deref() {
                 if let Err(e) = crate::install::carry_trust(&from, &to, cwd) {
                     eprintln!("shellrunner: could not carry the folder trust over: {e}");
@@ -660,5 +754,99 @@ fn codex_home(agent: &Agent) -> Option<PathBuf> {
     match &agent.config_dir {
         Some(d) => Some(PathBuf::from(d)),
         None => crate::paths::home().map(|h| h.join(".codex")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SESSION: &str = "e3afc2ae-79af-4b8b-bc27-4c371861dc22";
+
+    fn slug(path: &Path) -> String {
+        path.to_string_lossy()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect()
+    }
+
+    fn setup(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let root = std::env::temp_dir().join(format!("sr-resume-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let start = root.join("repo");
+        let sub = start.join("src-tauri");
+        std::fs::create_dir_all(&sub).unwrap();
+        (root, start, sub)
+    }
+
+    fn write_transcript(config: &Path, start: &Path, sub: &Path) -> PathBuf {
+        let project = config.join("projects").join(slug(start));
+        std::fs::create_dir_all(&project).unwrap();
+        let file = project.join(format!("{SESSION}.jsonl"));
+        let lines = [
+            json!({"type": "mode"}),
+            json!({"cwd": sub}),
+            json!({"cwd": start}),
+        ];
+        std::fs::write(&file, lines.map(|l| l.to_string()).join("\n")).unwrap();
+        file
+    }
+
+    fn agent(cwd: &Path, transcript: &Path) -> Agent {
+        Agent {
+            kind: "claude".into(),
+            session: Some(SESSION.into()),
+            config_dir: None,
+            cwd: Some(cwd.to_string_lossy().into_owned()),
+            transcript: Some(transcript.to_string_lossy().into_owned()),
+        }
+    }
+
+    #[test]
+    fn resumes_where_the_session_started_after_a_cd() {
+        let (root, start, sub) = setup("cd");
+        let config = root.join("config");
+        let file = write_transcript(&config, &start, &sub);
+        let mut a = agent(&sub, &file);
+        locate(&mut a, &[config], None);
+        assert_eq!(a.cwd.as_deref(), start.to_str());
+        assert_eq!(a.transcript.as_deref(), file.to_str());
+        assert_eq!(a.config_dir, None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn finds_a_transcript_that_is_not_where_it_was() {
+        let (root, start, sub) = setup("moved");
+        let (own, other) = (root.join("own"), root.join("other"));
+        let file = write_transcript(&other, &start, &sub);
+        let mut a = agent(&sub, &root.join("gone.jsonl"));
+        locate(&mut a, &[own, other.clone()], None);
+        assert_eq!(a.transcript.as_deref(), file.to_str());
+        assert_eq!(a.cwd.as_deref(), start.to_str());
+        assert_eq!(a.config_dir.as_deref(), other.to_str());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn names_no_folder_for_the_default_account() {
+        let (root, start, sub) = setup("default");
+        let (own, default) = (root.join("own"), root.join(".claude"));
+        write_transcript(&default, &start, &sub);
+        let mut a = agent(&sub, &root.join("gone.jsonl"));
+        a.config_dir = Some(own.to_string_lossy().into_owned());
+        locate(&mut a, &[own, default.clone()], Some(&default));
+        assert_eq!(a.config_dir, None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn leaves_a_lost_session_as_it_was() {
+        let (root, _, sub) = setup("lost");
+        let mut a = agent(&sub, &root.join("gone.jsonl"));
+        let before = a.clone();
+        locate(&mut a, &[root.join("config")], None);
+        assert!(a == before);
+        let _ = std::fs::remove_dir_all(root);
     }
 }
