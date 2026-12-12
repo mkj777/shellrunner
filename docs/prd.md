@@ -315,6 +315,8 @@ where it was.
 - [ ] Codex sessions are resumed the same way
 - [ ] The same happens after a crash or a restart of the session host
 - [ ] A session that cannot be resumed leaves a shell in its folder and says why
+- [ ] A Claude that never showed a conversation (only started, or only its resume list opened) is no
+      reason for an error: the last conversation of that terminal is resumed, or else Claude starts anew
 - [ ] Tested with a real reboot on both systems
 - [ ] Checks pass
 

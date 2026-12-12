@@ -221,6 +221,60 @@ async fn a_session_that_cannot_be_resumed_leaves_a_shell_and_says_why() {
 }
 
 #[tokio::test]
+async fn a_session_without_a_conversation_does_not_replace_the_last_one() {
+    let mut h = two_accounts();
+    h.run();
+    let tab = {
+        let mut c = h.connect().await;
+        consent(&mut c).await;
+        let (_, tab) = claude_in(&h, &mut c).await;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        type_line(&mut c, &tab, "picker").await;
+        expect_text(&mut c, &tab, "PICKER OPEN").await;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        tab
+    };
+    let first = first_session(&h);
+    h.reboot();
+    h.run();
+    let mut c = h.connect().await;
+    expect_text(&mut c, &tab, "FAKE CLAUDE READY").await;
+    assert_eq!(h.claude_calls()[1]["args"], json!(["--resume", first]));
+    assert!(!text(&mut c, &tab).await.contains("could not resume"));
+}
+
+#[tokio::test]
+async fn a_claude_that_never_had_a_conversation_starts_anew() {
+    let mut h = two_accounts();
+    std::fs::write(h.home().join("fake-claude-unwritten"), "").unwrap();
+    h.run();
+    let tab = {
+        let mut c = h.connect().await;
+        consent(&mut c).await;
+        let (_, tab) = claude_in(&h, &mut c).await;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        tab
+    };
+    h.reboot();
+    h.run();
+    let mut c = h.connect().await;
+    expect_text(&mut c, &tab, "FAKE CLAUDE READY").await;
+    assert_eq!(h.claude_calls()[1]["args"], json!([]));
+    assert!(!text(&mut c, &tab).await.contains("could not resume"));
+}
+
+fn first_session(h: &Host) -> String {
+    let projects = h.home().join(".claude/projects");
+    let folder = std::fs::read_dir(projects).unwrap().next().unwrap().unwrap();
+    let file = std::fs::read_dir(folder.path())
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    file.path().file_stem().unwrap().to_string_lossy().into_owned()
+}
+
+#[tokio::test]
 async fn an_agent_the_user_ended_is_not_resumed() {
     let mut h = two_accounts();
     h.run();

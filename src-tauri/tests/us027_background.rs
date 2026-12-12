@@ -113,6 +113,36 @@ async fn a_full_screen_program_is_redrawn_after_the_host_restarts() {
 }
 
 #[tokio::test]
+async fn a_screen_redrawn_in_place_survives_a_host_restart_unchanged() {
+    let mut h = Host::start();
+    let size = |tab: &str, cols: u16| json!({"tab": tab, "cols": cols, "rows": 30});
+    let (tab, before) = {
+        let mut c = h.connect().await;
+        let (_, tab) = workspace(&h, &mut c).await;
+        c.request("term.resize", size(&tab, 100)).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+        type_line(
+            &mut c,
+            &tab,
+            "$e=[char]27; 1..3 | % { Write-Host ('OLD' + '-FRAME ' + ('x' * 70)) }; Write-Host -NoNewline \"$e[3A$e[0J\"; Write-Host ('NEW' + '-FRAME')",
+        )
+        .await;
+        expect_text(&mut c, &tab, "NEW-FRAME").await;
+        c.request("term.resize", size(&tab, 40)).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let before = text(&mut c, &tab).await;
+        c.request("host.shutdown", json!({})).await.unwrap();
+        (tab, before)
+    };
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    h.run();
+    let mut c = h.connect().await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let after = text(&mut c, &tab).await;
+    assert_eq!(after.trim_end(), before.trim_end());
+}
+
+#[tokio::test]
 async fn host_shutdown_ends_only_the_host() {
     let mut h = Host::start();
     let (tab, pid) = {
