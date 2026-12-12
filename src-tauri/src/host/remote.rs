@@ -62,6 +62,14 @@ fn tailscale(args: &[&str]) -> Option<String> {
     String::from_utf8(out.stdout).ok()
 }
 
+pub(super) fn tailscale_installed() -> bool {
+    if cfg!(debug_assertions) && std::env::var("SHELLRUNNER_TAILSCALE").as_deref() == Ok("missing")
+    {
+        return false;
+    }
+    tailscale_exe().exists()
+}
+
 /// Whether devices can be connected from here: "ready", "off" or "missing".
 pub(super) fn tailscale_state() -> &'static str {
     if cfg!(debug_assertions) {
@@ -74,7 +82,7 @@ pub(super) fn tailscale_state() -> &'static str {
             return "ready";
         }
     }
-    if !tailscale_exe().exists() {
+    if !tailscale_installed() {
         return "missing";
     }
     let status: Option<Value> =

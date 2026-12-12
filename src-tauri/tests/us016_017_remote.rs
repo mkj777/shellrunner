@@ -109,6 +109,23 @@ async fn the_computer_says_whether_tailscale_is_ready_before_anything_connects()
     }
 }
 
+#[tokio::test]
+async fn a_missing_tailscale_is_named_but_does_not_count_as_something_to_set_up() {
+    let mut h = Host::dirs().env("SHELLRUNNER_TAILSCALE", "missing");
+    h.run();
+    let mut c = h.connect().await;
+    let status = c.request("setup.status", json!({})).await.unwrap();
+    let all = status["requirements"].as_array().unwrap();
+    let find = |name: &str| {
+        all.iter()
+            .find(|r| r["name"].as_str().unwrap().starts_with(name))
+            .unwrap()
+    };
+    assert_eq!(find("Tailscale")["found"], false, "{status}");
+    assert_eq!(find("Tailscale")["optional"], true, "{status}");
+    assert_eq!(find("Git")["optional"], false, "{status}");
+}
+
 /// Returns the address and a fresh code for one more device.
 async fn pairing(c: &mut shellrunner_lib::proto::Client) -> (String, String) {
     let p = invite(c).await;

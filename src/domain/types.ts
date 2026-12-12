@@ -138,5 +138,5 @@ export interface SetupStatus {
   consented: boolean;
   allowTools: boolean;
   changes: string[];
-  requirements: { name: string; found: boolean; install: string }[];
+  requirements: { name: string; found: boolean; install: string; optional: boolean }[];
 }

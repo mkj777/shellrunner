@@ -421,7 +421,8 @@ impl Core {
 
     fn setup_status(&self) -> Value {
         let found = |names: &[&str]| names.iter().any(|n| crate::shells::on_path(n).is_some());
-        let requirement = |name: &str, found: bool, install: &str| json!({"name": name, "found": found, "install": install});
+        let requirement = |name: &str, found: bool, install: &str| json!({"name": name, "found": found, "install": install, "optional": false});
+        let optional = |name: &str, found: bool, install: &str| json!({"name": name, "found": found, "install": install, "optional": true});
         #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
         let mut requirements = if cfg!(windows) {
             vec![
@@ -440,14 +441,14 @@ impl Core {
                     found(&["claude.exe", "claude.cmd", "claude.ps1"]),
                     "irm https://claude.ai/install.ps1 | iex",
                 ),
-                requirement(
+                optional(
                     "Codex (optional)",
                     crate::codex::codex_exe().is_some(),
                     "winget install OpenAI.Codex",
                 ),
-                requirement(
+                optional(
                     "Tailscale (only to connect devices)",
-                    found(&["tailscale.exe"]),
+                    super::remote::tailscale_installed(),
                     TAILSCALE_WINDOWS,
                 ),
             ]
@@ -459,14 +460,14 @@ impl Core {
                     found(&["claude"]),
                     "curl -fsSL https://claude.ai/install.sh | bash",
                 ),
-                requirement(
+                optional(
                     "Codex (optional)",
                     found(&["codex"]),
                     "brew install --cask codex",
                 ),
-                requirement(
+                optional(
                     "Tailscale (only to connect devices)",
-                    found(&["tailscale"]),
+                    super::remote::tailscale_installed(),
                     TAILSCALE_MAC,
                 ),
             ]

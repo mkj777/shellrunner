@@ -172,7 +172,7 @@ export async function quitEverything() {
 async function offerSetup() {
   if (localStorage.getItem(SKIPPED)) return;
   const status = await call<SetupStatus>("setup.status").catch(() => null);
-  if (!status || (status.consented && status.requirements.every((r) => r.found || r.name.includes("optional")))) return;
+  if (!status || (status.consented && status.requirements.every((r) => r.found || r.optional))) return;
   openDialog({ kind: "setup", status, onSkip: () => localStorage.setItem(SKIPPED, "1") });
 }
 

@@ -472,6 +472,9 @@ test("without a running Tailscale no device can be connected, and it says why", 
   process.env.SHELLRUNNER_TAILSCALE = "missing";
   try {
     await app.open();
+    await expect(page().locator("[data-ws]").first()).toBeVisible();
+    await expect.poll(() => app.focused()).toBeTruthy();
+    await expect(dialog()).toHaveCount(0);
     await page().getByRole("button", { name: "Settings" }).click();
     await settingsTab("Devices");
     const notice = dialog().locator("[data-tailscale]");
