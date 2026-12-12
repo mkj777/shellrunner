@@ -329,6 +329,7 @@ test("another computer is shown as online and its terminals can be used", async 
   await choice("Delete on MacBook").click();
   await expect(effect).toContainText("Deletes it on MacBook");
   await expect(unit("review.md").locator("[data-chosen]")).toHaveText("Delete on MacBook");
+  await expect(take("review.md")).toHaveAttribute("aria-checked", "mixed");
   await expect(summary).toContainText("1 deleted");
   await expect(summary).toContainText("Backups are kept");
   await dialog().getByRole("button", { name: "Apply selected (1)" }).click();

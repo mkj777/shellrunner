@@ -129,6 +129,7 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
     : [{ id: "found", title: "Found here", takes: false, rows: shown }];
   const listed = sections.flatMap((g) => g.rows);
   const opened = listed.find((u) => u.id === open) ?? listed[0];
+  const left = (found?.ignored.length ?? 0) + (compared ? (found?.theirIgnored?.length ?? 0) : 0);
   const same = compared ? all.filter((u) => groupOf(u) === "same").length : 0;
 
   const choose = (unit: Unit, outcome: Outcome | null) => {
@@ -137,7 +138,8 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
     if (outcome) unit.entries.filter((e) => choosable(e, outcome)).forEach((e) => next.set(e.key, outcome));
     setPicked(next);
   };
-  const isTaken = (unit: Unit) => unit.entries.some((e) => picked.has(e.key));
+  const isPicked = (unit: Unit) => unit.entries.some((e) => picked.has(e.key));
+  const isTaken = (unit: Unit) => isPicked(unit) && unit.entries.every((e) => (picked.get(e.key) ?? null) === (e.status === "blocked" ? null : oneSided(e)));
   const take = (list: Unit[], on: boolean) => {
     const next = new Map(picked);
     for (const e of list.flatMap((u) => u.entries)) {
@@ -194,7 +196,11 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
     const chosenLabel = outcome === "mixed" ? "Mixed" : choices(unit, other).find((o) => o.outcome === outcome)?.label;
     return (
       <div key={unit.id} data-unit={unit.id} className={cn("flex items-center gap-2 pl-3", opened?.id === unit.id ? "cursor-bar bg-selected" : "hover:bg-hover")}>
-        {takes ? <Checkbox label={`Take ${unit.name}`} checked={isTaken(unit)} disabled={busy} onChange={(on) => take([unit], on)} /> : <span className="w-4 shrink-0" />}
+        {takes ? (
+          <Checkbox label={`Take ${unit.name}`} checked={isTaken(unit)} mixed={isPicked(unit) && !isTaken(unit)} disabled={busy} onChange={() => take([unit], !isTaken(unit))} />
+        ) : (
+          <span className="w-4 shrink-0" />
+        )}
         <button type="button" className="flex h-8 min-w-0 flex-1 items-center gap-2 pr-3 text-left focus-ring" onClick={() => setOpen(unit.id)}>
           <ProviderIcon provider={unit.tool} size={12} />
           <span className="min-w-0 truncate">{unit.name}</span>
@@ -253,7 +259,7 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
           </div>
         ) : (
           <>
-            <div className="flex w-96 shrink-0 flex-col border-r border-line">
+            <div className="flex w-[27rem] shrink-0 flex-col border-r border-line">
               <div className="min-h-0 flex-1 overflow-y-auto scroll-thin">
                 {sections
                   .filter((g) => g.rows.length)
@@ -264,7 +270,7 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
                           <Checkbox
                             label={`Take all of ${g.title}`}
                             checked={g.rows.every(isTaken)}
-                            mixed={!g.rows.every(isTaken) && g.rows.some(isTaken)}
+                            mixed={!g.rows.every(isTaken) && g.rows.some(isPicked)}
                             disabled={busy}
                             onChange={() => take(g.rows, !g.rows.every(isTaken))}
                           />
@@ -287,7 +293,7 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
                   </Button>
                 )}
                 <Button variant="quiet" size="sm" onClick={() => setIgnoredShown(true)}>
-                  Not synced ({(found?.ignored.length ?? 0) + (compared ? (found?.theirIgnored?.length ?? 0) : 0)})
+                  Not synced{left > 0 && ` (${left})`}
                 </Button>
               </div>
             </div>
