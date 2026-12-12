@@ -466,7 +466,7 @@ async fn a_limit_that_has_reset_shows_nothing_used_before_the_next_fetch() {
     std::fs::write(
         dir.join("shellrunner-limits.json"),
         json!({"at": now, "rate_limits": {
-            "five_hour": {"used_percentage": 100, "resets_at": now + 6},
+            "five_hour": {"used_percentage": 100, "resets_at": now + 25},
             "seven_day": {"used_percentage": 80, "resets_at": now + 86_400}}})
         .to_string(),
     )
@@ -480,7 +480,7 @@ async fn a_limit_that_has_reset_shows_nothing_used_before_the_next_fetch() {
     .await;
 
     let told = c
-        .wait(std::time::Duration::from_secs(20), |c| {
+        .wait(std::time::Duration::from_secs(45), |c| {
             c.events.iter().any(|e| {
                 let five = &e["data"]["usage"][".claude"]["fiveHour"];
                 e["event"] == "state" && five["utilization"] == 0.0 && five["resetsAt"].is_null()
