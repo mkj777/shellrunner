@@ -3,3 +3,8 @@ dist/
 src-tauri/target/
 src-tauri/gen/
 test-results/
+
+# iOS
+ios/Kit/.build/
+ios/*.xcodeproj/
+ios/build/

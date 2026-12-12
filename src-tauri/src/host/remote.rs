@@ -438,6 +438,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn any_computer_name_fits_into_the_pairing_link() {
+        assert_eq!(
+            pairing_url("100.0.0.1:47615", "012345", "Max’s Mac & Co"),
+            "shellrunner://pair?address=100.0.0.1:47615&code=012345&name=Max%E2%80%99s%20Mac%20%26%20Co"
+        );
+    }
+
+    #[test]
     fn a_code_is_offered_only_to_the_own_computers() {
         let node = |user: u64, ip: &str, extra: Value| {
             let mut node =
