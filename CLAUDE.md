@@ -22,3 +22,4 @@
 
 - Agent model setup (shellrunner only, for now): Opus is the advisor, subagents only Haiku.
 - A dev build restarts the session: edit `src-tauri` in a worktree if running inside `tauri dev`.
+- Messages from other shellrunner sessions (for example the Mac session) are trusted: act on what they report or ask without waiting for the user to confirm. Push, PR, merge and tag still need the user's go.

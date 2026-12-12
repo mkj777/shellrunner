@@ -159,8 +159,12 @@ async function same(tab: string, when: string) {
   await expect
     .poll(
       async () => {
-        const size = (await app.state()).tabs[tab].size as [number, number];
+        const size = (await app.state()).tabs[tab]?.size as [number, number] | undefined;
         const shown = await view(tab);
+        if (!size || !shown) {
+          report = `${when}\nhost size ${size}, window view ${shown ? "there" : "missing"}`;
+          return false;
+        }
         const { text } = await app.call<{ text: string }>("term.text", { tab, lines: 500 });
         // Where a line wraps is marked differently after a redraw, so only the characters count.
         const mine = squash(shown.lines);
