@@ -26,4 +26,8 @@ xcrun simctl bootstatus "$device" >/dev/null
 xcrun simctl uninstall "$device" dev.shellrunner.ios 2>/dev/null || true
 xcrun simctl keychain "$device" reset
 TEST_RUNNER_PAIR_URL="$invite" TEST_RUNNER_WORK="$root/work" \
-  xcodebuild test -project Shellrunner.xcodeproj -scheme Shellrunner -destination "id=$device" -quiet
+  xcodebuild test -project Shellrunner.xcodeproj -scheme Shellrunner -destination "id=$device" -quiet \
+    -resultBundlePath "$root/result.xcresult" || {
+    xcrun xcresulttool get test-results summary --path "$root/result.xcresult"
+    exit 1
+  }

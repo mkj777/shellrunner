@@ -17,7 +17,6 @@ public enum LimitText {
     }
 
     private static func date(_ iso: String) -> Date? {
-        // `ISO8601DateFormatter` takes no more than milliseconds.
         let plain = iso.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
         return ISO8601DateFormatter().date(from: plain)
     }

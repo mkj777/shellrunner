@@ -16,7 +16,6 @@ struct NewWorkspaceView: View {
         computer?.snapshot?.accounts.filter { $0.kind == "claude" && !$0.hidden } ?? []
     }
 
-    /// Only an account the user tapped counts.
     private var picked: String? { accounts.first { $0.id == account }?.id }
 
     var body: some View {
