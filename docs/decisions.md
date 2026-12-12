@@ -124,3 +124,4 @@
 - 2026-12-11 Quitting everything also closes every open window instead of letting it start a new host.
 - 2026-12-12 Agents of the computers of a group list, message and read each other, each named with its computer and system, so that one can build and test on the other system; a computer can switch this off, it is on by default.
 - 2026-12-12 Sharing setups needs no switch of its own: being in a group is the consent to compare. Only automatic syncing is a switch, off by default. Sync lives in the Devices settings, and remote access is called remote control.
+- 2026-12-12 Releases raise the patch number (0.3.1, 0.3.2, …), a bigger step for a bigger feature, not a new minor version for every release.
