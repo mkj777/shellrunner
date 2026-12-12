@@ -133,3 +133,4 @@
 - 2026-12-12 prd.md is frozen; new and changed requirements go into prd-2.md, which replaces its iPhone milestone.
 - 2026-12-12 Computers of a group pass limit values on for the same login; a computer still shows only its own accounts.
 - 2026-12-12 iPhone notifications go through a small push relay of the project that holds Apple's key, so users set up nothing; content is encrypted for the phone. It is the one exception to staying inside Tailscale.
+- 2026-12-12 Before connecting, the app says "same Tailscale account", because only computers of the same Tailscale user are admitted, and "Add a device" and "Join group" are disabled while Tailscale is not ready.

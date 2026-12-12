@@ -39,12 +39,12 @@ export function SetupDialog({ status }: { status: SetupStatus }) {
           <section>
             <SectionLabel className="mb-1">What shellrunner changes</SectionLabel>
             <p className="mt-0 mb-2 text-sm text-ink-muted">Lets agents report, hand over and talk to each other. Nothing changes before you agree.</p>
-            <p className="mt-0 mb-2 text-sm text-ink-muted">Other computers and the iPhone connect only over Tailscale, signed in to the same Tailscale account.</p>
             <ul className="mt-0 mb-3 list-disc pl-4 text-sm [overflow-wrap:anywhere]">
               {status.changes.map((c) => (
                 <li key={c}>{c}</li>
               ))}
             </ul>
+            <p className="mt-0 mb-3 text-sm text-ink-muted">Other computers and the iPhone connect only over Tailscale, signed in to the same Tailscale account.</p>
             <div className="border-t border-line">
               <SettingRow title="Allow the shellrunner tools" hint="Agents use them without asking each time">
                 <Switch label="Allow the shellrunner tools" checked={allowTools} onChange={setAllowTools} />

@@ -115,6 +115,8 @@ squeezed terminal.
 - [ ] A tap opens that agent's chat
 - [ ] No notification for a terminal shown in a window that got input within the last minute
 - [ ] Notifications can be switched off on the iPhone, per computer
+- [ ] The visible text of the push itself is only "An agent needs you"; computer, workspace and what
+      happened come from the decrypted content
 - [ ] Nobody enters a key or token: allowing notifications on the iPhone is all there is to do
 - [ ] A computer sends through the project's push relay (US-036); the content is encrypted for that
       iPhone, so neither the relay nor Apple can read it
