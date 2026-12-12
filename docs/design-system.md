@@ -101,7 +101,8 @@ OpenAI and only name their accounts and terminals.
 
 ## iPhone
 
-A tab bar at the bottom holds Workspaces, New workspace and Settings. A workspace is one card
+A tab bar at the bottom holds Workspaces, New workspace and Settings; New workspace opens a terminal
+at once. The computers stand at the top, and tapping one shows only it. A workspace is one card
 without a heading; its first row names it and holds its menu. Limits are drawn as in the sidebar.
 
 The app uses the system's lists, forms and sheets on the desktop's colours (`ios/App/Theme.swift`

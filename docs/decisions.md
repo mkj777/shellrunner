@@ -144,5 +144,5 @@
 - 2026-12-12 Notification content is AES-256-GCM with a key the iPhone makes.
 - 2026-12-12 The iOS checks and the TestFlight upload have workflows of their own, so they never hold back a desktop release.
 - 2026-12-12 A pairing link that opens the iPhone app joins only after a confirmation, so a stray link never does it by itself.
-- 2026-12-12 On the iPhone a new workspace has no default account; one is always tapped.
+- 2026-12-12 On the iPhone New workspace opens a terminal at once, on the computer chosen or else asked for, without an account choice and in the folder set in Settings.
 - 2026-12-12 The iPhone has a tab bar for Workspaces, New workspace and Settings, and a workspace is a card without a heading.

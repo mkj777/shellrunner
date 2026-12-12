@@ -11,6 +11,13 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    ForEach(phone.computers) { DefaultFolder(computer: $0) }
+                } header: {
+                    Text("Default folder")
+                } footer: {
+                    Text("New workspaces start here; empty means the home folder.")
+                }
                 Section("Your group") {
                     Button("Invite a device") {
                         run { invite = try await phone.invite() }
@@ -31,6 +38,7 @@ struct SettingsView: View {
                 if let problem { Text(problem).foregroundStyle(Theme.warn) }
             }
             .graphite()
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Settings")
             .alert("Leave the group?", isPresented: $leaving) {
                 Button("Leave", role: .destructive) { run { try await phone.leave() } }
@@ -52,6 +60,31 @@ struct SettingsView: View {
         problem = nil
         Task {
             do { try await action() } catch { problem = error.localizedDescription }
+        }
+    }
+}
+
+/// The folder a computer's new workspaces start in.
+struct DefaultFolder: View {
+    static func key(_ computer: String) -> String { "folder.\(computer)" }
+
+    var computer: Computer
+    @AppStorage private var folder: String
+
+    init(computer: Computer) {
+        self.computer = computer
+        _folder = AppStorage(wrappedValue: "", Self.key(computer.id))
+    }
+
+    var body: some View {
+        LabeledContent(computer.name) {
+            TextField("Path on the computer", text: $folder)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+                .font(Theme.mono)
+                .multilineTextAlignment(.trailing)
+                .accessibilityIdentifier("folder")
         }
     }
 }

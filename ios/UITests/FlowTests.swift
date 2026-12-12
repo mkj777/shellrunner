@@ -71,12 +71,15 @@ final class FlowTests: XCTestCase {
         keep("chat")
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
+        app.tabBars.buttons["Settings"].tap()
+        type(try environment("WORK") + "\n", into: "folder")
+        app.tabBars.buttons["Workspaces"].tap()
+
+        let computer = app.buttons["computer"].firstMatch
+        computer.tap()
+        XCTAssertTrue(computer.isSelected, "new terminals open on the chosen computer")
+
         app.tabBars.buttons["New workspace"].tap()
-        XCTAssertFalse(app.buttons["Default"].exists, "an account is always chosen")
-        type(try environment("WORK"), into: "folder")
-        XCTAssertFalse(app.buttons["Open"].isEnabled, "no account yet")
-        app.buttons["account-.claude"].tap()
-        app.buttons["Open"].tap()
         see(app.descendants(matching: .any)["input"].firstMatch)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         see(app.buttons["tab-work"])

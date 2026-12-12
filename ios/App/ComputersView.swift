@@ -9,6 +9,7 @@ private struct Closing: Identifiable {
 
 struct ComputersView: View {
     @Binding var path: [ChatRoute]
+    @Binding var chosen: String?
     @Environment(Phone.self) private var phone
     @State private var closing: Closing?
     @State private var problem: String?
@@ -18,18 +19,14 @@ struct ComputersView: View {
             if let hint = phone.unreachableHint {
                 Section { Text(hint).foregroundStyle(Theme.warn) }
             }
-            ForEach(phone.computers) { computer in
-                Section {
-                    HStack {
-                        Text(computer.name).font(.headline)
-                        Spacer()
-                        Text(computer.outdated ? "update needed" : computer.online ? "online" : "not reachable")
-                            .font(.caption)
-                            .foregroundStyle(computer.online ? Theme.brand : Theme.warn)
+            Section {
+                ForEach(phone.computers) { computerRow($0) }
+            }
+            ForEach(shown.filter(\.online)) { computer in
+                if let snapshot = computer.snapshot {
+                    if shown.count > 1 {
+                        Section {} header: { Text(computer.name) }
                     }
-                    if computer.outdated { Text(HostError.outdated.localizedDescription) }
-                }
-                if computer.online, let snapshot = computer.snapshot {
                     workspaces(computer, snapshot)
                     limits(computer.id, snapshot)
                 }
@@ -50,6 +47,33 @@ struct ComputersView: View {
         } message: {
             Text(problem ?? "")
         }
+    }
+
+    /// The chosen computer, or all of them.
+    private var shown: [Computer] {
+        let one = phone.computers.filter { $0.id == chosen }
+        return one.isEmpty ? phone.computers : one
+    }
+
+    private func computerRow(_ computer: Computer) -> some View {
+        Button {
+            chosen = chosen == computer.id ? nil : computer.id
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(computer.name).font(.headline).foregroundStyle(Theme.ink)
+                    if chosen == computer.id { Image(systemName: "checkmark") }
+                    Spacer()
+                    Text(computer.outdated ? "update needed" : computer.online ? "online" : "not reachable")
+                        .font(.caption)
+                        .foregroundStyle(computer.online ? Theme.brand : Theme.warn)
+                }
+                if computer.outdated { Text(HostError.outdated.localizedDescription).foregroundStyle(Theme.ink) }
+            }
+        }
+        .disabled(!computer.online)
+        .accessibilityIdentifier("computer")
+        .accessibilityAddTraits(chosen == computer.id ? .isSelected : [])
     }
 
     /// One card per workspace; its first row names it and holds its menu.

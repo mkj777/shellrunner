@@ -124,3 +124,13 @@ final class LimitTests: XCTestCase {
         XCTAssertEqual([ago(30), ago(5 * 60), ago(3 * 3600)], ["just now", "5 min ago", "3 h ago"])
     }
 }
+
+final class NewTerminalTests: XCTestCase {
+    func testWhereANewTerminalOpens() {
+        XCTAssertEqual(NewTerminal(chosen: nil, online: []), .unreachable)
+        XCTAssertEqual(NewTerminal(chosen: nil, online: ["a"]), .open("a"))
+        XCTAssertEqual(NewTerminal(chosen: nil, online: ["a", "b"]), .ask)
+        XCTAssertEqual(NewTerminal(chosen: "b", online: ["a", "b"]), .open("b"))
+        XCTAssertEqual(NewTerminal(chosen: "c", online: ["a", "b"]), .ask)
+    }
+}
