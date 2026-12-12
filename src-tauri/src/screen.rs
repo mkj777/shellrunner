@@ -24,6 +24,8 @@ struct Events {
     replies: Vec<u8>,
     /// How many rows have left the screen at its top.
     scrolled: usize,
+    /// How many lines the history holds, a wrapped one counted once.
+    lines: usize,
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -105,8 +107,12 @@ impl vt100::Callbacks for Events {
         }
         self.scrolled += 1;
         self.history.push_back((line, wrapped));
-        if self.history.len() > HISTORY {
-            self.history.pop_front();
+        // Counted in lines, so that narrowing, which makes more rows of them, forgets none.
+        self.lines += usize::from(!wrapped);
+        while self.lines > HISTORY {
+            if let Some((_, wrapped)) = self.history.pop_front() {
+                self.lines -= usize::from(!wrapped);
+            }
         }
     }
 }
@@ -268,6 +274,7 @@ impl Screen {
 
         // Logical lines, with where the cursor and the old screen start in them.
         let history = std::mem::take(&mut self.parser.callbacks_mut().history);
+        self.parser.callbacks_mut().lines = 0;
         let top = history.len().saturating_sub(old_rows.into());
         let cursor_at = top + cursor_row as usize;
         let mut lines: Vec<String> = Vec::new();
@@ -361,6 +368,7 @@ impl Screen {
         let bytes = whole.as_slice();
         if find(bytes, b"\x1b[3J").is_some() {
             self.parser.callbacks_mut().history.clear();
+            self.parser.callbacks_mut().lines = 0;
         }
         let mut rest = bytes;
         while let Some(at) = ENTER_ALTERNATE
@@ -839,9 +847,9 @@ mod tests {
 
     #[test]
     fn a_long_history_is_reflowed_quickly() {
-        let mut s = filled(80, 40, HISTORY + 100);
+        let mut s = filled(200, 40, HISTORY + 100);
         let started = std::time::Instant::now();
-        s.resize(50, 40);
+        s.resize(150, 40);
         assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
     }
 
@@ -862,5 +870,28 @@ mod tests {
         s.feed(b"\x1b]0;");
         s.feed(&vec![b'x'; PENDING + 1]);
         assert!(s.pending.is_empty());
+    }
+
+    #[test]
+    fn rows_below_the_cursor_survive_a_lower_terminal() {
+        let frame = "a\r\nb\r\nc\r\nd\r\n-----\r\n> \r\n-----\r\nstatus\x1b[2A\x1b[3G";
+        for less in 1..=5 {
+            let mut undisturbed = Screen::new(20, 8);
+            undisturbed.feed(frame.as_bytes());
+            let mut s = Screen::new(20, 8);
+            s.feed(frame.as_bytes());
+            s.resize(20, 8 - less);
+            s.resize(20, 8);
+            assert_alike(&undisturbed, &s, &format!("{less} rows lower"));
+        }
+    }
+
+    #[test]
+    fn a_full_history_survives_narrowing_and_widening() {
+        let mut s = filled(80, 10, HISTORY - 20);
+        let before = s.text(HISTORY);
+        s.resize(20, 10);
+        s.resize(80, 10);
+        assert_eq!(s.text(HISTORY), before);
     }
 }

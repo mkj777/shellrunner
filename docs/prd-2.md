@@ -217,6 +217,7 @@ cut lines on the screen.
       come together again, and the cursor stays at its place in the text
 - [ ] A window applies a change of size exactly between the output written before and after it
 - [ ] After any change of size or of who drives the terminal, every window shows the host's screen
+- [ ] Switching between any number of terminals leaves no fragments or gaps on the screen
 - [ ] Checks pass
 - [ ] Verified in the app
 

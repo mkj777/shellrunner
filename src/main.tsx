@@ -79,6 +79,17 @@ if (import.meta.env.DEV)
       state: () => app.host,
       call,
       focused: () => focusedTab(),
+      /** Draws a terminal from scratch, or only holds its cursor still. */
+      repaint(tab: string, scratch: boolean) {
+        const view = views.get(tab);
+        if (view?.kind !== "term") return;
+        view.term.options.cursorBlink = false;
+        if (!scratch) return;
+        // A change of size rebuilds this terminal's picture and leaves the others alone.
+        const { cols, rows } = view.term;
+        view.term.resize(cols, rows - 1);
+        view.term.resize(cols, rows);
+      },
       view(tab: string) {
         const view = views.get(tab);
         if (view?.kind !== "term") return null;

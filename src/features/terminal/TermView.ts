@@ -92,6 +92,7 @@ export class TermView {
   /** The size that fitted into the pane at the last look. */
   private paneSize = "";
   private fitQueued = false;
+  private gl: WebglAddon | null = null;
 
   constructor(private opts: TermOptions) {
     this.el = document.createElement("div");
@@ -124,6 +125,7 @@ export class TermView {
     });
     this.el.addEventListener("mousedown", () => this.fitNow(true, true));
     new ResizeObserver(() => this.scheduleFit()).observe(this.el);
+    new IntersectionObserver((seen) => this.accelerate(seen[seen.length - 1].isIntersecting)).observe(this.el);
     live.add(this);
   }
 
@@ -149,15 +151,33 @@ export class TermView {
     body.className = "term-body";
     this.el.appendChild(body);
     this.term.open(body);
-    try {
-      const gl = new WebglAddon();
-      gl.onContextLoss(() => gl.dispose());
-      this.term.loadAddon(gl);
-    } catch {}
+    this.accelerate(true);
     const known = this.opts.currentSize();
     if (known) this.follow(...known);
     this.fitNow();
     this.attach();
+  }
+
+  /** A browser allows only about 16 WebGL contexts, so only terminals on screen hold one. */
+  private accelerate(shown: boolean) {
+    if (!this.opened || this.disposed) return;
+    if (shown === !!this.gl) return;
+    if (!shown) return this.release();
+    try {
+      const gl = new WebglAddon();
+      gl.onContextLoss(() => this.release());
+      this.term.loadAddon(gl);
+      this.gl = gl;
+    } catch {}
+  }
+
+  private release() {
+    const gl = this.gl;
+    if (!gl) return;
+    this.gl = null;
+    const canvases = Array.from(this.el.querySelectorAll("canvas"));
+    gl.dispose();
+    for (const canvas of canvases) canvas.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
   }
 
   private async attach() {
@@ -266,6 +286,7 @@ export class TermView {
     if (this.disposed) return;
     this.disposed = true;
     live.delete(this);
+    this.release();
     if (this.opened) call("term.detach", { tab: this.tab }).catch(() => {});
     this.term.dispose();
     this.el.remove();

@@ -103,6 +103,9 @@ goes at the end of a snapshot, so a window drawn anew in the middle of the outpu
 vt100 cuts rows off when a terminal narrows, so a change of size writes history and screen again at
 the new size, which wraps lines the way the window does.
 
+A browser allows only about 16 WebGL contexts and takes the oldest away, after which that terminal
+stays blank for a moment and then draws the slow way, so only a terminal on screen holds one.
+
 **Restore:** the layout, folders, names and each agent's session are saved as they change. After a
 reboot or a host restart each terminal starts in its folder; where an agent ran, the host types
 `claude --resume <id>` or `codex resume <id>` without a prompt, with the same account. If the

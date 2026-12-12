@@ -36,6 +36,37 @@ Write-Host ""
 Write-Host "INK DONE"
 `;
 
+/** Draws like Claude Code: the cursor waits in its input line, with a rule and a
+ * status line below, and later only the end of the status line is written. */
+const BOX = `
+$e = [string][char]27
+$size = ""
+$n = 0
+1..60 | ForEach-Object { Write-Host "history line $_" }
+$drawn = $false
+while (-not (Test-Path stop)) {
+  $w = [Console]::WindowWidth
+  $now = "$w x $([Console]::WindowHeight)"
+  if ($now -ne $size) {
+    $size = $now
+    $rule = [string][char]0x2500 * ($w - 1)
+    if ($drawn) { Write-Host -NoNewline "$e[1A$([char]13)$e[J" }
+    Write-Host $rule
+    Write-Host ([string][char]0x276F + " ")
+    Write-Host $rule
+    Write-Host -NoNewline "status of the session, tick "
+    Write-Host -NoNewline "$e[2A$([char]13)$e[2C"
+    $drawn = $true
+  }
+  $n++
+  Write-Host -NoNewline "$e[2B$e[29G$n$e[2A$e[3G"
+  Start-Sleep -Milliseconds 60
+}
+Write-Host -NoNewline "$e[2B$([char]13)"
+Write-Host ""
+Write-Host "BOX DONE"
+`;
+
 /** A second window of this computer, as another one that drives the same terminals. */
 class Driver {
   private socket!: Socket;
@@ -92,6 +123,7 @@ test.describe.configure({ mode: "serial" });
 test.beforeAll(async () => {
   await app.setup();
   writeFileSync(join(app.work, "ink.ps1"), INK);
+  writeFileSync(join(app.work, "box.ps1"), BOX);
   await page().getByRole("dialog").getByRole("button", { name: "Not now" }).click();
   await app.call("settings.set", { startDir: app.work });
   await driver.start(app);
@@ -214,6 +246,71 @@ test("output pouring in while the size changes hands arrives whole", async () =>
   await claim(tab);
   await sleep(800);
   await same(tab, "after the burst");
+});
+
+/** The input box is whole: rule, input, rule and the status line from its start. */
+async function boxed(tab: string, when: string) {
+  let report = "";
+  await expect
+    .poll(
+      async () => {
+        const { lines } = await view(tab);
+        const at = lines.findIndex((l) => l.startsWith("\u276F"));
+        report = `${when}\n${lines.slice(-8).join("\n")}`;
+        return (
+          at > 0 &&
+          lines.filter((l) => l.startsWith("\u276F")).length === 1 &&
+          lines[at - 1].startsWith("\u2500\u2500") &&
+          (lines[at + 1] ?? "").startsWith("\u2500\u2500") &&
+          (lines[at + 2] ?? "").startsWith("status of the session, tick ")
+        );
+      },
+      { timeout: 8_000 },
+    )
+    .toBe(true)
+    .catch(() => {
+      throw new Error(report);
+    });
+}
+
+async function box(): Promise<{ tab: string; cols: number; rows: number }> {
+  const tab = await terminal();
+  await app.type(".\\box.ps1");
+  await sleep(500);
+  await boxed(tab, "at the start");
+  const [cols, rows] = (await app.state()).tabs[tab].size;
+  return { tab, cols, rows };
+}
+
+const stopBox = async (tab: string) => {
+  writeFileSync(join(app.work, "stop"), "");
+  await app.expectScreen(tab, "BOX DONE");
+  execFileSync("powershell", ["-NoProfile", "-Command", `Remove-Item '${join(app.work, "stop")}'`]);
+};
+
+test("an input box stays whole when another one lowers the terminal and gives it back", async () => {
+  const { tab, cols, rows } = await box();
+  for (const less of [1, 2, 3, 8]) {
+    await driver.resize(tab, cols, rows - less);
+    await sleep(700);
+    await boxed(tab, `${less} rows lower`);
+    await claim(tab);
+    await sleep(700);
+    await boxed(tab, `back from ${less} rows lower`);
+  }
+  await stopBox(tab);
+});
+
+test("an input box stays whole when a lower size passes unnoticed", async () => {
+  const { tab, cols, rows } = await box();
+  for (const less of [1, 2, 3, 8, 3, 2, 1]) {
+    await driver.resize(tab, cols, rows - less);
+    await claim(tab);
+    await sleep(120);
+  }
+  await sleep(1000);
+  await boxed(tab, "after quick changes");
+  await stopBox(tab);
 });
 
 test("glyphs take the same room in the window as on the host", async () => {
