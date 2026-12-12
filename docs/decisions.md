@@ -139,3 +139,7 @@
 - 2026-12-12 Whether a pane's input is empty is read from the terminal's screen, so an idle agent starts on a message at once and the notice about pending messages is gone; this replaces the earlier rules about typing only after 15 quiet seconds.
 - 2026-12-12 The iPhone joins only by scanning the computer's QR code, gets the limits as the computers send them and nothing more about limits, and gets its push host method together with the relay; test sessions are written by hand.
 - 2026-12-12 Only the workspaces of this computer are ordered by dragging; those of other computers keep the order set there.
+- 2026-12-12 The iPhone app is native SwiftUI over a small Swift package, without Tauri or Rust on iOS; the host already turns sessions into chat items.
+- 2026-12-12 The phone connects with Network.framework: in the simulator ATS refused URLSession a plain WebSocket to a Tailscale address and left Network.framework alone, so the host gets no TLS. Still to be tried on a real iPhone.
+- 2026-12-12 Notification content is AES-256-GCM with a key the iPhone makes.
+- 2026-12-12 The iOS checks and the TestFlight upload have workflows of their own, so they never hold back a desktop release.

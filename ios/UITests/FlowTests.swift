@@ -29,6 +29,14 @@ final class FlowTests: XCTestCase {
         field.typeText(text)
     }
 
+    /// Kept in the test result, to look at the screens.
+    private func keep(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     private func send(_ command: String) {
         type(command, into: "input")
         app.buttons["Send"].tap()
@@ -36,6 +44,7 @@ final class FlowTests: XCTestCase {
 
     func testFromTheFirstStartToLeaving() throws {
         see(text("Tailscale"))
+        keep("join")
         type(try environment("PAIR_ADDRESS"), into: "address")
         type(try environment("PAIR_CODE"), into: "code")
         app.buttons["Join"].tap()
@@ -43,6 +52,7 @@ final class FlowTests: XCTestCase {
         see(text("online"))
         see(text("api"))
         see(text("Limits"))
+        keep("computers")
         app.buttons["tab-api"].tap()
 
         send("echo sum-$((40+2))")
@@ -52,12 +62,13 @@ final class FlowTests: XCTestCase {
         see(app.buttons["2. No"])
         app.buttons["2. No"].tap()
         see(text("chose-2"))
+        keep("chat")
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         app.buttons["New workspace"].firstMatch.tap()
         type(try environment("WORK"), into: "folder")
         app.buttons["Open"].tap()
-        see(app.navigationBars.buttons["Keys"].exists ? app.textFields["input"] : app.descendants(matching: .any)["input"].firstMatch)
+        see(app.descendants(matching: .any)["input"].firstMatch)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         see(app.buttons["tab-work"])
 

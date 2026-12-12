@@ -70,6 +70,7 @@ public final class Phone {
     private var saved: Saved?
     private var links: [String: Task<Void, Never>] = [:]
     private var clients: [String: HostClient] = [:]
+    /// The chat read on each computer; a host only follows one per client.
     private var chats: [String: Chat] = [:]
     private var running = false
 
@@ -272,7 +273,7 @@ public final class Phone {
                 $0.online = true
                 $0.outdated = false
             }
-            for chat in chats.values where chat.computer == id { try await load(chat) }
+            if let chat = chats[id] { try await load(chat) }
             for await _ in closed {}
         } catch HostError.outdated {
             update(id) { $0.outdated = true }
@@ -295,7 +296,7 @@ public final class Phone {
             take(state: data, from: computer)
         case "chat":
             guard let push = try? JSONDecoder().decode(Push<ChatPayload>.self, from: message) else { return }
-            chats["\(computer)/\(push.data.tab)"]?.take(push.data)
+            if chats[computer]?.tab == push.data.tab { chats[computer]?.take(push.data) }
         default:
             break
         }
@@ -332,7 +333,7 @@ public final class Phone {
 
     public func chat(_ computer: String, _ tab: String) async throws -> Chat {
         let chat = Chat(self, computer: computer, tab: tab)
-        chats["\(computer)/\(tab)"] = chat
+        chats[computer] = chat
         try await load(chat)
         try await request(computer, "term.seen", ["tab": tab])
         return chat

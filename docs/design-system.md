@@ -99,6 +99,14 @@ the BrandMark and the Claude and Codex icons from
 [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT); the marks belong to Anthropic and
 OpenAI and only name their accounts and terminals.
 
+## iPhone
+
+The app uses the system's lists, forms and sheets on the desktop's colours (`ios/App/Theme.swift`
+repeats the values of `tokens.css`), dark only, with lime as the tint. A chat is monospaced text on
+`canvas`: the user's lines start with a lime `❯`, a tool call is one muted line that opens on tap,
+code, tables and tool details scroll sideways on `field`. Above the input sit the choices of a
+question and the keys Esc, Shift+Tab, Ctrl+C, arrows and Enter.
+
 ## Rules for new features
 
 1. Use semantic tokens. A value that does not exist becomes a token first.

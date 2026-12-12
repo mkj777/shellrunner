@@ -199,6 +199,24 @@ final class PhoneTests: XCTestCase {
         try await eventually("the new message") { chat.items.last?.text == "Fixed." }
     }
 
+    func testTheChatOpenedLastGoesOnAfterAReconnect() async throws {
+        _ = try host()
+        let phone = try await joined(to: hosts[0])
+        let (computer, first) = try await newShell(phone)
+        var chats = [try await phone.chat(computer, first)]
+        for _ in 0..<5 {
+            let tab = try await phone.newTab(on: computer, workspace: phone.computers[0].snapshot!.workspaces[0].id)
+            try await eventually("the tab") { phone.computers[0].snapshot?.tabs[tab] != nil }
+            chats.append(try await phone.chat(computer, tab))
+        }
+        phone.reconnect()
+        try await eventually("online again") { phone.computers[0].online }
+        try await Task.sleep(for: .seconds(1))
+        let last = chats.last!
+        try await last.send("echo last-$((6*7))")
+        try await eventually("its output", seconds: 10) { last.items.contains { $0.text.contains("last-42") } }
+    }
+
     func testThePhoneNeverResizesATerminal() async throws {
         _ = try host()
         let phone = try await joined(to: hosts[0])

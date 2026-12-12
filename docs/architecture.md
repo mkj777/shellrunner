@@ -270,6 +270,32 @@ links, and what the Codex app sets up in `config.toml`.
   there. Nothing is written through a link. A change also reaches the other Claude accounts that
   still had the previous version.
 
+## iPhone app (`ios`)
+
+A native SwiftUI client of the same protocol as the computers; it runs no terminals. The Xcode
+project is generated from `ios/project.yml` with XcodeGen.
+
+| Path | Purpose |
+| --- | --- |
+| `Kit/` | Swift package with everything but the views: key pair and signatures, pairing link, one link per computer, chats, what is kept in the Keychain, notification content. |
+| `App/` | The views: join, computers with workspaces and limits, chat, settings. |
+| `NotificationService/` | Extension that decrypts the content of a notification. |
+| `Shared/` | The notification key, in a Keychain group of app and extension. |
+
+The phone joins with the code and the address of one computer (from the QR code or typed) and
+learns the other members from the roster, which every state pushed to a remote client carries. It
+connects with Network.framework: App Transport Security refuses `URLSession` a plain WebSocket, also
+to a Tailscale address. It opens one chat per computer, as a host follows one per client, and drops
+a link that was silent for 8 seconds.
+
+Not there yet: the computers have no method that takes a phone's push address and notification key,
+so no notification is sent and the app does not ask for permission. Limits show per computer.
+
+A tag `v<version>` also starts `.github/workflows/ios-release.yml`, which uploads a build to
+TestFlight once the repository variable `IOS_TESTFLIGHT` is `on`. That needs an app record for
+`dev.shellrunner.ios` in App Store Connect and an API key that may sign in the cloud. Rollback:
+expire the build in TestFlight; testers can install the previous one.
+
 ## Tests
 
 - `cargo test`: unit tests, and per user story integration tests (`src-tauri/tests`, Windows) that
@@ -277,6 +303,9 @@ links, and what the Codex app sets up in `config.toml`.
   Codex.
 - `pnpm e2e`: Playwright drives the dev build over the WebView's debug port, with the same
   isolation.
+
+- `swift test` in `ios/Kit`: the phone's core against real debug hosts over loopback.
+- `ios/test.sh`: the iOS app in the simulator against a real debug host.
 
 Debug builds take these variables for tests: `SHELLRUNNER_DATA`, `SHELLRUNNER_HOME`,
 `SHELLRUNNER_NO_PROFILE`, `SHELLRUNNER_REMOTE_BIND`, `SHELLRUNNER_USAGE_URL`,
