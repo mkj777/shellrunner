@@ -137,3 +137,4 @@
 
 - 2026-12-12 Agents can start new Claude sessions on any computer of the group; the task goes into the new pane's inbox, and only a fixed line goes on the command line.
 - 2026-12-12 Whether a pane's input is empty is read from the terminal's screen, so an idle agent starts on a message at once and the notice about pending messages is gone; this replaces the earlier rules about typing only after 15 quiet seconds.
+- 2026-12-12 The iPhone joins only by scanning the computer's QR code, gets the limits as the computers send them and nothing more about limits, and gets its push host method together with the relay; test sessions are written by hand.

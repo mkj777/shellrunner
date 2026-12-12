@@ -63,14 +63,15 @@ limits of my accounts.
 **Description:** As a user, I want to see all my computers and their agents on the iPhone.
 
 **Acceptance Criteria:**
-- [ ] Native Swift app; joins the group by scanning a computer's QR code or typing its code, sees all
-      its computers at once and keeps its private key in the Keychain
+- [ ] Native Swift app; joins the group by scanning the QR code a computer shows, so no address or
+      code has to be typed, sees all its computers at once and keeps its private key in the Keychain
 - [ ] Can invite another device and can leave the group; cannot remove others
 - [ ] Shows every computer as online or not reachable, with its workspaces and the status of every
       agent; waiting agents are marked
-- [ ] Shows the limits of every account of the group once, with the newest values
+- [ ] Shows the limits each computer sends it, updated as soon as that computer has newer ones; the
+      phone fetches none itself
 - [ ] Reconnects by itself after the background or a network change
-- [ ] Before the first code is scanned or typed, the app says that Tailscale has to be on, signed in
+- [ ] Before the first code is scanned, the app says that Tailscale has to be on, signed in
       to the same Tailscale account as the computers
 - [ ] When no computer can be reached, it says the same instead of only "not reachable"
 - [ ] An app that is too old for a computer's protocol says so
@@ -91,7 +92,8 @@ squeezed terminal.
 - [ ] Messages can be typed, pasted and dictated; the working state of the agent is visible
 - [ ] A plain shell shows its output as wrapped text and takes commands, also Ctrl+C
 - [ ] The phone never changes the size of a terminal
-- [ ] Tests turn recorded real sessions and terminal output into the expected chat items
+- [ ] Tests turn hand-written sessions and terminal output in the original format into the expected
+      chat items
 - [ ] Checks pass on iOS
 - [ ] Tried on a real iPhone with a long answer, a permission question, a menu and a resumed session
 
