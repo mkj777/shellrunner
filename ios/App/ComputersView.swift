@@ -34,7 +34,6 @@ struct ComputersView: View {
         }
         .graphite()
         .listSectionSpacing(.compact)
-        .navigationTitle("shellrunner")
         .alert("An agent is still running there", isPresented: .constant(closing != nil), presenting: closing) { item in
             Button("Close", role: .destructive) {
                 closing = nil
@@ -72,7 +71,7 @@ struct ComputersView: View {
             }
         }
         .disabled(!computer.online)
-        .accessibilityIdentifier("computer")
+        .accessibilityIdentifier("computer-\(computer.name)")
         .accessibilityAddTraits(chosen == computer.id ? .isSelected : [])
     }
 

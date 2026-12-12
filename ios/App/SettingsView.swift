@@ -9,41 +9,38 @@ struct SettingsView: View {
     @State private var problem: String?
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    ForEach(phone.computers) { DefaultFolder(computer: $0) }
-                } header: {
-                    Text("Default folder")
-                } footer: {
-                    Text("New workspaces start here; empty means the home folder.")
+        Form {
+            Section {
+                ForEach(phone.computers) { DefaultFolder(computer: $0) }
+            } header: {
+                Text("Default folder")
+            } footer: {
+                Text("New workspaces start here; empty means the home folder.")
+            }
+            Section("Your group") {
+                Button("Invite a device") {
+                    run { invite = try await phone.invite() }
                 }
-                Section("Your group") {
-                    Button("Invite a device") {
-                        run { invite = try await phone.invite() }
+                if let invite {
+                    if let image = qr(invite.url) {
+                        Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
+                            .frame(maxWidth: 220).frame(maxWidth: .infinity)
                     }
-                    if let invite {
-                        if let image = qr(invite.url) {
-                            Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
-                                .frame(maxWidth: 220).frame(maxWidth: .infinity)
-                        }
-                        LabeledContent("Code") {
-                            Text(invite.code).font(.title2.monospaced()).accessibilityIdentifier("invite-code")
-                        }
+                    LabeledContent("Code") {
+                        Text(invite.code).font(.title2.monospaced()).accessibilityIdentifier("invite-code")
                     }
                 }
-                Section {
-                    Button("Leave group", role: .destructive) { leaving = true }
-                }
-                if let problem { Text(problem).foregroundStyle(Theme.warn) }
             }
-            .graphite()
-            .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Settings")
-            .alert("Leave the group?", isPresented: $leaving) {
-                Button("Leave", role: .destructive) { run { try await phone.leave() } }
-                Button("Cancel", role: .cancel) {}
+            Section {
+                Button("Leave group", role: .destructive) { leaving = true }
             }
+            if let problem { Text(problem).foregroundStyle(Theme.warn) }
+        }
+        .graphite()
+        .scrollDismissesKeyboard(.interactively)
+        .alert("Leave the group?", isPresented: $leaving) {
+            Button("Leave", role: .destructive) { run { try await phone.leave() } }
+            Button("Cancel", role: .cancel) {}
         }
     }
 

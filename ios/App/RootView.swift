@@ -23,21 +23,20 @@ struct RootView: View {
 
     var body: some View {
         if phone.isJoined {
-            TabView(selection: page) {
-                NavigationStack(path: $path) {
+            NavigationStack(path: $path) {
+                TabView(selection: page) {
                     ComputersView(path: $path, chosen: $computer)
-                        .navigationDestination(for: ChatRoute.self) {
-                            ChatView(route: $0).toolbar(.hidden, for: .tabBar)
-                        }
+                        .tabItem { Label("Workspaces", systemImage: "rectangle.stack") }
+                        .tag(Page.workspaces)
+                    Color.clear
+                        .tabItem { Label("New workspace", systemImage: "terminal") }
+                        .tag(Page.new)
+                    SettingsView()
+                        .tabItem { Label("Settings", systemImage: "gearshape") }
+                        .tag(Page.settings)
                 }
-                .tabItem { Label("Workspaces", systemImage: "rectangle.stack") }
-                .tag(Page.workspaces)
-                Color.clear
-                    .tabItem { Label("New workspace", systemImage: "terminal") }
-                    .tag(Page.new)
-                SettingsView()
-                    .tabItem { Label("Settings", systemImage: "gearshape") }
-                    .tag(Page.settings)
+                .navigationTitle(tab == .settings ? "Settings" : "shellrunner")
+                .navigationDestination(for: ChatRoute.self) { ChatView(route: $0) }
             }
             .onChange(of: opened.chat) {
                 guard let chat = opened.chat else { return }

@@ -1,4 +1,5 @@
-"""Makes the workspace the UI tests open and prints the link of an invitation's QR code."""
+"""Groups the two computers, makes the workspace the UI tests open and prints the
+link of an invitation's QR code."""
 
 import json
 import socket
@@ -6,31 +7,42 @@ import struct
 import sys
 import time
 
-endpoint, work = sys.argv[1], sys.argv[2]
-connection = socket.socket(socket.AF_UNIX)
+first, second, work = sys.argv[1:]
+
+
+def computer(endpoint):
+    connection = socket.socket(socket.AF_UNIX)
+    for _ in range(100):
+        try:
+            connection.connect(endpoint)
+            break
+        except OSError:
+            time.sleep(0.1)
+    numbers = iter(range(1, 1000))
+
+    def request(method, params):
+        number = next(numbers)
+        body = b"\0" + json.dumps({"id": number, "method": method, "params": params}).encode()
+        connection.sendall(struct.pack("<I", len(body)) + body)
+        while True:
+            size = struct.unpack("<I", connection.recv(4, socket.MSG_WAITALL))[0]
+            frame = connection.recv(size, socket.MSG_WAITALL)
+            if frame[0] == 0:
+                answer = json.loads(frame[1:])
+                if answer.get("id") == number:
+                    if "error" in answer:
+                        sys.exit(answer["error"])
+                    return answer["ok"]
+
+    request("hello", {"protocol": 3})
+    return request
+
+
+host, studio = computer(first), computer(second)
+host("workspace.create", {"name": "api"})
+studio("group.join", {"code": host("group.invite", {})["code"]})
 for _ in range(100):
-    try:
-        connection.connect(endpoint)
+    if host("state", {})["members"]:
         break
-    except OSError:
-        time.sleep(0.1)
-
-
-def request(number, method, params):
-    body = b"\0" + json.dumps({"id": number, "method": method, "params": params}).encode()
-    connection.sendall(struct.pack("<I", len(body)) + body)
-    while True:
-        size = struct.unpack("<I", connection.recv(4, socket.MSG_WAITALL))[0]
-        frame = connection.recv(size, socket.MSG_WAITALL)
-        if frame[0] == 0:
-            answer = json.loads(frame[1:])
-            if answer.get("id") == number:
-                if "error" in answer:
-                    sys.exit(answer["error"])
-                return answer["ok"]
-
-
-request(1, "hello", {"protocol": 3})
-request(2, "workspace.create", {"name": "api"})
-invite = request(3, "group.invite", {})
-print(invite["url"])
+    time.sleep(0.1)
+print(host("group.invite", {})["url"])

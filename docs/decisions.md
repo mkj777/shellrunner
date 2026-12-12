@@ -146,3 +146,5 @@
 - 2026-12-12 A pairing link that opens the iPhone app joins only after a confirmation, so a stray link never does it by itself.
 - 2026-12-12 On the iPhone New workspace opens a terminal at once, on the computer chosen or else asked for, without an account choice and in the folder set in Settings.
 - 2026-12-12 The iPhone has a tab bar for Workspaces, New workspace and Settings, and a workspace is a card without a heading.
+- 2026-12-12 The device settings no longer repeat the Tailscale account sentence; setup and Add a device still say it.
+- 2026-12-12 The iPhone's chat lies over the tab view, so the tab bar never fades in and out.
