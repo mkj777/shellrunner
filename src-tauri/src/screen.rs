@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 use std::num::NonZeroU16;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use vt100::capture::{BasicFormattedCaptureState, RowContents};
 
 const HISTORY: usize = 5000;
@@ -21,6 +22,8 @@ struct Events {
     history: VecDeque<(String, bool)>,
     signals: Vec<Signal>,
     replies: Vec<u8>,
+    /// How many rows have left the screen at its top.
+    scrolled: usize,
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -100,6 +103,7 @@ impl vt100::Callbacks for Events {
         if line.contains('\x1b') {
             line.push_str("\x1b[0m");
         }
+        self.scrolled += 1;
         self.history.push_back((line, wrapped));
         if self.history.len() > HISTORY {
             self.history.pop_front();
@@ -132,6 +136,78 @@ fn file_url_path(url: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&out).into_owned())
 }
 
+/// Whether `line` goes on in `next`, which starts with a wide character that
+/// did not fit behind it.
+fn wide_wrapped(line: &str, next: Option<&str>, cols: u16) -> bool {
+    let plain = |l: &str| -> String { vt100::capture::basic_formatted_to_plain(l).collect() };
+    let wide = |c: char| c.width() == Some(2);
+    next.is_some_and(|next| {
+        plain(next).chars().next().is_some_and(wide) && plain(line).width() + 1 == cols as usize
+    })
+}
+
+/// A sequence longer than this is not held back any further.
+const PENDING: usize = 64 * 1024;
+
+/// How much of `bytes` ends between two sequences and between two characters.
+fn complete(bytes: &[u8]) -> usize {
+    let mut i = 0;
+    while i < bytes.len() {
+        let length = match bytes[i] {
+            0x1b => sequence(&bytes[i..]),
+            0xc2..=0xf4 => {
+                let want = match bytes[i] {
+                    0xc2..=0xdf => 2,
+                    0xe0..=0xef => 3,
+                    _ => 4,
+                };
+                let have = bytes[i + 1..]
+                    .iter()
+                    .take(want - 1)
+                    .take_while(|b| (0x80..0xc0).contains(*b))
+                    .count()
+                    + 1;
+                (have == want || i + have < bytes.len()).then_some(have)
+            }
+            _ => Some(1),
+        };
+        match length {
+            Some(length) => i += length,
+            None if bytes.len() - i <= PENDING => return i,
+            None => break,
+        }
+    }
+    bytes.len()
+}
+
+/// The length of the escape sequence at the start of `bytes`, if it is all there.
+fn sequence(bytes: &[u8]) -> Option<usize> {
+    let kind = *bytes.get(1)?;
+    match kind {
+        b'[' => bytes[2..]
+            .iter()
+            .position(|b| matches!(b, 0x40..=0x7e | 0x18 | 0x1a | 0x1b))
+            .map(|at| at + 2 + usize::from(bytes[at + 2] != 0x1b)),
+        b']' | b'P' | b'X' | b'^' | b'_' => {
+            let mut i = 2;
+            loop {
+                match *bytes.get(i)? {
+                    0x07 if kind == b']' => return Some(i + 1),
+                    0x18 | 0x1a => return Some(i + 1),
+                    0x1b => return bytes.get(i + 1).map(|b| i + 2 * usize::from(*b == b'\\')),
+                    _ => i += 1,
+                }
+            }
+        }
+        0x20..=0x2f => bytes[2..]
+            .iter()
+            .position(|b| !matches!(b, 0x20..=0x2f))
+            .map(|at| at + 3),
+        0x1b => Some(1),
+        _ => Some(2),
+    }
+}
+
 fn size(n: u16) -> NonZeroU16 {
     NonZeroU16::new(n.max(2)).unwrap_or(NonZeroU16::MIN)
 }
@@ -147,6 +223,8 @@ pub struct Screen {
     parser: vt100::Parser<Events>,
     primary: Option<String>,
     title: String,
+    /// The start of a sequence or character whose rest has not arrived yet.
+    pending: Vec<u8>,
 }
 
 impl Screen {
@@ -155,6 +233,7 @@ impl Screen {
             parser: vt100::Parser::new_with_callbacks(size(rows), size(cols), 0, Events::default()),
             primary: None,
             title: String::new(),
+            pending: Vec::new(),
         }
     }
 
@@ -164,10 +243,122 @@ impl Screen {
     }
 
     pub fn resize(&mut self, cols: u16, rows: u16) {
+        if (cols.max(2), rows.max(2)) == self.size() {
+            return;
+        }
+        if self.alternate() {
+            self.parser.set_size(size(rows), size(cols));
+        } else {
+            self.reflow(cols.max(2), rows.max(2));
+        }
+    }
+
+    /// Changes the size the way terminals with reflow do, which vt100 does not:
+    /// every row goes into the history, and all of it is written again at the
+    /// new size, so lines wrap anew and nothing is cut off.
+    fn reflow(&mut self, cols: u16, rows: u16) {
+        let (old_cols, old_rows) = self.size();
+        let (cursor_row, cursor_col) = self.parser.screen().cursor_position();
+        let pen = self.parser.screen().attributes_formatted();
+        let push = format!(
+            "\x1b[m\x1b[r\x1b[{old_rows};1H{}",
+            "\n".repeat(old_rows.into())
+        );
+        self.parser.process(push.as_bytes());
+
+        // Logical lines, with where the cursor and the old screen start in them.
+        let history = std::mem::take(&mut self.parser.callbacks_mut().history);
+        let top = history.len().saturating_sub(old_rows.into());
+        let cursor_at = top + cursor_row as usize;
+        let mut lines: Vec<String> = Vec::new();
+        let (mut first_shown, mut cursor, mut joined) = (0, (0, 0), 0);
+        let mut open = false;
+        for (i, (line, wrapped)) in history.iter().cloned().enumerate() {
+            if open {
+                joined += 1;
+                lines.last_mut().expect("an open line").push_str(&line);
+            } else {
+                joined = 0;
+                lines.push(line.clone());
+            }
+            if i == top {
+                first_shown = lines.len() - 1;
+            }
+            if i == cursor_at {
+                cursor = (
+                    lines.len() - 1,
+                    joined * old_cols as usize + cursor_col as usize,
+                );
+            }
+            // vt100 does not mark a row that a wide character left one column early.
+            let next = history.get(i + 1).map(|(line, _)| line.as_str());
+            open = wrapped || wide_wrapped(&line, next, old_cols);
+        }
+        let used = lines
+            .iter()
+            .rposition(|l| !l.is_empty())
+            .map_or(0, |i| i + 1)
+            .max(cursor.0 + 1);
+        let blanks = lines.len() - used;
+
+        self.parser.process(b"\x1b[H");
         self.parser.set_size(size(rows), size(cols));
+        self.parser.process(b"\x1b[H\x1b[J");
+        let (mut shown_from, mut cursor_to) = (0, (0, 0));
+        // Where the cursor was saved when it has to end up behind the last column.
+        let mut saved = None;
+        for (i, line) in lines[..used].iter().enumerate() {
+            if i > 0 {
+                self.parser.process(b"\r\n");
+            }
+            let start = self.row_written();
+            self.parser.process(line.as_bytes());
+            if i == first_shown {
+                shown_from = start;
+            }
+            if i == cursor.0 {
+                let wraps = self.row_written() - start;
+                let end = self.parser.screen().cursor_position().1 as usize;
+                if end == cols as usize && cursor.1 == wraps * cols as usize + end {
+                    self.parser.process(b"\x1b7");
+                    saved = Some(self.parser.callbacks().scrolled);
+                }
+                let row = start + (cursor.1 / cols as usize).min(wraps);
+                let col = if cursor.1 / cols as usize > wraps {
+                    cols as usize - 1
+                } else {
+                    cursor.1 % cols as usize
+                };
+                cursor_to = (row, col);
+            }
+        }
+        // Empty rows below stay as far as they still fit under the old screen.
+        let height = (self.row_written() + 1).saturating_sub(shown_from);
+        let keep = blanks.min((rows as usize).saturating_sub(height));
+        self.parser.process("\r\n".repeat(keep).as_bytes());
+        let row = cursor_to.0.saturating_sub(self.parser.callbacks().scrolled);
+        let at = match saved {
+            Some(then) => match self.parser.callbacks().scrolled - then {
+                0 => "\x1b8".to_string(),
+                up => format!("\x1b8\x1b[{up}A"),
+            },
+            None => format!("\x1b[{};{}H", row + 1, cursor_to.1 + 1),
+        };
+        self.parser.process(at.as_bytes());
+        self.parser.process(pen.as_bytes());
+    }
+
+    /// The row of the cursor, counted over everything written.
+    fn row_written(&self) -> usize {
+        self.parser.callbacks().scrolled + self.parser.screen().cursor_position().0 as usize
     }
 
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<Signal> {
+        let mut whole = std::mem::take(&mut self.pending);
+        whole.extend_from_slice(bytes);
+        let end = complete(&whole);
+        self.pending = whole.split_off(end);
+        let bytes = whole.as_slice();
         if find(bytes, b"\x1b[3J").is_some() {
             self.parser.callbacks_mut().history.clear();
         }
@@ -235,7 +426,9 @@ impl Screen {
             let title: String = self.title.chars().filter(|c| !c.is_control()).collect();
             out.push_str(&format!("\x1b]0;{title}\x07"));
         }
-        out.into_bytes()
+        let mut out = out.into_bytes();
+        out.extend_from_slice(&self.pending);
+        out
     }
 
     fn visible(&self) -> Vec<(String, bool)> {
@@ -621,5 +814,53 @@ mod tests {
             s.parser.screen().cell(0, 4).unwrap().fgcolor(),
             vt100::Color::Idx(1)
         );
+    }
+
+    #[test]
+    fn a_change_of_size_in_the_middle_of_a_sequence_damages_nothing() {
+        for (name, output) in OUTPUT {
+            let bytes = output.as_bytes();
+            let mut undisturbed = Screen::new(30, 8);
+            undisturbed.feed(bytes);
+            for split in 0..=bytes.len() {
+                let mut s = Screen::new(30, 8);
+                s.feed(&bytes[..split]);
+                s.resize(70, 12);
+                s.resize(30, 8);
+                s.feed(&bytes[split..]);
+                assert_eq!(
+                    s.screen_text(),
+                    undisturbed.screen_text(),
+                    "{name} resized after {split} bytes"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_history_is_reflowed_quickly() {
+        let mut s = filled(80, 40, HISTORY + 100);
+        let started = std::time::Instant::now();
+        s.resize(50, 40);
+        assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn a_wide_character_at_the_edge_stays_in_its_line() {
+        for cols in 4..30 {
+            let mut s = Screen::new(40, 6);
+            s.feed("ab中文cd中e文f中gh中".as_bytes());
+            s.resize(cols, 6);
+            s.resize(40, 6);
+            assert_eq!(s.screen_text().trim_end(), "ab中文cd中e文f中gh中", "{cols}");
+        }
+    }
+
+    #[test]
+    fn an_endless_sequence_is_not_held_back_for_ever() {
+        let mut s = Screen::new(30, 6);
+        s.feed(b"\x1b]0;");
+        s.feed(&vec![b'x'; PENDING + 1]);
+        assert!(s.pending.is_empty());
     }
 }

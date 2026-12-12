@@ -53,13 +53,19 @@ pub fn host_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
+fn for_window(frame: Frame) -> InvokeResponseBody {
+    match frame {
+        Frame::Json(v) => InvokeResponseBody::Json(v.to_string()),
+        output => InvokeResponseBody::Raw(output.encode().split_off(1)),
+    }
+}
+
 /// Connects the window to the session host and forwards what it sends.
 #[tauri::command]
 pub async fn host_connect(
     link: State<'_, Link>,
     webview: tauri::Webview,
-    messages: Channel<Value>,
-    output: Channel<InvokeResponseBody>,
+    frames: Channel<InvokeResponseBody>,
 ) -> Result<(), String> {
     if webview.label() != "main" {
         return Err("Not allowed".into());
@@ -75,15 +81,13 @@ pub async fn host_connect(
     });
     let reader = tauri::async_runtime::spawn(async move {
         while let Ok(frame) = read_frame(&mut read).await {
-            let sent = match frame {
-                Frame::Json(v) => messages.send(v),
-                other => output.send(InvokeResponseBody::Raw(other.encode().split_off(1))),
-            };
-            if sent.is_err() {
+            // One channel for both, so a change of size stays where it was between the output.
+            if frames.send(for_window(frame)).is_err() {
                 return;
             }
         }
-        let _ = messages.send(serde_json::json!({"event": "disconnected"}));
+        let gone = serde_json::json!({"event": "disconnected"});
+        let _ = frames.send(for_window(Frame::Json(gone)));
     });
     if let Some((_, old)) = link.0.lock().await.replace((tx, reader)) {
         old.abort();

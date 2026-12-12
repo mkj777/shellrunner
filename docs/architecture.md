@@ -32,7 +32,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `host/peers.rs`, `peers.rs` | The link to each other computer of the group, their terminals in the window's state, forwarding. |
 | `host/sync.rs`, `sync.rs`, `inventory.rs`, `codex_config.rs` | Setup sync: when it runs, what is offered, comparing and writing; what stays and how an entry is shown. |
 | `proto.rs` | The protocol between host and clients; its version. |
-| `bridge.rs` | The window's side: starts the host if needed and forwards messages. |
+| `bridge.rs` | The window's side: starts the host if needed and forwards messages and output on one channel, so their order holds. |
 | `spawn.rs` | Starts the host from its own copy, outside the window's process group and job. |
 | `autostart.rs` | Start at login: the `Run` registry key on Windows, a LaunchAgent on macOS. |
 | `window.rs`, `sleep.rs` | macOS: the menu with Cmd+W for tabs; the switch that keeps the MacBook awake with its lid closed and its screen on (`pmset disablesleep` plus a detached `caffeinate -d -i`). |
@@ -97,6 +97,11 @@ On every change the host sends the whole state.
 **Terminals:** the host feeds all output into its own terminal emulator and answers terminal
 queries itself, so programs work without a window. On attach it sends a snapshot (history, screen,
 modes) and then the live output. Only the window sets the size.
+
+The host's screen only takes whole sequences and characters; the start of one waits for its rest and
+goes at the end of a snapshot, so a window drawn anew in the middle of the output loses nothing.
+vt100 cuts rows off when a terminal narrows, so a change of size writes history and screen again at
+the new size, which wraps lines the way the window does.
 
 **Restore:** the layout, folders, names and each agent's session are saved as they change. After a
 reboot or a host restart each terminal starts in its folder; where an agent ran, the host types
