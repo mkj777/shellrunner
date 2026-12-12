@@ -1,46 +1,19 @@
 import { RefreshCw } from "lucide";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { closeDialog, useApp } from "../../app/store";
-import { actions, CATEGORIES, choosable, held, oneSided, outcomesOf, TOOLS, units, type Act, type Outcome, type Unit } from "../../domain/setup";
+import { actions, choices, choosable, effect, groupOf, KIND, oneSided, state, units, why, type Group, type Outcome, type Unit } from "../../domain/setup";
 import type { Comparison, Ignored, SyncNote } from "../../domain/types";
 import { call } from "../../infra/host";
 import { Button, IconButton } from "../../ui/Button";
 import { ProviderIcon } from "../../ui/brand/ProviderIcon";
 import { Choice } from "../../ui/Choice";
+import { Checkbox } from "../../ui/Checkbox";
 import { cn } from "../../ui/cn";
 import { Dialog } from "../../ui/Dialog";
 import { SectionLabel } from "../../ui/Parts";
 import { Select } from "../../ui/Select";
 import { TextField } from "../../ui/TextField";
 import { EntryDetail, type Names } from "./EntryDetail";
-
-type Filter = "different" | "all" | "ignored";
-
-const TITLE = (names: Names): Record<Outcome, string> => ({
-  mine: "Take this computer's version",
-  theirs: `Take ${names.there}'s version`,
-  none: "Delete on both",
-});
-
-const SHORT = (names: Names): Record<Outcome, string> => ({
-  mine: `${names.here}'s version`,
-  theirs: `${names.there}'s version`,
-  none: "Delete on both",
-});
-
-const WORD: Record<Exclude<Act, null>, string> = { added: "added", replaced: "replaced", deleted: "deleted" };
-
-/** The entry of a unit that decides how the unit is shown. */
-const lead = (unit: Unit) => unit.entries.find((e) => e.status === unit.status)!;
-
-/** What an outcome does to a unit on each computer, in words. */
-function consequence(unit: Unit, outcome: Outcome, names: Names): string[] {
-  const entries = unit.entries.filter((e) => choosable(e, outcome));
-  return (["here", "there"] as const).map((side) => {
-    const kinds = [...new Set(entries.map((e) => actions(e, outcome)[side]).filter((a): a is Exclude<Act, null> => a !== null))].map((a) => WORD[a]);
-    return `${names[side]}: ${kinds.length ? kinds.join(" and ") : "unchanged"}`;
-  });
-}
 
 /** The outcome all picked entries of a unit share, if they share one. */
 function pickedOutcome(unit: Unit, picked: Map<string, Outcome>): Outcome | "mixed" | null {
@@ -70,57 +43,35 @@ function IgnoredList({ title, list }: { title: string; list: Ignored[] }) {
   );
 }
 
-/** The three things that can happen to an entry, as one choice with what each does. */
-function Outcomes({ unit, picked, names, busy, onChoose }: { unit: Unit; picked: Map<string, Outcome>; names: Names; busy: boolean; onChoose: (o: Outcome) => void }) {
+const GROUPS: { id: Group; title: (there: string) => string; takes?: boolean }[] = [
+  { id: "decide", title: () => "Needs your decision" },
+  { id: "from", title: (there) => `From ${there}`, takes: true },
+  { id: "to", title: (there) => `To ${there}`, takes: true },
+  { id: "cannot", title: () => "Cannot sync" },
+  { id: "same", title: () => "Identical" },
+];
+
+/** A unit's choices with the sentence that says what the chosen one does. */
+function Decision({ unit, picked, there, busy, onChoose }: { unit: Unit; picked: Map<string, Outcome>; there: string; busy: boolean; onChoose: (o: Outcome | null) => void }) {
   const current = pickedOutcome(unit, picked);
-  const title = TITLE(names);
-  const blocked = unit.entries.filter((e) => e.status === "blocked");
-  const options = outcomesOf(unit);
+  const options = choices(unit, there);
   return (
     <div className="flex flex-col gap-2 border-b border-line p-3">
-      <SectionLabel>What should both computers have?</SectionLabel>
-      <div role="radiogroup" aria-label={`What both computers get of ${unit.name}`} className={cn("grid gap-2", options.length === 3 ? "grid-cols-3" : "grid-cols-2")}>
-      {options.map((outcome) => {
-        const on = current === outcome;
-        const possible = unit.entries.some((e) => choosable(e, outcome));
-        return (
-          <button
-            key={outcome}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            data-outcome={outcome}
-            disabled={busy || !possible}
-            onClick={() => onChoose(outcome)}
-            className={cn(
-              "flex flex-col items-start gap-1 rounded-sm border px-3 py-2 text-left focus-ring disabled:opacity-45",
-              on ? (outcome === "none" ? "border-danger bg-danger/10" : "border-accent bg-selected") : "border-line-strong hover:bg-hover",
-            )}
-          >
-            <span className={cn("font-semibold", on && outcome === "none" && "text-danger")}>{title[outcome]}</span>
-            <span className="flex min-w-0 flex-col text-sm text-ink-muted">
-              {(possible ? consequence(unit, outcome, names) : ["Not possible, see below"]).map((line) => (
-                <span key={line} className="truncate">
-                  {line}
-                </span>
-              ))}
-            </span>
-          </button>
-        );
-      })}
-      </div>
-      {blocked.map((e) => (
-        <p key={e.key} data-blocked className="m-0 text-sm text-warn">
-          {e.key}: {e.reason ?? "cannot be taken over"}
-        </p>
-      ))}
-      {current === "mixed" && <p className="m-0 text-sm text-warn">The files of this entry have different outcomes. Choose one to set them all.</p>}
-      {current === null && <p className="m-0 text-sm text-ink-muted">Nothing chosen: this entry stays as it is. Click a chosen outcome again to undo it.</p>}
+      <Choice
+        label={`What happens to ${unit.name}`}
+        value={current === "mixed" ? null : current}
+        onChange={onChoose}
+        onClear={() => onChoose(null)}
+        options={options.map((o) => ({ value: o.outcome, content: <span className="truncate">{o.label}</span>, disabled: busy || !o.possible, danger: o.outcome === "none" }))}
+      />
+      <p data-effect className={cn("m-0 text-sm", current === "none" ? "text-danger" : "text-ink-muted")}>
+        {current === null ? "Stays as it is." : current === "mixed" ? "Its files have different choices." : effect(unit, current, there)}
+      </p>
     </div>
   );
 }
 
-/** Both setups next to each other; changes only what is chosen. */
+/** What differs between two setups and what to do about it; changes only what is chosen. */
 export function CompareDialog({ first, connected }: { first?: string; connected?: string }) {
   const { host } = useApp();
   const peers = host?.peers ?? [];
@@ -128,7 +79,8 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
   const [found, setFound] = useState<Comparison | null>(null);
   const [picked, setPicked] = useState<Map<string, Outcome>>(new Map());
   const [open, setOpen] = useState<string | null>(null);
-  const [filter, setFilter] = useState<Filter>("different");
+  const [identical, setIdentical] = useState(false);
+  const [ignoredShown, setIgnoredShown] = useState(false);
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
   const [skipped, setSkipped] = useState<SyncNote[]>([]);
@@ -167,19 +119,32 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
   }, [load]);
 
   const compared = !!peer && !!found && !error;
-  const all = units(found?.entries ?? []);
+  const all = units(found?.entries ?? []).sort((a, b) => a.tool.localeCompare(b.tool));
   const word = search.trim().toLowerCase();
   const matches = (text: string) => !word || text.toLowerCase().includes(word);
-  const shown = all.filter((u) => (filter === "all" || !compared || u.status !== "same") && matches(`${u.name} ${u.category} ${u.entries.map((e) => e.key).join(" ")}`));
+  const shown = all.filter((u) => matches(`${u.name} ${u.category} ${u.entries.map((e) => e.key).join(" ")}`));
   const ignored = (list: Ignored[]) => list.filter((i) => matches(`${i.name} ${i.place} ${i.reason}`));
-  const opened = all.find((u) => u.id === open);
+  const sections = compared
+    ? GROUPS.filter((g) => g.id !== "same" || identical).map((g) => ({ ...g, title: g.title(other), rows: shown.filter((u) => groupOf(u) === g.id) }))
+    : [{ id: "found", title: "Found here", takes: false, rows: shown }];
+  const listed = sections.flatMap((g) => g.rows);
+  const opened = listed.find((u) => u.id === open) ?? listed[0];
+  const same = compared ? all.filter((u) => groupOf(u) === "same").length : 0;
 
-  const choose = (unit: Unit, outcome: Outcome) => {
-    const entries = unit.entries.filter((e) => choosable(e, outcome));
-    const on = entries.every((e) => picked.get(e.key) === outcome);
+  const choose = (unit: Unit, outcome: Outcome | null) => {
     const next = new Map(picked);
     unit.entries.forEach((e) => next.delete(e.key));
-    if (!on) entries.forEach((e) => next.set(e.key, outcome));
+    if (outcome) unit.entries.filter((e) => choosable(e, outcome)).forEach((e) => next.set(e.key, outcome));
+    setPicked(next);
+  };
+  const isTaken = (unit: Unit) => unit.entries.some((e) => picked.has(e.key));
+  const take = (list: Unit[], on: boolean) => {
+    const next = new Map(picked);
+    for (const e of list.flatMap((u) => u.entries)) {
+      const way = oneSided(e);
+      next.delete(e.key);
+      if (on && way) next.set(e.key, way);
+    }
     setPicked(next);
   };
   const apply = async (choices: Map<string, Outcome>) => {
@@ -217,40 +182,49 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
   }
   const changes = (choices: Map<string, Outcome>) => all.filter((u) => u.entries.some((e) => choices.has(e.key))).length;
   const deletes = total.here.deleted + total.there.deleted;
-  const short = SHORT(names);
+  const overwrites = chosen.some((e) => Object.values(actions(e, picked.get(e.key)!)).includes("replaced"));
+  const summary = !compared
+    ? `${found?.entries.length ?? 0} entries detected`
+    : chosen.length
+      ? `${count("here")} · ${count("there")}${deletes || overwrites ? ". Backups are kept." : ""}`
+      : "Nothing selected.";
+
+  const row = (unit: Unit, takes: boolean) => {
+    const outcome = pickedOutcome(unit, picked);
+    const chosenLabel = outcome === "mixed" ? "Mixed" : choices(unit, other).find((o) => o.outcome === outcome)?.label;
+    return (
+      <div key={unit.id} data-unit={unit.id} className={cn("flex items-center gap-2 pl-3", opened?.id === unit.id ? "cursor-bar bg-selected" : "hover:bg-hover")}>
+        {takes ? <Checkbox label={`Take ${unit.name}`} checked={isTaken(unit)} disabled={busy} onChange={(on) => take([unit], on)} /> : <span className="w-4 shrink-0" />}
+        <button type="button" className="flex h-8 min-w-0 flex-1 items-center gap-2 pr-3 text-left focus-ring" onClick={() => setOpen(unit.id)}>
+          <ProviderIcon provider={unit.tool} size={12} />
+          <span className="min-w-0 truncate">{unit.name}</span>
+          <span className="shrink-0 text-xs text-ink-faint">{KIND[unit.category]}</span>
+          <span className="flex-1" />
+          {chosenLabel ? (
+            <span data-chosen className={cn("max-w-[45%] truncate text-xs font-semibold", outcome === "none" ? "text-danger" : "text-accent")}>
+              {chosenLabel}
+            </span>
+          ) : (
+            compared && <span className="max-w-[45%] truncate text-xs text-ink-muted">{state(unit, other)}</span>
+          )}
+        </button>
+      </div>
+    );
+  };
 
   return (
-    <Dialog title="Compare setup" onClose={closeDialog} className="h-[min(52rem,calc(100vh-4rem))] w-[min(76rem,calc(100vw-4rem))]">
+    <Dialog title={peer ? `Compare with ${other}` : "Setup on this computer"} onClose={closeDialog} className="h-[min(52rem,calc(100vh-4rem))] w-[min(72rem,calc(100vw-4rem))]">
       <div className="flex shrink-0 items-center gap-3 border-b border-line px-3 py-2">
         {peers.length > 1 && <Select label="Compare with" value={peer!} options={peers.map((p) => ({ value: p.id, text: p.name }))} onChange={setPeer} />}
         <TextField aria-label="Search setup" className="min-w-0 flex-1" placeholder="Search" value={search} onChange={(e) => setSearch(e.currentTarget.value)} />
-        <div className="w-80">
-          <Choice
-            label="Show"
-            value={filter}
-            onChange={setFilter}
-            options={[
-              { value: "different", content: compared ? "Different" : "Found" },
-              { value: "all", content: "All" },
-              { value: "ignored", content: "Not synced" },
-            ]}
-          />
-        </div>
         <IconButton label="Compare again" icon={RefreshCw} onClick={load} />
       </div>
-      {compared && (
-        <p data-help className="m-0 shrink-0 border-b border-line px-3 py-1.5 text-sm text-ink-muted">
-          <strong className="font-semibold text-ink">{names.here}</strong> ({host?.computer ?? "this one"}) and <strong className="font-semibold text-ink">{names.there}</strong>. For each entry choose what both
-          computers should have. Nothing changes until you press an Apply button.
-        </p>
-      )}
       {connected && (
         <p data-connected className="m-0 shrink-0 border-b border-line px-3 py-1.5 text-sm text-ok">
           Connected to {connected}. Nothing is copied until you choose it.
         </p>
       )}
       {error && <p className="m-0 shrink-0 border-b border-line px-3 py-1.5 text-sm text-danger">{error}</p>}
-      {!peer && <p className="m-0 shrink-0 border-b border-line px-3 py-1.5 text-sm text-ink-muted">No other computer yet. This is what was detected here.</p>}
       {skipped.length > 0 && (
         <ul className="m-0 max-h-20 shrink-0 list-none overflow-y-auto border-b border-line px-3 py-1.5 text-sm text-warn scroll-thin">
           {skipped.map((s) => (
@@ -261,8 +235,13 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
         </ul>
       )}
       <div className="flex min-h-0 flex-1">
-        {filter === "ignored" ? (
+        {ignoredShown ? (
           <div className="min-w-0 flex-1 overflow-y-auto scroll-thin">
+            <div className="p-2">
+              <Button variant="quiet" size="sm" onClick={() => setIgnoredShown(false)}>
+                Back
+              </Button>
+            </div>
             <IgnoredList title="Found here, stays here" list={ignored(found?.ignored ?? [])} />
             {compared &&
               (found!.theirIgnored ? (
@@ -274,76 +253,65 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
           </div>
         ) : (
           <>
-            <div className="w-96 shrink-0 overflow-y-auto border-r border-line scroll-thin">
-              {TOOLS.map((tool) => {
-                const owned = shown.filter((u) => u.tool === tool.id);
-                if (!owned.length) return null;
-                return (
-                  <section key={tool.id} data-tool={tool.id} className="border-b border-line">
-                    <header className="sticky top-0 layer-handle flex items-center gap-2 border-b border-line bg-chrome px-3 py-2 font-semibold">
-                      <ProviderIcon provider={tool.id} />
-                      {tool.name}
-                    </header>
-                    {CATEGORIES.map((category) => {
-                      const rows = owned.filter((u) => u.category === category);
-                      if (!rows.length) return null;
-                      return (
-                        <Fragment key={category}>
-                          <SectionLabel className="px-3 pt-3 pb-1">
-                            {category} · {rows.length}
-                          </SectionLabel>
-                          {rows.map((unit) => {
-                            const outcome = pickedOutcome(unit, picked);
-                            const entry = lead(unit);
-                            return (
-                              <button
-                                key={unit.id}
-                                type="button"
-                                data-unit={unit.id}
-                                data-picked={outcome ?? ""}
-                                className={cn("flex w-full flex-col items-stretch gap-0.5 px-3 py-1.5 text-left focus-ring", open === unit.id ? "cursor-bar bg-selected" : "hover:bg-hover")}
-                                onClick={() => setOpen(unit.id)}
-                              >
-                                <span className="flex items-baseline gap-2">
-                                  <span className="min-w-0 flex-1 truncate">{unit.name}</span>
-                                  {compared && (
-                                    <span data-chosen className={cn("shrink-0 text-xs font-semibold", outcome === "none" ? "text-danger" : outcome ? "text-accent" : "text-ink-faint")}>
-                                      {outcome === "mixed" ? "Mixed" : outcome ? short[outcome] : unit.status === "same" ? "Same" : "Not chosen"}
-                                    </span>
-                                  )}
-                                </span>
-                                {compared && unit.status !== "same" && (
-                                  <span className="truncate text-xs text-ink-muted">
-                                    {unit.status === "blocked" ? "Cannot sync" : `${names.here}: ${held(entry, "here")} · ${names.there}: ${held(entry, "there")}`}
-                                  </span>
-                                )}
-                              </button>
-                            );
-                          })}
-                        </Fragment>
-                      );
-                    })}
-                  </section>
-                );
-              })}
-              {!shown.length && <p className="px-3 text-sm text-ink-muted">{busy ? "Comparing…" : word ? "Nothing matches." : "No differences."}</p>}
+            <div className="flex w-96 shrink-0 flex-col border-r border-line">
+              <div className="min-h-0 flex-1 overflow-y-auto scroll-thin">
+                {sections
+                  .filter((g) => g.rows.length)
+                  .map((g) => (
+                    <section key={g.id} data-group={g.id} className="border-b border-line pb-1">
+                      <header className="sticky top-0 layer-handle flex h-8 items-center gap-2 bg-chrome pl-3">
+                        {g.takes ? (
+                          <Checkbox
+                            label={`Take all of ${g.title}`}
+                            checked={g.rows.every(isTaken)}
+                            mixed={!g.rows.every(isTaken) && g.rows.some(isTaken)}
+                            disabled={busy}
+                            onChange={() => take(g.rows, !g.rows.every(isTaken))}
+                          />
+                        ) : (
+                          <span className="w-4 shrink-0" />
+                        )}
+                        <SectionLabel>
+                          {g.title} · {g.rows.length}
+                        </SectionLabel>
+                      </header>
+                      {g.rows.map((unit) => row(unit, !!g.takes))}
+                    </section>
+                  ))}
+                {!listed.length && <p className="px-3 text-sm text-ink-muted">{busy ? "Comparing…" : word ? "Nothing matches." : "No differences."}</p>}
+              </div>
+              <div className="flex shrink-0 gap-1 border-t border-line p-1.5">
+                {same > 0 && (
+                  <Button variant="quiet" size="sm" onClick={() => setIdentical(!identical)}>
+                    {identical ? "Hide" : "Show"} identical ({same})
+                  </Button>
+                )}
+                <Button variant="quiet" size="sm" onClick={() => setIgnoredShown(true)}>
+                  Not synced ({(found?.ignored.length ?? 0) + (compared ? (found?.theirIgnored?.length ?? 0) : 0)})
+                </Button>
+              </div>
             </div>
-            <div className="min-w-0 flex-1 overflow-y-auto scroll-thin">
-              {opened ? (
+            <div data-detail={opened?.id} className="min-w-0 flex-1 overflow-y-auto scroll-thin">
+              {opened && (
                 <>
-                  <header className="flex items-baseline gap-2 border-b border-line px-3 py-2">
-                    <span className="min-w-0 flex-1 truncate font-semibold">{opened.name}</span>
-                    <span className="text-xs text-ink-muted">{opened.category}</span>
+                  <header className="border-b border-line px-3 py-2">
+                    <div className="flex items-baseline gap-2">
+                      <span className="min-w-0 truncate font-semibold">{opened.name}</span>
+                      <span className="text-xs text-ink-faint">{KIND[opened.category]}</span>
+                    </div>
+                    {compared && (
+                      <div data-why className="text-sm text-ink-muted">
+                        {why(opened, other)}
+                      </div>
+                    )}
                   </header>
-                  {compared && <Outcomes unit={opened} picked={picked} names={names} busy={busy} onChoose={(o) => choose(opened, o)} />}
+                  {compared && groupOf(opened) !== "same" && <Decision unit={opened} picked={picked} there={other} busy={busy} onChoose={(o) => choose(opened, o)} />}
                   {opened.entries
-                    .filter((e) => filter === "all" || !compared || e.status !== "same" || opened.status === "same")
+                    .filter((e) => !compared || e.status !== "same" || groupOf(opened) === "same")
                     .map((e) => (
-                      <EntryDetail key={e.key} entry={e} peer={compared ? peer : undefined} names={names} />
+                      <EntryDetail key={e.key} entry={e} peer={compared ? peer : undefined} names={names} title={opened.entries.length > 1 ? e.key.split("/").slice(3).join("/") || e.key : undefined} />
                     ))}
                 </>
-              ) : (
-                <p className="px-3 py-2 text-sm text-ink-muted">Select an entry to compare it and to choose what both computers get.</p>
               )}
             </div>
           </>
@@ -351,11 +319,7 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
       </div>
       <footer className="flex shrink-0 items-center gap-3 border-t border-line px-3 py-2.5">
         <span data-summary className={cn("min-w-0 flex-1 text-sm", deletes ? "text-danger" : "text-ink-muted")}>
-          {compared
-            ? chosen.length
-              ? `${count("here")} · ${count("there")}. What is replaced or deleted is kept as a backup.`
-              : "Nothing chosen yet."
-            : `${found?.entries.length ?? 0} entries detected`}
+          {summary}
         </span>
         <Button onClick={closeDialog}>Close</Button>
         <Button disabled={!compared || busy || !everything.size} onClick={() => apply(everything)}>

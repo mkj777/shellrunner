@@ -65,46 +65,101 @@ export function actions(e: SetupEntry, outcome: Outcome): { here: Act; there: Ac
   return { here: on(e.mine), there: on(e.theirs) };
 }
 
-/** Which outcomes make sense for a unit: taking the version of a computer that has none is the same as deleting. */
-export function outcomesOf(unit: Unit): Outcome[] {
-  const has = (side: "mine" | "theirs") => unit.entries.some((e) => e[side] !== null);
-  return OUTCOMES.filter((o) => o === "none" || has(o));
-}
-
 /** The direction of a change only one computer made; none for a deletion or a change on both sides. */
 export function oneSided(e: SetupEntry): Outcome | null {
   if (e.status === "new" || e.status === "newer") return "theirs";
   return e.status === "here" && e.mine !== null ? "mine" : null;
 }
 
-/** What one computer has of an entry, for the list. */
-export function held(e: SetupEntry, side: "here" | "there"): string {
-  const own = side === "here" ? e.mine : e.theirs;
-  const other = side === "here" ? e.theirs : e.mine;
-  if (own === null) return "Missing";
-  if (other === null) return "Has it";
-  if (e.status === "same") return "Same";
-  if (e.status === "blocked") return "Differs";
-  if (e.status === "conflict") return e.newer === side ? "Changed, newer" : "Changed";
-  const changed = (e.status === "newer") === (side === "there");
-  return changed ? "Changed" : "Unchanged";
+export const KIND: Record<Category, string> = {
+  Instructions: "Instructions",
+  Subagents: "Subagent",
+  Commands: "Command",
+  Skills: "Skill",
+  "Output styles": "Output style",
+  "MCP servers": "MCP server",
+  Plugins: "Plugin",
+  Marketplaces: "Marketplace",
+};
+
+/** What the user can do with a unit: decide it, take it over, send it, or nothing. */
+export type Group = "decide" | "from" | "to" | "cannot" | "same";
+
+const differing = (unit: Unit) => unit.entries.filter((e) => e.status !== "same");
+
+export function groupOf(unit: Unit): Group {
+  const open = differing(unit);
+  if (!open.length) return "same";
+  const possible = open.filter((e) => e.status !== "blocked");
+  if (!possible.length) return "cannot";
+  const ways = new Set(possible.map(oneSided));
+  if (ways.size === 1 && ways.has("theirs")) return "from";
+  if (ways.size === 1 && ways.has("mine")) return "to";
+  return "decide";
 }
 
-export function statusText(entry: { status: Status; mine: string | null; theirs: string | null }): string {
-  switch (entry.status) {
-    case "new":
-      return "New there";
-    case "newer":
-      return "Changed there";
-    case "removed":
-      return "Deleted there";
-    case "conflict":
-      return "Differs";
-    case "blocked":
-      return "Cannot sync";
-    case "same":
-      return "Same";
-    case "here":
-      return entry.theirs === null ? "Only here" : entry.mine === null ? "Deleted here" : "Changed here";
+const all = (entries: SetupEntry[], check: (e: SetupEntry) => boolean) => entries.length > 0 && entries.every(check);
+
+/** A unit's difference in a few words, for its line in the list. */
+export function state(unit: Unit, there: string): string {
+  const group = groupOf(unit);
+  const open = differing(unit).filter((e) => group === "cannot" || e.status !== "blocked");
+  if (group === "same") return "Identical";
+  if (group === "cannot") return open[0].reason ?? "Cannot sync";
+  if (group === "from") return all(open, (e) => e.mine === null) ? "New" : "Changed";
+  if (group === "to") return all(open, (e) => e.theirs === null) ? "New" : "Changed";
+  if (all(open, (e) => e.status === "removed")) return `Deleted on ${there}`;
+  if (all(open, (e) => e.status === "here" && e.mine === null)) return "Deleted here";
+  return all(open, (e) => e.status === "conflict") ? "Different on both" : "Files differ both ways";
+}
+
+/** Why the unit is listed, as one line above it. */
+export function why(unit: Unit, there: string): string {
+  const group = groupOf(unit);
+  const short = state(unit, there);
+  const open = differing(unit);
+  if (group === "same") return "The same on both computers";
+  if (group === "from") return short === "New" ? `Only on ${there}` : `Changed on ${there}`;
+  if (group === "to") return short === "New" ? "Only on this computer" : "Changed on this computer";
+  if (group === "cannot") {
+    const where = all(open, (e) => e.mine === null) ? `Only on ${there}, cannot sync` : all(open, (e) => e.theirs === null) ? "Only on this computer, cannot sync" : "Cannot sync";
+    return `${where}: ${short}`;
   }
+  if (short === `Deleted on ${there}`) return `${short}, still on this computer`;
+  if (short === "Deleted here") return `Deleted on this computer, still on ${there}`;
+  const newer = open.find((e) => e.status === "conflict")?.newer;
+  return newer ? `${short}, ${newer === "here" ? "this computer's" : `${there}'s`} is newer` : short;
+}
+
+export type Option = { outcome: Outcome; label: string; possible: boolean };
+
+/** The choices that make sense for a unit, named after what they do. */
+export function choices(unit: Unit, there: string): Option[] {
+  const mine = unit.entries.some((e) => e.mine !== null);
+  const theirs = unit.entries.some((e) => e.theirs !== null);
+  const list: [Outcome, string][] =
+    mine && theirs
+      ? [["mine", "Use this computer's"], ["theirs", `Use ${there}'s`], ["none", "Delete on both"]]
+      : mine
+        ? [["mine", `Copy to ${there}`], ["none", "Delete here"]]
+        : [["theirs", "Copy here"], ["none", `Delete on ${there}`]];
+  return list.map(([outcome, label]) => ({ outcome, label, possible: unit.entries.some((e) => choosable(e, outcome)) }));
+}
+
+const VERB: Record<Exclude<Act, null>, string> = { added: "adds", replaced: "replaces", deleted: "deletes" };
+
+/** What a chosen outcome will do, as one sentence. */
+export function effect(unit: Unit, outcome: Outcome, there: string): string {
+  const places = new Map<string, string[]>();
+  for (const side of ["here", "there"] as const) {
+    for (const e of unit.entries.filter((e) => choosable(e, outcome))) {
+      const act = actions(e, outcome)[side];
+      if (!act) continue;
+      const where = side === "here" ? "here" : `on ${there}`;
+      const list = places.get(VERB[act]) ?? [];
+      if (!list.includes(where)) places.set(VERB[act], [...list, where]);
+    }
+  }
+  const text = [...places].map(([verb, where]) => `${verb} it ${where.join(" and ")}`).join(" and ");
+  return text ? `${text[0].toUpperCase()}${text.slice(1)}.` : "Changes nothing.";
 }

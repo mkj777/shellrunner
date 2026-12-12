@@ -129,3 +129,4 @@
 - 2026-12-12 The release builds both systems at the same time; only the publish job writes latest.json, so neither build can overwrite the other's entry.
 - 2026-12-12 A host that ends leaves its terminals' screens in the state folder for the next one, which deletes the file on reading: the keeper's output alone cannot be replayed correctly after a resize, and the keeper stays unchanged.
 - 2026-12-12 The comparison preselects nothing: "Apply selected" does only what was clicked, "Apply all" adds the one-sided changes and never deletes or decides a conflict.
+- 2026-12-12 The comparison dialog groups by what the user can do and shows one line per entry: the per-computer state on every line, the consequences on every choice, the help line, the diff legend and the filter tabs are gone; Claude Code and Codex are told apart by their icon on each line instead of separate lists.
