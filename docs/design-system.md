@@ -36,7 +36,7 @@ removes the default colors, fonts, sizes, radii and shadows, so only these names
 | States | `accent`, `ok`, `warn`, `danger`, `claude`, `close`; the two sides of a diff `diff-here`, `diff-there` |
 | Type | `micro` 10.5, `xs` 11.5, `sm` 12.5, `base` 13, `lg` 14, `title` 16 px; `font-sans`, `font-mono` |
 | Radii | `xs` 2, `sm` 4, `md` 6, `window` 12 px |
-| Sizes | `titlebar` 36, `tabbar` 32, `control` 28, `control-sm` 24 px |
+| Sizes | `titlebar` 36, `tabbar` 32, `control` 28, `control-sm` 24 px; a pane tab is 200 px and shrinks only in a full pane |
 | Layers | `layer-raised`, `-handle`, `-notice`, `-edge`, `-dialog`, `-popup`, `-tooltip` (`styles/index.css`) |
 
 On macOS the buttons in the bar of the window buttons are `xs`, so they match them in size.

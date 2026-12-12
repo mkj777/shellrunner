@@ -142,6 +142,7 @@ that does the work without losing a terminal, and close all of it when I want to
 
 **Acceptance Criteria:**
 - [ ] Every pane has a tab bar with buttons for new terminal, new browser, split right, split down
+- [ ] A tab is 200 px wide however short its name is, and gets narrower only when the pane is full
 - [ ] Panes resize by dragging and close with their last tab
 - [ ] Closing a tab ends its terminal, asking first if an agent runs there
 - [ ] A tab can be detached: its terminal keeps running, stays listed and can be shown in any pane
