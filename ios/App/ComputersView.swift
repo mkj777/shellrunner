@@ -108,12 +108,13 @@ struct ComputersView: View {
     private func row(_ computer: String, _ id: String, _ tab: ShellrunnerKit.Tab, workspace: String) -> some View {
         NavigationLink(value: ChatRoute(computer: computer, tab: id)) {
             HStack {
+                if let agent = tab.agent { ProviderIcon(provider: agent) }
                 Text(tab.label).font(Theme.mono)
                 Spacer()
                 if tab.waiting {
                     Label("waiting", systemImage: "bell.fill").font(.caption).foregroundStyle(Theme.warn)
                 } else if let agent = tab.agent {
-                    Text(tab.status.map { "\(agent) · \($0)" } ?? agent).font(.caption).foregroundStyle(Theme.muted)
+                    Text(tab.status ?? agent).font(.caption).foregroundStyle(Theme.muted)
                 }
             }
         }
@@ -132,6 +133,7 @@ struct ComputersView: View {
             Section("Limits") {
                 ForEach(known) { account in
                     HStack {
+                        ProviderIcon(provider: account.kind)
                         Text(account.name)
                         Spacer()
                         let used = snapshot.usage[account.id].map(percent) ?? ""
