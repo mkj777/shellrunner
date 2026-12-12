@@ -8,6 +8,8 @@ requirements go here.
 What `prd.md` says still holds, with these exceptions:
 
 - Its milestone 6 (US-018, US-019, US-021) is replaced by the iPhone stories below.
+- Two criteria of US-013 are replaced by US-038: that an idle Claude is woken only if its input is
+  untouched, and that the receiving terminal shows who wrote what.
 - Its non-goal "no relay server and no remote access outside Tailscale" gets one exception: the
   iPhone's notifications go through a push relay of the project and Apple's push service (US-033).
   Terminals and data still travel only over Tailscale.
@@ -165,6 +167,42 @@ fail.
 - [ ] Checks pass
 - [ ] Verified in the app
 
+### Milestone 10: Agents start other agents
+
+#### US-037: An agent opens a new session
+**Description:** As a user, I want an agent to start another agent, on this computer or another one
+of the group, so that I do not have to open a terminal and pass the task on myself.
+
+**Acceptance Criteria:**
+- [ ] A tool starts a Claude Code session with a task, in a folder, on this computer or a named one
+      of the group; without a name of a computer it is this one, without a folder the caller's own
+- [ ] It opens as a new workspace there, visible at once, also with the window closed, and works
+      on the task without any input
+- [ ] An account can be named; otherwise the one with the most room is used
+- [ ] The tool returns the id of the new agent, which takes messages like any other
+- [ ] A folder that does not exist, an unknown account or computer, an unreachable computer, or one
+      without shellrunner's hooks give a clear error and start nothing
+- [ ] A computer with "Agents of other computers" switched off starts nothing for others
+- [ ] The new session has the user's usual permissions; nothing is skipped or allowed for it
+- [ ] Checks pass
+
+#### US-038: A message starts the agent at once
+**Description:** As a user, I want a message to another agent to be worked on right away, without me
+going there.
+
+**Acceptance Criteria:**
+- [ ] An idle agent whose input is empty starts on the message within 3 seconds
+- [ ] Whether the input is empty is read from what the terminal shows; keys that leave no text
+      (Shift+Tab, arrows left and right, Backspace, Esc) never hold a message back
+- [ ] Suggestions and placeholders in the input do not count as text
+- [ ] A busy agent gets the message at the end of its turn, or as soon as it is idle
+- [ ] Text the user has typed and not sent is never sent or changed; the message then goes along
+      with it, or follows as soon as the input is empty
+- [ ] No notice, hint or waiting mark about the message appears anywhere in the window
+- [ ] The same holds for messages from other computers
+- [ ] Checks pass
+- [ ] Verified in the app
+
 ## 4. Functional Requirements
 
 | ID | Requirement |
@@ -176,6 +214,8 @@ fail.
 | FR-31 | The iPhone is notified of a waiting or finished agent, with no conversation content and nothing to set up |
 | FR-32 | A push relay of the project passes encrypted notifications to Apple and keeps nothing |
 | FR-33 | Wherever a device is connected, the app says that Tailscale is needed and whether it is ready |
+| FR-34 | An agent can start a new Claude session with a task, on any computer of the group |
+| FR-35 | A message to an idle agent is acted on at once, without any notice to the user |
 
 ## 5. Non-Goals
 

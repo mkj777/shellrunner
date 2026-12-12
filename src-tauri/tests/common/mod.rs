@@ -265,7 +265,8 @@ if ($i -ge 0) {
   'before the edit' | Set-Content (Join-Path $history 'checkpoint')
 }
 Add-Content $log (@{ args = @($args); config = "$env:CLAUDE_CONFIG_DIR"; cwd = (Get-Location).Path; pane = $env:SHELLRUNNER_PANE } | ConvertTo-Json -Compress)
-hook 'SessionStart' @{} | Out-Null
+$context = hook 'SessionStart' @{}
+if ($context) { Add-Content ($log + '.context') $context }
 Write-Host "FAKE CLAUDE READY $sid"
 while ($true) {
   $line = Read-Host
@@ -298,6 +299,11 @@ Write-Host 'FAKE CLAUDE BYE'
 
     pub fn claude_log_path(&self) -> PathBuf {
         self.root.join("claude-calls.log")
+    }
+
+    /// What the hooks gave the fake at its start.
+    pub fn context_log_path(&self) -> PathBuf {
+        self.root.join("claude-calls.log.context")
     }
 
     /// Every start of the fake. A resume that found no conversation fails the test.

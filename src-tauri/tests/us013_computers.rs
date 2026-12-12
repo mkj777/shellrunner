@@ -213,3 +213,45 @@ async fn sharing_setups_has_no_switch() {
         .is_err());
     assert_eq!(state(&mut t.a).await["sync"]["auto"], false);
 }
+
+#[tokio::test]
+async fn an_agent_is_started_on_another_computer_unless_it_takes_none() {
+    let mut t = two_agents().await;
+    t.hb.fake_claude();
+    t.b.request("setup.consent", json!({"allowTools": false}))
+        .await
+        .unwrap();
+    let there = remote(&list(&t.ha, &t.pa))["computer"].clone();
+    let out = t.ha.tool(
+        &t.pa,
+        "start_agent",
+        json!({"computer": there, "folder": t.hb.work(), "task": "build the app"}),
+    );
+    let new: Value = serde_json::from_str(&out).unwrap_or_else(|_| panic!("{out}"));
+    let id = new["id"].as_str().unwrap();
+    assert!(id.starts_with('@'), "{out}");
+    let tab = id.split_once('/').unwrap().1.to_string();
+    until(&mut t.b, "the new agent", |s| {
+        s["tabs"][&tab]["agent"] == "claude"
+    })
+    .await;
+
+    t.b.request("agents.allow", json!({"on": false}))
+        .await
+        .unwrap();
+    let before = state(&mut t.b).await["workspaces"]
+        .as_array()
+        .unwrap()
+        .len();
+    let refused = t.ha.tool(
+        &t.pa,
+        "start_agent",
+        json!({"computer": there, "folder": t.hb.work(), "task": "no"}),
+    );
+    assert!(refused.contains("does not take messages"), "{refused}");
+    let after = state(&mut t.b).await["workspaces"]
+        .as_array()
+        .unwrap()
+        .len();
+    assert_eq!(before, after);
+}

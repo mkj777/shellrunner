@@ -134,3 +134,6 @@
 - 2026-12-12 Computers of a group pass limit values on for the same login; a computer still shows only its own accounts.
 - 2026-12-12 iPhone notifications go through a small push relay of the project that holds Apple's key, so users set up nothing; content is encrypted for the phone. It is the one exception to staying inside Tailscale.
 - 2026-12-12 Before connecting, the app says "same Tailscale account", because only computers of the same Tailscale user are admitted, and "Add a device" and "Join group" are disabled while Tailscale is not ready.
+
+- 2026-12-12 Agents can start new Claude sessions on any computer of the group; the task goes into the new pane's inbox, and only a fixed line goes on the command line.
+- 2026-12-12 Whether a pane's input is empty is read from the terminal's screen, so an idle agent starts on a message at once and the notice about pending messages is gone; this replaces the earlier rules about typing only after 15 quiet seconds.
