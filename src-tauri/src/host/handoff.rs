@@ -1,0 +1,94 @@
+//! The screens a host leaves for the next one.
+
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+
+use super::{state_file, Core};
+use crate::bus;
+use crate::screen::{Screen, Signal};
+
+const FILE: &str = "screens.json";
+const TAIL: usize = 4096;
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct Saved {
+    cols: u16,
+    rows: u16,
+    snapshot: String,
+    tail: Vec<u8>,
+}
+
+/// Keeps the end of the output a screen has seen.
+pub(super) fn remember(tail: &mut Vec<u8>, data: &[u8]) {
+    tail.extend_from_slice(&data[data.len().saturating_sub(TAIL)..]);
+    tail.drain(..tail.len().saturating_sub(TAIL));
+}
+
+/// Reads what the last host left, once.
+pub(super) fn take() -> HashMap<String, Saved> {
+    let path = state_file(FILE);
+    let saved = bus::read_json(&path).unwrap_or_default();
+    let _ = std::fs::remove_file(path);
+    saved
+}
+
+impl Saved {
+    /// The saved screen with the output that came after it, if the replay still holds its end.
+    pub(super) fn restore(&self, replay: &[u8]) -> Option<(Screen, Vec<Signal>)> {
+        let len = self.tail.len();
+        let at = match len {
+            0 => 0,
+            _ => replay.windows(len).rposition(|w| w == self.tail)? + len,
+        };
+        let mut screen = Screen::new(self.cols, self.rows);
+        let mut signals = screen.feed(self.snapshot.as_bytes());
+        signals.extend(screen.feed(&replay[at..]));
+        Some((screen, signals))
+    }
+}
+
+impl Core {
+    pub(super) fn leave_screens(&self) {
+        let screens: HashMap<&String, Saved> = self
+            .terms
+            .iter()
+            .filter(|(_, term)| term.pty.is_some())
+            .map(|(id, term)| {
+                let (cols, rows) = term.screen.size();
+                let saved = Saved {
+                    cols,
+                    rows,
+                    snapshot: String::from_utf8_lossy(&term.screen.snapshot()).into_owned(),
+                    tail: term.tail.clone(),
+                };
+                (id, saved)
+            })
+            .collect();
+        let _ = bus::write_json(&state_file(FILE), &screens);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_output_after_the_saved_screen_is_added() {
+        let mut old = Screen::new(20, 4);
+        old.feed(b"one\r\n");
+        let mut saved = Saved {
+            cols: 20,
+            rows: 4,
+            snapshot: String::from_utf8_lossy(&old.snapshot()).into_owned(),
+            tail: Vec::new(),
+        };
+        remember(&mut saved.tail, b"one\r\n");
+        let (screen, _) = saved.restore(b"one\r\ntwo").unwrap();
+        assert_eq!(screen.text(10), "one\ntwo");
+        assert!(saved.restore(b"other output").is_none());
+        saved.tail.clear();
+        let (screen, _) = saved.restore(b"two").unwrap();
+        assert_eq!(screen.text(10), "one\ntwo");
+    }
+}

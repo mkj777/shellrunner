@@ -85,7 +85,10 @@ protocol changes does the window ask before quitting everything. A keeper withou
 without a host ends after 60 seconds. The host ends itself after the same time when no window or
 phone is connected, no terminal runs and neither remote control, a group nor start at login is on.
 `shellrunner status`, `restart-host` and `quit` show, restart and end both from the command line,
-the settings show them under General and the app menu has "Quit shellrunner Completely".
+the settings show them under General and the app menu has "Quit shellrunner Completely". A host that ends
+saves what its screens show (`state/screens.json`, deleted when read); the next one starts from that
+and adds only the keeper's output that came after. Without it (the host crashed) the kept output is
+replayed at the last size.
 
 **Protocol:** frames of JSON requests, answers and events, plus binary terminal output. A client
 says `hello` with the protocol version first; another version is refused with a message to update.

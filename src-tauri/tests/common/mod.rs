@@ -258,7 +258,8 @@ if ($i -ge 0) {
   $dir = Join-Path $config ('projects/' + ((Get-Location).Path -replace '[^A-Za-z0-9]', '-'))
   New-Item -ItemType Directory -Force $dir | Out-Null
   $transcript = Join-Path $dir "$sid.jsonl"
-  '{"type":"user","message":{"content":"hello from the fake"}}' | Set-Content $transcript
+  $unwritten = Test-Path (Join-Path $env:SHELLRUNNER_HOME 'fake-claude-unwritten')
+  if (-not $unwritten) { '{"type":"user","message":{"content":"hello from the fake"}}' | Set-Content $transcript }
   $history = Join-Path $config "file-history/$sid"
   New-Item -ItemType Directory -Force $history | Out-Null
   'before the edit' | Set-Content (Join-Path $history 'checkpoint')
@@ -269,6 +270,13 @@ Write-Host "FAKE CLAUDE READY $sid"
 while ($true) {
   $line = Read-Host
   if ($line -eq '/exit') { break }
+  if ($line -eq 'picker') {
+    $sid = [guid]::NewGuid().ToString()
+    $transcript = Join-Path (Split-Path $transcript) "$sid.jsonl"
+    hook 'SessionStart' @{} | Out-Null
+    Write-Host 'PICKER OPEN'
+    continue
+  }
   if ($line -eq 'limit') { hook 'StopFailure' @{ error = 'rate_limit' } | Out-Null; Write-Host 'LIMIT HIT'; continue }
   hook 'UserPromptSubmit' @{ prompt = $line } | Out-Null
   if ($line -like 'work*') { Start-Sleep -Milliseconds 1500 }

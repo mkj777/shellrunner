@@ -173,17 +173,27 @@ impl Core {
         let Some(t) = self.layout.tabs.get_mut(tab) else {
             return;
         };
+        let kind = if codex { "codex" } else { "claude" };
         let known = t
             .agent
             .clone()
-            .filter(|a| codex && a.kind == "codex")
+            .filter(|a| a.kind == kind)
             .unwrap_or_default();
-        let agent = Agent {
-            kind: if codex { "codex" } else { "claude" }.into(),
-            session: pane.session_id.clone().or(known.session),
-            config_dir: pane.account.clone().or(known.config_dir),
-            cwd: pane.cwd.clone(),
-            transcript: pane.transcript.clone().or(known.transcript),
+        let file = |path: &Option<String>| path.as_deref().is_some_and(|p| Path::new(p).is_file());
+        let same = pane.session_id.is_none() || pane.session_id == known.session;
+        let written = codex || file(&pane.transcript);
+        let agent = if !written && !same && file(&known.transcript) {
+            known
+        } else {
+            let kept = codex || same && file(&known.transcript);
+            let earlier = known.transcript.filter(|_| kept);
+            Agent {
+                kind: kind.into(),
+                session: pane.session_id.clone().or(known.session.filter(|_| codex)),
+                config_dir: pane.account.clone().or(known.config_dir.filter(|_| codex)),
+                cwd: pane.cwd.clone(),
+                transcript: pane.transcript.clone().filter(|_| written).or(earlier),
+            }
         };
         if t.agent.as_ref() != Some(&agent) {
             t.agent = Some(agent);
@@ -277,7 +287,7 @@ impl Core {
         } else if agent
             .transcript
             .as_deref()
-            .is_none_or(|t| !Path::new(t).is_file())
+            .map_or(codex, |t| !Path::new(t).is_file())
         {
             Some("its transcript is gone")
         } else {
@@ -299,6 +309,8 @@ impl Core {
         let session = agent.session.unwrap_or_default();
         let (var, argv) = if codex {
             ("CODEX_HOME", vec!["codex", "resume", &session])
+        } else if agent.transcript.is_none() {
+            ("CLAUDE_CONFIG_DIR", vec!["claude"])
         } else {
             ("CLAUDE_CONFIG_DIR", vec!["claude", "--resume", &session])
         };

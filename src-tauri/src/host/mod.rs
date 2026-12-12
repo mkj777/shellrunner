@@ -1,6 +1,7 @@
 mod agents;
 mod chats;
 mod group;
+mod handoff;
 mod others;
 mod peers;
 pub(crate) use peers::system_name;
@@ -75,6 +76,8 @@ fn resized(tab: &str, cols: u16, rows: u16) -> Frame {
 struct Term {
     pty: Option<Pty>,
     screen: Screen,
+    /// The end of the output the screen has seen.
+    tail: Vec<u8>,
     input: Input,
     ready: bool,
     spinner: bool,
@@ -100,6 +103,7 @@ impl Term {
         Term {
             pty: None,
             screen: Screen::new(COLS, ROWS),
+            tail: Vec::new(),
             input: Input::default(),
             ready: false,
             spinner: false,
@@ -163,6 +167,8 @@ pub struct Core {
     /// The terminals the keeper held when the host started.
     held: HashMap<String, bool>,
     keeper_error: Option<String>,
+    /// The screens the last host left.
+    screens: HashMap<String, handoff::Saved>,
 }
 
 fn state_file(name: &str) -> PathBuf {
@@ -204,6 +210,7 @@ impl Core {
             idle_since: None,
             held: HashMap::new(),
             keeper_error: None,
+            screens: handoff::take(),
         }
     }
 
@@ -331,8 +338,19 @@ impl Core {
         }
         let mut term = Term::new();
         term.ready = true;
-        term.screen = Screen::new(held.cols, held.rows);
-        let signals = term.screen.feed(&held.replay);
+        let saved = self.screens.remove(id);
+        let signals = match saved.and_then(|s| s.restore(&held.replay)) {
+            Some((screen, signals)) => {
+                term.screen = screen;
+                term.screen.resize(held.cols, held.rows);
+                signals
+            }
+            None => {
+                term.screen = Screen::new(held.cols, held.rows);
+                term.screen.feed(&held.replay)
+            }
+        };
+        handoff::remember(&mut term.tail, &held.replay);
         term.screen.take_replies();
         term.pty = Some(pty);
         let full_screen = term.screen.alternate();
@@ -663,6 +681,7 @@ impl Core {
             return;
         };
         let signals = term.screen.feed(data);
+        handoff::remember(&mut term.tail, data);
         let replies = term.screen.take_replies();
         if let Some(pty) = term.pty.as_ref().filter(|_| !replies.is_empty()) {
             pty.write(&replies);
@@ -904,6 +923,8 @@ impl Core {
         self.save();
         if self.quit_all {
             crate::keeper::quit();
+        } else {
+            self.leave_screens();
         }
     }
 }
