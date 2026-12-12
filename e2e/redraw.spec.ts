@@ -151,6 +151,8 @@ interface View {
 
 const view = (tab: string) => page().evaluate((t) => (window as any).__shellrunnerTest.view(t) as View, tab);
 
+const squash = (lines: string[]) => lines.join("").replace(/\s+/g, "");
+
 /** The window shows the size and the screen of the host, once both rest. */
 async function same(tab: string, when: string) {
   let report = "";
@@ -160,11 +162,10 @@ async function same(tab: string, when: string) {
         const size = (await app.state()).tabs[tab].size as [number, number];
         const shown = await view(tab);
         const { text } = await app.call<{ text: string }>("term.text", { tab, lines: 500 });
-        const trim = (lines: string[]) => lines.join("\n").replace(/\s+$/, "").split("\n").map((l) => l.trimEnd());
-        const mine = trim(shown.lines);
-        const theirs = trim(text.split("\n")).slice(-mine.length);
-        report = `${when}\nhost ${size} window ${shown.cols},${shown.rows}\n--- host\n${theirs.join("\n")}\n--- window\n${mine.join("\n")}`;
-        return shown.cols === size[0] && shown.rows === size[1] && mine.join("\n") === theirs.join("\n");
+        // Where a line wraps is marked differently after a redraw, so only the characters count.
+        const mine = squash(shown.lines);
+        report = `${when}\nhost ${size} window ${shown.cols},${shown.rows}\n--- host\n${text.slice(-1500)}\n--- window\n${shown.lines.join("\n")}`;
+        return shown.cols === size[0] && shown.rows === size[1] && squash(text.split("\n")).endsWith(mine);
       },
       { timeout: 8_000, message: when },
     )
@@ -188,7 +189,7 @@ test("long lines survive a narrow and wide again", async () => {
   await app.type('1..6 | % { "$_ " + ("abcdefghij" * 14) + " tail$_" }');
   await app.expectScreen(tab, "tail6");
   await same(tab, "before");
-  const whole = (await view(tab)).lines.join("\n").trimEnd();
+  const whole = squash((await view(tab)).lines);
   for (const cols of [50, 200, 40]) {
     await driver.resize(tab, cols, 30);
     await sleep(600);
@@ -196,7 +197,7 @@ test("long lines survive a narrow and wide again", async () => {
     await claim(tab);
     await sleep(600);
     await same(tab, `taken back from ${cols} columns`);
-    expect((await view(tab)).lines.join("\n").trimEnd(), `after ${cols} columns`).toBe(whole);
+    expect(squash((await view(tab)).lines), `after ${cols} columns`).toBe(whole);
   }
 });
 

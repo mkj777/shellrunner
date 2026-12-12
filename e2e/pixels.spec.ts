@@ -22,7 +22,7 @@ test.afterAll(async () => {
 });
 
 const rows = (label: string) =>
-  `1..25 | % { "$([char]27)[3$($_ % 7 + 1)m${label} row $_ $([string][char]0x2500 * 30) $([char]0x276F) $([char]0x25CF)$([char]27)[0m" }`;
+  `1..60 | % { "$([char]27)[3$($_ % 7 + 1)m${label} row $_ $([string][char]0x2500 * 30) $([char]0x276F) $([char]0x25CF)$([char]27)[0m" }`;
 
 async function painted(tab: string, scratch: boolean): Promise<Buffer> {
   await app.page.evaluate(([t, s]) => (window as any).__shellrunnerTest.repaint(t, s), [tab, scratch] as const);
@@ -64,7 +64,7 @@ test("twenty terminals show what they hold, however often one switches", async (
     tabs.push(tab);
     await app.expectScreen(tab, "work>");
     await app.type(rows(`terminal ${n}`));
-    await app.expectScreen(tab, `terminal ${n} row 25`);
+    await app.expectScreen(tab, `terminal ${n} row 60`);
   }
   await onlyVisibleTerminalsHoldAContext();
   for (const n of [0, 19, 1, 18, 2, 0, 10, 3, 19, 0]) {
@@ -78,7 +78,7 @@ test("output that arrived while a terminal was hidden is drawn right", async () 
   const [first, second] = tabs;
   await open(second);
   await app.call("term.input", { tab: first, data: `cls; ${rows("meanwhile")}\r`, user: true });
-  await app.expectScreen(first, "meanwhile row 25");
+  await app.expectScreen(first, "meanwhile row 60");
   await open(first);
   await drawnRight(first, "after hidden output");
 });
@@ -94,7 +94,7 @@ test("two terminals side by side are both drawn right while one switches", async
   )!;
   await app.expectScreen(beside, "work>");
   await app.type(rows("beside"));
-  await app.expectScreen(beside, "beside row 25");
+  await app.expectScreen(beside, "beside row 60");
   for (let i = 0; i < 4; i++) {
     await open(second);
     await open(first);

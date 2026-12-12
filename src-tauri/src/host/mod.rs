@@ -102,7 +102,7 @@ impl Term {
     fn new() -> Term {
         Term {
             pty: None,
-            screen: Screen::new(COLS, ROWS),
+            screen: Screen::local(COLS, ROWS),
             tail: Vec::new(),
             input: Input::default(),
             ready: false,
@@ -346,7 +346,7 @@ impl Core {
                 signals
             }
             None => {
-                term.screen = Screen::new(held.cols, held.rows);
+                term.screen = Screen::local(held.cols, held.rows);
                 term.screen.feed(&held.replay)
             }
         };

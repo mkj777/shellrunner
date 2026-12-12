@@ -229,6 +229,9 @@ pub struct Screen {
     parser: vt100::Parser<Events>,
     primary: Option<String>,
     title: String,
+    /// Whether a higher terminal keeps its first row, as ConPTY does, instead of
+    /// taking rows back from the history.
+    keeps_top: bool,
     /// The start of a sequence or character whose rest has not arrived yet.
     pending: Vec<u8>,
 }
@@ -240,7 +243,15 @@ impl Screen {
             primary: None,
             title: String::new(),
             pending: Vec::new(),
+            keeps_top: false,
         }
+    }
+
+    /// The screen of a terminal this computer runs.
+    pub fn local(cols: u16, rows: u16) -> Screen {
+        let mut screen = Screen::new(cols, rows);
+        screen.keeps_top = cfg!(windows);
+        screen
     }
 
     pub fn size(&self) -> (u16, u16) {
@@ -343,6 +354,12 @@ impl Screen {
         let height = (self.row_written() + 1).saturating_sub(shown_from);
         let keep = blanks.min((rows as usize).saturating_sub(height));
         self.parser.process("\r\n".repeat(keep).as_bytes());
+        let pulled = shown_from.saturating_sub(self.parser.callbacks().scrolled);
+        if self.keeps_top && pulled > 0 {
+            let below = rows as usize - 1 - self.parser.screen().cursor_position().0 as usize;
+            self.parser
+                .process("\r\n".repeat(below + pulled).as_bytes());
+        }
         let row = cursor_to.0.saturating_sub(self.parser.callbacks().scrolled);
         let at = match saved {
             Some(then) => match self.parser.callbacks().scrolled - then {
@@ -893,5 +910,48 @@ mod tests {
         s.resize(20, 10);
         s.resize(80, 10);
         assert_eq!(s.text(HISTORY), before);
+    }
+
+    fn windows(cols: u16, rows: u16) -> Screen {
+        let mut s = Screen::new(cols, rows);
+        s.keeps_top = true;
+        for n in 1..=12 {
+            s.feed(format!("line {n:02}\r\n").as_bytes());
+        }
+        s.feed(b"> ");
+        s
+    }
+
+    #[test]
+    fn a_higher_windows_terminal_takes_nothing_back_from_the_history() {
+        let mut s = windows(20, 5);
+        let shown = s.screen_text();
+        let cursor = s.parser.screen().cursor_position();
+        s.resize(20, 9);
+        assert_eq!(s.screen_text().trim_end(), shown.trim_end());
+        assert_eq!(s.parser.screen().cursor_position(), cursor);
+        // ConPTY then paints its own screen, which starts where it did.
+        s.feed(b"\x1b[H\x1b[Jline 09\r\nline 10\r\nline 11\r\nline 12\r\n> ");
+        let all = s.text(100);
+        for n in 1..=12 {
+            assert_eq!(all.matches(&format!("line {n:02}")).count(), 1, "{all}");
+        }
+    }
+
+    #[test]
+    fn a_windows_terminal_loses_no_line_through_changes_of_size() {
+        let lines = |s: &Screen| -> Vec<String> {
+            let all = s.text(100);
+            all.lines()
+                .filter(|l| !l.is_empty())
+                .map(str::to_string)
+                .collect()
+        };
+        let before = lines(&windows(20, 5));
+        let mut s = windows(20, 5);
+        for (cols, rows) in [(20, 3), (20, 12), (5, 5), (60, 30), (20, 5)] {
+            s.resize(cols, rows);
+        }
+        assert_eq!(lines(&s), before);
     }
 }

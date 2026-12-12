@@ -87,7 +87,7 @@ if (import.meta.env.DEV)
         if (!scratch) return;
         // A change of size rebuilds this terminal's picture and leaves the others alone.
         const { cols, rows } = view.term;
-        view.term.resize(cols, rows - 1);
+        view.term.resize(cols, rows + 1);
         view.term.resize(cols, rows);
       },
       view(tab: string) {
