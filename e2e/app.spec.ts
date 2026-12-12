@@ -107,6 +107,14 @@ test("a workspace names the GitHub repository it is in", async () => {
   await item("Project").click();
 });
 
+test("a tab keeps its width however short its name is", async () => {
+  await newWorkspace();
+  const width = async () => (await tabs().first().boundingBox())!.width;
+  await expect.poll(width).toBeGreaterThanOrEqual(199);
+  await items().last().hover();
+  await items().last().getByRole("button", { name: "Close" }).click();
+});
+
 test("closing a workspace with a running agent asks first", async () => {
   const tab = await newWorkspace();
   const count = await items().count();
