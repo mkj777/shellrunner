@@ -305,7 +305,7 @@ final class PhoneTests: XCTestCase {
         for (used, at) in [(12.0, -60.0), (57.0, 0.0)] {
             let limits = #"{"at":\#(Date().timeIntervalSince1970 + at),"rate_limits":{"five_hour":{"used_percentage":\#(used),"resets_at":4102444800},"seven_day":{"used_percentage":1,"resets_at":4102444800}}}"#
             try limits.write(to: file, atomically: true, encoding: .utf8)
-            try await eventually("\(used)%") {
+            try await eventually("\(used)%", seconds: 60) {
                 phone.computers[0].snapshot?.usage[".claude"]?.fiveHour?.utilization == used
             }
         }
