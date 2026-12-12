@@ -265,13 +265,21 @@ async fn a_claude_that_never_had_a_conversation_starts_anew() {
 
 fn first_session(h: &Host) -> String {
     let projects = h.home().join(".claude/projects");
-    let folder = std::fs::read_dir(projects).unwrap().next().unwrap().unwrap();
+    let folder = std::fs::read_dir(projects)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
     let file = std::fs::read_dir(folder.path())
         .unwrap()
         .next()
         .unwrap()
         .unwrap();
-    file.path().file_stem().unwrap().to_string_lossy().into_owned()
+    file.path()
+        .file_stem()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned()
 }
 
 #[tokio::test]
