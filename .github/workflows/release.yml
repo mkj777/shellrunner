@@ -45,7 +45,6 @@ jobs:
   build:
     needs: draft
     strategy:
-      max-parallel: 1
       matrix:
         include:
           - os: windows-latest
@@ -96,8 +95,8 @@ jobs:
           releaseId: ${{ needs.draft.outputs.id }}
           tagName: ${{ github.ref_name }}
           args: ${{ matrix.args }}
-          uploadUpdaterJson: true
-          updaterJsonPreferNsis: true
+          # The publish job writes latest.json once, from the signatures of both builds.
+          uploadUpdaterJson: false
 
       - name: Smoke test (app starts and stays open for 20 s)
         if: runner.os == 'Windows'
@@ -131,6 +130,8 @@ jobs:
     env:
       TAG: ${{ github.ref_name }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: CI passed for this commit
         shell: pwsh
         env:
@@ -143,6 +144,25 @@ jobs:
             Start-Sleep -Seconds 20
           }
           throw "No successful CI run for $env:GITHUB_SHA"
+
+      - name: Write latest.json from both builds
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ID: ${{ needs.draft.outputs.id }}
+        run: |
+          set -euo pipefail
+          assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID/assets?per_page=100" --jq '.[] | "\(.id) \(.name)"')
+          mkdir sigs
+          while read -r asset name; do
+            case "$name" in
+              *.sig) gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "sigs/$name" ;;
+              latest.json) gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset" ;;
+            esac
+          done <<< "$assets"
+          node scripts/latest-json.mjs sigs "$GITHUB_REPOSITORY" "$TAG" > latest.json
+          gh api --method POST -H "Content-Type: application/json" --input latest.json \
+            "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$ID/assets?name=latest.json" > /dev/null
 
       - name: Publish
         env:

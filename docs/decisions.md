@@ -126,3 +126,4 @@
 - 2026-12-12 Sharing setups needs no switch of its own: being in a group is the consent to compare. Only automatic syncing is a switch, off by default. Sync lives in the Devices settings, and remote access is called remote control.
 - 2026-12-12 Releases raise the patch number (0.3.1, 0.3.2, …), a bigger step for a bigger feature, not a new minor version for every release.
 - 2026-12-12 A limit whose reset time has passed counts as 0% until it is fetched again: the reset is certain, the last fetched value is not.
+- 2026-12-12 The release builds both systems at the same time; only the publish job writes latest.json, so neither build can overwrite the other's entry.

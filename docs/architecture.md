@@ -265,9 +265,10 @@ Debug builds take these variables for tests: `SHELLRUNNER_DATA`, `SHELLRUNNER_HO
 ## Updates and releases
 
 A tag `v<version>` starts `.github/workflows/release.yml`: check that the tag is on `main` and
-matches the version, build the NSIS installer with `tauri-action`, sign the update with the key from
-the `release` environment, upload as a draft, smoke test, wait until CI passed for this commit,
-publish, then check that `releases/latest/download/latest.json` serves the new version. Rollback:
+matches the version, build the Windows installer and the universal macOS app side by side with
+`tauri-action`, sign the updates with the key from the `release` environment, upload them to a draft,
+smoke test, wait until CI passed for this commit, write `latest.json` once from both signatures
+(`scripts/latest-json.mjs`), publish, then check that `releases/latest/download/latest.json` serves the new version. Rollback:
 delete the release or turn it back into a draft; the previous one then counts as `latest`.
 
 ## Permissions
