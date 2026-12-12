@@ -90,7 +90,7 @@ async fn one_code_joins_both_computers() {
     assert!(named(&a.events, "linked"));
     for c in [&mut a, &mut b] {
         let sync = state(c).await["sync"].clone();
-        assert_eq!((&sync["on"], &sync["auto"]), (&json!(true), &json!(false)));
+        assert_eq!(sync["auto"], false);
     }
 }
 
@@ -167,7 +167,6 @@ async fn a_wrong_code_leaves_nothing_behind() {
     }
     let s = state(&mut a).await;
     assert_eq!(s["remote"]["enabled"], false);
-    assert_eq!(s["sync"]["on"], false);
 }
 
 #[tokio::test]

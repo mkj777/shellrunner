@@ -53,7 +53,15 @@ pub struct Message {
     pub from_folder: String,
     pub text: String,
     pub at: f64,
+    /// The sender's workspace and computer, for a message from another computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub computer: Option<String>,
 }
+
+/// The operating system, as agents are told it.
+pub const SYSTEM: &str = if cfg!(windows) { "Windows" } else { "macOS" };
 
 pub fn read_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
     let text = std::fs::read_to_string(path).ok()?;
@@ -229,7 +237,13 @@ impl Bus {
                 msg,
             )?;
         }
-        let from_name = self.names().get(&msg.from).map(|n| n.workspace.clone());
+        let from_name = match &msg.computer {
+            Some(computer) => Some(match &msg.workspace {
+                Some(workspace) => format!("{workspace} on {computer}"),
+                None => computer.clone(),
+            }),
+            None => self.names().get(&msg.from).map(|n| n.workspace.clone()),
+        };
         let _ = self.event(&serde_json::json!({
             "type": "message",
             "pane": to,
@@ -442,8 +456,13 @@ pub fn format_messages(msgs: &[Message]) -> String {
         "Messages from other agents in shellrunner (reply with the shellrunner send_message tool):",
     );
     for m in msgs {
+        let computer = m
+            .computer
+            .as_ref()
+            .map(|c| format!(", on {c}"))
+            .unwrap_or_default();
         out.push_str(&format!(
-            "\n- from {} ({}, {}): {}",
+            "\n- from {} ({}, {}{computer}): {}",
             m.from, m.from_account, m.from_folder, m.text
         ));
     }
@@ -509,6 +528,8 @@ mod tests {
             from_folder: "~".into(),
             text: "hi".into(),
             at: now(),
+            workspace: None,
+            computer: None,
         };
         bus.send("b", &m).unwrap();
         bus.send(

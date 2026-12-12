@@ -276,11 +276,11 @@ impl Core {
 
     /// A one-time code and its QR code for a new device.
     pub(super) fn show_code(&mut self) -> Result<Value, String> {
-        let address = self.remote.address.clone().ok_or("Remote access is off")?;
+        let address = self.remote.address.clone().ok_or("Remote control is off")?;
         let code = six_digits()?;
         self.remote.wrong_codes = 0;
         self.remote.code = Some((code.clone(), bus::now() + CODE_LIVES));
-        let host = super::peers::computer_name();
+        let host = self.computer_name();
         let url = format!("shellrunner://pair?address={address}&code={code}&name={host}");
         let qr = qrcode::QrCode::new(url.as_bytes())
             .map_err(|e| e.to_string())?
@@ -385,7 +385,7 @@ impl Core {
         }
         let mut out = self.devices.group.roster();
         out["id"] = json!(self.devices.group.me);
-        out["name"] = json!(super::peers::computer_name());
+        out["name"] = json!(self.computer_name());
         Ok(Some(out))
     }
 
@@ -395,7 +395,7 @@ impl Core {
 
     pub(super) fn remote_error(&self) -> String {
         let error = self.remote.error.clone();
-        error.unwrap_or_else(|| "Remote access is off".into())
+        error.unwrap_or_else(|| "Remote control is off".into())
     }
 }
 

@@ -2,8 +2,10 @@ use serde_json::{json, Value};
 use std::io::{BufRead, Read, Write};
 use std::path::PathBuf;
 
+use crate::bus::SYSTEM;
 use crate::bus::{self, format_messages, now, Bus, Message, PaneState};
 use crate::codex;
+use crate::proto::{Client, VERSION};
 
 pub fn run(args: &[String]) -> i32 {
     match args.first().map(String::as_str) {
@@ -140,18 +142,21 @@ Claude accounts, and Codex), in this and other workspaces. Use these tools to se
 arrive by themselves; answer with send_message. When your \
 account reaches its usage limit, shellrunner resumes this session on another account by itself. With \
 codex_start you can give a task to a Codex agent (OpenAI), for example to generate images, and use \
-its result.";
+its result. The user's computers can form a group: list_agents then also names the other computers \
+and their agents with computer and operating system, and you can message them and read their \
+transcripts like the ones here. A Mac can build and test macOS and iOS apps: if your work needs \
+that and an agent runs on a Mac, you are free to ask it to build and test for you.";
 
 fn agent_tools() -> Value {
     json!([
         {
             "name": "list_agents",
-            "description": "Lists the agents running in shellrunner, in all workspaces: you (this agent: id, workspace, account) and the others with id, kind (claude or codex), workspace and tab (as the user names them in shellrunner), project (git repository), folder, account, status (working, idle, limit) and their last prompt.",
+            "description": "Lists the agents running in shellrunner, in all workspaces and on the other computers of the user's group: you (this agent) and the others with id, computer, system (Windows or macOS), kind (claude or codex), workspace and tab (as the user names them in shellrunner), project (git repository), folder, account, status (working, idle, limit) and their last prompt.",
             "inputSchema": {"type": "object", "properties": {}}
         },
         {
             "name": "send_message",
-            "description": "Sends a message to another agent (id or workspace name from list_agents) or to all of them, Codex agents included. A working Claude gets it at the end of its turn; an idle one is woken up right away unless the user is typing in its pane (then it gets it with the next prompt). Codex gets it typed into its pane. Put everything the receiver needs into the message: it does not see your conversation.",
+            "description": "Sends a message to another agent (id or workspace name from list_agents) or to all agents of this computer, Codex agents included. Ids that start with @ are agents on another computer; if that computer is not reachable, nothing is sent. A working Claude gets it at the end of its turn; an idle one is woken up right away unless the user is typing in its pane (then it gets it with the next prompt). Codex gets it typed into its pane. Put everything the receiver needs into the message: it does not see your conversation.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -371,6 +376,25 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
     let mine = bus.pane(me).unwrap_or_default();
     let names = bus.names();
     let workspace = |a: &PaneState| names.get(&a.pane).map(|n| n.workspace.clone());
+    let elsewhere = |id: &str| -> Option<String> {
+        if id.starts_with('@') {
+            return Some(id.to_string());
+        }
+        let answer = ask_host("agents.list", json!({})).ok()?;
+        let found: Vec<&Value> = answer["agents"]
+            .as_array()?
+            .iter()
+            .filter(|a| {
+                a["workspace"]
+                    .as_str()
+                    .is_some_and(|w| w.eq_ignore_ascii_case(id.trim()))
+            })
+            .collect();
+        match found.as_slice() {
+            [one] => one["id"].as_str().map(str::to_owned),
+            _ => None,
+        }
+    };
     let find = |id: &str| -> Result<&PaneState, String> {
         if let Some(a) = others.iter().find(|a| a.pane == id) {
             return Ok(a);
@@ -394,39 +418,34 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
 
     match name {
         "list_agents" => {
-            let describe = |a: &PaneState| {
-                let n = names.get(&a.pane).cloned().unwrap_or_default();
-                let codex = a.kind.as_deref() == Some("codex");
-                let account = if codex {
-                    bus::account_name(Some(a.account.as_deref().unwrap_or(".codex")))
-                } else {
-                    bus::account_name(a.account.as_deref())
-                };
-                json!({
-                    "id": a.pane,
-                    "kind": if codex { "codex" } else { "claude" },
-                    "workspace": n.workspace,
-                    "tab": n.tab,
-                    "project": a.cwd.as_deref().and_then(project),
-                    "folder": a.cwd.as_deref().map(tilde),
-                    "account": account,
-                    "status": a.status,
-                    "last_prompt": a.last_prompt,
-                })
-            };
             let mut you = mine.clone();
             you.pane = me.clone();
             if you.kind.is_none() && you.account.is_none() {
                 you.account = env("CLAUDE_CONFIG_DIR");
             }
-            let mut you = describe(&you);
+            let mut you = describe(&names, &you);
             if let Some(o) = you.as_object_mut() {
                 o.remove("status");
                 o.remove("last_prompt");
             }
-            let others: Vec<Value> = others.iter().map(describe).collect();
-            serde_json::to_string_pretty(&json!({"you": you, "others": others}))
-                .map_err(|e| e.to_string())
+            let group = ask_host("agents.list", json!({})).unwrap_or_default();
+            let computer = group["computer"]
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(crate::host::system_name);
+            let here = |mut agent: Value| {
+                agent["computer"] = json!(computer);
+                agent["system"] = json!(SYSTEM);
+                agent
+            };
+            let you = here(you);
+            let mut others: Vec<Value> = others.iter().map(|a| here(describe(&names, a))).collect();
+            others.extend(group["agents"].as_array().cloned().unwrap_or_default());
+            let mut out = json!({"you": you, "others": others});
+            if group["computers"].as_array().is_some_and(|c| !c.is_empty()) {
+                out["computers"] = group["computers"].clone();
+            }
+            serde_json::to_string_pretty(&out).map_err(|e| e.to_string())
         }
         "send_message" => {
             let to = args["to"].as_str().unwrap_or("");
@@ -434,12 +453,19 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             if text.is_empty() {
                 return Err("The message is empty.".into());
             }
+            let mut remote = None;
             let targets: Vec<&PaneState> = if to == "all" {
                 others.iter().collect()
             } else {
-                vec![find(to)?]
+                match find(to) {
+                    Ok(one) => vec![one],
+                    Err(e) => {
+                        remote = Some(elsewhere(to).ok_or(e)?);
+                        Vec::new()
+                    }
+                }
             };
-            if targets.is_empty() {
+            if targets.is_empty() && remote.is_none() {
                 return Err("No other agents run in shellrunner right now.".into());
             }
             let msg = Message {
@@ -466,6 +492,16 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                 ),
                 text: text.to_string(),
                 at: now(),
+                workspace: names.get(me).map(|n| n.workspace.clone()),
+                computer: None,
+            };
+            if let Some(to) = remote {
+                ask_host("agents.send", json!({"to": to, "message": msg}))?;
+                return Ok(format!("Sent to {to}. Answers arrive as messages to you."));
+            }
+            let msg = Message {
+                workspace: None,
+                ..msg
             };
             for a in &targets {
                 bus.send(&a.pane, &msg).map_err(|e| e.to_string())?;
@@ -491,8 +527,16 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             })
         }
         "read_agent_transcript" => {
-            let a = find(args["agent"].as_str().unwrap_or(""))?;
+            let id = args["agent"].as_str().unwrap_or("");
             let last = args["last"].as_u64().unwrap_or(10).clamp(1, 50) as usize;
+            let a = match find(id) {
+                Ok(a) => a,
+                Err(e) => {
+                    let agent = elsewhere(id).ok_or(e)?;
+                    let answer = ask_host("agents.read", json!({"agent": agent, "last": last}))?;
+                    return Ok(answer["text"].as_str().unwrap_or("").to_string());
+                }
+            };
             let path = a.transcript.as_deref().ok_or("No transcript yet.")?;
             Ok(transcript_tail(std::path::Path::new(path), last))
         }
@@ -519,6 +563,47 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
         }
         _ => Err(format!("Unknown tool {name}")),
     }
+}
+
+/// One agent as the tools list it.
+pub(crate) fn describe(
+    names: &std::collections::HashMap<String, bus::PaneName>,
+    a: &PaneState,
+) -> Value {
+    let n = names.get(&a.pane).cloned().unwrap_or_default();
+    let codex = a.kind.as_deref() == Some("codex");
+    let account = if codex {
+        bus::account_name(Some(a.account.as_deref().unwrap_or(".codex")))
+    } else {
+        bus::account_name(a.account.as_deref())
+    };
+    json!({
+        "id": a.pane,
+        "kind": if codex { "codex" } else { "claude" },
+        "workspace": n.workspace,
+        "tab": n.tab,
+        "project": a.cwd.as_deref().and_then(project),
+        "folder": a.cwd.as_deref().map(tilde),
+        "account": account,
+        "status": a.status,
+        "last_prompt": a.last_prompt,
+    })
+}
+
+/// Asks the session host, which alone can reach the other computers.
+fn ask_host(method: &str, params: Value) -> Result<Value, String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    runtime.block_on(async {
+        let mut host = Client::connect(&crate::paths::endpoint())
+            .await
+            .map_err(|_| "The session host does not answer")?;
+        host.request("hello", json!({"protocol": VERSION, "client": "agent"}))
+            .await?;
+        host.request(method, params).await
+    })
 }
 
 fn project(cwd: &str) -> Option<String> {

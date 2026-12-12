@@ -102,20 +102,16 @@ fn holds(dir: &Path, content: &str) -> bool {
 }
 
 #[tokio::test]
-async fn nothing_is_synced_until_both_computers_switch_it_on() {
+async fn nothing_is_copied_until_automatic_sync_is_switched_on() {
     let [ha, hb] = two();
     write(&ha, ".claude/CLAUDE.md", "be brief");
     let mut a = ha.connect().await;
     let mut b = hb.connect().await;
     join(&mut b, &mut a).await;
     until(&mut a, "online", |s| s["peers"][0]["online"] == true).await;
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    assert_eq!(read(&hb, ".claude/CLAUDE.md"), "", "off by default");
     b.request("sync.auto", json!({"on": true})).await.unwrap();
-    a.request("sync.enable", json!({"on": false}))
-        .await
-        .unwrap();
-    sync(&mut b).await;
-    assert_eq!(read(&hb, ".claude/CLAUDE.md"), "", "a has switched it off");
-    a.request("sync.enable", json!({"on": true})).await.unwrap();
     sync(&mut b).await;
     assert_eq!(read(&hb, ".claude/CLAUDE.md"), "be brief");
 }
@@ -342,7 +338,6 @@ async fn only_a_computer_of_the_group_can_read_the_setup() {
 
     let [h, _other] = two();
     let mut c = h.connect().await;
-    c.request("sync.enable", json!({"on": true})).await.unwrap();
     let p = invite(&mut c).await;
     let address = p["address"].as_str().unwrap();
     let (mut phone, _) = tokio_tungstenite::connect_async(format!("ws://{address}/"))
@@ -753,7 +748,7 @@ async fn either_side_can_be_chosen_and_deletions_reach_both() {
 }
 
 #[tokio::test]
-async fn nothing_is_written_there_if_it_changed_or_sharing_is_off() {
+async fn nothing_is_written_there_if_it_changed_or_it_left_the_group() {
     let [ha, hb] = two();
     write(&ha, ".claude/CLAUDE.md", "from a");
     write(&hb, ".claude/CLAUDE.md", "from b");
@@ -766,10 +761,8 @@ async fn nothing_is_written_there_if_it_changed_or_sharing_is_off() {
     assert_eq!(read(&ha, ".claude/CLAUDE.md"), "changed since");
 
     let c = compare(&mut b).await;
-    a.request("sync.enable", json!({"on": false}))
-        .await
-        .unwrap();
     let peer = state(&mut b).await["peers"][0]["id"].clone();
+    a.request("group.leave", json!({})).await.unwrap();
     let mut chosen = entry(&c, "claude/CLAUDE.md").clone();
     chosen["use"] = json!("mine");
     let refused = b

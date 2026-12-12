@@ -6,7 +6,7 @@ everything that must survive; the Tauri window and, later, the phone are its cli
 ```
 shellrunner            window (Tauri 2, WebView2 / WKWebView, React, xterm.js)
         │  named pipe / Unix socket
-shellrunner host       session host: terminals, layout, accounts, limits, agents, remote access
+shellrunner host       session host: terminals, layout, accounts, limits, agents, remote control
         │  ConPTY / pty                                   │  WebSocket over Tailscale
         PowerShell / zsh in every terminal                phones and computers of the group
 shellrunner-agent      the same program as Claude Code hook and MCP server inside the terminals
@@ -83,7 +83,7 @@ terminal over again: it feeds the kept output into a fresh emulator and, for a f
 resizes the terminal by one row and back so that the program redraws. Only when the keeper's own
 protocol changes does the window ask before quitting everything. A keeper without terminals and
 without a host ends after 60 seconds. The host ends itself after the same time when no window or
-phone is connected, no terminal runs and neither remote access, a group nor start at login is on.
+phone is connected, no terminal runs and neither remote control, a group nor start at login is on.
 `shellrunner status`, `restart-host` and `quit` show, restart and end both from the command line,
 the settings show them under General and the app menu has "Quit shellrunner Completely".
 
@@ -128,6 +128,12 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   terminal.
 - **MCP tools:** `list_agents`, `send_message`, `read_messages`, `read_agent_transcript`,
   `hand_over`, `codex_start`, `codex_result`.
+- **Agents of other computers:** the helper asks its own host (`agents.list`, `agents.send`,
+  `agents.read`), which asks the other computers of the group (`peer.agents`, `peer.deliver`,
+  `peer.transcript`). Their ids are written `@<computer>/<pane>`. The receiving host names the sender
+  from the proven device id, strips control characters, puts the message into its own bus and
+  refuses both while "Agents of other computers" is off. Nothing is queued for a computer that is
+  away, and nothing is passed on to a third one.
 - **Handover:** the account the agent named, or the visible one with the lowest 5-hour use that may
   take over and is not full, Claude before Codex. The host waits until unsent input is sent or
   cleared (30 minutes) and the turn is over, types `/exit`, then
@@ -151,7 +157,7 @@ the host reads as an extra source.
 The forecast pools what is left of every account's 7-day limit and burns it at the pace of the
 current windows.
 
-## Remote access
+## Remote control
 
 Off by default. The host listens only on the computer's Tailscale address (port 47615; dev builds 47616); while
 that address is not there, it tries again every 30 seconds. Connections with an `Origin` header
@@ -195,7 +201,7 @@ agents report to. Both start their session host from a copy of their own program
 
 A computer is a client of another one's host, over the same protocol as a phone. Each keeps one link
 to every other computer of the group. The link lives in the host, so it works with the window closed.
-Joining switches remote access and setup sharing on; syncing automatically stays off. Both sides ping
+Joining switches remote control on; syncing automatically stays off. Both sides ping
 every second or two; after four to six seconds of silence the other counts as offline and the link is
 retried every second. Names the user gives members stay on that computer (`known.json`).
 
@@ -209,7 +215,8 @@ with the output, and those that only watch are redrawn once the size rests. Phon
 
 ## Setup sync
 
-Off until switched on, and it only works between computers that both switched it on. A computer
+Only between the computers of a group; there is no switch for it besides syncing automatically,
+which is off by default. A computer
 asks for a list (`sync.list`: entry, hash, time) and fetches single entries (`sync.get`). Syncing
 automatically only pulls and writes locally. Choices made by hand may also write or delete on the
 other computer (`sync.put`), which accepts it from a computer of the group only, checks that its entry is

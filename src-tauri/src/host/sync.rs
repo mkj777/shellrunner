@@ -32,7 +32,6 @@ pub struct Syncing {
 impl Core {
     pub(super) fn sync_state(&self) -> Value {
         json!({
-            "on": self.settings.sync,
             "auto": self.settings.autosync,
             "last": self.sync.last,
             "conflicts": self.sync.report.conflicts,
@@ -43,8 +42,8 @@ impl Core {
 
     /// Answers another computer's question about the setup, off the main thread.
     pub(super) fn offer_sync(&mut self, client: u64, request: Value) -> Result<(), String> {
-        if !self.settings.sync || !self.is_computer(client) {
-            return Err("Sync is not switched on here".into());
+        if !self.is_computer(client) {
+            return Err("Only computers of the group may compare".into());
         }
         let tx = self.tx.clone();
         let one = self.sync.one.clone();
@@ -65,7 +64,7 @@ impl Core {
 
     /// Pulls from every computer that is online; answers `reply` when done.
     pub(super) fn sync_now(&mut self, reply: Option<(u64, Value)>) {
-        if !self.settings.sync || (reply.is_none() && !self.settings.autosync) {
+        if reply.is_none() && !self.settings.autosync {
             if let Some((client, request)) = reply {
                 self.answer(client, request, Ok(Value::Null));
             }
@@ -92,7 +91,6 @@ impl Core {
                         report.conflicts.append(&mut r.conflicts);
                         error = r.lost.or(error);
                     }
-                    Err(e) if e.contains("not switched on") => {}
                     Err(e) => error = Some(e),
                 }
             }
