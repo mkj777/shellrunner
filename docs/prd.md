@@ -440,11 +440,13 @@ computer without copying them.
       only one side has, with a legend that says "Only on <name>" (never a bare red or green) and a
       count of added and removed lines; for an entry that only one computer has, it says so instead
       of showing a diff against nothing
-- [ ] The footer says what Apply will do, per computer ("3 changed here, 2 on <name>, 1 deleted on
-      both") and that what is replaced is kept; Apply is named after that ("Apply 6 changes")
-- [ ] Only what the user selects is changed; deletions and entries changed on both sides are never
-      preselected; entries that are new or changed only on the other computer are preselected as
-      "Take <name>'s version" and visibly so; an entry that changed since the comparison is left alone
+- [ ] Nothing is preselected. "Apply selected" changes exactly the entries the user chose, so anything
+      can stay different between the computers; an entry that changed since the comparison is left alone
+- [ ] "Apply all" also takes every entry without a choice that only one computer changed or has, in
+      that direction; it never deletes and never decides an entry changed on both sides, those stay
+      unless chosen. Both buttons name their number of changes
+- [ ] The footer says what "Apply selected" will do, per computer ("3 changed here, 2 on <name>, 1
+      deleted on both") and that what is replaced is kept
 - [ ] Line ends and a byte order mark alone are no difference
 - [ ] The comparison shows what was detected and what was found but is not synced, with the reason,
       also without a second computer

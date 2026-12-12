@@ -128,3 +128,4 @@
 - 2026-12-12 A limit whose reset time has passed counts as 0% until it is fetched again: the reset is certain, the last fetched value is not.
 - 2026-12-12 The release builds both systems at the same time; only the publish job writes latest.json, so neither build can overwrite the other's entry.
 - 2026-12-12 A host that ends leaves its terminals' screens in the state folder for the next one, which deletes the file on reading: the keeper's output alone cannot be replayed correctly after a resize, and the keeper stays unchanged.
+- 2026-12-12 The comparison preselects nothing: "Apply selected" does only what was clicked, "Apply all" adds the one-sided changes and never deletes or decides a conflict.

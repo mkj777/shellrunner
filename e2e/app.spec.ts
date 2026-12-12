@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { join } from "node:path";
 import { App, Computer } from "./app";
@@ -275,8 +275,12 @@ test("another computer is shown as online and its terminals can be used", async 
   const unit = (name: string) => dialog().locator("[data-unit]", { hasText: name });
   await expect(dialog().locator("[data-help]")).toContainText("This computer");
   await expect(unit("CLAUDE.md")).toContainText("This computer: Missing");
-  await expect(unit("CLAUDE.md").locator("[data-chosen]")).toContainText("'s version");
-  await expect(unit("review.md").locator("[data-chosen]")).toContainText("'s version");
+  await expect(unit("CLAUDE.md").locator("[data-chosen]")).toHaveText("Not chosen");
+  await expect(unit("review.md").locator("[data-chosen]")).toHaveText("Not chosen");
+  const applySelected = dialog().getByRole("button", { name: /^Apply selected/ });
+  const applyAll = dialog().getByRole("button", { name: /^Apply all/ });
+  await expect(applySelected).toBeDisabled();
+  await expect(applyAll).toBeEnabled();
   await expect(dialog().locator('[data-unit="mcp/mac"]')).toContainText("Cannot sync");
   await dialog().getByRole("textbox", { name: "Search setup" }).fill("claude.md");
   await expect(dialog().locator("[data-unit]")).toHaveCount(1);
@@ -288,13 +292,12 @@ test("another computer is shown as online and its terminals can be used", async 
   await dialog().locator('[data-unit="mcp/mac"]').click();
   await expect(dialog().getByRole("radio", { name: /^Take .*'s version/ })).toBeDisabled();
   await expect(dialog().locator("[data-blocked]")).toBeVisible();
-  await unit("review.md").click();
+  await unit("CLAUDE.md").click();
   await dialog().getByRole("radio", { name: /^Take .*'s version/ }).click();
-  await expect(unit("review.md").locator("[data-chosen]")).toHaveText("Not chosen");
   expect(app.read(".claude", "CLAUDE.md")).toBe("");
   await expect(dialog().locator("[data-summary]")).toContainText("changed");
 
-  await dialog().getByRole("button", { name: "Apply 1 change" }).click();
+  await dialog().getByRole("button", { name: "Apply selected (1)" }).click();
   await expect.poll(() => app.read(".claude", "CLAUDE.md")).toBe("from the other computer");
   expect(app.read(".claude", "agents", "review.md")).toBe("");
   await expect(unit("CLAUDE.md")).toHaveCount(0);
@@ -312,8 +315,22 @@ test("another computer is shown as online and its terminals can be used", async 
   await dialog().getByRole("radio", { name: /^Delete on both/ }).click();
   await expect(unit("review.md").locator("[data-chosen]")).toHaveText("Delete on both");
   await expect(dialog().locator("[data-summary]")).toContainText("deleted");
-  await dialog().getByRole("button", { name: "Apply 1 change" }).click();
+  await dialog().getByRole("button", { name: "Apply selected (1)" }).click();
   await expect(unit("review.md")).toHaveCount(0);
+  await expect(unit("CLAUDE.md")).toHaveCount(1);
+
+  const theirNotes = join(other.root, "home", ".claude", "agents", "notes.md");
+  writeFileSync(theirNotes, "notes");
+  await dialog().getByRole("button", { name: "Compare again" }).click();
+  await expect(unit("notes.md")).toHaveCount(1);
+  await applyAll.click();
+  await expect.poll(() => app.read(".claude", "agents", "notes.md")).toBe("notes");
+  await expect(unit("notes.md")).toHaveCount(0);
+
+  rmSync(theirNotes);
+  await dialog().getByRole("button", { name: "Compare again" }).click();
+  await expect(unit("notes.md")).toHaveCount(1);
+  await expect(applyAll).toBeDisabled();
   await dialog().getByRole("button", { name: "Not synced" }).click();
   await expect(dialog()).toContainText("never synced");
   await dialog().getByRole("button", { name: "Close", exact: true }).first().click();
