@@ -45,8 +45,9 @@ final class FlowTests: XCTestCase {
     func testFromTheFirstStartToLeaving() throws {
         see(text("Tailscale"))
         keep("join")
-        type(try environment("PAIR_ADDRESS"), into: "address")
-        type(try environment("PAIR_CODE"), into: "code")
+        XCTAssertEqual(app.textFields.count, 0, "nothing is typed to join")
+        app.open(try XCTUnwrap(URL(string: environment("PAIR_URL"))))
+        see(app.buttons["Join"])
         app.buttons["Join"].tap()
 
         see(text("online"))
@@ -82,6 +83,6 @@ final class FlowTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["invite-code"].label.filter(\.isNumber).count, 6)
         app.buttons["Leave group"].tap()
         app.buttons["Leave"].tap()
-        see(app.buttons["Join"])
+        see(text("Tailscale"))
     }
 }

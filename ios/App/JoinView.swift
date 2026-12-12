@@ -3,56 +3,48 @@ import ShellrunnerKit
 import SwiftUI
 
 struct JoinView: View {
-    /// A link the camera app opened, joined right away.
+    /// A link the camera app opened, joined once it is confirmed.
     @Binding var link: PairingLink?
     @Environment(Phone.self) private var phone
-    @State private var address = ""
-    @State private var code = ""
     @State private var problem: String?
     @State private var joining = false
     @State private var scanning = false
+
+    private var camera: AVAuthorizationStatus { AVCaptureDevice.authorizationStatus(for: .video) }
 
     var body: some View {
         Form {
             Section {
                 Text("Turn on Tailscale on this iPhone and sign in to the same Tailscale account as your computers.")
-                Text("Then show a code on a computer: Settings, Devices, Add a device.")
+                Text("Then show a code on a computer (Settings, Devices, Add a device) and scan it.")
                     .foregroundStyle(Theme.muted)
             }
             if let notice = phone.notice {
                 Section { Text(notice).foregroundStyle(Theme.warn) }
             }
-            if AVCaptureDevice.default(for: .video) != nil {
-                Section {
+            Section {
+                if AVCaptureDevice.default(for: .video) == nil {
+                    Text("This device has no camera.").foregroundStyle(Theme.muted)
+                } else if camera == .denied || camera == .restricted {
+                    Text("Allow shellrunner to use the camera in the iPhone's settings.")
+                        .foregroundStyle(Theme.warn)
+                } else {
                     Button("Scan QR code", systemImage: "qrcode.viewfinder") { scanning = true }
+                        .disabled(joining)
                 }
             }
-            Section("Or type it") {
-                TextField("Tailscale address of the computer", text: $address)
-                    .keyboardType(.URL)
-                    .accessibilityIdentifier("address")
-                TextField("6-digit code", text: $code)
-                    .keyboardType(.numbersAndPunctuation)
-                    .accessibilityIdentifier("code")
-                Button("Join") {
-                    if let typed = PairingLink(address: address, code: code) {
-                        join(typed)
-                    } else {
-                        problem = "Enter the address and the 6 digits the computer shows."
-                    }
-                }
-                .disabled(joining)
-            }
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
             if joining { ProgressView() }
             if let problem { Text(problem).foregroundStyle(Theme.warn) }
         }
         .graphite()
-        .onChange(of: link, initial: true) {
-            guard let next = link else { return }
-            link = nil
-            join(next)
+        .alert(
+            "Join the group of \(link?.name ?? "")?", isPresented: .constant(link != nil), presenting: link
+        ) { asked in
+            Button("Join") {
+                link = nil
+                join(asked)
+            }
+            Button("Cancel", role: .cancel) { link = nil }
         }
         .sheet(isPresented: $scanning) {
             ScannerView { found in

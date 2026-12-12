@@ -143,3 +143,4 @@
 - 2026-12-12 The phone connects with Network.framework: in the simulator ATS refused URLSession a plain WebSocket to a Tailscale address and left Network.framework alone, so the host gets no TLS. Still to be tried on a real iPhone.
 - 2026-12-12 Notification content is AES-256-GCM with a key the iPhone makes.
 - 2026-12-12 The iOS checks and the TestFlight upload have workflows of their own, so they never hold back a desktop release.
+- 2026-12-12 A pairing link that opens the iPhone app joins only after a confirmation, so a stray link never does it by itself.

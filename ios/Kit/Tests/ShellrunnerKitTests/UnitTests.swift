@@ -56,15 +56,6 @@ final class PairingTests: XCTestCase {
         XCTAssertNil(PairingLink(url: "shellrunner://pair?address=100.1.2.3:47615&code=12"))
         XCTAssertNil(PairingLink(url: "shellrunner://pair?code=123456"))
     }
-
-    func testATypedCodeWithTheAddressOfTheComputer() throws {
-        let link = try XCTUnwrap(PairingLink(address: " 100.1.2.3 ", code: "012 345"))
-        XCTAssertEqual(link.address, "100.1.2.3:47615")
-        XCTAssertEqual(link.code, "012345")
-        XCTAssertEqual(PairingLink(address: "mac.tail.ts.net:9", code: "000000")?.address, "mac.tail.ts.net:9")
-        XCTAssertNil(PairingLink(address: "", code: "000000"))
-        XCTAssertNil(PairingLink(address: "100.1.2.3", code: "abcdef"))
-    }
 }
 
 final class ChatBlockTests: XCTestCase {

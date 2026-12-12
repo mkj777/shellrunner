@@ -21,7 +21,6 @@ struct SettingsView: View {
                             Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
                                 .frame(maxWidth: 220).frame(maxWidth: .infinity)
                         }
-                        LabeledContent("Address") { Text(invite.address).textSelection(.enabled) }
                         LabeledContent("Code") {
                             Text(invite.code).font(.title2.monospaced()).accessibilityIdentifier("invite-code")
                         }

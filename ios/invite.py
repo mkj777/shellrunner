@@ -1,4 +1,4 @@
-"""Makes the workspace the UI tests open and prints "address code" of an invitation."""
+"""Makes the workspace the UI tests open and prints the link of an invitation's QR code."""
 
 import json
 import socket
@@ -33,4 +33,4 @@ def request(number, method, params):
 request(1, "hello", {"protocol": 3})
 request(2, "workspace.create", {"name": "api"})
 invite = request(3, "group.invite", {})
-print(invite["address"], invite["code"])
+print(invite["url"])

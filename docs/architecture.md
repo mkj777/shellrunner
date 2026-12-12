@@ -282,14 +282,14 @@ project is generated from `ios/project.yml` with XcodeGen.
 | `NotificationService/` | Extension that decrypts the content of a notification. |
 | `Shared/` | The notification key, in a Keychain group of app and extension. |
 
-The phone joins with the code and the address of one computer (from the QR code or typed) and
+The phone joins only by scanning a computer's QR code, with the app or the camera app, and
 learns the other members from the roster, which every state pushed to a remote client carries. It
 connects with Network.framework: App Transport Security refuses `URLSession` a plain WebSocket, also
 to a Tailscale address. It opens one chat per computer, as a host follows one per client, and drops
 a link that was silent for 8 seconds.
 
 Not there yet: the computers have no method that takes a phone's push address and notification key,
-so no notification is sent and the app does not ask for permission. Limits show per computer.
+so no notification is sent and the app does not ask for permission; it comes with the relay.
 
 A tag `v<version>` also starts `.github/workflows/ios-release.yml`, which uploads a build to
 TestFlight once the repository variable `IOS_TESTFLIGHT` is `on`. That needs an app record for

@@ -60,7 +60,7 @@ final class PhoneTests: XCTestCase {
     func testAWrongCodeIsSaidAndTheRightOneStillWorks() async throws {
         let host = try host()
         let right = try link(to: host)
-        let wrong = try XCTUnwrap(PairingLink(address: right.address, code: right.code == "000000" ? "000001" : "000000"))
+        let wrong = try XCTUnwrap(PairingLink(url: "shellrunner://pair?address=\(right.address)&code=\(right.code == "000000" ? "000001" : "000000")"))
         let phone = phone()
         do {
             try await phone.join(wrong)
@@ -76,7 +76,7 @@ final class PhoneTests: XCTestCase {
     func testAComputerThatIsNotThere() async throws {
         let phone = phone()
         do {
-            try await phone.join(XCTUnwrap(PairingLink(address: "127.0.0.1:1", code: "000000")))
+            try await phone.join(XCTUnwrap(PairingLink(url: "shellrunner://pair?address=127.0.0.1:1&code=000000")))
             XCTFail("joined nobody")
         } catch {
             XCTAssertEqual(error as? HostError, .unreachable)
@@ -296,6 +296,19 @@ final class PhoneTests: XCTestCase {
         XCTAssertNotNil(phone.computers.first { $0.id == route.computer })
         let chat = try await phone.chat(route.computer, route.tab)
         XCTAssertEqual(chat.tab, tab)
+    }
+
+    func testTheLimitsAComputerSendsStayUpToDate() async throws {
+        let host = try host()
+        let phone = try await joined(to: host)
+        let file = host.root.appending(path: "home/.claude/shellrunner-limits.json")
+        for (used, at) in [(12.0, -60.0), (57.0, 0.0)] {
+            let limits = #"{"at":\#(Date().timeIntervalSince1970 + at),"rate_limits":{"five_hour":{"used_percentage":\#(used),"resets_at":4102444800},"seven_day":{"used_percentage":1,"resets_at":4102444800}}}"#
+            try limits.write(to: file, atomically: true, encoding: .utf8)
+            try await eventually("\(used)%") {
+                phone.computers[0].snapshot?.usage[".claude"]?.fiveHour?.utilization == used
+            }
+        }
     }
 
     func testAnOlderAppSaysSo() async throws {
