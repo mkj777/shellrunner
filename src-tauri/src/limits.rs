@@ -209,5 +209,6 @@ mod tests {
         let u = week(100.0, "2026-01-05T00:00:00Z");
         assert_eq!(full_until(&u, now), Some(now + 86_400.0));
         assert_eq!(full_until(&week(99.0, "2026-01-05T00:00:00Z"), now), None);
+        assert_eq!(full_until(&week(100.0, "2026-01-03T00:00:00Z"), now), None);
     }
 }
