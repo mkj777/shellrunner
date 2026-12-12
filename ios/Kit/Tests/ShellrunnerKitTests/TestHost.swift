@@ -15,7 +15,7 @@ final class TestHost: @unchecked Sendable {
 
     init(port: Int? = nil, peers: String = "127.0.0.1:1") throws {
         root = URL(fileURLWithPath: "/tmp/sr-ios-\(UUID().uuidString.prefix(8))")
-        for sub in ["data", "home/.claude", "bin", "work"] {
+        for sub in ["data", "home/.claude", "home/.codex", "bin", "work"] {
             try FileManager.default.createDirectory(
                 at: root.appending(path: sub), withIntermediateDirectories: true)
         }
@@ -23,6 +23,8 @@ final class TestHost: @unchecked Sendable {
         try #"{"claudeAiOauth":{"accessToken":"test-token","expiresAt":9999999999999,"subscriptionType":"max"}}"#
             .write(to: claude.appending(path: ".credentials.json"), atomically: true, encoding: .utf8)
         try "{}".write(to: claude.appending(path: ".claude.json"), atomically: true, encoding: .utf8)
+        try #"{"tokens":{"access_token":"codex-token","account_id":"a"}}"#
+            .write(to: root.appending(path: "home/.codex/auth.json"), atomically: true, encoding: .utf8)
         env = ProcessInfo.processInfo.environment
         for name in ["SHELLRUNNER_PANE", "SHELLRUNNER_BUS", "CLAUDE_CONFIG_DIR", "CODEX_HOME"] {
             env[name] = nil
@@ -34,6 +36,7 @@ final class TestHost: @unchecked Sendable {
         env["SHELLRUNNER_REMOTE_BIND"] = port.map { "127.0.0.1:\($0)" } ?? "127.0.0.1"
         env["SHELLRUNNER_PEERS"] = peers
         env["SHELLRUNNER_USAGE_URL"] = "http://127.0.0.1:1/"
+        env["SHELLRUNNER_CODEX_USAGE_URL"] = "http://127.0.0.1:1/"
         try start()
     }
 

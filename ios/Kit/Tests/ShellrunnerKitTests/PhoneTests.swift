@@ -54,7 +54,7 @@ final class PhoneTests: XCTestCase {
         let computer = phone.computers[0]
         XCTAssertFalse(computer.name.isEmpty)
         XCTAssertEqual(computer.snapshot?.workspaces.map(\.name).contains("api"), true)
-        XCTAssertEqual(computer.snapshot?.accounts.contains { $0.id == ".claude" }, true)
+        XCTAssertEqual(computer.snapshot?.accounts.map(\.kind), ["claude", "codex"])
     }
 
     func testAWrongCodeIsSaidAndTheRightOneStillWorks() async throws {

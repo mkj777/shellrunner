@@ -5,12 +5,14 @@ cd "$(dirname "$0")"
 cargo build --manifest-path ../src-tauri/Cargo.toml
 host="$PWD/../src-tauri/target/debug/shellrunner"
 root=$(mktemp -d /tmp/sr-ui.XXXXXX)
-mkdir -p "$root/data" "$root/home/.claude" "$root/work"
+mkdir -p "$root/data" "$root/home/.claude" "$root/home/.codex" "$root/work"
+echo '{"tokens":{"access_token":"codex-token","account_id":"a"}}' >"$root/home/.codex/auth.json"
 printf '{"claudeAiOauth":{"accessToken":"test-token","expiresAt":9999999999999,"subscriptionType":"max"}}' >"$root/home/.claude/.credentials.json"
 echo '{}' >"$root/home/.claude/.claude.json"
 unset SHELLRUNNER_PANE SHELLRUNNER_BUS CLAUDE_CONFIG_DIR CODEX_HOME
 export SHELLRUNNER_DATA="$root/data" SHELLRUNNER_HOME="$root/home" SHELLRUNNER_NO_PROFILE=1
 export SHELLRUNNER_REMOTE_BIND=127.0.0.1 SHELLRUNNER_PEERS=127.0.0.1:1 SHELLRUNNER_USAGE_URL=http://127.0.0.1:1/
+export SHELLRUNNER_CODEX_USAGE_URL=http://127.0.0.1:1/
 "$host" host >"$root/host.log" 2>&1 &
 pid=$!
 trap '"$host" quit >/dev/null 2>&1 || true; kill $pid 2>/dev/null || true; rm -rf "$root"' EXIT

@@ -54,6 +54,7 @@ final class FlowTests: XCTestCase {
         see(text("api"))
         see(text("Limits"))
         see(app.images["Claude"].firstMatch)
+        see(app.images["Codex"].firstMatch)
         keep("computers")
         app.buttons["tab-api"].tap()
 
