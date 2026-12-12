@@ -121,8 +121,9 @@ export class App {
 
   /** Ends the window process, as closing or killing it would. */
   async closeWindow() {
+    const ended = !this.process || this.process.exitCode !== null || this.process.signalCode !== null;
+    const gone = ended ? Promise.resolve() : new Promise((ok) => this.process!.once("exit", ok));
     await this.browser?.close().catch(() => {});
-    const gone = new Promise((ok) => this.process?.once("exit", ok));
     this.process?.kill();
     await gone;
     await expect.poll(() => this.debugPort(), { timeout: 30_000 }).toBe(false);
