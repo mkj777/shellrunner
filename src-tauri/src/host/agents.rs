@@ -479,7 +479,7 @@ impl Core {
             self.usage
                 .by_account
                 .get(id)
-                .and_then(|u| u.five_hour.as_ref())
+                .and_then(|u| u.as_of(now).five_hour)
                 .and_then(|w| w.utilization)
                 .unwrap_or(50.0)
         };

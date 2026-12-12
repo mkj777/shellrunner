@@ -219,6 +219,8 @@ real terminals.
 - [ ] A line above them says whether the weekly limit of all accounts together lasts until the reset
 - [ ] Requests follow the budget in FR-9
 - [ ] A failed request keeps the last values and shows the reason in a tooltip
+- [ ] A limit whose reset time has passed shows 0% and no reset time until the next fetch, at that
+      moment and without waiting for a request, also in the window, on the phone and after a restart
 - [ ] Checks pass
 - [ ] Verified in the app
 
@@ -256,6 +258,7 @@ can resume it with whichever account has room.
 **Description:** As a user, I want a session at its limit to continue on another account by itself.
 
 **Acceptance Criteria:**
+- [ ] An account whose limit has reset counts as having room, also before it is fetched again
 - [ ] At a limit, or when the agent asks, the session resumes in the same terminal on the account with
       the most room among those allowed to take over, without a key press
 - [ ] Claude Code's question about a session of another account is answered or avoided

@@ -454,3 +454,41 @@ async fn a_folder_that_is_in_use_is_shared_as_soon_as_it_is_free() {
         "old"
     );
 }
+
+#[tokio::test]
+async fn a_limit_that_has_reset_shows_nothing_used_before_the_next_fetch() {
+    let h = Host::dirs().env("SHELLRUNNER_USAGE_URL", "http://127.0.0.1:9/usage");
+    let dir = h.claude_account(".claude");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    std::fs::write(
+        dir.join("shellrunner-limits.json"),
+        json!({"at": now, "rate_limits": {
+            "five_hour": {"used_percentage": 100, "resets_at": now + 25},
+            "seven_day": {"used_percentage": 80, "resets_at": now + 86_400}}})
+        .to_string(),
+    )
+    .unwrap();
+    let mut h = h;
+    h.run();
+    let mut c = h.connect().await;
+    until(&mut c, "the full limit", |s| {
+        s["usage"][".claude"]["fiveHour"]["utilization"] == 100.0
+    })
+    .await;
+
+    let told = c
+        .wait(std::time::Duration::from_secs(45), |c| {
+            c.events.iter().any(|e| {
+                let five = &e["data"]["usage"][".claude"]["fiveHour"];
+                e["event"] == "state" && five["utilization"] == 0.0 && five["resetsAt"].is_null()
+            })
+        })
+        .await;
+    assert!(told, "the windows hear of the reset");
+    let s = state(&mut c).await;
+    assert_eq!(s["usage"][".claude"]["sevenDay"]["utilization"], 80.0);
+    assert!(s["usage"][".claude"]["sevenDay"]["resetsAt"].is_string());
+}

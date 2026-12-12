@@ -233,7 +233,7 @@ impl Core {
             "tabs": tabs,
             "detached": self.layout.detached,
             "accounts": accounts,
-            "usage": self.usage.by_account,
+            "usage": self.usage.as_of(bus::now()),
             "forecast": crate::limits::forecast(claude, bus::now()),
             "remote": self.remote_state(),
             "settings": {
