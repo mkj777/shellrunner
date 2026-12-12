@@ -92,6 +92,23 @@ fn remote_host() -> Host {
     h
 }
 
+#[tokio::test]
+async fn the_computer_says_whether_tailscale_is_ready_before_anything_connects() {
+    for (set, expected) in [("", "ready"), ("off", "off"), ("missing", "missing")] {
+        let mut h = Host::dirs()
+            .env("SHELLRUNNER_REMOTE_BIND", "127.0.0.1")
+            .env("SHELLRUNNER_TAILSCALE", set);
+        h.run();
+        let mut c = h.connect().await;
+        let status = c.request("tailscale.status", json!({})).await.unwrap();
+        assert_eq!(status["state"], expected, "{status}");
+        assert!(
+            status["install"].as_str().unwrap().contains("ailscale"),
+            "{status}"
+        );
+    }
+}
+
 /// Returns the address and a fresh code for one more device.
 async fn pairing(c: &mut shellrunner_lib::proto::Client) -> (String, String) {
     let p = invite(c).await;

@@ -246,12 +246,16 @@ test("remote control is switched on in the settings and shows a QR code", async 
   await dialog().getByLabel("New name").fill("Desk");
   await dialog().getByLabel("New name").press("Enter");
   await expect(self.getByTitle("Rename")).toHaveText("Desk");
+  const notice = dialog().locator("[data-tailscale]");
+  await expect(notice).toContainText("same Tailscale account");
+  await expect(notice).toContainText("Tailscale is ready on this computer");
   const toggle = dialog().getByRole("switch", { name: "Remote control" });
   await expect(toggle).not.toBeChecked();
   await toggle.click();
   await expect(dialog()).toContainText("Listening on 127.0.0.1:");
   await dialog().getByRole("button", { name: "Add a device" }).click();
   await expect(dialog().locator("[data-qr] svg")).toBeVisible();
+  await expect(dialog()).toContainText("same Tailscale account");
   await dialog().getByRole("button", { name: "Done" }).click();
   await app.call("remote.enable", { on: false });
 });
@@ -460,4 +464,21 @@ test("everything comes back after the session host restarts", async () => {
   const after = await app.call("background.status");
   expect(after.keeper.pid).toBe(kept.keeper.pid);
   expect(after.host.pid).not.toBe(kept.host.pid);
+});
+
+test("without a running Tailscale no device can be connected, and it says why", async () => {
+  await app.call("background.restart_host");
+  await app.closeWindow();
+  process.env.SHELLRUNNER_TAILSCALE = "missing";
+  try {
+    await app.open();
+    await page().getByRole("button", { name: "Settings" }).click();
+    await settingsTab("Devices");
+    const notice = dialog().locator("[data-tailscale]");
+    await expect(notice).toContainText("Tailscale is not installed on this computer");
+    await expect(notice.getByRole("button", { name: "Copy command" })).toBeVisible();
+    await expect(dialog().getByRole("button", { name: "Add a device" })).toBeDisabled();
+  } finally {
+    delete process.env.SHELLRUNNER_TAILSCALE;
+  }
 });
