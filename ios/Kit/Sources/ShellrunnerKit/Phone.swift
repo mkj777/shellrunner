@@ -304,6 +304,10 @@ public final class Phone {
         }
     }
 
+    public func refreshLimits(_ computer: String, _ account: String) async throws {
+        try await request(computer, "usage.refresh", ["account": account])
+    }
+
     // MARK: Terminals
 
     @discardableResult

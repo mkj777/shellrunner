@@ -10,7 +10,11 @@ enum Theme {
     static let muted = Color(hex: 0x8b9096)
     static let brand = Color(hex: 0xc6f24e)
     static let brandInk = Color(hex: 0x161c05)
-    static let warn = Color(hex: 0xf2b84b)
+    static let faint = Color(hex: 0x666b71)
+    static let track = Color(hex: 0x34373b)
+    static let ok = Color(hex: 0x3ecf8e)
+    static let warn = Color(hex: 0xf2a93b)
+    static let danger = Color(hex: 0xf4665c)
     static let mono = Font.system(.footnote, design: .monospaced)
 }
 

@@ -52,6 +52,7 @@ public struct Account: Decodable, Equatable, Sendable, Identifiable {
     public var name: String
     public var kind: String
     public var hidden: Bool
+    public var subscription: String?
 }
 
 public struct Window: Decodable, Equatable, Sendable {
@@ -64,6 +65,16 @@ public struct Usage: Decodable, Equatable, Sendable {
     public var sevenDay: Window?
     public var monthly: Window?
     public var fetchedAt: Double?
+    public var plan: String?
+    public var error: String?
+    public var loading: Bool?
+}
+
+/// The host's estimate for all accounts together.
+public struct Forecast: Decodable, Equatable, Sendable {
+    public var text: String
+    public var at: Double?
+    public var level: String?
 }
 
 /// Everything a computer shows.
@@ -72,6 +83,7 @@ public struct Snapshot: Decodable, Equatable, Sendable {
     public var tabs: [String: Tab]
     public var accounts: [Account]
     public var usage: [String: Usage]
+    public var forecast: Forecast?
 
     public func workspace(of tab: String) -> Workspace? {
         workspaces.first { $0.tabIds.contains(tab) }

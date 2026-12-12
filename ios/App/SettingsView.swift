@@ -4,7 +4,6 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(Phone.self) private var phone
-    @Environment(\.dismiss) private var dismiss
     @State private var invite: Invite?
     @State private var leaving = false
     @State private var problem: String?
@@ -33,7 +32,6 @@ struct SettingsView: View {
             }
             .graphite()
             .navigationTitle("Settings")
-            .toolbar { Button("Done") { dismiss() } }
             .alert("Leave the group?", isPresented: $leaving) {
                 Button("Leave", role: .destructive) { run { try await phone.leave() } }
                 Button("Cancel", role: .cancel) {}

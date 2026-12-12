@@ -95,3 +95,32 @@ final class PushTests: XCTestCase {
         XCTAssertEqual(PushContent.hidden, "An agent needs you")
     }
 }
+
+/// The rules of `src/domain/limits.ts`, which the sidebar uses.
+final class LimitTests: XCTestCase {
+    func testLevels() {
+        XCTAssertEqual([0, 49, 50, 84, 85, 100].map(LimitLevel.init(percent:)), [.ok, .ok, .warn, .warn, .danger, .danger])
+    }
+
+    func testSegments() {
+        XCTAssertEqual([-3, 0, 12, 57, 100, 140].map(LimitText.segments(percent:)), [0, 0, 2, 11, 20, 20])
+    }
+
+    func testWhenALimitResets() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let iso = { (seconds: TimeInterval) in ISO8601DateFormatter().string(from: now.addingTimeInterval(seconds)) }
+        XCTAssertEqual(LimitText.resets(nil, now: now), "")
+        XCTAssertEqual(LimitText.resets(iso(-5), now: now), "Resets soon")
+        XCTAssertEqual(LimitText.resets(iso(9 * 60), now: now), "Resets in 9 min")
+        XCTAssertEqual(LimitText.resets(iso(3 * 3600 + 5 * 60), now: now), "Resets in 3 h 5 min")
+        XCTAssertEqual(LimitText.resets(iso(2 * 86400 + 3600), now: now), "Resets in 2 d 1 h")
+        XCTAssertEqual(LimitText.resets("2027-01-15T08:09:00.123456+00:00", now: now), "Resets in 9 min")
+    }
+
+    func testHowOldAValueIs() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let ago = { (seconds: Double) in LimitText.ago((1_800_000_000 - seconds) * 1000, now: now) }
+        XCTAssertEqual(LimitText.ago(nil, now: now), "")
+        XCTAssertEqual([ago(30), ago(5 * 60), ago(3 * 3600)], ["just now", "5 min ago", "3 h ago"])
+    }
+}

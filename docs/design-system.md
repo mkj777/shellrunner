@@ -101,6 +101,9 @@ OpenAI and only name their accounts and terminals.
 
 ## iPhone
 
+A tab bar at the bottom holds Workspaces, New workspace and Settings. A workspace is one card
+without a heading; its first row names it and holds its menu. Limits are drawn as in the sidebar.
+
 The app uses the system's lists, forms and sheets on the desktop's colours (`ios/App/Theme.swift`
 repeats the values of `tokens.css`), dark only, with lime as the tint. A chat is monospaced text on
 `canvas`: the user's lines start with a lime `❯`, a tool call is one muted line that opens on tap,

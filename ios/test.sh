@@ -9,6 +9,7 @@ mkdir -p "$root/data" "$root/home/.claude" "$root/home/.codex" "$root/work"
 echo '{"tokens":{"access_token":"codex-token","account_id":"a"}}' >"$root/home/.codex/auth.json"
 printf '{"claudeAiOauth":{"accessToken":"test-token","expiresAt":9999999999999,"subscriptionType":"max"}}' >"$root/home/.claude/.credentials.json"
 echo '{}' >"$root/home/.claude/.claude.json"
+printf '{"at":%s,"rate_limits":{"five_hour":{"used_percentage":62,"resets_at":4102444800},"seven_day":{"used_percentage":17,"resets_at":4102444800}}}' "$(date +%s)" >"$root/home/.claude/shellrunner-limits.json"
 unset SHELLRUNNER_PANE SHELLRUNNER_BUS CLAUDE_CONFIG_DIR CODEX_HOME
 export SHELLRUNNER_DATA="$root/data" SHELLRUNNER_HOME="$root/home" SHELLRUNNER_NO_PROFILE=1
 export SHELLRUNNER_REMOTE_BIND=127.0.0.1 SHELLRUNNER_PEERS=127.0.0.1:1 SHELLRUNNER_USAGE_URL=http://127.0.0.1:1/
