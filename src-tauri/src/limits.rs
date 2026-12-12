@@ -26,6 +26,46 @@ pub struct Usage {
     pub loading: bool,
 }
 
+impl Window {
+    fn reset(&self) -> Option<f64> {
+        self.resets_at.as_deref().and_then(unix_time)
+    }
+}
+
+impl Usage {
+    fn windows(&self) -> impl Iterator<Item = &Window> {
+        [&self.five_hour, &self.seven_day, &self.monthly]
+            .into_iter()
+            .flatten()
+    }
+
+    /// The limits at a moment: a window whose reset has passed is unused, its next reset unknown.
+    pub fn as_of(&self, now: f64) -> Usage {
+        let mut usage = self.clone();
+        for window in [
+            &mut usage.five_hour,
+            &mut usage.seven_day,
+            &mut usage.monthly,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if window.reset().is_some_and(|reset| reset <= now) {
+                window.utilization = window.utilization.map(|_| 0.0);
+                window.resets_at = None;
+            }
+        }
+        usage
+    }
+
+    /// Whether a window reset after `from` and by `to`.
+    pub fn reset_between(&self, from: f64, to: f64) -> bool {
+        self.windows()
+            .filter_map(Window::reset)
+            .any(|reset| reset > from && reset <= to)
+    }
+}
+
 /// When an account may be asked for its limits again.
 #[derive(Default, Clone, Debug)]
 pub struct Budget {
@@ -82,12 +122,11 @@ pub fn unix_time(iso: &str) -> Option<f64> {
 
 /// Until when an account is used up, if it is.
 pub fn full_until(usage: &Usage, now: f64) -> Option<f64> {
-    let window = [&usage.five_hour, &usage.seven_day, &usage.monthly]
-        .into_iter()
-        .flatten()
+    let usage = usage.as_of(now);
+    let window = usage
+        .windows()
         .find(|w| w.utilization.unwrap_or(0.0) >= 100.0)?;
-    let reset = window.resets_at.as_deref().and_then(unix_time);
-    Some(reset.filter(|r| *r > now).unwrap_or(now + 1800.0))
+    Some(window.reset().unwrap_or(now + 1800.0))
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -107,9 +146,13 @@ pub fn forecast<'a>(accounts: impl Iterator<Item = &'a Usage>, now: f64) -> Opti
         let (Some(used), Some(reset)) = (w.utilization, w.resets_at.as_deref()) else {
             continue;
         };
-        let Some(reset) = unix_time(reset).filter(|r| *r > now) else {
+        let Some(reset) = unix_time(reset) else {
             continue;
         };
+        if reset <= now {
+            remaining += 100.0;
+            continue;
+        }
         let elapsed = f64::max(MIN_ELAPSED, now - (reset - WEEK));
         remaining += f64::max(0.0, 100.0 - used);
         rate += used / elapsed;
@@ -201,6 +244,20 @@ mod tests {
             f(&[week(80.0, reset), week(0.0, reset)]).unwrap().level,
             "green"
         );
+    }
+
+    #[test]
+    fn a_window_that_has_reset_is_unused() {
+        let now = unix_time("2026-01-04T00:00:00Z").unwrap();
+        let past = week(100.0, "2026-01-03T00:00:00Z");
+        let seen = past.as_of(now).seven_day.unwrap();
+        assert_eq!((seen.utilization, seen.resets_at), (Some(0.0), None));
+        let running = week(100.0, "2026-01-05T00:00:00Z");
+        assert_eq!(running.as_of(now).seven_day, running.seven_day);
+        assert!(past.reset_between(now - 2.0 * 86_400.0, now));
+        assert!(!past.reset_between(now, now + 1.0));
+        let both = [week(80.0, "2026-01-08T00:00:00Z"), past];
+        assert_eq!(forecast(both.iter(), now).unwrap().level, "green");
     }
 
     #[test]

@@ -7,6 +7,8 @@ use crate::limits::{Budget, Usage, Window};
 #[derive(Default)]
 pub struct Limits {
     pub by_account: HashMap<String, Usage>,
+    /// Until when resets have been noticed.
+    checked: f64,
     budgets: HashMap<String, Budget>,
 }
 
@@ -17,8 +19,17 @@ impl Limits {
         by_account.values_mut().for_each(|u| u.loading = false);
         Limits {
             by_account,
+            checked: bus::now(),
             budgets: HashMap::new(),
         }
+    }
+
+    /// The limits of every account as they are now.
+    pub fn as_of(&self, now: f64) -> HashMap<String, Usage> {
+        self.by_account
+            .iter()
+            .map(|(id, usage)| (id.clone(), usage.as_of(now)))
+            .collect()
     }
 
     fn store(&self) {
@@ -126,6 +137,22 @@ impl Core {
         }
         self.usage.store();
         self.state_dirty = true;
+    }
+
+    /// Shows a limit that has just reset and asks for its new values.
+    pub(super) fn notice_resets(&mut self, now: f64) {
+        let from = std::mem::replace(&mut self.usage.checked, now);
+        let reset: Vec<String> = self
+            .usage
+            .by_account
+            .iter()
+            .filter(|(_, usage)| usage.reset_between(from, now))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in reset {
+            self.state_dirty = true;
+            self.fetch(&id, false);
+        }
     }
 
     /// Reads statusline files and fetches what is due.

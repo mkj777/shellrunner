@@ -831,6 +831,7 @@ impl Core {
         if self.ticks % 150 == 1 {
             self.refresh_limits();
         }
+        self.notice_resets(now);
         if self.ticks.is_multiple_of(300) {
             self.retry_remote();
             self.state_dirty = true;
