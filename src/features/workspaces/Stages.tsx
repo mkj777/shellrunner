@@ -117,12 +117,11 @@ function PaneGroup({ ws, pane }: { ws: Workspace; pane: Pane }) {
           if (tab) tabMenu(tab);
         }}
       >
-        <div role="tablist" className="flex h-full min-w-0 overflow-hidden">
+        <div role="tablist" className="flex h-full min-w-0 flex-1 overflow-hidden">
           {pane.tabs.map((id) => (
             <PaneTab key={id} ws={ws} pane={pane} id={id} unfocused={unfocused} />
           ))}
         </div>
-        <div className="flex-1" />
         <IconButton label="New terminal" icon={SquareTerminal} size="sm" onClick={() => newTab(ws, pane)} />
         {!ws.peer && <IconButton label="Open browser" icon={Globe} size="sm" onClick={() => newTab(ws, pane, "browser")} />}
         <IconButton label="Split right" icon={Columns2} size="sm" onClick={() => split("row", pane.active)} />
@@ -148,7 +147,7 @@ function PaneTab({ ws, pane, id, unfocused }: { ws: Workspace; pane: Pane; id: s
       aria-selected={active}
       data-tab-id={id}
       className={cn(
-        "group flex h-full min-w-14 flex-[0_1_180px] items-center gap-2 border-r border-line pr-1.5 pl-3 text-sm",
+        "group flex h-full min-w-14 flex-[0_1_200px] items-center gap-2 border-r border-line pr-1.5 pl-3 text-sm",
         active ? cn("bg-canvas shadow-[inset_0_2px_0_var(--accent)]", unfocused ? "text-ink-muted shadow-[inset_0_2px_0_var(--line-strong)]" : "text-ink") : "text-ink-muted hover:bg-hover hover:text-ink",
       )}
       onClick={() => selectTab(ws, pane, id)}
