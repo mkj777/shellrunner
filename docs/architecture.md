@@ -126,12 +126,13 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   process and reads its session id from its session files.
 - **Messages:** a working Claude gets a message at the end of its turn, an idle one is woken at once
   by a typed line and its hooks bring the message. Whether its input is empty is read from the
-  input box on the terminal's screen, where faint and grey text is a suggestion; only without such a
-  box do the typed keys decide. Text typed and not sent keeps the line waiting. Codex gets the whole
+  input box on the terminal's screen, where faint and grey text is a suggestion; without such a box,
+  as with an open menu, nothing is typed. For Codex the typed keys decide. Text typed and not sent keeps the line waiting. Codex gets the whole
   message typed.
 - **Starting agents:** `start_agent` asks the host (`agents.start`, on another computer
   `peer.start`), which opens a workspace, puts the task into the new pane's inbox and runs
-  `claude '[shellrunner] New task from …'`. It starts nothing without the hooks.
+  `claude '[shellrunner] New task from …'`. It starts nothing without the hooks. Trust in the folder is taken over from another
+  account; if none has it, the answer says so and the terminal is marked as waiting.
 - **MCP tools:** `list_agents`, `start_agent`, `send_message`, `read_messages`, `read_agent_transcript`,
   `hand_over`, `codex_start`, `codex_result`.
 - **Agents of other computers:** the helper asks its own host (`agents.list`, `agents.send`,

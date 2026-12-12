@@ -237,6 +237,13 @@ Set-Content $out "Done: $task"
     pub fn fake_claude(&self) {
         let script = r#"$exe = '@EXE@'
 $log = '@LOG@'
+function box {
+  $rule = [string][char]0x2500 * 20
+  Write-Host $rule
+  Write-Host ([string][char]0x276F + ' ')
+  Write-Host $rule
+  Write-Host -NoNewline ([string][char]27 + '[2A' + [char]27 + '[3G')
+}
 function hook($name, $extra) {
   $h = @{ hook_event_name = $name; session_id = $sid; cwd = (Get-Location).Path; transcript_path = $transcript }
   foreach ($k in $extra.Keys) { $h[$k] = $extra[$k] }
@@ -268,9 +275,17 @@ Add-Content $log (@{ args = @($args); config = "$env:CLAUDE_CONFIG_DIR"; cwd = (
 $context = hook 'SessionStart' @{}
 if ($context) { Add-Content ($log + '.context') $context }
 Write-Host "FAKE CLAUDE READY $sid"
+box
 while ($true) {
   $line = Read-Host
   if ($line -eq '/exit') { break }
+  if ($line -eq '') { box; continue }
+  if ($line -eq 'menu') {
+    Write-Host -NoNewline ([string][char]27 + '[2J' + [char]27 + '[H')
+    Write-Host 'Select model'
+    Write-Host '  1. Default'
+    continue
+  }
   if ($line -eq 'picker') {
     $sid = [guid]::NewGuid().ToString()
     $transcript = Join-Path (Split-Path $transcript) "$sid.jsonl"
@@ -283,6 +298,7 @@ while ($true) {
   if ($line -like 'work*') { Start-Sleep -Milliseconds 1500 }
   Write-Host "GOT: $line"
   if ((hook 'Stop' @{}) -like '*block*') { hook 'Stop' @{ stop_hook_active = $true } | Out-Null }
+  box
 }
 hook 'SessionEnd' @{} | Out-Null
 Write-Host 'FAKE CLAUDE BYE'

@@ -174,6 +174,8 @@ fail.
 of the group, so that I do not have to open a terminal and pass the task on myself.
 
 **Acceptance Criteria:**
+- [ ] A folder that another of the accounts trusts is trusted for the new agent as well; if none
+      does, the answer says that Claude asks there first and the terminal is marked as waiting
 - [ ] A tool starts a Claude Code session with a task, in a folder, on this computer or a named one
       of the group; without a name of a computer it is this one, without a folder the caller's own
 - [ ] It opens as a new workspace there, visible at once, also with the window closed, and works
@@ -195,6 +197,7 @@ going there.
 - [ ] Whether the input is empty is read from what the terminal shows; keys that leave no text
       (Shift+Tab, arrows left and right, Backspace, Esc) never hold a message back
 - [ ] Suggestions and placeholders in the input do not count as text
+- [ ] Nothing is typed while a menu or a question shows in place of the input
 - [ ] A busy agent gets the message at the end of its turn, or as soon as it is idle
 - [ ] Text the user has typed and not sent is never sent or changed; the message then goes along
       with it, or follows as soon as the input is empty

@@ -640,19 +640,28 @@ fn add_trust(config: &mut Value, folder: &str) -> bool {
     true
 }
 
+fn config_of(home: &Path, account: &str) -> PathBuf {
+    match account {
+        ".claude" => home.join(".claude.json"),
+        _ => home.join(account).join(".claude.json"),
+    }
+}
+
+pub fn is_trusted(account: &str, folder: &str) -> bool {
+    crate::paths::home().is_some_and(|home| {
+        read_obj(&config_of(&home, account)).is_ok_and(|c| c.is_some_and(|c| trusts(&c, folder)))
+    })
+}
+
 /// Lets the Claude account `to` trust `folder` if the account `from` already does.
 pub fn carry_trust(from: &str, to: &str, folder: &str) -> Result<bool, String> {
     let Some(home) = crate::paths::home() else {
         return Ok(false);
     };
-    let config = |account: &str| match account {
-        ".claude" => home.join(".claude.json"),
-        _ => home.join(account).join(".claude.json"),
-    };
-    if !read_obj(&config(from))?.is_some_and(|c| trusts(&c, folder)) {
+    if !read_obj(&config_of(&home, from))?.is_some_and(|c| trusts(&c, folder)) {
         return Ok(false);
     }
-    update_obj(&config(to), false, |c| add_trust(c, folder))
+    update_obj(&config_of(&home, to), false, |c| add_trust(c, folder))
 }
 
 fn claude_jsons(name: &str, dir: &Path) -> Vec<PathBuf> {

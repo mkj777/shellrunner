@@ -774,7 +774,11 @@ impl Core {
                     || pane
                         .as_ref()
                         .is_some_and(|p| p.status == "idle" && term.handover.is_none());
-                let empty = term.screen.input_empty();
+                // Claude gets a wake line only into an input box that shows, never into a menu.
+                let empty = match term.screen.input_empty() {
+                    None if next.wake => Some(false),
+                    shown => shown,
+                };
                 if free && term.input.ready(now, empty).is_some() {
                     if let Some(line) = term.input.take(now) {
                         term.write(&line);

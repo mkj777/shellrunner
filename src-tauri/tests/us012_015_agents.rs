@@ -475,3 +475,57 @@ async fn a_new_agent_is_not_started_without_folder_account_or_hooks() {
     assert_eq!(before, after);
     assert!(started(&h).is_empty());
 }
+
+#[tokio::test]
+async fn a_message_is_never_typed_into_an_open_menu() {
+    let mut h = two_accounts();
+    h.run();
+    let mut c = h.connect().await;
+    consent(&mut c).await;
+    let (_, a) = claude_in(&h, &mut c).await;
+    let (_, b) = claude_in(&h, &mut c).await;
+    until(&mut c, "idle", |s| s["tabs"][&b]["status"] == "idle").await;
+    type_line(&mut c, &b, "menu").await;
+    expect_text(&mut c, &b, "Select model").await;
+    h.tool(&a, "send_message", json!({"to": b, "message": "later"}));
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let shown = c.request("term.text", json!({"tab": b})).await.unwrap();
+    assert!(!shown.to_string().contains("New message"), "{shown}");
+    type_line(&mut c, &b, "").await;
+    expect_text(&mut c, &b, "New message from").await;
+}
+
+#[tokio::test]
+async fn a_new_agent_gets_the_trust_another_account_has_for_the_folder() {
+    let mut h = two_accounts();
+    let trusted = h.work().join("trusted");
+    let unknown = h.work().join("unknown");
+    std::fs::create_dir_all(&trusted).unwrap();
+    std::fs::create_dir_all(&unknown).unwrap();
+    let key = trusted.to_string_lossy().replace('\\', "/");
+    let config = json!({"projects": {key.as_str(): {"hasTrustDialogAccepted": true}}});
+    std::fs::write(h.home().join(".claude.json"), config.to_string()).unwrap();
+    h.run();
+    let mut c = h.connect().await;
+    consent(&mut c).await;
+    let (_, shell) = workspace(&h, &mut c).await;
+
+    let out = h.tool(
+        &shell,
+        "start_agent",
+        json!({"task": "x", "folder": trusted, "account": "Claude 2"}),
+    );
+    assert!(!out.contains("trust"), "{out}");
+    let theirs = std::fs::read_to_string(h.home().join(".claude2/.claude.json")).unwrap();
+    assert!(theirs.contains("hasTrustDialogAccepted"), "{theirs}");
+
+    let out = h.tool(
+        &shell,
+        "start_agent",
+        json!({"task": "x", "folder": unknown}),
+    );
+    let new: Value = serde_json::from_str(&out).unwrap_or_else(|_| panic!("{out}"));
+    assert!(new["note"].as_str().unwrap().contains("trust"), "{out}");
+    let id = new["id"].as_str().unwrap().to_string();
+    assert_eq!(state(&mut c).await["tabs"][&id]["waiting"], true);
+}

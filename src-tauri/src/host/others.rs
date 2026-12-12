@@ -143,6 +143,7 @@ impl Core {
             .or_else(|| self.workspace_name_of(&message.from))
             .unwrap_or_else(|| "another agent".into());
         self.bus.send(&tab, &message).map_err(|e| e.to_string())?;
+        let trusted = self.share_trust(&account, &folder);
         let line = crate::term::command_line(
             cfg!(windows),
             None,
@@ -159,7 +160,15 @@ impl Core {
             .ok_or("The terminal did not start")?;
         term.write(&line);
         term.enters.push(bus::now() + 0.2);
-        Ok(json!({"id": tab, "computer": here}))
+        let mut started = json!({"id": tab, "computer": here});
+        if !trusted {
+            term.waiting = true;
+            self.state_dirty = true;
+            started["note"] = json!(format!(
+                "Claude first asks on {here} whether it may trust the folder; the task starts once that is answered."
+            ));
+        }
+        Ok(started)
     }
 
     fn ask_one(

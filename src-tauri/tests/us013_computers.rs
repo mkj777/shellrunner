@@ -34,6 +34,10 @@ async fn agent(h: &Host, c: &mut Client, said: &str) -> String {
         .to_string(),
     );
     until(c, "an idle agent", |s| s["tabs"][&tab]["status"] == "idle").await;
+    let rule = "Write-Host (\"$([char]0x2500)\" * 20)";
+    let input = format!("{rule}; Write-Host \"$([char]0x276F) \"; {rule}");
+    type_line(c, &tab, &input).await;
+    expect_text(c, &tab, "\u{2500}\u{2500}\u{2500}").await;
     tab
 }
 

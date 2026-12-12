@@ -485,6 +485,15 @@ impl Core {
             .unwrap_or_else(|| self.default_account()))
     }
 
+    /// Whether `account` trusts `folder`, taking the trust over from another account.
+    pub(super) fn share_trust(&self, account: &str, folder: &str) -> bool {
+        crate::install::is_trusted(account, folder)
+            || self
+                .visible_accounts()
+                .filter(|a| a.kind != "codex")
+                .any(|a| crate::install::carry_trust(&a.id, account, folder).unwrap_or(false))
+    }
+
     /// The allowed account with the most room, Claude before Codex.
     fn pick(&self, from: &str, now: f64) -> Option<String> {
         let used = |id: &str| {
