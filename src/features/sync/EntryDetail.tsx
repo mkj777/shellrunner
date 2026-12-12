@@ -67,7 +67,7 @@ function Content({ versions, compared, names }: { versions: Versions; compared: 
 }
 
 /** One file or setting; its name is shown when its unit has several. */
-export function EntryDetail({ entry, peer, names, title }: { entry: SetupEntry; peer?: string; names: Names; title?: string }) {
+export function EntryDetail({ entry, peer, names, title, note }: { entry: SetupEntry; peer?: string; names: Names; title?: string; note: string }) {
   const [versions, setVersions] = useState<Versions | string | null>(null);
   useEffect(() => {
     let current = true;
@@ -83,7 +83,16 @@ export function EntryDetail({ entry, peer, names, title }: { entry: SetupEntry; 
   const compared = !!peer;
   return (
     <section data-entry={entry.key} className="border-b border-line">
-      {title && <header className="truncate border-b border-line bg-chrome px-3 py-1.5 font-mono text-xs">{title}</header>}
+      {(title || note) && (
+        <header className="flex items-baseline gap-2 border-b border-line bg-chrome px-3 py-1.5 text-xs">
+          {title && <span className="min-w-0 flex-1 truncate font-mono">{title}</span>}
+          {note && (
+            <span data-note className="text-ink-muted">
+              {note}
+            </span>
+          )}
+        </header>
+      )}
       {typeof versions === "string" ? (
         <p className="m-0 px-3 py-2 text-sm text-danger">{versions}</p>
       ) : versions ? (
