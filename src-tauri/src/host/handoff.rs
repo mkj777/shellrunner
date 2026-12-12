@@ -34,8 +34,7 @@ pub(super) fn take() -> HashMap<String, Saved> {
 }
 
 impl Saved {
-    /// The saved screen with the output that came after it. The keeper's output alone
-    /// was written for several sizes, so replaying all of it at one size garbles it.
+    /// The saved screen with the output that came after it, if the replay still holds its end.
     pub(super) fn restore(&self, replay: &[u8]) -> Option<(Screen, Vec<Signal>)> {
         let len = self.tail.len();
         let at = match len {
@@ -67,5 +66,29 @@ impl Core {
             })
             .collect();
         let _ = bus::write_json(&state_file(FILE), &screens);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_output_after_the_saved_screen_is_added() {
+        let mut old = Screen::new(20, 4);
+        old.feed(b"one\r\n");
+        let mut saved = Saved {
+            cols: 20,
+            rows: 4,
+            snapshot: String::from_utf8_lossy(&old.snapshot()).into_owned(),
+            tail: Vec::new(),
+        };
+        remember(&mut saved.tail, b"one\r\n");
+        let (screen, _) = saved.restore(b"one\r\ntwo").unwrap();
+        assert_eq!(screen.text(10), "one\ntwo");
+        assert!(saved.restore(b"other output").is_none());
+        saved.tail.clear();
+        let (screen, _) = saved.restore(b"two").unwrap();
+        assert_eq!(screen.text(10), "one\ntwo");
     }
 }

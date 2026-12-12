@@ -179,15 +179,14 @@ impl Core {
             .clone()
             .filter(|a| a.kind == kind)
             .unwrap_or_default();
-        // Claude writes the transcript with the first prompt: a new session without one,
-        // like the resume list's, has nothing to resume yet.
         let file = |path: &Option<String>| path.as_deref().is_some_and(|p| Path::new(p).is_file());
         let same = pane.session_id.is_none() || pane.session_id == known.session;
         let written = codex || file(&pane.transcript);
         let agent = if !written && !same && file(&known.transcript) {
             known
         } else {
-            let earlier = known.transcript.filter(|_| codex || same);
+            let kept = codex || same && file(&known.transcript);
+            let earlier = known.transcript.filter(|_| kept);
             Agent {
                 kind: kind.into(),
                 session: pane.session_id.clone().or(known.session.filter(|_| codex)),
