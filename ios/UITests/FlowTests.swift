@@ -1,0 +1,76 @@
+import XCTest
+
+/// The app in the simulator against the real session host that `test.sh` starts.
+final class FlowTests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launch()
+    }
+
+    private func environment(_ name: String) throws -> String {
+        try XCTUnwrap(ProcessInfo.processInfo.environment[name], "Run these through ios/test.sh")
+    }
+
+    private func text(_ part: String) -> XCUIElement {
+        app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
+    }
+
+    private func see(_ element: XCUIElement, _ seconds: TimeInterval = 20, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: seconds), "missing \(element)", line: line)
+    }
+
+    private func type(_ text: String, into id: String) {
+        let field = app.descendants(matching: .any)[id].firstMatch
+        see(field)
+        field.tap()
+        field.typeText(text)
+    }
+
+    private func send(_ command: String) {
+        type(command, into: "input")
+        app.buttons["Send"].tap()
+    }
+
+    func testFromTheFirstStartToLeaving() throws {
+        see(text("Tailscale"))
+        type(try environment("PAIR_ADDRESS"), into: "address")
+        type(try environment("PAIR_CODE"), into: "code")
+        app.buttons["Join"].tap()
+
+        see(text("online"))
+        see(text("api"))
+        see(text("Limits"))
+        app.buttons["tab-api"].tap()
+
+        send("echo sum-$((40+2))")
+        see(text("sum-42"))
+        for key in ["Esc", "Shift+Tab", "Ctrl+C"] { see(app.buttons[key]) }
+        send("printf 'Pick one\\n❯ 1. Yes\\n  2. No\\n'; read -k1 k; echo \"\\nchose-$k\"")
+        see(app.buttons["2. No"])
+        app.buttons["2. No"].tap()
+        see(text("chose-2"))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        app.buttons["New workspace"].firstMatch.tap()
+        type(try environment("WORK"), into: "folder")
+        app.buttons["Open"].tap()
+        see(app.navigationBars.buttons["Keys"].exists ? app.textFields["input"] : app.descendants(matching: .any)["input"].firstMatch)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        see(app.buttons["tab-work"])
+
+        app.terminate()
+        app.launch()
+        see(text("online"))
+
+        app.buttons["Settings"].tap()
+        app.buttons["Invite a device"].tap()
+        see(app.staticTexts["invite-code"])
+        XCTAssertEqual(app.staticTexts["invite-code"].label.filter(\.isNumber).count, 6)
+        app.buttons["Leave group"].tap()
+        app.buttons["Leave"].tap()
+        see(app.buttons["Join"])
+    }
+}

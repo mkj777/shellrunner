@@ -1,0 +1,26 @@
+#!/bin/sh
+# Builds the debug host, starts it with its own folders and runs the app's UI tests against it.
+set -eu
+cd "$(dirname "$0")"
+cargo build --manifest-path ../src-tauri/Cargo.toml
+host="$PWD/../src-tauri/target/debug/shellrunner"
+root=$(mktemp -d /tmp/sr-ui.XXXXXX)
+mkdir -p "$root/data" "$root/home/.claude" "$root/work"
+printf '{"claudeAiOauth":{"accessToken":"test-token","expiresAt":9999999999999,"subscriptionType":"max"}}' >"$root/home/.claude/.credentials.json"
+echo '{}' >"$root/home/.claude/.claude.json"
+unset SHELLRUNNER_PANE SHELLRUNNER_BUS CLAUDE_CONFIG_DIR CODEX_HOME
+export SHELLRUNNER_DATA="$root/data" SHELLRUNNER_HOME="$root/home" SHELLRUNNER_NO_PROFILE=1
+export SHELLRUNNER_REMOTE_BIND=127.0.0.1 SHELLRUNNER_PEERS=127.0.0.1:1 SHELLRUNNER_USAGE_URL=http://127.0.0.1:1/
+"$host" host >"$root/host.log" 2>&1 &
+pid=$!
+trap '"$host" quit >/dev/null 2>&1 || true; kill $pid 2>/dev/null || true; rm -rf "$root"' EXIT
+invite=$(python3 -I invite.py "$("$host" endpoint)" "$root/work")
+
+xcodegen generate --quiet
+device=${IOS_DEVICE:-$(xcrun simctl list devices available | grep -m1 -E '^ +iPhone' | grep -oE '[0-9A-F-]{36}')}
+xcrun simctl boot "$device" 2>/dev/null || true
+xcrun simctl bootstatus "$device" >/dev/null
+xcrun simctl uninstall "$device" dev.shellrunner.ios 2>/dev/null || true
+xcrun simctl keychain "$device" reset
+TEST_RUNNER_PAIR_ADDRESS=${invite% *} TEST_RUNNER_PAIR_CODE=${invite#* } TEST_RUNNER_WORK="$root/work" \
+  xcodebuild test -project Shellrunner.xcodeproj -scheme Shellrunner -destination "id=$device" -quiet
