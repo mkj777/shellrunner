@@ -13,6 +13,20 @@ const PORT: u16 = if cfg!(debug_assertions) { 47616 } else { 47615 };
 const CODE_LIVES: f64 = 300.0;
 const CODE_TRIES: u8 = 5;
 
+/// What the QR code holds; the name is percent-encoded.
+fn pairing_url(address: &str, code: &str, name: &str) -> String {
+    let name: String = name
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect();
+    format!("shellrunner://pair?address={address}&code={code}&name={name}")
+}
+
 /// The name the user typed, unless it is empty or the device's own.
 pub(super) fn label(typed: &str, own: &str) -> Option<String> {
     let typed: String = typed.trim().chars().take(60).collect();
@@ -315,7 +329,7 @@ impl Core {
         self.remote.wrong_codes = 0;
         self.remote.code = Some((code.clone(), bus::now() + CODE_LIVES));
         let host = self.computer_name();
-        let url = format!("shellrunner://pair?address={address}&code={code}&name={host}");
+        let url = pairing_url(&address, &code, &host);
         let qr = qrcode::QrCode::new(url.as_bytes())
             .map_err(|e| e.to_string())?
             .render::<qrcode::render::svg::Color>()
@@ -436,6 +450,14 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn any_computer_name_fits_into_the_pairing_link() {
+        assert_eq!(
+            pairing_url("100.0.0.1:47615", "012345", "Max’s Mac & Co"),
+            "shellrunner://pair?address=100.0.0.1:47615&code=012345&name=Max%E2%80%99s%20Mac%20%26%20Co"
+        );
+    }
 
     #[test]
     fn a_code_is_offered_only_to_the_own_computers() {

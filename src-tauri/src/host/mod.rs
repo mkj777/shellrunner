@@ -530,7 +530,9 @@ impl Core {
     /// The state; windows of this computer also see devices and other computers.
     fn state_for(&self, remote: bool) -> Value {
         let mut state = self.snapshot();
-        if !remote {
+        if remote {
+            state["group"] = self.devices.group.roster();
+        } else {
             state["members"] = self.members();
             self.add_peers(&mut state);
             state["sync"] = self.sync_state();

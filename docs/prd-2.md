@@ -102,8 +102,8 @@ squeezed terminal.
 
 **Acceptance Criteria:**
 - [ ] A new terminal or tab opens in any workspace of any online computer
-- [ ] A new workspace is opened on a chosen computer, with a folder picked from the folders of its
-      workspaces or typed in, and with a Claude account of that computer
+- [ ] A new workspace opens a terminal at once, on the computer chosen at the top or else asked
+      for, in the folder set for that computer in the settings
 - [ ] Terminals, tabs and workspaces can be closed; closing a running agent asks first
 - [ ] The computer's window shows every change right away, and it works with the window closed
 - [ ] Checks pass on iOS

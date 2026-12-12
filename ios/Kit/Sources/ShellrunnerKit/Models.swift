@@ -1,0 +1,125 @@
+import Foundation
+
+public struct Workspace: Decodable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+    public var account: String
+    public var waiting: Int
+    public var busy: Bool
+    var root: Node
+
+    /// Its tabs in the order the computer shows them.
+    public var tabIds: [String] { root.tabs }
+
+    indirect enum Node: Decodable, Equatable, Sendable {
+        case pane([String])
+        case split(Node, Node)
+
+        private enum Keys: String, CodingKey { case type, tabs, a, b }
+
+        init(from decoder: Decoder) throws {
+            let box = try decoder.container(keyedBy: Keys.self)
+            if try box.decode(String.self, forKey: .type) == "pane" {
+                self = .pane(try box.decode([String].self, forKey: .tabs))
+            } else {
+                self = .split(try box.decode(Node.self, forKey: .a), try box.decode(Node.self, forKey: .b))
+            }
+        }
+
+        var tabs: [String] {
+            switch self {
+            case .pane(let tabs): tabs
+            case .split(let a, let b): a.tabs + b.tabs
+            }
+        }
+    }
+}
+
+public struct Tab: Decodable, Equatable, Sendable {
+    public var kind: String
+    public var label: String
+    public var cwd: String
+    public var account: String
+    public var agent: String?
+    public var status: String?
+    public var busy: Bool
+    public var waiting: Bool
+    public var size: [Int]?
+}
+
+public struct Account: Decodable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+    public var kind: String
+    public var hidden: Bool
+    public var subscription: String?
+}
+
+public struct Window: Decodable, Equatable, Sendable {
+    public var utilization: Double?
+    public var resetsAt: String?
+}
+
+public struct Usage: Decodable, Equatable, Sendable {
+    public var fiveHour: Window?
+    public var sevenDay: Window?
+    public var monthly: Window?
+    public var fetchedAt: Double?
+    public var plan: String?
+    public var error: String?
+    public var loading: Bool?
+}
+
+/// The host's estimate for all accounts together.
+public struct Forecast: Decodable, Equatable, Sendable {
+    public var text: String
+    public var at: Double?
+    public var level: String?
+}
+
+/// Everything a computer shows.
+public struct Snapshot: Decodable, Equatable, Sendable {
+    public var workspaces: [Workspace]
+    public var tabs: [String: Tab]
+    public var accounts: [Account]
+    public var usage: [String: Usage]
+    public var forecast: Forecast?
+
+    public func workspace(of tab: String) -> Workspace? {
+        workspaces.first { $0.tabIds.contains(tab) }
+    }
+
+    public func tabs(of workspace: String) -> [String] {
+        workspaces.first { $0.id == workspace }?.tabIds ?? []
+    }
+
+    /// The folders its terminals are in, to open a new workspace in one.
+    public var folders: [String] { Set(tabs.values.map(\.cwd).filter { !$0.isEmpty }).sorted() }
+}
+
+public struct ChatItem: Decodable, Equatable, Sendable {
+    public enum Role: String, Decodable, Sendable {
+        case user, agent, tool, output
+    }
+    public var role: Role
+    public var text: String
+    public var detail: String?
+}
+
+public struct Choice: Decodable, Equatable, Sendable {
+    public var key: String
+    public var label: String
+    public var selected: Bool
+}
+
+public struct Question: Decodable, Equatable, Sendable {
+    public var text: String
+    public var choices: [Choice]
+}
+
+struct ChatPayload: Decodable {
+    var tab: String
+    var items: [ChatItem]
+    var question: Question?
+    var busy: Bool
+}

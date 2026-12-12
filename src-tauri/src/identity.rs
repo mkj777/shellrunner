@@ -65,6 +65,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_key_and_id_the_phone_derives_too() {
+        let key = key(&"01".repeat(32)).unwrap();
+        assert_eq!(
+            key,
+            "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+        );
+        assert_eq!(id(&key), "95bbfbb1f0ef8f23");
+    }
+
+    #[test]
     fn only_the_own_key_signs_for_a_device() {
         let (mine, other) = (secret().unwrap(), secret().unwrap());
         let signed = sign(&mine, "hello").unwrap();

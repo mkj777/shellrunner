@@ -139,3 +139,12 @@
 - 2026-12-12 Whether a pane's input is empty is read from the terminal's screen, so an idle agent starts on a message at once and the notice about pending messages is gone; this replaces the earlier rules about typing only after 15 quiet seconds.
 - 2026-12-12 The iPhone joins only by scanning the computer's QR code, gets the limits as the computers send them and nothing more about limits, and gets its push host method together with the relay; test sessions are written by hand.
 - 2026-12-12 Only the workspaces of this computer are ordered by dragging; those of other computers keep the order set there.
+- 2026-12-12 The iPhone app is native SwiftUI over a small Swift package, without Tauri or Rust on iOS; the host already turns sessions into chat items.
+- 2026-12-12 The phone connects with Network.framework: in the simulator ATS refused URLSession a plain WebSocket to a Tailscale address and left Network.framework alone, so the host gets no TLS. Still to be tried on a real iPhone.
+- 2026-12-12 Notification content is AES-256-GCM with a key the iPhone makes.
+- 2026-12-12 The iOS checks and the TestFlight upload have workflows of their own, so they never hold back a desktop release.
+- 2026-12-12 A pairing link that opens the iPhone app joins only after a confirmation, so a stray link never does it by itself.
+- 2026-12-12 On the iPhone New workspace opens a terminal at once, on the computer chosen or else asked for, without an account choice and in the folder set in Settings.
+- 2026-12-12 The iPhone has a tab bar for Workspaces, New workspace and Settings, and a workspace is a card without a heading.
+- 2026-12-12 The device settings no longer repeat the Tailscale account sentence; setup and Add a device still say it.
+- 2026-12-12 The iPhone's chat lies over the tab view, so the tab bar never fades in and out.

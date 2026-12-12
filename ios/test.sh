@@ -1,0 +1,46 @@
+#!/bin/sh
+# Builds the debug host, starts it with its own folders and runs the app's UI tests against it.
+set -eu
+cd "$(dirname "$0")"
+cargo build --manifest-path ../src-tauri/Cargo.toml
+host="$PWD/../src-tauri/target/debug/shellrunner"
+root=$(mktemp -d /tmp/sr-ui.XXXXXX)
+mkdir -p "$root/data" "$root/home/.claude" "$root/home/.codex" "$root/work"
+echo '{"tokens":{"access_token":"codex-token","account_id":"a"}}' >"$root/home/.codex/auth.json"
+printf '{"claudeAiOauth":{"accessToken":"test-token","expiresAt":9999999999999,"subscriptionType":"max"}}' >"$root/home/.claude/.credentials.json"
+echo '{}' >"$root/home/.claude/.claude.json"
+printf '{"at":%s,"rate_limits":{"five_hour":{"used_percentage":62,"resets_at":4102444800},"seven_day":{"used_percentage":17,"resets_at":4102444800}}}' "$(date +%s)" >"$root/home/.claude/shellrunner-limits.json"
+xcodegen generate --quiet
+device=${IOS_DEVICE:-$(xcrun simctl list devices available | grep -m1 -E '^ +iPhone' | grep -oE '[0-9A-F-]{36}')}
+xcrun simctl boot "$device" 2>/dev/null || true
+xcrun simctl bootstatus "$device" >/dev/null
+xcrun simctl uninstall "$device" dev.shellrunner.ios 2>/dev/null || true
+xcrun simctl keychain "$device" reset
+target="-project Shellrunner.xcodeproj -scheme Shellrunner -destination id=$device"
+# shellcheck disable=SC2086
+xcodebuild build-for-testing $target -quiet
+unset SHELLRUNNER_PANE SHELLRUNNER_BUS CLAUDE_CONFIG_DIR CODEX_HOME
+export SHELLRUNNER_DATA="$root/data" SHELLRUNNER_HOME="$root/home" SHELLRUNNER_NO_PROFILE=1
+export SHELLRUNNER_REMOTE_BIND=127.0.0.1:47616 SHELLRUNNER_PEERS=127.0.0.1:47699 SHELLRUNNER_USAGE_URL=http://127.0.0.1:1/
+export SHELLRUNNER_CODEX_USAGE_URL=http://127.0.0.1:1/
+"$host" host >"$root/host.log" 2>&1 &
+pid=$!
+# A second computer in the group, so the app has one to choose.
+mkdir -p "$root/studio/data" "$root/studio/home"
+studio() {
+  COMPUTERNAME=studio SHELLRUNNER_DATA="$root/studio/data" SHELLRUNNER_HOME="$root/studio/home" \
+    SHELLRUNNER_REMOTE_BIND=127.0.0.1:47699 SHELLRUNNER_PEERS=127.0.0.1:47616 "$host" "$@"
+}
+studio host >"$root/studio.log" 2>&1 &
+second=$!
+trap '"$host" quit >/dev/null 2>&1 || true; studio quit >/dev/null 2>&1 || true
+  kill $pid $second 2>/dev/null || true; rm -rf "$root"' EXIT
+
+invite=$(python3 -I invite.py "$("$host" endpoint)" "$(studio endpoint)" "$root/work")
+TEST_RUNNER_PAIR_URL="$invite" TEST_RUNNER_WORK="$root/work" \
+  xcodebuild test-without-building $target -quiet \
+    -resultBundlePath "$root/result.xcresult" || {
+    xcrun xcresulttool get test-results summary --path "$root/result.xcresult"
+    tail -n 30 "$root/host.log" "$root/studio.log"
+    exit 1
+  }

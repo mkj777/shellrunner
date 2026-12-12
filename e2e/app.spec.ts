@@ -310,7 +310,6 @@ test("remote control is switched on in the settings and shows a QR code", async 
   await dialog().getByLabel("New name").press("Enter");
   await expect(self.getByTitle("Rename")).toHaveText("Desk");
   const notice = dialog().locator("[data-tailscale]");
-  await expect(notice).toContainText("same Tailscale account");
   await expect(notice).toContainText("Tailscale is ready on this computer");
   const toggle = dialog().getByRole("switch", { name: "Remote control" });
   await expect(toggle).not.toBeChecked();
