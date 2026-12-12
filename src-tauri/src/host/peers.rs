@@ -83,7 +83,7 @@ fn rename_node(node: &mut Value, peer: &str) {
     }
 }
 
-pub(super) fn computer_name() -> String {
+pub(crate) fn system_name() -> String {
     static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     NAME.get_or_init(read_computer_name).clone()
 }
@@ -109,6 +109,14 @@ fn read_computer_name() -> String {
 }
 
 impl Core {
+    /// What the user calls this computer.
+    pub(super) fn computer_name(&self) -> String {
+        match self.settings.computer_name.as_str() {
+            "" => system_name(),
+            name => name.to_string(),
+        }
+    }
+
     fn link(&mut self, id: &str, address: String) {
         let tx = std::sync::Mutex::new(self.tx.clone());
         let member = id.to_string();
@@ -302,6 +310,15 @@ impl Core {
                         }
                     }
                     "state" => {
+                        if let Some(home) = data["home"].as_str() {
+                            let system = if home.starts_with('/') {
+                                "macOS"
+                            } else {
+                                "Windows"
+                            };
+                            self.devices.known.entry(id.to_string()).or_default().system =
+                                Some(system.into());
+                        }
                         peer.state = data;
                         self.peers_dirty = true;
                     }
@@ -357,7 +374,7 @@ impl Core {
             }));
         }
         state["peers"] = Value::Array(out);
-        state["computer"] = json!(computer_name());
+        state["computer"] = json!(self.computer_name());
     }
 
     /// Answers a request about another computer's terminal, now or once that

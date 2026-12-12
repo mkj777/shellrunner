@@ -7,6 +7,7 @@ import { RenameInput } from "../../ui/RenameInput";
 import { SectionLabel, SettingRow, StatusDot } from "../../ui/Parts";
 import { Switch } from "../../ui/Switch";
 import { TextField } from "../../ui/TextField";
+import { SharingSettings } from "./SharingSettings";
 
 const failed = (e: unknown) => showError(String(e));
 
@@ -65,20 +66,34 @@ export function DeviceSettings() {
       .finally(() => setJoining(false));
   };
 
+  const grouped = members.length > 0;
+  const rename = (name: string) => call("computer.rename", { name }).catch(failed);
+
   return (
     <>
       <div className="divide-y divide-line">
-        <SettingRow title="Remote access" hint={remote.error ?? (remote.address ? `Listening on ${remote.address}` : "Off. Reachable over Tailscale when on")}>
-          <Switch label="Remote access" checked={remote.enabled} onChange={(on) => call("remote.enable", { on }).catch(failed)} />
-        </SettingRow>
-        <SettingRow title="New device" hint="A phone or another computer">
-          <Button onClick={invite}>Add a device</Button>
+        <SettingRow title="Remote control" hint={remote.error ?? (remote.address ? `Listening on ${remote.address}` : "Over Tailscale")}>
+          <Switch label="Remote control" checked={remote.enabled} onChange={(on) => call("remote.enable", { on }).catch(failed)} />
         </SettingRow>
       </div>
 
       <section className="mt-5">
-        <SectionLabel className="mb-1">Your group</SectionLabel>
+        <div className="flex items-center justify-between gap-2 pb-1.5">
+          <SectionLabel>Your group</SectionLabel>
+          <Button size="sm" onClick={invite}>
+            Add a device
+          </Button>
+        </div>
         <div className="divide-y divide-line border-t border-line">
+          <div data-member="self">
+            <SettingRow title={<Name name={host.computer ?? ""} save={rename} />} hint="This computer">
+              {grouped && (
+                <Button size="sm" onClick={() => call("group.leave").catch(failed)}>
+                  Leave
+                </Button>
+              )}
+            </SettingRow>
+          </div>
           {members.map((m) => (
             <div key={m.id} data-member={m.kind}>
               <SettingRow
@@ -96,26 +111,22 @@ export function DeviceSettings() {
               </SettingRow>
             </div>
           ))}
-          {members.length > 0 ? (
-            <SettingRow title="This computer" hint="Leaving keeps your terminals and settings here">
-              <Button size="sm" onClick={() => call("group.leave").catch(failed)}>
-                Leave group
-              </Button>
-            </SettingRow>
-          ) : (
+          {!grouped && (
             <>
               <div className="flex items-center gap-2 py-2">
-                <TextField aria-label="Pairing code" inputMode="numeric" className="flex-1" placeholder="6-digit code from a device in the group" value={code} onChange={(e) => setCode(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && !joining && join()} />
+                <TextField aria-label="Pairing code" inputMode="numeric" className="flex-1" placeholder="6-digit code from a device in a group" value={code} onChange={(e) => setCode(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && !joining && join()} />
                 <Button disabled={joining} onClick={join}>
                   Join group
                 </Button>
               </div>
-              <p className="m-0 py-2 text-sm text-ink-muted">Every device of the group can then control the terminals of this computer. Its computers can compare setups, including MCP servers and their keys; nothing is copied until you pick it. Remote access is switched on here for that, which keeps this computer awake.</p>
+              <p className="m-0 py-2 text-xs text-ink-muted">The group can control this computer's terminals, compare setups with their MCP keys and message its agents.</p>
             </>
           )}
           {error && <p className="m-0 py-2 text-sm text-danger [overflow-wrap:anywhere]">{error}</p>}
         </div>
       </section>
+
+      <SharingSettings />
     </>
   );
 }

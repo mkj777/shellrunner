@@ -12,8 +12,11 @@ pub struct Settings {
     pub consented: bool,
     pub allow_tools: bool,
     pub remote: bool,
-    pub sync: bool,
     pub autosync: bool,
+    /// Whether agents of other computers may write to and read the agents here.
+    pub agents_from_others: bool,
+    /// Empty for the system's name of this computer.
+    pub computer_name: String,
 }
 
 impl Default for Settings {
@@ -27,8 +30,9 @@ impl Default for Settings {
             consented: false,
             allow_tools: false,
             remote: false,
-            sync: false,
             autosync: false,
+            agents_from_others: true,
+            computer_name: String::new(),
         }
     }
 }

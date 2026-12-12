@@ -110,7 +110,6 @@ export interface Comparison {
 }
 
 export interface Sync {
-  on: boolean;
   auto: boolean;
   last: number | null;
   error: string | null;
@@ -126,7 +125,7 @@ export interface State {
   usage: Record<string, Usage>;
   forecast: { level: "green" | "amber" | "red"; text: string; at: number | null } | null;
   remote: { enabled: boolean; address: string | null; error: string | null };
-  settings: { startDir: string; autostart: boolean; consented: boolean };
+  settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean };
   home: string;
   /** The name of this computer. */
   computer?: string;

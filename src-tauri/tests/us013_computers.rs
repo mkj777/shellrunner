@@ -108,7 +108,7 @@ async fn a_message_reaches_an_agent_on_another_computer_and_is_answered() {
     assert!(got.contains("ping-91") && got.contains("Windows"), "{got}");
 
     let back = got
-        .split("from ")
+        .split("- from ")
         .nth(1)
         .unwrap()
         .split_whitespace()

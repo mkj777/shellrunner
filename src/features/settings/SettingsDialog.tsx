@@ -1,4 +1,4 @@
-import { Keyboard, MonitorSmartphone, RefreshCw, SlidersHorizontal, Users } from "lucide";
+import { Keyboard, MonitorSmartphone, SlidersHorizontal, Users } from "lucide";
 import { SHORTCUTS } from "../../app/shortcuts";
 import { closeDialog } from "../../app/store";
 import { Dialog } from "../../ui/Dialog";
@@ -7,7 +7,6 @@ import { SideTabs } from "../../ui/Tabs";
 import { DeviceSettings } from "../devices/DeviceSettings";
 import { AccountSettings } from "./AccountSettings";
 import { GeneralSettings } from "./GeneralSettings";
-import { SyncSettings } from "./SyncSettings";
 
 function Shortcuts() {
   return (
@@ -28,7 +27,6 @@ const SECTIONS = [
   { id: "general", name: "General", icon: SlidersHorizontal, content: <GeneralSettings /> },
   { id: "accounts", name: "Accounts", icon: Users, content: <AccountSettings /> },
   { id: "devices", name: "Devices", icon: MonitorSmartphone, content: <DeviceSettings /> },
-  { id: "sync", name: "Sync", icon: RefreshCw, content: <SyncSettings /> },
   { id: "shortcuts", name: "Shortcuts", icon: Keyboard, content: <Shortcuts /> },
 ];
 

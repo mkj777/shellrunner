@@ -131,6 +131,7 @@ impl Group {
 pub struct Known {
     pub label: Option<String>,
     pub last_seen: f64,
+    pub system: Option<String>,
 }
 
 #[derive(Default)]
@@ -237,7 +238,7 @@ impl Core {
         let key = identity::key(secret).ok_or("The key is unreadable")?;
         let member = Member {
             id: identity::id(&key),
-            name: super::peers::computer_name().chars().take(60).collect(),
+            name: self.computer_name().chars().take(60).collect(),
             kind: "computer".into(),
             address: self.remote_address().unwrap_or_default(),
             key,
@@ -249,15 +250,14 @@ impl Core {
 
     /// Tells the others when this computer's name or address changed.
     pub(super) fn update_own_entry(&mut self) {
-        let Some(address) = self.remote_address() else {
-            return;
-        };
-        let name: String = super::peers::computer_name().chars().take(60).collect();
+        let current = self.remote_address();
+        let name: String = self.computer_name().chars().take(60).collect();
         let me = self.devices.group.me.clone();
         let secret = self.devices.group.secret.clone();
         let Some(own) = self.devices.group.members.iter_mut().find(|m| m.id == me) else {
             return;
         };
+        let address = current.unwrap_or_else(|| own.address.clone());
         if own.address == address && own.name == name {
             return;
         }
@@ -359,7 +359,7 @@ impl Core {
             out = self.devices.group.roster();
         }
         out["id"] = json!(self.devices.group.me);
-        out["name"] = json!(super::peers::computer_name());
+        out["name"] = json!(self.computer_name());
         Ok((id, out))
     }
 
@@ -369,7 +369,6 @@ impl Core {
         let computer = member.computer();
         self.devices.group.members.push(member);
         if computer {
-            self.settings.sync = true;
             self.save_settings();
             self.announce(&id);
         }
@@ -415,9 +414,8 @@ impl Core {
             return Err("Already joining".into());
         }
         let secret = identity::secret()?;
-        let before = (self.settings.remote, self.settings.sync);
+        let before = self.settings.remote;
         self.settings.remote = true;
-        self.settings.sync = true;
         self.save_settings();
         self.retry_remote();
         if self.remote_address().is_none() {
@@ -474,9 +472,8 @@ impl Core {
         Ok(json!({"peer": by}))
     }
 
-    fn restore_access(&mut self, (remote, sync): (bool, bool)) {
+    fn restore_access(&mut self, remote: bool) {
         self.settings.remote = remote;
-        self.settings.sync = sync;
         self.save_settings();
         if !remote {
             self.stop_remote();

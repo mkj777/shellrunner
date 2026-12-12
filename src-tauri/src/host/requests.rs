@@ -7,7 +7,7 @@ use crate::model::{Dir, Kind, Node, Tab};
 use crate::proto::{Frame, VERSION};
 
 /// What a paired phone may do.
-const REMOTE: [&str; 28] = [
+const REMOTE: [&str; 31] = [
     "hello",
     "state",
     "term.attach",
@@ -36,6 +36,9 @@ const REMOTE: [&str; 28] = [
     "group.sync",
     "group.invite",
     "group.leave",
+    "peer.agents",
+    "peer.deliver",
+    "peer.transcript",
 ];
 
 fn text<'a>(p: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -96,6 +99,9 @@ impl Core {
         }
         if !remote && ["sync.compare", "sync.entry", "sync.apply"].contains(&method.as_str()) {
             return self.sync_by_hand(client, message);
+        }
+        if !remote && ["agents.list", "agents.send", "agents.read"].contains(&method.as_str()) {
+            return self.ask_others(client, message);
         }
         if !remote && ["setup.consent", "setup.remove"].contains(&method.as_str()) {
             return self.change_setup(client, message);
@@ -234,6 +240,7 @@ impl Core {
                 "startDir": self.settings.start_dir,
                 "autostart": self.settings.autostart,
                 "consented": self.settings.consented,
+                "agentsFromOthers": self.settings.agents_from_others,
             },
             "home": self.home,
         })
@@ -673,12 +680,6 @@ impl Core {
                 self.seen(tab);
                 ok
             }
-            "sync.enable" => {
-                self.settings.sync = flag(p, "on");
-                self.save_settings();
-                self.sync_now(None);
-                ok
-            }
             "sync.auto" => {
                 self.settings.autosync = flag(p, "on");
                 self.save_settings();
@@ -694,6 +695,22 @@ impl Core {
                 ok
             }
             "group.invite" => self.invite(),
+            "computer.rename" => {
+                self.settings.computer_name = text(p, "name")?.trim().chars().take(60).collect();
+                self.save_settings();
+                self.update_own_entry();
+                self.state_dirty = true;
+                self.peers_dirty = true;
+                ok
+            }
+            "agents.allow" => {
+                self.settings.agents_from_others = flag(p, "on");
+                self.save_settings();
+                ok
+            }
+            "peer.agents" | "peer.deliver" | "peer.transcript" => {
+                self.answer_peer(client, method, p)
+            }
             "term.resize" => {
                 let tab = text(p, "tab")?;
                 let size = |k: &str| p[k].as_u64().map(|n| n.clamp(2, 1000) as u16);

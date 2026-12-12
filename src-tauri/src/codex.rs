@@ -189,6 +189,8 @@ pub fn start_job(
                     from_folder: job.folder.clone(),
                     text: format!("Codex job {job_id} {state}. Get the result with codex_result."),
                     at: now(),
+                    workspace: None,
+                    computer: None,
                 },
             );
         }

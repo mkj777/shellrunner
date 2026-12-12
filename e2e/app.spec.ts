@@ -224,10 +224,18 @@ test("accounts can be renamed, hidden and added", async () => {
   await app.expectScreen(await app.focused(), "FAKE CLAUDE");
 });
 
-test("remote access is switched on in the settings and shows a QR code", async () => {
+test("remote control is switched on in the settings and shows a QR code", async () => {
   await page().getByRole("button", { name: "Settings" }).click();
   await settingsTab("Devices");
-  const toggle = dialog().getByRole("switch", { name: "Remote access" });
+  await expect(dialog().getByRole("switch", { name: "Sync automatically" })).not.toBeChecked();
+  await expect(dialog().getByRole("switch", { name: "Agents of other computers" })).toBeChecked();
+  await expect(dialog().getByRole("button", { name: "Compare…" })).toBeDisabled();
+  const self = dialog().locator('[data-member="self"]');
+  await self.getByTitle("Rename").click();
+  await dialog().getByLabel("New name").fill("Desk");
+  await dialog().getByLabel("New name").press("Enter");
+  await expect(self.getByTitle("Rename")).toHaveText("Desk");
+  const toggle = dialog().getByRole("switch", { name: "Remote control" });
   await expect(toggle).not.toBeChecked();
   await toggle.click();
   await expect(dialog()).toContainText("Listening on 127.0.0.1:");
@@ -339,14 +347,17 @@ test("another computer is shown as online and its terminals can be used", async 
 
   await page.getByRole("button", { name: "Settings" }).click();
   await settingsTab("Devices");
-  await dialog().getByTitle("Rename").click();
+  const theirs = dialog().locator('[data-member="computer"]');
+  await expect(dialog().locator("[data-member]").first()).toHaveAttribute("data-member", "self");
+  await expect(dialog().getByRole("button", { name: "Compare…" })).toBeEnabled();
+  await theirs.getByTitle("Rename").click();
   await dialog().getByLabel("New name").fill("Studio");
   await dialog().getByLabel("New name").press("Enter");
-  await expect(dialog().getByTitle("Rename")).toHaveText("Studio");
+  await expect(theirs.getByTitle("Rename")).toHaveText("Studio");
   await expect(head).toContainText("Studio");
   await expect(page.locator("[data-own-computer]")).toBeVisible();
   await dialog().locator('[data-member="computer"]').getByRole("button", { name: "Remove" }).click();
-  await expect(dialog().locator("[data-member]")).toHaveCount(0);
+  await expect(dialog().locator("[data-member]")).toHaveCount(1);
   await dialog().getByRole("button", { name: "Close" }).click();
   await expect(head).toHaveCount(0);
   await expect(page.locator("[data-own-computer]")).toHaveCount(0);
@@ -359,7 +370,7 @@ test("the computer that shows the code says who connected and can use that one t
   const page = app.page;
   await page.getByRole("button", { name: "Settings" }).click();
   await settingsTab("Devices");
-  const access = dialog().getByRole("switch", { name: "Remote access" });
+  const access = dialog().getByRole("switch", { name: "Remote control" });
   if (!(await access.isChecked())) await access.click();
   await dialog().getByRole("button", { name: "Add a device" }).click();
   const code = (await dialog().locator("[data-code]").innerText()).replace(/\s/g, "");

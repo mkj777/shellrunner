@@ -1,7 +1,9 @@
 mod agents;
 mod chats;
 mod group;
+mod others;
 mod peers;
+pub(crate) use peers::system_name;
 mod remote;
 mod requests;
 mod server;
@@ -765,14 +767,14 @@ impl Core {
     }
 
     /// Whether anything still needs this host: a window, a phone, a terminal, a group,
-    /// remote access or start at login.
+    /// remote control or start at login.
     fn needed(&self) -> Option<&'static str> {
         if !self.clients.is_empty() {
             Some("a window or device is connected")
         } else if !self.terms.is_empty() {
             Some("terminals are running")
         } else if self.settings.remote {
-            Some("remote access is on")
+            Some("remote control is on")
         } else if !self.devices.group.me.is_empty() {
             Some("this computer is in a group")
         } else if self.settings.autostart && !crate::paths::is_isolated() {
