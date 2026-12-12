@@ -81,7 +81,7 @@ crashes.
 **Acceptance Criteria:**
 - [ ] A terminal keeper (the same program in another mode) owns every shell and agent process and
       keeps their recent output; a session host does everything else (layout, accounts, tools,
-      messages, remote access, sync) and the window only connects to the host
+      messages, remote control, sync) and the window only connects to the host
 - [ ] It starts with the user's login and is reachable only by the same user (named pipe on Windows,
       Unix socket on macOS)
 - [ ] After closing or killing the window, every terminal is still running and shows its scrollback
@@ -117,7 +117,7 @@ that does the work without losing a terminal, and close all of it when I want to
 - [ ] The app's menu has "Quit shellrunner completely" next to closing the window, which only
       closes the window
 - [ ] The host ends by itself 60 seconds after the last window and the last terminal are gone, unless
-      start at login, remote access or a group needs it; the keeper ends when it has no terminal and
+      start at login, remote control or a group needs it; the keeper ends when it has no terminal and
       no host. Settings say why a process stays
 - [ ] The tools an agent started (the helper behind hooks and the MCP entry) find a restarted host
       again without the agent noticing
@@ -266,11 +266,23 @@ can resume it with whichever account has room.
 - [ ] Checks pass
 
 #### US-013: Messages between agents
-**Description:** As a user, I want agents to talk to each other across workspaces.
+**Description:** As a user, I want agents to talk to each other across workspaces and across the
+computers of my group, so that one can have something built or tried on the other system.
 
 **Acceptance Criteria:**
-- [ ] Claude and Codex agents list each other with workspace, project, status and last prompt
+- [ ] Claude and Codex agents list each other with workspace, project, status and last prompt, and
+      with the computer and operating system (Windows or macOS) each runs on, their own included
 - [ ] They send messages to one agent, a workspace or all, and read each other's transcripts
+- [ ] The list also holds the agents of every reachable computer of the group and names the group's
+      computers, also those without an agent or not reachable; messages to them and reading their
+      transcripts work as they do here, and an answer finds its way back
+- [ ] "all" means the agents of the own computer; a computer passes nothing on to a third one; a
+      message to a computer that is not reachable says so and is not delivered later
+- [ ] A message from another computer names that computer and its system
+- [ ] Each computer has a setting "Agents of other computers", on by default: switched off, its
+      agents are still listed, marked as not taking messages, and can be neither written to nor read
+- [ ] The MCP server says that agents on a Mac can build and test macOS and iOS apps, and that an
+      agent is free to ask one there to do so
 - [ ] An idle Claude is woken only if its input is empty and untouched; otherwise the message waits
 - [ ] The receiving terminal shows who wrote what
 - [ ] Also works with the window closed
@@ -307,18 +319,19 @@ where it was.
 
 Typical use: a MacBook works in the terminals of the Windows PC at home, and the other way round.
 
-#### US-016: The computer accepts the devices of its group over Tailscale
+#### US-016: Remote control by the devices of the group over Tailscale
 **Description:** As a user, I want my own devices to reach shellrunner, and nobody else.
 
 **Acceptance Criteria:**
-- [ ] Remote access is off until switched on in the settings, a code is shown or the computer joins a group
+- [ ] Remote control is off until switched on in the settings, a code is shown or the computer joins a
+      group; the app calls it "Remote control" everywhere
 - [ ] The session host listens only on the computer's Tailscale address; without Tailscale it says so
       and listens nowhere
 - [ ] A device joins with a 6-digit code, also shown as a QR code with the address; the code works
       once, expires after 5 minutes and stops after 5 wrong tries
 - [ ] Every connection proves the private key of a group member; web pages are rejected
 - [ ] Members are listed with last use; removing one cuts its connection at once
-- [ ] While remote access is on, the app keeps the computer from going to sleep
+- [ ] While remote control is on, the app keeps the computer from going to sleep
 - [ ] On macOS the sidebar switch keeps the computer awake with the lid closed and also keeps the
       screen from dimming, switching off and locking by itself; it stays on after quitting the app
       and is restored after a restart while the switch is on
@@ -353,6 +366,11 @@ Typical use: a MacBook works in the terminals of the Windows PC at home, and the
 - [ ] A computer that was off learns of new and removed members when it is on again; a new member
       is let in by it as soon as it has heard of that member
 - [ ] A device is in exactly one group; to join another it leaves first
+- [ ] The settings have one tab "Devices" for remote control, the group and everything about sharing
+      setups; there is no tab of its own for syncing
+- [ ] Under "Your group" this computer comes first. "Add a device" sits in the same row as the
+      heading; rows are compact and carry no explaining text beyond what cannot be seen otherwise
+- [ ] The own computer's name can be changed in the settings and the other computers show the new one
 - [ ] Computers invite and remove members and can leave; a phone invites (through a computer) and
       leaves, but cannot remove others
 - [ ] A removed member is cut off at once by every computer that is on, and by the others when they
@@ -391,10 +409,10 @@ Typical use: a MacBook works in the terminals of the Windows PC at home, and the
 computer without copying them.
 
 **Acceptance Criteria:**
-- [ ] Off until a group has two computers or it is switched on; joining switches it on and says what
-      is shared
-- [ ] Comparing comes first: switching it on copies nothing. Syncing automatically is its own
-      switch, off until switched on
+- [ ] The computers of a group can always compare; there is no switch for sharing, and joining says
+      what is shared. Phones and devices outside the group cannot
+- [ ] Comparing comes first: joining copies nothing. Syncing automatically is its own switch, off by
+      default; it and "Compare" are in the Devices settings
 - [ ] With more than two computers, the comparison is with one chosen computer of the group and writes
       only there and here; syncing automatically pulls from every computer that is on
 - [ ] A comparison lists every entry of both computers with what differs and can be searched and
@@ -532,14 +550,14 @@ squeezed terminal.
 | FR-10 | Limits that Claude Code passes to a statusline may be read as an extra source (low priority) |
 | FR-11 | Every Claude Code conversation, with what belongs to it, can be resumed from every Claude account |
 | FR-12 | At a limit or on request, the session continues on another allowed account without input |
-| FR-13 | Agents find each other, exchange messages and read transcripts, across workspaces |
+| FR-13 | Agents find each other, exchange messages and read transcripts, across workspaces and the computers of the group, and know each other's operating system |
 | FR-14 | Claude can give Codex a task and get its result |
 | FR-15 | Nothing is ever typed into a terminal that holds unsent input |
-| FR-16 | Remote access is optional, only over Tailscale, only for members of the group, each removable |
+| FR-16 | Remote control is optional, only over Tailscale, only for members of the group, each removable |
 | FR-17 | One iOS app connects to several computers, shows their agents as chats in a terminal look, and opens and closes terminals |
 | FR-18 | The app updates itself |
 | FR-19 | With autostart (on by default), shellrunner starts at login and resumes every agent session in its place, without continuing its work |
-| FR-20 | While remote access is on, the computer does not go to sleep on its own |
+| FR-20 | While remote control is on, the computer does not go to sleep on its own |
 | FR-21 | Own devices form one group: a code adds a device to all of it, and computers show whether the others are online |
 | FR-22 | The terminals of another computer in the group can be used from this one, in the size of whoever uses them |
 | FR-23 | Instructions, agents, skills, plugins and MCP servers of Claude Code and Codex are synced between the computers of a group, after consent |
@@ -603,9 +621,9 @@ squeezed terminal.
 - Nothing runs before the user is logged in, so after an unattended reboot the phone sees the computer
   only after login.
 
-### Remote access
+### Remote control
 
-- Remote access means running any command on the computer: group membership, tokens and binding to the
+- Remote control means running any command on the computer: group membership, tokens and binding to the
   Tailscale address are required.
 - The computer has to be on and awake with the user logged in.
 - A MacBook with its lid closed sleeps unless it is on power with an external display. The sidebar

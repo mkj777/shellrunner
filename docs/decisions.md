@@ -122,3 +122,5 @@
 - 2026-12-11 Shells and agents belong to a small terminal keeper, not to the session host: updates and crashes restart the host (tools, messages, links) and leave every terminal and agent running. The keeper is replaced only when its own protocol changes.
 - 2026-12-11 The background processes are shown in the settings and the command line, can be restarted or quit, and end by themselves when nothing needs them.
 - 2026-12-11 Quitting everything also closes every open window instead of letting it start a new host.
+- 2026-12-12 Agents of the computers of a group list, message and read each other, each named with its computer and system, so that one can build and test on the other system; a computer can switch this off, it is on by default.
+- 2026-12-12 Sharing setups needs no switch of its own: being in a group is the consent to compare. Only automatic syncing is a switch, off by default. Sync lives in the Devices settings, and remote access is called remote control.
