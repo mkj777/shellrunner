@@ -74,14 +74,14 @@ struct DefaultFolder: View {
     }
 
     var body: some View {
-        LabeledContent(computer.name) {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(computer.name).font(.footnote).foregroundStyle(Theme.muted)
             TextField("Path on the computer", text: $folder)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.done)
                 .font(Theme.mono)
-                .multilineTextAlignment(.trailing)
-                .accessibilityIdentifier("folder")
+                .accessibilityIdentifier("folder-\(computer.name)")
         }
     }
 }

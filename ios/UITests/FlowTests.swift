@@ -95,7 +95,12 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["Workspaces"].isSelected)
 
         app.tabBars.buttons["Settings"].tap()
-        type(try environment("WORK") + "\n", into: "folder")
+        let folder = app.textFields.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'folder-' AND identifier != 'folder-studio'")
+        ).firstMatch
+        see(folder)
+        folder.tap()
+        folder.typeText(try environment("WORK") + "\n")
         app.tabBars.buttons["Workspaces"].tap()
 
         let computer = app.buttons.matching(
