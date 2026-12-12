@@ -1,4 +1,4 @@
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 use super::Core;
@@ -336,7 +336,6 @@ impl Core {
             }
             match ev["type"].as_str() {
                 Some("message") => self.message(&tab, &ev),
-                Some("delivered") => self.event("delivered", json!({"tab": tab})),
                 Some("limit") => self.begin_handover(&tab, &ev, true),
                 Some("handover") => self.begin_handover(&tab, &ev, false),
                 _ => {}
@@ -345,7 +344,6 @@ impl Core {
     }
 
     fn message(&mut self, tab: &str, ev: &Value) {
-        let text = ev["text"].as_str().unwrap_or("").to_string();
         let from = ev["from"].as_str().unwrap_or("");
         let account = ev["fromAccount"].as_str().unwrap_or("");
         let workspace = self
@@ -360,38 +358,25 @@ impl Core {
                 None => account.to_string(),
             }
         };
-        let status = ev["status"].as_str().unwrap_or("");
         let codex = ev["kind"] == "codex";
-        let since = ev["at"].as_f64().unwrap_or(0.0);
         let now = bus::now();
         let Some(term) = self.terms.get_mut(tab) else {
             return;
         };
-        let hint = if codex {
+        if codex {
+            let text = ev["text"].as_str().unwrap_or("");
             term.input.queue(
                 &format!("[shellrunner] Message from {name}: {text} (answer with the shellrunner send_message tool, to: \"{from}\")"),
                 false,
                 now,
             );
-            "Typed into Codex"
-        } else if status == "idle" && term.handover.is_none() && term.input.can_wake(since) {
+        } else {
             term.input.queue(
                 &format!("[shellrunner] New message from {name}."),
                 true,
                 now,
             );
-            "Delivered to Claude"
-        } else if status == "working" {
-            "Claude gets it at the end of its turn"
-        } else {
-            "Claude gets it with your next prompt"
-        };
-        self.event(
-            "message",
-            json!({"tab": tab, "from": name, "text": text, "hint": hint}),
-        );
-        let short: String = text.chars().take(200).collect();
-        self.mark(tab, Some(&format!("Message from {name}")), &short);
+        }
     }
 
     fn visible_accounts(&self) -> impl Iterator<Item = &crate::accounts::Account> {
@@ -483,6 +468,30 @@ impl Core {
                 },
             });
         }
+    }
+
+    /// The Claude account of that name, or the one with the most room.
+    pub(super) fn account_for(&self, name: &str) -> Result<String, String> {
+        let mut claude = self.visible_accounts().filter(|a| a.kind != "codex");
+        if !name.is_empty() {
+            return claude
+                .find(|a| a.id == name || self.settings.name_of(&a.id).eq_ignore_ascii_case(name))
+                .map(|a| a.id.clone())
+                .ok_or_else(|| format!("There is no Claude account {name:?}"));
+        }
+        let picked = self.pick("", bus::now());
+        Ok(picked
+            .filter(|id| claude.any(|a| &a.id == id))
+            .unwrap_or_else(|| self.default_account()))
+    }
+
+    /// Whether `account` trusts `folder`, taking the trust over from another account.
+    pub(super) fn share_trust(&self, account: &str, folder: &str) -> bool {
+        crate::install::is_trusted(account, folder)
+            || self
+                .visible_accounts()
+                .filter(|a| a.kind != "codex")
+                .any(|a| crate::install::carry_trust(&a.id, account, folder).unwrap_or(false))
     }
 
     /// The allowed account with the most room, Claude before Codex.
@@ -772,6 +781,7 @@ fn codex_home(agent: &Agent) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     const SESSION: &str = "e3afc2ae-79af-4b8b-bc27-4c371861dc22";
 

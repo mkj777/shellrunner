@@ -44,6 +44,7 @@ export function SetupDialog({ status }: { status: SetupStatus }) {
                 <li key={c}>{c}</li>
               ))}
             </ul>
+            <p className="mt-0 mb-3 text-sm text-ink-muted">Other computers and the iPhone connect only over Tailscale, signed in to the same Tailscale account.</p>
             <div className="border-t border-line">
               <SettingRow title="Allow the shellrunner tools" hint="Agents use them without asking each time">
                 <Switch label="Allow the shellrunner tools" checked={allowTools} onChange={setAllowTools} />

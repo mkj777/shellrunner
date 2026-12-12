@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { join } from "node:path";
 import { App, Computer } from "./app";
@@ -6,7 +6,7 @@ import { App, Computer } from "./app";
 const app = new App();
 const page = () => app.page;
 const items = () => page().locator("[data-ws-list] [data-ws]");
-const item = (name: string | RegExp) => items().filter({ hasText: name });
+const item = (name: string | RegExp) => items().filter({ has: page().locator("[data-ws-name]", { hasText: name }) });
 const visible = () => page().locator("[data-stage][data-visible]");
 const tabs = () => visible().getByRole("tab");
 const dialog = () => page().locator("[data-dialog]");
@@ -52,9 +52,25 @@ test("agreeing to the offered setup does not count as skipping it", async () => 
 });
 
 test("limits of every account show with a weekly forecast", async () => {
-  await expect(accounts()).toHaveCount(2);
+  await expect(accounts()).toHaveCount(3);
   await expect(accounts().first()).toContainText("41%");
+  await expect(page().locator('[data-account=".codex"]')).toContainText("17%");
   await expect(page().locator("[data-forecast]")).toContainText("room to spare");
+});
+
+test("the setup connects Codex to shellrunner too", async () => {
+  await expect.poll(() => app.read(".codex", "config.toml")).toContain("shellrunner");
+});
+
+test("codex runs in a terminal with its own default folder", async () => {
+  await app.call("settings.set", { startDir: app.work });
+  const tab = await newWorkspace();
+  await app.expectScreen(tab, "work>");
+  await app.type("codex");
+  await app.expectScreen(tab, "FAKE CODEX  in ");
+  expect((await app.screen(tab)).replace(/\s/g, "")).not.toContain("\\home\\.codex-");
+  const ws = (await app.state()).workspaces.find((w: any) => JSON.stringify(w).includes(`"${tab}"`));
+  await app.call("workspace.close", { workspace: ws.id });
 });
 
 test("a new terminal runs PowerShell and takes input", async () => {
@@ -104,6 +120,35 @@ test("a workspace names the GitHub repository it is in", async () => {
   await expect(item("cloned").locator("[data-repo]")).toHaveText("someone/thing");
   await app.call("workspace.close", { workspace: made.workspace });
   await expect(items()).toHaveCount(before);
+  await item("Project").click();
+});
+
+test("a workspace without a repository says so", async () => {
+  await expect(item("Project").locator("[data-no-repo]")).toHaveText("No repository");
+});
+
+test("workspaces are put in another order by dragging, pinned ones stay on top", async () => {
+  const made: string[] = [];
+  for (const name of ["one", "two"]) made.push((await app.call<{ workspace: string }>("workspace.create", { cwd: app.work, name })).workspace);
+  const names = async () => (await app.state()).workspaces.map((w: any) => w.name as string);
+  const drag = async (from: string, onto: string) => {
+    const a = (await item(from).boundingBox())!;
+    const b = (await item(onto).boundingBox())!;
+    await page().mouse.move(a.x + 40, a.y + a.height / 2);
+    await page().mouse.down();
+    await page().mouse.move(b.x + 40, b.y + 4, { steps: 8 });
+    await page().mouse.up();
+  };
+  await expect(items().last()).toContainText("two");
+  const before = await names();
+  await item("one").click();
+  await drag("two", "one");
+  await expect.poll(async () => (await names()).slice(-2)).toEqual(["two", "one"]);
+  await expect(items().last()).toContainText("one");
+  await expect(item("one")).toHaveAttribute("data-active");
+  await drag("two", "Project");
+  await expect.poll(names).toEqual([before[0], "two", ...before.slice(1, -2), "one"]);
+  for (const workspace of made) await app.call("workspace.close", { workspace });
   await item("Project").click();
 });
 
@@ -157,6 +202,7 @@ test("panes split, resize their terminals and keep detached ones running", async
   await page().getByRole("menuitem", { name: "Detach, keeps running" }).click();
   await expect(visible().locator("[data-pane]")).toHaveCount(1);
   await expect(page().locator("[data-detached]")).toHaveCount(1);
+  await expect(page().locator("[data-detached] [data-no-repo]")).toHaveText("No repository");
   await page().locator("[data-detached]").click();
   await expect(tabs()).toHaveCount(2);
   await app.expectScreen(second, "second=2");
@@ -227,12 +273,29 @@ test("accounts can be renamed, hidden and added", async () => {
   await name.press("Enter");
   await expect(accounts().filter({ hasText: "Team" })).toBeVisible();
   await dialog().getByRole("switch", { name: "Show .claude2" }).click();
-  await expect(accounts()).toHaveCount(1);
+  await expect(accounts()).toHaveCount(2);
   await dialog().getByRole("button", { name: "Add account" }).click();
   await dialog().getByRole("textbox", { name: "Account name" }).fill("Work");
   await dialog().getByRole("button", { name: "Add and log in" }).click();
   await expect(item(/^\s*Work\s*$/)).toHaveAttribute("data-active");
   await app.expectScreen(await app.focused(), "FAKE CLAUDE");
+});
+
+test("another Codex account is added and logs in with its own folder", async () => {
+  const shown = await accounts().count();
+  await page().getByRole("button", { name: "Settings" }).click();
+  await settingsTab("Accounts");
+  await dialog().getByRole("button", { name: "Add account" }).click();
+  await dialog().getByRole("textbox", { name: "Account name" }).fill("Drawing");
+  await dialog().getByRole("button", { name: /Codex/ }).click();
+  await dialog().getByRole("button", { name: "Add and log in" }).click();
+  await expect(item(/^\s*Drawing login\s*$/)).toHaveAttribute("data-active");
+  const tab = await app.focused();
+  await app.expectScreen(tab, "FAKE CODEX login");
+  const folder = readdirSync(app.home).find((d) => d.startsWith(".codex") && d !== ".codex")!;
+  await expect.poll(async () => (await app.screen(tab)).replace(/\s/g, "")).toContain(`\\home\\${folder}`);
+  writeFileSync(join(app.home, folder, "auth.json"), JSON.stringify({ tokens: { access_token: "test", account_id: "other" } }));
+  await expect(accounts()).toHaveCount(shown + 1, { timeout: 30_000 });
 });
 
 test("remote control is switched on in the settings and shows a QR code", async () => {
@@ -246,12 +309,16 @@ test("remote control is switched on in the settings and shows a QR code", async 
   await dialog().getByLabel("New name").fill("Desk");
   await dialog().getByLabel("New name").press("Enter");
   await expect(self.getByTitle("Rename")).toHaveText("Desk");
+  const notice = dialog().locator("[data-tailscale]");
+  await expect(notice).toContainText("same Tailscale account");
+  await expect(notice).toContainText("Tailscale is ready on this computer");
   const toggle = dialog().getByRole("switch", { name: "Remote control" });
   await expect(toggle).not.toBeChecked();
   await toggle.click();
   await expect(dialog()).toContainText("Listening on 127.0.0.1:");
   await dialog().getByRole("button", { name: "Add a device" }).click();
   await expect(dialog().locator("[data-qr] svg")).toBeVisible();
+  await expect(dialog()).toContainText("same Tailscale account");
   await dialog().getByRole("button", { name: "Done" }).click();
   await app.call("remote.enable", { on: false });
 });
@@ -460,4 +527,24 @@ test("everything comes back after the session host restarts", async () => {
   const after = await app.call("background.status");
   expect(after.keeper.pid).toBe(kept.keeper.pid);
   expect(after.host.pid).not.toBe(kept.host.pid);
+});
+
+test("without a running Tailscale no device can be connected, and it says why", async () => {
+  await app.call("background.restart_host");
+  await app.closeWindow();
+  process.env.SHELLRUNNER_TAILSCALE = "missing";
+  try {
+    await app.open();
+    await expect(page().locator("[data-ws]").first()).toBeVisible();
+    await expect.poll(() => app.focused()).toBeTruthy();
+    await expect(dialog()).toHaveCount(0);
+    await page().getByRole("button", { name: "Settings" }).click();
+    await settingsTab("Devices");
+    const notice = dialog().locator("[data-tailscale]");
+    await expect(notice).toContainText("Tailscale is not installed on this computer");
+    await expect(notice.getByRole("button", { name: "Copy command" })).toBeVisible();
+    await expect(dialog().getByRole("button", { name: "Add a device" })).toBeDisabled();
+  } finally {
+    delete process.env.SHELLRUNNER_TAILSCALE;
+  }
 });

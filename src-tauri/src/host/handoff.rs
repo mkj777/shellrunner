@@ -41,7 +41,7 @@ impl Saved {
             0 => 0,
             _ => replay.windows(len).rposition(|w| w == self.tail)? + len,
         };
-        let mut screen = Screen::new(self.cols, self.rows);
+        let mut screen = Screen::local(self.cols, self.rows);
         let mut signals = screen.feed(self.snapshot.as_bytes());
         signals.extend(screen.feed(&replay[at..]));
         Some((screen, signals))

@@ -145,7 +145,8 @@ codex_start you can give a task to a Codex agent (OpenAI), for example to genera
 its result. The user's computers can form a group: list_agents then also names the other computers \
 and their agents with computer and operating system, and you can message them and read their \
 transcripts like the ones here. A Mac can build and test macOS and iOS apps: if your work needs \
-that and an agent runs on a Mac, you are free to ask it to build and test for you.";
+that and an agent runs on a Mac, you are free to ask it to build and test for you. With start_agent you open a new Claude session \
+yourself, here or on another computer, and give it its task.";
 
 fn agent_tools() -> Value {
     json!([
@@ -156,7 +157,7 @@ fn agent_tools() -> Value {
         },
         {
             "name": "send_message",
-            "description": "Sends a message to another agent (id or workspace name from list_agents) or to all agents of this computer, Codex agents included. Ids that start with @ are agents on another computer; if that computer is not reachable, nothing is sent. A working Claude gets it at the end of its turn; an idle one is woken up right away unless the user is typing in its pane (then it gets it with the next prompt). Codex gets it typed into its pane. Put everything the receiver needs into the message: it does not see your conversation.",
+            "description": "Sends a message to another agent (id or workspace name from list_agents) or to all agents of this computer, Codex agents included. Ids that start with @ are agents on another computer; if that computer is not reachable, nothing is sent. An idle agent starts on it right away, a working one gets it at the end of its turn. Codex gets it typed into its pane. Put everything the receiver needs into the message: it does not see your conversation.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -164,6 +165,21 @@ fn agent_tools() -> Value {
                     "message": {"type": "string"}
                 },
                 "required": ["to", "message"]
+            }
+        },
+        {
+            "name": "start_agent",
+            "description": "Opens a new Claude Code session that starts working on a task at once, on this computer or another one of the user's group, and returns its id for send_message. Put everything it needs into the task: it does not see your conversation.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "task": {"type": "string", "description": "Complete instructions for the new agent"},
+                    "computer": {"type": "string", "description": "Computer name from list_agents (default: this one)"},
+                    "folder": {"type": "string", "description": "Folder to work in, on that computer (default on this one: your folder; needed for another)"},
+                    "account": {"type": "string", "description": "Claude account, e.g. \"Claude 2\" (default: the one with the most room)"},
+                    "name": {"type": "string", "description": "Name of the new workspace"}
+                },
+                "required": ["task"]
             }
         },
         {
@@ -416,6 +432,33 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
         }
     };
 
+    let message = |text: &str| Message {
+        from: me.clone(),
+        from_account: if mine.kind.as_deref() == Some("codex") {
+            bus::account_name(Some(mine.account.as_deref().unwrap_or(".codex")))
+        } else {
+            bus::account_name(
+                mine.account
+                    .as_deref()
+                    .or(env("CLAUDE_CONFIG_DIR").as_deref()),
+            )
+        },
+        from_folder: tilde(
+            &mine
+                .cwd
+                .clone()
+                .or_else(|| {
+                    std::env::current_dir()
+                        .ok()
+                        .map(|d| d.to_string_lossy().into_owned())
+                })
+                .unwrap_or_default(),
+        ),
+        text: text.to_string(),
+        at: now(),
+        workspace: names.get(me).map(|n| n.workspace.clone()),
+        computer: None,
+    };
     match name {
         "list_agents" => {
             let mut you = mine.clone();
@@ -447,6 +490,28 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             }
             serde_json::to_string_pretty(&out).map_err(|e| e.to_string())
         }
+        "start_agent" => {
+            let task = args["task"].as_str().unwrap_or("").trim();
+            if task.is_empty() {
+                return Err("The task is empty.".into());
+            }
+            let arg = |key: &str| args[key].as_str().unwrap_or("").trim().to_string();
+            let computer = arg("computer");
+            let here = std::env::current_dir()
+                .map_err(|e| e.to_string())?
+                .to_string_lossy()
+                .into_owned();
+            let mut folder = arg("folder");
+            if folder.is_empty() && computer.is_empty() {
+                folder = here.clone();
+            }
+            let started = ask_host(
+                "agents.start",
+                json!({"computer": computer, "folder": folder, "here": here,
+                    "account": arg("account"), "name": arg("name"), "message": message(task)}),
+            )?;
+            serde_json::to_string_pretty(&started).map_err(|e| e.to_string())
+        }
         "send_message" => {
             let to = args["to"].as_str().unwrap_or("");
             let text = args["message"].as_str().unwrap_or("").trim();
@@ -468,33 +533,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             if targets.is_empty() && remote.is_none() {
                 return Err("No other agents run in shellrunner right now.".into());
             }
-            let msg = Message {
-                from: me.clone(),
-                from_account: if mine.kind.as_deref() == Some("codex") {
-                    bus::account_name(Some(mine.account.as_deref().unwrap_or(".codex")))
-                } else {
-                    bus::account_name(
-                        mine.account
-                            .as_deref()
-                            .or(env("CLAUDE_CONFIG_DIR").as_deref()),
-                    )
-                },
-                from_folder: tilde(
-                    &mine
-                        .cwd
-                        .clone()
-                        .or_else(|| {
-                            std::env::current_dir()
-                                .ok()
-                                .map(|d| d.to_string_lossy().into_owned())
-                        })
-                        .unwrap_or_default(),
-                ),
-                text: text.to_string(),
-                at: now(),
-                workspace: names.get(me).map(|n| n.workspace.clone()),
-                computer: None,
-            };
+            let msg = message(text);
             if let Some(to) = remote {
                 ask_host("agents.send", json!({"to": to, "message": msg}))?;
                 return Ok(format!("Sent to {to}. Answers arrive as messages to you."));
@@ -514,7 +553,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                 })
                 .collect();
             Ok(format!(
-                "Sent to {}. Idle agents are woken up right away (unless the user is typing in their pane), working ones get it at the end of their turn. Answers arrive as messages to you.",
+                "Sent to {}. Idle agents start on it right away, working ones get it at the end of their turn. Answers arrive as messages to you.",
                 sent.join(", ")
             ))
         }

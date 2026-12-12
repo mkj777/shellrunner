@@ -79,6 +79,30 @@ if (import.meta.env.DEV)
       state: () => app.host,
       call,
       focused: () => focusedTab(),
+      /** Draws a terminal from scratch, or only holds its cursor still. */
+      repaint(tab: string, scratch: boolean) {
+        const view = views.get(tab);
+        if (view?.kind !== "term") return;
+        view.term.options.cursorBlink = false;
+        if (!scratch) return;
+        // A change of size rebuilds this terminal's picture and leaves the others alone.
+        const { cols, rows } = view.term;
+        view.term.resize(cols, rows + 1);
+        view.term.resize(cols, rows);
+      },
+      view(tab: string) {
+        const view = views.get(tab);
+        if (view?.kind !== "term") return null;
+        const b = view.term.buffer.active;
+        const lines: string[] = [];
+        for (let i = b.viewportY; i < b.viewportY + view.term.rows; i++) {
+          const line = b.getLine(i);
+          const text = line?.translateToString(false) ?? "";
+          if (line?.isWrapped && lines.length) lines[lines.length - 1] += text;
+          else lines.push(text);
+        }
+        return { cols: view.term.cols, rows: view.term.rows, lines: lines.map((l) => l.trimEnd()) };
+      },
       screen(tab: string, lines = 40): string {
         const view = views.get(tab);
         if (view?.kind !== "term") return "";

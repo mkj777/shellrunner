@@ -322,7 +322,7 @@ impl Core {
                         peer.state = data;
                         self.peers_dirty = true;
                     }
-                    "notify" | "message" | "delivered" => {
+                    "notify" => {
                         if data["tab"].is_string() {
                             rename(&mut data["tab"], id);
                         }

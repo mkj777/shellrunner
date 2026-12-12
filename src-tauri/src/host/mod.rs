@@ -102,7 +102,7 @@ impl Term {
     fn new() -> Term {
         Term {
             pty: None,
-            screen: Screen::new(COLS, ROWS),
+            screen: Screen::local(COLS, ROWS),
             tail: Vec::new(),
             input: Input::default(),
             ready: false,
@@ -346,7 +346,7 @@ impl Core {
                 signals
             }
             None => {
-                term.screen = Screen::new(held.cols, held.rows);
+                term.screen = Screen::local(held.cols, held.rows);
                 term.screen.feed(&held.replay)
             }
         };
@@ -763,16 +763,27 @@ impl Core {
         let Some(term) = self.terms.get_mut(tab) else {
             return;
         };
-        if let Some(next) = term.input.ready(now) {
-            let valid = pane.is_some_and(|p| {
-                if next.drop_if_typed {
-                    p.status == "idle" && term.handover.is_none()
-                } else {
-                    p.kind.as_deref() == Some("codex") && p.status != "ended"
-                }
+        if let Some(next) = term.input.waiting() {
+            let ended = pane.as_ref().is_none_or(|p| {
+                p.status == "ended" || !next.wake && p.kind.as_deref() != Some("codex")
             });
-            if let Some(line) = term.input.take(valid, now) {
-                term.write(&line);
+            if ended || (next.wake && !self.bus.has_messages(tab)) {
+                term.input.discard();
+            } else {
+                let free = !next.wake
+                    || pane
+                        .as_ref()
+                        .is_some_and(|p| p.status == "idle" && term.handover.is_none());
+                // Claude gets a wake line only into an input box that shows, never into a menu.
+                let empty = match term.screen.input_empty() {
+                    None if next.wake => Some(false),
+                    shown => shown,
+                };
+                if free && term.input.ready(now, empty).is_some() {
+                    if let Some(line) = term.input.take(now) {
+                        term.write(&line);
+                    }
+                }
             }
         }
         if term.input.enter_due(now) {

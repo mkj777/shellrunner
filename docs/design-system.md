@@ -72,6 +72,8 @@ cursor bar, keyboard focus is a lime outline (`focus-ring`), disabled is faded a
 
 - **Sidebar:** full-width sections (limits, workspaces, other computers, detached, update) separated
   by 1 px lines. No cards. Rows span the whole width.
+  Every workspace and detached row has a second, muted line with its repository or "No repository".
+  Dragging a workspace shows a 2 px accent line where it lands.
 - **Settings:** a dialog with vertical tabs: General, Accounts, Devices, Sync, Shortcuts. One
   `SettingRow` per setting, rows separated by lines, no cards.
 - **Window:** 12 px radius, 1 px border; maximized without either.

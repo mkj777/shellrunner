@@ -124,10 +124,7 @@ async fn agents_find_each_other_and_an_idle_one_is_woken() {
     let sent = h.tool(&a, "send_message", json!({"to": b, "message": "ping-42"}));
     assert!(sent.starts_with("Sent to"), "{sent}");
     expect_text(&mut c, &b, "New message from api").await;
-    assert!(c
-        .events
-        .iter()
-        .any(|e| e["event"] == "message" && e["data"]["text"] == "ping-42"));
+    assert!(!c.events.iter().any(|e| e["event"] == "message"));
 
     let transcript = h.tool(&b, "read_agent_transcript", json!({"agent": a}));
     assert!(transcript.contains("hello from the fake"), "{transcript}");
@@ -316,25 +313,15 @@ async fn claude_gives_codex_a_task_and_is_told_when_it_ends() {
     let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {"name": "codex_start", "arguments": {"task": "draw a cat", "folder": folder}}});
     writeln!(server.stdin.as_mut().unwrap(), "{call}").unwrap();
-    let told = |c: &shellrunner_lib::proto::Client| {
-        c.events.iter().any(|e| {
-            e["event"] == "message"
-                && e["data"]["text"]
-                    .as_str()
-                    .is_some_and(|t| t.contains("is done"))
-        })
-    };
-    assert!(c.wait(Duration::from_secs(30), told).await);
-    let text = c
-        .events
-        .iter()
-        .find_map(|e| {
-            e["data"]["text"]
-                .as_str()
-                .filter(|t| t.contains("Codex job"))
-        })
-        .unwrap()
-        .to_string();
+    let mut told = String::new();
+    for _ in 0..150 {
+        told = h.tool(&tab, "read_messages", json!({}));
+        if told.contains("is done") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let text = told[told.find("Codex job").expect(&told)..].to_string();
     let _ = server.kill();
     let _ = server.wait();
 
@@ -362,4 +349,183 @@ async fn a_codex_task_whose_process_dies_counts_as_finished_with_a_reason() {
     assert!(!result.contains("still running"), "{result}");
     assert!(result.contains("without a final message"), "{result}");
     assert!(result.contains("not reachable"), "{result}");
+}
+
+#[tokio::test]
+async fn keys_that_leave_no_text_do_not_hold_a_message_back() {
+    let mut h = two_accounts();
+    h.run();
+    let mut c = h.connect().await;
+    consent(&mut c).await;
+    let (_, a) = claude_in(&h, &mut c).await;
+    let (_, b) = claude_in(&h, &mut c).await;
+    until(&mut c, "idle", |s| s["tabs"][&b]["status"] == "idle").await;
+    for key in ["\x1b[Z", "\x1b[C", "\x1b[D", "\x7f", "\x1b"] {
+        c.request("term.input", json!({"tab": b, "data": key, "user": true}))
+            .await
+            .unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    h.tool(&a, "send_message", json!({"to": b, "message": "now"}));
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        expect_text(&mut c, &b, "New message from"),
+    )
+    .await
+    .expect("the agent starts at once");
+    assert!(!c.events.iter().any(|e| e["event"] == "message"));
+    assert_eq!(state(&mut c).await["tabs"][&b]["waiting"], false);
+}
+
+#[tokio::test]
+async fn a_message_to_a_busy_agent_starts_it_once_it_is_idle() {
+    let mut h = two_accounts();
+    h.run();
+    let mut c = h.connect().await;
+    consent(&mut c).await;
+    let (_, a) = claude_in(&h, &mut c).await;
+    let (_, b) = claude_in(&h, &mut c).await;
+    until(&mut c, "idle", |s| s["tabs"][&b]["status"] == "idle").await;
+    type_line(&mut c, &b, "work on it").await;
+    until(&mut c, "busy", |s| s["tabs"][&b]["status"] == "working").await;
+    h.tool(&a, "send_message", json!({"to": b, "message": "then this"}));
+    until(&mut c, "idle again", |s| s["tabs"][&b]["status"] == "idle").await;
+    assert!(h
+        .tool(&b, "read_messages", json!({}))
+        .contains("No new messages"));
+}
+
+fn started(h: &Host) -> Vec<Value> {
+    h.claude_calls()
+        .into_iter()
+        .filter(|c| {
+            c["args"][0]
+                .as_str()
+                .is_some_and(|a| a.contains("New task"))
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn an_agent_starts_another_one_with_a_task() {
+    let mut h = two_accounts();
+    h.run();
+    let mut c = h.connect().await;
+    consent(&mut c).await;
+    let (_, a) = claude_in(&h, &mut c).await;
+    let folder = h.work().join("project with space");
+    std::fs::create_dir_all(&folder).unwrap();
+
+    let out = h.tool(
+        &a,
+        "start_agent",
+        json!({"task": "build \"it\"; $now `please`", "folder": folder, "account": "Claude 2", "name": "ios"}),
+    );
+    let new: Value = serde_json::from_str(&out).unwrap_or_else(|_| panic!("{out}"));
+    let id = new["id"].as_str().unwrap().to_string();
+    until(&mut c, "the new agent", |s| {
+        s["tabs"][&id]["agent"] == "claude"
+    })
+    .await;
+    let s = state(&mut c).await;
+    assert!(s["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|w| w["name"] == "ios"));
+    let calls = started(&h);
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0]["pane"], id.as_str());
+    assert!(calls[0]["config"].as_str().unwrap().ends_with(".claude2"));
+    assert!(calls[0]["cwd"]
+        .as_str()
+        .unwrap()
+        .ends_with("project with space"));
+    let context = std::fs::read_to_string(h.context_log_path()).unwrap_or_default();
+    assert!(
+        context.contains("build") && context.contains("please"),
+        "{context}"
+    );
+}
+
+#[tokio::test]
+async fn a_new_agent_is_not_started_without_folder_account_or_hooks() {
+    let mut h = two_accounts();
+    h.run();
+    let mut c = h.connect().await;
+    let (ws, shell) = workspace(&h, &mut c).await;
+    let _ = ws;
+    let without = h.tool(&shell, "start_agent", json!({"task": "x"}));
+    assert!(without.contains("hooks"), "{without}");
+    consent(&mut c).await;
+    let before = state(&mut c).await["workspaces"].as_array().unwrap().len();
+    for (args, expected) in [
+        (
+            json!({"task": "x", "folder": h.work().join("nowhere")}),
+            "folder",
+        ),
+        (json!({"task": "x", "account": "Nobody"}), "account"),
+        (json!({"task": "x", "computer": "Nowhere"}), "computer"),
+        (json!({"task": "  "}), "task"),
+    ] {
+        let out = h.tool(&shell, "start_agent", args);
+        assert!(out.contains(expected), "{expected}: {out}");
+    }
+    let after = state(&mut c).await["workspaces"].as_array().unwrap().len();
+    assert_eq!(before, after);
+    assert!(started(&h).is_empty());
+}
+
+#[tokio::test]
+async fn a_message_is_never_typed_into_an_open_menu() {
+    let mut h = two_accounts();
+    h.run();
+    let mut c = h.connect().await;
+    consent(&mut c).await;
+    let (_, a) = claude_in(&h, &mut c).await;
+    let (_, b) = claude_in(&h, &mut c).await;
+    until(&mut c, "idle", |s| s["tabs"][&b]["status"] == "idle").await;
+    type_line(&mut c, &b, "menu").await;
+    expect_text(&mut c, &b, "Select model").await;
+    h.tool(&a, "send_message", json!({"to": b, "message": "later"}));
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let shown = c.request("term.text", json!({"tab": b})).await.unwrap();
+    assert!(!shown.to_string().contains("New message"), "{shown}");
+    type_line(&mut c, &b, "").await;
+    expect_text(&mut c, &b, "New message from").await;
+}
+
+#[tokio::test]
+async fn a_new_agent_gets_the_trust_another_account_has_for_the_folder() {
+    let mut h = two_accounts();
+    let trusted = h.work().join("trusted");
+    let unknown = h.work().join("unknown");
+    std::fs::create_dir_all(&trusted).unwrap();
+    std::fs::create_dir_all(&unknown).unwrap();
+    let key = trusted.to_string_lossy().replace('\\', "/");
+    let config = json!({"projects": {key.as_str(): {"hasTrustDialogAccepted": true}}});
+    std::fs::write(h.home().join(".claude.json"), config.to_string()).unwrap();
+    h.run();
+    let mut c = h.connect().await;
+    consent(&mut c).await;
+    let (_, shell) = workspace(&h, &mut c).await;
+
+    let out = h.tool(
+        &shell,
+        "start_agent",
+        json!({"task": "x", "folder": trusted, "account": "Claude 2"}),
+    );
+    assert!(!out.contains("trust"), "{out}");
+    let theirs = std::fs::read_to_string(h.home().join(".claude2/.claude.json")).unwrap();
+    assert!(theirs.contains("hasTrustDialogAccepted"), "{theirs}");
+
+    let out = h.tool(
+        &shell,
+        "start_agent",
+        json!({"task": "x", "folder": unknown}),
+    );
+    let new: Value = serde_json::from_str(&out).unwrap_or_else(|_| panic!("{out}"));
+    assert!(new["note"].as_str().unwrap().contains("trust"), "{out}");
+    let id = new["id"].as_str().unwrap().to_string();
+    assert_eq!(state(&mut c).await["tabs"][&id]["waiting"], true);
 }

@@ -92,6 +92,40 @@ fn remote_host() -> Host {
     h
 }
 
+#[tokio::test]
+async fn the_computer_says_whether_tailscale_is_ready_before_anything_connects() {
+    for (set, expected) in [("", "ready"), ("off", "off"), ("missing", "missing")] {
+        let mut h = Host::dirs()
+            .env("SHELLRUNNER_REMOTE_BIND", "127.0.0.1")
+            .env("SHELLRUNNER_TAILSCALE", set);
+        h.run();
+        let mut c = h.connect().await;
+        let status = c.request("tailscale.status", json!({})).await.unwrap();
+        assert_eq!(status["state"], expected, "{status}");
+        assert!(
+            status["install"].as_str().unwrap().contains("ailscale"),
+            "{status}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_missing_tailscale_is_named_but_does_not_count_as_something_to_set_up() {
+    let mut h = Host::dirs().env("SHELLRUNNER_TAILSCALE", "missing");
+    h.run();
+    let mut c = h.connect().await;
+    let status = c.request("setup.status", json!({})).await.unwrap();
+    let all = status["requirements"].as_array().unwrap();
+    let find = |name: &str| {
+        all.iter()
+            .find(|r| r["name"].as_str().unwrap().starts_with(name))
+            .unwrap()
+    };
+    assert_eq!(find("Tailscale")["found"], false, "{status}");
+    assert_eq!(find("Tailscale")["optional"], true, "{status}");
+    assert_eq!(find("Git")["optional"], false, "{status}");
+}
+
 /// Returns the address and a fresh code for one more device.
 async fn pairing(c: &mut shellrunner_lib::proto::Client) -> (String, String) {
     let p = invite(c).await;

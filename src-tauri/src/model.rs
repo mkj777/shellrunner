@@ -509,6 +509,26 @@ mod tests {
     }
 
     #[test]
+    fn workspaces_move_but_never_past_the_pinned_ones() {
+        let mut l = Layout::default();
+        let [a, b, c] = [0; 3].map(|_| l.create_workspace(term(HOME), "").0);
+        let order = |l: &Layout| {
+            l.workspaces
+                .iter()
+                .map(|w| w.id.clone())
+                .collect::<Vec<_>>()
+        };
+        l.move_workspace(&c, 0).unwrap();
+        assert_eq!(order(&l), [c.clone(), a.clone(), b.clone()]);
+        l.move_workspace(&c, 9).unwrap();
+        assert_eq!(order(&l), [a.clone(), b.clone(), c.clone()]);
+        l.pin(&b, true).unwrap();
+        l.move_workspace(&c, 0).unwrap();
+        assert_eq!(order(&l), [b, c, a]);
+        assert!(l.move_workspace("none", 0).is_err());
+    }
+
+    #[test]
     fn closing_the_last_tab_closes_pane_and_workspace() {
         let mut l = Layout::default();
         let (ws, a) = l.create_workspace(term(HOME), "");

@@ -6,8 +6,11 @@ use crate::bus;
 use crate::model::{Dir, Kind, Node, Tab};
 use crate::proto::{Frame, VERSION};
 
+const TAILSCALE_WINDOWS: &str = "winget install Tailscale.Tailscale";
+const TAILSCALE_MAC: &str = "brew install --cask tailscale";
+
 /// What a paired phone may do.
-const REMOTE: [&str; 31] = [
+const REMOTE: [&str; 32] = [
     "hello",
     "state",
     "term.attach",
@@ -38,6 +41,7 @@ const REMOTE: [&str; 31] = [
     "group.leave",
     "peer.agents",
     "peer.deliver",
+    "peer.start",
     "peer.transcript",
 ];
 
@@ -100,11 +104,17 @@ impl Core {
         if !remote && ["sync.compare", "sync.entry", "sync.apply"].contains(&method.as_str()) {
             return self.sync_by_hand(client, message);
         }
-        if !remote && ["agents.list", "agents.send", "agents.read"].contains(&method.as_str()) {
+        if !remote
+            && ["agents.list", "agents.send", "agents.read", "agents.start"]
+                .contains(&method.as_str())
+        {
             return self.ask_others(client, message);
         }
         if !remote && ["setup.consent", "setup.remove"].contains(&method.as_str()) {
             return self.change_setup(client, message);
+        }
+        if !remote && method == "tailscale.status" {
+            return self.tailscale_status(client, message);
         }
         if !remote && method == "sync.now" {
             return self.sync_now(Some((client, message)));
@@ -126,6 +136,22 @@ impl Core {
         if failed_hello {
             self.clients.remove(&client);
         }
+    }
+
+    /// Asks Tailscale off the host's loop, which must not wait for another program.
+    fn tailscale_status(&self, client: u64, request: Value) {
+        let Some(out) = self.clients.get(&client).map(|c| c.out.clone()) else {
+            return;
+        };
+        let install = if cfg!(windows) {
+            TAILSCALE_WINDOWS
+        } else {
+            TAILSCALE_MAC
+        };
+        self.runtime.spawn_blocking(move || {
+            let status = json!({"state": super::remote::tailscale_state(), "install": install});
+            let _ = out.send(Frame::Json(json!({"id": request["id"], "ok": status})));
+        });
     }
 
     pub(super) fn answer(&self, client: u64, request: Value, result: Result<Value, String>) {
@@ -174,6 +200,7 @@ impl Core {
                     "name": t.name,
                     "label": self.layout.label(id, &self.home),
                     "cwd": t.cwd,
+                    "repo": crate::repo::github(&t.cwd),
                     "url": t.url,
                     "agent": agent,
                     "status": term.map(|x| x.status.as_str()).filter(|s| !s.is_empty()),
@@ -315,7 +342,7 @@ impl Core {
         })
     }
 
-    fn create_workspace(&mut self, params: &Value) -> Result<Value, String> {
+    pub(super) fn create_workspace(&mut self, params: &Value) -> Result<Value, String> {
         let account = params["account"]
             .as_str()
             .map(str::to_owned)
@@ -399,7 +426,8 @@ impl Core {
 
     fn setup_status(&self) -> Value {
         let found = |names: &[&str]| names.iter().any(|n| crate::shells::on_path(n).is_some());
-        let requirement = |name: &str, found: bool, install: &str| json!({"name": name, "found": found, "install": install});
+        let requirement = |name: &str, found: bool, install: &str| json!({"name": name, "found": found, "install": install, "optional": false});
+        let optional = |name: &str, found: bool, install: &str| json!({"name": name, "found": found, "install": install, "optional": true});
         #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
         let mut requirements = if cfg!(windows) {
             vec![
@@ -418,15 +446,15 @@ impl Core {
                     found(&["claude.exe", "claude.cmd", "claude.ps1"]),
                     "irm https://claude.ai/install.ps1 | iex",
                 ),
-                requirement(
+                optional(
                     "Codex (optional)",
                     crate::codex::codex_exe().is_some(),
                     "winget install OpenAI.Codex",
                 ),
-                requirement(
-                    "Tailscale (optional, for the iPhone)",
-                    found(&["tailscale.exe"]),
-                    "winget install Tailscale.Tailscale",
+                optional(
+                    "Tailscale (only to connect devices)",
+                    super::remote::tailscale_installed(),
+                    TAILSCALE_WINDOWS,
                 ),
             ]
         } else {
@@ -437,15 +465,15 @@ impl Core {
                     found(&["claude"]),
                     "curl -fsSL https://claude.ai/install.sh | bash",
                 ),
-                requirement(
+                optional(
                     "Codex (optional)",
                     found(&["codex"]),
                     "brew install --cask codex",
                 ),
-                requirement(
-                    "Tailscale (optional, for the iPhone)",
-                    found(&["tailscale"]),
-                    "brew install --cask tailscale",
+                optional(
+                    "Tailscale (only to connect devices)",
+                    super::remote::tailscale_installed(),
+                    TAILSCALE_MAC,
                 ),
             ]
         };
@@ -708,7 +736,7 @@ impl Core {
                 self.save_settings();
                 ok
             }
-            "peer.agents" | "peer.deliver" | "peer.transcript" => {
+            "peer.agents" | "peer.deliver" | "peer.transcript" | "peer.start" => {
                 self.answer_peer(client, method, p)
             }
             "term.resize" => {

@@ -1,15 +1,34 @@
 use std::collections::VecDeque;
 
-/// Seconds without a keystroke before shellrunner types into a terminal.
-pub const QUIET: f64 = 15.0;
+/// Seconds after a keystroke until the screen shows what it did.
+pub const SETTLE: f64 = 1.0;
 const ENTER_AFTER: f64 = 0.3;
 const NEXT_AFTER: f64 = 1.5;
+/// How long a line that is not a wake line waits after a key: its program may
+/// be asking something, which the screen does not give away.
+const TYPING_QUIET: f64 = 15.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Queued {
     pub line: String,
     pub at: f64,
-    pub drop_if_typed: bool,
+    /// A line that only wakes an agent; its hooks bring the messages.
+    pub wake: bool,
+}
+
+/// Whether keys can have put text into an input. Keys that only move, delete or switch cannot.
+/// Up and down can: they bring back earlier prompts.
+fn writes(data: &str) -> bool {
+    match data.strip_prefix('\x1b') {
+        Some(rest) => {
+            let arrow = rest.len() == 2 && (rest.starts_with('[') || rest.starts_with('O'));
+            if arrow {
+                return rest.ends_with(['A', 'B']);
+            }
+            rest.starts_with("[200~")
+        }
+        None => data.chars().any(|c| !c.is_control()),
+    }
 }
 
 /// What the user typed into one terminal and what waits to be typed for them.
@@ -25,53 +44,63 @@ pub struct Input {
 impl Input {
     pub fn typed(&mut self, data: &str, now: f64) {
         self.last = now;
-        let new_line = data.ends_with("\x1b\r");
-        self.draft = new_line || !data.ends_with(['\r', '\x03']);
+        if self.enter_at.take().is_some() {
+            self.draft = true;
+        }
+        if data.ends_with("\x1b\r") {
+            self.draft = true;
+        } else if data.ends_with(['\r', '\x03']) {
+            self.draft = false;
+        } else if writes(data) {
+            self.draft = true;
+        }
     }
 
     pub fn has_draft(&self) -> bool {
         self.draft
     }
 
-    /// Whether the input is empty and untouched since `since`.
-    pub fn can_wake(&self, since: f64) -> bool {
-        !self.draft && self.last < since
-    }
-
-    pub fn queue(&mut self, line: &str, drop_if_typed: bool, now: f64) {
-        let line = line
+    pub fn queue(&mut self, line: &str, wake: bool, now: f64) {
+        let line: String = line
             .chars()
             .map(|c| if c.is_control() { ' ' } else { c })
             .collect();
+        if wake && self.queue.iter().any(|q| q.wake) {
+            return;
+        }
         self.queue.push_back(Queued {
             line,
             at: now,
-            drop_if_typed,
+            wake,
         });
     }
 
-    /// The next line, once the input is free for it.
-    pub fn ready(&mut self, now: f64) -> Option<Queued> {
-        while self
-            .queue
-            .front()
-            .is_some_and(|q| q.drop_if_typed && self.last > q.at)
-        {
-            self.queue.pop_front();
-        }
-        let free = !self.draft && now >= self.last + QUIET && now >= self.free_at;
-        if !free || self.enter_at.is_some() {
+    pub fn waiting(&self) -> Option<&Queued> {
+        self.queue.front()
+    }
+
+    pub fn discard(&mut self) {
+        self.queue.pop_front();
+    }
+
+    /// The next line, once the input is free for it. `empty` is what the screen
+    /// shows of the input, if it shows one; else the keys typed decide.
+    pub fn ready(&mut self, now: f64, empty: Option<bool>) -> Option<Queued> {
+        let free = empty.unwrap_or(!self.draft);
+        let quiet = match self.queue.front() {
+            Some(next) if !next.wake => TYPING_QUIET,
+            _ => SETTLE,
+        };
+        let settled = now >= self.last + quiet && now >= self.free_at;
+        if !free || !settled || self.enter_at.is_some() {
             return None;
         }
         self.queue.front().cloned()
     }
 
     /// Removes the next line; `Some` is to be typed, followed by Enter.
-    pub fn take(&mut self, valid: bool, now: f64) -> Option<String> {
+    pub fn take(&mut self, now: f64) -> Option<String> {
         let next = self.queue.pop_front()?;
-        if !valid {
-            return None;
-        }
         self.enter_at = Some(now + ENTER_AFTER);
         Some(next.line)
     }
@@ -82,6 +111,7 @@ impl Input {
         }
         self.enter_at = None;
         self.free_at = now + NEXT_AFTER;
+        self.draft = false;
         true
     }
 }
@@ -90,33 +120,93 @@ impl Input {
 mod tests {
     use super::*;
 
-    #[test]
-    fn nothing_is_typed_into_a_draft() {
+    fn queued() -> Input {
         let mut i = Input::default();
-        i.typed("hal", 100.0);
-        i.queue("wake up", false, 101.0);
-        assert!(i.has_draft());
-        assert_eq!(i.ready(1000.0), None);
-        i.typed("\r", 1000.0);
-        assert_eq!(i.ready(1000.0 + QUIET - 1.0), None);
-        assert!(i.ready(1000.0 + QUIET).is_some());
+        i.queue("wake", true, 0.0);
+        i
     }
 
     #[test]
-    fn a_wake_line_is_dropped_when_the_user_types_first() {
+    fn a_line_waits_until_the_screen_has_caught_up_with_the_keys() {
+        let mut i = queued();
+        i.typed("x", 100.0);
+        assert_eq!(i.ready(100.0 + SETTLE / 2.0, Some(true)), None);
+        assert!(i.ready(100.0 + SETTLE, Some(true)).is_some());
+    }
+
+    #[test]
+    fn a_line_for_codex_waits_longer_after_a_key_as_it_may_ask_something() {
         let mut i = Input::default();
-        i.queue("wake", true, 10.0);
-        i.typed("\x03", 11.0);
-        assert_eq!(i.ready(100.0), None);
-        assert!(!i.has_draft());
+        i.queue("message", false, 0.0);
+        assert!(i.ready(100.0, None).is_some());
+        i.typed("\x1b[B\r", 100.0);
+        assert_eq!(i.ready(100.0 + TYPING_QUIET - 1.0, None), None);
+        assert!(i.ready(100.0 + TYPING_QUIET, None).is_some());
+    }
+
+    #[test]
+    fn the_screen_decides_whether_the_input_is_empty() {
+        let mut i = queued();
+        assert_eq!(i.ready(10.0, Some(false)), None);
+        i.typed("half a sentence", 10.0);
+        assert!(i.ready(20.0, Some(true)).is_some());
+    }
+
+    #[test]
+    fn without_an_input_on_the_screen_the_keys_decide() {
+        let mut i = queued();
+        i.typed("hal", 100.0);
+        assert_eq!(i.ready(1000.0, None), None);
+        i.typed("\r", 1000.0);
+        assert!(i.ready(1000.0 + SETTLE, None).is_some());
+    }
+
+    #[test]
+    fn keys_that_only_move_delete_or_switch_leave_no_text() {
+        for key in [
+            "\x1b", "\x1b[Z", "\t", "\x7f", "\x08", "\x1b[C", "\x1b[D", "\x1bOC", "\x1b[H",
+            "\x1b[F", "\x1b[3~", "\x1b[5~", "\x1b[6~", "\x1bOP", "\x1b[15~", "\x0c",
+        ] {
+            let mut i = Input::default();
+            i.typed(key, 1.0);
+            assert!(!i.has_draft(), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn typing_pasting_and_the_history_keys_leave_text() {
+        for key in [
+            "a",
+            "ä",
+            " ",
+            "two words",
+            "\x1b[200~pasted\x1b[201~",
+            "\x1b[A",
+            "\x1b[B",
+            "\x1bOA",
+        ] {
+            let mut i = Input::default();
+            i.typed(key, 1.0);
+            assert!(i.has_draft(), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn a_key_between_the_line_and_its_enter_cancels_the_enter() {
+        let mut i = queued();
+        assert!(i.ready(10.0, Some(true)).is_some());
+        assert!(i.take(10.0).is_some());
+        i.typed("q", 10.1);
+        assert!(!i.enter_due(11.0));
+        assert!(i.has_draft());
     }
 
     #[test]
     fn enter_follows_the_line_separately() {
         let mut i = Input::default();
         i.queue("a\nb", false, 0.0);
-        assert!(i.ready(100.0).is_some());
-        assert_eq!(i.take(true, 100.0).as_deref(), Some("a b"));
+        assert!(i.ready(100.0, None).is_some());
+        assert_eq!(i.take(100.0).as_deref(), Some("a b"));
         assert!(!i.enter_due(100.1));
         assert!(i.enter_due(100.4));
         assert!(!i.enter_due(100.5));
@@ -128,15 +218,14 @@ mod tests {
         i.typed("first line", 1.0);
         i.typed("\x1b\r", 2.0);
         assert!(i.has_draft());
-        assert_eq!(i.ready(1000.0), None);
+        assert_eq!(i.ready(1000.0, None), None);
     }
 
     #[test]
-    fn waking_needs_an_untouched_input() {
-        let mut i = Input::default();
-        assert!(i.can_wake(5.0));
-        i.typed("x\r", 6.0);
-        assert!(!i.can_wake(5.0));
-        assert!(i.can_wake(7.0));
+    fn several_messages_wake_once() {
+        let mut i = queued();
+        i.queue("again", true, 1.0);
+        assert!(i.take(10.0).is_some());
+        assert_eq!(i.waiting(), None);
     }
 }

@@ -32,7 +32,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `host/peers.rs`, `peers.rs` | The link to each other computer of the group, their terminals in the window's state, forwarding. |
 | `host/sync.rs`, `sync.rs`, `inventory.rs`, `codex_config.rs` | Setup sync: when it runs, what is offered, comparing and writing; what stays and how an entry is shown. |
 | `proto.rs` | The protocol between host and clients; its version. |
-| `bridge.rs` | The window's side: starts the host if needed and forwards messages. |
+| `bridge.rs` | The window's side: starts the host if needed and forwards messages and output on one channel, so their order holds. |
 | `spawn.rs` | Starts the host from its own copy, outside the window's process group and job. |
 | `autostart.rs` | Start at login: the `Run` registry key on Windows, a LaunchAgent on macOS. |
 | `window.rs`, `sleep.rs` | macOS: the menu with Cmd+W for tabs; the switch that keeps the MacBook awake with its lid closed and its screen on (`pmset disablesleep` plus a detached `caffeinate -d -i`). |
@@ -98,14 +98,22 @@ On every change the host sends the whole state.
 queries itself, so programs work without a window. On attach it sends a snapshot (history, screen,
 modes) and then the live output. Only the window sets the size.
 
+The host's screen only takes whole sequences and characters; the start of one waits for its rest and
+goes at the end of a snapshot, so a window drawn anew in the middle of the output loses nothing.
+vt100 cuts rows off when a terminal narrows, so a change of size writes history and screen again at
+the new size, which wraps lines the way the window does. A higher Windows terminal takes no rows back
+from the history, as ConPTY paints it anew from its own first row.
+
+A browser allows only about 16 WebGL contexts and takes the oldest away, after which that terminal
+stays blank for a moment and then draws the slow way, so only a terminal on screen holds one.
+
 **Restore:** the layout, folders, names and each agent's session are saved as they change. After a
 reboot or a host restart each terminal starts in its folder; where an agent ran, the host types
 `claude --resume <id>` or `codex resume <id>` without a prompt, with the same account. If the
 folder or transcript is gone, the terminal says why.
 
 **Waiting terminals:** a terminal is marked when its agent finishes a turn or hits a limit, when
-the title spinner stops, on bell, OSC 9 or OSC 777 and when a message arrives, unless a window is
-looking at it. Focus or input clears the mark.
+the title spinner stops and on bell, OSC 9 or OSC 777, unless a window is looking at it. Focus or input clears the mark.
 
 ## Agents and handover
 
@@ -125,15 +133,21 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   and note; an inbox per terminal; events for the host. A helper that lost the variables (Codex)
   finds its terminal through its parent processes. Codex has no hooks: the host finds it by its
   process and reads its session id from its session files.
-- **Messages:** a working Claude gets a message at the end of its turn, an idle one is woken by a
-  typed line if its input is empty and untouched since it went idle, and not within 15 seconds of
-  the last keystroke. Codex gets the whole message typed. The window shows it on the receiving
-  terminal.
-- **MCP tools:** `list_agents`, `send_message`, `read_messages`, `read_agent_transcript`,
+- **Messages:** a working Claude gets a message at the end of its turn, an idle one is woken at once
+  by a typed line and its hooks bring the message. Whether its input is empty is read from the
+  input box on the terminal's screen, where faint and grey text is a suggestion; without such a box,
+  as with an open menu, nothing is typed. For Codex the typed keys decide. Text typed and not sent keeps the line waiting. Codex gets the whole
+  message typed, and not within 15 seconds of the last keystroke, as it may be asking for an
+  approval.
+- **Starting agents:** `start_agent` asks the host (`agents.start`, on another computer
+  `peer.start`), which opens a workspace, puts the task into the new pane's inbox and runs
+  `claude '[shellrunner] New task from …'`. It starts nothing without the hooks. Trust in the folder is taken over from another
+  account; if none has it, the answer says so and the terminal is marked as waiting.
+- **MCP tools:** `list_agents`, `start_agent`, `send_message`, `read_messages`, `read_agent_transcript`,
   `hand_over`, `codex_start`, `codex_result`.
 - **Agents of other computers:** the helper asks its own host (`agents.list`, `agents.send`,
   `agents.read`), which asks the other computers of the group (`peer.agents`, `peer.deliver`,
-  `peer.transcript`). Their ids are written `@<computer>/<pane>`. The receiving host names the sender
+  `peer.transcript`, `peer.start`). Their ids are written `@<computer>/<pane>`. The receiving host names the sender
   from the proven device id, strips control characters, puts the message into its own bus and
   refuses both while "Agents of other computers" is off. Nothing is queued for a computer that is
   away, and nothing is passed on to a third one.
@@ -161,6 +175,9 @@ The forecast pools what is left of every account's 7-day limit and burns it at t
 current windows.
 
 ## Remote control
+
+Before anything connects, the window asks with `tailscale.status` whether Tailscale is ready, not
+running or not installed.
 
 Off by default. The host listens only on the computer's Tailscale address (port 47615; dev builds 47616); while
 that address is not there, it tries again every 30 seconds. Connections with an `Origin` header
@@ -263,7 +280,7 @@ links, and what the Codex app sets up in `config.toml`.
 
 Debug builds take these variables for tests: `SHELLRUNNER_DATA`, `SHELLRUNNER_HOME`,
 `SHELLRUNNER_NO_PROFILE`, `SHELLRUNNER_REMOTE_BIND`, `SHELLRUNNER_USAGE_URL`,
-`SHELLRUNNER_CODEX_USAGE_URL`.
+`SHELLRUNNER_CODEX_USAGE_URL`, `SHELLRUNNER_TAILSCALE` (`off` or `missing`).
 
 ## Updates and releases
 

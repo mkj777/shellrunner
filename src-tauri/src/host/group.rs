@@ -212,7 +212,7 @@ async fn find(code: String, me: Value) -> Result<(String, Value), String> {
         .await
         .map_err(|e| e.to_string())?;
     if addresses.is_empty() {
-        return Err("No other computer is online in your Tailscale network".into());
+        return Err("No other computer is online with your Tailscale account".into());
     }
     let mut tries = tokio::task::JoinSet::new();
     for address in addresses {

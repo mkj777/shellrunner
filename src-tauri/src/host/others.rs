@@ -35,6 +35,7 @@ impl Core {
         let params = request["params"].clone();
         match request["method"].as_str() {
             Some("agents.list") => self.list_others(client, request),
+            Some("agents.start") => self.start_somewhere(client, request),
             Some("agents.send") => {
                 let asked = there(params["to"].as_str().unwrap_or(""));
                 self.ask_one(
@@ -56,6 +57,124 @@ impl Core {
                 );
             }
         }
+    }
+
+    /// Starts an agent here, or has the named computer of the group start one.
+    fn start_somewhere(&mut self, client: u64, request: Value) {
+        let mut params = request["params"].clone();
+        let name = params["computer"].as_str().unwrap_or("").trim().to_string();
+        let group = &self.devices.group;
+        let peer = group
+            .members
+            .iter()
+            .filter(|m| m.id != group.me && m.computer())
+            .map(|m| m.id.clone())
+            .find(|id| self.member_name(id).eq_ignore_ascii_case(&name));
+        let own = peer.is_none() && name.eq_ignore_ascii_case(&self.computer_name());
+        if name.is_empty() || own {
+            if params["folder"]
+                .as_str()
+                .is_none_or(|f| f.trim().is_empty())
+            {
+                params["folder"] = params["here"].clone();
+            }
+            let result = serde_json::from_value(params["message"].clone())
+                .map_err(|_| "No task".to_string())
+                .and_then(|message| self.start_agent(&params, message));
+            return self.answer(client, request, result);
+        }
+        let link = peer
+            .ok_or_else(|| format!("There is no computer {name:?}. See list_agents."))
+            .and_then(|peer| {
+                self.online_links()
+                    .into_iter()
+                    .find(|(id, _)| *id == peer)
+                    .ok_or_else(|| {
+                        "That computer is not reachable. Nothing was started.".to_string()
+                    })
+            });
+        let (peer, link) = match link {
+            Ok(found) => found,
+            Err(e) => return self.answer(client, request, Err(e)),
+        };
+        let answer = link.request("peer.start", params);
+        let tx = self.tx.clone();
+        self.runtime.spawn(async move {
+            let result = tokio::time::timeout(Duration::from_secs(20), answer)
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .unwrap_or_else(|| Err("That computer is not reachable".into()))
+                .map(|mut started| {
+                    let id = started["id"].as_str().unwrap_or("");
+                    started["id"] = json!(format!("@{peer}/{id}"));
+                    started
+                });
+            let _ = tx.send(Msg::Run(Box::new(move |core| {
+                core.answer(client, request, result);
+            })));
+        });
+    }
+
+    /// Opens a workspace with a new Claude that finds its task in its inbox.
+    fn start_agent(&mut self, params: &Value, message: Message) -> Result<Value, String> {
+        let here = self.computer_name();
+        if !self.settings.consented {
+            return Err(format!(
+                "shellrunner's hooks are not set up on {here}: choose Set up in its settings"
+            ));
+        }
+        if message.text.trim().is_empty() {
+            return Err("The task is empty.".into());
+        }
+        let folder = params["folder"].as_str().unwrap_or("").trim();
+        let folder = match folder.strip_prefix("~") {
+            Some(rest) => self.home.clone() + rest,
+            None => folder.to_string(),
+        };
+        if folder.is_empty() || !std::path::Path::new(&folder).is_dir() {
+            return Err(format!("There is no folder {folder:?} on {here}"));
+        }
+        let account = self.account_for(params["account"].as_str().unwrap_or("").trim())?;
+        let name = params["name"].as_str().map(str::trim);
+        let created = self.create_workspace(&json!({
+            "account": account,
+            "cwd": folder,
+            "name": name.filter(|n| !n.is_empty()),
+        }))?;
+        let tab = created["tab"].as_str().unwrap_or("").to_string();
+        let from = message
+            .workspace
+            .clone()
+            .or_else(|| self.workspace_name_of(&message.from))
+            .unwrap_or_else(|| "another agent".into());
+        self.bus.send(&tab, &message).map_err(|e| e.to_string())?;
+        let trusted = self.share_trust(&account, &folder);
+        let line = crate::term::command_line(
+            cfg!(windows),
+            None,
+            "CLAUDE_CONFIG_DIR",
+            self.config_dir(&account).as_deref(),
+            &[
+                "claude".into(),
+                format!("[shellrunner] New task from {from}."),
+            ],
+        );
+        let term = self
+            .terms
+            .get_mut(&tab)
+            .ok_or("The terminal did not start")?;
+        term.write(&line);
+        term.enters.push(bus::now() + 0.2);
+        let mut started = json!({"id": tab, "computer": here});
+        if !trusted {
+            term.waiting = true;
+            self.state_dirty = true;
+            started["note"] = json!(format!(
+                "Claude first asks on {here} whether it may trust the folder; the task starts once that is answered."
+            ));
+        }
+        Ok(started)
     }
 
     fn ask_one(
@@ -178,6 +297,13 @@ impl Core {
                 self.computer_name()
             ));
         }
+        if method == "peer.start" {
+            let message = self.message_of(client, &params["message"])?;
+            let text = |key: &str| line(params[key].as_str().unwrap_or(""));
+            let asked =
+                json!({"folder": text("folder"), "account": text("account"), "name": text("name")});
+            return self.start_agent(&asked, message);
+        }
         let pane = params["pane"].as_str().unwrap_or("");
         let agent = agents
             .iter()
@@ -189,13 +315,19 @@ impl Core {
             let text = crate::agent_cli::transcript_tail(std::path::Path::new(path), last);
             return Ok(json!({"text": text}));
         }
+        let message = self.message_of(client, &params["message"])?;
+        self.bus.send(pane, &message).map_err(|e| e.to_string())?;
+        Ok(json!({}))
+    }
+
+    /// A message of another computer's agent, made safe for this one.
+    fn message_of(&self, client: u64, sent: &Value) -> Result<Message, String> {
         let sender = self
             .clients
             .get(&client)
             .and_then(|c| c.device.clone())
             .ok_or("Unknown computer")?;
-        let sent: Message =
-            serde_json::from_value(params["message"].clone()).map_err(|_| "No message")?;
+        let sent: Message = serde_json::from_value(sent.clone()).map_err(|_| "No message")?;
         if !bus::valid_id(&sent.from) {
             return Err("No sender".into());
         }
@@ -205,7 +337,7 @@ impl Core {
             .get(&sender)
             .and_then(|k| k.system.clone());
         let name = line(&self.member_name(&sender));
-        let message = Message {
+        Ok(Message {
             from: format!("@{sender}/{}", sent.from),
             from_account: line(&sent.from_account),
             from_folder: line(&sent.from_folder),
@@ -216,8 +348,6 @@ impl Core {
                 Some(system) => format!("{name}, {system}"),
                 None => name,
             }),
-        };
-        self.bus.send(pane, &message).map_err(|e| e.to_string())?;
-        Ok(json!({}))
+        })
     }
 }

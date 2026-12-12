@@ -1,5 +1,8 @@
 # PRD: shellrunner
 
+**This PRD is no longer changed.** It is continued in [`prd-2.md`](prd-2.md), which also replaces
+milestone 6 (US-018, US-019, US-021).
+
 ## 1. Introduction
 
 shellrunner is a terminal app for working with many coding agents at once, on Windows and macOS.

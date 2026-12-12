@@ -26,10 +26,15 @@ export function call<T = any>(method: string, params: object = {}): Promise<T> {
 export async function connect(handlers: Handlers): Promise<void> {
   for (const w of waiting.values()) w.fail("The connection to the session host was lost");
   waiting.clear();
-  const messages = new Channel<any>();
-  const output = new Channel<ArrayBuffer | number[]>();
+  const frames = new Channel<any>();
   const text = new TextDecoder();
-  messages.onmessage = (m) => {
+  const output = (raw: ArrayBuffer | number[]) => {
+    const bytes = new Uint8Array(raw);
+    const end = 1 + bytes[0];
+    handlers.output(text.decode(bytes.subarray(1, end)), bytes.subarray(end));
+  };
+  frames.onmessage = (m) => {
+    if (m instanceof ArrayBuffer || Array.isArray(m)) return output(m);
     if (m.event) return handlers.event(m.event, m.data);
     const w = waiting.get(m.id);
     if (!w) return;
@@ -37,10 +42,5 @@ export async function connect(handlers: Handlers): Promise<void> {
     if (m.error !== undefined) w.fail(m.error);
     else w.ok(m.ok);
   };
-  output.onmessage = (raw) => {
-    const bytes = new Uint8Array(raw as ArrayBuffer);
-    const end = 1 + bytes[0];
-    handlers.output(text.decode(bytes.subarray(1, end)), bytes.subarray(end));
-  };
-  await invoke("host_connect", { messages, output });
+  await invoke("host_connect", { frames });
 }

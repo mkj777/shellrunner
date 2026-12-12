@@ -1,5 +1,5 @@
 import { ChevronDown, PanelLeft, Pin, Plus, Settings, X } from "lucide";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import {
   activate,
   activeWs,
@@ -37,6 +37,60 @@ const ROW = "group flex min-h-9 w-full items-center gap-2 pr-2 pl-3";
 
 const RowAction = ({ children }: { children: ReactNode }) => <span className="hidden group-focus-within:flex group-hover:flex">{children}</span>;
 
+function Subtext({ repos }: { repos: string[] }) {
+  const line = "truncate font-mono text-micro font-normal text-ink-muted";
+  if (!repos.length) {
+    return (
+      <span data-no-repo className={line}>
+        No repository
+      </span>
+    );
+  }
+  return repos.map((repo) => (
+    <span key={repo} data-repo className={line}>
+      {repo}
+    </span>
+  ));
+}
+
+function DropLine() {
+  return (
+    <div data-drop className="relative h-0">
+      <div className="absolute inset-x-0 -top-px h-0.5 bg-accent" />
+    </div>
+  );
+}
+
+/** Follows a workspace row being dragged; `mark` gets the id it would land before, `""` for the end. */
+function drag(e: React.PointerEvent<HTMLElement>, ws: Workspace, mark: (before: string | null) => void) {
+  if (e.button !== 0 || (e.target as HTMLElement).closest("button, input")) return;
+  const list = e.currentTarget.parentElement!;
+  const start = e.clientY;
+  let to: number | null = null;
+  const move = (ev: PointerEvent) => {
+    if (to === null && Math.abs(ev.clientY - start) < 5) return;
+    const others = [...list.querySelectorAll<HTMLElement>("[data-movable]")].filter((r) => r.dataset.ws !== ws.id);
+    const above = others.filter((r) => ev.clientY > r.getBoundingClientRect().top + r.offsetHeight / 2).length;
+    const pinned = others.filter((r) => r.querySelector("[data-pinned]")).length;
+    to = ws.pinned ? Math.min(above, pinned) : Math.max(above, pinned);
+    mark(others[to]?.dataset.ws ?? "");
+  };
+  const end = (ev: PointerEvent) => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", end);
+    window.removeEventListener("pointercancel", end);
+    mark(null);
+    if (to === null) return;
+    const swallow = (c: Event) => c.stopPropagation();
+    window.addEventListener("click", swallow, true);
+    setTimeout(() => window.removeEventListener("click", swallow, true));
+    if (ev.type === "pointerup") request("workspace.move", { workspace: ws.id, to });
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
+}
+
 function Row({ active, children, ...props }: { active?: boolean; children: ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
@@ -55,12 +109,14 @@ function Row({ active, children, ...props }: { active?: boolean; children: React
   );
 }
 
-function WorkspaceRow({ ws }: { ws: Workspace }) {
+function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: (e: React.PointerEvent<HTMLDivElement>) => void }) {
   const { place, renaming } = useApp();
   return (
     <Row
       active={ws.id === place.active}
       data-ws={ws.id}
+      data-movable={onDrag ? true : undefined}
+      onPointerDown={onDrag}
       onClick={() => activate(ws.id)}
       onDoubleClick={() => startRename("ws", ws.id)}
       onAuxClick={(e) => e.button === 1 && !ws.pinned && closeWorkspace(ws)}
@@ -83,12 +139,10 @@ function WorkspaceRow({ ws }: { ws: Workspace }) {
         />
       ) : (
         <span className="flex min-w-0 flex-1 flex-col py-1">
-          <span className="truncate text-lg">{ws.name}</span>
-          {ws.repos?.map((repo) => (
-            <span key={repo} data-repo className="truncate font-mono text-micro font-normal text-ink-muted">
-              {repo}
-            </span>
-          ))}
+          <span data-ws-name className="truncate text-lg">
+            {ws.name}
+          </span>
+          <Subtext repos={ws.repos ?? []} />
         </span>
       )}
       {ws.pinned && (
@@ -135,12 +189,13 @@ function PeerHeader({ peer }: { peer: Peer }) {
 
 function WorkspaceList() {
   const { host } = useApp();
+  const [drop, setDrop] = useState<string | null>(null);
   const own = host?.workspaces.filter((w) => !w.peer) ?? [];
   return (
     <nav
       aria-label="Workspaces"
       data-ws-list
-      className="min-h-0 flex-1 overflow-y-auto scroll-thin"
+      className="min-h-0 flex-1 overflow-y-auto select-none scroll-thin"
       onContextMenu={(e) => {
         e.preventDefault();
         listMenu();
@@ -155,9 +210,11 @@ function WorkspaceList() {
       {own.map((ws, i) => (
         <Fragment key={ws.id}>
           {i > 0 && own[i - 1].pinned && !ws.pinned && <hr className="m-0 border-0 border-t border-line" />}
-          <WorkspaceRow ws={ws} />
+          {drop === ws.id && <DropLine />}
+          <WorkspaceRow ws={ws} onDrag={(e) => drag(e, ws, setDrop)} />
         </Fragment>
       ))}
+      {drop === "" && <DropLine />}
       {host?.peers.map((peer) => (
         <Fragment key={peer.id}>
           <PeerHeader peer={peer} />
@@ -191,7 +248,10 @@ function Detached() {
           <Tip key={id} label="Show in the current pane" side="right">
             <Row data-detached={id} onClick={() => show(id)}>
               {t.busy && <StatusDot tone="busy" />}
-              <span className="min-w-0 flex-1 truncate">{t.label}</span>
+              <span className="flex min-w-0 flex-1 flex-col py-1">
+                <span className="truncate">{t.label}</span>
+                <Subtext repos={t.repo ? [t.repo] : []} />
+              </span>
               {t.waiting && <StatusDot tone="unread" />}
               <RowAction>
                 <IconButton
