@@ -33,7 +33,7 @@ removes the default colors, fonts, sizes, radii and shadows, so only these names
 | Surfaces | `canvas` (terminal), `chrome` (bars, sidebar, dialogs), `overlay` (menus, tooltips), `field` (inputs), `hover`, `selected`, `track`, `scrim` |
 | Lines | `line`, `line-strong`, `line-hover` |
 | Text | `ink`, `ink-secondary`, `ink-muted`, `ink-faint` |
-| States | `accent`, `ok`, `warn`, `danger`, `claude`, `close` |
+| States | `accent`, `ok`, `warn`, `danger`, `claude`, `close`; the two sides of a diff `diff-here`, `diff-there` |
 | Type | `micro` 10.5, `xs` 11.5, `sm` 12.5, `base` 13, `lg` 14, `title` 16 px; `font-sans`, `font-mono` |
 | Radii | `xs` 2, `sm` 4, `md` 6, `window` 12 px |
 | Sizes | `titlebar` 36, `tabbar` 32, `control` 28, `control-sm` 24 px; a pane tab is 200 px and shrinks only in a full pane |
@@ -57,7 +57,7 @@ the wrappers in `src/ui`, never Base UI directly.
 | `Select` | | Select |
 | `Dialog`, `DialogBody`, `DialogActions` | | Dialog |
 | `SideTabs` | sections listed on the left | Tabs |
-| `Choice` | two or three buttons as one choice | Toggle Group |
+| `Choice` | two or three buttons as one choice; can be undone, `danger`, disabled | Toggle Group |
 | `PointMenu` | items with icon, shortcut, check, `danger`, separators | Menu |
 | `Tip`, `TooltipProvider` | `top`, `bottom`, `left`, `right` | Tooltip |
 | `TextField` | with or without a trailing button | Input |
@@ -75,6 +75,20 @@ cursor bar, keyboard focus is a lime outline (`focus-ring`), disabled is faded a
 - **Settings:** a dialog with vertical tabs: General, Accounts, Devices, Sync, Shortcuts. One
   `SettingRow` per setting, rows separated by lines, no cards.
 - **Window:** 12 px radius, 1 px border; maximized without either.
+
+## Comparison
+
+A view that compares two things and changes them follows these rules:
+
+- **Grouped by what the user can do**, not by what the things are: decide, take, send, cannot.
+- **One line per entry:** icon, name, kind, state. The group already says where it comes from, so the
+  line repeats no computer names.
+- **A checkbox takes the obvious direction**, the group's checkbox takes the group. An entry without
+  an obvious direction has none.
+- **One question at a time:** the open entry shows why it differs, its choices in one row and one
+  sentence of what the chosen one does. Nothing is explained before it is chosen.
+- **Said once:** no help paragraph and no legend; column heads carry the names and counts.
+- **Out of sight until asked:** identical entries and what is never synced.
 
 ## Icons
 

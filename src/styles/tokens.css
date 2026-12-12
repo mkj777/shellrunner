@@ -65,6 +65,8 @@
   --accent-ink: var(--brand-ink);
   --ok: var(--teal-400);
   --warn: var(--amber-400);
+  --diff-here: var(--amber-400);
+  --diff-there: var(--ansi-blue);
   --danger: var(--coral-400);
   --danger-ink: var(--graphite-950);
   --claude: var(--clay-400);
@@ -117,6 +119,8 @@
   --color-accent-ink: var(--accent-ink);
   --color-ok: var(--ok);
   --color-warn: var(--warn);
+  --color-diff-here: var(--diff-here);
+  --color-diff-there: var(--diff-there);
   --color-danger: var(--danger);
   --color-danger-ink: var(--danger-ink);
   --color-claude: var(--claude);

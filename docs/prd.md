@@ -421,34 +421,8 @@ computer without copying them.
       default; it and "Compare" are in the Devices settings
 - [ ] With more than two computers, the comparison is with one chosen computer of the group and writes
       only there and here; syncing automatically pulls from every computer that is on
-- [ ] A comparison lists every entry of both computers with what differs and can be searched and
-      filtered; the values of `env` and `headers` of MCP servers are masked
-- [ ] Claude Code and Codex are listed apart, each with its icon
-- [ ] Every entry has exactly three outcomes, written in words and never as arrows or "add": "Take
-      this computer's version", "Take <name>'s version" (named after the other computer) and "Delete
-      on both". Whichever is chosen, both computers end the same; replacing and deleting reach the
-      other computer too
-- [ ] Only outcomes that differ are offered: an entry that only one computer has offers taking that
-      computer's version and "Delete on both"; each outcome says what it does to each computer
-      ("This computer: added, <name>: unchanged"); one that cannot be chosen is disabled and says why
-- [ ] The list shows for each entry what each computer has, under the computers' names ("This
-      computer" and the other's): the entry, a different version, a newer version, or "missing"; a
-      colour is never the only carrier of this
-- [ ] A chosen outcome shows on its row, before anything is applied, what each computer ends with
-      (for example "This computer: replaced, <name>: unchanged"); one click chooses, a second click
-      on the same outcome undoes it
-- [ ] The diff names both computers over its two sides, aligns equal lines and marks lines that
-      only one side has, with a legend that says "Only on <name>" (never a bare red or green) and a
-      count of added and removed lines; for an entry that only one computer has, it says so instead
-      of showing a diff against nothing
-- [ ] The footer says what Apply will do, per computer ("3 changed here, 2 on <name>, 1 deleted on
-      both") and that what is replaced is kept; Apply is named after that ("Apply 6 changes")
-- [ ] Only what the user selects is changed; deletions and entries changed on both sides are never
-      preselected; entries that are new or changed only on the other computer are preselected as
-      "Take <name>'s version" and visibly so; an entry that changed since the comparison is left alone
+- [ ] The values of `env` and `headers` of MCP servers are masked in a comparison
 - [ ] Line ends and a byte order mark alone are no difference
-- [ ] The comparison shows what was detected and what was found but is not synced, with the reason,
-      also without a second computer
 - [ ] Synced: `CLAUDE.md`, subagents, commands, skills and output styles of `~/.claude`; `AGENTS.md`
       and skills of `~/.codex`; user MCP servers; enabled plugins and their marketplaces, which Claude
       Code then installs itself
@@ -539,6 +513,51 @@ squeezed terminal.
 - [ ] A version tag uploads a build to TestFlight; no App Store release for now
 - [ ] Rollback is documented
 
+#### US-028: Compare and decide
+**Description:** As a user with two computers, I want to see in one glance what differs, take what I
+want and leave the rest as it is.
+
+The dialog answers three questions, and nothing else is on screen until asked for: what needs me,
+what can come along, and what will happen.
+
+**What needs me**
+- [ ] The title names the other computer; "this computer" is the only other name on screen
+- [ ] Differences are grouped by what the user can do, in this order: "Needs your decision" (changed
+      on both sides, or deleted on one), "From <name>" (new or changed only there), "To <name>" (new
+      or changed only here), "Cannot sync"
+- [ ] An entry is one line: the icon of Claude Code or Codex, its name, its kind and a short state
+      ("New", "Changed", "Different on both", "Deleted on <name>", or why it cannot sync)
+- [ ] The first entry is open at once
+
+**What I can take**
+- [ ] A checkbox takes an entry of "From <name>" or "To <name>"; the checkbox of a group takes the
+      group. An entry that needs a decision has no checkbox
+- [ ] Nothing is preselected. "Apply selected" changes exactly what the user chose, so anything can
+      stay different between the computers; an entry that changed since the comparison is left alone
+- [ ] "Apply all" also takes everything in "From <name>" and "To <name>"; it never deletes and never
+      decides for the user. Both buttons name their number of changes
+
+**Looking closer**
+- [ ] The open entry says in one line why it differs and offers its choices in one row, in words:
+      "Copy here" or "Copy to <name>" when only one computer has it, "Use this computer's" or "Use
+      <name>'s" when both do, and "Delete here", "Delete on <name>" or "Delete on both". One click
+      chooses, a second undoes it
+- [ ] One sentence says what the choice will do ("Replaces it here."), or that the entry stays as it
+      is; a choice that cannot be made is disabled and says why
+- [ ] Files that both computers have show side by side, each column headed with its computer and its
+      number of lines the other lacks; a colour is never the only carrier of this. A file only one
+      computer has shows alone
+- [ ] A chosen choice shows on the entry's line
+
+**What will happen, and the rest**
+- [ ] The footer says what "Apply selected" will do per computer, and that backups are kept when
+      something is replaced or deleted
+- [ ] A search finds entries by name; identical entries and what is found but not synced, with the
+      reason, are one click away and otherwise out of sight
+- [ ] Without a second computer the dialog lists what was detected
+- [ ] Checks pass
+- [ ] Verified in the app
+
 ## 4. Functional Requirements
 
 | ID | Requirement |
@@ -567,7 +586,7 @@ squeezed terminal.
 | FR-21 | Own devices form one group: a code adds a device to all of it, and computers show whether the others are online |
 | FR-22 | The terminals of another computer in the group can be used from this one, in the size of whoever uses them |
 | FR-23 | Instructions, agents, skills, plugins and MCP servers of Claude Code and Codex are synced between the computers of a group, after consent |
-| FR-24 | A comparison of setups always names both computers and offers three outcomes per entry: take this computer's version, take the other's, delete on both |
+| FR-24 | A comparison of setups always names both computers and offers three outcomes per entry, in words: this computer's version, the other's, or deletion |
 | FR-25 | A development build and an installed shellrunner can run side by side without sharing data, host, port or window data; neither's terminals end because of the other |
 
 ## 5. Non-Goals

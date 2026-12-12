@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { diffLines, type DiffLine } from "../../domain/diff";
-import { held } from "../../domain/setup";
+import { diffLines } from "../../domain/diff";
 import type { SetupEntry } from "../../domain/types";
 import { call } from "../../infra/host";
 import { cn } from "../../ui/cn";
@@ -10,64 +9,46 @@ type Versions = { mine: string | null; theirs: string | null; mineSize: number |
 /** The names of the two computers as the dialog shows them. */
 export type Names = { here: string; there: string };
 
-const TINT = { here: "bg-warn/15", there: "bg-accent/15" };
-const SWATCH = { here: "bg-warn", there: "bg-accent" };
+const TINT = { here: "bg-diff-here/15", there: "bg-diff-there/15" };
+const SWATCH = { here: "bg-diff-here", there: "bg-diff-there" };
 
-function Legend({ names, lines }: { names: Names; lines: DiffLine[] }) {
-  const count = (side: "here" | "there") => {
+function SideBySide({ versions, names }: { versions: Versions; names: Names }) {
+  const lines = diffLines(versions.mine ?? "", versions.theirs ?? "");
+  const head = (side: "here" | "there") => {
     const n = lines.filter((l) => l.kind === side).length;
-    return `${n} ${n === 1 ? "line" : "lines"}`;
+    return n ? `${names[side]} · ${n} ${n === 1 ? "line" : "lines"} only ${side}` : names[side];
   };
   return (
-    <div data-legend className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line px-3 py-1.5 text-xs text-ink-muted">
+    <div data-diff className="grid grid-cols-2 divide-x divide-line font-mono text-xs select-text">
       {(["here", "there"] as const).map((side) => (
-        <span key={side} className="flex items-center gap-1.5">
-          <i className={cn("inline-block size-2.5 rounded-xs", SWATCH[side])} />
-          Only on {side === "here" ? "this computer" : names.there}: {count(side)}
-        </span>
+        <div key={side} data-pane={side} className="min-w-0 pb-1">
+          <div data-head={side} className="mb-1 flex items-center gap-1.5 border-b border-line px-3 py-1 font-sans text-ink-secondary">
+            <i className={cn("inline-block size-2 shrink-0 rounded-xs", SWATCH[side])} />
+            <span className="truncate">{head(side)}</span>
+          </div>
+          {lines.map((line, i) => {
+            const own = line.kind === "same" || line.kind === side;
+            return (
+              <div key={i} data-line={own ? line.kind : "gap"} className={cn("min-h-4 px-3 break-words whitespace-pre-wrap", own && line.kind !== "same" && TINT[side])}>
+                {own ? line.text : ""}
+              </div>
+            );
+          })}
+        </div>
       ))}
     </div>
   );
 }
 
-function SideBySide({ versions, names }: { versions: Versions; names: Names }) {
-  const lines = diffLines(versions.mine ?? "", versions.theirs ?? "");
+function Alone({ text }: { text: string }) {
   return (
-    <>
-      <Legend names={names} lines={lines} />
-      <div data-diff className="grid grid-cols-2 divide-x divide-line font-mono text-xs select-text">
-        {(["here", "there"] as const).map((side) => (
-          <div key={side} data-pane={side} className="min-w-0 py-1">
-            <div className="mb-1 truncate px-3 font-sans text-xs font-semibold text-ink-secondary">{names[side]}</div>
-            {lines.map((line, i) => {
-              const own = line.kind === "same" || line.kind === side;
-              return (
-                <div key={i} data-line={own ? line.kind : "gap"} className={cn("min-h-4 px-3 break-words whitespace-pre-wrap", own && line.kind !== "same" && TINT[side])}>
-                  {own ? line.text : ""}
-                </div>
-              );
-            })}
-          </div>
-        ))}
-      </div>
-    </>
-  );
-}
-
-function Alone({ text, owner }: { text: string; owner: string }) {
-  return (
-    <>
-      <p data-alone className="m-0 border-b border-line px-3 py-1.5 text-xs text-ink-muted">
-        Only on {owner}. The other computer has nothing to compare it with.
-      </p>
-      <pre data-diff className="m-0 py-1 font-mono text-xs select-text">
-        {text.split("\n").map((line, i) => (
-          <div key={i} data-line="same" className="min-h-4 px-3 break-words whitespace-pre-wrap">
-            {line}
-          </div>
-        ))}
-      </pre>
-    </>
+    <pre data-diff className="m-0 py-1 font-mono text-xs select-text">
+      {text.split("\n").map((line, i) => (
+        <div key={i} data-line="same" className="min-h-4 px-3 break-words whitespace-pre-wrap">
+          {line}
+        </div>
+      ))}
+    </pre>
   );
 }
 
@@ -82,12 +63,11 @@ function Content({ versions, compared, names }: { versions: Versions; compared: 
       </p>
     );
   if (compared && mine !== null && theirs !== null) return <SideBySide versions={versions} names={names} />;
-  if (compared && (mine === null) !== (theirs === null)) return <Alone text={mine ?? theirs ?? ""} owner={mine === null ? names.there : names.here} />;
-  return <Alone text={mine ?? theirs ?? ""} owner={names.here} />;
+  return <Alone text={mine ?? theirs ?? ""} />;
 }
 
-/** One file or setting on both computers. */
-export function EntryDetail({ entry, peer, names }: { entry: SetupEntry; peer?: string; names: Names }) {
+/** One file or setting; its name is shown when its unit has several. */
+export function EntryDetail({ entry, peer, names, title }: { entry: SetupEntry; peer?: string; names: Names; title?: string }) {
   const [versions, setVersions] = useState<Versions | string | null>(null);
   useEffect(() => {
     let current = true;
@@ -103,12 +83,7 @@ export function EntryDetail({ entry, peer, names }: { entry: SetupEntry; peer?: 
   const compared = !!peer;
   return (
     <section data-entry={entry.key} className="border-b border-line">
-      <header className="flex items-baseline gap-2 border-b border-line bg-chrome px-3 py-1.5">
-        <span className="min-w-0 flex-1 truncate font-mono text-xs">{entry.key}</span>
-        <span className="text-xs text-ink-muted">
-          {[compared ? `${names.here}: ${held(entry, "here")} · ${names.there}: ${held(entry, "there")}` : null, entry.reason].filter(Boolean).join(" · ")}
-        </span>
-      </header>
+      {title && <header className="truncate border-b border-line bg-chrome px-3 py-1.5 font-mono text-xs">{title}</header>}
       {typeof versions === "string" ? (
         <p className="m-0 px-3 py-2 text-sm text-danger">{versions}</p>
       ) : versions ? (
