@@ -264,6 +264,7 @@ test("another computer is shown as online and its terminals can be used", async 
   const { code } = await other.call<{ code: string }>("group.invite");
   const page = app.page;
 
+  await other.call("computer.rename", { name: "MacBook" });
   await page.getByRole("button", { name: "Settings" }).click();
   await settingsTab("Devices");
   await dialog().getByRole("textbox", { name: "Pairing code" }).fill(code);
@@ -273,65 +274,93 @@ test("another computer is shown as online and its terminals can be used", async 
   expect(app.read(".claude", "CLAUDE.md")).toBe("");
 
   const unit = (name: string) => dialog().locator("[data-unit]", { hasText: name });
-  await expect(dialog().locator("[data-help]")).toContainText("This computer");
-  await expect(unit("CLAUDE.md")).toContainText("This computer: Missing");
-  await expect(unit("CLAUDE.md").locator("[data-chosen]")).toHaveText("Not chosen");
-  await expect(unit("review.md").locator("[data-chosen]")).toHaveText("Not chosen");
+  const group = (id: string) => dialog().locator(`[data-group="${id}"]`);
+  const open = (name: string) => unit(name).getByRole("button").click();
+  const take = (name: string) => dialog().getByRole("checkbox", { name: `Take ${name}`, exact: true });
+  const choice = (name: string) => dialog().locator("[data-detail]").getByRole("button", { name, exact: true });
+  const why = dialog().locator("[data-why]");
+  const effect = dialog().locator("[data-effect]");
+  const summary = dialog().locator("[data-summary]");
+  const compareAgain = () => dialog().getByRole("button", { name: "Compare again" }).click();
   const applySelected = dialog().getByRole("button", { name: /^Apply selected/ });
   const applyAll = dialog().getByRole("button", { name: /^Apply all/ });
+
+  await expect(dialog()).toContainText("Compare with MacBook");
+  await expect(group("from")).toContainText("From MacBook");
+  await expect(group("from").locator("[data-unit]", { hasText: "review.md" })).toHaveCount(1);
+  await expect(group("cannot").locator("[data-unit]", { hasText: "mac" })).toHaveCount(1);
+  await expect(unit("CLAUDE.md")).toContainText("New");
+  await expect(dialog().locator("[data-chosen]")).toHaveCount(0);
+  await expect(dialog().locator("[data-detail]")).toBeVisible();
   await expect(applySelected).toBeDisabled();
   await expect(applyAll).toBeEnabled();
-  await expect(dialog().locator('[data-unit="mcp/mac"]')).toContainText("Cannot sync");
+
   await dialog().getByRole("textbox", { name: "Search setup" }).fill("claude.md");
   await expect(dialog().locator("[data-unit]")).toHaveCount(1);
-  await unit("CLAUDE.md").click();
+  await open("CLAUDE.md");
+  await expect(why).toContainText("Only on MacBook");
   await expect(dialog().locator("[data-diff]")).toContainText("from the other computer");
-  await expect(dialog().locator("[data-alone]")).toContainText("Only on");
+  await expect(effect).toContainText("Stays as it is");
+  await expect(choice("Use this computer's")).toHaveCount(0);
   await dialog().getByRole("textbox", { name: "Search setup" }).fill("");
-  await expect(dialog().locator('[data-tool="claude"]')).toContainText("Claude Code");
-  await dialog().locator('[data-unit="mcp/mac"]').click();
-  await expect(dialog().getByRole("radio", { name: /^Take .*'s version/ })).toBeDisabled();
-  await expect(dialog().locator("[data-blocked]")).toBeVisible();
-  await unit("CLAUDE.md").click();
-  await dialog().getByRole("radio", { name: /^Take .*'s version/ }).click();
-  expect(app.read(".claude", "CLAUDE.md")).toBe("");
-  await expect(dialog().locator("[data-summary]")).toContainText("changed");
 
+  await open("mac");
+  await expect(choice("Copy here")).toBeDisabled();
+  await expect(why).toContainText("MacBook");
+
+  await take("CLAUDE.md").click();
+  await expect(unit("CLAUDE.md").locator("[data-chosen]")).toHaveText("Copy here");
+  await expect(summary).toContainText("This computer: 1 changed");
+  expect(app.read(".claude", "CLAUDE.md")).toBe("");
   await dialog().getByRole("button", { name: "Apply selected (1)" }).click();
   await expect.poll(() => app.read(".claude", "CLAUDE.md")).toBe("from the other computer");
   expect(app.read(".claude", "agents", "review.md")).toBe("");
   await expect(unit("CLAUDE.md")).toHaveCount(0);
 
   writeFileSync(join(app.home, ".claude", "CLAUDE.md"), "from the other computer\nonly on this one");
-  await dialog().getByRole("button", { name: "Compare again" }).click();
-  await unit("CLAUDE.md").click();
-  await expect(unit("CLAUDE.md")).toContainText("This computer: Changed");
+  await compareAgain();
+  await expect(group("to").locator("[data-unit]", { hasText: "CLAUDE.md" })).toContainText("Changed");
+  await open("CLAUDE.md");
   await expect(dialog().locator('[data-pane="here"]')).toContainText("only on this one");
   await expect(dialog().locator('[data-pane="there"]')).not.toContainText("only on this one");
-  await expect(dialog().locator("[data-legend]")).toContainText("Only on this computer: 1 line");
+  await expect(dialog().locator('[data-head="here"]')).toContainText("This computer · 1 line only here");
 
-  await unit("review.md").click();
-  await expect(dialog().getByRole("radio", { name: /^Take this computer's version/ })).toHaveCount(0);
-  await dialog().getByRole("radio", { name: /^Delete on both/ }).click();
-  await expect(unit("review.md").locator("[data-chosen]")).toHaveText("Delete on both");
-  await expect(dialog().locator("[data-summary]")).toContainText("deleted");
+  await open("review.md");
+  await choice("Delete on MacBook").click();
+  await expect(effect).toContainText("Deletes it on MacBook");
+  await expect(unit("review.md").locator("[data-chosen]")).toHaveText("Delete on MacBook");
+  await expect(summary).toContainText("1 deleted");
+  await expect(summary).toContainText("Backups are kept");
   await dialog().getByRole("button", { name: "Apply selected (1)" }).click();
   await expect(unit("review.md")).toHaveCount(0);
-  await expect(unit("CLAUDE.md")).toHaveCount(1);
 
   const theirNotes = join(other.root, "home", ".claude", "agents", "notes.md");
   writeFileSync(theirNotes, "notes");
-  await dialog().getByRole("button", { name: "Compare again" }).click();
+  await compareAgain();
   await expect(unit("notes.md")).toHaveCount(1);
   await applyAll.click();
   await expect.poll(() => app.read(".claude", "agents", "notes.md")).toBe("notes");
   await expect(unit("notes.md")).toHaveCount(0);
+  await expect(unit("CLAUDE.md")).toHaveCount(0);
+  await dialog().getByRole("button", { name: /^Show identical/ }).click();
+  await expect(unit("CLAUDE.md")).toHaveCount(1);
 
   rmSync(theirNotes);
-  await dialog().getByRole("button", { name: "Compare again" }).click();
-  await expect(unit("notes.md")).toHaveCount(1);
+  writeFileSync(join(app.home, ".claude", "CLAUDE.md"), "changed here");
+  writeFileSync(join(other.root, "home", ".claude", "CLAUDE.md"), "changed there");
+  await compareAgain();
+  await expect(group("decide").locator("[data-unit]", { hasText: "notes.md" })).toContainText("Deleted on MacBook");
+  await expect(group("decide").locator("[data-unit]", { hasText: "CLAUDE.md" })).toContainText("Different on both");
+  await expect(take("CLAUDE.md")).toHaveCount(0);
   await expect(applyAll).toBeDisabled();
-  await dialog().getByRole("button", { name: "Not synced" }).click();
+  await open("CLAUDE.md");
+  await choice("Use MacBook's").click();
+  await expect(effect).toContainText("Replaces it here");
+  await choice("Use MacBook's").click();
+  await expect(effect).toContainText("Stays as it is");
+  await expect(applySelected).toBeDisabled();
+
+  await dialog().getByRole("button", { name: /^Not synced/ }).click();
   await expect(dialog()).toContainText("never synced");
   await dialog().getByRole("button", { name: "Close", exact: true }).first().click();
 
