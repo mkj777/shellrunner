@@ -130,3 +130,6 @@
 - 2026-12-12 A host that ends leaves its terminals' screens in the state folder for the next one, which deletes the file on reading: the keeper's output alone cannot be replayed correctly after a resize, and the keeper stays unchanged.
 - 2026-12-12 The comparison preselects nothing: "Apply selected" does only what was clicked, "Apply all" adds the one-sided changes and never deletes or decides a conflict.
 - 2026-12-12 The comparison dialog groups by what the user can do and shows one line per entry: the per-computer state on every line, the consequences on every choice, the help line, the diff legend and the filter tabs are gone; Claude Code and Codex are told apart by their icon on each line instead of separate lists.
+- 2026-12-12 prd.md is frozen; new and changed requirements go into prd-2.md, which replaces its iPhone milestone.
+- 2026-12-12 Computers of a group pass limit values on for the same login; a computer still shows only its own accounts.
+- 2026-12-12 The iPhone gets push notifications through Apple's push service, sent by the computers with the user's own key and without conversation content: the one exception to staying inside Tailscale.

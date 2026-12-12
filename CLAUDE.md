@@ -1,6 +1,6 @@
 ## Docs
 
-- Docs live only in /docs: architecture.md, design-system.md, decisions.md, prd.md
+- Docs live only in /docs: architecture.md, design-system.md, decisions.md, prd.md (no longer changed), prd-2.md
 - Do not create new .md files. Update the existing ones.
 - Record decisions as one dated line in decisions.md
 - No Code Comments unless its small explanations about complex functions that do something or smth. no justifications, no decisions inside code comments.

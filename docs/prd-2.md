@@ -1,0 +1,198 @@
+# PRD 2: shellrunner on the iPhone, and limits across computers
+
+## 1. Introduction
+
+This PRD continues [`prd.md`](prd.md). **`prd.md` is no longer changed.** New and changed
+requirements go here.
+
+What `prd.md` says still holds, with these exceptions:
+
+- Its milestone 6 (US-018, US-019, US-021) is replaced by the iPhone stories below.
+- Its non-goal "no relay server and no remote access outside Tailscale" gets one exception:
+  notifications to the iPhone go through Apple's push service (US-033).
+
+This PRD covers two things. Every computer of the group fetches the limits on its own today, although
+several of them often use the same accounts. And the iPhone can join a group by protocol, but there
+is no app yet to read and steer the terminals with.
+
+## 2. Goals
+
+- A limit fetched on one computer shows on every other computer that uses the same account, without
+  another request.
+- From the iPhone, every terminal and agent of every own computer can be read comfortably and
+  steered, and new terminals can be opened.
+- The iPhone says when an agent waits or is done, also while the app is closed.
+
+## 3. User Stories
+
+"Checks pass" and "Verified in the app" mean what they mean in `prd.md`. "Checks pass on iOS" means
+the iOS app builds and its tests pass in CI. The iOS app is built and tried on the MacBook and a real
+iPhone.
+
+### Milestone 7: Limits across computers
+
+#### US-029: Limits reach the other computers when they change
+**Description:** As a user with several computers, I want every one of them to show the newest
+limits of my accounts.
+
+**Acceptance Criteria:**
+- [ ] Two computers have the same account when both are logged in to the same login of the same
+      provider, whatever the account folder is called on each
+- [ ] When a computer gets new values for an account, by request or from a statusline, every online
+      computer of the group with that account shows them within 5 seconds
+- [ ] A computer that comes online gets the newest values the others have
+- [ ] The value fetched last wins; an older one never replaces a newer one
+- [ ] A received value counts as fetched: the computer does not request the same account again
+      before its own request budget would allow it after such a fetch
+- [ ] A limit whose reset time has passed shows 0%, also for a received value
+- [ ] A computer shows only its own accounts; accounts that only others have do not appear
+- [ ] Only percentages, reset times, the time of the fetch and a fingerprint of the login travel;
+      never a token, a name or an e-mail address
+- [ ] Works with the window closed
+- [ ] Checks pass
+- [ ] Verified in the app with two computers
+
+### Milestone 8: The iPhone
+
+#### US-030: iOS app with all computers
+**Description:** As a user, I want to see all my computers and their agents on the iPhone.
+
+**Acceptance Criteria:**
+- [ ] Native Swift app; joins the group by scanning a computer's QR code or typing its code, sees all
+      its computers at once and keeps its private key in the Keychain
+- [ ] Can invite another device and can leave the group; cannot remove others
+- [ ] Shows every computer as online or not reachable, with its workspaces and the status of every
+      agent; waiting agents are marked
+- [ ] Shows the limits of every account of the group once, with the newest values
+- [ ] Reconnects by itself after the background or a network change
+- [ ] An app that is too old for a computer's protocol says so
+- [ ] Checks pass on iOS
+- [ ] Tried on a real iPhone against a Mac and a Windows PC
+
+#### US-031: Read and steer a terminal
+**Description:** As a user, I want to read and steer an agent on the phone as in a chat, without a
+squeezed terminal.
+
+**Acceptance Criteria:**
+- [ ] The view looks like a terminal (dark, monospace) but is a chat: wrapped messages and an input
+      field, in an interface made for the phone, not a mirror of the desktop terminal
+- [ ] The history is there on opening, and new messages appear as they are written
+- [ ] Lines wrap to the screen; code and tables scroll sideways inside their block
+- [ ] Tool calls are one line each and open on tap
+- [ ] A permission question or menu shows as buttons; Esc and Shift+Tab are one tap away
+- [ ] Messages can be typed, pasted and dictated; the working state of the agent is visible
+- [ ] A plain shell shows its output as wrapped text and takes commands, also Ctrl+C
+- [ ] The phone never changes the size of a terminal
+- [ ] Tests turn recorded real sessions and terminal output into the expected chat items
+- [ ] Checks pass on iOS
+- [ ] Tried on a real iPhone with a long answer, a permission question, a menu and a resumed session
+
+#### US-032: Open and close terminals
+**Description:** As a user, I want to start new work from the iPhone.
+
+**Acceptance Criteria:**
+- [ ] A new terminal or tab opens in any workspace of any online computer
+- [ ] A new workspace is opened on a chosen computer, with a folder picked from the folders of its
+      workspaces or typed in, and with a Claude account of that computer
+- [ ] Terminals, tabs and workspaces can be closed; closing a running agent asks first
+- [ ] The computer's window shows every change right away, and it works with the window closed
+- [ ] Checks pass on iOS
+- [ ] Verified in the app
+
+#### US-033: Notifications on the iPhone
+**Description:** As a user on the road, I want to hear when an agent needs me.
+
+**Acceptance Criteria:**
+- [ ] The iPhone gets a notification when an agent finishes a turn, asks a question or hits a limit,
+      also while the app is closed
+- [ ] It names the computer, the workspace and what happened; no message text, command or path
+- [ ] A tap opens that agent's chat
+- [ ] No notification for a terminal shown in a window that got input within the last minute
+- [ ] Notifications can be switched off on the iPhone, per computer
+- [ ] A computer sends directly to Apple's push service, with the push key of the developer who
+      built the iOS app, added once in the settings. Without a key it sends none and the settings
+      say so
+- [ ] The push key is never in the repository, in a release or in a log
+- [ ] A removed iPhone gets no further notification
+- [ ] Checks pass
+- [ ] Checks pass on iOS
+- [ ] Tried on a real iPhone with the app closed, from a Mac and a Windows PC
+
+#### US-034: iOS release
+**Description:** As a user, I want to install the iOS app without building it.
+
+**Acceptance Criteria:**
+- [ ] The app lives in `ios/` in this repository
+- [ ] A version tag uploads a build to TestFlight; no App Store release for now
+- [ ] Rollback is documented
+
+## 4. Functional Requirements
+
+| ID | Requirement |
+| --- | --- |
+| FR-27 | Computers of a group pass new limit values of an account on to each other; the newest fetch wins |
+| FR-28 | Only usage values and a fingerprint of the login travel between computers, never a token or personal data |
+| FR-29 | One iOS app connects to all computers of the group and shows their agents as chats in a terminal look |
+| FR-30 | From the iPhone, terminals, tabs and workspaces can be opened and closed, and agents and shells take input |
+| FR-31 | The iPhone is notified of a waiting or finished agent through Apple's push service, with no conversation content |
+
+## 5. Non-Goals
+
+- No mirrored desktop terminal on the iPhone, also not as a second view
+- No own push server or relay; no remote access outside Tailscale
+- No accounts of other computers in a computer's sidebar
+- No sharing of logins or tokens between computers
+- No remote view of browser tabs, no file manager or editor in the iOS app
+- The iOS app runs no terminals itself and does not wake a sleeping computer
+- No Android or web client, no App Store release
+
+## 6. Design Considerations
+
+- The iOS app is built around one list: computers, their workspaces, and which agent is waiting. One
+  tap opens the chat.
+- Colours, type and brand as in `design-system.md`; the iOS parts are added there.
+
+## 7. Technical Considerations
+
+**Already there in the session host:** joining as a phone, the list of what a phone may ask for,
+`chat.get` with the recognition of questions, and the state with workspaces and limits. A computer
+already receives the other computers' limits with their state but does not use them. There is no
+`ios/` folder yet.
+
+**Limits**
+- The app does not yet read which login an account folder belongs to for Claude Code. Check early
+  where Claude Code and Codex name it, and compare a hash of it.
+
+**iPhone**
+- iOS will probably refuse unencrypted WebSocket connections to Tailscale names. Check this first;
+  `tailscale cert` is the likely way.
+- The text comes from the agent's own records, not from the screen: Claude Code's session transcript,
+  Codex's session files, and for a plain shell the host's terminal emulator without control codes.
+  The phone does the wrapping.
+- Transcripts are written when a message is complete, so the working state comes from the hooks.
+- Questions and menus are only on screen. Recognizing them changes with versions of Claude Code and
+  needs recorded fixtures.
+- Sending a message types the text and then Enter separately: Claude Code treats a chunk that ends
+  in a line break as a paste.
+- Nothing runs before the user is logged in, so after an unattended reboot the phone sees the
+  computer only after login.
+
+**Notifications**
+- Apple's push service only accepts a sender that signs with a key of the developer team that
+  publishes the app. It needs a paid developer account, and the public desktop app cannot ship such
+  a key. That is why each user adds their own.
+
+## 8. Success Metrics
+
+- Two computers with the same accounts show the same limits.
+- From opening the iOS app to typing into a waiting agent takes less than 10 seconds.
+- A notification arrives within 10 seconds of the agent stopping.
+- A device outside the group gets no data and can send no input.
+
+## 9. Open Questions
+
+- Push works only for a user who has built and published the iOS app with their own developer
+  account. Others who install shellrunner get no notifications. Is that enough, or should a later
+  version offer them a way?
+- Should the push key be entered on every computer, or be passed on within the group?
+- Who else gets the TestFlight build?
