@@ -4,6 +4,9 @@ use std::collections::VecDeque;
 pub const SETTLE: f64 = 1.0;
 const ENTER_AFTER: f64 = 0.3;
 const NEXT_AFTER: f64 = 1.5;
+/// How long a line that is not a wake line waits after a key: its program may
+/// be asking something, which the screen does not give away.
+const TYPING_QUIET: f64 = 15.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Queued {
@@ -84,7 +87,11 @@ impl Input {
     /// shows of the input, if it shows one; else the keys typed decide.
     pub fn ready(&mut self, now: f64, empty: Option<bool>) -> Option<Queued> {
         let free = empty.unwrap_or(!self.draft);
-        let settled = now >= self.last + SETTLE && now >= self.free_at;
+        let quiet = match self.queue.front() {
+            Some(next) if !next.wake => TYPING_QUIET,
+            _ => SETTLE,
+        };
+        let settled = now >= self.last + quiet && now >= self.free_at;
         if !free || !settled || self.enter_at.is_some() {
             return None;
         }
@@ -125,6 +132,16 @@ mod tests {
         i.typed("x", 100.0);
         assert_eq!(i.ready(100.0 + SETTLE / 2.0, Some(true)), None);
         assert!(i.ready(100.0 + SETTLE, Some(true)).is_some());
+    }
+
+    #[test]
+    fn a_line_for_codex_waits_longer_after_a_key_as_it_may_ask_something() {
+        let mut i = Input::default();
+        i.queue("message", false, 0.0);
+        assert!(i.ready(100.0, None).is_some());
+        i.typed("\x1b[B\r", 100.0);
+        assert_eq!(i.ready(100.0 + TYPING_QUIET - 1.0, None), None);
+        assert!(i.ready(100.0 + TYPING_QUIET, None).is_some());
     }
 
     #[test]

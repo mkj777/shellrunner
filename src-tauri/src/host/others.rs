@@ -61,7 +61,7 @@ impl Core {
 
     /// Starts an agent here, or has the named computer of the group start one.
     fn start_somewhere(&mut self, client: u64, request: Value) {
-        let params = request["params"].clone();
+        let mut params = request["params"].clone();
         let name = params["computer"].as_str().unwrap_or("").trim().to_string();
         let group = &self.devices.group;
         let peer = group
@@ -72,6 +72,12 @@ impl Core {
             .find(|id| self.member_name(id).eq_ignore_ascii_case(&name));
         let own = peer.is_none() && name.eq_ignore_ascii_case(&self.computer_name());
         if name.is_empty() || own {
+            if params["folder"]
+                .as_str()
+                .is_none_or(|f| f.trim().is_empty())
+            {
+                params["folder"] = params["here"].clone();
+            }
             let result = serde_json::from_value(params["message"].clone())
                 .map_err(|_| "No task".to_string())
                 .and_then(|message| self.start_agent(&params, message));

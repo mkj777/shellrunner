@@ -4,6 +4,8 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use vt100::capture::{BasicFormattedCaptureState, RowContents};
 
 const HISTORY: usize = 5000;
+/// The most rows the history holds, however long its lines are.
+const HISTORY_ROWS: usize = HISTORY * 10;
 
 /// What a program asked the terminal for besides drawing.
 #[derive(Debug, Clone, PartialEq)]
@@ -109,9 +111,10 @@ impl vt100::Callbacks for Events {
         self.history.push_back((line, wrapped));
         // Counted in lines, so that narrowing, which makes more rows of them, forgets none.
         self.lines += usize::from(!wrapped);
-        while self.lines > HISTORY {
-            if let Some((_, wrapped)) = self.history.pop_front() {
-                self.lines -= usize::from(!wrapped);
+        while self.lines > HISTORY || self.history.len() > HISTORY_ROWS {
+            match self.history.pop_front() {
+                Some((_, wrapped)) => self.lines -= usize::from(!wrapped),
+                None => break,
             }
         }
     }
@@ -146,9 +149,15 @@ fn file_url_path(url: &str) -> Option<String> {
 /// did not fit behind it.
 fn wide_wrapped(line: &str, next: Option<&str>, cols: u16) -> bool {
     let plain = |l: &str| -> String { vt100::capture::basic_formatted_to_plain(l).collect() };
-    let wide = |c: char| c.width() == Some(2);
+    // Chinese, Japanese and Korean only: an emoji often starts a line of its own.
+    let wide =
+        |c: char| c.width() == Some(2) && ('\u{1100}'..='\u{ffef}').contains(&c) && c >= '\u{2e80}';
+    let rule = |l: &str| l.ends_with(|c: char| ('\u{2500}'..='\u{257f}').contains(&c));
     next.is_some_and(|next| {
-        plain(next).chars().next().is_some_and(wide) && plain(line).width() + 1 == cols as usize
+        let line = plain(line);
+        plain(next).chars().next().is_some_and(wide)
+            && !rule(&line)
+            && line.width() + 1 == cols as usize
     })
 }
 
@@ -489,15 +498,16 @@ impl Screen {
         if !first.starts_with(['❯', '>']) {
             return None;
         }
+        let ghost = |c: &vt100::Cell| c.dim() || grey(c.fgcolor());
+        let filled = |c: &vt100::Cell| !c.contents().trim().is_empty();
         let typed = (top + 1..bottom).any(|row| {
+            let at = |col: u16| screen.cell(row as u16, col);
             (0..cols).any(|col| {
                 let mark = row == top + 1 && col == 0;
                 !mark
-                    && screen.cell(row as u16, col).is_some_and(|c| {
-                        !c.contents().trim().is_empty()
-                            && !c.dim()
-                            && !c.inverse()
-                            && !grey(c.fgcolor())
+                    && at(col).is_some_and(|c| {
+                        let before_ghost = at(col + 1).is_some_and(|n| filled(n) && ghost(n));
+                        filled(c) && !ghost(c) && !(c.inverse() && before_ghost)
                     })
             })
         });
@@ -602,6 +612,7 @@ mod tests {
             "❯ \x1b[34m@file\x1b[0m",
             "❯ \x1b[38;2;255;255;255mwhite\x1b[0m",
             "❯ \r\n  second line",
+            "❯ \x1b[7my\x1b[27m",
         ] {
             assert_eq!(boxed(typed), Some(false), "{typed:?}");
         }
@@ -878,6 +889,24 @@ mod tests {
             s.resize(cols, 6);
             s.resize(40, 6);
             assert_eq!(s.screen_text().trim_end(), "ab中文cd中e文f中gh中", "{cols}");
+        }
+    }
+
+    #[test]
+    fn a_line_without_end_keeps_the_history_bounded() {
+        let mut s = Screen::new(20, 4);
+        s.feed(&vec![b'x'; 20 * (HISTORY_ROWS + 100)]);
+        assert!(s.parser.callbacks().history.len() <= HISTORY_ROWS);
+    }
+
+    #[test]
+    fn a_line_ending_one_cell_early_is_not_joined_to_a_rule_or_an_emoji() {
+        for (first, second) in [("─", "🤖 status"), ("─", "中文"), ("x", "🤖 status")] {
+            let mut s = Screen::new(20, 6);
+            let short = first.repeat(19);
+            s.feed(format!("{short}\r\n{second}").as_bytes());
+            s.resize(30, 6);
+            assert_eq!(s.screen_text().trim_end(), format!("{short}\n{second}"));
         }
     }
 

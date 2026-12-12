@@ -497,17 +497,18 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             }
             let arg = |key: &str| args[key].as_str().unwrap_or("").trim().to_string();
             let computer = arg("computer");
+            let here = std::env::current_dir()
+                .map_err(|e| e.to_string())?
+                .to_string_lossy()
+                .into_owned();
             let mut folder = arg("folder");
             if folder.is_empty() && computer.is_empty() {
-                folder = std::env::current_dir()
-                    .map_err(|e| e.to_string())?
-                    .to_string_lossy()
-                    .into_owned();
+                folder = here.clone();
             }
             let started = ask_host(
                 "agents.start",
-                json!({"computer": computer, "folder": folder, "account": arg("account"),
-                    "name": arg("name"), "message": message(task)}),
+                json!({"computer": computer, "folder": folder, "here": here,
+                    "account": arg("account"), "name": arg("name"), "message": message(task)}),
             )?;
             serde_json::to_string_pretty(&started).map_err(|e| e.to_string())
         }
