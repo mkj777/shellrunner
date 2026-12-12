@@ -6,6 +6,9 @@ use crate::bus;
 use crate::model::{Dir, Kind, Node, Tab};
 use crate::proto::{Frame, VERSION};
 
+const TAILSCALE_WINDOWS: &str = "winget install Tailscale.Tailscale";
+const TAILSCALE_MAC: &str = "brew install --cask tailscale";
+
 /// What a paired phone may do.
 const REMOTE: [&str; 31] = [
     "hello",
@@ -106,6 +109,9 @@ impl Core {
         if !remote && ["setup.consent", "setup.remove"].contains(&method.as_str()) {
             return self.change_setup(client, message);
         }
+        if !remote && method == "tailscale.status" {
+            return self.tailscale_status(client, message);
+        }
         if !remote && method == "sync.now" {
             return self.sync_now(Some((client, message)));
         }
@@ -126,6 +132,22 @@ impl Core {
         if failed_hello {
             self.clients.remove(&client);
         }
+    }
+
+    /// Asks Tailscale off the host's loop, which must not wait for another program.
+    fn tailscale_status(&self, client: u64, request: Value) {
+        let Some(out) = self.clients.get(&client).map(|c| c.out.clone()) else {
+            return;
+        };
+        let install = if cfg!(windows) {
+            TAILSCALE_WINDOWS
+        } else {
+            TAILSCALE_MAC
+        };
+        self.runtime.spawn_blocking(move || {
+            let status = json!({"state": super::remote::tailscale_state(), "install": install});
+            let _ = out.send(Frame::Json(json!({"id": request["id"], "ok": status})));
+        });
     }
 
     pub(super) fn answer(&self, client: u64, request: Value, result: Result<Value, String>) {
@@ -424,9 +446,9 @@ impl Core {
                     "winget install OpenAI.Codex",
                 ),
                 requirement(
-                    "Tailscale (optional, for the iPhone)",
+                    "Tailscale (only to connect devices)",
                     found(&["tailscale.exe"]),
-                    "winget install Tailscale.Tailscale",
+                    TAILSCALE_WINDOWS,
                 ),
             ]
         } else {
@@ -443,9 +465,9 @@ impl Core {
                     "brew install --cask codex",
                 ),
                 requirement(
-                    "Tailscale (optional, for the iPhone)",
+                    "Tailscale (only to connect devices)",
                     found(&["tailscale"]),
-                    "brew install --cask tailscale",
+                    TAILSCALE_MAC,
                 ),
             ]
         };

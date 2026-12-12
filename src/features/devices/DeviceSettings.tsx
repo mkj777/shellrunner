@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { Copy } from "lucide";
+import { useEffect, useState } from "react";
 import { openDialog, showError, useApp } from "../../app/store";
 import { when } from "../../domain/limits";
 import { call } from "../../infra/host";
-import { Button } from "../../ui/Button";
+import { Button, IconButton } from "../../ui/Button";
 import { RenameInput } from "../../ui/RenameInput";
-import { SectionLabel, SettingRow, StatusDot } from "../../ui/Parts";
+import { Kbd, SectionLabel, SettingRow, StatusDot } from "../../ui/Parts";
 import { Switch } from "../../ui/Switch";
 import { TextField } from "../../ui/TextField";
 import { SharingSettings } from "./SharingSettings";
@@ -41,6 +43,53 @@ function Presence({ online, at }: { online: boolean; at: number }) {
   );
 }
 
+type Tailscale = { state: "ready" | "off" | "missing"; install: string };
+
+const TAILSCALE = {
+  ready: "Tailscale is ready on this computer.",
+  off: "Tailscale is not running on this computer. Start it and sign in.",
+  missing: "Tailscale is not installed on this computer.",
+};
+
+/** Asks again while the tab is open, so starting Tailscale shows without reopening it. */
+function useTailscale() {
+  const [status, setStatus] = useState<Tailscale | null>(null);
+  useEffect(() => {
+    let open = true;
+    const ask = () =>
+      call<Tailscale>("tailscale.status")
+        .then((s) => open && setStatus(s))
+        .catch(() => {});
+    ask();
+    const timer = setInterval(ask, 3000);
+    return () => {
+      open = false;
+      clearInterval(timer);
+    };
+  }, []);
+  return status;
+}
+
+function TailscaleNotice({ status }: { status: Tailscale | null }) {
+  return (
+    <div data-tailscale className="mb-3 border-b border-line pb-3 text-sm">
+      <p className="m-0 text-ink-muted">Devices connect over Tailscale: every one needs it, signed in to the same Tailscale account.</p>
+      {status && (
+        <p className="mt-1.5 mb-0 flex items-center gap-1.5">
+          <StatusDot tone={status.state === "ready" ? "ok" : "off"} />
+          {TAILSCALE[status.state]}
+        </p>
+      )}
+      {status?.state === "missing" && (
+        <div className="mt-1.5 flex items-center gap-2">
+          <Kbd>{status.install}</Kbd>
+          <IconButton label="Copy command" icon={Copy} size="sm" onClick={() => writeText(status.install)} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 async function invite() {
   try {
     const { address, code, qr } = await call<{ address: string; code: string; qr: string }>("group.invite");
@@ -55,7 +104,9 @@ export function DeviceSettings() {
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [joining, setJoining] = useState(false);
+  const tailscale = useTailscale();
   if (!host) return null;
+  const blocked = !!tailscale && tailscale.state !== "ready";
   const { remote, members } = host;
   const join = () => {
     setError("");
@@ -71,6 +122,7 @@ export function DeviceSettings() {
 
   return (
     <>
+      <TailscaleNotice status={tailscale} />
       <div className="divide-y divide-line">
         <SettingRow title="Remote control" hint={remote.error ?? (remote.address ? `Listening on ${remote.address}` : "Over Tailscale")}>
           <Switch label="Remote control" checked={remote.enabled} onChange={(on) => call("remote.enable", { on }).catch(failed)} />
@@ -80,7 +132,7 @@ export function DeviceSettings() {
       <section className="mt-5">
         <div className="flex items-center justify-between gap-2 pb-1.5">
           <SectionLabel>Your group</SectionLabel>
-          <Button size="sm" onClick={invite}>
+          <Button size="sm" disabled={blocked} onClick={invite}>
             Add a device
           </Button>
         </div>
@@ -114,8 +166,8 @@ export function DeviceSettings() {
           {!grouped && (
             <>
               <div className="flex items-center gap-2 py-2">
-                <TextField aria-label="Pairing code" inputMode="numeric" className="flex-1" placeholder="6-digit code from a device in a group" value={code} onChange={(e) => setCode(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && !joining && join()} />
-                <Button disabled={joining} onClick={join}>
+                <TextField aria-label="Pairing code" inputMode="numeric" className="flex-1" placeholder="6-digit code from a device in a group" value={code} onChange={(e) => setCode(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && !joining && !blocked && join()} />
+                <Button disabled={joining || blocked} onClick={join}>
                   Join group
                 </Button>
               </div>

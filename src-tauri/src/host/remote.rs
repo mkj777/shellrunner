@@ -40,15 +40,18 @@ fn six_digits() -> Result<String, String> {
     Ok(format!("{:06}", n % 1_000_000))
 }
 
-fn tailscale(args: &[&str]) -> Option<String> {
-    let exe = if cfg!(windows) {
+fn tailscale_exe() -> std::path::PathBuf {
+    if cfg!(windows) {
         crate::shells::on_path("tailscale.exe")
             .unwrap_or_else(|| r"C:\Program Files\Tailscale\tailscale.exe".into())
     } else {
         crate::shells::on_path("tailscale")
             .unwrap_or_else(|| "/Applications/Tailscale.app/Contents/MacOS/Tailscale".into())
-    };
-    let mut cmd = std::process::Command::new(exe);
+    }
+}
+
+fn tailscale(args: &[&str]) -> Option<String> {
+    let mut cmd = std::process::Command::new(tailscale_exe());
     cmd.args(args);
     #[cfg(windows)]
     {
@@ -57,6 +60,29 @@ fn tailscale(args: &[&str]) -> Option<String> {
     }
     let out = cmd.output().ok().filter(|o| o.status.success())?;
     String::from_utf8(out.stdout).ok()
+}
+
+/// Whether devices can be connected from here: "ready", "off" or "missing".
+pub(super) fn tailscale_state() -> &'static str {
+    if cfg!(debug_assertions) {
+        match std::env::var("SHELLRUNNER_TAILSCALE").as_deref() {
+            Ok("off") => return "off",
+            Ok("missing") => return "missing",
+            _ => {}
+        }
+        if std::env::var_os("SHELLRUNNER_REMOTE_BIND").is_some() {
+            return "ready";
+        }
+    }
+    if !tailscale_exe().exists() {
+        return "missing";
+    }
+    let status: Option<Value> =
+        tailscale(&["status", "--json"]).and_then(|text| serde_json::from_str(&text).ok());
+    match status {
+        Some(status) if status["BackendState"] == "Running" => "ready",
+        _ => "off",
+    }
 }
 
 /// The addresses of the other online computers in the tailnet.
