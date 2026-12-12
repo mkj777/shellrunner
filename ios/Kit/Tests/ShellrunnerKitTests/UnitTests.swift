@@ -90,7 +90,7 @@ final class ChatBlockTests: XCTestCase {
 final class PushTests: XCTestCase {
     func testContentOnlyThePhoneCanRead() throws {
         let key = PushCrypto.newKey()
-        let content = PushContent(computer: "Mac", workspace: "api", tab: "p-1", event: .question)
+        let content = PushContent(computerId: "a1", computer: "Mac", workspace: "api", tab: "p-1", event: .question)
         let sealed = try PushCrypto.seal(content, key: key)
         XCTAssertFalse(sealed.contains("api"))
         XCTAssertEqual(try PushCrypto.open(sealed, key: key), content)
@@ -98,7 +98,7 @@ final class PushTests: XCTestCase {
     }
 
     func testTheShownText() {
-        let content = PushContent(computer: "Mac", workspace: "api", tab: "p-1", event: .done)
+        let content = PushContent(computerId: "a1", computer: "Mac", workspace: "api", tab: "p-1", event: .done)
         XCTAssertEqual(content.title, "Mac · api")
         XCTAssertEqual(content.body, "The agent is done")
         XCTAssertEqual(PushContent.hidden, "An agent needs you")

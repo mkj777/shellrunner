@@ -30,7 +30,6 @@ jobs:
           workspaces: src-tauri
       - run: brew install xcodegen
       - run: pnpm install --frozen-lockfile
-      # The host embeds the built UI.
       - run: pnpm build
       - run: cargo build
         working-directory: src-tauri

@@ -70,7 +70,7 @@ public final class Phone {
     private var saved: Saved?
     private var links: [String: Task<Void, Never>] = [:]
     private var clients: [String: HostClient] = [:]
-    /// The chat read on each computer; a host only follows one per client.
+    /// The chat read on each computer.
     private var chats: [String: Chat] = [:]
     private var running = false
 
@@ -168,20 +168,6 @@ public final class Phone {
         if let saved { try? store.save(saved) }
         show()
         connect()
-    }
-
-    // MARK: Notifications
-
-    public func notifications(_ computer: String) -> Bool {
-        saved?.muted.contains(computer) == false
-    }
-
-    public func setNotifications(_ computer: String, on: Bool) {
-        guard var next = saved else { return }
-        next.muted.removeAll { $0 == computer }
-        if !on { next.muted.append(computer) }
-        saved = next
-        try? store.save(next)
     }
 
     // MARK: Links

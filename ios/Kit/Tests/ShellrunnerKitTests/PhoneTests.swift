@@ -285,15 +285,17 @@ final class PhoneTests: XCTestCase {
         XCTAssertEqual(phone.notice, HostError.removed.localizedDescription)
     }
 
-    func testTheNotificationSwitchPerComputerIsKept() async throws {
-        let host = try host()
-        let store = MemoryStore()
-        let phone = try await joined(to: host, store: store)
-        let computer = phone.computers[0].id
-        XCTAssertTrue(phone.notifications(computer))
-        phone.setNotifications(computer, on: false)
-        XCTAssertFalse(phone.notifications(computer))
-        XCTAssertEqual(store.load()?.muted, [computer])
+    func testANotificationOpensTheChatOfItsComputer() async throws {
+        _ = try host()
+        let phone = try await joined(to: hosts[0])
+        let (computer, tab) = try await newShell(phone)
+        let key = PushCrypto.newKey()
+        let sent = PushContent(
+            computerId: computer, computer: phone.computers[0].name, workspace: "work", tab: tab, event: .done)
+        let route = try PushCrypto.open(PushCrypto.seal(sent, key: key), key: key).route
+        XCTAssertNotNil(phone.computers.first { $0.id == route.computer })
+        let chat = try await phone.chat(route.computer, route.tab)
+        XCTAssertEqual(chat.tab, tab)
     }
 
     func testAnOlderAppSaysSo() async throws {

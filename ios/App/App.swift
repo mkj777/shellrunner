@@ -17,11 +17,6 @@ final class Opened: NSObject, UNUserNotificationCenterDelegate {
     }
 }
 
-struct ChatRoute: Hashable {
-    var computer: String
-    var tab: String
-}
-
 @main
 struct ShellrunnerApp: App {
     @State private var phone = Phone(store: KeychainStore(), name: UIDevice.current.name)

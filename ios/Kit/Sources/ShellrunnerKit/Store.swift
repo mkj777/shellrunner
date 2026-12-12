@@ -6,7 +6,6 @@ public struct Saved: Codable, Equatable, Sendable {
     public var secret: String
     public var members: [Member]
     public var removed: [String] = []
-    public var muted: [String] = []
 }
 
 public protocol SecretStore: Sendable {
@@ -32,7 +31,7 @@ public struct KeychainError: LocalizedError {
 public struct KeychainStore: SecretStore {
     private let service: String
 
-    public init(service: String = "com.kielholz.shellrunner.group") { self.service = service }
+    public init(service: String = "dev.shellrunner.group") { self.service = service }
 
     private var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]

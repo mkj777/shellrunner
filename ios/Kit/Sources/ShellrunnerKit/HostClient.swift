@@ -40,9 +40,6 @@ public enum HostError: Error, Equatable, LocalizedError {
 }
 
 /// One WebSocket to a session host.
-///
-/// Network.framework is used because App Transport Security refuses `URLSession` a plain
-/// WebSocket, while Tailscale already encrypts the way.
 @MainActor
 final class HostClient {
     private let connection: NWConnection

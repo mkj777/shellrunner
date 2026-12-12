@@ -14,7 +14,7 @@ final class NotificationService: UNNotificationServiceExtension {
         shown.title = content.title
         shown.body = content.body
         shown.userInfo["tab"] = content.tab
-        shown.userInfo["computer"] = content.computer
+        shown.userInfo["computer"] = content.computerId
         contentHandler(shown)
     }
 }

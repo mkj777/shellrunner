@@ -531,7 +531,6 @@ impl Core {
     fn state_for(&self, remote: bool) -> Value {
         let mut state = self.snapshot();
         if remote {
-            // A phone learns of new and removed members from here.
             state["group"] = self.devices.group.roster();
         } else {
             state["members"] = self.members();
