@@ -19,7 +19,7 @@ final class FlowTests: XCTestCase {
     }
 
     private func see(_ element: XCUIElement, _ seconds: TimeInterval = 20, line: UInt = #line) {
-        XCTAssertTrue(element.waitForExistence(timeout: seconds), "missing \(element) at line \(line)", line: line)
+        XCTAssertTrue(element.waitForExistence(timeout: seconds), "missing \(element) at line \(line)\n\(app.debugDescription)", line: line)
     }
 
     private func type(_ text: String, into id: String) {

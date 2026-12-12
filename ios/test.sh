@@ -38,5 +38,6 @@ TEST_RUNNER_PAIR_URL="$invite" TEST_RUNNER_WORK="$root/work" \
   xcodebuild test -project Shellrunner.xcodeproj -scheme Shellrunner -destination "id=$device" -quiet \
     -resultBundlePath "$root/result.xcresult" || {
     xcrun xcresulttool get test-results summary --path "$root/result.xcresult"
+    tail -n 30 "$root/host.log" "$root/studio.log"
     exit 1
   }
