@@ -18,3 +18,4 @@
 ## Way of working
 
 - Commit messages in Conventional Commits format (feat:, fix:, refactor:, style:, chore:, docs:, ...).
+- New features reach main only through a pull request, never by a direct push, and are released only by a version tag.
