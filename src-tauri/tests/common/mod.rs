@@ -282,7 +282,7 @@ while ($true) {
   hook 'UserPromptSubmit' @{ prompt = $line } | Out-Null
   if ($line -like 'work*') { Start-Sleep -Milliseconds 1500 }
   Write-Host "GOT: $line"
-  hook 'Stop' @{} | Out-Null
+  if ((hook 'Stop' @{}) -like '*block*') { hook 'Stop' @{ stop_hook_active = $true } | Out-Null }
 }
 hook 'SessionEnd' @{} | Out-Null
 Write-Host 'FAKE CLAUDE BYE'

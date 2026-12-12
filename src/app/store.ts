@@ -22,12 +22,6 @@ export type Dialog =
   | { kind: "setup"; status: SetupStatus; onSkip: () => void }
   | { kind: "pair"; address: string; code: string; qr: string; connected?: string };
 
-export interface AgentMessage {
-  from: string;
-  text: string;
-  hint: string;
-}
-
 export const app = {
   host: null as State | null,
   place: loadPlace(),
@@ -35,7 +29,6 @@ export const app = {
   menu: null as Menu | null,
   dialog: null as Dialog | null,
   renaming: null as { kind: "ws" | "tab"; id: string; value: string } | null,
-  messages: new Map<string, AgentMessage[]>(),
   maximized: false,
   update: { version: null as string | null, current: "", status: null as string | null, installing: false },
 };

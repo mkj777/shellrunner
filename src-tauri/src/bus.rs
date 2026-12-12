@@ -258,6 +258,14 @@ impl Bus {
         Ok(())
     }
 
+    pub fn has_messages(&self, pane: &str) -> bool {
+        std::fs::read_dir(self.dir.join("inbox").join(pane)).is_ok_and(|entries| {
+            entries
+                .flatten()
+                .any(|e| e.path().extension().is_some_and(|x| x == "json"))
+        })
+    }
+
     pub fn take_messages(&self, pane: &str) -> Vec<Message> {
         let dir = self.dir.join("inbox").join(pane);
         let Ok(entries) = std::fs::read_dir(&dir) else {

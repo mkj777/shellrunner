@@ -258,6 +258,34 @@ impl Screen {
             .collect()
     }
 
+    /// Whether Claude's input box holds no typed text, or `None` if no box shows.
+    /// Suggestions and placeholders are drawn faint or grey and do not count.
+    pub fn input_empty(&self) -> Option<bool> {
+        let screen = self.parser.screen();
+        let (cols, _) = self.size();
+        let rows: Vec<String> = screen.rows(0, cols).collect();
+        let rule = |i: &usize| rows[*i].trim_start().starts_with("───");
+        let bottom = (0..rows.len()).rev().find(rule)?;
+        let top = (0..bottom).rev().find(rule)?;
+        let first = rows.get(top + 1).filter(|_| top + 1 < bottom)?;
+        if !first.starts_with(['❯', '>']) {
+            return None;
+        }
+        let typed = (top + 1..bottom).any(|row| {
+            (0..cols).any(|col| {
+                let mark = row == top + 1 && col == 0;
+                !mark
+                    && screen.cell(row as u16, col).is_some_and(|c| {
+                        !c.contents().trim().is_empty()
+                            && !c.dim()
+                            && !c.inverse()
+                            && !grey(c.fgcolor())
+                    })
+            })
+        });
+        Some(!typed)
+    }
+
     /// The visible screen without colors.
     pub fn screen_text(&self) -> String {
         join(self.visible())
@@ -281,6 +309,17 @@ impl Screen {
     }
 }
 
+fn grey(color: vt100::Color) -> bool {
+    match color {
+        vt100::Color::Idx(i) => i == 8 || (239..=249).contains(&i),
+        vt100::Color::Rgb(r, g, b) => {
+            let (low, high) = (r.min(g).min(b), r.max(g).max(b));
+            high - low <= 24 && (70..=180).contains(&high)
+        }
+        vt100::Color::Default => false,
+    }
+}
+
 fn join(rows: impl IntoIterator<Item = (String, bool)>) -> String {
     let mut out = String::new();
     for (row, wrapped) in rows {
@@ -301,6 +340,62 @@ mod tests {
         let mut s = Screen::new(cols, rows);
         s.feed(&of.snapshot());
         s
+    }
+
+    fn boxed(input: &str) -> Option<bool> {
+        let mut s = Screen::new(60, 12);
+        let rule = "─".repeat(40);
+        s.feed(
+            format!(
+                "● done\r\n\r\n{rule} title ─\r\n{input}\r\n{rule}\r\n  c1 5h 7d\r\n  auto mode on"
+            )
+            .as_bytes(),
+        );
+        s.input_empty()
+    }
+
+    #[test]
+    fn an_input_with_nothing_typed_is_empty() {
+        assert_eq!(boxed("❯ "), Some(true));
+        assert_eq!(boxed("❯\u{a0}"), Some(true));
+        assert_eq!(boxed("> "), Some(true));
+        assert_eq!(boxed("❯ \x1b[7m \x1b[0m"), Some(true));
+    }
+
+    #[test]
+    fn suggestions_and_placeholders_are_not_typed_text() {
+        for ghost in [
+            "❯ \x1b[2mTry \"fix the lint errors\"\x1b[0m",
+            "❯ \x1b[7mT\x1b[27m\x1b[2mry this\x1b[0m",
+            "❯ \x1b[38;5;244mrun the tests\x1b[0m",
+            "❯ \x1b[38;2;153;153;153mrun the tests\x1b[0m",
+            "❯ \x1b[90mrun the tests\x1b[0m",
+        ] {
+            assert_eq!(boxed(ghost), Some(true), "{ghost:?}");
+        }
+    }
+
+    #[test]
+    fn typed_text_is_seen_also_when_coloured_or_on_a_later_line() {
+        for typed in [
+            "❯ ich hab noch andere agenten laufen",
+            "❯ x",
+            "❯ \x1b[38;2;87;105;247m/config\x1b[0m",
+            "❯ \x1b[34m@file\x1b[0m",
+            "❯ \x1b[38;2;255;255;255mwhite\x1b[0m",
+            "❯ \r\n  second line",
+        ] {
+            assert_eq!(boxed(typed), Some(false), "{typed:?}");
+        }
+    }
+
+    #[test]
+    fn without_an_input_box_nothing_is_claimed() {
+        let mut s = Screen::new(60, 8);
+        s.feed(b"PS C:\\> ");
+        assert_eq!(s.input_empty(), None);
+        s.feed("\r\n───────\r\n  1. Yes\r\n───────".as_bytes());
+        assert_eq!(s.input_empty(), None);
     }
 
     #[test]

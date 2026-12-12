@@ -26,7 +26,6 @@ let reconnecting = false;
 function adopt(next: State) {
   app.host = withPeerWorkspaces(next, shownThere);
   terminals.prune();
-  for (const tab of app.messages.keys()) if (!app.host.tabs[tab]) app.messages.delete(tab);
   const list = app.host.workspaces;
   if (!list.some((w) => w.id === app.place.active)) {
     app.place.active = list[0]?.id ?? "";
@@ -55,13 +54,6 @@ function onEvent(name: string, data: any) {
     if (!open || open === "settings" || open === "pair" || open === "compare") openDialog({ kind: "compare", peer: data.peer, connected: data.name });
   } else if (name === "notify") {
     if (notifyAllowed && app.preferences.notifications && (data.always || !document.hasFocus())) sendNotification({ title: data.title, body: data.body });
-  } else if (name === "message") {
-    const message = { from: `From ${data.from}`, text: data.text, hint: data.hint };
-    app.messages.set(data.tab, [...(app.messages.get(data.tab) ?? []), message].slice(-3));
-    changed();
-  } else if (name === "delivered") {
-    app.messages.delete(data.tab);
-    changed();
   } else if (name === "quit") {
     reconnecting = true;
     invoke("exit_app");

@@ -10,7 +10,7 @@ const TAILSCALE_WINDOWS: &str = "winget install Tailscale.Tailscale";
 const TAILSCALE_MAC: &str = "brew install --cask tailscale";
 
 /// What a paired phone may do.
-const REMOTE: [&str; 31] = [
+const REMOTE: [&str; 32] = [
     "hello",
     "state",
     "term.attach",
@@ -41,6 +41,7 @@ const REMOTE: [&str; 31] = [
     "group.leave",
     "peer.agents",
     "peer.deliver",
+    "peer.start",
     "peer.transcript",
 ];
 
@@ -103,7 +104,10 @@ impl Core {
         if !remote && ["sync.compare", "sync.entry", "sync.apply"].contains(&method.as_str()) {
             return self.sync_by_hand(client, message);
         }
-        if !remote && ["agents.list", "agents.send", "agents.read"].contains(&method.as_str()) {
+        if !remote
+            && ["agents.list", "agents.send", "agents.read", "agents.start"]
+                .contains(&method.as_str())
+        {
             return self.ask_others(client, message);
         }
         if !remote && ["setup.consent", "setup.remove"].contains(&method.as_str()) {
@@ -337,7 +341,7 @@ impl Core {
         })
     }
 
-    fn create_workspace(&mut self, params: &Value) -> Result<Value, String> {
+    pub(super) fn create_workspace(&mut self, params: &Value) -> Result<Value, String> {
         let account = params["account"]
             .as_str()
             .map(str::to_owned)
@@ -731,7 +735,7 @@ impl Core {
                 self.save_settings();
                 ok
             }
-            "peer.agents" | "peer.deliver" | "peer.transcript" => {
+            "peer.agents" | "peer.deliver" | "peer.transcript" | "peer.start" => {
                 self.answer_peer(client, method, p)
             }
             "term.resize" => {

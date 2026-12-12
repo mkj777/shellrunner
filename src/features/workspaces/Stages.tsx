@@ -14,7 +14,6 @@ import { RenameInput } from "../../ui/RenameInput";
 import { Tip } from "../../ui/Tooltip";
 import { BrowserBar } from "../browser/BrowserBar";
 import { syncBrowsers } from "../browser/BrowserView";
-import { PaneMessages } from "../terminal/PaneMessages";
 import { tabMenu } from "./menus";
 import { pruneViews, viewFor, views } from "./views";
 
@@ -88,7 +87,7 @@ function Split({ ws, node }: { ws: Workspace; node: Extract<Node, { type: "split
 }
 
 function PaneGroup({ ws, pane }: { ws: Workspace; pane: Pane }) {
-  const { host, place } = useApp();
+  const { place } = useApp();
   const body = useRef<HTMLDivElement>(null);
   const several = panes(ws.root).length > 1;
   const unfocused = several && focusedPane(ws, place.focused).id !== pane.id;
@@ -129,7 +128,6 @@ function PaneGroup({ ws, pane }: { ws: Workspace; pane: Pane }) {
       </div>
       <div className="relative flex min-h-0 min-w-0 flex-1">
         <div ref={body} className="flex min-h-0 min-w-0 flex-1" />
-        {host?.tabs[pane.active]?.kind === "term" && <PaneMessages tab={pane.active} />}
       </div>
     </section>
   );

@@ -104,8 +104,7 @@ reboot or a host restart each terminal starts in its folder; where an agent ran,
 folder or transcript is gone, the terminal says why.
 
 **Waiting terminals:** a terminal is marked when its agent finishes a turn or hits a limit, when
-the title spinner stops, on bell, OSC 9 or OSC 777 and when a message arrives, unless a window is
-looking at it. Focus or input clears the mark.
+the title spinner stops and on bell, OSC 9 or OSC 777, unless a window is looking at it. Focus or input clears the mark.
 
 ## Agents and handover
 
@@ -125,15 +124,19 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   and note; an inbox per terminal; events for the host. A helper that lost the variables (Codex)
   finds its terminal through its parent processes. Codex has no hooks: the host finds it by its
   process and reads its session id from its session files.
-- **Messages:** a working Claude gets a message at the end of its turn, an idle one is woken by a
-  typed line if its input is empty and untouched since it went idle, and not within 15 seconds of
-  the last keystroke. Codex gets the whole message typed. The window shows it on the receiving
-  terminal.
-- **MCP tools:** `list_agents`, `send_message`, `read_messages`, `read_agent_transcript`,
+- **Messages:** a working Claude gets a message at the end of its turn, an idle one is woken at once
+  by a typed line and its hooks bring the message. Whether its input is empty is read from the
+  input box on the terminal's screen, where faint and grey text is a suggestion; only without such a
+  box do the typed keys decide. Text typed and not sent keeps the line waiting. Codex gets the whole
+  message typed.
+- **Starting agents:** `start_agent` asks the host (`agents.start`, on another computer
+  `peer.start`), which opens a workspace, puts the task into the new pane's inbox and runs
+  `claude '[shellrunner] New task from …'`. It starts nothing without the hooks.
+- **MCP tools:** `list_agents`, `start_agent`, `send_message`, `read_messages`, `read_agent_transcript`,
   `hand_over`, `codex_start`, `codex_result`.
 - **Agents of other computers:** the helper asks its own host (`agents.list`, `agents.send`,
   `agents.read`), which asks the other computers of the group (`peer.agents`, `peer.deliver`,
-  `peer.transcript`). Their ids are written `@<computer>/<pane>`. The receiving host names the sender
+  `peer.transcript`, `peer.start`). Their ids are written `@<computer>/<pane>`. The receiving host names the sender
   from the proven device id, strips control characters, puts the message into its own bus and
   refuses both while "Agents of other computers" is off. Nothing is queued for a computer that is
   away, and nothing is passed on to a third one.

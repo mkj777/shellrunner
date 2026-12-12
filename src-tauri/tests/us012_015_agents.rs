@@ -124,10 +124,7 @@ async fn agents_find_each_other_and_an_idle_one_is_woken() {
     let sent = h.tool(&a, "send_message", json!({"to": b, "message": "ping-42"}));
     assert!(sent.starts_with("Sent to"), "{sent}");
     expect_text(&mut c, &b, "New message from api").await;
-    assert!(c
-        .events
-        .iter()
-        .any(|e| e["event"] == "message" && e["data"]["text"] == "ping-42"));
+    assert!(!c.events.iter().any(|e| e["event"] == "message"));
 
     let transcript = h.tool(&b, "read_agent_transcript", json!({"agent": a}));
     assert!(transcript.contains("hello from the fake"), "{transcript}");
@@ -316,25 +313,15 @@ async fn claude_gives_codex_a_task_and_is_told_when_it_ends() {
     let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {"name": "codex_start", "arguments": {"task": "draw a cat", "folder": folder}}});
     writeln!(server.stdin.as_mut().unwrap(), "{call}").unwrap();
-    let told = |c: &shellrunner_lib::proto::Client| {
-        c.events.iter().any(|e| {
-            e["event"] == "message"
-                && e["data"]["text"]
-                    .as_str()
-                    .is_some_and(|t| t.contains("is done"))
-        })
-    };
-    assert!(c.wait(Duration::from_secs(30), told).await);
-    let text = c
-        .events
-        .iter()
-        .find_map(|e| {
-            e["data"]["text"]
-                .as_str()
-                .filter(|t| t.contains("Codex job"))
-        })
-        .unwrap()
-        .to_string();
+    let mut told = String::new();
+    for _ in 0..150 {
+        told = h.tool(&tab, "read_messages", json!({}));
+        if told.contains("is done") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let text = told[told.find("Codex job").expect(&told)..].to_string();
     let _ = server.kill();
     let _ = server.wait();
 

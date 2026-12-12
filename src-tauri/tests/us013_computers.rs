@@ -221,7 +221,14 @@ async fn an_agent_is_started_on_another_computer_unless_it_takes_none() {
     t.b.request("setup.consent", json!({"allowTools": false}))
         .await
         .unwrap();
-    let there = remote(&list(&t.ha, &t.pa))["computer"].clone();
+    t.b.request("computer.rename", json!({"name": "Mac in the study"}))
+        .await
+        .unwrap();
+    until(&mut t.a, "name over there", |s| {
+        s["peers"][0]["name"] == "Mac in the study"
+    })
+    .await;
+    let there = "Mac in the study";
     let out = t.ha.tool(
         &t.pa,
         "start_agent",

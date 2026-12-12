@@ -763,16 +763,23 @@ impl Core {
         let Some(term) = self.terms.get_mut(tab) else {
             return;
         };
-        if let Some(next) = term.input.ready(now) {
-            let valid = pane.is_some_and(|p| {
-                if next.drop_if_typed {
-                    p.status == "idle" && term.handover.is_none()
-                } else {
-                    p.kind.as_deref() == Some("codex") && p.status != "ended"
-                }
+        if let Some(next) = term.input.waiting() {
+            let ended = pane.as_ref().is_none_or(|p| {
+                p.status == "ended" || !next.wake && p.kind.as_deref() != Some("codex")
             });
-            if let Some(line) = term.input.take(valid, now) {
-                term.write(&line);
+            if ended || (next.wake && !self.bus.has_messages(tab)) {
+                term.input.discard();
+            } else {
+                let free = !next.wake
+                    || pane
+                        .as_ref()
+                        .is_some_and(|p| p.status == "idle" && term.handover.is_none());
+                let empty = term.screen.input_empty();
+                if free && term.input.ready(now, empty).is_some() {
+                    if let Some(line) = term.input.take(now) {
+                        term.write(&line);
+                    }
+                }
             }
         }
         if term.input.enter_due(now) {
