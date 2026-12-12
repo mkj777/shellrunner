@@ -206,6 +206,20 @@ going there.
 - [ ] Checks pass
 - [ ] Verified in the app
 
+#### US-039: Every window shows the terminal as it is
+**Description:** As a user, I want to move between terminals and computers without leftovers, gaps or
+cut lines on the screen.
+
+**Acceptance Criteria:**
+- [ ] A window that is drawn anew while output is running shows the same as one that saw all of it,
+      wherever in the output the drawing happens
+- [ ] Making a terminal narrower or lower and back loses no text and no colors; long lines wrap and
+      come together again, and the cursor stays at its place in the text
+- [ ] A window applies a change of size exactly between the output written before and after it
+- [ ] After any change of size or of who drives the terminal, every window shows the host's screen
+- [ ] Checks pass
+- [ ] Verified in the app
+
 ## 4. Functional Requirements
 
 | ID | Requirement |
@@ -219,6 +233,7 @@ going there.
 | FR-33 | Wherever a device is connected, the app says that Tailscale is needed and whether it is ready |
 | FR-34 | An agent can start a new Claude session with a task, on any computer of the group |
 | FR-35 | A message to an idle agent is acted on at once, without any notice to the user |
+| FR-36 | Every window shows each terminal as the host has it, through every change of size |
 
 ## 5. Non-Goals
 

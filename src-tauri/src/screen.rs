@@ -463,4 +463,163 @@ mod tests {
         s.feed(b"\x1b[3J\x1b[2J\x1b[H");
         assert_eq!(s.text(100), "");
     }
+
+    fn cells(s: &Screen) -> Vec<String> {
+        let screen = s.parser.screen();
+        let (cols, rows) = s.size();
+        (0..rows)
+            .flat_map(|row| (0..cols).map(move |col| (row, col)))
+            .map(|(row, col)| {
+                let c = screen.cell(row, col).unwrap();
+                format!(
+                    "{row},{col} {:?} {:?} {:?} {}{}{}{}",
+                    c.contents(),
+                    c.fgcolor(),
+                    c.bgcolor(),
+                    c.bold() as u8,
+                    c.dim() as u8,
+                    c.italic() as u8,
+                    c.inverse() as u8,
+                )
+            })
+            .filter(|c| !c.ends_with("\"\" Default Default 0000"))
+            .collect()
+    }
+
+    fn assert_alike(a: &Screen, b: &Screen, when: &str) {
+        assert_eq!(a.screen_text(), b.screen_text(), "{when}");
+        assert_eq!(cells(a), cells(b), "{when}");
+        assert_eq!(
+            a.parser.screen().cursor_position(),
+            b.parser.screen().cursor_position(),
+            "{when}"
+        );
+        assert_eq!(a.text(500), b.text(500), "{when}");
+    }
+
+    const OUTPUT: [(&str, &str); 7] = [
+        ("colors", "plain\r\n\x1b[1;38;5;208morange\x1b[0m \x1b[48;2;10;20;30mon blue\x1b[0m\r\n\x1b[2;3;7mdim\x1b[0m."),
+        ("glyphs", "❯ ── ● ⎿ ✻ é 中文 😀 done\r\nnext ❯ 中"),
+        ("cursor", "one\r\ntwo\r\nthree\x1b[2A\x1b[5Cup\x1b[2B\x1b[10Gcol\x1b[1;2Hat\x1b[K\x1b[5;1Hlast"),
+        ("strings", "\x1b]0;a title é\x07a\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\b\x1b]9;note\x1b\\c"),
+        ("alternate", "before\r\n\x1b[?1049h\x1b[Hfull screen\x1b[?1049l after"),
+        ("modes", "\x1b[?2004h\x1b[?25l\x1b(B\x1b=x\x1b>\x1b[?25hy"),
+        ("frame", "a\r\nb\r\n\x1b[?2026h\x1b[2K\x1b[1A\x1b[2K\x1b[1A\x1b[2K\x1b[G\x1b[32mA\x1b[39m\r\nB\r\n\x1b[?2026l"),
+    ];
+
+    #[test]
+    fn a_window_drawn_anew_anywhere_in_the_output_shows_the_same() {
+        for (name, output) in OUTPUT {
+            let bytes = output.as_bytes();
+            for split in 0..=bytes.len() {
+                let mut host = Screen::new(30, 8);
+                host.feed(&bytes[..split]);
+                let mut window = replay(&host);
+                host.feed(&bytes[split..]);
+                window.feed(&bytes[split..]);
+                assert_alike(&host, &window, &format!("{name} drawn after {split} bytes"));
+            }
+        }
+    }
+
+    #[test]
+    fn output_arriving_byte_by_byte_looks_the_same() {
+        for (name, output) in OUTPUT {
+            let mut whole = Screen::new(30, 8);
+            whole.feed(output.as_bytes());
+            let mut pieces = Screen::new(30, 8);
+            for byte in output.as_bytes() {
+                pieces.feed(&[*byte]);
+            }
+            assert_alike(&whole, &pieces, name);
+        }
+    }
+
+    fn filled(cols: u16, rows: u16, lines: usize) -> Screen {
+        let mut s = Screen::new(cols, rows);
+        for n in 1..=lines {
+            let long = "abcdefghij".repeat(n % 7);
+            s.feed(format!("\x1b[3{}m{n:02}\x1b[0m {long} 中 end{n}\r\n", n % 7 + 1).as_bytes());
+        }
+        s.feed("────────\r\n❯ typed".as_bytes());
+        s
+    }
+
+    #[test]
+    fn narrower_and_back_loses_nothing() {
+        for lines in [2, 5, 30] {
+            for narrow in [2, 3, 7, 11, 20, 39, 79] {
+                let before = filled(80, 10, lines);
+                let mut after = filled(80, 10, lines);
+                after.resize(narrow.max(4), 10);
+                after.resize(80, 10);
+                assert_alike(
+                    &before,
+                    &after,
+                    &format!("{lines} lines through {narrow} columns"),
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn many_changes_of_size_lose_nothing() {
+        let before = filled(80, 10, 25);
+        let mut after = filled(80, 10, 25);
+        for (cols, rows) in [
+            (33, 10),
+            (33, 4),
+            (120, 30),
+            (9, 6),
+            (200, 5),
+            (45, 45),
+            (80, 10),
+        ] {
+            after.resize(cols, rows);
+        }
+        assert_alike(&before, &after, "after seven sizes");
+    }
+
+    #[test]
+    fn a_narrowed_line_wraps_and_the_cursor_stays_in_the_text() {
+        let mut s = Screen::new(20, 6);
+        s.feed(b"0123456789abcdef\r\nsecond\r\n> typed");
+        s.resize(10, 6);
+        assert_eq!(
+            s.screen_text().trim_end(),
+            "0123456789abcdef\nsecond\n> typed"
+        );
+        assert_eq!(s.parser.screen().cursor_position(), (3, 7));
+        s.feed(b"!");
+        s.resize(20, 6);
+        assert_eq!(
+            s.screen_text().trim_end(),
+            "0123456789abcdef\nsecond\n> typed!"
+        );
+        assert_eq!(s.parser.screen().cursor_position(), (2, 8));
+    }
+
+    #[test]
+    fn a_frame_below_the_cursor_survives_a_change_of_width() {
+        let mut s = Screen::new(20, 6);
+        s.feed(b"top\r\n> \r\n------------\r\nstatus\x1b[2A\x1b[3G");
+        for cols in [8, 40, 20] {
+            s.resize(cols, 6);
+        }
+        assert_eq!(s.screen_text().trim_end(), "top\n> \n------------\nstatus");
+        assert_eq!(s.parser.screen().cursor_position(), (1, 2));
+    }
+
+    #[test]
+    fn the_current_color_and_modes_survive_a_change_of_size() {
+        let mut s = Screen::new(30, 6);
+        s.feed(b"\x1b[?2004h\x1b[31mred");
+        s.resize(12, 6);
+        s.feed(b" still");
+        assert!(s.parser.screen().bracketed_paste());
+        assert_eq!(
+            s.parser.screen().cell(0, 4).unwrap().fgcolor(),
+            vt100::Color::Idx(1)
+        );
+    }
 }
