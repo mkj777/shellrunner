@@ -1,9 +1,12 @@
-## Docs
+## Way of working
 
-- Docs live only in /docs: architecture.md, design-system.md, decisions.md, prd.md (no longer changed), prd-2.md
+- Docs live only in /docs: architecture.md, design-system.md, decisions.md, prd.md (additional prds are possible).
 - Do not create new .md files. Update the existing ones.
 - Record decisions as one dated line in decisions.md
 - No Code Comments unless its small explanations about complex functions that do something or smth. no justifications, no decisions inside code comments.
+- Commit messages in Conventional Commits format (feat:, fix:, refactor:, style:, chore:, docs:, ...).
+- New features reach main only through a pull request, never by a direct push, and are released only by a version tag.
+- No project-specific memories should be saved outside the project directory. Add them to this CLAUDE.md at the Bottom. If any are already saved there, add them to this CLAUDE.md.
 
 ## The README contains only:
 
@@ -15,7 +18,7 @@
 6. Build: how to build a release.
 7. Optional: acknowledgements etc.
 
-## Way of working
+### Project-specific Memories
 
-- Commit messages in Conventional Commits format (feat:, fix:, refactor:, style:, chore:, docs:, ...).
-- New features reach main only through a pull request, never by a direct push, and are released only by a version tag.
+- Agent model setup (shellrunner only, for now): Opus is the advisor, subagents only Haiku.
+- A dev build restarts the session: edit `src-tauri` in a worktree if running inside `tauri dev`.
