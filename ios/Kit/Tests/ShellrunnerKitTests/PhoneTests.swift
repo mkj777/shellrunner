@@ -245,13 +245,18 @@ final class PhoneTests: XCTestCase {
             "cwd": host.work.path,
         ])
         try await eventually("the agent") { phone.computers[0].snapshot?.tabs[first]?.agent == "claude" }
+        try host.hook(first, [
+            "hook_event_name": "UserPromptSubmit", "session_id": "0b8f6c1e-1111-2222-3333-444455556666",
+            "cwd": host.work.path,
+        ])
+        try await eventually("working") { phone.computers[0].snapshot?.tabs[first]?.busy == true }
         for close in [
             { try await phone.closeTab(computer, first, force: false) },
             { try await phone.closeWorkspace(computer, workspace.id, force: false) },
         ] {
             do {
                 try await close()
-                XCTFail("closed a running agent without asking")
+                XCTFail("closed a working agent without asking")
             } catch {
                 XCTAssertEqual(error as? HostError, .agentRunning)
             }
