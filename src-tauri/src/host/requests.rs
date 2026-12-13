@@ -9,6 +9,16 @@ use crate::proto::{Frame, VERSION};
 const TAILSCALE_WINDOWS: &str = "winget install Tailscale.Tailscale";
 const TAILSCALE_MAC: &str = "brew install --cask tailscale";
 
+fn has_pwsh() -> bool {
+    if cfg!(debug_assertions) && std::env::var("SHELLRUNNER_PWSH").as_deref() == Ok("missing") {
+        return false;
+    }
+    #[cfg(windows)]
+    return crate::shells::pwsh().is_some();
+    #[cfg(not(windows))]
+    false
+}
+
 /// What a paired phone may do.
 const REMOTE: [&str; 32] = [
     "hello",
@@ -450,9 +460,7 @@ impl Core {
             vec![
                 requirement(
                     "PowerShell 7",
-                    crate::shells::pwsh().is_some()
-                        && !(cfg!(debug_assertions)
-                            && std::env::var("SHELLRUNNER_PWSH").as_deref() == Ok("missing")),
+                    has_pwsh(),
                     "winget install Microsoft.PowerShell",
                 ),
                 requirement(
