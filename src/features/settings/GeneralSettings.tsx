@@ -1,12 +1,14 @@
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { open as pickPath } from "@tauri-apps/plugin-dialog";
-import { FolderOpen } from "lucide";
+import { Copy, FolderOpen } from "lucide";
+import { useEffect, useState } from "react";
 import { setPreferences } from "../../app/commands";
 import { openDialog, showError, useApp } from "../../app/store";
 import { checkNow, installUpdate } from "../../app/updates";
 import type { SetupStatus } from "../../domain/types";
 import { call } from "../../infra/host";
 import { Button, IconButton } from "../../ui/Button";
-import { SettingRow } from "../../ui/Parts";
+import { Kbd, SettingRow } from "../../ui/Parts";
 import { BackgroundSettings } from "./BackgroundSettings";
 import { Select } from "../../ui/Select";
 import { Switch } from "../../ui/Switch";
@@ -15,6 +17,26 @@ import { TextField } from "../../ui/TextField";
 const FONT_SIZES = [12, 13, 14, 15, 16, 17, 18, 20].map((n) => ({ value: n, text: `${n} px` }));
 
 const set = (patch: { startDir?: string; autostart?: boolean }) => call("settings.set", patch).catch((e) => showError(String(e)));
+
+/** Only where PowerShell 7 is missing, as terminals then run Windows PowerShell. */
+function PowerShellHint() {
+  const [install, setInstall] = useState("");
+  useEffect(() => {
+    call<SetupStatus>("setup.status")
+      .then((s) => setInstall(s.requirements.find((r) => r.name === "PowerShell 7" && !r.found)?.install ?? ""))
+      .catch(() => {});
+  }, []);
+  if (!install) return null;
+  return (
+    <div data-powershell className="mb-3 border-b border-line pb-3 text-sm">
+      <p className="m-0">PowerShell 7 is recommended and not installed. Terminals use Windows PowerShell until it is.</p>
+      <div className="mt-1.5 flex items-center gap-2">
+        <Kbd>{install}</Kbd>
+        <IconButton label="Copy command" icon={Copy} size="sm" onClick={() => writeText(install)} />
+      </div>
+    </div>
+  );
+}
 
 export function GeneralSettings() {
   const { host, preferences, update } = useApp();
@@ -29,6 +51,7 @@ export function GeneralSettings() {
 
   return (
     <>
+    <PowerShellHint />
     <div className="divide-y divide-line">
       <SettingRow title="Terminal font size">
         <Select label="Font size" value={preferences.fontSize} options={FONT_SIZES} onChange={(fontSize) => setPreferences({ fontSize })} />

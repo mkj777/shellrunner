@@ -48,7 +48,7 @@ type Tailscale = { state: "ready" | "off" | "missing"; install: string };
 const TAILSCALE = {
   ready: "Tailscale is ready on this computer.",
   off: "Tailscale is not running on this computer. Start it and sign in.",
-  missing: "Tailscale is not installed on this computer.",
+  missing: "To connect more devices, install Tailscale on this computer.",
 };
 
 /** Asks again while the tab is open, so starting Tailscale shows without reopening it. */
@@ -79,6 +79,7 @@ function TailscaleNotice({ status }: { status: Tailscale | null }) {
           {TAILSCALE[status.state]}
         </p>
       )}
+      <p className="mt-1.5 mb-0 text-ink-muted">Every other device needs Tailscale too, the iPhone app included, signed in to the same Tailscale account.</p>
       {status?.state === "missing" && (
         <div className="mt-1.5 flex items-center gap-2">
           <Kbd>{status.install}</Kbd>

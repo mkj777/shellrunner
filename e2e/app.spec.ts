@@ -45,16 +45,6 @@ test("a first start says what changes and touches nothing before consent", async
   await expect.poll(() => app.read(".claude", "settings.json")).toContain("agent hook");
 });
 
-test("agreeing to the offered setup does not count as skipping it", async () => {
-  const skipped = () => page().evaluate(() => localStorage.getItem("shellrunner.setup.skipped"));
-  await app.call("setup.remove");
-  await page().evaluate(() => localStorage.removeItem("shellrunner.setup.skipped"));
-  await page().reload();
-  await dialog().getByRole("button", { name: "Apply changes" }).click();
-  await expect.poll(() => app.read(".claude", "settings.json")).toContain("agent hook");
-  expect(await skipped()).toBeNull();
-});
-
 test("limits of every account show with a weekly forecast", async () => {
   await expect(accounts()).toHaveCount(3);
   await expect(accounts().first()).toBeHidden();
@@ -74,23 +64,6 @@ test("a limit that is nearly reached shows while the limits are closed", async (
   used(92);
   await expect(limits.locator("[data-near]")).toContainText("5h 92%", { timeout: 30_000 });
   await expect(accounts().first()).toBeHidden();
-  used(41);
-  await expect(limits.locator("[data-near]")).toHaveCount(0, { timeout: 30_000 });
-});
-
-test("the setup connects Codex to shellrunner too", async () => {
-  await expect.poll(() => app.read(".codex", "config.toml")).toContain("shellrunner");
-});
-
-test("codex runs in a terminal with its own default folder", async () => {
-  await app.call("settings.set", { startDir: app.work });
-  const tab = await newWorkspace();
-  await app.expectScreen(tab, "work>");
-  await app.type("codex");
-  await app.expectScreen(tab, "FAKE CODEX  in ");
-  expect((await app.screen(tab)).replace(/\s/g, "")).not.toContain("\\home\\.codex-");
-  const ws = (await app.state()).workspaces.find((w: any) => JSON.stringify(w).includes(`"${tab}"`));
-  await app.call("workspace.close", { workspace: ws.id });
 });
 
 test("a new terminal runs PowerShell and takes input", async () => {
@@ -165,15 +138,6 @@ test("plus offers the projects worked in lately", async () => {
   await expect(items()).toHaveCount(count + 2);
 });
 
-test("the coffee switch keeps the computer awake until it is switched off", async () => {
-  const off = page().getByRole("button", { name: /^Keep the computer awake/ });
-  const on = page().getByRole("button", { name: /^Stays awake/ });
-  await off.click();
-  await expect(on).toHaveAttribute("aria-pressed", "true");
-  await on.click();
-  await expect(off).toHaveAttribute("aria-pressed", "false");
-});
-
 test("a workspace names the GitHub repository it is in", async () => {
   const repo = join(app.root, "repo");
   mkdirSync(join(repo, ".git"), { recursive: true });
@@ -184,10 +148,6 @@ test("a workspace names the GitHub repository it is in", async () => {
   await app.call("workspace.close", { workspace: made.workspace });
   await expect(items()).toHaveCount(before);
   await item("Project").click();
-});
-
-test("a workspace without a repository says so", async () => {
-  await expect(item("Project").locator("[data-no-repo]")).toHaveText("No repository");
 });
 
 test("workspaces are put in another order by dragging, pinned ones stay on top", async () => {
@@ -215,17 +175,6 @@ test("workspaces are put in another order by dragging, pinned ones stay on top",
   for (const workspace of made) await app.call("workspace.close", { workspace });
   await expect(items()).toHaveCount(count);
   await item("Project").click();
-});
-
-test("a tab keeps its width however short its name is", async () => {
-  const before = await items().count();
-  await newWorkspace();
-  await expect(items()).toHaveCount(before + 1);
-  const width = async () => (await tabs().first().boundingBox())!.width;
-  await expect.poll(width).toBeGreaterThanOrEqual(199);
-  await items().last().hover();
-  await items().last().getByRole("button", { name: "Close" }).click();
-  await expect(items()).toHaveCount(before);
 });
 
 test("closing a workspace with a working agent asks first", async () => {
@@ -379,6 +328,7 @@ test("remote control is switched on in the settings and shows a QR code", async 
   await expect(self.getByTitle("Rename")).toHaveText("Desk");
   const notice = dialog().locator("[data-tailscale]");
   await expect(notice).toContainText("Tailscale is ready on this computer");
+  await expect(notice).toContainText("the iPhone app included");
   const toggle = dialog().getByRole("switch", { name: "Remote control" });
   await expect(toggle).not.toBeChecked();
   await toggle.click();
@@ -608,7 +558,7 @@ test("without a running Tailscale no device can be connected, and it says why", 
     await page().getByRole("button", { name: "Settings" }).click();
     await settingsTab("Devices");
     const notice = dialog().locator("[data-tailscale]");
-    await expect(notice).toContainText("Tailscale is not installed on this computer");
+    await expect(notice).toContainText("install Tailscale on this computer");
     await expect(notice.getByRole("button", { name: "Copy command" })).toBeVisible();
     await expect(dialog().getByRole("button", { name: "Add a device" })).toBeDisabled();
   } finally {

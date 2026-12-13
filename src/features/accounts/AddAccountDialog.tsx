@@ -60,15 +60,20 @@ export function AddAccountDialog() {
             </>
           )}
         </p>
+        <label htmlFor="account-name" className="mb-1.5 block text-sm font-semibold">
+          Name this account in shellrunner
+        </label>
         <TextField
           ref={input}
+          id="account-name"
           aria-label="Account name"
           className="w-full"
-          placeholder="Name, for example Work"
+          placeholder="For example Work or Private"
           value={name}
           onChange={(e) => setName(e.currentTarget.value)}
           onKeyDown={(e) => e.key === "Enter" && create()}
         />
+        <p className="mt-1.5 mb-0 text-xs text-ink-muted">Only a label to tell your accounts apart, not your username or email.</p>
         {error && <p className="mt-2 mb-0 text-sm text-danger">{error}</p>}
       </DialogBody>
       <DialogActions>

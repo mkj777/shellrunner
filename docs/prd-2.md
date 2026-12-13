@@ -293,6 +293,15 @@ change into its folder myself.
 - [ ] On, the computer and its screen stay on, also with the window closed and after an update; off, its own settings apply
 - [ ] Checks pass
 
+#### US-047: The settings say what is missing
+**Description:** As a new user, I want to know what to install and what to type, so I do not guess.
+
+**Acceptance Criteria:**
+- [ ] Without PowerShell 7 the general settings recommend it and give the command that installs it
+- [ ] The device settings say that Tailscale is needed to connect devices, on every one of them, the iPhone included
+- [ ] Adding an account asks for a name used only inside shellrunner
+- [ ] Checks pass
+
 ## 4. Functional Requirements
 
 | ID | Requirement |
@@ -313,6 +322,7 @@ change into its folder myself.
 | FR-41 | The limits show closed, naming what is nearly reached, and open on hover |
 | FR-42 | A new workspace can be opened in a recently used project or folder |
 | FR-43 | On Windows the coffee switch keeps the computer and its screen on |
+| FR-44 | The app says what is missing for PowerShell 7 and Tailscale where it is set up |
 | FR-36 | Every window shows each terminal as the host has it, through every change of size |
 
 ## 5. Non-Goals
