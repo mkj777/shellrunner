@@ -9,34 +9,45 @@ struct SettingsView: View {
     @State private var problem: String?
 
     var body: some View {
-        Form {
-            Section {
-                ForEach(phone.computers) { DefaultFolder(computer: $0) }
-            } header: {
-                Text("Default folder")
-            } footer: {
-                Text("New workspaces start here; empty means the home folder.")
-            }
-            Section("Your group") {
-                Button("Invite a device") {
-                    run { invite = try await phone.invite() }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                SectionLabel("Default folder").padding(.top, Theme.Space.s4)
+                VStack(alignment: .leading, spacing: Theme.Space.s4) {
+                    ForEach(phone.computers) { DefaultFolder(computer: $0) }
+                    Text("New workspaces start here; empty means the home folder.")
+                        .font(Theme.Text.sm).foregroundStyle(Theme.muted)
                 }
-                if let invite {
-                    if let image = qr(invite.url) {
-                        Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
-                            .frame(maxWidth: 220).frame(maxWidth: .infinity)
+                .padding(.horizontal, Theme.Space.s4)
+
+                Hairline().padding(.top, Theme.Space.s5)
+                SectionLabel("Your group")
+                VStack(alignment: .leading, spacing: Theme.Space.s3) {
+                    Button("Invite a device") {
+                        run { invite = try await phone.invite() }
                     }
-                    LabeledContent("Code") {
-                        Text(invite.code).font(.title2.monospaced()).accessibilityIdentifier("invite-code")
+                    .buttonStyle(.shell(.secondary))
+                    if let invite {
+                        if let image = qr(invite.url) {
+                            Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
+                                .padding(Theme.Space.s3).background(.white, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
+                                .frame(maxWidth: 220).frame(maxWidth: .infinity)
+                        }
+                        Text(invite.code).font(.system(.title, design: .monospaced).weight(.semibold))
+                            .tracking(4).foregroundStyle(Theme.brand)
+                            .frame(maxWidth: .infinity)
+                            .accessibilityIdentifier("invite-code")
                     }
                 }
+                .padding(.horizontal, Theme.Space.s4)
+
+                Hairline().padding(.top, Theme.Space.s5)
+                Button("Leave group") { leaving = true }
+                    .buttonStyle(.shell(.danger))
+                    .padding(Theme.Space.s4)
+                if let problem { Notice(text: problem) }
             }
-            Section {
-                Button("Leave group", role: .destructive) { leaving = true }
-            }
-            if let problem { Text(problem).foregroundStyle(Theme.warn) }
         }
-        .graphite()
+        .background(Theme.canvas)
         .scrollDismissesKeyboard(.interactively)
         .alert("Leave the group?", isPresented: $leaving) {
             Button("Leave", role: .destructive) { run { try await phone.leave() } }
@@ -74,14 +85,13 @@ struct DefaultFolder: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(computer.name).font(.footnote).foregroundStyle(Theme.muted)
-            TextField("Path on the computer", text: $folder)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
+        VStack(alignment: .leading, spacing: Theme.Space.s2) {
+            HStack(spacing: Theme.Space.s2) {
+                StatusDot(tone: computer.online ? .ok : .off)
+                Text(computer.name).font(Theme.Text.xs).foregroundStyle(Theme.muted)
+            }
+            ShellField(placeholder: "Path on the computer", text: $folder, id: "folder-\(computer.name)")
                 .submitLabel(.done)
-                .font(Theme.mono)
-                .accessibilityIdentifier("folder-\(computer.name)")
         }
     }
 }

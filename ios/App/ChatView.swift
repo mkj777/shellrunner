@@ -20,21 +20,21 @@ struct ChatView: View {
                         }
                         Color.clear.frame(height: 1).id("end")
                     }
-                    .padding(12)
+                    .padding(Theme.Space.s4)
                 }
                 .defaultScrollAnchor(.bottom)
                 .onChange(of: chat?.items) { scroll.scrollTo("end", anchor: .bottom) }
             }
             if let question = chat?.question { choices(question) }
             if chat?.busy == true {
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.mini)
-                    Text("working").font(.caption).foregroundStyle(Theme.muted)
+                HStack(spacing: 8) {
+                    StatusDot(tone: .busy)
+                    Text("working").font(Theme.Text.xs).foregroundStyle(Theme.muted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, Theme.Space.s4).padding(.vertical, Theme.Space.s2)
             }
-            if let problem { Text(problem).font(.caption).foregroundStyle(Theme.warn) }
+            if let problem { Notice(text: problem) }
             keys
             input
         }
@@ -42,6 +42,9 @@ struct ChatView: View {
         .foregroundStyle(Theme.ink)
         .navigationTitle(computer?.snapshot?.tabs[route.tab]?.label ?? "Terminal")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Theme.chrome, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
         // Opens the chat, and again if the computer was not reachable the first time.
         .task(id: computer?.online) {
             guard chat == nil, computer?.online == true else { return }
@@ -50,25 +53,26 @@ struct ChatView: View {
     }
 
     private func choices(_ question: Question) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(question.text).font(Theme.mono)
+        VStack(alignment: .leading, spacing: Theme.Space.s2) {
+            Hairline(strong: true)
+            Text(question.text).font(Theme.Text.monoBase).padding(.top, Theme.Space.s2)
             ForEach(question.choices, id: \.key) { choice in
                 Button {
                     run { try await chat?.choose(choice) }
                 } label: {
-                    Text("\(choice.key). \(choice.label)").font(Theme.mono)
+                    Text("\(choice.key). \(choice.label)").font(Theme.Text.monoBase)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.shell(.secondary))
             }
         }
-        .padding(12)
+        .padding(.horizontal, Theme.Space.s4).padding(.bottom, Theme.Space.s3)
         .background(Theme.chrome)
     }
 
     private var keys: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack {
+            HStack(spacing: Theme.Space.s2) {
                 key("Esc", .escape)
                 key("Shift+Tab", .shiftTab)
                 key("Ctrl+C", .interrupt)
@@ -76,39 +80,44 @@ struct ChatView: View {
                 key("↓", .down)
                 key("⏎", .enter)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .padding(.horizontal, Theme.Space.s4)
         }
+        .background(Theme.chrome)
+        .overlay(alignment: .top) { Hairline() }
     }
 
     private func key(_ label: String, _ key: Key) -> some View {
-        Button(label) { run { try await chat?.press(key) } }
-            .font(Theme.mono)
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+        KeyCap(label: label) { run { try await chat?.press(key) } }
     }
 
     private var input: some View {
-        HStack(alignment: .bottom) {
+        HStack(alignment: .bottom, spacing: Theme.Space.s2) {
+            Text("❯").font(Theme.Text.monoBase).foregroundStyle(Theme.brand).frame(minHeight: Theme.touch)
             TextField("Message", text: $draft, axis: .vertical)
                 .lineLimit(1...6)
-                .font(Theme.mono)
+                .font(Theme.Text.monoBase)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .padding(8)
-                .background(Theme.field, in: RoundedRectangle(cornerRadius: 6))
+                .padding(.vertical, 11)
                 .accessibilityIdentifier("input")
-            Button("Send", systemImage: "arrow.up") {
+            Button {
                 let text = draft
                 draft = ""
                 run { try await chat?.send(text) }
+            } label: {
+                Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(Theme.brandInk)
+                    .frame(width: Theme.touch, height: Theme.touch)
+                    .background(Theme.brand, in: RoundedRectangle(cornerRadius: Theme.Radius.sm))
             }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderedProminent)
-            .foregroundStyle(Theme.brandInk)
+            .buttonStyle(.plain)
+            .opacity(draft.isEmpty || chat == nil ? 0.35 : 1)
             .disabled(draft.isEmpty || chat == nil)
+            .accessibilityLabel("Send")
         }
-        .padding([.horizontal, .bottom], 12)
+        .padding(.horizontal, Theme.Space.s4).padding(.vertical, Theme.Space.s2)
+        .background(Theme.chrome)
+        .overlay(alignment: .top) { Hairline() }
     }
 
     private func run(_ action: @escaping () async throws -> Void) {
@@ -134,7 +143,7 @@ private struct ItemView: View {
         case .agent:
             ForEach(Array(ChatBlock.parse(item.text).enumerated()), id: \.offset) { _, block in
                 switch block {
-                case .text(let text): Text(text).font(Theme.mono).textSelection(.enabled)
+                case .text(let text): Text(text).font(Theme.Text.monoBase).textSelection(.enabled)
                 case .code(let code), .table(let code): sideways(code)
                 }
             }
@@ -143,7 +152,7 @@ private struct ItemView: View {
                 Button {
                     open.toggle()
                 } label: {
-                    Text("● \(item.text)").lineLimit(1).font(Theme.mono).foregroundStyle(Theme.muted)
+                    Text("▸ \(item.text)").lineLimit(1).font(Theme.mono).foregroundStyle(Theme.muted)
                 }
                 if open, let detail = item.detail { sideways(detail) }
             }
@@ -154,8 +163,9 @@ private struct ItemView: View {
 
     private func sideways(_ text: String) -> some View {
         ScrollView(.horizontal) {
-            Text(text).font(Theme.mono).textSelection(.enabled).fixedSize().padding(8)
+            Text(text).font(Theme.Text.monoBase).textSelection(.enabled).fixedSize().padding(8)
         }
-        .background(Theme.field, in: RoundedRectangle(cornerRadius: 6))
+        .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.sm))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.sm).stroke(Theme.line))
     }
 }

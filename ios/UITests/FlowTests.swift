@@ -55,7 +55,7 @@ final class FlowTests: XCTestCase {
         see(text("Limits"))
         see(text("62%"))
         see(text("Resets in"))
-        for tab in ["Workspaces", "New workspace", "Settings"] { see(app.tabBars.buttons[tab]) }
+        for bar in ["workspaces", "new", "settings"] { see(app.buttons["bar-\(bar)"]) }
         see(app.images["Claude"].firstMatch)
         see(app.images["Codex"].firstMatch)
         keep("computers")
@@ -63,7 +63,7 @@ final class FlowTests: XCTestCase {
         // Two computers and none chosen: the app asks which one.
         let studio = app.buttons["computer-studio"]
         see(studio, 40)
-        app.tabBars.buttons["New workspace"].tap()
+        app.buttons["bar-new"].tap()
         see(text("Open a terminal on"))
         app.buttons["studio"].tap()
         see(app.descendants(matching: .any)["input"].firstMatch)
@@ -84,24 +84,25 @@ final class FlowTests: XCTestCase {
         app.buttons["2. No"].tap()
         see(text("chose-2"))
         keep("chat")
-        XCTAssertFalse(app.tabBars.firstMatch.isHittable, "the chat covers the tab bar")
+        XCTAssertFalse(app.buttons["bar-workspaces"].isHittable, "the chat covers the tab bar")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         for _ in 0..<3 {
             app.buttons["tab-api"].tap()
             see(app.descendants(matching: .any)["input"].firstMatch)
             app.navigationBars.buttons.element(boundBy: 0).tap()
-            see(app.tabBars.buttons["Workspaces"])
+            see(app.buttons["bar-workspaces"])
         }
-        XCTAssertTrue(app.tabBars.buttons["Workspaces"].isSelected)
+        XCTAssertTrue(app.buttons["bar-workspaces"].isSelected)
 
-        app.tabBars.buttons["Settings"].tap()
+        app.buttons["bar-settings"].tap()
         let folder = app.textFields.matching(
             NSPredicate(format: "identifier BEGINSWITH 'folder-' AND identifier != 'folder-studio'")
         ).firstMatch
         see(folder)
+        keep("settings")
         folder.tap()
         folder.typeText(try environment("WORK") + "\n")
-        app.tabBars.buttons["Workspaces"].tap()
+        app.buttons["bar-workspaces"].tap()
 
         let computer = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH 'computer-' AND identifier != 'computer-studio'")
@@ -109,7 +110,7 @@ final class FlowTests: XCTestCase {
         computer.tap()
         XCTAssertTrue(computer.isSelected, "new terminals open on the chosen computer")
 
-        app.tabBars.buttons["New workspace"].tap()
+        app.buttons["bar-new"].tap()
         see(app.descendants(matching: .any)["input"].firstMatch)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         see(app.buttons["tab-work"])
@@ -123,7 +124,7 @@ final class FlowTests: XCTestCase {
         app.launch()
         see(text("online"))
 
-        app.tabBars.buttons["Settings"].tap()
+        app.buttons["bar-settings"].tap()
         app.buttons["Invite a device"].tap()
         see(app.staticTexts["invite-code"])
         XCTAssertEqual(app.staticTexts["invite-code"].label.filter(\.isNumber).count, 6)

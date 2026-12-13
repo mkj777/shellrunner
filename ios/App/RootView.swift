@@ -12,30 +12,35 @@ struct RootView: View {
     @State private var asking = false
     @State private var problem: String?
 
-    private enum Page { case workspaces, new, settings }
+    private enum Page { case workspaces, settings }
 
     private var online: [Computer] { phone.computers.filter(\.online) }
 
-    /// "New workspace" is a button in the tab bar, not a page.
-    private var page: Binding<Page> {
-        Binding(get: { tab }, set: { if $0 == .new { newWorkspace() } else { tab = $0 } })
+    private var items: [ShellTabBar<Page>.Item] {
+        [
+            .init(id: "workspaces", label: "Workspaces", icon: "square.stack.3d.up", page: .workspaces),
+            .init(id: "new", label: "New workspace", icon: "plus", page: nil),
+            .init(id: "settings", label: "Settings", icon: "slider.horizontal.3", page: .settings),
+        ]
     }
 
     var body: some View {
         if phone.isJoined {
             NavigationStack(path: $path) {
-                TabView(selection: page) {
-                    ComputersView(path: $path, chosen: $computer)
-                        .tabItem { Label("Workspaces", systemImage: "rectangle.stack") }
-                        .tag(Page.workspaces)
-                    Color.clear
-                        .tabItem { Label("New workspace", systemImage: "terminal") }
-                        .tag(Page.new)
-                    SettingsView()
-                        .tabItem { Label("Settings", systemImage: "gearshape") }
-                        .tag(Page.settings)
+                VStack(spacing: 0) {
+                    header
+                    switch tab {
+                    case .settings: SettingsView()
+                    default: ComputersView(path: $path, chosen: $computer)
+                    }
                 }
-                .navigationTitle(tab == .settings ? "Settings" : "shellrunner")
+                .background(Theme.canvas)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    ShellTabBar(items: items, selection: tab) { item in
+                        if let page = item.page { tab = page } else { newWorkspace() }
+                    }
+                }
+                .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: ChatRoute.self) { ChatView(route: $0) }
             }
             .onChange(of: opened.chat) {
@@ -57,6 +62,21 @@ struct RootView: View {
             JoinView(link: $link)
                 .onOpenURL { link = PairingLink(url: $0.absoluteString) }
         }
+    }
+
+    private var header: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Wordmark()
+                Spacer()
+                Text(tab == .settings ? "Settings" : "\(online.count) of \(phone.computers.count) online")
+                    .font(Theme.Text.micro).textCase(.uppercase).tracking(0.9).foregroundStyle(Theme.muted)
+            }
+            .padding(.horizontal, Theme.Space.s4)
+            .frame(height: Theme.touch)
+            Hairline()
+        }
+        .background(Theme.chrome)
     }
 
     private func newWorkspace() {

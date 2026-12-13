@@ -34,7 +34,9 @@ studio() {
 studio host >"$root/studio.log" 2>&1 &
 second=$!
 trap '"$host" quit >/dev/null 2>&1 || true; studio quit >/dev/null 2>&1 || true
-  kill $pid $second 2>/dev/null || true; rm -rf "$root"' EXIT
+  kill $pid $second 2>/dev/null || true
+  if [ -n "${KEEP_SHOTS:-}" ]; then mkdir -p "$KEEP_SHOTS"; xcrun xcresulttool export attachments --path "$root/result.xcresult" --output-path "$KEEP_SHOTS" >/dev/null 2>&1 || true; fi
+  rm -rf "$root"' EXIT
 
 invite=$(python3 -I invite.py "$("$host" endpoint)" "$(studio endpoint)" "$root/work")
 TEST_RUNNER_PAIR_URL="$invite" TEST_RUNNER_WORK="$root/work" \

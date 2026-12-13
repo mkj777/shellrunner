@@ -30,12 +30,12 @@ struct AccountLimits: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     ProviderIcon(provider: account.kind)
-                    Text(account.name).fontWeight(.semibold)
+                    Text(account.name).font(Theme.Text.base.weight(.semibold))
                     if let plan = usage?.plan ?? account.subscription {
-                        Text(plan.capitalized).font(.caption).foregroundStyle(Theme.muted)
+                        Text(plan.capitalized).font(Theme.Text.xs).foregroundStyle(Theme.muted)
                     }
                     Spacer()
-                    Text(meta).font(.caption2.monospaced()).foregroundStyle(Theme.faint)
+                    Text(meta).font(Theme.Text.micro).foregroundStyle(Theme.faint)
                 }
                 if !monthlyOnly {
                     limit("5h", usage?.fiveHour)
@@ -60,7 +60,7 @@ struct AccountLimits: View {
                 Spacer()
                 if percent != nil { Text(LimitText.resets(window?.resetsAt)).foregroundStyle(Theme.muted) }
             }
-            .font(.caption.monospaced())
+            .font(Theme.Text.xs)
             Runway(filled: LimitText.segments(percent: percent ?? 0), color: level.color)
                 .accessibilityHidden(true)
         }
@@ -75,7 +75,7 @@ private struct Runway: View {
     var body: some View {
         HStack(spacing: 2) {
             ForEach(0..<LimitText.segmentCount, id: \.self) { step in
-                Rectangle().fill(step < filled ? color : Theme.track).frame(height: 4)
+                Rectangle().fill(step < filled ? color : Theme.track).frame(height: 4).clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xs))
             }
         }
     }

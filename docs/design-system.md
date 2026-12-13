@@ -101,15 +101,57 @@ OpenAI and only name their accounts and terminals.
 
 ## iPhone
 
-A tab bar at the bottom holds Workspaces, New workspace and Settings; New workspace opens a terminal
-at once. The computers stand at the top, and tapping one shows only it. A workspace is one card
-without a heading; its first row names it and holds its menu. Limits are drawn as in the sidebar.
+The iPhone app is the same console on a smaller screen: graphite, thin lines, one lime signal, mono
+for everything that is a name, a state or a number. It uses no system list, form or tab bar look;
+only alerts, confirmation dialogs, the keyboard and the camera are the system's. Dark only.
+Tokens are `ios/App/Theme.swift` (the semantic layer of `tokens.css`), the marks `Brand.swift`,
+the parts `Components.swift`.
 
-The app uses the system's lists, forms and sheets on the desktop's colours (`ios/App/Theme.swift`
-repeats the values of `tokens.css`), dark only, with lime as the tint. A chat is monospaced text on
-`canvas`: the user's lines start with a lime `❯`, a tool call is one muted line that opens on tap,
-code, tables and tool details scroll sideways on `field`. Above the input sit the choices of a
-question and the keys Esc, Shift+Tab, Ctrl+C, arrows and Enter.
+### Brand
+
+| Element | Rule |
+| --- | --- |
+| Mark | Chevron and lime cursor bar, drawn in code (`BrandMark`), the same as `BrandMark.tsx` |
+| Wordmark | Mark and "shellrunner" in mono: top of every page, large on the first screen |
+| Signal | Lime means yours, selected, waiting for you: primary button, cursor bar, `❯`, waiting dot |
+| Fonts | System sans and system mono, as the desktop uses the system's; mono for names, states, numbers |
+
+### Scale
+
+| Token | Value |
+| --- | --- |
+| Type | micro `caption2`, xs `caption`, sm `footnote`, base `subheadline`, lg `body`, title `title3` (mono); all scale with Dynamic Type |
+| Radii | xs 2, sm 4, md 6 |
+| Space | 4, 8, 12, 16, 24 |
+| Touch | 44 pt is the least a tappable thing measures, also when it looks smaller |
+| Bar | 56 pt tab bar, 1 px lines |
+
+### Parts
+
+| Part | Rule |
+| --- | --- |
+| Tab bar | Thin line on top, mono uppercase labels, a 2 pt lime bar over the selected item; New workspace is the one lime button in it and acts, it is no page |
+| Header | Wordmark left, a muted mono count or the page name right, line below |
+| Section label | Mono, uppercase, spaced, muted |
+| Row | Full width, 44 pt or more, no card; a waiting row has the cursor bar |
+| Computer chip | Dot, name, state; lime outline when it filters the list |
+| Status dot | `ok`, `off`, `unread` (lime), `busy` (clay, pulses), `warn` |
+| Button | `primary` (one per view), `secondary` outlined, `quiet`, `danger` outlined in red |
+| Key cap | Mono, outlined, on `field`: Esc, Shift+Tab, Ctrl+C, arrows, Enter |
+| Field | `field` well, thin line, lime line when focused |
+| Notice | A 2 pt bar in the colour of what it says, then one sentence |
+
+### Screens and their stories
+
+| Story | Where it is seen |
+| --- | --- |
+| US-030 computers | Chips under the header: online, not reachable, update needed; the unreachable and Tailscale sentences are notices; a waiting agent is a lime dot with "waiting" and the cursor bar; limits as in the sidebar |
+| US-030 join | First screen: large wordmark, the two steps (Tailscale, then scan), one primary button |
+| US-031 chat | Monospaced text on `canvas`; `❯` for the user; tool calls one muted line that opens; code and tables scroll sideways on `field`; working is a pulsing dot; a question is outlined buttons; Esc, Shift+Tab and Ctrl+C are key caps above the input |
+| US-032 open and close | New workspace in the bar opens a terminal, on the chosen computer or the one asked for; the workspace menu opens or closes; closing a running agent asks first |
+| Settings | Default folder per computer as fields; the group with invite, QR and code; leaving in red |
+
+The chat lies over the page with its bar, so the bar slides with the page and never fades.
 
 ## Rules for new features
 

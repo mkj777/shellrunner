@@ -13,30 +13,40 @@ struct JoinView: View {
     private var camera: AVAuthorizationStatus { AVCaptureDevice.authorizationStatus(for: .video) }
 
     var body: some View {
-        Form {
-            Section {
-                Text("Turn on Tailscale on this iPhone and sign in to the same Tailscale account as your computers.")
-                Text("Then show a code on a computer (Settings, Devices, Add a device) and scan it.")
-                    .foregroundStyle(Theme.muted)
+        VStack(alignment: .leading, spacing: 0) {
+            Spacer()
+            Wordmark(large: true).padding(.horizontal, Theme.Space.s4)
+            Text("Your terminals and agents, on every computer you own.")
+                .font(Theme.Text.lg).foregroundStyle(Theme.inkSecondary)
+                .padding(.horizontal, Theme.Space.s4).padding(.top, Theme.Space.s3)
+            Spacer()
+            Hairline()
+            SectionLabel("Join your group")
+            VStack(alignment: .leading, spacing: Theme.Space.s3) {
+                step("1", "Turn on Tailscale on this iPhone and sign in to the same Tailscale account as your computers.")
+                step("2", "Then show a code on a computer (Settings, Devices, Add a device) and scan it.")
             }
-            if let notice = phone.notice {
-                Section { Text(notice).foregroundStyle(Theme.warn) }
-            }
-            Section {
+            .padding(.horizontal, Theme.Space.s4)
+            if let notice = phone.notice { Notice(text: notice).padding(.top, Theme.Space.s3) }
+            if let problem { Notice(text: problem) }
+            Group {
                 if AVCaptureDevice.default(for: .video) == nil {
-                    Text("This device has no camera.").foregroundStyle(Theme.muted)
+                    Text("This device has no camera.").font(Theme.Text.sm).foregroundStyle(Theme.muted)
                 } else if camera == .denied || camera == .restricted {
                     Text("Allow shellrunner to use the camera in the iPhone's settings.")
-                        .foregroundStyle(Theme.warn)
+                        .font(Theme.Text.sm).foregroundStyle(Theme.warn)
                 } else {
-                    Button("Scan QR code", systemImage: "qrcode.viewfinder") { scanning = true }
-                        .disabled(joining)
+                    Button { scanning = true } label: {
+                        Label("Scan QR code", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.shell(.primary))
+                    .disabled(joining)
                 }
             }
-            if joining { ProgressView() }
-            if let problem { Text(problem).foregroundStyle(Theme.warn) }
+            .padding(Theme.Space.s4)
+            if joining { ProgressView().frame(maxWidth: .infinity).padding(.bottom, Theme.Space.s4) }
         }
-        .graphite()
+        .background(Theme.canvas)
         .alert(
             "Join the group of \(link?.name ?? "")?", isPresented: .constant(link != nil), presenting: link
         ) { asked in
@@ -53,6 +63,13 @@ struct JoinView: View {
                 join(scanned)
             }
             .ignoresSafeArea()
+        }
+    }
+
+    private func step(_ number: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s3) {
+            Text(number).font(Theme.Text.xs).foregroundStyle(Theme.brand)
+            Text(text).font(Theme.Text.base).foregroundStyle(Theme.ink)
         }
     }
 
