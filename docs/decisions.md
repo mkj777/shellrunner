@@ -140,3 +140,5 @@
 - 2026-12-12 The iPhone joins only by scanning the computer's QR code, gets the limits as the computers send them and nothing more about limits, and gets its push host method together with the relay; test sessions are written by hand.
 - 2026-12-12 Only the workspaces of this computer are ordered by dragging; those of other computers keep the order set there.
 - 2026-12-12 The window's link to the host is a synchronous Tauri command, because async commands run as separate tasks and can overtake one another, which swapped typed keys under load.
+- 2026-12-13 OpenCode is watched by a small TUI plugin, the only part that runs in the terminal and knows its session; its HTTP service is shared by all terminals and needs its password, so it is not used.
+- 2026-12-13 Closing asks only while an agent works, not while it waits for input.

@@ -335,10 +335,11 @@ impl Core {
             .map(|p| p.2.to_string())
     }
 
-    fn running_agent(&self, tabs: &[String]) -> bool {
+    fn working_agent(&self, tabs: &[String]) -> bool {
         tabs.iter().any(|t| {
-            self.layout.tabs.get(t).is_some_and(|x| x.agent.is_some())
-                || self.terms.get(t).is_some_and(|x| x.claude_title)
+            self.terms
+                .get(t)
+                .is_some_and(|x| x.busy() || x.handover.is_some())
         })
     }
 
@@ -541,8 +542,8 @@ impl Core {
             "workspace.close" => {
                 let ws = text(p, "workspace")?;
                 let tabs = self.layout.tabs_of(ws);
-                if !flag(p, "force") && self.running_agent(&tabs) {
-                    return Err("agent_running: an agent is still running there".into());
+                if !flag(p, "force") && self.working_agent(&tabs) {
+                    return Err("agent_running: an agent is still working there".into());
                 }
                 for t in tabs {
                     self.drop_tab(&t);
@@ -619,8 +620,8 @@ impl Core {
                 if !self.layout.tabs.contains_key(&id) {
                     return Err("There is no such tab".into());
                 }
-                if !flag(p, "force") && self.running_agent(std::slice::from_ref(&id)) {
-                    return Err("agent_running: an agent is still running there".into());
+                if !flag(p, "force") && self.working_agent(std::slice::from_ref(&id)) {
+                    return Err("agent_running: an agent is still working there".into());
                 }
                 self.drop_tab(&id);
                 ok

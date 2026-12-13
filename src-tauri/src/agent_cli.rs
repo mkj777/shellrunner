@@ -152,7 +152,7 @@ fn agent_tools() -> Value {
     json!([
         {
             "name": "list_agents",
-            "description": "Lists the agents running in shellrunner, in all workspaces and on the other computers of the user's group: you (this agent) and the others with id, computer, system (Windows or macOS), kind (claude or codex), workspace and tab (as the user names them in shellrunner), project (git repository), folder, account, status (working, idle, limit) and their last prompt.",
+            "description": "Lists the agents running in shellrunner, in all workspaces and on the other computers of the user's group: you (this agent) and the others with id, computer, system (Windows or macOS), kind (claude, codex or opencode), workspace and tab (as the user names them in shellrunner), project (git repository), folder, account, status (working, idle, limit) and their last prompt.",
             "inputSchema": {"type": "object", "properties": {}}
         },
         {
@@ -610,15 +610,17 @@ pub(crate) fn describe(
     a: &PaneState,
 ) -> Value {
     let n = names.get(&a.pane).cloned().unwrap_or_default();
-    let codex = a.kind.as_deref() == Some("codex");
-    let account = if codex {
-        bus::account_name(Some(a.account.as_deref().unwrap_or(".codex")))
-    } else {
-        bus::account_name(a.account.as_deref())
+    let kind = a.kind.as_deref().unwrap_or("claude");
+    let account = match kind {
+        "codex" => Some(bus::account_name(Some(
+            a.account.as_deref().unwrap_or(".codex"),
+        ))),
+        "claude" => Some(bus::account_name(a.account.as_deref())),
+        _ => None,
     };
     json!({
         "id": a.pane,
-        "kind": if codex { "codex" } else { "claude" },
+        "kind": kind,
         "workspace": n.workspace,
         "tab": n.tab,
         "project": a.cwd.as_deref().and_then(project),

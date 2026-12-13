@@ -739,7 +739,39 @@ fn apply(allow_tools: bool) -> Vec<String> {
     }
     share(&accounts, &mut log);
     write_codex(&codex_mcp_block(&helper), &mut log);
+    write_opencode(Some(OPENCODE_PLUGIN), &mut log);
     log
+}
+
+const OPENCODE_PLUGIN: &str = include_str!("../assets/opencode-tui.ts");
+
+fn opencode_dir() -> Option<std::path::PathBuf> {
+    crate::paths::home().map(|h| h.join(".config").join("opencode"))
+}
+
+/// Puts the plugin that reports on OpenCode into its config folder, or takes it out.
+fn write_opencode(plugin: Option<&str>, log: &mut Vec<String>) {
+    let Some(config) = opencode_dir() else {
+        return;
+    };
+    let dir = config.join("plugins").join("shellrunner");
+    let file = dir.join("tui.ts");
+    let done = match plugin {
+        Some(_) if !config.is_dir() => return,
+        Some(plugin) if std::fs::read_to_string(&file).is_ok_and(|now| now == plugin) => return,
+        Some(plugin) => std::fs::create_dir_all(&dir)
+            .and_then(|()| std::fs::write(&file, plugin))
+            .map(|()| "plugin added"),
+        None if !file.is_file() => return,
+        None => std::fs::remove_file(&file).map(|()| {
+            let _ = std::fs::remove_dir(&dir);
+            "plugin removed"
+        }),
+    };
+    match done {
+        Ok(what) => log.push(format!("OpenCode: {what}")),
+        Err(e) => log.push(format!("OpenCode plugin: {e}")),
+    }
 }
 
 /// Takes out of the accounts everything `install` added.
@@ -771,6 +803,7 @@ pub fn remove() -> Vec<String> {
     }
     unshare(&accounts, &mut log);
     write_codex("", &mut log);
+    write_opencode(None, &mut log);
     log
 }
 
@@ -795,6 +828,12 @@ pub fn changes() -> Vec<String> {
         out.push(format!(
             "{}: add shellrunner's MCP server",
             dir.join("config.toml").display()
+        ));
+    }
+    if let Some(config) = opencode_dir().filter(|d| d.is_dir()) {
+        out.push(format!(
+            "{}: add shellrunner's OpenCode plugin",
+            config.join("plugins").display()
         ));
     }
     out

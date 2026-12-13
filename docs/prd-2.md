@@ -104,7 +104,7 @@ squeezed terminal.
 - [ ] A new terminal or tab opens in any workspace of any online computer
 - [ ] A new workspace is opened on a chosen computer, with a folder picked from the folders of its
       workspaces or typed in, and with a Claude account of that computer
-- [ ] Terminals, tabs and workspaces can be closed; closing a running agent asks first
+- [ ] Terminals, tabs and workspaces can be closed; closing a working agent asks first
 - [ ] The computer's window shows every change right away, and it works with the window closed
 - [ ] Checks pass on iOS
 - [ ] Verified in the app
@@ -245,6 +245,33 @@ list reads evenly.
 - [ ] The order survives a restart
 - [ ] A click, a double click and a middle click work as before
 - [ ] Checks pass
+
+#### US-042: OpenCode is an agent like Claude and Codex
+**Description:** As a user, I want OpenCode in a terminal to show, notify and come back like the other
+agents.
+
+**Acceptance Criteria:**
+- [ ] A terminal running OpenCode shows its mark, and a dot while it works
+- [ ] When it is done or asks for a permission, the terminal is marked and notifies
+- [ ] After a restart its session is resumed
+- [ ] The setup adds the plugin to OpenCode, and removing the setup takes it out
+- [ ] Checks pass
+
+#### US-043: Closing asks only about work
+**Description:** As a user, I want to be asked before closing only when an agent is really working.
+
+**Acceptance Criteria:**
+- [ ] A workspace or tab whose agent waits for input closes without a question
+- [ ] One whose agent works or waits for a permission asks first
+- [ ] Checks pass
+
+#### US-044: The limits stay out of the way
+**Description:** As a user, I want the limits closed until I look at them.
+
+**Acceptance Criteria:**
+- [ ] The limits are one box that opens over the list on hover or keyboard focus
+- [ ] Closed, it names every account with a window of 85 % or more, and a forecast that is tight
+- [ ] Checks pass
 - [ ] Verified in the app
 
 ## 4. Functional Requirements
@@ -262,6 +289,9 @@ list reads evenly.
 | FR-35 | A message to an idle agent is acted on at once, without any notice to the user |
 | FR-37 | Every workspace and detached terminal in the sidebar has a line naming its repository, or saying there is none |
 | FR-38 | The workspaces of this computer can be dragged into any order; pinned ones stay on top |
+| FR-39 | OpenCode in a terminal is recognized, shows when it works, notifies and resumes its session |
+| FR-40 | Closing asks first only while an agent works |
+| FR-41 | The limits show closed, naming what is nearly reached, and open on hover |
 | FR-36 | Every window shows each terminal as the host has it, through every change of size |
 
 ## 5. Non-Goals
