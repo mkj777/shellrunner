@@ -1,6 +1,7 @@
-//! macOS only: the one switch that decides whether the MacBook stays awake. On, it stays awake with
-//! its lid closed (`pmset disablesleep`) and keeps its screen on, undimmed and unlocked (a
-//! `caffeinate` that outlives the app). Off, it holds nothing and the system's own settings apply.
+//! The switch that keeps the computer awake. On macOS it stays awake with its lid closed
+//! (`pmset disablesleep`) and keeps its screen on, undimmed and unlocked (a `caffeinate` that
+//! outlives the app). On Windows the host keeps system and screen on. Off, it holds
+//! nothing and the system's own settings apply.
 
 /// What the process that keeps the screen on holds: the display and the idle system.
 #[cfg(any(target_os = "macos", test))]
@@ -115,6 +116,27 @@ fn write(on: bool) -> Result<(), String> {
     } else {
         Err(error.trim().to_string())
     }
+}
+
+/// Holds system and screen awake until dropped: Windows ends a hold together with its thread.
+#[cfg(windows)]
+pub struct Hold {
+    _stop: std::sync::mpsc::Sender<()>,
+}
+
+#[cfg(windows)]
+pub fn hold() -> Hold {
+    use windows_sys::Win32::System::Power::{
+        SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED,
+    };
+    let (stop, stopped) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let flags = ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED;
+        unsafe { SetThreadExecutionState(flags) };
+        let _ = stopped.recv();
+        unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
+    });
+    Hold { _stop: stop }
 }
 
 #[cfg(not(target_os = "macos"))]

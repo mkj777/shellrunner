@@ -283,6 +283,7 @@ impl Core {
                 "autostart": self.settings.autostart,
                 "consented": self.settings.consented,
                 "agentsFromOthers": self.settings.agents_from_others,
+                "awake": self.settings.awake,
             },
             "home": self.home,
         })
@@ -803,6 +804,12 @@ impl Core {
                     self.settings.autostart = on;
                     self.apply_autostart();
                 }
+                self.save_settings();
+                ok
+            }
+            "awake.set" => {
+                self.settings.awake = flag(p, "on");
+                self.apply_awake();
                 self.save_settings();
                 ok
             }

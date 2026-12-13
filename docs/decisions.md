@@ -155,3 +155,4 @@
 - 2026-12-13 The macOS app may ask for the microphone, so programs in its terminals such as Claude Code's voice mode can record; macOS names shellrunner in the question.
 - 2026-12-13 Recent folders are what this computer's terminals worked in, kept by the host and asked for only when the launcher opens; repositories that exist only on GitHub are not listed.
 - 2026-12-13 On macOS the sidebar switch is the only thing that keeps the Mac awake: on holds the lid, the screen and the idle system, off holds nothing, and remote control no longer holds a `caffeinate -i` of its own.
+- 2026-12-13 On Windows the coffee switch is a setting of the host, which holds system and screen awake, so it stays on with the window closed and across updates.

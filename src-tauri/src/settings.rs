@@ -12,6 +12,8 @@ pub struct Settings {
     pub consented: bool,
     pub allow_tools: bool,
     pub remote: bool,
+    /// Windows: whether the coffee switch holds the computer awake.
+    pub awake: bool,
     pub autosync: bool,
     /// Whether agents of other computers may write to and read the agents here.
     pub agents_from_others: bool,
@@ -30,6 +32,7 @@ impl Default for Settings {
             consented: false,
             allow_tools: false,
             remote: false,
+            awake: false,
             autosync: false,
             agents_from_others: true,
             computer_name: String::new(),

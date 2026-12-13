@@ -154,6 +154,8 @@ pub struct Core {
     home: String,
     state_dirty: bool,
     recent: Vec<crate::recent::Entry>,
+    #[cfg(windows)]
+    awake: Option<crate::sleep::Hold>,
     /// The folder noted last and when.
     noted: (String, f64),
     peers_dirty: bool,
@@ -188,6 +190,8 @@ impl Core {
             layout,
             settings: bus::read_json(&state_file("settings.json")).unwrap_or_default(),
             recent: bus::read_json(&state_file("recent.json")).unwrap_or_default(),
+            #[cfg(windows)]
+            awake: None,
             noted: Default::default(),
             terms: HashMap::new(),
             clients: HashMap::new(),
@@ -253,10 +257,18 @@ impl Core {
             });
         }
         self.apply_autostart();
+        self.apply_awake();
         if self.settings.remote {
             self.start_remote();
         }
         self.link_members();
+    }
+
+    fn apply_awake(&mut self) {
+        #[cfg(windows)]
+        {
+            self.awake = self.settings.awake.then(crate::sleep::hold);
+        }
     }
 
     fn apply_autostart(&self) {

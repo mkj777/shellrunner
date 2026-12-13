@@ -165,6 +165,15 @@ test("plus offers the projects worked in lately", async () => {
   await expect(items()).toHaveCount(count + 2);
 });
 
+test("the coffee switch keeps the computer awake until it is switched off", async () => {
+  const off = page().getByRole("button", { name: /^Keep the computer awake/ });
+  const on = page().getByRole("button", { name: /^Stays awake/ });
+  await off.click();
+  await expect(on).toHaveAttribute("aria-pressed", "true");
+  await on.click();
+  await expect(off).toHaveAttribute("aria-pressed", "false");
+});
+
 test("a workspace names the GitHub repository it is in", async () => {
   const repo = join(app.root, "repo");
   mkdirSync(join(repo, ".git"), { recursive: true });

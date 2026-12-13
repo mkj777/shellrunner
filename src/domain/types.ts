@@ -138,7 +138,7 @@ export interface State {
   usage: Record<string, Usage>;
   forecast: { level: "green" | "amber" | "red"; text: string; at: number | null } | null;
   remote: { enabled: boolean; address: string | null; error: string | null };
-  settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean };
+  settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean };
   home: string;
   /** The name of this computer. */
   computer?: string;
