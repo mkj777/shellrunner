@@ -5,6 +5,7 @@ import { closeTab, finishRename, focusPane, newTab, request, selectTab, split, s
 import { app, changed, useApp } from "../../app/store";
 import { focusedPane, panes } from "../../domain/layout";
 import type { Node, Pane, Workspace } from "../../domain/types";
+import { BrandMark } from "../../ui/brand/BrandMark";
 import { IconButton } from "../../ui/Button";
 import { ProviderIcon } from "../../ui/brand/ProviderIcon";
 import { cn } from "../../ui/cn";
@@ -130,8 +131,23 @@ function PaneGroup({ ws, pane }: { ws: Workspace; pane: Pane }) {
       </div>
       <div className="relative flex min-h-0 min-w-0 flex-1">
         <div ref={body} className="flex min-h-0 min-w-0 flex-1" />
+        <Switching to={app.host?.tabs[pane.active]?.switching} />
       </div>
     </section>
+  );
+}
+
+/** Covers a terminal while shellrunner moves its session to another account. */
+function Switching({ to }: { to?: string | null }) {
+  if (!to) return null;
+  return (
+    <div data-switching role="status" className="absolute inset-0 layer-raised flex cursor-wait flex-col items-center justify-center gap-4 bg-canvas/90 px-6 text-center motion-safe:animate-cover-in">
+      <BrandMark size={48} className="motion-safe:[&>rect]:animate-cursor" />
+      <p className="m-0 text-lg font-semibold">Switching to {to}</p>
+      <div className="h-0.5 w-40 overflow-hidden rounded-full bg-line-strong">
+        <div className="h-full w-1/3 rounded-full bg-accent motion-safe:animate-run" />
+      </div>
+    </div>
   );
 }
 

@@ -49,6 +49,8 @@ export interface Tab {
   busy: boolean;
   waiting: boolean;
   account: string;
+  /** The account it is switching to right now; it takes no input meanwhile. */
+  switching?: string | null;
   size: [number, number] | null;
   /** The other computer it runs on; none for this one. */
   peer?: string;

@@ -313,6 +313,16 @@ without my knowing.
 - [ ] Starting shellrunner again shows the waiting window
 - [ ] Checks pass
 
+#### US-049: A terminal that switches accounts is covered
+**Description:** As a user, I want to see that shellrunner is switching accounts and not be able to
+disturb it, so a key pressed by accident does not break the resume.
+
+**Acceptance Criteria:**
+- [ ] While shellrunner types the switch itself, the terminal is covered by an animation naming the account
+- [ ] Input to that terminal is ignored meanwhile, from every window and device
+- [ ] A question only the user can answer, such as trusting the folder, is not covered
+- [ ] Checks pass
+
 ## 4. Functional Requirements
 
 | ID | Requirement |
@@ -335,6 +345,7 @@ without my knowing.
 | FR-43 | On Windows the coffee switch keeps the computer and its screen on |
 | FR-44 | The app says what is missing for PowerShell 7 and Tailscale where it is set up |
 | FR-45 | On Windows closing the window asks between the tray and quitting completely |
+| FR-46 | A terminal that is switching accounts is covered and takes no input |
 | FR-36 | Every window shows each terminal as the host has it, through every change of size |
 
 ## 5. Non-Goals

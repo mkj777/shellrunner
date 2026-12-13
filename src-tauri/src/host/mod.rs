@@ -129,6 +129,12 @@ impl Term {
         }
     }
 
+    fn switching(&self) -> bool {
+        self.handover
+            .as_ref()
+            .is_some_and(|h| h.switching_to().is_some())
+    }
+
     fn busy(&self) -> bool {
         self.spinner || self.status == "working" || self.status == "asking"
     }

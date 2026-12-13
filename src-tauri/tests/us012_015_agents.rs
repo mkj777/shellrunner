@@ -54,6 +54,36 @@ async fn at_a_limit_the_session_continues_on_the_other_account_with_the_window_c
 }
 
 #[tokio::test]
+async fn while_it_switches_accounts_the_terminal_says_so_and_takes_no_input() {
+    let mut h = two_accounts();
+    h.run();
+    let mut c = h.connect().await;
+    consent(&mut c).await;
+    let (_, tab) = claude_in(&h, &mut c).await;
+    type_line(&mut c, &tab, "limit").await;
+    until(&mut c, "switching", |s| {
+        s["tabs"][&tab]["switching"].is_string()
+    })
+    .await;
+    c.request(
+        "term.input",
+        json!({"tab": tab, "data": "intruder", "user": true}),
+    )
+    .await
+    .unwrap();
+    assert!(c
+        .request("term.send", json!({"tab": tab, "text": "intruder"}))
+        .await
+        .is_err());
+    until(&mut c, "switched", |s| {
+        s["tabs"][&tab]["switching"].is_null()
+    })
+    .await;
+    assert_eq!(h.claude_calls().len(), 2);
+    assert!(!text(&mut c, &tab).await.contains("intruder"));
+}
+
+#[tokio::test]
 async fn a_handover_waits_for_unsent_input_and_never_sends_it() {
     let mut h = two_accounts();
     h.run();
