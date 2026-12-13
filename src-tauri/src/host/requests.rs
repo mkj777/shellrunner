@@ -119,6 +119,9 @@ impl Core {
         if !remote && method == "sync.now" {
             return self.sync_now(Some((client, message)));
         }
+        if !remote && method == "recent.list" {
+            return self.recent_list(client, message);
+        }
         let result = if method == "hello" {
             self.hello(client, remote, params)
         } else if remote && !greeted {
@@ -151,6 +154,18 @@ impl Core {
         self.runtime.spawn_blocking(move || {
             let status = json!({"state": super::remote::tailscale_state(), "install": install});
             let _ = out.send(Frame::Json(json!({"id": request["id"], "ok": status})));
+        });
+    }
+
+    /// Looks for the folders off the host's loop, as a drive that is away takes long to say so.
+    fn recent_list(&self, client: u64, request: Value) {
+        let Some(out) = self.clients.get(&client).map(|c| c.out.clone()) else {
+            return;
+        };
+        let recent = self.recent.clone();
+        self.runtime.spawn_blocking(move || {
+            let found = json!({"entries": crate::recent::existing(&recent)});
+            let _ = out.send(Frame::Json(json!({"id": request["id"], "ok": found})));
         });
     }
 
@@ -776,7 +791,6 @@ impl Core {
             }
             "account.add" => self.add_account(p),
             "account.set" => self.set_account(p),
-            "recent.list" => Ok(json!({"entries": crate::recent::existing(&self.recent)})),
             "usage.refresh" => {
                 self.after_turn(text(p, "account")?);
                 ok

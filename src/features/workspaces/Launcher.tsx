@@ -46,7 +46,7 @@ export function Launcher() {
   const open = (cwd?: string) => newWorkspace({ cwd });
 
   return (
-    <div ref={box} data-launcher role="dialog" aria-label="New workspace" className="absolute inset-0 layer-notice overflow-y-auto scroll-thin bg-canvas" onKeyDown={keys}>
+    <div ref={box} tabIndex={-1} data-launcher role="dialog" aria-label="New workspace" className="absolute inset-0 layer-notice overflow-y-auto scroll-thin bg-canvas" onKeyDown={keys}>
       <div className="mx-auto flex w-full max-w-[560px] flex-col gap-5 px-5 py-10">
         <div>
           <Choice mark={<Icon node={SquareTerminal} />} name="Terminal" detail="An empty terminal" meta="Enter" autoFocus onClick={() => open()} />
