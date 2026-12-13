@@ -8,7 +8,7 @@ import { listen } from "@tauri-apps/api/event";
 import { closeTab, focusedTab, reportFocus } from "./app/commands";
 import { quitEverything, startSession } from "./app/session";
 import { shortcutFor } from "./app/shortcuts";
-import { app, changed, closeMenu } from "./app/store";
+import { app, changed, closeMenu, openDialog } from "./app/store";
 import { startUpdateChecks } from "./app/updates";
 import { syncBrowsers } from "./features/browser/BrowserView";
 import { disposeViews, pruneViews, resizeView, views, writeOutput } from "./features/workspaces/views";
@@ -68,6 +68,12 @@ listen("close-tab", () => {
 });
 
 listen("quit-all", quitEverything);
+
+if (!isMac)
+  win.onCloseRequested((e) => {
+    e.preventDefault();
+    openDialog({ kind: "close" });
+  });
 
 createRoot(root).render(<App />);
 startUpdateChecks();

@@ -157,3 +157,4 @@
 - 2026-12-13 On macOS the sidebar switch is the only thing that keeps the Mac awake: on holds the lid, the screen and the idle system, off holds nothing, and remote control no longer holds a `caffeinate -i` of its own.
 - 2026-12-13 On Windows the coffee switch is a setting of the host, which holds system and screen awake, so it stays on with the window closed and across updates.
 - 2026-12-13 The device settings say again that every device needs Tailscale, the iPhone included, so it is known before pairing.
+- 2026-12-13 On Windows closing the window always asks between tray and quitting; a second start shows the waiting window (single-instance plugin, release builds only).
