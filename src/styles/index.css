@@ -39,6 +39,31 @@
   }
 }
 
+@theme {
+  --animate-cover-in: cover-in 180ms ease-out;
+  --animate-cursor: cursor-blink 1s steps(1) infinite;
+  --animate-run: run 1.2s ease-in-out infinite;
+
+  @keyframes cover-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes cursor-blink {
+    50% {
+      opacity: 0.2;
+    }
+  }
+  @keyframes run {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(300%);
+    }
+  }
+}
+
 @utility label-mono {
   font-family: var(--font-mono);
   font-size: var(--text-micro);

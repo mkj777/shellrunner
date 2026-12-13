@@ -232,6 +232,7 @@ impl Core {
                     "busy": term.is_some_and(|x| x.busy()),
                     "waiting": term.is_some_and(|x| x.waiting),
                     "account": t.account,
+                    "switching": term.and_then(|x| x.handover.as_ref()?.switching_to()).map(|a| self.settings.name_of(a)),
                     "size": term.map(|x| x.screen.size()),
                 });
                 (id.clone(), state)
@@ -715,6 +716,10 @@ impl Core {
                 let data = text(p, "data")?;
                 let term = self.terms.get_mut(tab).ok_or("There is no such terminal")?;
                 let user = p["user"].as_bool().unwrap_or(true);
+                // A key pressed now would land in the menus shellrunner is clicking through.
+                if user && term.switching() {
+                    return ok;
+                }
                 if user {
                     term.input.typed(data, bus::now());
                 }
@@ -728,6 +733,9 @@ impl Core {
                 let tab = text(p, "tab")?;
                 let line = text(p, "text")?;
                 let term = self.terms.get_mut(tab).ok_or("There is no such terminal")?;
+                if term.switching() {
+                    return Err("This terminal is switching accounts".into());
+                }
                 let now = bus::now();
                 term.input.typed("\r", now);
                 term.write(&line.replace("\r\n", "\n").replace('\n', "\x1b\r"));

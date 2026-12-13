@@ -36,7 +36,17 @@ pub struct Handover {
     from: String,
     to: String,
     limit: bool,
+    /// Claude shows a question only the user can answer.
+    asks: bool,
     phase: Phase,
+}
+
+impl Handover {
+    /// The account being switched to, while shellrunner types into the terminal itself.
+    pub(super) fn switching_to(&self) -> Option<&str> {
+        let typing = !matches!(self.phase, Phase::Draft { .. } | Phase::Turn { .. });
+        (typing && !self.asks).then_some(self.to.as_str())
+    }
 }
 
 fn agent_name(kind: &str) -> &'static str {
@@ -522,6 +532,7 @@ impl Core {
                 from,
                 to,
                 limit,
+                asks: false,
                 phase: Phase::Draft {
                     until: now + DRAFT_WAIT,
                 },
@@ -591,6 +602,18 @@ impl Core {
     }
 
     pub(super) fn step_handover(&mut self, tab: &str, now: f64) {
+        let switching = |core: &Self| {
+            let term = core.terms.get(tab)?;
+            Some(term.handover.as_ref()?.switching_to()?.to_string())
+        };
+        let before = switching(self);
+        self.advance_handover(tab, now);
+        if switching(self) != before {
+            self.state_dirty = true;
+        }
+    }
+
+    fn advance_handover(&mut self, tab: &str, now: f64) {
         let Some(term) = self.terms.get_mut(tab) else {
             return;
         };
@@ -684,6 +707,7 @@ impl Core {
                     if asked.is_some() && screen.contains("because this folder isn't trus") {
                         return self.end_handover(tab, Some("The folder was not trusted."));
                     }
+                    handover.asks = trust;
                     if trust {
                         let first = asked.unwrap_or(now);
                         if now - first > DRAFT_WAIT {

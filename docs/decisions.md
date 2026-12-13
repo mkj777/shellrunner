@@ -158,3 +158,4 @@
 - 2026-12-13 On Windows the coffee switch is a setting of the host, which holds system and screen awake, so it stays on with the window closed and across updates.
 - 2026-12-13 The device settings say again that every device needs Tailscale, the iPhone included, so it is known before pairing.
 - 2026-12-13 On Windows closing the window always asks between tray and quitting; a second start shows the waiting window (single-instance plugin, release builds only).
+- 2026-12-13 While switching accounts the host drops input to that terminal and the window covers only it; other terminals stay usable.
