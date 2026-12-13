@@ -179,11 +179,11 @@ struct Notice: View {
     var tone: Color = Theme.warn
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s2) {
-            Rectangle().fill(tone).frame(width: 2)
-            Text(text).font(Theme.Text.sm).foregroundStyle(Theme.ink).frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .fixedSize(horizontal: false, vertical: true)
+        Text(text).font(Theme.Text.sm).foregroundStyle(Theme.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, Theme.Space.s3)
+            .overlay(alignment: .leading) { Rectangle().fill(tone).frame(width: 2) }
         .padding(.horizontal, Theme.Space.s4)
         .padding(.vertical, Theme.Space.s3)
     }
