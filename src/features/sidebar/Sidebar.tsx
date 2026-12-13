@@ -316,7 +316,7 @@ export function Sidebar() {
           <IconButton label="More options" icon={ChevronDown} size={BAR_BUTTON} iconSize={isMac ? 10 : 12} className={isMac ? "ml-0.5 w-3.5" : "-ml-1 w-4"} onClick={(e) => newWorkspaceMenu(e.currentTarget)} />
         </span>
         <div data-tauri-drag-region className="flex-1 self-stretch" />
-        {isMac && <SleepSwitch />}
+        <SleepSwitch />
         <IconButton label="Settings" icon={Settings} size={BAR_BUTTON} onClick={openSettings} />
       </div>
       <AccountLimits />

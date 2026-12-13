@@ -285,6 +285,14 @@ change into its folder myself.
 - [ ] Checks pass
 - [ ] Verified in the app
 
+#### US-046: The coffee switch on Windows
+**Description:** As a user, I want to keep my Windows computer awake from the sidebar, as on the Mac.
+
+**Acceptance Criteria:**
+- [ ] The sidebar has the coffee switch on Windows too
+- [ ] On, the computer and its screen stay on, also with the window closed and after an update; off, its own settings apply
+- [ ] Checks pass
+
 ## 4. Functional Requirements
 
 | ID | Requirement |
@@ -304,6 +312,7 @@ change into its folder myself.
 | FR-40 | Closing asks first only while an agent works |
 | FR-41 | The limits show closed, naming what is nearly reached, and open on hover |
 | FR-42 | A new workspace can be opened in a recently used project or folder |
+| FR-43 | On Windows the coffee switch keeps the computer and its screen on |
 | FR-36 | Every window shows each terminal as the host has it, through every change of size |
 
 ## 5. Non-Goals
