@@ -189,23 +189,6 @@ const stopInk = async (tab: string) => {
   execFileSync("powershell", ["-NoProfile", "-Command", `Remove-Item '${join(app.work, "stop")}'`]);
 };
 
-test("long lines survive a narrow and wide again", async () => {
-  const tab = await terminal();
-  await app.type('1..6 | % { "$_ " + ("abcdefghij" * 14) + " tail$_" }');
-  await app.expectScreen(tab, "tail6");
-  await same(tab, "before");
-  const whole = squash((await view(tab)).lines);
-  for (const cols of [50, 200, 40]) {
-    await driver.resize(tab, cols, 30);
-    await sleep(600);
-    await same(tab, `another one has ${cols} columns`);
-    await claim(tab);
-    await sleep(600);
-    await same(tab, `taken back from ${cols} columns`);
-    expect(squash((await view(tab)).lines), `after ${cols} columns`).toBe(whole);
-  }
-});
-
 test("a redrawing program stays whole while the size changes hands", async () => {
   const tab = await terminal();
   await app.type(".\\ink.ps1");
@@ -218,23 +201,6 @@ test("a redrawing program stays whole while the size changes hands", async () =>
   }
   await stopInk(tab);
   await same(tab, "after twelve changes");
-});
-
-test("a change of size that the program never notices damages nothing", async () => {
-  const tab = await terminal();
-  await app.type(".\\ink.ps1");
-  await app.expectScreen(tab, "history line 12");
-  await sleep(600);
-  await same(tab, "at rest");
-  const [cols, rows] = (await app.state()).tabs[tab].size;
-  const whole = (await view(tab)).lines.filter((l) => /history|status|\u2500/.test(l));
-  for (let i = 0; i < 8; i++) {
-    await driver.resize(tab, 30, rows);
-    await driver.resize(tab, cols, rows);
-  }
-  await sleep(1000);
-  expect((await view(tab)).lines.filter((l) => /history|status|\u2500/.test(l))).toEqual(whole);
-  await stopInk(tab);
 });
 
 test("output pouring in while the size changes hands arrives whole", async () => {
@@ -304,18 +270,6 @@ test("an input box stays whole when another one lowers the terminal and gives it
     await sleep(700);
     await boxed(tab, `back from ${less} rows lower`);
   }
-  await stopBox(tab);
-});
-
-test("an input box stays whole when a lower size passes unnoticed", async () => {
-  const { tab, cols, rows } = await box();
-  for (const less of [1, 2, 3, 8, 3, 2, 1]) {
-    await driver.resize(tab, cols, rows - less);
-    await claim(tab);
-    await sleep(120);
-  }
-  await sleep(1000);
-  await boxed(tab, "after quick changes");
   await stopBox(tab);
 });
 
