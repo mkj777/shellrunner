@@ -78,9 +78,9 @@ final class FlowTests: XCTestCase {
 
         see(text("online"))
         see(text("api"))
-        see(text("Limits"))
-        see(text("62%"))
-        see(text("Resets in"))
+        reach(text("Limits"))
+        reach(text("62%"))
+        reach(text("Resets in"))
         for bar in ["workspaces", "new", "settings"] { see(app.buttons["bar-\(bar)"]) }
         reach(app.images["Claude"].firstMatch)
         reach(app.images["Codex"].firstMatch)
