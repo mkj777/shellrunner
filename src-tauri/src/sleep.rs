@@ -1,5 +1,6 @@
-//! macOS only: whether the MacBook stays awake with its lid closed (`pmset disablesleep`) and
-//! keeps its screen on, undimmed and unlocked (a `caffeinate` that outlives the app).
+//! macOS only: the one switch that decides whether the MacBook stays awake. On, it stays awake with
+//! its lid closed (`pmset disablesleep`) and keeps its screen on, undimmed and unlocked (a
+//! `caffeinate` that outlives the app). Off, it holds nothing and the system's own settings apply.
 
 /// What the process that keeps the screen on holds: the display and the idle system.
 #[cfg(any(target_os = "macos", test))]
@@ -10,20 +11,31 @@ fn pid_file() -> std::path::PathBuf {
     crate::paths::data_dir().join("awake.pid")
 }
 
+/// The caffeinate this app started earlier and the command line it runs with.
 #[cfg(target_os = "macos")]
-fn holder() -> Option<u32> {
+fn holder() -> Option<(u32, String)> {
     let pid: u32 = std::fs::read_to_string(pid_file())
         .ok()?
         .trim()
         .parse()
         .ok()?;
     let out = std::process::Command::new("/bin/ps")
-        .args(["-p", &pid.to_string(), "-o", "comm="])
+        .args(["-p", &pid.to_string(), "-o", "command="])
         .output()
         .ok()?;
-    String::from_utf8_lossy(&out.stdout)
-        .contains("caffeinate")
-        .then_some(pid)
+    let command = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    command.contains("caffeinate").then_some((pid, command))
+}
+
+/// Whether a command line is a caffeinate holding exactly what this app wants held, not one an
+/// older version started with fewer options.
+#[cfg(any(target_os = "macos", test))]
+fn holds_all(command: &str) -> bool {
+    let mut words = command.split_whitespace();
+    words
+        .next()
+        .is_some_and(|program| program.ends_with("caffeinate"))
+        && words.eq(CAFFEINATE)
 }
 
 #[cfg(target_os = "macos")]
@@ -33,8 +45,13 @@ static HOLDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn hold_screen() {
     use std::os::unix::process::CommandExt;
     let _one = HOLDING.lock().unwrap_or_else(|e| e.into_inner());
-    if holder().is_some() {
-        return;
+    if let Some((pid, command)) = holder() {
+        if holds_all(&command) {
+            return;
+        }
+        let _ = std::process::Command::new("/bin/kill")
+            .arg(pid.to_string())
+            .output();
     }
     let child = std::process::Command::new("/usr/bin/caffeinate")
         .args(CAFFEINATE)
@@ -51,7 +68,7 @@ fn hold_screen() {
 #[cfg(target_os = "macos")]
 fn release_screen() {
     let _one = HOLDING.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(pid) = holder() {
+    if let Some((pid, _)) = holder() {
         let _ = std::process::Command::new("/bin/kill")
             .arg(pid.to_string())
             .output();
@@ -131,7 +148,7 @@ pub async fn set_sleep_disabled(webview: tauri::Webview, on: bool) -> Result<boo
 
 #[cfg(test)]
 mod tests {
-    use super::CAFFEINATE;
+    use super::{holds_all, CAFFEINATE};
 
     #[test]
     fn the_screen_is_held_awake_not_only_the_system() {
@@ -140,5 +157,14 @@ mod tests {
             "display sleep, dimming and the lock after it"
         );
         assert!(CAFFEINATE.contains(&"-i"), "idle sleep of the system");
+    }
+
+    #[test]
+    fn only_a_caffeinate_with_every_option_counts_as_holding() {
+        assert!(holds_all("/usr/bin/caffeinate -d -i"));
+        assert!(!holds_all("/usr/bin/caffeinate -i"));
+        assert!(!holds_all("/usr/bin/caffeinate -i -w 660"));
+        assert!(!holds_all("/usr/bin/caffeinate -d -i -t 300"));
+        assert!(!holds_all("/bin/sleep 100"));
     }
 }

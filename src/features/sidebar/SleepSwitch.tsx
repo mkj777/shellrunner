@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import { IconButton } from "../../ui/Button";
 import { cn } from "../../ui/cn";
 
-const ON = "Stays awake with the lid closed, screen on and unlocked, also on battery and after quitting. Click to allow sleep";
-const OFF = "Keep awake with the lid closed and the screen on and unlocked (asks for your password)";
+const ON = "Stays awake with the lid closed, screen on and unlocked, also on battery and after quitting. Click to let the Mac sleep by its own settings";
+const OFF = "Keep awake with the lid closed and the screen on and unlocked (asks for your password). Off, the Mac sleeps by its own settings";
 
 export function SleepSwitch() {
   const [on, setOn] = useState(false);
