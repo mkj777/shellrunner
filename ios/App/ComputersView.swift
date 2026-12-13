@@ -32,7 +32,7 @@ struct ComputersView: View {
         .listStyle(.plain)
         .environment(\.defaultMinListRowHeight, 1)
         .graphite()
-        .alert("An agent is still running there", isPresented: .constant(closing != nil), presenting: closing) { item in
+        .alert("An agent is still working there", isPresented: .constant(closing != nil), presenting: closing) { item in
             Button("Close", role: .destructive) {
                 closing = nil
                 run { try await item.close(true) }

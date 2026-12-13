@@ -14,6 +14,8 @@ export interface Usage {
 }
 
 export type Provider = "claude" | "codex";
+/** What a terminal can run; OpenCode brings no accounts of its own. */
+export type AgentKind = Provider | "opencode";
 
 export interface Account {
   id: string;
@@ -33,7 +35,7 @@ export interface Tab {
   /** The GitHub repository it is in, as `owner/repo`. */
   repo?: string | null;
   url: string;
-  agent: Provider | null;
+  agent: AgentKind | null;
   status: string | null;
   busy: boolean;
   waiting: boolean;

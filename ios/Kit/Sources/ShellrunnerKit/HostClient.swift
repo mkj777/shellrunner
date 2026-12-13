@@ -33,7 +33,7 @@ public enum HostError: Error, Equatable, LocalizedError {
         case .notPaired: "This device is not paired."
         case .removed: "This device was removed from the group."
         case .computerLeft: "This computer left the group."
-        case .agentRunning: "An agent is still running there."
+        case .agentRunning: "An agent is still working there."
         case .host(let message): message
         }
     }

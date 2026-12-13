@@ -56,9 +56,25 @@ test("agreeing to the offered setup does not count as skipping it", async () => 
 
 test("limits of every account show with a weekly forecast", async () => {
   await expect(accounts()).toHaveCount(3);
+  await expect(accounts().first()).toBeHidden();
+  await page().locator("[data-limits]").hover();
+  await expect(accounts().first()).toBeVisible();
   await expect(accounts().first()).toContainText("41%");
   await expect(page().locator('[data-account=".codex"]')).toContainText("17%");
   await expect(page().locator("[data-forecast]")).toContainText("room to spare");
+});
+
+test("a limit that is nearly reached shows while the limits are closed", async () => {
+  const limits = page().locator("[data-limits]");
+  const used = (pct: number) =>
+    writeFileSync(join(app.home, ".claude", "shellrunner-limits.json"), JSON.stringify({ at: Date.now() / 1000, rate_limits: { five_hour: { used_percentage: pct, resets_at: 4070908800 }, seven_day: { used_percentage: 0, resets_at: 4071254400 } } }));
+  await page().mouse.move(600, 300);
+  await expect(limits.locator("[data-near]")).toHaveCount(0);
+  used(92);
+  await expect(limits.locator("[data-near]")).toContainText("5h 92%", { timeout: 30_000 });
+  await expect(accounts().first()).toBeHidden();
+  used(41);
+  await expect(limits.locator("[data-near]")).toHaveCount(0, { timeout: 30_000 });
 });
 
 test("the setup connects Codex to shellrunner too", async () => {
@@ -168,16 +184,16 @@ test("a tab keeps its width however short its name is", async () => {
   await expect(items()).toHaveCount(before);
 });
 
-test("closing a workspace with a running agent asks first", async () => {
+test("closing a workspace with a working agent asks first", async () => {
   const tab = await newWorkspace();
   const count = await items().count();
   await app.expectScreen(tab, ">");
-  await app.type('$Host.UI.RawUI.WindowTitle = "$([char]0x2733) review"');
+  await app.type('$Host.UI.RawUI.WindowTitle = "$([char]0x2802) review"');
   await expect(tabs().locator('[data-provider="claude"]')).toBeVisible();
   await items().last().hover();
   await items().last().hover();
   await items().last().getByRole("button", { name: "Close" }).click();
-  await expect(dialog()).toContainText("An agent is still running there");
+  await expect(dialog()).toContainText("An agent is still working there");
   await dialog().getByRole("button", { name: "Cancel" }).click();
   await expect(items()).toHaveCount(count);
   await items().last().hover();
@@ -279,7 +295,7 @@ test("accounts can be renamed, hidden and added", async () => {
   const name = dialog().getByRole("textbox", { name: "Name of .claude2" });
   await name.fill("Team");
   await name.press("Enter");
-  await expect(accounts().filter({ hasText: "Team" })).toBeVisible();
+  await expect(accounts().filter({ hasText: "Team" })).toHaveCount(1);
   await dialog().getByRole("switch", { name: "Show .claude2" }).click();
   await expect(accounts()).toHaveCount(2);
   await dialog().getByRole("button", { name: "Add account" }).click();

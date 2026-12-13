@@ -30,13 +30,13 @@ export async function request<T = any>(method: string, params: object = {}): Pro
   }
 }
 
-/** Closes something, asking first if an agent runs there. */
+/** Closes something, asking first if an agent works there. */
 async function close(method: "tab.close" | "workspace.close", params: object, what: string) {
   try {
     await call(method, params);
   } catch (e) {
     if (!String(e).startsWith("agent_running")) return showError(String(e));
-    if (await ask(`Close ${what}?`, "An agent is still running there. Closing ends it.", "Close")) await request(method, { ...params, force: true });
+    if (await ask(`Close ${what}?`, "An agent is still working there. Closing ends it.", "Close")) await request(method, { ...params, force: true });
   }
 }
 

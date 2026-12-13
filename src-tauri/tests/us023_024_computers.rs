@@ -332,6 +332,12 @@ async fn closing_a_running_agent_on_another_computer_asks_and_its_marks_show_her
     })
     .await;
     let tab = first_tab(&s);
+    hb.helper(
+        &["hook"],
+        &theirs,
+        &json!({"hook_event_name": "UserPromptSubmit", "session_id": "11111111-2222-3333-4444-555555555555", "cwd": hb.work()}).to_string(),
+    );
+    until(&mut a, "working there", |s| s["tabs"][&tab]["busy"] == true).await;
 
     let refused = a.request("tab.close", json!({"tab": tab})).await;
     assert!(refused.unwrap_err().starts_with("agent_running"));

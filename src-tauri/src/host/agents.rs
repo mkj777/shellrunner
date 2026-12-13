@@ -39,6 +39,14 @@ pub struct Handover {
     phase: Phase,
 }
 
+fn agent_name(kind: &str) -> &'static str {
+    match kind {
+        "codex" => "Codex",
+        "opencode" => "OpenCode",
+        _ => "Claude",
+    }
+}
+
 /// The account folder name of a `CLAUDE_CONFIG_DIR` value.
 fn account_of(dir: Option<&str>) -> String {
     dir.and_then(|d| d.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next())
@@ -61,6 +69,14 @@ fn interrupted(transcript: &str) -> bool {
         .rev()
         .find(|l| !l.trim().is_empty())
         .is_some_and(|l| l.contains("[Request interrupted by user"))
+}
+
+fn changed_since(path: &str, at: f64) -> bool {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+        .is_some_and(|m| m.as_secs_f64() > at)
 }
 
 fn find_transcript(config_dirs: &[PathBuf], session: &str) -> Option<(PathBuf, PathBuf)> {
@@ -146,7 +162,24 @@ impl Core {
                 }
                 self.changed();
             }
-            let Some(pane) = pane else { continue };
+            let Some(mut pane) = pane else { continue };
+            let Some(term) = self.terms.get_mut(&tab) else {
+                continue;
+            };
+            if pane.kind.is_none() && pane.status == "working" && term.handover.is_none() {
+                let stopped = pane
+                    .transcript
+                    .as_deref()
+                    .is_some_and(|t| changed_since(t, pane.at) && interrupted(t));
+                if stopped {
+                    pane.status = "idle".into();
+                    pane.at = now;
+                    let _ = self.bus.save_pane(&pane);
+                    term.status = pane.status.clone();
+                    term.status_at = pane.at;
+                    self.state_dirty = true;
+                }
+            }
             self.apply(&tab, pane, now);
         }
     }
@@ -161,7 +194,8 @@ impl Core {
         let before = std::mem::replace(&mut term.status, pane.status.clone());
         term.status_at = pane.at;
         self.state_dirty = true;
-        let codex = pane.kind.as_deref() == Some("codex");
+        let kind = pane.kind.as_deref().unwrap_or("claude");
+        let (codex, claude) = (kind == "codex", kind == "claude");
         if pane.status == "ended" {
             if self.layout.tabs.get(tab).is_some_and(|t| t.agent.is_some()) {
                 term.agent_ends_at = Some(now + 3.0);
@@ -173,7 +207,6 @@ impl Core {
         let Some(t) = self.layout.tabs.get_mut(tab) else {
             return;
         };
-        let kind = if codex { "codex" } else { "claude" };
         let known = t
             .agent
             .clone()
@@ -181,7 +214,7 @@ impl Core {
             .unwrap_or_default();
         let file = |path: &Option<String>| path.as_deref().is_some_and(|p| Path::new(p).is_file());
         let same = pane.session_id.is_none() || pane.session_id == known.session;
-        let written = codex || file(&pane.transcript);
+        let written = !claude || file(&pane.transcript);
         let agent = if !written && !same && file(&known.transcript) {
             known
         } else {
@@ -199,9 +232,15 @@ impl Core {
             t.agent = Some(agent);
             self.changed();
         }
-        if before == "working" && matches!(pane.status.as_str(), "idle" | "limit") {
-            self.mark(tab, None, "Claude is done");
-            if !codex {
+        let name = agent_name(kind);
+        if before == "working" && pane.status == "asking" {
+            self.mark(tab, None, &format!("{name} needs an answer"));
+        }
+        if matches!(before.as_str(), "working" | "asking")
+            && matches!(pane.status.as_str(), "idle" | "limit")
+        {
+            self.mark(tab, None, &format!("{name} is done"));
+            if claude {
                 self.after_turn(&account);
             }
         }
@@ -255,7 +294,8 @@ impl Core {
             return;
         };
         let codex = agent.kind == "codex";
-        if !codex {
+        let claude = agent.kind == "claude";
+        if claude {
             let own = agent
                 .config_dir
                 .as_deref()
@@ -278,12 +318,15 @@ impl Core {
         let Some(term) = self.terms.get_mut(tab) else {
             return;
         };
-        let name = if codex { "Codex" } else { "Claude" };
+        let name = agent_name(&agent.kind);
         let cwd = agent.cwd.clone().unwrap_or_default();
-        let problem = if agent.session.is_none() {
+        let opencode = agent.kind == "opencode";
+        let problem = if agent.session.is_none() && !opencode {
             Some("its session is not known")
         } else if !Path::new(&cwd).is_dir() {
             Some("its folder is gone")
+        } else if opencode && !agent.session.as_deref().is_none_or(bus::valid_id) {
+            Some("its session id is not valid")
         } else if agent
             .transcript
             .as_deref()
@@ -306,8 +349,15 @@ impl Core {
             self.changed();
             return;
         }
+        let started = agent.session.is_some();
         let session = agent.session.unwrap_or_default();
-        let (var, argv) = if codex {
+        let (var, argv) = if opencode {
+            let mut argv = vec!["opencode"];
+            if started {
+                argv.extend(["--session", &session]);
+            }
+            ("SHELLRUNNER_OPENCODE", argv)
+        } else if codex {
             ("CODEX_HOME", vec!["codex", "resume", &session])
         } else if agent.transcript.is_none() {
             ("CLAUDE_CONFIG_DIR", vec!["claude"])
@@ -319,7 +369,11 @@ impl Core {
             cfg!(windows),
             Some(&cwd),
             var,
-            agent.config_dir.as_deref(),
+            if opencode {
+                Some("1")
+            } else {
+                agent.config_dir.as_deref()
+            },
             &argv,
         );
         term.write(&line);
@@ -358,15 +412,20 @@ impl Core {
                 None => account.to_string(),
             }
         };
-        let codex = ev["kind"] == "codex";
+        let kind = ev["kind"].as_str().unwrap_or("claude");
         let now = bus::now();
         let Some(term) = self.terms.get_mut(tab) else {
             return;
         };
-        if codex {
+        if kind != "claude" {
             let text = ev["text"].as_str().unwrap_or("");
+            let answer = if kind == "codex" {
+                format!(" (answer with the shellrunner send_message tool, to: \"{from}\")")
+            } else {
+                String::new()
+            };
             term.input.queue(
-                &format!("[shellrunner] Message from {name}: {text} (answer with the shellrunner send_message tool, to: \"{from}\")"),
+                &format!("[shellrunner] Message from {name}: {text}{answer}"),
                 false,
                 now,
             );

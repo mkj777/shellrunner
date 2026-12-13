@@ -554,8 +554,10 @@ impl Pty {
         let link = link()?;
         let tab = s.pane.to_string();
         lock(&link.sinks).insert(tab.clone(), Arc::new(on));
-        let env: serde_json::Map<String, Value> =
-            std::env::vars().map(|(k, v)| (k, json!(v))).collect();
+        let env: serde_json::Map<String, Value> = std::env::vars()
+            .chain([("SHELLRUNNER_OPENCODE".into(), "1".into())])
+            .map(|(k, v)| (k, json!(v)))
+            .collect();
         let answer = link.request(
             "spawn",
             json!({"tab": tab, "cwd": s.cwd, "cols": s.cols, "rows": s.rows,

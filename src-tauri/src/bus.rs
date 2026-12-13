@@ -36,6 +36,7 @@ pub struct PaneState {
     pub last_prompt: Option<String>,
     pub note: Option<String>,
     pub at: f64,
+    pub pid: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
@@ -172,6 +173,15 @@ impl Bus {
             }
             let codex = runs_below(&procs, shell, CODEX_EXE);
             let st = self.pane(&pane);
+            if let Some(mut gone) = st.clone().filter(|p| {
+                p.kind.as_deref() == Some("opencode")
+                    && p.status != "ended"
+                    && !procs.iter().any(|(pid, ..)| Some(*pid) == p.pid)
+            }) {
+                gone.status = "ended".into();
+                let _ = self.save_pane(&gone);
+                continue;
+            }
             let alive = st.as_ref().is_some_and(|p| p.status != "ended");
             let is_codex = st
                 .as_ref()
@@ -226,8 +236,8 @@ impl Bus {
     /// Puts a message into the receiver's inbox and writes an event for the app.
     pub fn send(&self, to: &str, msg: &Message) -> std::io::Result<()> {
         let target = self.pane(to).unwrap_or_default();
-        let codex = target.kind.as_deref() == Some("codex");
-        if !codex {
+        let typed = matches!(target.kind.as_deref(), Some("codex" | "opencode"));
+        if !typed {
             write_json(
                 &self
                     .dir
@@ -251,7 +261,7 @@ impl Bus {
             "fromName": from_name,
             "fromAccount": msg.from_account,
             "text": msg.text,
-            "kind": if codex { "codex" } else { "claude" },
+            "kind": target.kind.as_deref().unwrap_or("claude"),
             "status": target.status,
             "at": target.at,
         }));

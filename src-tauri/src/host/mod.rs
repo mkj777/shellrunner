@@ -130,7 +130,7 @@ impl Term {
     }
 
     fn busy(&self) -> bool {
-        self.spinner || self.status == "working"
+        self.spinner || self.status == "working" || self.status == "asking"
     }
 }
 
@@ -767,7 +767,8 @@ impl Core {
         };
         if let Some(next) = term.input.waiting() {
             let ended = pane.as_ref().is_none_or(|p| {
-                p.status == "ended" || !next.wake && p.kind.as_deref() != Some("codex")
+                p.status == "ended"
+                    || !next.wake && !matches!(p.kind.as_deref(), Some("codex" | "opencode"))
             });
             if ended || (next.wake && !self.bus.has_messages(tab)) {
                 term.input.discard();
