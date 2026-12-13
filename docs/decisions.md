@@ -142,3 +142,14 @@
 - 2026-12-12 The window's link to the host is a synchronous Tauri command, because async commands run as separate tasks and can overtake one another, which swapped typed keys under load.
 - 2026-12-13 OpenCode is watched by a small TUI plugin, the only part that runs in the terminal and knows its session; its HTTP service is shared by all terminals and needs its password, so it is not used.
 - 2026-12-13 Closing asks only while an agent works, not while it waits for input.
+- 2026-12-12 The iPhone app is native SwiftUI over a small Swift package, without Tauri or Rust on iOS; the host already turns sessions into chat items.
+- 2026-12-12 The phone connects with Network.framework: in the simulator ATS refused URLSession a plain WebSocket to a Tailscale address and left Network.framework alone, so the host gets no TLS. Still to be tried on a real iPhone.
+- 2026-12-12 Notification content is AES-256-GCM with a key the iPhone makes.
+- 2026-12-12 The iOS checks and the TestFlight upload have workflows of their own, so they never hold back a desktop release.
+- 2026-12-12 A pairing link that opens the iPhone app joins only after a confirmation, so a stray link never does it by itself.
+- 2026-12-12 On the iPhone New workspace opens a terminal at once, on the computer chosen or else asked for, without an account choice and in the folder set in Settings.
+- 2026-12-12 The iPhone has a tab bar for Workspaces, New workspace and Settings, and a workspace is a card without a heading.
+- 2026-12-12 The device settings no longer repeat the Tailscale account sentence; setup and Add a device still say it.
+- 2026-12-12 The iPhone's chat lies over the tab view, so the tab bar never fades in and out.
+- 2026-12-13 The iPhone app has its own look: custom tab bar, full-width rows without cards, mono labels, the BrandMark in code and its own tokens in Theme.swift; only alerts and dialogs stay the system's.
+- 2026-12-13 The macOS app may ask for the microphone, so programs in its terminals such as Claude Code's voice mode can record; macOS names shellrunner in the question.

@@ -73,7 +73,6 @@ function useTailscale() {
 function TailscaleNotice({ status }: { status: Tailscale | null }) {
   return (
     <div data-tailscale className="mb-3 border-b border-line pb-3 text-sm">
-      <p className="m-0 text-ink-muted">Devices connect over Tailscale: every one needs it, signed in to the same Tailscale account.</p>
       {status && (
         <p className="mt-1.5 mb-0 flex items-center gap-1.5">
           <StatusDot tone={status.state === "ready" ? "ok" : "off"} />

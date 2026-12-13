@@ -3,3 +3,11 @@ dist/
 src-tauri/target/
 src-tauri/gen/
 test-results/
+
+# iOS
+ios/Kit/.build/
+ios/*.xcodeproj/
+ios/build/
+ios/App/Info.plist
+ios/NotificationService/Info.plist
+ios/**/*.entitlements
