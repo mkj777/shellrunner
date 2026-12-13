@@ -17,6 +17,7 @@ test.afterAll(async () => {
 test("requests of the window reach the host in the order they were sent", async () => {
   const before = Object.keys((await app.state()).tabs);
   await page().getByRole("button", { name: "New workspace" }).first().click();
+  await page().locator("[data-launcher] [data-choice]").first().click();
   await expect.poll(async () => Object.keys((await app.state()).tabs).length).toBe(before.length + 1);
   const tab = Object.keys((await app.state()).tabs).find((t) => !before.includes(t))!;
   await app.expectScreen(tab, "work>");

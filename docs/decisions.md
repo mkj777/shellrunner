@@ -153,3 +153,4 @@
 - 2026-12-12 The iPhone's chat lies over the tab view, so the tab bar never fades in and out.
 - 2026-12-13 The iPhone app has its own look: custom tab bar, full-width rows without cards, mono labels, the BrandMark in code and its own tokens in Theme.swift; only alerts and dialogs stay the system's.
 - 2026-12-13 The macOS app may ask for the microphone, so programs in its terminals such as Claude Code's voice mode can record; macOS names shellrunner in the question.
+- 2026-12-13 Recent folders are what this computer's terminals worked in, kept by the host and asked for only when the launcher opens; repositories that exist only on GitHub are not listed.

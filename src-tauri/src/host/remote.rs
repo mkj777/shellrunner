@@ -259,8 +259,13 @@ async fn serve_client(stream: tokio::net::TcpStream, tx: Sender<Msg>) {
             }
         }
     }
-    let _ = ws.close(None).await;
     let _ = tx.send(Msg::Disconnect(client));
+    let _ = ws.close(None).await;
+    // Reads on until the other side closes: closing with unread data would lose the last answer.
+    let _ = tokio::time::timeout(Duration::from_secs(2), async {
+        while matches!(ws.next().await, Some(Ok(_))) {}
+    })
+    .await;
 }
 
 impl Core {

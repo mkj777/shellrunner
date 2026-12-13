@@ -153,6 +153,9 @@ pub struct Core {
     bus: Bus,
     home: String,
     state_dirty: bool,
+    recent: Vec<crate::recent::Entry>,
+    /// The folder noted last and when.
+    noted: (String, f64),
     peers_dirty: bool,
     save_at: Option<Instant>,
     ticks: u64,
@@ -184,6 +187,8 @@ impl Core {
             runtime,
             layout,
             settings: bus::read_json(&state_file("settings.json")).unwrap_or_default(),
+            recent: bus::read_json(&state_file("recent.json")).unwrap_or_default(),
+            noted: Default::default(),
             terms: HashMap::new(),
             clients: HashMap::new(),
             accounts: crate::accounts::list(),
@@ -385,6 +390,30 @@ impl Core {
                 }
             })));
         });
+    }
+
+    /// Remembers a folder as worked in; the home folder is where every terminal starts anyway.
+    fn note_folder(&self, cwd: String) {
+        if cwd.is_empty() || crate::model::folder_name(&cwd, &self.home) == "~" {
+            return;
+        }
+        let (tx, home, now) = (self.tx.clone(), self.home.clone(), bus::now());
+        std::thread::spawn(move || {
+            let entry = crate::recent::look(&cwd, &home, now);
+            let _ = tx.send(Msg::Run(Box::new(move |core| {
+                crate::recent::record(&mut core.recent, entry);
+                let _ = bus::write_json(&state_file("recent.json"), &core.recent);
+            })));
+        });
+    }
+
+    /// Before anything was noted, the folders of the open terminals are what was worked in.
+    fn seed_recent(&self) {
+        if self.recent.is_empty() {
+            for tab in self.layout.tabs.values() {
+                self.note_folder(tab.cwd.clone());
+            }
+        }
     }
 
     /// The `CLAUDE_CONFIG_DIR` of an account; none for the default one.
@@ -709,6 +738,12 @@ impl Core {
         match signal {
             Signal::Cwd(cwd) => {
                 let first = !std::mem::replace(&mut term.ready, true);
+                let now = bus::now();
+                if self.noted.0 != cwd || now - self.noted.1 > 60.0 {
+                    self.noted = (cwd.clone(), now);
+                    self.note_folder(cwd.clone());
+                }
+
                 if self.layout.tabs.get(tab).is_some_and(|t| t.cwd != cwd) {
                     if let Some(t) = self.layout.tabs.get_mut(tab) {
                         t.cwd = cwd;
@@ -970,6 +1005,8 @@ pub fn run() -> i32 {
     };
     runtime.spawn(server::serve(listener, tx.clone()));
     let handle = runtime.handle().clone();
-    Core::new(tx, handle).run(rx);
+    let core = Core::new(tx, handle);
+    core.seed_recent();
+    core.run(rx);
     0
 }

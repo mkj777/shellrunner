@@ -99,15 +99,17 @@ function MenuHost() {
 
 /** Keeps the keyboard on the focused terminal and the native browsers in place. */
 function useWindowEffects() {
-  const { host, place, dialog, renaming } = useApp();
+  const { host, place, dialog, launcher, renaming } = useApp();
   const title = host?.workspaces.find((w) => w.id === place.active)?.name ?? "";
   useEffect(() => {
     document.title = title ? `${title} – shellrunner` : "shellrunner";
   }, [title]);
-  useEffect(() => suppressBrowsers(!!dialog), [dialog]);
+  const covered = !!dialog || launcher;
+  useEffect(() => suppressBrowsers(covered), [covered]);
   useEffect(() => {
     syncBrowsers();
-    if (dialog) {
+    if (covered) {
+      if (launcher) reportFocus();
       focus.shown = "";
       return;
     }
@@ -116,7 +118,7 @@ function useWindowEffects() {
     if (key !== focus.shown && !renaming) {
       focus.shown = key;
       requestAnimationFrame(() => {
-        if (tab && !app.renaming && !app.dialog) views.get(tab)?.focus();
+        if (tab && !app.renaming && !app.dialog && !app.launcher) views.get(tab)?.focus();
       });
     }
     reportFocus();

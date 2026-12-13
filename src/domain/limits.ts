@@ -11,7 +11,8 @@ export function ago(ts?: number | null): string {
   const m = Math.floor((Date.now() - ts) / 60_000);
   if (m < 1) return "just now";
   if (m < 60) return `${m} min ago`;
-  return `${Math.floor(m / 60)} h ago`;
+  if (m < 2880) return `${Math.floor(m / 60)} h ago`;
+  return `${Math.floor(m / 1440)} d ago`;
 }
 
 export function resetIn(iso: string | null): string {

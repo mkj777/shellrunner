@@ -222,6 +222,34 @@ async fn pairing_works_once_and_every_request_needs_the_token() {
 }
 
 #[tokio::test]
+async fn a_refusal_arrives_even_when_more_is_sent_after_it() {
+    let h = remote_host();
+    let mut c = h.connect().await;
+    let (address, _) = pairing(&mut c).await;
+    for _ in 0..10 {
+        let mut phone = Phone::open(&address).await;
+        let hello = json!({"id": 0, "method": "hello", "params": {"protocol": 0}});
+        let more = json!({"id": 9, "method": "state", "params": {}});
+        phone
+            .ws
+            .send(Message::text(hello.to_string()))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let _ = phone.ws.send(Message::text(more.to_string())).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let mut answer = phone.ws.next().await;
+        while matches!(answer, Some(Ok(Message::Ping(_)))) {
+            answer = phone.ws.next().await;
+        }
+        assert!(
+            matches!(&answer, Some(Ok(Message::Text(t))) if t.as_str().contains("error")),
+            "{answer:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn web_pages_are_rejected() {
     let h = remote_host();
     let mut c = h.connect().await;

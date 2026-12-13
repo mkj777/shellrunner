@@ -70,6 +70,7 @@ cursor bar, keyboard focus is a lime outline (`focus-ring`), disabled is faded a
 
 ## Layout
 
+- **Launcher:** the plus button lays a centred list over the workspace area: a plain terminal (chosen first), a folder, then recent GitHub projects with the GitHub mark, other projects and folders.
 - **Limits:** one bordered `overlay` box that opens over the list on hover or keyboard focus; closed it names what is at 85 % or more.
 - **Sidebar:** full-width sections (limits, workspaces, other computers, detached, update) separated
   by 1 px lines. No cards. Rows span the whole width.

@@ -107,6 +107,9 @@ from the history, as ConPTY paints it anew from its own first row.
 A browser allows only about 16 WebGL contexts and takes the oldest away, after which that terminal
 stays blank for a moment and then draws the slow way, so only a terminal on screen holds one.
 
+**Recent folders:** the host notes each folder a terminal's prompt reports, resolved to the root of its
+repository, in `recent.json`; `recent.list` gives those that still exist.
+
 **Restore:** the layout, folders, names and each agent's session are saved as they change. After a
 reboot or a host restart each terminal starts in its folder; where an agent ran, the host types
 `claude --resume <id>`, `codex resume <id>` or `opencode --session <id>` without a prompt, with the

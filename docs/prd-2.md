@@ -272,6 +272,17 @@ agents.
 - [ ] The limits are one box that opens over the list on hover or keyboard focus
 - [ ] Closed, it names every account with a window of 85 % or more, and a forecast that is tight
 - [ ] Checks pass
+
+#### US-045: Plus offers where to work
+**Description:** As a user, I want to pick a recent project when I open a workspace, so I need not
+change into its folder myself.
+
+**Acceptance Criteria:**
+- [ ] The plus button shows a picker in the main area: a plain terminal, a folder to choose, and the recent GitHub projects, other projects and folders
+- [ ] GitHub projects show the GitHub mark and `owner/repo`; a project opens at its root
+- [ ] Recent means where a terminal of this computer has worked; folders that are gone are left out, and the list survives a restart
+- [ ] The plain terminal is chosen at first, so Enter opens one as before; Escape closes the picker
+- [ ] Checks pass
 - [ ] Verified in the app
 
 ## 4. Functional Requirements
@@ -292,6 +303,7 @@ agents.
 | FR-39 | OpenCode in a terminal is recognized, shows when it works, notifies and resumes its session |
 | FR-40 | Closing asks first only while an agent works |
 | FR-41 | The limits show closed, naming what is nearly reached, and open on hover |
+| FR-42 | A new workspace can be opened in a recently used project or folder |
 | FR-36 | Every window shows each terminal as the host has it, through every change of size |
 
 ## 5. Non-Goals
