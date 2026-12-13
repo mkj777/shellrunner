@@ -57,6 +57,11 @@ struct ComputersView: View {
         }
     }
 
+    /// A long host name would push the other computers off the screen.
+    private func short(_ name: String) -> String {
+        name.count > 20 ? name.prefix(19) + "…" : name
+    }
+
     private func chip(_ computer: Computer) -> some View {
         let picked = chosen == computer.id
         return Button {
@@ -65,7 +70,8 @@ struct ComputersView: View {
             HStack(spacing: Theme.Space.s2) {
                 StatusDot(tone: computer.outdated ? .warn : computer.online ? .ok : .off)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(computer.name).font(Theme.Text.monoBase).foregroundStyle(computer.online ? Theme.ink : Theme.muted)
+                    Text(short(computer.name)).font(Theme.Text.monoBase).foregroundStyle(computer.online ? Theme.ink : Theme.muted)
+                        .lineLimit(1).accessibilityLabel(computer.name)
                     Text(computer.outdated ? "update needed" : computer.online ? "online" : "not reachable")
                         .font(Theme.Text.micro).foregroundStyle(computer.outdated ? Theme.warn : Theme.muted)
                 }

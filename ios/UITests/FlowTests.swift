@@ -36,6 +36,18 @@ final class FlowTests: XCTestCase {
         see(element, line: line)
     }
 
+    /// Long computer names push the later chips past the edge of their row.
+    private func swipeChips(to chip: XCUIElement) {
+        let first = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'computer-' AND identifier != 'computer-studio'")
+        ).firstMatch
+        var tries = 0
+        while chip.frame.midX > app.frame.width && tries < 4 {
+            first.swipeLeft()
+            tries += 1
+        }
+    }
+
     private func type(_ text: String, into id: String) {
         let field = app.descendants(matching: .any)[id].firstMatch
         see(field)
@@ -77,7 +89,7 @@ final class FlowTests: XCTestCase {
         // Two computers and none chosen: the app asks which one.
         let studio = app.buttons["computer-studio"]
         var up = 0
-        while !studio.isHittable && up < 8 {
+        while (!studio.exists || studio.frame.minY < 100) && up < 8 {
             app.swipeDown()
             up += 1
         }
@@ -88,6 +100,7 @@ final class FlowTests: XCTestCase {
         see(app.descendants(matching: .any)["input"].firstMatch)
         app.buttons["Back"].tap()
 
+        swipeChips(to: studio)
         studio.tap()
         XCTAssertTrue(app.buttons["tab-api"].waitForNonExistence(timeout: 20), "only the chosen computer")
         studio.tap()
