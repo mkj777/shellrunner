@@ -17,6 +17,7 @@ const settingsTab = async (name: string) => dialog().getByRole("tab", { name }).
 async function newWorkspace(): Promise<string> {
   const known = Object.keys((await app.state()).tabs);
   await page().getByRole("button", { name: "New workspace" }).click();
+  await page().locator("[data-launcher] [data-choice]").first().click();
   const made = async () => Object.keys((await app.state()).tabs).find((t) => !known.includes(t));
   await expect.poll(made).toBeTruthy();
   const tab = (await made())!;
@@ -123,11 +124,45 @@ test("workspaces are renamed, pinned and closed", async () => {
   await expect(item("Project").locator("[data-pinned]")).toBeVisible();
   const count = await items().count();
   await page().getByRole("button", { name: "New workspace" }).click();
+  await page().locator("[data-launcher] [data-choice]").first().click();
   await expect(items()).toHaveCount(count + 1);
   await items().last().hover();
   await items().last().hover();
   await items().last().getByRole("button", { name: "Close" }).click();
   await expect(items()).toHaveCount(count);
+});
+
+test("plus offers the projects worked in lately", async () => {
+  const project = join(app.work, "lately");
+  mkdirSync(join(project, ".git"), { recursive: true });
+  mkdirSync(join(project, "src"));
+  writeFileSync(join(project, ".git", "config"), '[remote "origin"]\n\turl = https://github.com/o/lately.git\n');
+  const tab = await newWorkspace();
+  await app.expectScreen(tab, ">");
+  await app.type(`cd '${join(project, "src")}'`);
+  await expect.poll(async () => (await app.call("recent.list")).entries.some((e: any) => e.repo === "o/lately")).toBe(true);
+  const count = await items().count();
+  const launcher = page().locator("[data-launcher]");
+  const plus = page().getByRole("button", { name: "New workspace" });
+
+  await plus.click();
+  await expect(launcher.locator("[data-choice]").first()).toBeFocused();
+  await page().keyboard.press("Escape");
+  await expect(launcher).toHaveCount(0);
+  await expect(items()).toHaveCount(count);
+
+  await plus.click();
+  const entry = launcher.locator('[data-recent="github"] [data-choice]').filter({ hasText: "o/lately" });
+  await expect(entry.locator("[data-github]")).toBeVisible();
+  await entry.click();
+  await expect(launcher).toHaveCount(0);
+  await expect(items()).toHaveCount(count + 1);
+  await expect.poll(async () => (await app.state()).tabs[await app.focused()].cwd).toBe(project);
+
+  await plus.click();
+  await expect(launcher.locator("[data-choice]").first()).toBeFocused();
+  await page().keyboard.press("Enter");
+  await expect(items()).toHaveCount(count + 2);
 });
 
 test("a workspace names the GitHub repository it is in", async () => {

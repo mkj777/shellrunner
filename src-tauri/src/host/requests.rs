@@ -776,6 +776,7 @@ impl Core {
             }
             "account.add" => self.add_account(p),
             "account.set" => self.set_account(p),
+            "recent.list" => Ok(json!({"entries": crate::recent::existing(&self.recent)})),
             "usage.refresh" => {
                 self.after_turn(text(p, "account")?);
                 ok

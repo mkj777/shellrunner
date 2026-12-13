@@ -14,11 +14,12 @@ import { RenameInput } from "../../ui/RenameInput";
 import { Tip } from "../../ui/Tooltip";
 import { BrowserBar } from "../browser/BrowserBar";
 import { syncBrowsers } from "../browser/BrowserView";
+import { Launcher } from "./Launcher";
 import { tabMenu } from "./menus";
 import { pruneViews, viewFor, views } from "./views";
 
 export function Stages() {
-  const { host, place } = useApp();
+  const { host, place, launcher } = useApp();
   useLayoutEffect(pruneViews);
   return (
     <div className="relative min-h-0 flex-1">
@@ -27,6 +28,7 @@ export function Stages() {
           <Branch key={ws.root.id} ws={ws} node={ws.root} />
         </div>
       ))}
+      {launcher && <Launcher />}
       {[...views].map(([tab, view]) => (view.kind === "browser" ? createPortal(<BrowserBar view={view} onClose={() => closeTab(tab)} />, view.bar, tab) : null))}
     </div>
   );

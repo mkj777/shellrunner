@@ -67,6 +67,15 @@ fn look(cwd: &Path) -> Option<String> {
     of_config(&std::fs::read_to_string(config).ok()?)
 }
 
+/// The root of the repository `cwd` is in, and its `owner/repo` if it is on GitHub. Reads the disk.
+pub fn project(cwd: &Path) -> Option<(PathBuf, Option<String>)> {
+    if cwd.as_os_str().is_empty() {
+        return None;
+    }
+    let root = cwd.ancestors().find(|dir| git_dir(dir).is_some())?;
+    Some((root.to_path_buf(), look(root)))
+}
+
 /// The folder holding the config of the repository at `dir`, also for worktrees.
 fn git_dir(dir: &Path) -> Option<PathBuf> {
     let dot = dir.join(".git");

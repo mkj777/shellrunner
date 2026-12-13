@@ -20,6 +20,7 @@ mod model;
 mod paths;
 pub mod peers;
 pub mod proto;
+mod recent;
 mod repo;
 mod screen;
 mod settings;

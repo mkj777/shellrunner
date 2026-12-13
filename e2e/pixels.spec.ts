@@ -59,6 +59,7 @@ test("twenty terminals show what they hold, however often one switches", async (
   for (let n = 0; n < 20; n++) {
     const before = Object.keys((await app.state()).tabs);
     await app.page.getByRole("button", { name: "New workspace" }).first().click();
+    await app.page.locator("[data-launcher] [data-choice]").first().click();
     await expect.poll(async () => Object.keys((await app.state()).tabs).length).toBe(before.length + 1);
     const tab = Object.keys((await app.state()).tabs).find((t) => !before.includes(t))!;
     tabs.push(tab);

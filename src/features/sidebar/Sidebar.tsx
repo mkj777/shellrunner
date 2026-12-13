@@ -6,7 +6,7 @@ import {
   closeTab,
   closeWorkspace,
   finishRename,
-  newWorkspace,
+  openLauncher,
   newWorkspaceOn,
   openSettings,
   ownWorkspaces,
@@ -312,7 +312,7 @@ export function Sidebar() {
       <div data-tauri-drag-region className="flex h-titlebar shrink-0 items-center gap-1 border-b border-line px-2 [.mac_&]:pl-[86px]">
         <IconButton label="Sidebar" icon={PanelLeft} size={BAR_BUTTON} onClick={toggleSidebar} />
         <span className="inline-flex items-center">
-          <IconButton label="New workspace" icon={Plus} size={BAR_BUTTON} onClick={() => newWorkspace()} />
+          <IconButton label="New workspace" icon={Plus} size={BAR_BUTTON} onClick={openLauncher} />
           <IconButton label="More options" icon={ChevronDown} size={BAR_BUTTON} iconSize={isMac ? 10 : 12} className={isMac ? "ml-0.5 w-3.5" : "-ml-1 w-4"} onClick={(e) => newWorkspaceMenu(e.currentTarget)} />
         </span>
         <div data-tauri-drag-region className="flex-1 self-stretch" />

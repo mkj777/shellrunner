@@ -43,7 +43,19 @@ async function close(method: "tab.close" | "workspace.close", params: object, wh
 export const closeTab = (tab: string) => close("tab.close", { tab }, `"${app.host?.tabs[tab]?.label ?? "tab"}"`);
 export const closeWorkspace = (ws: Workspace) => close("workspace.close", { workspace: ws.id }, `"${ws.name}"`);
 
+export function openLauncher() {
+  app.launcher = true;
+  changed();
+}
+
+export function closeLauncher() {
+  app.launcher = false;
+  focus.shown = "";
+  changed();
+}
+
 export function activate(id: string) {
+  app.launcher = false;
   if (app.place.active !== id) closeMenu();
   app.place.active = id;
   focus.shown = "";
@@ -54,6 +66,7 @@ export function activate(id: string) {
 /** Shows what a request just made, once the host's state has it. */
 export function reveal(made?: { tab?: string; workspace?: string }) {
   if (!made) return;
+  app.launcher = false;
   wanted = made;
   applyWanted();
   changed();
@@ -131,7 +144,7 @@ export function focusView(tab: string) {
 
 /** Tells the host what the user looks at. */
 export function reportFocus() {
-  const tab = document.hasFocus() && !app.dialog ? focusedTab() : null;
+  const tab = document.hasFocus() && !app.dialog && !app.launcher ? focusedTab() : null;
   const waiting = !!tab && !!app.host?.tabs[tab]?.waiting;
   if (tab === focus.reported && !waiting) return;
   focus.reported = tab;

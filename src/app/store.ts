@@ -30,6 +30,8 @@ export const app = {
   dialog: null as Dialog | null,
   renaming: null as { kind: "ws" | "tab"; id: string; value: string } | null,
   maximized: false,
+  /** Whether the choice of where a new workspace starts is shown. */
+  launcher: false,
   update: { version: null as string | null, current: "", status: null as string | null, installing: false },
 };
 

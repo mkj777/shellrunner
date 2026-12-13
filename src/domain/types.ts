@@ -14,6 +14,15 @@ export interface Usage {
 }
 
 export type Provider = "claude" | "codex";
+/** A project or folder a terminal of this computer has worked in. */
+export interface Recent {
+  path: string;
+  name: string;
+  kind: "github" | "git" | "folder";
+  repo: string | null;
+  lastUsed: number;
+}
+
 /** What a terminal can run; OpenCode brings no accounts of its own. */
 export type AgentKind = Provider | "opencode";
 
