@@ -40,6 +40,7 @@ pub struct Remote {
     address: Option<String>,
     error: Option<String>,
     listener: Option<tokio::task::JoinHandle<()>>,
+    #[cfg(windows)]
     awake: Option<Awake>,
 }
 
@@ -151,12 +152,10 @@ fn tailscale_address() -> Result<std::net::SocketAddr, String> {
         .ok_or_else(|| "Tailscale is not running on this computer".to_string())
 }
 
-/// Keeps the computer from sleeping until dropped.
+/// Keeps the computer from sleeping until dropped. On macOS only the sidebar switch does that.
+#[cfg(windows)]
 struct Awake {
-    #[cfg(windows)]
     _stop: std::sync::mpsc::Sender<()>,
-    #[cfg(unix)]
-    child: Option<std::process::Child>,
 }
 
 #[cfg(windows)]
@@ -171,26 +170,6 @@ fn keep_awake() -> Awake {
         unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
     });
     Awake { _stop: stop }
-}
-
-#[cfg(unix)]
-fn keep_awake() -> Awake {
-    Awake {
-        child: std::process::Command::new("caffeinate")
-            .args(["-i", "-w", &std::process::id().to_string()])
-            .spawn()
-            .ok(),
-    }
-}
-
-#[cfg(unix)]
-impl Drop for Awake {
-    fn drop(&mut self) {
-        if let Some(c) = self.child.as_mut() {
-            let _ = c.kill();
-            let _ = c.wait();
-        }
-    }
 }
 
 /// Browsers send an Origin header; the app does not.
@@ -293,7 +272,10 @@ impl Core {
             Ok((address, task)) => {
                 self.remote.address = Some(address);
                 self.remote.listener = Some(task);
-                self.remote.awake = Some(keep_awake());
+                #[cfg(windows)]
+                {
+                    self.remote.awake = Some(keep_awake());
+                }
                 self.update_own_entry();
             }
             Err(e) => self.remote.error = Some(e),
@@ -314,7 +296,10 @@ impl Core {
         self.remote.address = None;
         self.remote.error = None;
         self.remote.code = None;
-        self.remote.awake = None;
+        #[cfg(windows)]
+        {
+            self.remote.awake = None;
+        }
         self.clients.retain(|_, c| !c.remote);
         self.state_dirty = true;
     }

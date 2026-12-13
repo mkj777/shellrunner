@@ -340,7 +340,8 @@ Typical use: a MacBook works in the terminals of the Windows PC at home, and the
       once, expires after 5 minutes and stops after 5 wrong tries
 - [ ] Every connection proves the private key of a group member; web pages are rejected
 - [ ] Members are listed with last use; removing one cuts its connection at once
-- [ ] While remote control is on, the app keeps the computer from going to sleep
+- [ ] While remote control is on, the app keeps a Windows computer from going to sleep; on macOS the
+      sidebar switch alone decides
 - [ ] On macOS the sidebar switch keeps the computer awake with the lid closed and also keeps the
       screen from dimming, switching off and locking by itself; it stays on after quitting the app
       and is restored after a restart while the switch is on
@@ -586,7 +587,7 @@ what can come along, and what will happen.
 | FR-17 | One iOS app connects to several computers, shows their agents as chats in a terminal look, and opens and closes terminals |
 | FR-18 | The app updates itself |
 | FR-19 | With autostart (on by default), shellrunner starts at login and resumes every agent session in its place, without continuing its work |
-| FR-20 | While remote control is on, the computer does not go to sleep on its own |
+| FR-20 | While remote control is on, a Windows computer does not go to sleep on its own; on macOS only the sidebar switch keeps it awake |
 | FR-21 | Own devices form one group: a code adds a device to all of it, and computers show whether the others are online |
 | FR-22 | The terminals of another computer in the group can be used from this one, in the size of whoever uses them |
 | FR-23 | Instructions, agents, skills, plugins and MCP servers of Claude Code and Codex are synced between the computers of a group, after consent |
@@ -658,7 +659,8 @@ what can come along, and what will happen.
 - A MacBook with its lid closed sleeps unless it is on power with an external display. The sidebar
   has a switch for `pmset disablesleep`; it asks for the administrator password. With it on, a
   `caffeinate -d -i` of its own holds the display and the idle system, so the screen neither dims
-  nor locks by itself; the switch restores it after a restart.
+  nor locks by itself; the switch restores it after a restart. Off, the app holds nothing and the
+  Mac's own settings apply, so it can sleep and the remote devices cannot reach it.
 - iOS will probably refuse unencrypted WebSocket connections to Tailscale names. Check this early;
   `tailscale cert` is the likely way.
 
