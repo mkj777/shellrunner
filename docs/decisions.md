@@ -139,3 +139,4 @@
 - 2026-12-12 Whether a pane's input is empty is read from the terminal's screen, so an idle agent starts on a message at once and the notice about pending messages is gone; this replaces the earlier rules about typing only after 15 quiet seconds.
 - 2026-12-12 The iPhone joins only by scanning the computer's QR code, gets the limits as the computers send them and nothing more about limits, and gets its push host method together with the relay; test sessions are written by hand.
 - 2026-12-12 Only the workspaces of this computer are ordered by dragging; those of other computers keep the order set there.
+- 2026-12-12 The window's link to the host is a synchronous Tauri command, because async commands run as separate tasks and can overtake one another, which swapped typed keys under load.

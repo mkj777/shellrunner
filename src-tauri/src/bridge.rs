@@ -1,10 +1,10 @@
 use serde_json::Value;
+use std::sync::Mutex;
 use std::time::Duration;
 use tauri::async_runtime::JoinHandle;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::State;
 use tokio::sync::mpsc::UnboundedSender;
-use tokio::sync::Mutex;
 
 use crate::proto::{open_endpoint, read_frame, write_frame, Frame, Stream};
 
@@ -89,14 +89,21 @@ pub async fn host_connect(
         let gone = serde_json::json!({"event": "disconnected"});
         let _ = frames.send(for_window(Frame::Json(gone)));
     });
-    if let Some((_, old)) = link.0.lock().await.replace((tx, reader)) {
+    let old = link
+        .0
+        .lock()
+        .map_err(|_| "The link to the session host is broken")?
+        .replace((tx, reader));
+    if let Some((_, old)) = old {
         old.abort();
     }
     Ok(())
 }
 
+/// Not async: Tauri runs async commands as separate tasks that may overtake one another, and the
+/// host needs every request in the order the window sent it.
 #[tauri::command]
-pub async fn host_send(
+pub fn host_send(
     link: State<'_, Link>,
     webview: tauri::Webview,
     message: Value,
@@ -106,7 +113,7 @@ pub async fn host_send(
     }
     link.0
         .lock()
-        .await
+        .map_err(|_| "The link to the session host is broken")?
         .as_ref()
         .ok_or("Not connected")?
         .0
