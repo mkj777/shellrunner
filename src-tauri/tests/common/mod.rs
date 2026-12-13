@@ -295,6 +295,12 @@ while ($true) {
   }
   if ($line -eq 'limit') { hook 'StopFailure' @{ error = 'rate_limit' } | Out-Null; Write-Host 'LIMIT HIT'; continue }
   hook 'UserPromptSubmit' @{ prompt = $line } | Out-Null
+  if ($line -eq 'interrupted') {
+    Start-Sleep -Milliseconds 700
+    Add-Content $transcript '{"type":"user","message":{"content":"[Request interrupted by user]"}}'
+    box
+    continue
+  }
   if ($line -like 'work*') { Start-Sleep -Milliseconds 1500 }
   Write-Host "GOT: $line"
   if ((hook 'Stop' @{}) -like '*block*') { hook 'Stop' @{ stop_hook_active = $true } | Out-Null }

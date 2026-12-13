@@ -71,6 +71,14 @@ fn interrupted(transcript: &str) -> bool {
         .is_some_and(|l| l.contains("[Request interrupted by user"))
 }
 
+fn changed_since(path: &str, at: f64) -> bool {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+        .is_some_and(|m| m.as_secs_f64() > at)
+}
+
 fn find_transcript(config_dirs: &[PathBuf], session: &str) -> Option<(PathBuf, PathBuf)> {
     let file = format!("{session}.jsonl");
     config_dirs.iter().find_map(|dir| {
@@ -154,7 +162,24 @@ impl Core {
                 }
                 self.changed();
             }
-            let Some(pane) = pane else { continue };
+            let Some(mut pane) = pane else { continue };
+            let Some(term) = self.terms.get_mut(&tab) else {
+                continue;
+            };
+            if pane.kind.is_none() && pane.status == "working" && term.handover.is_none() {
+                let stopped = pane
+                    .transcript
+                    .as_deref()
+                    .is_some_and(|t| changed_since(t, pane.at) && interrupted(t));
+                if stopped {
+                    pane.status = "idle".into();
+                    pane.at = now;
+                    let _ = self.bus.save_pane(&pane);
+                    term.status = pane.status.clone();
+                    term.status_at = pane.at;
+                    self.state_dirty = true;
+                }
+            }
             self.apply(&tab, pane, now);
         }
     }

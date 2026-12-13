@@ -27,7 +27,13 @@ async fn a_working_opencode_is_shown_guarded_and_marked_when_done() {
     let (_, _other) = workspace(&h, &mut c).await;
     let pid = shell_pid(&mut c, &tab).await;
 
-    report(&h, &tab, pid, Some("ses_abc123"), "working");
+    report(
+        &h,
+        &tab,
+        pid,
+        Some("ses_d9107e516ffeQxXw4oYR7zoHHq"),
+        "working",
+    );
     until(&mut c, "working", |s| {
         s["tabs"][&tab]["agent"] == "opencode" && s["tabs"][&tab]["busy"] == true
     })
@@ -38,14 +44,26 @@ async fn a_working_opencode_is_shown_guarded_and_marked_when_done() {
         .unwrap_err();
     assert!(err.starts_with("agent_running"), "{err}");
 
-    report(&h, &tab, pid, Some("ses_abc123"), "asking");
+    report(
+        &h,
+        &tab,
+        pid,
+        Some("ses_d9107e516ffeQxXw4oYR7zoHHq"),
+        "asking",
+    );
     until(&mut c, "asked", |s| ws(s, &id)["waiting"] == 1).await;
 
     c.request("focus", json!({"tab": tab})).await.unwrap();
     until(&mut c, "seen", |s| ws(s, &id)["waiting"] == 0).await;
     c.request("focus", json!({"tab": null})).await.unwrap();
 
-    report(&h, &tab, pid, Some("ses_abc123"), "idle");
+    report(
+        &h,
+        &tab,
+        pid,
+        Some("ses_d9107e516ffeQxXw4oYR7zoHHq"),
+        "idle",
+    );
     until(&mut c, "done and marked", |s| {
         s["tabs"][&tab]["busy"] == false && ws(s, &id)["waiting"] == 1
     })
@@ -59,9 +77,21 @@ async fn an_opencode_that_is_gone_is_forgotten() {
     let mut c = h.connect().await;
     let (_, tab) = workspace(&h, &mut c).await;
     let pid = shell_pid(&mut c, &tab).await;
-    report(&h, &tab, pid, Some("ses_abc123"), "working");
+    report(
+        &h,
+        &tab,
+        pid,
+        Some("ses_d9107e516ffeQxXw4oYR7zoHHq"),
+        "working",
+    );
     until(&mut c, "working", |s| s["tabs"][&tab]["busy"] == true).await;
-    report(&h, &tab, 4_000_000_000, Some("ses_abc123"), "working");
+    report(
+        &h,
+        &tab,
+        4_000_000_000,
+        Some("ses_d9107e516ffeQxXw4oYR7zoHHq"),
+        "working",
+    );
     until(&mut c, "forgotten", |s| {
         s["tabs"][&tab]["agent"] == Value::Null && s["tabs"][&tab]["busy"] == false
     })
@@ -82,7 +112,13 @@ async fn opencode_resumes_its_session_after_a_restart() {
         let mut c = h.connect().await;
         let (_, tab) = workspace(&h, &mut c).await;
         let pid = shell_pid(&mut c, &tab).await;
-        report(&h, &tab, pid, Some("ses_abc123"), "idle");
+        report(
+            &h,
+            &tab,
+            pid,
+            Some("ses_d9107e516ffeQxXw4oYR7zoHHq"),
+            "idle",
+        );
         until(&mut c, "agent saved", |s| {
             s["tabs"][&tab]["agent"] == "opencode"
         })
@@ -92,7 +128,8 @@ async fn opencode_resumes_its_session_after_a_restart() {
     h.reboot();
     h.run();
     let called = eventually(60, || {
-        std::fs::read_to_string(&log).is_ok_and(|l| l.contains("--session ses_abc123"))
+        std::fs::read_to_string(&log)
+            .is_ok_and(|l| l.contains("--session ses_d9107e516ffeQxXw4oYR7zoHHq"))
     })
     .await;
     assert!(called, "not resumed\n{}", h.log());

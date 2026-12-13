@@ -113,6 +113,22 @@ async fn an_agent_that_waits_for_input_closes_without_asking() {
 }
 
 #[tokio::test]
+async fn an_interrupted_agent_no_longer_counts_as_working() {
+    let h = Host::start();
+    h.claude_account(".claude");
+    h.fake_claude();
+    let mut c = h.connect().await;
+    let (_, tab) = workspace(&h, &mut c).await;
+    let (_, _other) = workspace(&h, &mut c).await;
+    type_line(&mut c, &tab, "claude").await;
+    expect_text(&mut c, &tab, "FAKE CLAUDE READY").await;
+    type_line(&mut c, &tab, "interrupted").await;
+    until(&mut c, "working", |s| s["tabs"][&tab]["busy"] == true).await;
+    until(&mut c, "stopped", |s| s["tabs"][&tab]["busy"] == false).await;
+    c.request("tab.close", json!({"tab": tab})).await.unwrap();
+}
+
+#[tokio::test]
 async fn panes_split_hold_tabs_and_close_with_their_last_one() {
     let h = Host::start();
     let mut c = h.connect().await;
