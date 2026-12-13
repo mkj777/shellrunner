@@ -35,6 +35,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `bridge.rs` | The window's side: starts the host if needed and forwards messages and output on one channel, so their order holds. |
 | `spawn.rs` | Starts the host from its own copy, outside the window's process group and job. |
 | `autostart.rs` | Start at login: the `Run` registry key on Windows, a LaunchAgent on macOS. |
+| `tray.rs` | Windows: the tray icon where a closed window waits. |
 | `window.rs`, `sleep.rs` | Windows: the hold the host keeps on computer and screen while the switch is on. macOS: the menu with Cmd+W for tabs; the switch that keeps the MacBook awake with its lid closed and its screen on (`pmset disablesleep` plus a detached `caffeinate -d -i`; it is the only thing that keeps a Mac awake, and an older caffeinate with fewer options is replaced). |
 | `term.rs` | A terminal: PowerShell (7, else 5) or a zsh login shell, with the variables of its account and the folder tracking. |
 | `screen.rs` | Headless terminal emulator and scrollback, to redraw a terminal on attach. |

@@ -99,9 +99,11 @@ test("workspaces are renamed, pinned and closed", async () => {
   await page().getByRole("button", { name: "New workspace" }).click();
   await page().locator("[data-launcher] [data-choice]").first().click();
   await expect(items()).toHaveCount(count + 1);
-  await items().last().hover();
-  await items().last().hover();
-  await items().last().getByRole("button", { name: "Close" }).click();
+  // The button shows only while hovered, which a pointer moving on this computer can end.
+  await expect(async () => {
+    await items().last().hover();
+    await items().last().getByRole("button", { name: "Close" }).click({ timeout: 2_000 });
+  }).toPass();
   await expect(items()).toHaveCount(count);
 });
 
@@ -136,6 +138,19 @@ test("plus offers the projects worked in lately", async () => {
   await expect(launcher.locator("[data-choice]").first()).toBeFocused();
   await page().keyboard.press("Enter");
   await expect(items()).toHaveCount(count + 2);
+});
+
+test("closing the window asks, and keeping it in the tray only hides it", async () => {
+  const close = page().getByRole("button", { name: "Close window" });
+  const visible = () => page().evaluate(() => (window as any).__TAURI_INTERNALS__.invoke("plugin:window|is_visible", { label: "main" }));
+  await close.click();
+  await dialog().getByRole("button", { name: "Cancel" }).click();
+  expect(await visible()).toBe(true);
+  await close.click();
+  await dialog().getByRole("button", { name: "Keep in tray" }).click();
+  await expect.poll(visible).toBe(false);
+  await page().evaluate(() => (window as any).__TAURI_INTERNALS__.invoke("plugin:window|show", { label: "main" }));
+  await expect.poll(visible).toBe(true);
 });
 
 test("a workspace names the GitHub repository it is in", async () => {

@@ -302,6 +302,17 @@ change into its folder myself.
 - [ ] Adding an account asks for a name used only inside shellrunner
 - [ ] Checks pass
 
+#### US-048: Closing the window asks
+**Description:** As a Windows user, I want to say what closing does, so no terminal keeps running
+without my knowing.
+
+**Acceptance Criteria:**
+- [ ] Closing the window asks: keep shellrunner in the tray, quit completely, or cancel
+- [ ] The question says that open terminals only close when shellrunner is quit completely
+- [ ] In the tray a click opens the window again, and the icon's menu quits shellrunner
+- [ ] Starting shellrunner again shows the waiting window
+- [ ] Checks pass
+
 ## 4. Functional Requirements
 
 | ID | Requirement |
@@ -323,6 +334,7 @@ change into its folder myself.
 | FR-42 | A new workspace can be opened in a recently used project or folder |
 | FR-43 | On Windows the coffee switch keeps the computer and its screen on |
 | FR-44 | The app says what is missing for PowerShell 7 and Tailscale where it is set up |
+| FR-45 | On Windows closing the window asks between the tray and quitting completely |
 | FR-36 | Every window shows each terminal as the host has it, through every change of size |
 
 ## 5. Non-Goals

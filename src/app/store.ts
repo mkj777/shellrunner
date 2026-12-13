@@ -16,6 +16,7 @@ export interface Menu {
 export type Dialog =
   | { kind: "confirm"; title: string; text: string; ok: string; cancel: string; answer: (yes: boolean) => void }
   | { kind: "error"; text: string }
+  | { kind: "close" }
   | { kind: "settings" }
   | { kind: "compare"; peer?: string; connected?: string }
   | { kind: "account" }

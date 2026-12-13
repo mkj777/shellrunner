@@ -29,6 +29,8 @@ mod sleep;
 mod spawn;
 pub mod sync;
 mod term;
+#[cfg(windows)]
+mod tray;
 #[cfg(target_os = "macos")]
 mod window;
 
@@ -83,6 +85,13 @@ pub fn run() {
             sleep::sleep_disabled,
             sleep::set_sleep_disabled,
         ]);
+    #[cfg(windows)]
+    let builder = builder.setup(|app| Ok(tray::create(app.handle())?));
+    // A second start shows the window that waits in the tray. Development builds run side by side.
+    #[cfg(all(windows, not(debug_assertions)))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        tray::show(app)
+    }));
     #[cfg(target_os = "macos")]
     let builder = builder
         .menu(window::menu)

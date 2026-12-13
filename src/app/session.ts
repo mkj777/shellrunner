@@ -155,7 +155,10 @@ async function offerKeeperRestart() {
 export async function quitEverything() {
   const { agents } = await call<{ agents: string[] }>("host.info").catch(() => ({ agents: [] as string[] }));
   const list = agents.length ? ` Running agents: ${agents.join(", ")}.` : "";
-  if (!(await ask("Quit shellrunner completely?", `This ends all terminals, agents and the background processes.${list}`, "Quit"))) return;
+  if (await ask("Quit shellrunner completely?", `This ends all terminals, agents and the background processes.${list}`, "Quit")) await quitNow();
+}
+
+export async function quitNow() {
   reconnecting = true;
   await call("background.quit").catch(() => {});
   await invoke("exit_app");
