@@ -25,7 +25,7 @@ Requirements:
 
 - Windows 10 (build 19041 or later) or Windows 11 with WebView2, [PowerShell 7](https://aka.ms/powershell) recommended, [Git for Windows](https://git-scm.com/download/win)
 - macOS on Apple silicon or Intel, with Git from the Xcode command line tools
-- [Claude Code](https://claude.com/claude-code); optional: the [Codex CLI](https://developers.openai.com/codex/cli)
+- [Claude Code](https://code.claude.com/docs/en/setup) in the terminal; optional: the [Codex CLI](https://developers.openai.com/codex/cli)
 
 On first start shellrunner names what is missing and asks before it changes your account folders.
 

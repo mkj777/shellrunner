@@ -379,6 +379,7 @@ test("remote control is switched on in the settings and shows a QR code", async 
   await expect(self.getByTitle("Rename")).toHaveText("Desk");
   const notice = dialog().locator("[data-tailscale]");
   await expect(notice).toContainText("Tailscale is ready on this computer");
+  await expect(notice).toContainText("the iPhone app included");
   const toggle = dialog().getByRole("switch", { name: "Remote control" });
   await expect(toggle).not.toBeChecked();
   await toggle.click();
@@ -608,7 +609,7 @@ test("without a running Tailscale no device can be connected, and it says why", 
     await page().getByRole("button", { name: "Settings" }).click();
     await settingsTab("Devices");
     const notice = dialog().locator("[data-tailscale]");
-    await expect(notice).toContainText("Tailscale is not installed on this computer");
+    await expect(notice).toContainText("install Tailscale on this computer");
     await expect(notice.getByRole("button", { name: "Copy command" })).toBeVisible();
     await expect(dialog().getByRole("button", { name: "Add a device" })).toBeDisabled();
   } finally {

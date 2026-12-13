@@ -450,7 +450,9 @@ impl Core {
             vec![
                 requirement(
                     "PowerShell 7",
-                    crate::shells::on_path("pwsh.exe").is_some(),
+                    crate::shells::pwsh().is_some()
+                        && !(cfg!(debug_assertions)
+                            && std::env::var("SHELLRUNNER_PWSH").as_deref() == Ok("missing")),
                     "winget install Microsoft.PowerShell",
                 ),
                 requirement(
