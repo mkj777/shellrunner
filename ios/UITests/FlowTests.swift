@@ -7,6 +7,9 @@ final class FlowTests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
+        if let size = ProcessInfo.processInfo.environment["TEXT_SIZE"], !size.isEmpty {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", size]
+        }
         app.launch()
     }
 
@@ -22,10 +25,11 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: seconds), "missing \(element) at line \(line)\n\(app.debugDescription)", line: line)
     }
 
-    /// Scrolls the page until a lazily built row exists.
+    /// Scrolls until the element is built and clear of the tab bar, which would take its tap.
     private func reach(_ element: XCUIElement, line: UInt = #line) {
+        let bar = app.buttons["bar-new"]
         var tries = 0
-        while !element.exists && tries < 8 {
+        while (!element.exists || element.frame.maxY > bar.frame.minY) && tries < 8 {
             app.swipeUp()
             tries += 1
         }
@@ -116,7 +120,10 @@ final class FlowTests: XCTestCase {
         see(folder)
         keep("settings")
         folder.tap()
-        folder.typeText(try environment("WORK") + "\n")
+        let work = try environment("WORK")
+        folder.typeText(work)
+        XCTAssertEqual(folder.value as? String, work, "the folder is typed into its field")
+        folder.typeText("\n")
         app.buttons["bar-workspaces"].tap()
 
         let computer = app.buttons.matching(

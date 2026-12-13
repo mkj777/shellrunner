@@ -1,5 +1,5 @@
 """Groups the two computers, makes the workspace the UI tests open and prints the
-link of an invitation's QR code."""
+link of an invitation's QR code. With "again" it only makes a new invitation."""
 
 import json
 import socket
@@ -7,7 +7,7 @@ import struct
 import sys
 import time
 
-first, second, work = sys.argv[1:]
+first, second, work, *again = sys.argv[1:]
 
 
 def computer(endpoint):
@@ -39,10 +39,11 @@ def computer(endpoint):
 
 
 host, studio = computer(first), computer(second)
-host("workspace.create", {"name": "api"})
-studio("group.join", {"code": host("group.invite", {})["code"]})
-for _ in range(100):
-    if host("state", {})["members"]:
-        break
-    time.sleep(0.1)
+if not again:
+    host("workspace.create", {"name": "api"})
+    studio("group.join", {"code": host("group.invite", {})["code"]})
+    for _ in range(100):
+        if host("state", {})["members"]:
+            break
+        time.sleep(0.1)
 print(host("group.invite", {})["url"])

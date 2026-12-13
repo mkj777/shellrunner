@@ -35,14 +35,29 @@ studio host >"$root/studio.log" 2>&1 &
 second=$!
 trap '"$host" quit >/dev/null 2>&1 || true; studio quit >/dev/null 2>&1 || true
   kill $pid $second 2>/dev/null || true
-  if [ -n "${KEEP_SHOTS:-}" ]; then mkdir -p "$KEEP_SHOTS"; xcrun xcresulttool export attachments --path "$root/result.xcresult" --output-path "$KEEP_SHOTS" >/dev/null 2>&1 || true; fi
   rm -rf "$root"' EXIT
 
-invite=$(python3 -I invite.py "$("$host" endpoint)" "$(studio endpoint)" "$root/work")
-TEST_RUNNER_PAIR_URL="$invite" TEST_RUNNER_WORK="$root/work" \
-  xcodebuild test-without-building $target -quiet \
-    -resultBundlePath "$root/result.xcresult" || {
-    xcrun xcresulttool get test-results summary --path "$root/result.xcresult"
-    tail -n 30 "$root/host.log" "$root/studio.log"
-    exit 1
-  }
+first=1
+# Once at the normal text size, once at the largest.
+for size in "" UICTContentSizeCategoryAccessibilityXXXL; do
+  if [ -n "$first" ]; then
+    invite=$(python3 -I invite.py "$("$host" endpoint)" "$(studio endpoint)" "$root/work")
+    first=
+  else
+    invite=$(python3 -I invite.py "$("$host" endpoint)" "$(studio endpoint)" "$root/work" again)
+  fi
+  rm -rf "$root/result.xcresult"
+  xcrun simctl uninstall "$device" dev.shellrunner.ios >/dev/null 2>&1 || true
+  TEST_RUNNER_PAIR_URL="$invite" TEST_RUNNER_WORK="$root/work" TEST_RUNNER_TEXT_SIZE="$size" \
+    xcodebuild test-without-building $target -quiet \
+      -resultBundlePath "$root/result.xcresult" || {
+      xcrun xcresulttool get test-results summary --path "$root/result.xcresult"
+      tail -n 30 "$root/host.log" "$root/studio.log"
+      exit 1
+    }
+  if [ -n "${KEEP_SHOTS:-}" ]; then
+    mkdir -p "$KEEP_SHOTS/${size:-normal}"
+    xcrun xcresulttool export attachments --path "$root/result.xcresult" \
+      --output-path "$KEEP_SHOTS/${size:-normal}" >/dev/null 2>&1 || true
+  fi
+done
