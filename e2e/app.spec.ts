@@ -1,4 +1,4 @@
-import { readdirSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, mkdirSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { join } from "node:path";
 import { App, Computer } from "./app";
@@ -157,7 +157,7 @@ test("plus offers the projects worked in lately", async () => {
   await entry.click();
   await expect(launcher).toHaveCount(0);
   await expect(items()).toHaveCount(count + 1);
-  await expect.poll(async () => (await app.state()).tabs[await app.focused()].cwd).toBe(project);
+  await expect.poll(async () => (await app.state()).tabs[await app.focused()].cwd).toBe(realpathSync.native(project));
 
   await plus.click();
   await expect(launcher.locator("[data-choice]").first()).toBeFocused();
