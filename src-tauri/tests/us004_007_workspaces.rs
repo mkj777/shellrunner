@@ -62,7 +62,7 @@ async fn the_name_stays_once_a_second_tab_opens() {
 }
 
 #[tokio::test]
-async fn closing_a_running_agent_asks_first() {
+async fn closing_a_working_agent_asks_first() {
     let h = Host::start();
     h.claude_account(".claude");
     h.fake_claude();
@@ -73,6 +73,13 @@ async fn closing_a_running_agent_asks_first() {
         s["tabs"][&tab]["agent"] == "claude"
     })
     .await;
+
+    h.helper(
+        &["hook"],
+        &tab,
+        &json!({"hook_event_name": "UserPromptSubmit", "session_id": "11111111-2222-3333-4444-555555555555", "cwd": h.work()}).to_string(),
+    );
+    until(&mut c, "working", |s| s["tabs"][&tab]["busy"] == true).await;
 
     let err = c
         .request("tab.close", json!({"tab": tab}))
@@ -87,6 +94,22 @@ async fn closing_a_running_agent_asks_first() {
     c.request("workspace.close", json!({"workspace": id, "force": true}))
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn an_agent_that_waits_for_input_closes_without_asking() {
+    let h = Host::start();
+    h.claude_account(".claude");
+    h.fake_claude();
+    let mut c = h.connect().await;
+    let (_, tab) = workspace(&h, &mut c).await;
+    let (_, _other) = workspace(&h, &mut c).await;
+    type_line(&mut c, &tab, "claude").await;
+    until(&mut c, "agent known", |s| {
+        s["tabs"][&tab]["agent"] == "claude"
+    })
+    .await;
+    c.request("tab.close", json!({"tab": tab})).await.unwrap();
 }
 
 #[tokio::test]

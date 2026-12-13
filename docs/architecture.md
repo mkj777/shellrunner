@@ -109,7 +109,8 @@ stays blank for a moment and then draws the slow way, so only a terminal on scre
 
 **Restore:** the layout, folders, names and each agent's session are saved as they change. After a
 reboot or a host restart each terminal starts in its folder; where an agent ran, the host types
-`claude --resume <id>` or `codex resume <id>` without a prompt, with the same account. If the
+`claude --resume <id>`, `codex resume <id>` or `opencode --session <id>` without a prompt, with the
+same account. If the
 folder or transcript is gone, the terminal says why.
 
 **Waiting terminals:** a terminal is marked when its agent finishes a turn or hits a limit, when
@@ -133,6 +134,10 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   and note; an inbox per terminal; events for the host. A helper that lost the variables (Codex)
   finds its terminal through its parent processes. Codex has no hooks: the host finds it by its
   process and reads its session id from its session files.
+- **OpenCode:** the setup puts a TUI plugin (`assets/opencode-tui.ts`) into
+  `~/.config/opencode/plugins/shellrunner`. It runs in the terminal's own process and writes the
+  session, folder, process id and state (idle, working, asking) to the bus. It stays silent without
+  `SHELLRUNNER_OPENCODE`, which the host gives its terminals. A process that is gone ends the agent.
 - **Messages:** a working Claude gets a message at the end of its turn, an idle one is woken at once
   by a typed line and its hooks bring the message. Whether its input is empty is read from the
   input box on the terminal's screen, where faint and grey text is a suggestion; without such a box,
