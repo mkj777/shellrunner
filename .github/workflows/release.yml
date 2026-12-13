@@ -115,6 +115,8 @@ jobs:
           codesign --verify --deep --strict "$app"
           spctl -a -vv "$app"
           xcrun stapler validate "$app"
+          plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist"
+          codesign -d --entitlements - "$app" | grep com.apple.security.device.audio-input
           SHELLRUNNER_DATA="$RUNNER_TEMP/smoke" "$app/Contents/MacOS/shellrunner" &
           pid=$!
           sleep 20

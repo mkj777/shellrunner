@@ -1,0 +1,172 @@
+import XCTest
+
+/// The app in the simulator against the real session host that `test.sh` starts.
+final class FlowTests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        if let size = ProcessInfo.processInfo.environment["TEXT_SIZE"], !size.isEmpty {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", size]
+        }
+        app.launch()
+    }
+
+    private func environment(_ name: String) throws -> String {
+        try XCTUnwrap(ProcessInfo.processInfo.environment[name], "Run these through ios/test.sh")
+    }
+
+    private func text(_ part: String) -> XCUIElement {
+        app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
+    }
+
+    private func see(_ element: XCUIElement, _ seconds: TimeInterval = 20, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: seconds), "missing \(element) at line \(line)\n\(app.debugDescription)", line: line)
+    }
+
+    /// Scrolls until the element is built and clear of the tab bar, which would take its tap.
+    private func reach(_ element: XCUIElement, line: UInt = #line) {
+        let bar = app.buttons["bar-new"]
+        var tries = 0
+        while (!element.exists || element.frame.maxY > bar.frame.minY) && tries < 8 {
+            app.swipeUp()
+            tries += 1
+        }
+        see(element, line: line)
+    }
+
+    /// Long computer names push the later chips past the edge of their row.
+    private func swipeChips(to chip: XCUIElement) {
+        let first = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'computer-' AND identifier != 'computer-studio'")
+        ).firstMatch
+        var tries = 0
+        while chip.frame.midX > app.frame.width && tries < 4 {
+            first.swipeLeft()
+            tries += 1
+        }
+    }
+
+    private func type(_ text: String, into id: String) {
+        let field = app.descendants(matching: .any)[id].firstMatch
+        see(field)
+        field.tap()
+        field.typeText(text)
+    }
+
+    /// Kept in the test result, to look at the screens.
+    private func keep(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func send(_ command: String) {
+        type(command, into: "input")
+        app.buttons["Send"].tap()
+    }
+
+    func testFromTheFirstStartToLeaving() throws {
+        see(text("Tailscale"))
+        keep("join")
+        XCTAssertEqual(app.textFields.count, 0, "nothing is typed to join")
+        app.open(try XCTUnwrap(URL(string: environment("PAIR_URL"))))
+        see(app.buttons["Join"])
+        app.buttons["Join"].tap()
+
+        see(text("online"))
+        see(text("api"))
+        reach(text("Limits"))
+        reach(text("62%"))
+        reach(text("Resets in"))
+        for bar in ["workspaces", "new", "settings"] { see(app.buttons["bar-\(bar)"]) }
+        reach(app.images["Claude"].firstMatch)
+        reach(app.images["Codex"].firstMatch)
+        keep("computers")
+
+        // Two computers and none chosen: the app asks which one.
+        let studio = app.buttons["computer-studio"]
+        var up = 0
+        while (!studio.exists || studio.frame.minY < 100) && up < 8 {
+            app.swipeDown()
+            up += 1
+        }
+        see(studio, 40)
+        app.buttons["bar-new"].tap()
+        see(text("Open a terminal on"))
+        app.buttons["studio"].tap()
+        see(app.descendants(matching: .any)["input"].firstMatch)
+        app.buttons["Back"].tap()
+
+        swipeChips(to: studio)
+        studio.tap()
+        XCTAssertTrue(app.buttons["tab-api"].waitForNonExistence(timeout: 20), "only the chosen computer")
+        studio.tap()
+        see(app.buttons["tab-api"])
+
+        app.buttons["tab-api"].tap()
+
+        send("echo sum-$((40+2))")
+        see(text("sum-42"))
+        for key in ["Esc", "Shift+Tab", "Ctrl+C"] { see(app.buttons[key]) }
+        send("printf 'Pick one\\n❯ 1. Yes\\n  2. No\\n'; read -k1 k; echo \"\\nchose-$k\"")
+        see(app.buttons["2. No"])
+        app.buttons["2. No"].tap()
+        see(text("chose-2"))
+        keep("chat")
+        XCTAssertFalse(app.buttons["bar-workspaces"].isHittable, "the chat covers the tab bar")
+        app.buttons["Back"].tap()
+        for _ in 0..<3 {
+            app.buttons["tab-api"].tap()
+            see(app.descendants(matching: .any)["input"].firstMatch)
+            app.buttons["Back"].tap()
+            see(app.buttons["bar-workspaces"])
+        }
+        XCTAssertTrue(app.buttons["bar-workspaces"].isSelected)
+
+        app.buttons["bar-settings"].tap()
+        let folder = app.textFields.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'folder-' AND identifier != 'folder-studio'")
+        ).firstMatch
+        see(folder)
+        keep("settings")
+        folder.tap()
+        let work = try environment("WORK")
+        folder.typeText(work)
+        XCTAssertEqual(folder.value as? String, work, "the folder is typed into its field")
+        folder.typeText("\n")
+        app.buttons["bar-workspaces"].tap()
+
+        let computer = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'computer-' AND identifier != 'computer-studio'")
+        ).firstMatch
+        computer.tap()
+        XCTAssertTrue(computer.isSelected, "new terminals open on the chosen computer")
+
+        app.buttons["bar-new"].tap()
+        see(app.descendants(matching: .any)["input"].firstMatch)
+        app.buttons["Back"].tap()
+        see(app.buttons["tab-work"])
+        app.buttons["Workspace work"].tap()
+        see(app.buttons["New terminal"])
+        see(app.buttons["Close workspace"])
+        app.buttons["Close workspace"].tap()
+        XCTAssertTrue(app.buttons["tab-work"].waitForNonExistence(timeout: 20))
+
+        app.terminate()
+        app.launch()
+        see(text("online"))
+
+        app.buttons["bar-settings"].tap()
+        reach(app.buttons["Invite a device"])
+        app.buttons["Invite a device"].tap()
+        reach(app.staticTexts["invite-code"])
+        XCTAssertEqual(app.staticTexts["invite-code"].label.filter(\.isNumber).count, 6)
+        reach(app.buttons["Leave group"])
+        app.buttons["Leave group"].tap()
+        app.buttons["Leave"].tap()
+        see(text("Tailscale"))
+    }
+}
