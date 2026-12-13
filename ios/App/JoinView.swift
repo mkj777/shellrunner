@@ -13,11 +13,35 @@ struct JoinView: View {
     private var camera: AVAuthorizationStatus { AVCaptureDevice.authorizationStatus(for: .video) }
 
     var body: some View {
+        GeometryReader { screen in
+            ScrollView { content.frame(minHeight: screen.size.height) }
+        }
+        .background(Theme.canvas)
+        .alert(
+            "Join the group of \(link?.name ?? "")?", isPresented: .constant(link != nil), presenting: link
+        ) { asked in
+            Button("Join") {
+                link = nil
+                join(asked)
+            }
+            Button("Cancel", role: .cancel) { link = nil }
+        }
+        .sheet(isPresented: $scanning) {
+            ScannerView { found in
+                guard let scanned = PairingLink(url: found) else { return }
+                scanning = false
+                join(scanned)
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
             Spacer()
             Wordmark(large: true).padding(.horizontal, Theme.Space.s4)
             Text("Your terminals and agents, on every computer you own.")
-                .font(Theme.Text.lg).foregroundStyle(Theme.inkSecondary)
+                .font(Theme.Text.lg).foregroundStyle(Theme.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, Theme.Space.s4).padding(.top, Theme.Space.s3)
             Spacer()
             Hairline()
@@ -46,30 +70,12 @@ struct JoinView: View {
             .padding(Theme.Space.s4)
             if joining { ProgressView().frame(maxWidth: .infinity).padding(.bottom, Theme.Space.s4) }
         }
-        .background(Theme.canvas)
-        .alert(
-            "Join the group of \(link?.name ?? "")?", isPresented: .constant(link != nil), presenting: link
-        ) { asked in
-            Button("Join") {
-                link = nil
-                join(asked)
-            }
-            Button("Cancel", role: .cancel) { link = nil }
-        }
-        .sheet(isPresented: $scanning) {
-            ScannerView { found in
-                guard let scanned = PairingLink(url: found) else { return }
-                scanning = false
-                join(scanned)
-            }
-            .ignoresSafeArea()
-        }
     }
 
     private func step(_ number: String, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s3) {
             Text(number).font(Theme.Text.xs).foregroundStyle(Theme.brand)
-            Text(text).font(Theme.Text.base).foregroundStyle(Theme.ink)
+            Text(text).font(Theme.Text.base).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
         }
     }
 

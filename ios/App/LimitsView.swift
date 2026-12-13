@@ -25,17 +25,26 @@ struct AccountLimits: View {
         usage?.monthly != nil && usage?.fiveHour == nil && usage?.sevenDay == nil
     }
 
+    private var title: some View {
+        HStack(spacing: 8) {
+            ProviderIcon(provider: account.kind)
+            Text(account.name).font(Theme.Text.base.weight(.semibold)).lineLimit(1)
+            if let plan = usage?.plan ?? account.subscription {
+                Text(plan.capitalized).font(Theme.Text.xs).foregroundStyle(Theme.muted).lineLimit(1)
+            }
+        }
+    }
+
+    private var metaText: some View {
+        Text(meta).font(Theme.Text.micro).foregroundStyle(Theme.faint).lineLimit(1)
+    }
+
     var body: some View {
         Button(action: refresh) {
             VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 8) {
-                    ProviderIcon(provider: account.kind)
-                    Text(account.name).font(Theme.Text.base.weight(.semibold))
-                    if let plan = usage?.plan ?? account.subscription {
-                        Text(plan.capitalized).font(Theme.Text.xs).foregroundStyle(Theme.muted)
-                    }
-                    Spacer()
-                    Text(meta).font(Theme.Text.micro).foregroundStyle(Theme.faint)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { title; Spacer(); metaText }
+                    VStack(alignment: .leading, spacing: 2) { title; metaText }
                 }
                 if !monthlyOnly {
                     limit("5h", usage?.fiveHour)
@@ -47,18 +56,33 @@ struct AccountLimits: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func name(_ label: String) -> some View {
+        Text(label).foregroundStyle(Theme.muted).fixedSize().frame(minWidth: 28, alignment: .leading)
+    }
+
+    private func value(_ percent: Int?, _ level: LimitLevel) -> some View {
+        Text(percent.map { "\($0)%" } ?? "–").fontWeight(.bold).fixedSize()
+            .foregroundStyle(percent == nil ? Theme.muted : level == .ok ? Theme.ink : level.color)
+    }
+
+    @ViewBuilder
+    private func resets(_ percent: Int?, _ window: Window?) -> some View {
+        if percent != nil { Text(LimitText.resets(window?.resetsAt)).foregroundStyle(Theme.muted) }
     }
 
     private func limit(_ label: String, _ window: Window?) -> some View {
         let percent = window?.utilization.map { Int($0.rounded()) }
         let level = LimitLevel(percent: percent ?? 0)
         return VStack(spacing: 4) {
-            HStack(spacing: 8) {
-                Text(label).foregroundStyle(Theme.muted).frame(width: 28, alignment: .leading)
-                Text(percent.map { "\($0)%" } ?? "–").fontWeight(.bold)
-                    .foregroundStyle(percent == nil ? Theme.muted : level == .ok ? Theme.ink : level.color)
-                Spacer()
-                if percent != nil { Text(LimitText.resets(window?.resetsAt)).foregroundStyle(Theme.muted) }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { name(label); value(percent, level); Spacer(); resets(percent, window) }
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) { name(label); value(percent, level) }
+                    resets(percent, window)
+                }
             }
             .font(Theme.Text.xs)
             Runway(filled: LimitText.segments(percent: percent ?? 0), color: level.color)

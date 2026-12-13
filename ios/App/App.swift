@@ -60,3 +60,15 @@ struct ShellrunnerApp: App {
         }
     }
 }
+
+/// Keeps the swipe from the edge that goes back, although the navigation bar is hidden.
+extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
+    override open func viewDidLoad() {
+        super.viewDidLoad()
+        interactivePopGestureRecognizer?.delegate = self
+    }
+
+    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        viewControllers.count > 1
+    }
+}

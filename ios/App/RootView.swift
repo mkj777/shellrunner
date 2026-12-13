@@ -39,6 +39,7 @@ struct RootView: View {
                     ShellTabBar(items: items, selection: tab) { item in
                         if let page = item.page { tab = page } else { newWorkspace() }
                     }
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 }
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: ChatRoute.self) { ChatView(route: $0) }
@@ -77,6 +78,7 @@ struct RootView: View {
             Hairline()
         }
         .background(Theme.chrome)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private func newWorkspace() {

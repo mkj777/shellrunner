@@ -32,6 +32,7 @@ struct Wordmark: View {
             Text("shellrunner")
                 .font(large ? .system(.title, design: .monospaced).weight(.semibold) : Theme.Text.title)
                 .foregroundStyle(Theme.ink)
+                .lineLimit(1).minimumScaleFactor(0.5)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("shellrunner")

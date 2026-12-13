@@ -4,6 +4,7 @@ import SwiftUI
 struct ChatView: View {
     var route: ChatRoute
     @Environment(Phone.self) private var phone
+    @Environment(\.dismiss) private var dismiss
     @State private var chat: Chat?
     @State private var draft = ""
     @State private var problem: String?
@@ -40,16 +41,38 @@ struct ChatView: View {
         }
         .background(Theme.canvas)
         .foregroundStyle(Theme.ink)
-        .navigationTitle(computer?.snapshot?.tabs[route.tab]?.label ?? "Terminal")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Theme.chrome, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
+        .safeAreaInset(edge: .top, spacing: 0) { header }
+        .toolbar(.hidden, for: .navigationBar)
         // Opens the chat, and again if the computer was not reachable the first time.
         .task(id: computer?.online) {
             guard chat == nil, computer?.online == true else { return }
             run { chat = try await phone.chat(route.computer, route.tab) }
         }
+    }
+
+    private var header: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: Theme.Space.s2) {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Theme.ink).frame(width: Theme.touch, height: Theme.touch)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Back")
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(computer?.snapshot?.tabs[route.tab]?.label ?? "Terminal")
+                        .font(Theme.Text.monoBase.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                    HStack(spacing: 5) {
+                        StatusDot(tone: computer?.online == true ? .ok : .off)
+                        Text(computer?.name ?? "").font(Theme.Text.micro).foregroundStyle(Theme.muted)
+                    }
+                }
+                Spacer()
+            }
+            .padding(.trailing, Theme.Space.s4)
+            Hairline()
+        }
+        .background(Theme.chrome)
     }
 
     private func choices(_ question: Question) -> some View {

@@ -22,6 +22,16 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: seconds), "missing \(element) at line \(line)\n\(app.debugDescription)", line: line)
     }
 
+    /// Scrolls the page until a lazily built row exists.
+    private func reach(_ element: XCUIElement, line: UInt = #line) {
+        var tries = 0
+        while !element.exists && tries < 8 {
+            app.swipeUp()
+            tries += 1
+        }
+        see(element, line: line)
+    }
+
     private func type(_ text: String, into id: String) {
         let field = app.descendants(matching: .any)[id].firstMatch
         see(field)
@@ -56,18 +66,23 @@ final class FlowTests: XCTestCase {
         see(text("62%"))
         see(text("Resets in"))
         for bar in ["workspaces", "new", "settings"] { see(app.buttons["bar-\(bar)"]) }
-        see(app.images["Claude"].firstMatch)
-        see(app.images["Codex"].firstMatch)
+        reach(app.images["Claude"].firstMatch)
+        reach(app.images["Codex"].firstMatch)
         keep("computers")
 
         // Two computers and none chosen: the app asks which one.
         let studio = app.buttons["computer-studio"]
+        var up = 0
+        while !studio.isHittable && up < 8 {
+            app.swipeDown()
+            up += 1
+        }
         see(studio, 40)
         app.buttons["bar-new"].tap()
         see(text("Open a terminal on"))
         app.buttons["studio"].tap()
         see(app.descendants(matching: .any)["input"].firstMatch)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["Back"].tap()
 
         studio.tap()
         XCTAssertTrue(app.buttons["tab-api"].waitForNonExistence(timeout: 20), "only the chosen computer")
@@ -85,11 +100,11 @@ final class FlowTests: XCTestCase {
         see(text("chose-2"))
         keep("chat")
         XCTAssertFalse(app.buttons["bar-workspaces"].isHittable, "the chat covers the tab bar")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["Back"].tap()
         for _ in 0..<3 {
             app.buttons["tab-api"].tap()
             see(app.descendants(matching: .any)["input"].firstMatch)
-            app.navigationBars.buttons.element(boundBy: 0).tap()
+            app.buttons["Back"].tap()
             see(app.buttons["bar-workspaces"])
         }
         XCTAssertTrue(app.buttons["bar-workspaces"].isSelected)
@@ -112,7 +127,7 @@ final class FlowTests: XCTestCase {
 
         app.buttons["bar-new"].tap()
         see(app.descendants(matching: .any)["input"].firstMatch)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["Back"].tap()
         see(app.buttons["tab-work"])
         app.buttons["Workspace work"].tap()
         see(app.buttons["New terminal"])
@@ -125,9 +140,11 @@ final class FlowTests: XCTestCase {
         see(text("online"))
 
         app.buttons["bar-settings"].tap()
+        reach(app.buttons["Invite a device"])
         app.buttons["Invite a device"].tap()
-        see(app.staticTexts["invite-code"])
+        reach(app.staticTexts["invite-code"])
         XCTAssertEqual(app.staticTexts["invite-code"].label.filter(\.isNumber).count, 6)
+        reach(app.buttons["Leave group"])
         app.buttons["Leave group"].tap()
         app.buttons["Leave"].tap()
         see(text("Tailscale"))

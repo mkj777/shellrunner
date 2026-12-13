@@ -95,8 +95,8 @@ struct ComputersView: View {
                 Hairline()
                 HStack {
                     Text(workspace.name).font(Theme.Text.lg.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                    Spacer()
-                    menu(computer.id, workspace)
+                    Spacer(minLength: 0)
+                    menu(computer.id, workspace).fixedSize()
                 }
                 .padding(.leading, Theme.Space.s4)
                 .frame(minHeight: Theme.touch)
@@ -123,11 +123,11 @@ struct ComputersView: View {
             HStack(spacing: Theme.Space.s3) {
                 Group {
                     if tab.kind != "term" {
-                        Image(systemName: "globe").foregroundStyle(Theme.muted)
+                        Image(systemName: "globe").font(.system(size: 14)).foregroundStyle(Theme.muted)
                     } else if let agent = tab.agent {
                         ProviderIcon(provider: agent)
                     } else {
-                        Image(systemName: "terminal").font(.footnote).foregroundStyle(Theme.muted)
+                        Image(systemName: "terminal").font(.system(size: 14)).foregroundStyle(Theme.muted)
                     }
                 }
                 .frame(width: 20)
@@ -166,6 +166,7 @@ struct ComputersView: View {
             }
         } label: {
             Image(systemName: "ellipsis")
+                .font(.system(size: 17))
                 .foregroundStyle(Theme.muted)
                 .frame(width: Theme.touch, height: Theme.touch)
                 .contentShape(Rectangle())
