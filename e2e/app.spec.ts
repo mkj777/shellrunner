@@ -15,10 +15,13 @@ const settingsTab = async (name: string) => dialog().getByRole("tab", { name }).
 
 /** Opens a workspace and returns its terminal once it has the focus. */
 async function newWorkspace(): Promise<string> {
-  const before = await app.focused();
+  const known = Object.keys((await app.state()).tabs);
   await page().getByRole("button", { name: "New workspace" }).click();
-  await expect.poll(() => app.focused()).not.toBe(before);
-  return app.focused();
+  const made = async () => Object.keys((await app.state()).tabs).find((t) => !known.includes(t));
+  await expect.poll(made).toBeTruthy();
+  const tab = (await made())!;
+  await expect.poll(() => app.focused()).toBe(tab);
+  return tab;
 }
 
 test.describe.configure({ mode: "serial" });
@@ -128,6 +131,7 @@ test("a workspace without a repository says so", async () => {
 });
 
 test("workspaces are put in another order by dragging, pinned ones stay on top", async () => {
+  const count = await items().count();
   const made: string[] = [];
   for (const name of ["one", "two"]) made.push((await app.call<{ workspace: string }>("workspace.create", { cwd: app.work, name })).workspace);
   const names = async () => (await app.state()).workspaces.map((w: any) => w.name as string);
@@ -149,6 +153,7 @@ test("workspaces are put in another order by dragging, pinned ones stay on top",
   await drag("two", "Project");
   await expect.poll(names).toEqual([before[0], "two", ...before.slice(1, -2), "one"]);
   for (const workspace of made) await app.call("workspace.close", { workspace });
+  await expect(items()).toHaveCount(count);
   await item("Project").click();
 });
 
@@ -257,12 +262,15 @@ test("a terminal that rings in another workspace gets a red number", async () =>
   await item("Project").click();
   await tabs().first().click();
   const tab = await app.focused();
-  await app.type("Start-Sleep 3; [Console]::Write([char]7)");
+  const stop = join(app.root, "stop-ringing");
+  rmSync(stop, { force: true });
+  await app.type(`while (-not (Test-Path '${stop}')) { [Console]::Write([char]7); Start-Sleep -Milliseconds 300 }`);
   await newWorkspace();
   await expect(item("Project").locator("[data-badge]")).toHaveText("1");
   await item("Project").click();
   await page().locator(`.term[data-tab="${tab}"]`).click();
   await expect(item("Project").locator("[data-badge]")).toHaveCount(0);
+  writeFileSync(stop, "");
 });
 
 test("accounts can be renamed, hidden and added", async () => {

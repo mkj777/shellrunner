@@ -220,6 +220,8 @@ cut lines on the screen.
 - [ ] A window applies a change of size exactly between the output written before and after it
 - [ ] After any change of size or of who drives the terminal, every window shows the host's screen
 - [ ] Switching between any number of terminals leaves no fragments or gaps on the screen
+- [ ] Keys and requests of the window reach the host in the order they were sent, however busy the
+      computer is
 - [ ] Checks pass
 - [ ] Verified in the app
 

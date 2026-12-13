@@ -441,11 +441,19 @@ async fn an_agent_starts_another_one_with_a_task() {
         .as_str()
         .unwrap()
         .ends_with("project with space"));
-    let context = std::fs::read_to_string(h.context_log_path()).unwrap_or_default();
-    assert!(
-        context.contains("build") && context.contains("please"),
-        "{context}"
-    );
+    let seen = |h: &Host| {
+        let context = std::fs::read_to_string(h.context_log_path()).unwrap_or_default();
+        (context.contains("build") && context.contains("please")).then_some(context)
+    };
+    let mut context = None;
+    for _ in 0..200 {
+        context = seen(&h);
+        if context.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(context.is_some(), "the task never reached the new agent");
 }
 
 #[tokio::test]
