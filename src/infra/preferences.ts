@@ -9,6 +9,8 @@ export interface Place {
   sidebarWidth: number;
   active: string;
   focused: Record<string, string>;
+  /** The computers whose workspaces are folded away: `self` or a peer's id. */
+  collapsed: string[];
 }
 
 const KEY = "shellrunner.settings.v2";
@@ -32,7 +34,7 @@ export const savePreferences = (p: Preferences) => localStorage.setItem(KEY, JSO
 
 export function loadPlace(): Place {
   const saved = read(UI);
-  return { sidebarHidden: !!saved?.sidebarHidden, sidebarWidth: saved?.sidebarWidth ?? 270, active: saved?.active ?? "", focused: saved?.focused ?? {} };
+  return { sidebarHidden: !!saved?.sidebarHidden, sidebarWidth: saved?.sidebarWidth ?? 270, active: saved?.active ?? "", focused: saved?.focused ?? {}, collapsed: saved?.collapsed ?? [] };
 }
 
 export const savePlace = (p: Place) => localStorage.setItem(UI, JSON.stringify(p));

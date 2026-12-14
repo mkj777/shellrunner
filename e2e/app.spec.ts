@@ -52,7 +52,21 @@ test("limits of every account show with a weekly forecast", async () => {
   await expect(accounts().first()).toBeVisible();
   await expect(accounts().first()).toContainText("41%");
   await expect(page().locator('[data-account=".codex"]')).toContainText("17%");
-  await expect(page().locator("[data-forecast]")).toContainText("room to spare");
+  await expect(accounts().first().locator("[data-detail]")).toBeVisible();
+  await expect(accounts().first()).not.toContainText("just now");
+  // A state the host sends meanwhile puts the real time back.
+  await expect(async () => {
+    await page().evaluate(() => {
+      const { usage } = (window as any).__shellrunnerTest.state();
+      usage[".claude"] = { ...usage[".claude"], fetchedAt: Date.now() - 20 * 60_000 };
+    });
+    // The open limits lie over the list.
+    await page().mouse.move(600, 300);
+    await items().first().click({ button: "right", timeout: 2_000 });
+    await page().keyboard.press("Escape");
+    await page().locator("[data-limits]").hover();
+    await expect(accounts().first()).toContainText("20 min ago", { timeout: 1_000 });
+  }).toPass();
 });
 
 test("a limit that is nearly reached shows while the limits are closed", async () => {
@@ -63,7 +77,7 @@ test("a limit that is nearly reached shows while the limits are closed", async (
   await expect(limits.locator("[data-near]")).toHaveCount(0);
   used(92);
   await expect(limits.locator("[data-near]")).toContainText("5h 92%", { timeout: 30_000 });
-  await expect(accounts().first()).toBeHidden();
+  await expect(accounts().first().locator("[data-detail]")).toBeHidden();
 });
 
 test("a new terminal runs PowerShell and takes input", async () => {
@@ -151,6 +165,44 @@ test("closing the window asks, and keeping it in the tray only hides it", async 
   await expect.poll(visible).toBe(false);
   await page().evaluate(() => (window as any).__TAURI_INTERNALS__.invoke("plugin:window|show", { label: "main" }));
   await expect.poll(visible).toBe(true);
+});
+
+test("a computer's workspaces fold away, and plus offers a browser", async () => {
+  const own = page().locator("[data-own-computer]");
+  const count = await items().count();
+  await own.locator("[aria-expanded]").click();
+  await expect(items()).toHaveCount(0);
+  await own.locator("[aria-expanded]").click();
+  await expect(items()).toHaveCount(count);
+  await own.getByRole("button", { name: "New workspace" }).click();
+  await page().locator("[data-launcher] [data-choice]").filter({ hasText: "Browser" }).click();
+  await expect(items()).toHaveCount(count + 1);
+  await expect.poll(async () => (await app.state()).tabs[await app.focused()]?.kind).toBe("browser");
+  await expect(async () => {
+    await items().last().hover();
+    await items().last().getByRole("button", { name: "Close" }).click({ timeout: 2_000 });
+  }).toPass();
+  await expect(items()).toHaveCount(count);
+});
+
+test("a workspace says when it was worked in, and an old one steps back", async () => {
+  await newWorkspace();
+  await expect(items().first().locator("[data-used]")).toHaveText("now");
+  // A state the host sends meanwhile puts the real time back.
+  await expect(async () => {
+    await page().evaluate(() => {
+      (window as any).__shellrunnerTest.state().workspaces[0].used = Date.now() / 1000 - 3 * 86400;
+    });
+    await items().last().click({ button: "right" });
+    await page().keyboard.press("Escape");
+    await expect(items().first().locator("[data-used]")).toHaveText("3d", { timeout: 1_000 });
+    await expect(items().first()).toHaveAttribute("data-stale", "true", { timeout: 1_000 });
+  }).toPass();
+  await expect(items().last()).not.toHaveAttribute("data-stale", "true");
+  await expect(async () => {
+    await items().last().hover();
+    await items().last().getByRole("button", { name: "Close" }).click({ timeout: 2_000 });
+  }).toPass();
 });
 
 test("a workspace names the GitHub repository it is in", async () => {
@@ -526,7 +578,7 @@ test("another computer is shown as online and its terminals can be used", async 
   await expect(dialog().locator("[data-member]")).toHaveCount(1);
   await dialog().getByRole("button", { name: "Close" }).click();
   await expect(head).toHaveCount(0);
-  await expect(page.locator("[data-own-computer]")).toHaveCount(0);
+  await expect(page.locator("[data-own-computer]")).toBeVisible();
 });
 
 test("the computer that shows the code says who connected and can use that one too", async () => {

@@ -9,47 +9,84 @@ import { cn } from "../../ui/cn";
 import { Icon } from "../../ui/Icon";
 import { Runway } from "../../ui/Parts";
 import { Tip } from "../../ui/Tooltip";
+import type { ReactNode } from "react";
 
 const TEXT = { ok: "text-ink", warn: "text-warn", danger: "text-danger" };
+const COLOR = { green: "text-ink", amber: "text-warn", red: "text-danger" };
+const SHUT = "invisible grid-rows-[0fr] group-hover:visible group-hover:grid-rows-[1fr] group-has-[:focus-visible]:visible group-has-[:focus-visible]:grid-rows-[1fr]";
+const OPEN_ONLY = "hidden group-hover:inline group-has-[:focus-visible]:inline";
+const CLOSED_ONLY = "group-hover:hidden group-has-[:focus-visible]:hidden";
+const STALE = 10 * 60_000;
+// Heights of the closed limits, which the list below keeps free.
+const [HEADER, ROW, OVERLAP] = [36, 28, 8];
 
 function Limit({ label, window }: { label: string; window: UsageWindow | null | undefined }) {
   const pct = window?.utilization == null ? null : Math.round(window.utilization);
   const state = level(pct ?? 0);
   return (
-    <div className="mt-1.5">
-      <div className="mb-1 flex items-baseline gap-2 font-mono text-micro">
-        <span className="w-5 text-ink-muted">{label}</span>
-        <span className={cn("font-bold", pct === null ? "text-ink-muted" : TEXT[state])}>{pct === null ? "–" : `${pct}%`}</span>
-        <span className="ml-auto text-ink-muted">{pct === null ? "" : resetIn(window!.resetsAt)}</span>
+    <div className="flex items-center gap-2 font-mono text-micro">
+      <span className="w-6 shrink-0 text-ink-muted">{label}</span>
+      <div className="min-w-0 flex-1">
+        <Runway label={`${label} limit`} value={pct ?? 0} level={state} />
       </div>
-      <Runway label={`${label} limit`} value={pct ?? 0} level={state} />
+      <span className={cn("w-8 shrink-0 text-right font-bold", pct === null ? "text-ink-muted" : TEXT[state])}>{pct === null ? "–" : `${pct}%`}</span>
+      <span className="min-w-12 shrink-0 text-right whitespace-nowrap text-ink-faint">{pct === null ? "" : resetIn(window!.resetsAt)}</span>
+    </div>
+  );
+}
+
+/** Takes no room until the limits are open, unless it is `shown` while they are closed. */
+function Grow({ shown, children }: { shown?: boolean; children: ReactNode }) {
+  return (
+    <div className={cn("grid transition-[grid-template-rows,visibility] duration-200 motion-reduce:transition-none", shown ? "grid-rows-[1fr]" : SHUT)}>
+      <div className="min-h-0 overflow-hidden">{children}</div>
     </div>
   );
 }
 
 function AccountRow({ account, usage }: { account: Account; usage?: Usage }) {
-  const meta = usage?.loading && !usage.fetchedAt ? "loading…" : ago(usage?.fetchedAt);
   const plan = usage?.plan ?? account.subscription;
   const monthlyOnly = !!usage?.monthly && !usage.fiveHour && !usage.sevenDay;
+  const near = nearLimit(usage);
+  const tight = account.forecast && account.forecast.level !== "green" ? account.forecast : null;
+  const old = !!usage?.fetchedAt && Date.now() - usage.fetchedAt > STALE;
+  const meta = usage?.loading && !usage.fetchedAt ? "loading…" : old ? ago(usage!.fetchedAt) : "";
   return (
     <Tip label={usage?.error ? `${usage.error} · Click to refresh` : "Click to refresh"} side="right">
-      <button
-        type="button"
-        data-account={account.id}
-        className={cn("block w-full border-t border-line px-3 pt-2.5 pb-3 text-left first:border-t-0 hover:bg-hover focus-ring", usage?.loading && "opacity-70")}
-        onClick={() => request("usage.refresh", { account: account.id })}
-      >
-        <div className="flex items-center gap-2">
-          <ProviderIcon provider={account.kind} />
-          <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-            <span className="truncate text-lg font-semibold">{account.name}</span>
-            {plan && <span data-plan className="shrink-0 text-xs text-ink-muted capitalize">{plan}</span>}
-          </span>
-          <span className="font-mono text-micro text-ink-faint">{meta}</span>
-        </div>
-        {!monthlyOnly && <Limit label="5h" window={usage?.fiveHour} />}
-        {!monthlyOnly && <Limit label="7d" window={usage?.sevenDay} />}
-        {usage?.monthly && <Limit label="30d" window={usage.monthly} />}
+      <button type="button" data-account={account.id} className={cn("block w-full px-3 text-left hover:bg-hover focus-ring", usage?.loading && "opacity-70")} onClick={() => request("usage.refresh", { account: account.id })}>
+        <Grow shown={!!near.length || !!tight}>
+          <div className="flex h-[28px] items-center gap-1.5 text-sm">
+            <ProviderIcon provider={account.kind} />
+            <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+              <span className="truncate">{account.name}</span>
+              {plan && (
+                <span data-plan className={cn("shrink-0 text-xs text-ink-faint capitalize", OPEN_ONLY)}>
+                  {plan}
+                </span>
+              )}
+            </span>
+            <span className="flex shrink-0 gap-2 font-mono text-micro">
+              {meta && <span className={cn("text-ink-faint", OPEN_ONLY)}>{meta}</span>}
+              {near.length > 0 && (
+                <span data-near className={cn("font-bold text-danger", CLOSED_ONLY)}>
+                  {near.join(" · ")}
+                </span>
+              )}
+              {tight && (
+                <span data-tight className={COLOR[tight.level]}>
+                  {forecastText(tight)}
+                </span>
+              )}
+            </span>
+          </div>
+        </Grow>
+        <Grow>
+          <div data-detail className="flex flex-col gap-1 pb-2">
+            {!monthlyOnly && <Limit label="5h" window={usage?.fiveHour} />}
+            {!monthlyOnly && <Limit label="7d" window={usage?.sevenDay} />}
+            {usage?.monthly && <Limit label="30d" window={usage.monthly} />}
+          </div>
+        </Grow>
       </button>
     </Tip>
   );
@@ -69,10 +106,9 @@ export function AccountLimits() {
   const { host } = useApp();
   if (!host) return null;
   const shown = host.accounts.filter((a) => !a.hidden);
-  const f = host.forecast;
   if (!shown.length)
     return (
-      <section className="flex flex-col items-start gap-1.5 border-b border-line px-3 py-3">
+      <section className="flex flex-col items-start gap-1.5 border-b border-line-strong bg-canvas px-3 py-3">
         <div className="font-semibold">No account yet</div>
         <div className="mb-1 text-sm text-ink-muted">Add one and log in to see its limits here.</div>
         <Button variant="primary" size="sm" onClick={() => openDialog({ kind: "account" })}>
@@ -80,40 +116,21 @@ export function AccountLimits() {
         </Button>
       </section>
     );
-  const near = shown.flatMap((a) => {
-    const full = nearLimit(host.usage[a.id]);
-    return full.length ? [{ account: a, full }] : [];
-  });
-  const tight = !!f && (f.level === "amber" || f.level === "red");
+  const closed = shown.filter((a) => nearLimit(host.usage[a.id]).length > 0 || (a.forecast && a.forecast.level !== "green")).length;
   return (
-    <section data-limits className="group relative shrink-0 border-b border-line p-2">
-      <div tabIndex={0} className="rounded-md border border-line-strong bg-overlay px-2.5 py-1.5 focus-ring">
-        <div className="flex items-center gap-2">
+    <div className="relative shrink-0" style={{ height: HEADER + (closed ? closed * ROW - OVERLAP : 0) + 1 }}>
+      <section data-limits className="group absolute inset-x-0 top-0 layer-popup max-h-[80vh] overflow-y-auto scroll-thin border-b border-line-strong bg-canvas">
+        <div tabIndex={0} className="flex h-titlebar items-center gap-2 px-3 focus-ring">
           <Icon node={Gauge} size={13} className="shrink-0 text-ink-muted" />
-          <span className="flex-1 text-sm font-semibold">Limits</span>
+          <span className="flex-1 label-mono">Limits</span>
           <Icon node={ChevronDown} size={12} className="shrink-0 text-ink-muted group-hover:rotate-180" />
         </div>
-        {near.map(({ account, full }) => (
-          <div key={account.id} data-near className="mt-1 flex items-center gap-1.5 text-sm text-danger">
-            <ProviderIcon provider={account.kind} />
-            <span className="min-w-0 flex-1 truncate">{account.name}</span>
-            <span className="shrink-0 font-mono text-micro font-bold">{full.join(" · ")}</span>
-          </div>
-        ))}
-        {tight && <div className={cn("mt-1 text-sm", f.level === "red" ? "text-danger" : "text-warn")}>{forecastText(f.text, f.at)}</div>}
-      </div>
-      <div className="absolute inset-x-2 top-full layer-popup -mt-2 hidden max-h-[70vh] overflow-y-auto scroll-thin rounded-md border border-line-strong bg-overlay shadow-overlay group-hover:block group-has-[:focus-visible]:block">
-        {f && !tight && (
-          <Tip label="Estimate for all accounts together, at this week's pace" side="right">
-            <div data-forecast className={cn("border-b border-line px-3 py-2 text-sm font-semibold", f.level === "amber" && "text-warn", f.level === "red" && "text-danger")}>
-              {forecastText(f.text, f.at)}
-            </div>
-          </Tip>
-        )}
-        {shown.map((a) => (
-          <AccountRow key={a.id} account={a} usage={host.usage[a.id]} />
-        ))}
-      </div>
-    </section>
+        <div className={cn(closed > 0 ? "-mt-[8px]" : "group-hover:-mt-[8px] group-has-[:focus-visible]:-mt-[8px]")}>
+          {shown.map((a) => (
+            <AccountRow key={a.id} account={a} usage={host.usage[a.id]} />
+          ))}
+        </div>
+      </section>
+    </div>
   );
 }

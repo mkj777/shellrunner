@@ -1,7 +1,6 @@
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { Check, ClipboardPaste, Columns2, Copy, Eraser, FolderOpen, Globe, Pencil, Pin, PinOff, Plus, Rows2, TextSelect, X } from "lucide";
+import { Check, ClipboardPaste, Columns2, Copy, Eraser, FolderOpen, Globe, Pencil, Pin, PinOff, Rows2, TextSelect, X } from "lucide";
 import {
-  activeWs,
   claudeAccounts,
   closeTab,
   closeWorkspace,
@@ -94,24 +93,6 @@ export function termMenu(v: TermView) {
     "-",
     { text: "Close tab", icon: X, hint: hint("Ctrl+⇧+W"), danger: true, action: () => closeTab(v.tab) },
   ]);
-}
-
-export function newWorkspaceMenu(anchor: Element) {
-  const r = anchor.getBoundingClientRect();
-  openMenu(
-    [
-      ...claudeAccounts().map<MenuEntry>((a) => ({
-        text: `New workspace · ${a.name}`,
-        icon: Plus,
-        hint: a.subscription ?? undefined,
-        action: () => newWorkspace({ account: a.id }),
-      })),
-      "-",
-      { text: "Open folder…", icon: FolderOpen, hint: hint("Ctrl+⇧+O"), action: () => pickFolder() },
-      { text: "Open browser", icon: Globe, hint: hint("Ctrl+⇧+G"), enabled: !activeWs()?.peer, action: () => newTabHere("browser") },
-    ],
-    { x: r.left, y: r.bottom + 4 },
-  );
 }
 
 export const listMenu = () =>
