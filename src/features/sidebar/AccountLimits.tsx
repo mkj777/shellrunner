@@ -72,7 +72,7 @@ export function AccountLimits() {
   const f = host.forecast;
   if (!shown.length)
     return (
-      <section className="flex flex-col items-start gap-1.5 border-b border-line px-3 py-3">
+      <section className="flex flex-col items-start gap-1.5 border-b border-line-strong bg-field px-3 py-3">
         <div className="font-semibold">No account yet</div>
         <div className="mb-1 text-sm text-ink-muted">Add one and log in to see its limits here.</div>
         <Button variant="primary" size="sm" onClick={() => openDialog({ kind: "account" })}>
@@ -86,23 +86,23 @@ export function AccountLimits() {
   });
   const tight = !!f && (f.level === "amber" || f.level === "red");
   return (
-    <section data-limits className="group relative shrink-0 border-b border-line p-2">
-      <div tabIndex={0} className="rounded-md border border-line-strong bg-overlay px-2.5 py-1.5 focus-ring">
+    <section data-limits className="group relative shrink-0 border-b border-line-strong bg-field">
+      <div tabIndex={0} className="flex min-h-titlebar flex-col justify-center px-3 py-2 focus-ring">
         <div className="flex items-center gap-2">
           <Icon node={Gauge} size={13} className="shrink-0 text-ink-muted" />
-          <span className="flex-1 text-sm font-semibold">Limits</span>
+          <span className="flex-1 label-mono">Limits</span>
           <Icon node={ChevronDown} size={12} className="shrink-0 text-ink-muted group-hover:rotate-180" />
         </div>
         {near.map(({ account, full }) => (
-          <div key={account.id} data-near className="mt-1 flex items-center gap-1.5 text-sm text-danger">
+          <div key={account.id} data-near className="mt-1.5 flex items-center gap-1.5 text-sm text-danger">
             <ProviderIcon provider={account.kind} />
             <span className="min-w-0 flex-1 truncate">{account.name}</span>
             <span className="shrink-0 font-mono text-micro font-bold">{full.join(" · ")}</span>
           </div>
         ))}
-        {tight && <div className={cn("mt-1 text-sm", f.level === "red" ? "text-danger" : "text-warn")}>{forecastText(f.text, f.at)}</div>}
+        {tight && <div className={cn("mt-1.5 text-sm", f.level === "red" ? "text-danger" : "text-warn")}>{forecastText(f.text, f.at)}</div>}
       </div>
-      <div className="absolute inset-x-2 top-full layer-popup -mt-2 hidden max-h-[70vh] overflow-y-auto scroll-thin rounded-md border border-line-strong bg-overlay shadow-overlay group-hover:block group-has-[:focus-visible]:block">
+      <div className="absolute inset-x-0 top-full layer-popup hidden max-h-[70vh] overflow-y-auto scroll-thin border-y border-line-strong bg-field group-hover:block group-has-[:focus-visible]:block">
         {f && !tight && (
           <Tip label="Estimate for all accounts together, at this week's pace" side="right">
             <div data-forecast className={cn("border-b border-line px-3 py-2 text-sm font-semibold", f.level === "amber" && "text-warn", f.level === "red" && "text-danger")}>

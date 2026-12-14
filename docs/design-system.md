@@ -72,7 +72,9 @@ cursor bar, keyboard focus is a lime outline (`focus-ring`), disabled is faded a
 
 - **Launcher:** the plus button lays a centred list over the workspace area: a plain terminal (chosen first), a folder, then recent GitHub projects with the GitHub mark, other projects and folders.
 - **Switching accounts:** only the switching terminal is covered, fading in: the brand mark with a blinking cursor, the account's name and a thin accent bar running; still with reduced motion.
-- **Limits:** one bordered `overlay` box that opens over the list on hover or keyboard focus; closed it names what is at 85 % or more.
+- **Limits:** a band on the darker `field` surface at the sidebar's top, edge to edge, no card; on hover or keyboard focus it continues over the list in the same surface. Closed it names what is at 85 % or more.
+- **Sidebar bar:** at the bottom, settings and the coffee switch left, the sidebar button right.
+- **Computer line:** chevron, status dot, name and its plus; folded it carries the badge and the busy dot.
 - **Sidebar:** full-width sections (limits, workspaces, other computers, detached, update) separated
   by 1 px lines. No cards. Rows span the whole width.
   Every workspace and detached row has a second, muted line with its repository or "No repository".

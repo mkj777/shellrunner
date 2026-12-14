@@ -88,12 +88,23 @@ export function applyWanted() {
   keepPlace();
 }
 
-export async function newWorkspace(params: { cwd?: string; account?: string } = {}) {
+export function fold(computer: string, away = !app.place.collapsed.includes(computer)) {
+  if (away === app.place.collapsed.includes(computer)) return;
+  app.place.collapsed = away ? [...app.place.collapsed, computer] : app.place.collapsed.filter((c) => c !== computer);
+  keepPlace();
+  changed();
+}
+
+export async function newWorkspace(params: { cwd?: string; account?: string; kind?: "browser" } = {}) {
+  fold("self", false);
   const account = params.account ?? (activeWs()?.peer ? undefined : activeWs()?.account);
   reveal(await request("workspace.create", { ...params, account: account || undefined }));
 }
 
-export const newWorkspaceOn = async (peer: string) => reveal(await request("workspace.create", { peer }));
+export const newWorkspaceOn = async (peer: string) => {
+  fold(peer, false);
+  reveal(await request("workspace.create", { peer }));
+};
 
 export async function pickFolder() {
   const dir = await pickPath({ directory: true, multiple: false, title: "Folder for the workspace" });
@@ -163,7 +174,10 @@ export function openSettings() {
 }
 
 export function startRename(kind: "ws" | "tab", id: string) {
-  if (kind === "ws") app.place.sidebarHidden = false;
+  if (kind === "ws") {
+    app.place.sidebarHidden = false;
+    fold(findWs(id)?.peer ?? "self", false);
+  }
   else {
     const place = placeOf(app.host, id);
     if (place) app.place.active = place.ws.id;

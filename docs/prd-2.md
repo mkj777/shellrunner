@@ -323,6 +323,17 @@ disturb it, so a key pressed by accident does not break the resume.
 - [ ] A question only the user can answer, such as trusting the folder, is not covered
 - [ ] Checks pass
 
+#### US-050: Computers fold away and the sidebar's buttons sit at the bottom
+**Description:** As a user, I want each computer's line to hold what belongs to it and the rest out of
+the way.
+
+**Acceptance Criteria:**
+- [ ] A click on a computer's line folds its workspaces away and back; folded, it still shows what waits or works
+- [ ] This computer's plus sits in its line, as with other computers, also without any other computer
+- [ ] Plus offers a browser next to the terminal
+- [ ] Settings and the coffee switch are at the bottom left, the sidebar button at the bottom right
+- [ ] Checks pass
+
 ## 4. Functional Requirements
 
 | ID | Requirement |
@@ -346,6 +357,7 @@ disturb it, so a key pressed by accident does not break the resume.
 | FR-44 | The app says what is missing for PowerShell 7 and Tailscale where it is set up |
 | FR-45 | On Windows closing the window asks between the tray and quitting completely |
 | FR-46 | A terminal that is switching accounts is covered and takes no input |
+| FR-47 | Computers in the sidebar fold away; plus sits in the computer's line and offers a browser |
 | FR-36 | Every window shows each terminal as the host has it, through every change of size |
 
 ## 5. Non-Goals

@@ -153,6 +153,24 @@ test("closing the window asks, and keeping it in the tray only hides it", async 
   await expect.poll(visible).toBe(true);
 });
 
+test("a computer's workspaces fold away, and plus offers a browser", async () => {
+  const own = page().locator("[data-own-computer]");
+  const count = await items().count();
+  await own.locator("[aria-expanded]").click();
+  await expect(items()).toHaveCount(0);
+  await own.locator("[aria-expanded]").click();
+  await expect(items()).toHaveCount(count);
+  await own.getByRole("button", { name: "New workspace" }).click();
+  await page().locator("[data-launcher] [data-choice]").filter({ hasText: "Browser" }).click();
+  await expect(items()).toHaveCount(count + 1);
+  await expect.poll(async () => (await app.state()).tabs[await app.focused()]?.kind).toBe("browser");
+  await expect(async () => {
+    await items().last().hover();
+    await items().last().getByRole("button", { name: "Close" }).click({ timeout: 2_000 });
+  }).toPass();
+  await expect(items()).toHaveCount(count);
+});
+
 test("a workspace names the GitHub repository it is in", async () => {
   const repo = join(app.root, "repo");
   mkdirSync(join(repo, ".git"), { recursive: true });
@@ -526,7 +544,7 @@ test("another computer is shown as online and its terminals can be used", async 
   await expect(dialog().locator("[data-member]")).toHaveCount(1);
   await dialog().getByRole("button", { name: "Close" }).click();
   await expect(head).toHaveCount(0);
-  await expect(page.locator("[data-own-computer]")).toHaveCount(0);
+  await expect(page.locator("[data-own-computer]")).toBeVisible();
 });
 
 test("the computer that shows the code says who connected and can use that one too", async () => {
