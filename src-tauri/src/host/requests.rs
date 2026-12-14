@@ -258,6 +258,10 @@ impl Core {
                     }
                 }
                 v["repos"] = json!(repos);
+                v["used"] = json!(mine
+                    .iter()
+                    .filter_map(|t| self.layout.tabs.get(t)?.used)
+                    .reduce(f64::max));
                 v
             })
             .collect();
@@ -273,6 +277,7 @@ impl Core {
                     "subscription": a.subscription,
                     "hidden": self.settings.hidden_accounts.contains(&a.id),
                     "takesOver": self.settings.takes_over(&a.id),
+                    "forecast": crate::limits::forecast(self.usage.by_account.get(&a.id).into_iter(), bus::now()),
                 })
             })
             .collect();
@@ -319,6 +324,7 @@ impl Core {
             url,
             cwd: params["cwd"].as_str().map(str::to_owned).unwrap_or(cwd),
             account: account.into(),
+            used: Some(bus::now()),
             ..Default::default()
         })
     }
@@ -726,6 +732,7 @@ impl Core {
                 term.write(data);
                 if user {
                     self.seen(tab);
+                    self.worked(tab, bus::now());
                 }
                 ok
             }
@@ -741,6 +748,7 @@ impl Core {
                 term.write(&line.replace("\r\n", "\n").replace('\n', "\x1b\r"));
                 term.enters.push(now + 0.3);
                 self.seen(tab);
+                self.worked(tab, now);
                 ok
             }
             "sync.auto" => {

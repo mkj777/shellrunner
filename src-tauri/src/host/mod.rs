@@ -190,6 +190,14 @@ impl Core {
     fn new(tx: Sender<Msg>, runtime: tokio::runtime::Handle) -> Core {
         let mut layout: Layout = bus::read_json(&state_file("layout.json")).unwrap_or_default();
         layout.repair();
+        // Tabs from before work was noted: an agent's transcript says when it last ran.
+        for tab in layout.tabs.values_mut().filter(|t| t.used.is_none()) {
+            let transcript = tab.agent.as_ref().and_then(|a| a.transcript.as_deref());
+            tab.used = transcript
+                .and_then(|path| std::fs::metadata(path).ok()?.modified().ok())
+                .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|since| since.as_secs_f64());
+        }
         Core {
             tx,
             runtime,
@@ -652,6 +660,13 @@ impl Core {
         self.event("notify", json!({"tab": tab, "title": name, "body": body}));
     }
 
+    fn worked(&mut self, tab: &str, now: f64) {
+        if self.layout.tabs.get_mut(tab).is_some_and(|t| t.touch(now)) {
+            self.state_dirty = true;
+            self.save();
+        }
+    }
+
     fn seen(&mut self, tab: &str) {
         if let Some(term) = self.terms.get_mut(tab) {
             if term.waiting {
@@ -899,6 +914,15 @@ impl Core {
         self.bus_events();
         if self.ticks.is_multiple_of(4) {
             self.watch_agents(now);
+            let working: Vec<String> = self
+                .terms
+                .iter()
+                .filter(|(_, t)| t.spinner || t.status == "working")
+                .map(|(tab, _)| tab.clone())
+                .collect();
+            for tab in working {
+                self.worked(&tab, now);
+            }
         }
         if self.ticks.is_multiple_of(5) {
             self.push_chats();

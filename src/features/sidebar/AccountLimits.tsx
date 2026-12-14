@@ -11,6 +11,7 @@ import { Runway } from "../../ui/Parts";
 import { Tip } from "../../ui/Tooltip";
 
 const TEXT = { ok: "text-ink", warn: "text-warn", danger: "text-danger" };
+const COLOR = { green: "text-ink", amber: "text-warn", red: "text-danger" };
 
 function Limit({ label, window }: { label: string; window: UsageWindow | null | undefined }) {
   const pct = window?.utilization == null ? null : Math.round(window.utilization);
@@ -69,10 +70,9 @@ export function AccountLimits() {
   const { host } = useApp();
   if (!host) return null;
   const shown = host.accounts.filter((a) => !a.hidden);
-  const f = host.forecast;
   if (!shown.length)
     return (
-      <section className="flex flex-col items-start gap-1.5 border-b border-line-strong bg-field px-3 py-3">
+      <section className="flex flex-col items-start gap-1.5 border-b border-line-strong bg-canvas px-3 py-3">
         <div className="font-semibold">No account yet</div>
         <div className="mb-1 text-sm text-ink-muted">Add one and log in to see its limits here.</div>
         <Button variant="primary" size="sm" onClick={() => openDialog({ kind: "account" })}>
@@ -84,9 +84,11 @@ export function AccountLimits() {
     const full = nearLimit(host.usage[a.id]);
     return full.length ? [{ account: a, full }] : [];
   });
-  const tight = !!f && (f.level === "amber" || f.level === "red");
+  const forecasts = shown.flatMap((a) => (a.forecast ? [{ account: a, forecast: a.forecast }] : []));
+  const tight = forecasts.filter((f) => f.forecast.level !== "green");
+  const fine = forecasts.filter((f) => f.forecast.level === "green");
   return (
-    <section data-limits className="group relative shrink-0 border-b border-line-strong bg-field">
+    <section data-limits className="group relative shrink-0 border-b border-line-strong bg-canvas">
       <div tabIndex={0} className="flex min-h-titlebar flex-col justify-center px-3 py-2 focus-ring">
         <div className="flex items-center gap-2">
           <Icon node={Gauge} size={13} className="shrink-0 text-ink-muted" />
@@ -100,13 +102,21 @@ export function AccountLimits() {
             <span className="shrink-0 font-mono text-micro font-bold">{full.join(" · ")}</span>
           </div>
         ))}
-        {tight && <div className={cn("mt-1.5 text-sm", f.level === "red" ? "text-danger" : "text-warn")}>{forecastText(f.text, f.at)}</div>}
+        {tight.map(({ account, forecast }) => (
+          <div key={account.id} data-tight className={cn("mt-1.5 text-sm", COLOR[forecast.level])}>
+            {forecastText(account.name, forecast)}
+          </div>
+        ))}
       </div>
-      <div className="absolute inset-x-0 top-full layer-popup hidden max-h-[70vh] overflow-y-auto scroll-thin border-y border-line-strong bg-field group-hover:block group-has-[:focus-visible]:block">
-        {f && !tight && (
-          <Tip label="Estimate for all accounts together, at this week's pace" side="right">
-            <div data-forecast className={cn("border-b border-line px-3 py-2 text-sm font-semibold", f.level === "amber" && "text-warn", f.level === "red" && "text-danger")}>
-              {forecastText(f.text, f.at)}
+      <div className="absolute inset-x-0 top-full layer-popup hidden max-h-[70vh] overflow-y-auto scroll-thin border-y border-line-strong bg-canvas group-hover:block group-has-[:focus-visible]:block">
+        {fine.length > 0 && (
+          <Tip label="At this week's pace" side="right">
+            <div className="border-b border-line px-3 py-2">
+              {fine.map(({ account, forecast }) => (
+                <div key={account.id} data-forecast className="py-0.5 text-sm">
+                  {forecastText(account.name, forecast)}
+                </div>
+              ))}
             </div>
           </Tip>
         )}

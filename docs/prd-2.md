@@ -334,6 +334,14 @@ the way.
 - [ ] Settings and the coffee switch are at the bottom left, the sidebar button at the bottom right
 - [ ] Checks pass
 
+#### US-051: Workspaces say when they were last worked in
+**Description:** As a user, I want to see which workspaces I am busy with.
+
+**Acceptance Criteria:**
+- [ ] Each workspace shows how long ago someone typed or an agent worked in it
+- [ ] One untouched for a day steps back; selected, working and waiting ones never do
+- [ ] Checks pass
+
 ## 4. Functional Requirements
 
 | ID | Requirement |
@@ -358,6 +366,7 @@ the way.
 | FR-45 | On Windows closing the window asks between the tray and quitting completely |
 | FR-46 | A terminal that is switching accounts is covered and takes no input |
 | FR-47 | Computers in the sidebar fold away; plus sits in the computer's line and offers a browser |
+| FR-48 | Workspaces show their last work and step back after a day without |
 | FR-36 | Every window shows each terminal as the host has it, through every change of size |
 
 ## 5. Non-Goals

@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, PanelLeft, Pin, Plus, Settings, X } from "lucide";
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
   activate,
   activeWs,
@@ -19,7 +19,7 @@ import {
 import { app, changed, keepPlace, useApp } from "../../app/store";
 import { installUpdate } from "../../app/updates";
 import { focusedPane } from "../../domain/layout";
-import { when } from "../../domain/limits";
+import { age, when } from "../../domain/limits";
 import type { Peer, Workspace } from "../../domain/types";
 import { Button, IconButton } from "../../ui/Button";
 import { cn } from "../../ui/cn";
@@ -92,13 +92,13 @@ function drag(e: React.PointerEvent<HTMLElement>, ws: Workspace, mark: (before: 
   window.addEventListener("pointercancel", end);
 }
 
-function Row({ active, children, ...props }: { active?: boolean; children: ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
+function Row({ active, className, children, ...props }: { active?: boolean; children: ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       {...props}
       tabIndex={0}
       data-active={active || undefined}
-      className={cn(ROW, "focus-ring", active ? "cursor-bar bg-selected font-medium" : "hover:bg-hover")}
+      className={cn(ROW, "focus-ring", active ? "cursor-bar bg-selected font-medium" : "hover:bg-hover", className)}
       onKeyDown={(e) => {
         if (e.key !== "Enter" || e.target !== e.currentTarget) return;
         e.preventDefault();
@@ -112,9 +112,13 @@ function Row({ active, children, ...props }: { active?: boolean; children: React
 
 function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: (e: React.PointerEvent<HTMLDivElement>) => void }) {
   const { place, renaming } = useApp();
+  const active = ws.id === place.active;
+  const stale = !active && !ws.busy && !ws.waiting && !!ws.used && Date.now() / 1000 - ws.used > 86_400;
   return (
     <Row
-      active={ws.id === place.active}
+      active={active}
+      data-stale={stale || undefined}
+      className={stale ? "opacity-50 hover:opacity-100 focus-within:opacity-100" : undefined}
       data-ws={ws.id}
       data-movable={onDrag ? true : undefined}
       onPointerDown={onDrag}
@@ -144,6 +148,11 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: (e: React.Pointe
             {ws.name}
           </span>
           <Subtext repos={ws.repos ?? []} />
+        </span>
+      )}
+      {ws.used && (
+        <span data-used className="shrink-0 self-start pt-1.5 font-mono text-micro font-normal text-ink-faint">
+          {age(ws.used)}
         </span>
       )}
       {ws.pinned && (
@@ -211,6 +220,11 @@ function WorkspaceList() {
   const { host, place } = useApp();
   const [drop, setDrop] = useState<string | null>(null);
   const own = host?.workspaces.filter((w) => !w.peer) ?? [];
+  const [, setMinute] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setMinute((m) => m + 1), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   return (
     <nav
       aria-label="Workspaces"

@@ -34,6 +34,13 @@ export interface Account {
   subscription: string | null;
   hidden: boolean;
   takesOver: boolean;
+  forecast: Forecast | null;
+}
+
+export interface Forecast {
+  level: "green" | "amber" | "red";
+  text: string;
+  at: number | null;
 }
 
 export interface Tab {
@@ -72,6 +79,8 @@ export interface Workspace {
   busy: boolean;
   /** GitHub repositories its tabs are in, as `owner/repo`. */
   repos?: string[];
+  /** When someone or an agent last worked in it, in seconds. */
+  used?: number | null;
   peer?: string;
 }
 
@@ -138,7 +147,7 @@ export interface State {
   detached: string[];
   accounts: Account[];
   usage: Record<string, Usage>;
-  forecast: { level: "green" | "amber" | "red"; text: string; at: number | null } | null;
+  forecast: Forecast | null;
   remote: { enabled: boolean; address: string | null; error: string | null };
   settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean };
   home: string;

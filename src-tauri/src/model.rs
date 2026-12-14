@@ -39,6 +39,19 @@ pub struct Tab {
     pub url: String,
     pub account: String,
     pub agent: Option<Agent>,
+    /// When someone or an agent last worked here, in seconds.
+    pub used: Option<f64>,
+}
+
+impl Tab {
+    /// Notes work at `now`, to the minute; says whether that moved the time.
+    pub fn touch(&mut self, now: f64) -> bool {
+        let moved = self.used.is_none_or(|used| now - used >= 60.0);
+        if moved {
+            self.used = Some(now);
+        }
+        moved
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -506,6 +519,15 @@ mod tests {
             cwd: cwd.into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn work_is_noted_to_the_minute() {
+        let mut tab = term(HOME);
+        assert!(tab.touch(100.0));
+        assert!(!tab.touch(159.0));
+        assert!(tab.touch(160.0));
+        assert_eq!(tab.used, Some(160.0));
     }
 
     #[test]

@@ -52,7 +52,8 @@ test("limits of every account show with a weekly forecast", async () => {
   await expect(accounts().first()).toBeVisible();
   await expect(accounts().first()).toContainText("41%");
   await expect(page().locator('[data-account=".codex"]')).toContainText("17%");
-  await expect(page().locator("[data-forecast]")).toContainText("room to spare");
+  await expect(page().locator("[data-forecast], [data-tight]")).toHaveCount(3);
+  await expect(page().locator("[data-forecast]").first()).toContainText("Claude 1 has room to spare");
 });
 
 test("a limit that is nearly reached shows while the limits are closed", async () => {
@@ -169,6 +170,23 @@ test("a computer's workspaces fold away, and plus offers a browser", async () =>
     await items().last().getByRole("button", { name: "Close" }).click({ timeout: 2_000 });
   }).toPass();
   await expect(items()).toHaveCount(count);
+});
+
+test("a workspace says when it was worked in, and an old one steps back", async () => {
+  await newWorkspace();
+  await expect(items().first().locator("[data-used]")).toHaveText("now");
+  await page().evaluate(() => {
+    (window as any).__shellrunnerTest.state().workspaces[0].used = Date.now() / 1000 - 3 * 86400;
+  });
+  await items().last().click({ button: "right" });
+  await page().keyboard.press("Escape");
+  await expect(items().first().locator("[data-used]")).toHaveText("3d");
+  await expect(items().first()).toHaveAttribute("data-stale", "true");
+  await expect(items().last()).not.toHaveAttribute("data-stale", "true");
+  await expect(async () => {
+    await items().last().hover();
+    await items().last().getByRole("button", { name: "Close" }).click({ timeout: 2_000 });
+  }).toPass();
 });
 
 test("a workspace names the GitHub repository it is in", async () => {
