@@ -53,7 +53,7 @@ test("limits of every account show with a weekly forecast", async () => {
   await expect(accounts().first()).toContainText("41%");
   await expect(page().locator('[data-account=".codex"]')).toContainText("17%");
   await expect(page().locator("[data-forecast], [data-tight]")).toHaveCount(3);
-  await expect(page().locator("[data-forecast]").first()).toContainText("Claude 1 has room to spare");
+  await expect(page().locator("[data-forecast]").first()).toContainText("Claude 1lasts to reset");
 });
 
 test("a limit that is nearly reached shows while the limits are closed", async () => {

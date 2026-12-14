@@ -9,6 +9,7 @@ import { cn } from "../../ui/cn";
 import { Icon } from "../../ui/Icon";
 import { Runway } from "../../ui/Parts";
 import { Tip } from "../../ui/Tooltip";
+import type { ReactNode } from "react";
 
 const TEXT = { ok: "text-ink", warn: "text-warn", danger: "text-danger" };
 const COLOR = { green: "text-ink", amber: "text-warn", red: "text-danger" };
@@ -65,6 +66,16 @@ function nearLimit(usage?: Usage) {
   });
 }
 
+function AccountLine({ account, children }: { account: Account; children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-1.5 text-sm">
+      <ProviderIcon provider={account.kind} />
+      <span className="min-w-0 flex-1 truncate">{account.name}</span>
+      <span className="flex shrink-0 gap-2 font-mono text-micro">{children}</span>
+    </div>
+  );
+}
+
 /** The limits of all accounts that are shown, closed until the pointer or the keyboard is on them. */
 export function AccountLimits() {
   const { host } = useApp();
@@ -80,13 +91,13 @@ export function AccountLimits() {
         </Button>
       </section>
     );
-  const near = shown.flatMap((a) => {
-    const full = nearLimit(host.usage[a.id]);
-    return full.length ? [{ account: a, full }] : [];
-  });
   const forecasts = shown.flatMap((a) => (a.forecast ? [{ account: a, forecast: a.forecast }] : []));
-  const tight = forecasts.filter((f) => f.forecast.level !== "green");
   const fine = forecasts.filter((f) => f.forecast.level === "green");
+  const closed = shown.flatMap((a) => {
+    const near = nearLimit(host.usage[a.id]);
+    const tight = a.forecast && a.forecast.level !== "green" ? a.forecast : null;
+    return near.length || tight ? [{ account: a, near, tight }] : [];
+  });
   return (
     <section data-limits className="group relative shrink-0 border-b border-line-strong bg-canvas">
       <div tabIndex={0} className="flex min-h-titlebar flex-col justify-center px-3 py-2 focus-ring">
@@ -95,26 +106,34 @@ export function AccountLimits() {
           <span className="flex-1 label-mono">Limits</span>
           <Icon node={ChevronDown} size={12} className="shrink-0 text-ink-muted group-hover:rotate-180" />
         </div>
-        {near.map(({ account, full }) => (
-          <div key={account.id} data-near className="mt-1.5 flex items-center gap-1.5 text-sm text-danger">
-            <ProviderIcon provider={account.kind} />
-            <span className="min-w-0 flex-1 truncate">{account.name}</span>
-            <span className="shrink-0 font-mono text-micro font-bold">{full.join(" · ")}</span>
+        {closed.length > 0 && (
+          <div className="mt-1.5 flex flex-col gap-1">
+            {closed.map(({ account, near, tight }) => (
+              <AccountLine key={account.id} account={account}>
+                {near.length > 0 && (
+                  <span data-near className="font-bold text-danger">
+                    {near.join(" · ")}
+                  </span>
+                )}
+                {tight && (
+                  <span data-tight className={COLOR[tight.level]}>
+                    {forecastText(tight)}
+                  </span>
+                )}
+              </AccountLine>
+            ))}
           </div>
-        ))}
-        {tight.map(({ account, forecast }) => (
-          <div key={account.id} data-tight className={cn("mt-1.5 text-sm", COLOR[forecast.level])}>
-            {forecastText(account.name, forecast)}
-          </div>
-        ))}
+        )}
       </div>
       <div className="absolute inset-x-0 top-full layer-popup hidden max-h-[70vh] overflow-y-auto scroll-thin border-y border-line-strong bg-canvas group-hover:block group-has-[:focus-visible]:block">
         {fine.length > 0 && (
           <Tip label="At this week's pace" side="right">
-            <div className="border-b border-line px-3 py-2">
+            <div className="flex flex-col gap-1 border-b border-line px-3 py-2">
               {fine.map(({ account, forecast }) => (
-                <div key={account.id} data-forecast className="py-0.5 text-sm">
-                  {forecastText(account.name, forecast)}
+                <div key={account.id} data-forecast>
+                  <AccountLine account={account}>
+                    <span className="text-ink-muted">{forecastText(forecast)}</span>
+                  </AccountLine>
                 </div>
               ))}
             </div>

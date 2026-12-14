@@ -40,11 +40,11 @@ export function resetIn(iso: string | null): string {
 /** A moment given in seconds, as day and time. */
 export const when = (at: number) => new Date(at * 1000).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 
-/** An account's weekly forecast as one sentence that names it. */
-export function forecastText(name: string, { level, at }: Forecast): string {
-  if (!at) return level === "green" ? `${name} has room to spare until its reset` : `You have hit your limit on ${name}`;
+/** An account's weekly forecast, short enough to stand beside its name. */
+export function forecastText({ level, at }: Forecast): string {
+  if (!at) return level === "green" ? "lasts to reset" : "limit hit";
   const d = new Date(at * 1000);
   const sameDay = d.toDateString() === new Date().toDateString();
   const time = d.toLocaleString("en-GB", sameDay ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", hour: "2-digit", minute: "2-digit" });
-  return `You will hit your limit on ${name} at\u00a0${time.replace(",", "").replaceAll(" ", "\u00a0")}`;
+  return `limit ${sameDay ? "at " : ""}${time.replace(",", "")}`;
 }
