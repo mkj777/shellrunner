@@ -60,7 +60,9 @@ test("limits of every account show with a weekly forecast", async () => {
       const { usage } = (window as any).__shellrunnerTest.state();
       usage[".claude"] = { ...usage[".claude"], fetchedAt: Date.now() - 20 * 60_000 };
     });
-    await items().first().click({ button: "right" });
+    // The open limits lie over the list.
+    await page().mouse.move(600, 300);
+    await items().first().click({ button: "right", timeout: 2_000 });
     await page().keyboard.press("Escape");
     await page().locator("[data-limits]").hover();
     await expect(accounts().first()).toContainText("20 min ago", { timeout: 1_000 });
