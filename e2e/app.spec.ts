@@ -186,6 +186,7 @@ test("a computer's workspaces fold away, and plus offers a browser", async () =>
 });
 
 test("a workspace says when it was worked in, and an old one steps back", async () => {
+  const count = await items().count();
   await newWorkspace();
   await expect(items().first().locator("[data-used]")).toHaveText("now");
   // A state the host sends meanwhile puts the real time back.
@@ -199,10 +200,20 @@ test("a workspace says when it was worked in, and an old one steps back", async 
     await expect(items().first()).toHaveAttribute("data-stale", "true", { timeout: 1_000 });
   }).toPass();
   await expect(items().last()).not.toHaveAttribute("data-stale", "true");
+  await expect(items().first().locator("[data-sweep]")).toHaveCount(0);
+  await expect(async () => {
+    await page().evaluate(() => {
+      (window as any).__shellrunnerTest.state().workspaces[0].busy = true;
+    });
+    await items().last().click({ button: "right" });
+    await page().keyboard.press("Escape");
+    await expect(items().first().locator("[data-sweep]")).toHaveCount(1, { timeout: 1_000 });
+  }).toPass();
   await expect(async () => {
     await items().last().hover();
     await items().last().getByRole("button", { name: "Close" }).click({ timeout: 2_000 });
   }).toPass();
+  await expect(items()).toHaveCount(count);
 });
 
 test("a workspace names the GitHub repository it is in", async () => {

@@ -118,7 +118,7 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: (e: React.Pointe
     <Row
       active={active}
       data-stale={stale || undefined}
-      className={stale ? "opacity-70 hover:opacity-100 focus-within:opacity-100" : undefined}
+      className={cn(stale && "opacity-70 hover:opacity-100 focus-within:opacity-100", ws.busy && "relative isolate overflow-hidden")}
       data-ws={ws.id}
       data-movable={onDrag ? true : undefined}
       onPointerDown={onDrag}
@@ -131,7 +131,7 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: (e: React.Pointe
         workspaceMenu(ws);
       }}
     >
-      {ws.busy && <StatusDot tone="busy" />}
+      {ws.busy && <span data-sweep role="img" aria-label="Working" className="runner motion-safe:animate-runner" />}
       {renaming?.kind === "ws" && renaming.id === ws.id ? (
         <RenameInput
           className="text-lg"
