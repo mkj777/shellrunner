@@ -24,17 +24,17 @@ export function age(at: number): string {
   return m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
 }
 
+/** How long until a window resets, as short as it gets. */
 export function resetIn(iso: string | null): string {
   if (!iso) return "";
   const ms = new Date(iso).getTime() - Date.now();
-  if (!(ms > 0)) return "Resets soon";
+  if (!(ms > 0)) return "soon";
   const min = Math.round(ms / 60_000);
   const d = Math.floor(min / 1440);
   const h = Math.floor((min % 1440) / 60);
   const m = min % 60;
-  if (d > 0) return `Resets in ${d} d ${h} h`;
-  if (h > 0) return `Resets in ${h} h ${m} min`;
-  return `Resets in ${m} min`;
+  if (d > 0) return `${d}d ${h}h`;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
 /** A moment given in seconds, as day and time. */

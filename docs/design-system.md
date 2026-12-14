@@ -72,7 +72,7 @@ cursor bar, keyboard focus is a lime outline (`focus-ring`), disabled is faded a
 
 - **Launcher:** the plus button lays a centred list over the workspace area: a plain terminal (chosen first), a folder, then recent GitHub projects with the GitHub mark, other projects and folders.
 - **Switching accounts:** only the switching terminal is covered, fading in: the brand mark with a blinking cursor, the account's name and a thin accent bar running; still with reduced motion.
-- **Limits:** a band on the slightly darker `canvas` surface at the sidebar's top, edge to edge, no card; on hover or keyboard focus it continues over the list in the same surface. Closed it names what is at 85 % or more. Each account that is nearly used up or will run out has one line there: mark, name, and `5h 92%` or `limit Thu 07:46`; open, the others read `lasts to reset`.
+- **Limits:** a band on the slightly darker `canvas` surface at the sidebar's top, edge to edge, no card. Closed it has one line for each account that is at 85 % or more or will run out: mark, name, and `5h 92%` or `limit Thu 07:46`. On hover or keyboard focus the same band grows over the list: the other accounts appear and each line unfolds one bar per limit with percent and time to reset. When the limits were fetched shows only after ten minutes.
 - **Sidebar bar:** at the bottom, settings and the coffee switch left, the sidebar button right.
 - **Workspace row:** top right, how long ago it was worked in (`now`, `5m`, `3h`, `2d`); after a day the row steps back slightly until pointed at, unless it is selected, working or waiting.
 - **Computer line:** chevron, status dot, name and its plus; folded it carries the badge and the busy dot.

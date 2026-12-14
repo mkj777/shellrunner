@@ -52,8 +52,19 @@ test("limits of every account show with a weekly forecast", async () => {
   await expect(accounts().first()).toBeVisible();
   await expect(accounts().first()).toContainText("41%");
   await expect(page().locator('[data-account=".codex"]')).toContainText("17%");
-  await expect(page().locator("[data-forecast], [data-tight]")).toHaveCount(3);
-  await expect(page().locator("[data-forecast]").first()).toContainText("Claude 1lasts to reset");
+  await expect(accounts().first().locator("[data-detail]")).toBeVisible();
+  await expect(accounts().first()).not.toContainText("just now");
+  // A state the host sends meanwhile puts the real time back.
+  await expect(async () => {
+    await page().evaluate(() => {
+      const { usage } = (window as any).__shellrunnerTest.state();
+      usage[".claude"] = { ...usage[".claude"], fetchedAt: Date.now() - 20 * 60_000 };
+    });
+    await items().first().click({ button: "right" });
+    await page().keyboard.press("Escape");
+    await page().locator("[data-limits]").hover();
+    await expect(accounts().first()).toContainText("20 min ago", { timeout: 1_000 });
+  }).toPass();
 });
 
 test("a limit that is nearly reached shows while the limits are closed", async () => {
@@ -64,7 +75,7 @@ test("a limit that is nearly reached shows while the limits are closed", async (
   await expect(limits.locator("[data-near]")).toHaveCount(0);
   used(92);
   await expect(limits.locator("[data-near]")).toContainText("5h 92%", { timeout: 30_000 });
-  await expect(accounts().first()).toBeHidden();
+  await expect(accounts().first().locator("[data-detail]")).toBeHidden();
 });
 
 test("a new terminal runs PowerShell and takes input", async () => {
