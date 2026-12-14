@@ -18,7 +18,7 @@ const OPEN_ONLY = "hidden group-hover:inline group-has-[:focus-visible]:inline";
 const CLOSED_ONLY = "group-hover:hidden group-has-[:focus-visible]:hidden";
 const STALE = 10 * 60_000;
 // Heights of the closed limits, which the list below keeps free.
-const [HEADER, ROW, FOOT] = [36, 28, -6];
+const [HEADER, ROW, OVERLAP] = [36, 28, 8];
 
 function Limit({ label, window }: { label: string; window: UsageWindow | null | undefined }) {
   const pct = window?.utilization == null ? null : Math.round(window.utilization);
@@ -118,14 +118,14 @@ export function AccountLimits() {
     );
   const closed = shown.filter((a) => nearLimit(host.usage[a.id]).length > 0 || (a.forecast && a.forecast.level !== "green")).length;
   return (
-    <div className="relative shrink-0" style={{ height: HEADER + (closed ? closed * ROW + FOOT : 0) + 1 }}>
+    <div className="relative shrink-0" style={{ height: HEADER + (closed ? closed * ROW - OVERLAP : 0) + 1 }}>
       <section data-limits className="group absolute inset-x-0 top-0 layer-popup max-h-[80vh] overflow-y-auto scroll-thin border-b border-line-strong bg-canvas">
         <div tabIndex={0} className="flex h-titlebar items-center gap-2 px-3 focus-ring">
           <Icon node={Gauge} size={13} className="shrink-0 text-ink-muted" />
           <span className="flex-1 label-mono">Limits</span>
           <Icon node={ChevronDown} size={12} className="shrink-0 text-ink-muted group-hover:rotate-180" />
         </div>
-        <div className={cn(closed > 0 ? "-mt-[10px] pb-[4px]" : "group-hover:-mt-[10px] group-hover:pb-[4px] group-has-[:focus-visible]:-mt-[10px]")}>
+        <div className={cn(closed > 0 ? "-mt-[8px]" : "group-hover:-mt-[8px] group-has-[:focus-visible]:-mt-[8px]")}>
           {shown.map((a) => (
             <AccountRow key={a.id} account={a} usage={host.usage[a.id]} />
           ))}
