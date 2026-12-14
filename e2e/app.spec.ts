@@ -175,13 +175,16 @@ test("a computer's workspaces fold away, and plus offers a browser", async () =>
 test("a workspace says when it was worked in, and an old one steps back", async () => {
   await newWorkspace();
   await expect(items().first().locator("[data-used]")).toHaveText("now");
-  await page().evaluate(() => {
-    (window as any).__shellrunnerTest.state().workspaces[0].used = Date.now() / 1000 - 3 * 86400;
-  });
-  await items().last().click({ button: "right" });
-  await page().keyboard.press("Escape");
-  await expect(items().first().locator("[data-used]")).toHaveText("3d");
-  await expect(items().first()).toHaveAttribute("data-stale", "true");
+  // A state the host sends meanwhile puts the real time back.
+  await expect(async () => {
+    await page().evaluate(() => {
+      (window as any).__shellrunnerTest.state().workspaces[0].used = Date.now() / 1000 - 3 * 86400;
+    });
+    await items().last().click({ button: "right" });
+    await page().keyboard.press("Escape");
+    await expect(items().first().locator("[data-used]")).toHaveText("3d", { timeout: 1_000 });
+    await expect(items().first()).toHaveAttribute("data-stale", "true", { timeout: 1_000 });
+  }).toPass();
   await expect(items().last()).not.toHaveAttribute("data-stale", "true");
   await expect(async () => {
     await items().last().hover();
