@@ -133,7 +133,7 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: (e: React.Pointe
     >
       {ws.busy && (
         <>
-          <span data-sweep aria-hidden className="pointer-events-none absolute inset-y-0 left-0 -z-10 hidden w-1/3 bg-linear-to-r from-transparent via-accent/15 to-transparent motion-safe:block motion-safe:animate-sweep" />
+          <span data-sweep aria-hidden className="runner hidden motion-safe:block motion-safe:animate-runner" />
           <StatusDot tone="busy" />
         </>
       )}
