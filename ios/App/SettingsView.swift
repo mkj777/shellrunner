@@ -22,10 +22,14 @@ struct SettingsView: View {
                 Hairline().padding(.top, Theme.Space.s5)
                 SectionLabel("Your group")
                 VStack(alignment: .leading, spacing: Theme.Space.s3) {
-                    Button("Invite a device") {
-                        run { invite = try await phone.invite() }
+                    HStack(spacing: Theme.Space.s2) {
+                        Button("Invite a device") {
+                            run { invite = try await phone.invite() }
+                        }
+                        .buttonStyle(.shell(.secondary))
+                        Button("Leave group") { leaving = true }
+                            .buttonStyle(.shell(.danger))
                     }
-                    .buttonStyle(.shell(.secondary))
                     if let invite {
                         if let image = qr(invite.url) {
                             Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
@@ -39,11 +43,6 @@ struct SettingsView: View {
                     }
                 }
                 .padding(.horizontal, Theme.Space.s4)
-
-                Hairline().padding(.top, Theme.Space.s5)
-                Button("Leave group") { leaving = true }
-                    .buttonStyle(.shell(.danger))
-                    .padding(Theme.Space.s4)
                 if let problem { Notice(text: problem) }
             }
         }

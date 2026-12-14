@@ -36,18 +36,6 @@ final class FlowTests: XCTestCase {
         see(element, line: line)
     }
 
-    /// Long computer names push the later chips past the edge of their row.
-    private func swipeChips(to chip: XCUIElement) {
-        let first = app.buttons.matching(
-            NSPredicate(format: "identifier BEGINSWITH 'computer-' AND identifier != 'computer-studio'")
-        ).firstMatch
-        var tries = 0
-        while chip.frame.midX > app.frame.width && tries < 4 {
-            first.swipeLeft()
-            tries += 1
-        }
-    }
-
     private func type(_ text: String, into id: String) {
         let field = app.descendants(matching: .any)[id].firstMatch
         see(field)
@@ -78,13 +66,32 @@ final class FlowTests: XCTestCase {
 
         see(text("online"))
         see(text("api"))
-        reach(text("Limits"))
-        reach(text("62%"))
-        reach(text("Resets in"))
+        // Closed, the limits show only what is nearly used up.
+        see(app.buttons["limits"])
+        XCTAssertFalse(text("62%").exists)
+        app.buttons["limits"].tap()
+        see(text("62%"))
         for bar in ["workspaces", "new", "settings"] { see(app.buttons["bar-\(bar)"]) }
         reach(app.images["Claude"].firstMatch)
         reach(app.images["Codex"].firstMatch)
+        keep("limits")
+        var down = 0
+        while (!app.buttons["limits"].isHittable) && down < 8 {
+            app.swipeDown()
+            down += 1
+        }
+        app.buttons["limits"].tap()
         keep("computers")
+
+        // A folded computer hides its workspaces.
+        let line = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'fold-' AND identifier != 'fold-studio'")
+        ).firstMatch
+        reach(line)
+        line.tap()
+        XCTAssertTrue(app.buttons["tab-api"].waitForNonExistence(timeout: 20))
+        line.tap()
+        see(app.buttons["tab-api"])
 
         // Two computers and none chosen: the app asks which one.
         let studio = app.buttons["computer-studio"]
@@ -100,7 +107,6 @@ final class FlowTests: XCTestCase {
         see(app.descendants(matching: .any)["input"].firstMatch)
         app.buttons["Back"].tap()
 
-        swipeChips(to: studio)
         studio.tap()
         XCTAssertTrue(app.buttons["tab-api"].waitForNonExistence(timeout: 20), "only the chosen computer")
         studio.tap()

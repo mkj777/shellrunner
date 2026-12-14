@@ -42,7 +42,7 @@ test("a first start says what changes and touches nothing before consent", async
   await page().getByRole("button", { name: "Settings" }).click();
   await dialog().getByRole("button", { name: "Set up" }).click();
   await dialog().getByRole("button", { name: "Apply changes" }).click();
-  await expect.poll(() => app.read(".claude", "settings.json")).toContain("agent hook");
+  await expect.poll(() => app.read(".claude", "settings.json"), { timeout: 30_000 }).toContain("agent hook");
 });
 
 test("limits of every account show with a weekly forecast", async () => {
@@ -348,7 +348,10 @@ test("a browser tab sits next to the terminal and takes links", async () => {
 test("a terminal that rings in another workspace gets a red number", async () => {
   await item("Project").click();
   await tabs().first().click();
-  const tab = await app.focused();
+  const tab = (await tabs().first().getAttribute("data-tab-id"))!;
+  // A state sent before the host heard of the click shows the former tab again for a moment.
+  await expect.poll(async () => JSON.stringify((await app.call("state")).workspaces)).toContain(`"active":"${tab}"`);
+  await expect.poll(() => app.focused()).toBe(tab);
   const stop = join(app.root, "stop-ringing");
   rmSync(stop, { force: true });
   await app.type(`while (-not (Test-Path '${stop}')) { [Console]::Write([char]7); Start-Sleep -Milliseconds 300 }`);

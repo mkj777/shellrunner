@@ -13,18 +13,24 @@ struct ComputersView: View {
     @Environment(Phone.self) private var phone
     @State private var closing: Closing?
     @State private var problem: String?
+    @AppStorage("folded") private var folded = ""
 
     var body: some View {
         List {
+            if !accounts.isEmpty {
+                LimitsBand(lines: accounts) { line in
+                    run { try await phone.refreshLimits(line.computer, line.account.id) }
+                }
+                .rowStyle()
+            }
             if let hint = phone.unreachableHint {
                 Notice(text: hint).rowStyle()
             }
             computers.rowStyle()
             ForEach(shown.filter(\.online)) { computer in
                 if let snapshot = computer.snapshot {
-                    if shown.count > 1 { SectionLabel(computer.name).rowStyle() }
-                    workspaces(computer, snapshot)
-                    limits(computer.id, snapshot)
+                    if phone.computers.count > 1 { line(computer, snapshot).rowStyle() }
+                    if !isFolded(computer.id) { workspaces(computer, snapshot) }
                 }
             }
             Color.clear.frame(height: Theme.Space.s5).rowStyle()
@@ -46,20 +52,14 @@ struct ComputersView: View {
         }
     }
 
-    /// The computers as chips; a tap on an online one shows only it.
+    /// The computers as chips sharing the width; a tap on an online one shows only it.
     private var computers: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.Space.s2) {
-                ForEach(phone.computers) { chip($0) }
-            }
-            .padding(.horizontal, Theme.Space.s4)
-            .padding(.vertical, Theme.Space.s3)
+        HStack(spacing: Theme.Space.s2) {
+            ForEach(phone.computers) { chip($0) }
         }
-    }
-
-    /// A long host name would push the other computers off the screen.
-    private func short(_ name: String) -> String {
-        name.count > 20 ? name.prefix(19) + "…" : name
+        .padding(.horizontal, Theme.Space.s4)
+        .padding(.vertical, Theme.Space.s3)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private func chip(_ computer: Computer) -> some View {
@@ -70,14 +70,14 @@ struct ComputersView: View {
             HStack(spacing: Theme.Space.s2) {
                 StatusDot(tone: computer.outdated ? .warn : computer.online ? .ok : .off)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(short(computer.name)).font(Theme.Text.monoBase).foregroundStyle(computer.online ? Theme.ink : Theme.muted)
-                        .lineLimit(1).accessibilityLabel(computer.name)
+                    Text(computer.name).font(Theme.Text.monoBase).foregroundStyle(computer.online ? Theme.ink : Theme.muted)
+                        .lineLimit(1)
                     Text(computer.outdated ? "update needed" : computer.online ? "online" : "not reachable")
                         .font(Theme.Text.micro).foregroundStyle(computer.outdated ? Theme.warn : Theme.muted)
                 }
             }
             .padding(.horizontal, Theme.Space.s3)
-            .frame(minHeight: Theme.touch)
+            .frame(maxWidth: .infinity, minHeight: Theme.touch, alignment: .leading)
             .background(picked ? Theme.selected : Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.sm))
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.sm).stroke(picked ? Theme.brand : Theme.lineStrong))
         }
@@ -93,21 +93,64 @@ struct ComputersView: View {
         return one.isEmpty ? phone.computers : one
     }
 
-    /// One block per workspace: its name and menu, then a row for each terminal.
+    private var accounts: [AccountLine] {
+        AccountLine.merged(phone.computers.compactMap { computer in
+            computer.online ? computer.snapshot.map { (computer.id, $0) } : nil
+        })
+    }
+
+    private func isFolded(_ id: String) -> Bool {
+        folded.split(separator: ",").contains(Substring(id))
+    }
+
+    private func fold(_ id: String) {
+        var ids = folded.split(separator: ",").map(String.init)
+        if ids.contains(id) { ids.removeAll { $0 == id } } else { ids.append(id) }
+        folded = ids.joined(separator: ",")
+    }
+
+    /// A computer's line folds its workspaces away and keeps saying what needs the user.
+    private func line(_ computer: Computer, _ snapshot: Snapshot) -> some View {
+        let shut = isFolded(computer.id)
+        let waiting = snapshot.workspaces.reduce(0) { $0 + $1.waiting }
+        return VStack(spacing: 0) {
+            Hairline()
+            Button {
+                fold(computer.id)
+            } label: {
+                HStack(spacing: Theme.Space.s2) {
+                    Image(systemName: shut ? "chevron.right" : "chevron.down")
+                        .font(.system(size: 11)).foregroundStyle(Theme.muted).frame(width: 14)
+                    StatusDot(tone: .ok)
+                    Text(computer.name).font(Theme.Text.micro).textCase(.uppercase).tracking(0.9)
+                        .foregroundStyle(Theme.muted).lineLimit(1)
+                    Spacer()
+                    if shut && snapshot.workspaces.contains(where: \.busy) { StatusDot(tone: .busy) }
+                    if shut && waiting > 0 { badge(waiting) }
+                }
+                .padding(.horizontal, Theme.Space.s4)
+                .frame(minHeight: Theme.touch)
+                .contentShape(Rectangle())
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Workspaces of \(computer.name)")
+            .accessibilityIdentifier("fold-\(computer.name)")
+            .accessibilityValue(shut ? "folded" : "open")
+        }
+    }
+
+    private func badge(_ count: Int) -> some View {
+        Text("\(count)").font(Theme.Text.micro.weight(.bold)).foregroundStyle(Theme.canvas)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(Theme.brand, in: Capsule())
+    }
+
+    /// One block per workspace: a raised head with what it is, its terminals hanging under it.
     @ViewBuilder
     private func workspaces(_ computer: Computer, _ snapshot: Snapshot) -> some View {
         ForEach(snapshot.workspaces) { workspace in
-            VStack(spacing: 0) {
-                Hairline()
-                HStack {
-                    Text(workspace.name).font(Theme.Text.lg.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                    Spacer(minLength: 0)
-                    menu(computer.id, workspace).fixedSize()
-                }
-                .padding(.leading, Theme.Space.s4)
-                .frame(minHeight: Theme.touch)
-            }
-            .rowStyle()
+            head(computer.id, workspace).rowStyle()
             ForEach(workspace.tabIds, id: \.self) { id in
                 if let tab = snapshot.tabs[id] {
                     row(computer.id, id, tab, workspace: workspace)
@@ -120,6 +163,29 @@ struct ComputersView: View {
                 }
             }
         }
+    }
+
+    private func head(_ computer: String, _ workspace: Workspace) -> some View {
+        let count = workspace.tabIds.count
+        let repos = workspace.repos?.isEmpty == false ? workspace.repos!.joined(separator: ", ") : "No repository"
+        return HStack(spacing: Theme.Space.s2) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(workspace.name).font(Theme.Text.base.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                Text("\(count) \(count == 1 ? "terminal" : "terminals") · \(repos)")
+                    .font(Theme.Text.micro).foregroundStyle(Theme.muted).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            if let used = workspace.used {
+                Text(LimitText.age(used)).font(Theme.Text.micro).foregroundStyle(Theme.faint)
+            }
+            if workspace.waiting > 0 { badge(workspace.waiting) }
+            menu(computer, workspace).fixedSize()
+        }
+        .padding(.leading, Theme.Space.s4)
+        .frame(minHeight: Theme.touch + 4)
+        .background(Theme.field)
+        .padding(.top, Theme.Space.s2)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
     private func row(_ computer: String, _ id: String, _ tab: ShellrunnerKit.Tab, workspace: Workspace) -> some View {
@@ -137,7 +203,7 @@ struct ComputersView: View {
                     }
                 }
                 .frame(width: 20)
-                Text(tab.label).font(Theme.Text.monoBase).foregroundStyle(Theme.ink).lineLimit(1)
+                Text(tab.label).font(Theme.Text.mono).foregroundStyle(Theme.ink).lineLimit(1)
                 Spacer()
                 if tab.waiting {
                     StatusDot(tone: .unread)
@@ -147,8 +213,12 @@ struct ComputersView: View {
                     Text(status).font(Theme.Text.xs).foregroundStyle(Theme.muted)
                 }
             }
-            .padding(.horizontal, Theme.Space.s4)
-            .frame(minHeight: Theme.touch + 4)
+            .padding(.leading, Theme.Space.s5)
+            .padding(.trailing, Theme.Space.s4)
+            .frame(minHeight: Theme.touch)
+            .overlay(alignment: .leading) {
+                Rectangle().fill(Theme.lineStrong).frame(width: 1).padding(.leading, Theme.Space.s4)
+            }
             .cursorBar(tab.waiting)
             .contentShape(Rectangle())
         }
@@ -179,45 +249,6 @@ struct ComputersView: View {
         }
         .buttonStyle(.borderless)
         .accessibilityLabel("Workspace \(workspace.name)")
-    }
-
-    @ViewBuilder
-    private func limits(_ computer: String, _ snapshot: Snapshot) -> some View {
-        let accounts = snapshot.accounts.filter { !$0.hidden }
-        if !accounts.isEmpty {
-            VStack(spacing: 0) {
-                Hairline()
-                SectionLabel("Limits")
-            }
-            .rowStyle()
-            if let forecast = snapshot.forecast {
-                Text(sentence(forecast))
-                    .font(Theme.Text.sm.weight(.semibold))
-                    .foregroundStyle(
-                        forecast.level == "red" ? Theme.danger : forecast.level == "amber" ? Theme.warn : Theme.ink)
-                    .padding(.horizontal, Theme.Space.s4).padding(.bottom, Theme.Space.s3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .rowStyle()
-            }
-            ForEach(accounts) { account in
-                VStack(spacing: 0) {
-                    AccountLimits(account: account, usage: snapshot.usage[account.id]) {
-                        run { try await phone.refreshLimits(computer, account.id) }
-                    }
-                    .padding(Theme.Space.s4)
-                    Hairline()
-                }
-                .rowStyle()
-            }
-        }
-    }
-
-    private func sentence(_ forecast: Forecast) -> String {
-        guard let at = forecast.at else { return forecast.text }
-        let moment = Date(timeIntervalSince1970: at)
-        let format = Calendar.current.isDateInToday(moment)
-            ? Date.FormatStyle.dateTime.hour().minute() : .dateTime.weekday(.abbreviated).hour().minute()
-        return "\(forecast.text) \(moment.formatted(format))"
     }
 
     private func run(_ action: @escaping () async throws -> Void) {

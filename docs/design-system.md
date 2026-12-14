@@ -73,7 +73,7 @@ cursor bar, keyboard focus is a lime outline (`focus-ring`), disabled is faded a
 - **Launcher:** the plus button lays a centred list over the workspace area: a plain terminal (chosen first), a folder, then recent GitHub projects with the GitHub mark, other projects and folders.
 - **Switching accounts:** only the switching terminal is covered, fading in: the brand mark with a blinking cursor, the account's name and a thin accent bar running; still with reduced motion.
 - **Limits:** a band on the slightly darker `canvas` surface at the sidebar's top, edge to edge, no card. Closed it has one line for each account that is at 85 % or more or will run out: mark, name, and `5h 92%` or `limit Thu 07:46`. On hover or keyboard focus the same band grows over the list: the other accounts appear and each line unfolds one bar per limit with percent and time to reset. When the limits were fetched shows only after ten minutes.
-- **Sidebar bar:** at the bottom, settings and the coffee switch left, the sidebar button right.
+- **Sidebar bar:** at the bottom, settings and the coffee switch left, the sidebar button right; `md` on every platform.
 - **Workspace row:** top right, how long ago it was worked in (`now`, `5m`, `3h`, `2d`); after a day the row steps back slightly until pointed at, unless it is selected, working or waiting.
 - **Working workspace:** a soft lime light running through the row with momentum, no hard edge or line; no dot; with reduced motion the light stands still.
 - **Computer line:** chevron, status dot, name and its plus; folded it carries the badge and the busy dot.
@@ -141,7 +141,10 @@ the parts `Components.swift`.
 | Header | Wordmark left, a muted mono count or the page name right, line below |
 | Section label | Mono, uppercase, spaced, muted |
 | Row | Full width, 44 pt or more, no card; a waiting row has the cursor bar |
-| Computer chip | Dot, name, state; lime outline when it filters the list |
+| Computer chip | Dot, name, state; the chips share the width; lime outline when one filters the list |
+| Limits band | On top of the computers, on `chrome`, once for all of them: closed only accounts at 85 % or more or running out, open one line per limit |
+| Computer line | With two or more computers: chevron, dot, name; folds its workspaces and then shows waiting and busy |
+| Workspace block | A head on `field` (name, terminals and repository, age, badge, menu), its terminals under it on a guide line, space between blocks |
 | Status dot | `ok`, `off`, `unread` (lime), `busy` (clay, pulses), `warn` |
 | Button | `primary` (one per view), `secondary` outlined, `quiet`, `danger` outlined in red |
 | Key cap | Mono, outlined, on `field`: Esc, Shift+Tab, Ctrl+C, arrows, Enter |
@@ -152,11 +155,11 @@ the parts `Components.swift`.
 
 | Story | Where it is seen |
 | --- | --- |
-| US-030 computers | Chips under the header: online, not reachable, update needed; the unreachable and Tailscale sentences are notices; a waiting agent is a lime dot with "waiting" and the cursor bar; limits as in the sidebar |
+| US-030 computers | Chips under the header: online, not reachable, update needed; the unreachable and Tailscale sentences are notices; a waiting agent is a lime dot with "waiting" and the cursor bar; limits band, computer lines and workspace blocks |
 | US-030 join | First screen: large wordmark, the two steps (Tailscale, then scan), one primary button |
 | US-031 chat | Monospaced text on `canvas`; `❯` for the user; tool calls one muted line that opens; code and tables scroll sideways on `field`; working is a pulsing dot; a question is outlined buttons; Esc, Shift+Tab and Ctrl+C are key caps above the input |
 | US-032 open and close | New workspace in the bar opens a terminal, on the chosen computer or the one asked for; the workspace menu opens or closes; closing a running agent asks first |
-| Settings | Default folder per computer as fields; the group with invite, QR and code; leaving in red |
+| Settings | Default folder per computer as fields; the group with invite and leave (red) in one row, QR and code under it |
 
 The chat lies over the page with its bar, so the bar slides with the page and never fades.
 
