@@ -199,6 +199,15 @@ test("a workspace says when it was worked in, and an old one steps back", async 
     await expect(items().first()).toHaveAttribute("data-stale", "true", { timeout: 1_000 });
   }).toPass();
   await expect(items().last()).not.toHaveAttribute("data-stale", "true");
+  await expect(items().first().locator("[data-sweep]")).toHaveCount(0);
+  await expect(async () => {
+    await page().evaluate(() => {
+      (window as any).__shellrunnerTest.state().workspaces[0].busy = true;
+    });
+    await items().last().click({ button: "right" });
+    await page().keyboard.press("Escape");
+    await expect(items().first().locator("[data-sweep]")).toHaveCount(1, { timeout: 1_000 });
+  }).toPass();
   await expect(async () => {
     await items().last().hover();
     await items().last().getByRole("button", { name: "Close" }).click({ timeout: 2_000 });

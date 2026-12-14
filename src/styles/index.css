@@ -43,6 +43,7 @@
   --animate-cover-in: cover-in 180ms ease-out;
   --animate-cursor: cursor-blink 1s steps(1) infinite;
   --animate-run: run 1.2s ease-in-out infinite;
+  --animate-sweep: run 2.4s ease-in-out infinite;
 
   @keyframes cover-in {
     from {

@@ -340,6 +340,7 @@ the way.
 **Acceptance Criteria:**
 - [ ] Each workspace shows how long ago someone typed or an agent worked in it
 - [ ] One untouched for a day steps back; selected, working and waiting ones never do
+- [ ] A light runs behind a workspace while something works in it
 - [ ] Checks pass
 
 ## 4. Functional Requirements

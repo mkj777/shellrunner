@@ -75,6 +75,7 @@ cursor bar, keyboard focus is a lime outline (`focus-ring`), disabled is faded a
 - **Limits:** a band on the slightly darker `canvas` surface at the sidebar's top, edge to edge, no card. Closed it has one line for each account that is at 85 % or more or will run out: mark, name, and `5h 92%` or `limit Thu 07:46`. On hover or keyboard focus the same band grows over the list: the other accounts appear and each line unfolds one bar per limit with percent and time to reset. When the limits were fetched shows only after ten minutes.
 - **Sidebar bar:** at the bottom, settings and the coffee switch left, the sidebar button right.
 - **Workspace row:** top right, how long ago it was worked in (`now`, `5m`, `3h`, `2d`); after a day the row steps back slightly until pointed at, unless it is selected, working or waiting.
+- **Working workspace:** the busy dot, and a faint accent light running left to right behind the row; only the dot with reduced motion.
 - **Computer line:** chevron, status dot, name and its plus; folded it carries the badge and the busy dot.
 - **Sidebar:** full-width sections (limits, workspaces, other computers, detached, update) separated
   by 1 px lines. No cards. Rows span the whole width.
