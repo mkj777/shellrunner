@@ -123,8 +123,7 @@ public final class Phone {
     }
 
     public func leave() async throws {
-        guard let client = clients.values.first else { throw HostError.unreachable }
-        try await client.request("group.leave")
+        if let client = clients.values.first { _ = try? await client.request("group.leave", timeout: 3) }
         forget(nil)
     }
 

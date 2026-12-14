@@ -159,3 +159,4 @@
 - 2026-12-13 The device settings say again that every device needs Tailscale, the iPhone included, so it is known before pairing.
 - 2026-12-13 On Windows closing the window always asks between tray and quitting; a second start shows the waiting window (single-instance plugin, release builds only).
 - 2026-12-13 While switching accounts the host drops input to that terminal and the window covers only it; other terminals stay usable.
+- 2026-12-14 On the iPhone Leave group always works: it tells a reachable computer, and when none answers within 3 seconds the phone forgets the group on its own.

@@ -65,7 +65,7 @@ limits of my accounts.
 **Acceptance Criteria:**
 - [ ] Native Swift app; joins the group by scanning the QR code a computer shows, so no address or
       code has to be typed, sees all its computers at once and keeps its private key in the Keychain
-- [ ] Can invite another device and can leave the group; cannot remove others
+- [ ] Can invite another device and can leave the group, also when no computer can be reached; cannot remove others
 - [ ] Shows every computer as online or not reachable, with its workspaces and the status of every
       agent; waiting agents are marked
 - [ ] Shows the limits each computer sends it, updated as soon as that computer has newer ones; the

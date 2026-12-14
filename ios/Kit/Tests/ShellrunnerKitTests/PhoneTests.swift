@@ -279,6 +279,17 @@ final class PhoneTests: XCTestCase {
         XCTAssertTrue(phone.computers.isEmpty)
     }
 
+    func testLeavingWorksWhenNoComputerCanBeReached() async throws {
+        let host = try host()
+        let store = MemoryStore()
+        let phone = try await joined(to: host, store: store)
+        phone.stop()
+        try await phone.leave()
+        XCTAssertFalse(phone.isJoined)
+        XCTAssertNil(store.load())
+        XCTAssertTrue(phone.computers.isEmpty)
+    }
+
     func testARemovedPhoneIsOut() async throws {
         let host = try host()
         let store = MemoryStore()

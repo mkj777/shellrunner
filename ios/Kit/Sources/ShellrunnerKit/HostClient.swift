@@ -131,13 +131,13 @@ final class HostClient {
 
     /// The `ok` of the answer, as JSON.
     @discardableResult
-    func request(_ method: String, _ params: [String: Any] = [:]) async throws -> Data {
+    func request(_ method: String, _ params: [String: Any] = [:], timeout seconds: Int = 20) async throws -> Data {
         guard !closed else { throw HostError.unreachable }
         next += 1
         let id = next
         let body = try JSONSerialization.data(withJSONObject: ["id": id, "method": method, "params": params])
         let timeout = Task { [weak self] in
-            try await Task.sleep(for: .seconds(20))
+            try await Task.sleep(for: .seconds(seconds))
             self?.waiting.removeValue(forKey: id)?.resume(throwing: HostError.unreachable)
         }
         defer { timeout.cancel() }
