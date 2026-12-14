@@ -109,12 +109,12 @@ final class LimitTests: XCTestCase {
     func testWhenALimitResets() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let iso = { (seconds: TimeInterval) in ISO8601DateFormatter().string(from: now.addingTimeInterval(seconds)) }
-        XCTAssertEqual(LimitText.resets(nil, now: now), "")
-        XCTAssertEqual(LimitText.resets(iso(-5), now: now), "Resets soon")
-        XCTAssertEqual(LimitText.resets(iso(9 * 60), now: now), "Resets in 9 min")
-        XCTAssertEqual(LimitText.resets(iso(3 * 3600 + 5 * 60), now: now), "Resets in 3 h 5 min")
-        XCTAssertEqual(LimitText.resets(iso(2 * 86400 + 3600), now: now), "Resets in 2 d 1 h")
-        XCTAssertEqual(LimitText.resets("2027-01-15T08:09:00.123456+00:00", now: now), "Resets in 9 min")
+        XCTAssertEqual(LimitText.resetIn(nil, now: now), "")
+        XCTAssertEqual(LimitText.resetIn(iso(-5), now: now), "soon")
+        XCTAssertEqual(LimitText.resetIn(iso(9 * 60), now: now), "9m")
+        XCTAssertEqual(LimitText.resetIn(iso(3 * 3600 + 5 * 60), now: now), "3h 5m")
+        XCTAssertEqual(LimitText.resetIn(iso(2 * 86400 + 3600), now: now), "2d 1h")
+        XCTAssertEqual(LimitText.resetIn("2027-01-15T08:09:00.123456+00:00", now: now), "9m")
     }
 
     func testHowOldAValueIs() {
@@ -122,6 +122,51 @@ final class LimitTests: XCTestCase {
         let ago = { (seconds: Double) in LimitText.ago((1_800_000_000 - seconds) * 1000, now: now) }
         XCTAssertEqual(LimitText.ago(nil, now: now), "")
         XCTAssertEqual([ago(30), ago(5 * 60), ago(3 * 3600)], ["just now", "5 min ago", "3 h ago"])
+    }
+}
+
+final class AccountLineTests: XCTestCase {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func snapshot(_ name: String, used: Int, fetched: Int, resets: String = "2027-01-20T08:00:00+00:00", hidden: Bool = false) throws -> Snapshot {
+        try JSONDecoder().decode(Snapshot.self, from: Data("""
+            {"workspaces": [], "tabs": {},
+             "accounts": [{"id": ".claude", "name": "\(name)", "kind": "claude", "hidden": \(hidden)}],
+             "usage": {".claude": {"fetchedAt": \(fetched), "sevenDay": {"utilization": \(used), "resetsAt": "\(resets)"}}}}
+            """.utf8))
+    }
+
+    func testASharedAccountIsListedOnceWithItsNewestValues() throws {
+        let lines = AccountLine.merged(
+            [("a", try snapshot("Claude 1", used: 40, fetched: 1)), ("b", try snapshot("Claude 1", used: 90, fetched: 2))], now: now)
+        XCTAssertEqual(lines.map(\.computer), ["b"])
+        XCTAssertEqual(lines[0].near, ["7d 90%"])
+    }
+
+    func testDifferentAccountsStayApartAndHiddenOnesAreLeftOut() throws {
+        let lines = AccountLine.merged(
+            [
+                ("a", try snapshot("Claude 1", used: 10, fetched: 1)),
+                ("b", try snapshot("Claude 1", used: 10, fetched: 1, resets: "2027-01-22T08:00:00+00:00")),
+                ("c", try snapshot("Claude 2", used: 10, fetched: 1, hidden: true)),
+            ], now: now)
+        XCTAssertEqual(lines.map(\.computer), ["a", "b"])
+        XCTAssertEqual(lines[0].near, [])
+        XCTAssertNil(lines[0].tight)
+    }
+
+    func testForecastAndAgeAsTheDesktopWritesThem() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let text = { (level: String, at: Double?) in
+            LimitText.forecast(Forecast(text: "", at: at, level: level), now: self.now, calendar: calendar)
+        }
+        XCTAssertEqual(text("green", nil), "lasts to reset")
+        XCTAssertEqual(text("red", nil), "limit hit")
+        XCTAssertEqual(text("amber", 1_800_000_600), "limit at 08:10")
+        XCTAssertEqual(text("amber", 1_800_086_400), "limit Sat 08:00")
+        let ages = [0.0, 300, 7200, 200_000].map { LimitText.age(1_800_000_000 - $0, now: now) }
+        XCTAssertEqual(ages, ["now", "5m", "2h", "2d"])
     }
 }
 

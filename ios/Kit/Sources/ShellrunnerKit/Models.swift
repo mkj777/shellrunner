@@ -6,6 +6,9 @@ public struct Workspace: Decodable, Equatable, Sendable, Identifiable {
     public var account: String
     public var waiting: Int
     public var busy: Bool
+    public var repos: [String]?
+    /// When it was last worked in, in seconds.
+    public var used: Double?
     var root: Node
 
     /// Its tabs in the order the computer shows them.
@@ -53,6 +56,7 @@ public struct Account: Decodable, Equatable, Sendable, Identifiable {
     public var kind: String
     public var hidden: Bool
     public var subscription: String?
+    public var forecast: Forecast?
 }
 
 public struct Window: Decodable, Equatable, Sendable {
@@ -70,7 +74,7 @@ public struct Usage: Decodable, Equatable, Sendable {
     public var loading: Bool?
 }
 
-/// The host's estimate for all accounts together.
+/// Whether an account's weekly limit lasts until it resets.
 public struct Forecast: Decodable, Equatable, Sendable {
     public var text: String
     public var at: Double?
@@ -83,7 +87,6 @@ public struct Snapshot: Decodable, Equatable, Sendable {
     public var tabs: [String: Tab]
     public var accounts: [Account]
     public var usage: [String: Usage]
-    public var forecast: Forecast?
 
     public func workspace(of tab: String) -> Workspace? {
         workspaces.first { $0.tabIds.contains(tab) }
