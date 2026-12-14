@@ -131,12 +131,7 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: (e: React.Pointe
         workspaceMenu(ws);
       }}
     >
-      {ws.busy && (
-        <>
-          <span data-sweep aria-hidden className="runner hidden motion-safe:block motion-safe:animate-runner" />
-          <StatusDot tone="busy" />
-        </>
-      )}
+      {ws.busy && <span data-sweep role="img" aria-label="Working" className="runner motion-safe:animate-runner" />}
       {renaming?.kind === "ws" && renaming.id === ws.id ? (
         <RenameInput
           className="text-lg"
