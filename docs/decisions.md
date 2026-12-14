@@ -165,3 +165,4 @@
 - 2026-12-14 The sidebar forecasts each account by itself instead of all together, so it says which one runs out when; the iPhone still shows the joint forecast.
 - 2026-12-14 A workspace counts as worked in when the user types there or an agent works, not when it is only looked at; tabs from before take their agent's transcript time.
 - 2026-12-14 The iPhone lists the limits once for all computers (same kind and name is one account) and shows each workspace as a block with its terminals under it.
+- 2026-12-14 The buttons in the sidebar bar are `md` on macOS too; `xs` is only for the bar of the window buttons, at the bottom they sat squeezed into the corner.

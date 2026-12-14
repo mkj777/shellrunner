@@ -33,7 +33,6 @@ import { syncBrowsers } from "../browser/BrowserView";
 import { listMenu, workspaceMenu } from "../workspaces/menus";
 import { AccountLimits } from "./AccountLimits";
 
-const BAR_BUTTON = isMac ? "xs" : "md";
 const ROW = "group flex min-h-9 w-full items-center gap-2 pr-2 pl-3";
 
 const RowAction = ({ children }: { children: ReactNode }) => <span className="hidden group-focus-within:flex group-hover:flex">{children}</span>;
@@ -351,10 +350,10 @@ export function Sidebar() {
       <Detached />
       <UpdateBar />
       <div data-sidebar-bar className="flex h-titlebar shrink-0 items-center gap-1 border-t border-line px-2">
-        <IconButton label="Settings" icon={Settings} size={BAR_BUTTON} tipSide="top" onClick={openSettings} />
+        <IconButton label="Settings" icon={Settings} tipSide="top" onClick={openSettings} />
         <SleepSwitch />
         <div className="flex-1" />
-        <IconButton label="Sidebar" icon={PanelLeft} size={BAR_BUTTON} tipSide="top" onClick={toggleSidebar} />
+        <IconButton label="Sidebar" icon={PanelLeft} tipSide="top" onClick={toggleSidebar} />
       </div>
       <div className="absolute top-0 -right-1 layer-handle h-full w-1.5 cursor-col-resize" onPointerDown={resize} />
     </aside>
