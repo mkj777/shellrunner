@@ -18,7 +18,7 @@ const OPEN_ONLY = "hidden group-hover:inline group-has-[:focus-visible]:inline";
 const CLOSED_ONLY = "group-hover:hidden group-has-[:focus-visible]:hidden";
 const STALE = 10 * 60_000;
 // Heights of the closed limits, which the list below keeps free.
-const [HEADER, ROW, FOOT] = [36, 28, 4];
+const [HEADER, ROW, FOOT] = [36, 28, -6];
 
 function Limit({ label, window }: { label: string; window: UsageWindow | null | undefined }) {
   const pct = window?.utilization == null ? null : Math.round(window.utilization);
@@ -125,7 +125,7 @@ export function AccountLimits() {
           <span className="flex-1 label-mono">Limits</span>
           <Icon node={ChevronDown} size={12} className="shrink-0 text-ink-muted group-hover:rotate-180" />
         </div>
-        <div className={cn(closed > 0 && "pb-[4px]")}>
+        <div className={cn(closed > 0 ? "-mt-[10px] pb-[4px]" : "group-hover:-mt-[10px] group-hover:pb-[4px] group-has-[:focus-visible]:-mt-[10px]")}>
           {shown.map((a) => (
             <AccountRow key={a.id} account={a} usage={host.usage[a.id]} />
           ))}
