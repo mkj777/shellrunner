@@ -43,6 +43,7 @@
   --animate-cover-in: cover-in 180ms ease-out;
   --animate-cursor: cursor-blink 1s steps(1) infinite;
   --animate-run: run 1.2s ease-in-out infinite;
+  --animate-runner: runner 2.2s cubic-bezier(0.5, 0.1, 0.35, 1) infinite;
 
   @keyframes cover-in {
     from {
@@ -62,6 +63,24 @@
       transform: translateX(300%);
     }
   }
+  @keyframes runner {
+    from {
+      transform: translateX(-100%);
+    }
+    90%,
+    to {
+      transform: translateX(100%);
+    }
+  }
+}
+
+/* A soft light that runs through its row, brighter towards its front. */
+@utility runner {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 4%, transparent) 35%, color-mix(in srgb, var(--accent) 17%, transparent) 72%, transparent);
 }
 
 @utility label-mono {

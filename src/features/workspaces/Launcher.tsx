@@ -1,9 +1,10 @@
-import { Folder, FolderOpen, GitBranch, SquareTerminal } from "lucide";
+import { Folder, FolderOpen, GitBranch, Globe, SquareTerminal } from "lucide";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { closeLauncher, newWorkspace, pickFolder, request } from "../../app/commands";
+import { claudeAccounts, closeLauncher, newWorkspace, pickFolder, request } from "../../app/commands";
 import { ago } from "../../domain/limits";
 import type { Recent } from "../../domain/types";
 import { GithubMark } from "../../ui/brand/GithubMark";
+import { ProviderIcon } from "../../ui/brand/ProviderIcon";
 import { Icon } from "../../ui/Icon";
 import { SectionLabel } from "../../ui/Parts";
 
@@ -44,14 +45,24 @@ export function Launcher() {
     all[(all.indexOf(document.activeElement as HTMLButtonElement) + step + all.length) % all.length]?.focus();
   };
   const open = (cwd?: string) => newWorkspace({ cwd });
+  const accounts = claudeAccounts();
 
   return (
     <div ref={box} tabIndex={-1} data-launcher role="dialog" aria-label="New workspace" className="absolute inset-0 layer-notice overflow-y-auto scroll-thin bg-canvas" onKeyDown={keys}>
       <div className="mx-auto flex w-full max-w-[560px] flex-col gap-5 px-5 py-10">
         <div>
           <Choice mark={<Icon node={SquareTerminal} />} name="Terminal" detail="An empty terminal" meta="Enter" autoFocus onClick={() => open()} />
+          <Choice mark={<Icon node={Globe} />} name="Browser" detail="A workspace that starts with a web page" onClick={() => newWorkspace({ kind: "browser" })} />
           <Choice mark={<Icon node={FolderOpen} />} name="Open folder…" onClick={() => pickFolder()} />
         </div>
+        {accounts.length > 1 && (
+          <section data-accounts>
+            <SectionLabel className="px-3 pb-1">Terminal on an account</SectionLabel>
+            {accounts.map((a) => (
+              <Choice key={a.id} mark={<ProviderIcon provider="claude" />} name={a.name} meta={a.subscription ?? undefined} onClick={() => newWorkspace({ account: a.id })} />
+            ))}
+          </section>
+        )}
         {SECTIONS.map(([kind, title]) => {
           const entries = recent.filter((r) => r.kind === kind).slice(0, SHOWN);
           if (!entries.length) return null;

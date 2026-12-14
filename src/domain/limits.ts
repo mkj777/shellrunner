@@ -1,3 +1,4 @@
+import type { Forecast } from "./types";
 export type Level = "ok" | "warn" | "danger";
 
 export function level(pct: number): Level {
@@ -15,27 +16,35 @@ export function ago(ts?: number | null): string {
   return `${Math.floor(m / 1440)} d ago`;
 }
 
+/** How long ago a moment given in seconds was, as short as it gets. */
+export function age(at: number): string {
+  const m = Math.floor((Date.now() / 1000 - at) / 60);
+  if (m < 1) return "now";
+  if (m < 60) return `${m}m`;
+  return m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
+}
+
+/** How long until a window resets, as short as it gets. */
 export function resetIn(iso: string | null): string {
   if (!iso) return "";
   const ms = new Date(iso).getTime() - Date.now();
-  if (!(ms > 0)) return "Resets soon";
+  if (!(ms > 0)) return "soon";
   const min = Math.round(ms / 60_000);
   const d = Math.floor(min / 1440);
   const h = Math.floor((min % 1440) / 60);
   const m = min % 60;
-  if (d > 0) return `Resets in ${d} d ${h} h`;
-  if (h > 0) return `Resets in ${h} h ${m} min`;
-  return `Resets in ${m} min`;
+  if (d > 0) return `${d}d ${h}h`;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
 /** A moment given in seconds, as day and time. */
 export const when = (at: number) => new Date(at * 1000).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 
-/** The forecast sentence, with the moment it names. */
-export function forecastText(text: string, at: number | null): string {
-  if (!at) return text;
+/** An account's weekly forecast, short enough to stand beside its name. */
+export function forecastText({ level, at }: Forecast): string {
+  if (!at) return level === "green" ? "lasts to reset" : "limit hit";
   const d = new Date(at * 1000);
   const sameDay = d.toDateString() === new Date().toDateString();
   const time = d.toLocaleString("en-GB", sameDay ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", hour: "2-digit", minute: "2-digit" });
-  return `${text} ${time.replace(",", "")}`;
+  return `limit ${sameDay ? "at " : ""}${time.replace(",", "")}`;
 }

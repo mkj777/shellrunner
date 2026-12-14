@@ -181,6 +181,12 @@ async fn limits_show_without_setup_and_requests_stay_in_budget() {
         s["forecast"]["text"],
         "You will have room to spare until your reset"
     );
+    for account in s["accounts"].as_array().unwrap() {
+        assert_eq!(
+            account["forecast"]["text"], "You will have room to spare until your reset",
+            "each account has its own: {account}"
+        );
+    }
     let count = || seen.lock().unwrap().len();
     let after_start = count();
     for _ in 0..3 {

@@ -14,7 +14,7 @@ const OFF = isMac
   ? "Keep awake with the lid closed and the screen on and unlocked (asks for your password). Off, the Mac sleeps by its own settings"
   : "Keep the computer awake and its screen on, also with the window closed";
 
-const CoffeeButton = ({ on, toggle }: { on: boolean; toggle: () => void }) => <IconButton label={on ? ON : OFF} icon={Coffee} size="xs" aria-pressed={on} className={cn(on && "text-accent! hover:text-accent-hover!")} onClick={toggle} />;
+const CoffeeButton = ({ on, toggle }: { on: boolean; toggle: () => void }) => <IconButton label={on ? ON : OFF} icon={Coffee} size={isMac ? "xs" : "md"} tipSide="top" aria-pressed={on} className={cn(on && "text-accent! hover:text-accent-hover!")} onClick={toggle} />;
 
 function MacSwitch() {
   const [on, setOn] = useState(false);

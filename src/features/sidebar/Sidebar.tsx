@@ -1,11 +1,12 @@
-import { ChevronDown, PanelLeft, Pin, Plus, Settings, X } from "lucide";
-import { Fragment, useState, type ReactNode } from "react";
+import { ChevronDown, ChevronRight, PanelLeft, Pin, Plus, Settings, X } from "lucide";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
   activate,
   activeWs,
   closeTab,
   closeWorkspace,
   finishRename,
+  fold,
   openLauncher,
   newWorkspaceOn,
   openSettings,
@@ -18,7 +19,7 @@ import {
 import { app, changed, keepPlace, useApp } from "../../app/store";
 import { installUpdate } from "../../app/updates";
 import { focusedPane } from "../../domain/layout";
-import { when } from "../../domain/limits";
+import { age, when } from "../../domain/limits";
 import type { Peer, Workspace } from "../../domain/types";
 import { Button, IconButton } from "../../ui/Button";
 import { cn } from "../../ui/cn";
@@ -29,7 +30,7 @@ import { Tip } from "../../ui/Tooltip";
 import { isMac } from "../../infra/platform";
 import { SleepSwitch } from "./SleepSwitch";
 import { syncBrowsers } from "../browser/BrowserView";
-import { listMenu, newWorkspaceMenu, workspaceMenu } from "../workspaces/menus";
+import { listMenu, workspaceMenu } from "../workspaces/menus";
 import { AccountLimits } from "./AccountLimits";
 
 const BAR_BUTTON = isMac ? "xs" : "md";
@@ -91,13 +92,13 @@ function drag(e: React.PointerEvent<HTMLElement>, ws: Workspace, mark: (before: 
   window.addEventListener("pointercancel", end);
 }
 
-function Row({ active, children, ...props }: { active?: boolean; children: ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
+function Row({ active, className, children, ...props }: { active?: boolean; children: ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       {...props}
       tabIndex={0}
       data-active={active || undefined}
-      className={cn(ROW, "focus-ring", active ? "cursor-bar bg-selected font-medium" : "hover:bg-hover")}
+      className={cn(ROW, "focus-ring", active ? "cursor-bar bg-selected font-medium" : "hover:bg-hover", className)}
       onKeyDown={(e) => {
         if (e.key !== "Enter" || e.target !== e.currentTarget) return;
         e.preventDefault();
@@ -111,9 +112,13 @@ function Row({ active, children, ...props }: { active?: boolean; children: React
 
 function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: (e: React.PointerEvent<HTMLDivElement>) => void }) {
   const { place, renaming } = useApp();
+  const active = ws.id === place.active;
+  const stale = !active && !ws.busy && !ws.waiting && !!ws.used && Date.now() / 1000 - ws.used > 86_400;
   return (
     <Row
-      active={ws.id === place.active}
+      active={active}
+      data-stale={stale || undefined}
+      className={cn(stale && "opacity-70 hover:opacity-100 focus-within:opacity-100", ws.busy && "relative isolate overflow-hidden")}
       data-ws={ws.id}
       data-movable={onDrag ? true : undefined}
       onPointerDown={onDrag}
@@ -126,7 +131,7 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: (e: React.Pointe
         workspaceMenu(ws);
       }}
     >
-      {ws.busy && <StatusDot tone="busy" />}
+      {ws.busy && <span data-sweep role="img" aria-label="Working" className="runner motion-safe:animate-runner" />}
       {renaming?.kind === "ws" && renaming.id === ws.id ? (
         <RenameInput
           className="text-lg"
@@ -143,6 +148,11 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: (e: React.Pointe
             {ws.name}
           </span>
           <Subtext repos={ws.repos ?? []} />
+        </span>
+      )}
+      {ws.used && (
+        <span data-used className="shrink-0 self-start pt-1.5 font-mono text-micro font-normal text-ink-faint">
+          {age(ws.used)}
         </span>
       )}
       {ws.pinned && (
@@ -169,28 +179,52 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: (e: React.Pointe
   );
 }
 
-function PeerHeader({ peer }: { peer: Peer }) {
+/** A computer's line: folds its workspaces away, and keeps saying what needs the user while they are. */
+function ComputerRow({ id, name, online, workspaces, children }: { id: string; name: string; online: boolean; workspaces: Workspace[]; children: ReactNode }) {
+  const { place } = useApp();
+  const folded = place.collapsed.includes(id);
+  const waiting = workspaces.reduce((n, w) => n + w.waiting, 0);
+  return (
+    <div className="flex h-8 items-center gap-2 pr-2 pl-2">
+      <button type="button" aria-expanded={!folded} className="flex min-w-0 flex-1 items-center gap-2 self-stretch text-left focus-ring" onClick={() => fold(id)}>
+        <Icon node={folded ? ChevronRight : ChevronDown} size={12} />
+        <StatusDot tone={online ? "ok" : "off"} />
+        <span className="label-mono min-w-0 flex-1 truncate">{name}</span>
+      </button>
+      {folded && workspaces.some((w) => w.busy) && <StatusDot tone="busy" />}
+      {folded && waiting > 0 && <Badge>{waiting}</Badge>}
+      {children}
+    </div>
+  );
+}
+
+function PeerHeader({ peer, workspaces }: { peer: Peer; workspaces: Workspace[] }) {
   const seen = peer.lastSeen ? `, last seen ${when(peer.lastSeen)}` : "";
   const status = peer.online ? "Online" : `Offline${seen}${peer.error ? ` (${peer.error})` : ""}`;
   return (
     <Tip label={status} side="right">
-      <div data-peer={peer.id} data-online={peer.online || undefined} data-status={status} className="flex h-8 items-center gap-2 border-t border-line pr-2 pl-3">
-        <StatusDot tone={peer.online ? "ok" : "off"} />
-        <span className="label-mono min-w-0 flex-1 truncate">{peer.name}</span>
-        {peer.online ? (
-          <IconButton label="New workspace there" icon={Plus} size="xs" tip={false} onClick={() => newWorkspaceOn(peer.id)} />
-        ) : (
-          <span className="font-mono text-micro text-ink-faint">offline</span>
-        )}
+      <div data-peer={peer.id} data-online={peer.online || undefined} data-status={status} className="border-t border-line">
+        <ComputerRow id={peer.id} name={peer.name} online={peer.online} workspaces={workspaces}>
+          {peer.online ? (
+            <IconButton label="New workspace there" icon={Plus} size="xs" tip={false} onClick={() => newWorkspaceOn(peer.id)} />
+          ) : (
+            <span className="font-mono text-micro text-ink-faint">offline</span>
+          )}
+        </ComputerRow>
       </div>
     </Tip>
   );
 }
 
 function WorkspaceList() {
-  const { host } = useApp();
+  const { host, place } = useApp();
   const [drop, setDrop] = useState<string | null>(null);
   const own = host?.workspaces.filter((w) => !w.peer) ?? [];
+  const [, setMinute] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setMinute((m) => m + 1), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   return (
     <nav
       aria-label="Workspaces"
@@ -201,30 +235,32 @@ function WorkspaceList() {
         listMenu();
       }}
     >
-      {host?.computer && host.peers.length > 0 && (
-        <div data-own-computer className="flex h-8 items-center gap-2 pr-2 pl-3">
-          <StatusDot tone="ok" />
-          <span className="label-mono min-w-0 flex-1 truncate">{host.computer}</span>
+      <div data-own-computer>
+        <ComputerRow id="self" name={host?.computer || "This computer"} online workspaces={own}>
+          <IconButton label="New workspace" icon={Plus} size="xs" tip={false} onClick={openLauncher} />
+        </ComputerRow>
+      </div>
+      {!place.collapsed.includes("self") && (
+        <div>
+          {own.map((ws, i) => (
+            <Fragment key={ws.id}>
+              {i > 0 && own[i - 1].pinned && !ws.pinned && <hr className="m-0 border-0 border-t border-line" />}
+              {drop === ws.id && <DropLine />}
+              <WorkspaceRow ws={ws} onDrag={(e) => drag(e, ws, setDrop)} />
+            </Fragment>
+          ))}
+          {drop === "" && <DropLine />}
         </div>
       )}
-      {own.map((ws, i) => (
-        <Fragment key={ws.id}>
-          {i > 0 && own[i - 1].pinned && !ws.pinned && <hr className="m-0 border-0 border-t border-line" />}
-          {drop === ws.id && <DropLine />}
-          <WorkspaceRow ws={ws} onDrag={(e) => drag(e, ws, setDrop)} />
-        </Fragment>
-      ))}
-      {drop === "" && <DropLine />}
-      {host?.peers.map((peer) => (
-        <Fragment key={peer.id}>
-          <PeerHeader peer={peer} />
-          {host.workspaces
-            .filter((w) => w.peer === peer.id)
-            .map((ws) => (
-              <WorkspaceRow key={ws.id} ws={ws} />
-            ))}
-        </Fragment>
-      ))}
+      {host?.peers.map((peer) => {
+        const theirs = host.workspaces.filter((w) => w.peer === peer.id);
+        return (
+          <Fragment key={peer.id}>
+            <PeerHeader peer={peer} workspaces={theirs} />
+            {!place.collapsed.includes(peer.id) && theirs.map((ws) => <WorkspaceRow key={ws.id} ws={ws} />)}
+          </Fragment>
+        );
+      })}
     </nav>
   );
 }
@@ -309,20 +345,17 @@ export function Sidebar() {
   if (place.sidebarHidden) return null;
   return (
     <aside className="relative flex min-w-0 shrink-0 flex-col border-r border-line bg-chrome" style={{ width: place.sidebarWidth }}>
-      <div data-tauri-drag-region className="flex h-titlebar shrink-0 items-center gap-1 border-b border-line px-2 [.mac_&]:pl-[86px]">
-        <IconButton label="Sidebar" icon={PanelLeft} size={BAR_BUTTON} onClick={toggleSidebar} />
-        <span className="inline-flex items-center">
-          <IconButton label="New workspace" icon={Plus} size={BAR_BUTTON} onClick={openLauncher} />
-          <IconButton label="More options" icon={ChevronDown} size={BAR_BUTTON} iconSize={isMac ? 10 : 12} className={isMac ? "ml-0.5 w-3.5" : "-ml-1 w-4"} onClick={(e) => newWorkspaceMenu(e.currentTarget)} />
-        </span>
-        <div data-tauri-drag-region className="flex-1 self-stretch" />
-        <SleepSwitch />
-        <IconButton label="Settings" icon={Settings} size={BAR_BUTTON} onClick={openSettings} />
-      </div>
+      {isMac && <div data-tauri-drag-region className="h-titlebar shrink-0 border-b border-line" />}
       <AccountLimits />
       <WorkspaceList />
       <Detached />
       <UpdateBar />
+      <div data-sidebar-bar className="flex h-titlebar shrink-0 items-center gap-1 border-t border-line px-2">
+        <IconButton label="Settings" icon={Settings} size={BAR_BUTTON} tipSide="top" onClick={openSettings} />
+        <SleepSwitch />
+        <div className="flex-1" />
+        <IconButton label="Sidebar" icon={PanelLeft} size={BAR_BUTTON} tipSide="top" onClick={toggleSidebar} />
+      </div>
       <div className="absolute top-0 -right-1 layer-handle h-full w-1.5 cursor-col-resize" onPointerDown={resize} />
     </aside>
   );

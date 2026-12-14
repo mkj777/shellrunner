@@ -323,6 +323,26 @@ disturb it, so a key pressed by accident does not break the resume.
 - [ ] A question only the user can answer, such as trusting the folder, is not covered
 - [ ] Checks pass
 
+#### US-050: Computers fold away and the sidebar's buttons sit at the bottom
+**Description:** As a user, I want each computer's line to hold what belongs to it and the rest out of
+the way.
+
+**Acceptance Criteria:**
+- [ ] A click on a computer's line folds its workspaces away and back; folded, it still shows what waits or works
+- [ ] This computer's plus sits in its line, as with other computers, also without any other computer
+- [ ] Plus offers a browser next to the terminal
+- [ ] Settings and the coffee switch are at the bottom left, the sidebar button at the bottom right
+- [ ] Checks pass
+
+#### US-051: Workspaces say when they were last worked in
+**Description:** As a user, I want to see which workspaces I am busy with.
+
+**Acceptance Criteria:**
+- [ ] Each workspace shows how long ago someone typed or an agent worked in it
+- [ ] One untouched for a day steps back; selected, working and waiting ones never do
+- [ ] A light runs behind a workspace while something works in it
+- [ ] Checks pass
+
 ## 4. Functional Requirements
 
 | ID | Requirement |
@@ -346,6 +366,8 @@ disturb it, so a key pressed by accident does not break the resume.
 | FR-44 | The app says what is missing for PowerShell 7 and Tailscale where it is set up |
 | FR-45 | On Windows closing the window asks between the tray and quitting completely |
 | FR-46 | A terminal that is switching accounts is covered and takes no input |
+| FR-47 | Computers in the sidebar fold away; plus sits in the computer's line and offers a browser |
+| FR-48 | Workspaces show their last work and step back after a day without |
 | FR-36 | Every window shows each terminal as the host has it, through every change of size |
 
 ## 5. Non-Goals
