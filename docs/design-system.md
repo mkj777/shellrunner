@@ -74,7 +74,7 @@ cursor bar, keyboard focus is a lime outline (`focus-ring`), disabled is faded a
 - **Switching accounts:** only the switching terminal is covered, fading in: the brand mark with a blinking cursor, the account's name and a thin accent bar running; still with reduced motion.
 - **Limits:** a band on the slightly darker `canvas` surface at the sidebar's top, edge to edge, no card; on hover or keyboard focus it continues over the list in the same surface. Closed it names what is at 85 % or more. The weekly forecast is one line per account, naming it.
 - **Sidebar bar:** at the bottom, settings and the coffee switch left, the sidebar button right.
-- **Workspace row:** top right, how long ago it was worked in (`now`, `5m`, `3h`, `2d`); after a day the row is at half strength until pointed at, unless it is selected, working or waiting.
+- **Workspace row:** top right, how long ago it was worked in (`now`, `5m`, `3h`, `2d`); after a day the row steps back slightly until pointed at, unless it is selected, working or waiting.
 - **Computer line:** chevron, status dot, name and its plus; folded it carries the badge and the busy dot.
 - **Sidebar:** full-width sections (limits, workspaces, other computers, detached, update) separated
   by 1 px lines. No cards. Rows span the whole width.
