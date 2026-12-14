@@ -14,7 +14,7 @@ concurrency:
 jobs:
   testflight:
     if: vars.IOS_TESTFLIGHT == 'on'
-    runs-on: macos-latest
+    runs-on: xcode-27
     environment: release
     env:
       KEY_ID: ${{ secrets.APPLE_API_KEY }}
