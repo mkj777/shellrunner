@@ -460,7 +460,7 @@ impl Core {
         }
     }
 
-    fn visible_accounts(&self) -> impl Iterator<Item = &crate::accounts::Account> {
+    pub(super) fn visible_accounts(&self) -> impl Iterator<Item = &crate::accounts::Account> {
         self.accounts
             .iter()
             .filter(|a| !self.settings.hidden_accounts.contains(&a.id))

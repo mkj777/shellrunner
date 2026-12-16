@@ -245,6 +245,11 @@ fn agent_tools() -> Value {
             }
         },
         {
+            "name": "account_limits",
+            "description": "The usage limits of every Claude and Codex account on this computer: percent used and time to reset of the 5-hour, the 7-day and (for plans that have one) the monthly window, the weekly forecast (whether the week lasts until its reset), until when an account that is full stays full, and whether it may take over sessions of other accounts. Use it to decide which account has room for more agents. It never shows tokens or credentials.",
+            "inputSchema": {"type": "object", "properties": {}}
+        },
+        {
             "name": "read_messages",
             "description": "Returns messages other agents sent you that were not delivered yet.",
             "inputSchema": {"type": "object", "properties": {}}
@@ -651,6 +656,10 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                 "Sent to {}. Idle agents start on it right away, working ones get it at the end of their turn. Answers arrive as messages to you.",
                 sent.join(", ")
             ))
+        }
+        "account_limits" => {
+            let answer = ask_host("limits.list", json!({}))?;
+            serde_json::to_string_pretty(&answer).map_err(|e| e.to_string())
         }
         "read_messages" => {
             let msgs = bus.take_messages(me);

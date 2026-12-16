@@ -211,6 +211,37 @@ impl Core {
         Ok(out)
     }
 
+    /// The limits of every account of this computer, for agents: no tokens, no credentials.
+    fn limits_list(&self) -> Value {
+        let now = bus::now();
+        let window = |w: &Option<crate::limits::Window>| {
+            w.as_ref().map(|w| {
+                json!({"used_percent": w.utilization, "resets_at": w.resets_at, "resets_in_seconds": w.resets_in(now)})
+            })
+        };
+        let accounts: Vec<Value> = self
+            .visible_accounts()
+            .map(|a| {
+                let usage = self.usage.by_account.get(&a.id).map(|u| u.as_of(now));
+                let forecast = crate::limits::forecast(self.usage.by_account.get(&a.id).into_iter(), now);
+                json!({
+                    "account": self.settings.name_of(&a.id),
+                    "kind": a.kind,
+                    "plan": usage.as_ref().and_then(|u| u.plan.clone()).or_else(|| a.subscription.clone()),
+                    "five_hour": usage.as_ref().and_then(|u| window(&u.five_hour)),
+                    "seven_day": usage.as_ref().and_then(|u| window(&u.seven_day)),
+                    "monthly": usage.as_ref().and_then(|u| window(&u.monthly)),
+                    "weekly_forecast": forecast.map(|f| json!({"level": f.level, "text": f.text, "empty_at": f.at})),
+                    "full_until": self.usage.by_account.get(&a.id).and_then(|u| crate::limits::full_until(u, now)),
+                    "may_take_over": self.settings.takes_over(&a.id),
+                    "fetched_seconds_ago": usage.as_ref().and_then(|u| u.fetched_at).map(|t| (now - t).max(0.0) as u64),
+                    "error": usage.as_ref().and_then(|u| u.error.clone()),
+                })
+            })
+            .collect();
+        json!({"computer": self.computer_name(), "accounts": accounts})
+    }
+
     pub(super) fn snapshot(&self) -> Value {
         let tabs: serde_json::Map<String, Value> = self
             .layout
@@ -880,6 +911,7 @@ impl Core {
                 ok
             }
             "setup.status" => Ok(self.setup_status()),
+            "limits.list" => Ok(self.limits_list()),
             "desktop.status" => {
                 let (found, added) = crate::install::desktop_status();
                 Ok(json!({"found": found, "added": added}))
