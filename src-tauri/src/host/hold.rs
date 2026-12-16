@@ -71,7 +71,30 @@ impl Core {
             self.state_dirty = true;
             return;
         }
+        if !self.may_press(tab) {
+            self.cancel_held(tab);
+            self.notify(
+                Some(tab),
+                "Prompt not sent",
+                "The agent shows a question now, so the held Enter was dropped.",
+            );
+            return;
+        }
         self.send_held(tab, true);
+    }
+
+    /// Whether an Enter now still sends the prompt and cannot answer a question the agent put up since.
+    fn may_press(&self, tab: &str) -> bool {
+        let Some(term) = self.terms.get(tab) else {
+            return false;
+        };
+        let claude = self
+            .layout
+            .tabs
+            .get(tab)
+            .and_then(|t| t.agent.as_ref())
+            .is_some_and(|a| a.kind == "claude");
+        term.status != "asking" && (!claude || term.screen.input_empty().is_some())
     }
 
     /// Ends a hold, pressing the Enter unless the user took the prompt back.

@@ -266,3 +266,35 @@ async fn an_enter_on_an_empty_input_is_not_held() {
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert!(state(&mut c).await["tabs"][&tab]["held"].is_null());
 }
+
+#[tokio::test]
+async fn a_held_enter_is_dropped_when_the_agent_asks_something_meanwhile() {
+    let mut h = single_account(8);
+    h.run();
+    let mut c = h.connect().await;
+    let tab = full_claude(&h, &mut c).await;
+    type_line(&mut c, &tab, "hello").await;
+    until(&mut c, "held", |s| s["tabs"][&tab]["held"].is_number()).await;
+
+    let file = h
+        .data()
+        .join("bus-dev")
+        .join("panes")
+        .join(format!("{tab}.json"));
+    let mut pane: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    pane["status"] = json!("asking");
+    pane["asks"] = json!("permission");
+    pane["at"] = json!(pane["at"].as_f64().unwrap() + 1000.0);
+    std::fs::write(&file, pane.to_string()).unwrap();
+
+    until(&mut c, "no longer held", |s| {
+        s["tabs"][&tab]["held"].is_null()
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(
+        !text(&mut c, &tab).await.contains("GOT: hello"),
+        "the Enter must not answer the question"
+    );
+}
