@@ -267,6 +267,17 @@ fn agent_tools() -> Value {
             }
         },
         {
+            "name": "agent_details",
+            "description": "One agent in detail, where list_agents stays short: its last answer and the last prompt the user typed (both shortened), the git branch of its folder, how many files are uncommitted, how many commits are not pushed and the open pull request of the branch if the gh tool finds one. A value that cannot be found is null, never a guess.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "agent": {"type": "string", "description": "Agent id from list_agents"}
+                },
+                "required": ["agent"]
+            }
+        },
+        {
             "name": "hand_over",
             "description": "Continues this conversation on another account: once your turn ends, shellrunner stops this Claude and resumes the same session on the account with the most room, or on the named account. A Codex account gets the task with a pointer to this transcript instead (Codex cannot resume Claude sessions). Use it when your account is close to its usage limit. End your turn right after calling it.",
             "inputSchema": {
@@ -683,6 +694,18 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             let path = a.transcript.as_deref().ok_or("No transcript yet.")?;
             Ok(transcript_tail(std::path::Path::new(path), last))
         }
+        "agent_details" => {
+            let id = args["agent"].as_str().unwrap_or("");
+            let found = match find(id) {
+                Ok(a) => a.clone(),
+                Err(e) => {
+                    let agent = elsewhere(id).ok_or(e)?;
+                    let answer = ask_host("agents.read", json!({"agent": agent, "details": true}))?;
+                    return serde_json::to_string_pretty(&answer).map_err(|e| e.to_string());
+                }
+            };
+            serde_json::to_string_pretty(&agent_details(&found)).map_err(|e| e.to_string())
+        }
         "hand_over" => {
             if mine.session_id.is_none() {
                 return Err(
@@ -766,6 +789,118 @@ fn project(cwd: &str) -> Option<String> {
         }
     }
     start.file_name().map(|n| n.to_string_lossy().into_owned())
+}
+
+fn git(cwd: &str, args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(cwd)
+        .args(args)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+fn open_pull_request(cwd: &str) -> Option<Value> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let cwd = cwd.to_string();
+    std::thread::spawn(move || {
+        let out = std::process::Command::new("gh")
+            .current_dir(&cwd)
+            .args(["pr", "view", "--json", "number,title,url,state,isDraft"])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok());
+        let _ = tx.send(out);
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(6))
+        .ok()
+        .flatten()
+        .filter(|pr| pr["state"] == "OPEN")
+}
+
+/// The last answer and the last typed prompt of a transcript, shortened.
+fn last_turn(path: &std::path::Path) -> (Option<String>, Option<String>) {
+    use std::io::{Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return (None, None);
+    };
+    let size = f.seek(SeekFrom::End(0)).unwrap_or(0);
+    let _ = f.seek(SeekFrom::Start(size.saturating_sub(4_000_000)));
+    let mut buf = Vec::new();
+    let _ = f.read_to_end(&mut buf);
+    let text = String::from_utf8_lossy(&buf);
+    let (mut answer, mut prompt) = (None, None);
+    for line in text.lines() {
+        let Ok(e) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let kind = e["type"].as_str().unwrap_or("");
+        if !matches!(kind, "user" | "assistant") || e["isMeta"].as_bool() == Some(true) {
+            continue;
+        }
+        let body = match &e["message"]["content"] {
+            Value::String(s) => s.clone(),
+            Value::Array(parts) => parts
+                .iter()
+                .filter(|p| p["type"] == "text")
+                .filter_map(|p| p["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            _ => String::new(),
+        };
+        let body = body.trim();
+        if body.is_empty() {
+            continue;
+        }
+        if kind == "assistant" {
+            answer = Some(truncate(body, 600));
+        } else if typed_by_user(body) {
+            prompt = Some(truncate(body, 600));
+        }
+    }
+    (answer, prompt)
+}
+
+/// What list_agents leaves out about one agent of this computer.
+pub fn agent_details(agent: &PaneState) -> Value {
+    let (answer, prompt) = agent
+        .transcript
+        .as_deref()
+        .map(|p| last_turn(std::path::Path::new(p)))
+        .unwrap_or_default();
+    let cwd = agent
+        .cwd
+        .as_deref()
+        .filter(|c| std::path::Path::new(c).is_dir());
+    let branch = cwd
+        .and_then(|c| git(c, &["rev-parse", "--abbrev-ref", "HEAD"]))
+        .filter(|b| b != "HEAD");
+    let uncommitted = cwd
+        .and_then(|c| git(c, &["status", "--porcelain"]))
+        .map(|s| s.lines().count());
+    let unpushed = cwd
+        .and_then(|c| git(c, &["rev-list", "--count", "@{u}..HEAD"]))
+        .and_then(|n| n.parse::<u64>().ok());
+    let pr = cwd
+        .filter(|_| {
+            branch
+                .as_deref()
+                .is_some_and(|b| !matches!(b, "main" | "master"))
+        })
+        .and_then(open_pull_request);
+    json!({
+        "id": agent.pane,
+        "status": agent.status,
+        "last_answer": answer,
+        "last_prompt": prompt,
+        "branch": branch,
+        "uncommitted_files": uncommitted,
+        "unpushed_commits": unpushed,
+        "open_pull_request": pr,
+    })
 }
 
 pub fn transcript_tail(path: &std::path::Path, last: usize) -> String {

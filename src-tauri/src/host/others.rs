@@ -53,7 +53,7 @@ impl Core {
                     request,
                     asked,
                     "peer.transcript",
-                    move |pane| json!({"pane": pane, "last": params["last"]}),
+                    move |pane| json!({"pane": pane, "last": params["last"], "details": params["details"]}),
                 );
             }
         }
@@ -309,6 +309,9 @@ impl Core {
             .iter()
             .find(|a| a.pane == pane)
             .ok_or("No such agent on that computer. See list_agents.")?;
+        if method == "peer.transcript" && params["details"] == true {
+            return Ok(crate::agent_cli::agent_details(agent));
+        }
         if method == "peer.transcript" {
             let last = params["last"].as_u64().unwrap_or(10).clamp(1, 50) as usize;
             let path = agent.transcript.as_deref().ok_or("No transcript yet.")?;

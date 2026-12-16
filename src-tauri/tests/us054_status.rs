@@ -108,3 +108,60 @@ async fn the_last_prompt_is_what_the_user_wrote_not_what_an_agent_put_there() {
     let a = listed(&h, &tab);
     assert_eq!(a["last_prompt"], "write the tests");
 }
+
+fn details(h: &Host, tab: &str) -> Value {
+    let answers = h.desktop(&[json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "agent_details", "arguments": {"agent": tab}}})]);
+    let text = answers[0]["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or("{}");
+    serde_json::from_str(text).unwrap_or_else(|_| panic!("{answers:?}"))
+}
+
+#[tokio::test]
+async fn the_details_of_an_agent_say_branch_and_unsaved_work() {
+    let mut h = Host::dirs();
+    h.claude_account(".claude");
+    h.fake_claude();
+    let work = h.work();
+    let git = |args: &[&str]| {
+        assert!(std::process::Command::new("git")
+            .arg("-C")
+            .arg(&work)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success());
+    };
+    git(&["init", "-q", "-b", "feature"]);
+    std::fs::write(std::path::Path::new(&work).join("a.txt"), "a").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "first"]);
+    std::fs::write(std::path::Path::new(&work).join("b.txt"), "b").unwrap();
+    std::fs::write(std::path::Path::new(&work).join("a.txt"), "changed").unwrap();
+    h.run();
+    let mut c = h.connect().await;
+    c.request("setup.consent", json!({"allowTools": false}))
+        .await
+        .unwrap();
+    let (_, tab) = workspace(&h, &mut c).await;
+    type_line(&mut c, &tab, "claude").await;
+    expect_text(&mut c, &tab, "FAKE CLAUDE READY").await;
+    type_line(&mut c, &tab, "build the thing").await;
+    agent_is(&h, &tab, "the prompt", |a| {
+        a["last_prompt"] == "build the thing"
+    })
+    .await;
+
+    let d = details(&h, &tab);
+    assert_eq!(d["branch"], "feature");
+    assert_eq!(d["uncommitted_files"], 2);
+    assert!(
+        d["unpushed_commits"].is_null(),
+        "no upstream: unknown, not 0"
+    );
+    assert!(d["open_pull_request"].is_null());
+    assert!(d["last_prompt"].is_string());
+}
