@@ -175,3 +175,4 @@
 - 2026-12-16 An agent can stop, rename and ask to close another one, but only the user closes: the request shows Close and Keep in the window and nothing else touches the agent's folder.
 - 2026-12-16 `start_agent` with a worktree makes a new branch next to the repository and fails on an existing branch or folder instead of reusing it.
 - 2026-12-16 What an agent waits for comes from Claude's Notification hook only; Codex says nothing, so list_agents leaves it unknown instead of guessing.
+- 2026-12-16 A message for Codex is typed only into its input box shown empty on the screen and its Enter waits while none shows, because typed into an open approval it answered the approval.
