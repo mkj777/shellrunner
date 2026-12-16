@@ -17,6 +17,10 @@ pub fn run(args: &[String]) -> i32 {
             mcp();
             0
         }
+        Some("gate") => {
+            gate();
+            0
+        }
         Some("install") => {
             for line in crate::install::install(true) {
                 println!("{line}");
@@ -46,6 +50,55 @@ fn here() -> Option<(Bus, String)> {
         let pane = bus.pane_of(&ancestors)?;
         Some((bus, pane))
     })
+}
+
+/// The commit a folder's branch is at, read without running anything of the repository.
+fn head_of(cwd: &str) -> Option<String> {
+    let mut git = std::process::Command::new("git");
+    git.args(["-c", "core.fsmonitor=false", "-C", cwd, "rev-parse", "HEAD"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        git.creation_flags(0x0800_0000);
+    }
+    let out = git.output().ok().filter(|o| o.status.success())?;
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|h| !h.is_empty())
+}
+
+/// The PreToolUse hook of an agent the chef steers: what reaches beyond the computer runs
+/// only when the user approved exactly that command; anything else is put on the user's list.
+fn gate() {
+    let mut input = String::new();
+    if std::io::stdin().read_to_string(&mut input).is_err() {
+        return;
+    }
+    let Ok(data) = serde_json::from_str::<Value>(&input) else {
+        return;
+    };
+    let command = data["tool_input"]["command"].as_str().unwrap_or("");
+    if crate::levels::gated(command).is_none() {
+        return;
+    }
+    let cwd = data["cwd"].as_str().unwrap_or("").to_string();
+    let pane = here().map(|(_, pane)| pane).unwrap_or_default();
+    let answer = ask_host(
+        "approvals.gate",
+        json!({"pane": pane, "command": command, "cwd": cwd, "head": head_of(&cwd),
+            "description": data["tool_input"]["description"]}),
+    );
+    let (decision, reason) = match answer {
+        Ok(a) if a["decision"] == "none" => return,
+        Ok(a) => (
+            if a["decision"] == "allow" { "allow" } else { "deny" },
+            a["reason"].as_str().unwrap_or("").to_string(),
+        ),
+        Err(e) => ("deny", format!("shellrunner could not check this ({e}); it needs the user's approval. Nothing was queued.")),
+    };
+    println!(
+        "{}",
+        json!({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+            "permissionDecision": decision, "permissionDecisionReason": reason}})
+    );
 }
 
 fn env(name: &str) -> Option<String> {
@@ -285,10 +338,47 @@ fn agent_tools() -> Value {
                     "tools": {"type": "array", "items": {"type": "string"}, "description": "For lite: limits the built-in tools (claude --tools), e.g. [\"Read\", \"Grep\", \"Bash\"]"},
                     "name": {"type": "string", "description": "Name of the new workspace"},
                     "subscribe": {"type": "boolean", "description": "Subscribe to the new agent (see subscribe) once, for all events"},
-                    "level": {"type": "integer", "minimum": 1, "maximum": 5, "description": "Only for the session the user chose as chef: what the new agent may do. 1 read, 2 build (files, tests, local commits), 3 deliver (also push feature branches, open pull requests), 4 publish (also merge with green checks, tag, release), 5 everything Claude Code lets through. Default 3; never above the ceiling the user set for the project, whatever you ask for."},
+                    "level": {"type": "integer", "minimum": 1, "maximum": 2, "description": "1 read only, 2 build (files, tests, local commits). Agents the chef starts get 2 by default; pushes, pull requests, merges and releases of such agents always wait for the user's approval."},
                     "worktree": {"type": "string", "description": "A new branch name: the agent then works in its own git worktree of the folder's repository on that new branch, next to the repository, so it cannot disturb the work there. It fails if the branch or the worktree folder exists; nothing is ever overwritten or deleted."}
                 },
                 "required": ["task"]
+            }
+        },
+        {
+            "name": "request_approval",
+            "description": "Ask the user, through shellrunner, to approve what you may not do yourself (push, pull request, merge, tag, release, or anything the safety checks block). One request for related steps. Then go on with the rest and end your turn: a message brings the decision. Run approved commands exactly as written here.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "description": "What happens, in a few words, e.g. \"Merge #31, tag v0.4.13, release\""},
+                    "commands": {"type": "array", "items": {"type": "string"}, "description": "The exact commands you will run, in order"},
+                    "reason": {"type": "string", "description": "One sentence: why, and what it is for"},
+                    "ci": {"type": "string", "description": "For merges and releases: the state of the checks"}
+                },
+                "required": ["action", "commands", "reason"]
+            }
+        },
+        {
+            "name": "approvals",
+            "description": "Chef only: list the approvals your agents wait for (id, agent, project, action, commands, reason), or deny some with the user's reason. Explain them to the user; only the user decides.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "deny": {"type": "array", "items": {"type": "string"}, "description": "Ids the user said no to"},
+                    "reason": {"type": "string", "description": "The user's reason for the no"}
+                }
+            }
+        },
+        {
+            "name": "approve",
+            "description": "Chef only: pass on the user's yes to approvals. Claude Code shows this call to the user, who confirms it. Give each id with its commands exactly as listed, so the user sees what runs.",
+            "_meta": {"anthropic/requiresUserInteraction": true},
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "approvals": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}, "description": "Id to its commands, e.g. {\"A3\": [\"git push origin feat/x\"]}"}
+                },
+                "required": ["approvals"]
             }
         },
         {
@@ -752,6 +842,36 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                 return Ok(answer["summary"].as_str().unwrap_or("").to_string());
             }
             serde_json::to_string_pretty(&answer).map_err(|e| e.to_string())
+        }
+        "request_approval" => {
+            let cwd = std::env::current_dir()
+                .map(|d| d.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let answer = ask_host(
+                "approvals.request",
+                json!({"pane": me, "action": args["action"], "commands": args["commands"],
+                    "reason": args["reason"], "ci": args["ci"], "cwd": cwd, "head": head_of(&cwd)}),
+            )?;
+            serde_json::to_string(&answer).map_err(|e| e.to_string())
+        }
+        "approvals" => {
+            let answer = match args["deny"].as_array().filter(|d| !d.is_empty()) {
+                Some(ids) => ask_host(
+                    "approvals.deny",
+                    json!({"pane": me, "ids": ids, "reason": args["reason"]}),
+                )?,
+                None => ask_host("approvals.list", json!({"pane": me}))?,
+            };
+            serde_json::to_string(&answer).map_err(|e| e.to_string())
+        }
+        "approve" => {
+            let given = args["approvals"].as_object().ok_or("Give the approvals.")?;
+            let ids: Vec<&String> = given.keys().collect();
+            let answer = ask_host(
+                "approvals.confirm",
+                json!({"pane": me, "ids": ids, "commands": args["approvals"]}),
+            )?;
+            serde_json::to_string(&answer).map_err(|e| e.to_string())
         }
         "read_messages" => {
             let msgs = bus.take_messages(me);

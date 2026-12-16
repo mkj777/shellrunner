@@ -275,7 +275,7 @@ impl Core {
                     "busy": term.is_some_and(|x| x.busy()),
                     "waiting": term.is_some_and(|x| x.waiting),
                     "account": t.account,
-                    "level": t.grant.as_ref().map(|g| self.level_now(g)),
+                    "level": t.grant.as_ref().map(|g| g.level),
                     "running": t.grant.as_ref().map(|g| g.running),
                     "task": t.grant.as_ref().map(|g| g.task.as_str()),
                     "switching": term.and_then(|x| x.handover.as_ref()?.switching_to()).map(|a| self.settings.name_of(a)),
@@ -882,9 +882,9 @@ impl Core {
                 self.peers_dirty = true;
                 ok
             }
-            "chef.set" | "chef.project" | "chef.revoke" | "chef.restart" | "chef.record" => {
-                self.chef_request(method, p)
-            }
+            "chef.set" | "chef.level" | "approvals.decide" => self.chef_request(method, p),
+            "approvals.gate" | "approvals.request" | "approvals.list" | "approvals.confirm"
+            | "approvals.deny" => self.agent_approvals(method, p),
             "agents.allow" => {
                 self.settings.agents_from_others = flag(p, "on");
                 self.save_settings();

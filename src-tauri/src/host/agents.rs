@@ -377,7 +377,6 @@ impl Core {
         }
         let held = match agent.kind.as_str() {
             "claude" => self.level_args(tab),
-            "codex" => Ok(self.codex_level_args(tab)),
             _ => Ok(Vec::new()),
         };
         let Some(term) = self.terms.get_mut(tab) else {
@@ -942,10 +941,10 @@ impl Core {
                 .map(|h| h.join(&to))
                 .filter(|_| to != ".codex")
                 .map(|d| d.to_string_lossy().into_owned());
-            let mut argv = vec!["codex".to_string()];
-            argv.extend(self.codex_level_args(tab));
-            argv.push(prompt);
-            ("CODEX_HOME", dir, argv)
+            if self.steered(tab) {
+                return self.end_handover(tab, Some("An agent the chef steers stays on Claude, as Codex has no approval gate in shellrunner yet."));
+            }
+            ("CODEX_HOME", dir, vec!["codex".to_string(), prompt])
         } else {
             let started = pane.transcript.as_deref().map(Path::new);
             if let Some(folder) = started.and_then(session_folder) {

@@ -1,54 +1,13 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use crate::levels;
-
-/// The chef mode: one session of the user's choice may pass rights on, up to a ceiling.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+/// The chef mode: one session of the user's choice gathers what its agents need approved.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Chef {
     pub on: bool,
     /// The terminal of the chosen session.
     pub tab: Option<String>,
-    /// The GitHub accounts whose repositories are the user's own.
-    pub owners: Vec<String>,
-    pub own: u8,
-    pub other: u8,
-    /// Ceilings of single projects, by `owner/repo` or folder.
-    pub projects: BTreeMap<String, u8>,
-    /// What the user decides at every level.
-    pub always: Vec<String>,
-}
-
-impl Default for Chef {
-    fn default() -> Self {
-        Chef {
-            on: false,
-            tab: None,
-            owners: Vec::new(),
-            own: levels::DELIVER,
-            other: levels::BUILD,
-            projects: BTreeMap::new(),
-            always: levels::always().map(str::to_owned).collect(),
-        }
-    }
-}
-
-impl Chef {
-    /// The highest level the chef may pass on in a project.
-    pub fn ceiling(&self, project: &str) -> u8 {
-        let named = |p: &&String| p.eq_ignore_ascii_case(project);
-        if let Some(key) = self.projects.keys().find(named) {
-            return self.projects[key].clamp(levels::READ, levels::ALL);
-        }
-        let owner = project
-            .split_once('/')
-            .filter(|(o, r)| !o.is_empty() && !o.contains(':') && !r.contains('/'))
-            .map(|(o, _)| o);
-        let own = owner.is_some_and(|o| self.owners.iter().any(|x| x.eq_ignore_ascii_case(o)));
-        let level = if own { self.own } else { self.other };
-        level.clamp(levels::READ, levels::ALL)
-    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -112,27 +71,5 @@ impl Settings {
             .get(id)
             .cloned()
             .unwrap_or_else(|| crate::bus::account_name(Some(id)))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_ceiling_is_the_projects_then_the_own_repositories_then_the_rest() {
-        let mut chef = Chef {
-            owners: vec!["Me".into()],
-            ..Chef::default()
-        };
-        assert!(!chef.on);
-        assert_eq!(chef.ceiling("me/app"), levels::DELIVER);
-        assert_eq!(chef.ceiling("else/app"), levels::BUILD);
-        assert_eq!(chef.ceiling("C:/work/app"), levels::BUILD);
-        assert_eq!(chef.ceiling("/home/me/app"), levels::BUILD);
-        chef.projects.insert("me/app".into(), levels::PUBLISH);
-        chef.projects.insert("else/app".into(), 99);
-        assert_eq!(chef.ceiling("Me/App"), levels::PUBLISH);
-        assert_eq!(chef.ceiling("else/app"), levels::ALL);
     }
 }

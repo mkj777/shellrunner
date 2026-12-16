@@ -1,5 +1,6 @@
 mod agents;
 mod brief;
+mod approvals;
 mod chats;
 mod chef;
 mod group;
@@ -196,6 +197,7 @@ pub struct Core {
     idle_since: Option<Instant>,
     subs: Vec<subs::Sub>,
     chef_record: Vec<chef::Entry>,
+    approvals: approvals::Book,
     /// Agents a subscription just woke: their next turn is not reported to their own watchers.
     woken: HashSet<String>,
     /// When messages were last handed to a Claude's inbox socket, by terminal.
@@ -260,6 +262,7 @@ impl Core {
             idle_since: None,
             subs: Vec::new(),
             chef_record: Core::read_record(),
+            approvals: approvals::Book::load(),
             woken: HashSet::new(),
             posted: HashMap::new(),
             sent: HashMap::new(),
@@ -594,6 +597,7 @@ impl Core {
     /// Takes a tab out of the layout and ends its shell.
     fn drop_tab(&mut self, id: &str) {
         self.forget_level(id);
+        self.drop_approvals_of(id);
         if self.settings.chef.tab.as_deref() == Some(id) {
             self.settings.chef.tab = None;
             self.save_settings();

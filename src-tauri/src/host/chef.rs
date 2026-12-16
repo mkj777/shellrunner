@@ -1,16 +1,15 @@
-//! The chef: the one session that may pass rights on to other agents, up to the user's ceiling.
+//! The chef: the one session that starts and steers agents and gathers what they need approved.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-use super::{state_file, Core, Msg};
+use super::{state_file, Core};
 use crate::bus;
 use crate::levels;
 use crate::model::Grant;
 
 const KEPT: usize = 500;
-const USUAL: u8 = levels::DELIVER;
 
 /// One line of the record: who decided what about whom.
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -24,12 +23,6 @@ pub struct Entry {
     pub what: String,
 }
 
-#[derive(Debug)]
-pub(super) struct Passed {
-    pub level: u8,
-    pub note: Option<String>,
-}
-
 fn record_file() -> PathBuf {
     state_file("chef-record.json")
 }
@@ -40,6 +33,9 @@ fn settings_file(tab: &str) -> PathBuf {
 
 /// What a folder counts as: its GitHub repository, else the root of its project, else itself.
 pub(super) fn project_of(folder: &str) -> String {
+    if folder.is_empty() {
+        return String::new();
+    }
     match crate::repo::project(Path::new(folder)) {
         Some((_, Some(repo))) => repo,
         Some((root, None)) => root.to_string_lossy().replace('\\', "/"),
@@ -47,29 +43,8 @@ pub(super) fn project_of(folder: &str) -> String {
     }
 }
 
-fn level_of(v: &Value) -> Result<u8, String> {
-    v.as_u64()
-        .filter(|n| (levels::READ.into()..=levels::ALL.into()).contains(n))
-        .map(|n| n as u8)
-        .ok_or_else(|| "A level is a number from 1 to 5".into())
-}
-
-/// The GitHub account that `gh` is signed in with; it answers with the name only.
-fn github_account() -> Option<String> {
-    let mut gh = std::process::Command::new("gh");
-    gh.args(["config", "get", "user", "-h", "github.com"]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        gh.creation_flags(0x0800_0000);
-    }
-    let out = gh.output().ok().filter(|o| o.status.success())?;
-    let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (!name.is_empty()).then_some(name)
-}
-
 impl Core {
-    /// Whether the chef mode is on and its session is there.
+    /// The chef's terminal, while the mode is on and an agent runs there.
     pub(super) fn chef(&self) -> Option<&str> {
         let chef = &self.settings.chef;
         let tab = chef.tab.as_deref().filter(|_| chef.on)?;
@@ -77,53 +52,28 @@ impl Core {
         agent.then_some(tab)
     }
 
-    /// The level that holds now for an agent the chef steers: with the mode off no more than building.
-    pub(super) fn level_now(&self, grant: &Grant) -> u8 {
-        let most = match self.settings.chef.on {
-            true => self.settings.chef.ceiling(&grant.project),
-            false => levels::BUILD,
-        };
-        grant.level.min(most).max(levels::READ)
-    }
-
-    /// What a new agent in `project` gets from the agent that starts it.
-    pub(super) fn pass_on(
-        &mut self,
-        by: &str,
-        asked: &Value,
-        project: &str,
-    ) -> Result<Option<Passed>, String> {
+    /// The level of a new agent: what the chef asks for, or what the one who starts it has.
+    /// Agents the chef or its agents start are steered: what they publish waits for the user.
+    pub(super) fn pass_on(&self, by: &str, asked: &Value) -> Result<Option<u8>, String> {
         let asked = match asked {
             Value::Null => None,
-            level => Some(level_of(level)?),
+            v => Some(
+                v.as_u64()
+                    .filter(|n| (1..=2).contains(n))
+                    .map(|n| n as u8)
+                    .ok_or("level is 1 (read) or 2 (build)")?,
+            ),
         };
-        if self.chef() == Some(by) {
-            let ceiling = self.settings.chef.ceiling(project);
-            let wanted = asked.unwrap_or(USUAL);
-            let note = (asked.is_some() && wanted > ceiling).then(|| {
-                format!(
-                    "Level {wanted} is above the user's ceiling for {project}; the agent got level {ceiling} ({}). Only the user can raise it, in shellrunner's settings.",
-                    levels::name(ceiling)
-                )
-            });
-            return Ok(Some(Passed {
-                level: wanted.min(ceiling),
-                note,
-            }));
-        }
-        if asked.is_some() {
-            self.record(
-                "rule",
-                by,
-                project,
-                "Refused: only the chef may pass on a level",
-            );
-            return Err("Only the session the user chose as chef in shellrunner may pass on a level. Start the agent without one.".into());
-        }
-        let own = self.layout.tabs.get(by).and_then(|t| t.grant.as_ref());
-        Ok(own.map(|grant| Passed {
-            level: self.level_now(grant).min(levels::BUILD),
-            note: None,
+        let own = self
+            .layout
+            .tabs
+            .get(by)
+            .and_then(|t| t.grant.as_ref())
+            .map(|g| g.level);
+        let steering = self.chef() == Some(by) || own.is_some() || asked.is_some();
+        Ok(steering.then(|| {
+            let level = asked.unwrap_or(levels::BUILD);
+            own.map_or(level, |own| level.min(own))
         }))
     }
 
@@ -133,13 +83,19 @@ impl Core {
 
     /// The arguments that hold a Claude session to its level; none for one the chef does not steer.
     pub(super) fn level_args(&mut self, tab: &str) -> Result<Vec<String>, String> {
-        let Some(grant) = self.layout.tabs.get(tab).and_then(|t| t.grant.clone()) else {
+        let Some(level) = self
+            .layout
+            .tabs
+            .get(tab)
+            .and_then(|t| t.grant.as_ref())
+            .map(|g| g.level)
+        else {
             return Ok(Vec::new());
         };
-        let level = self.level_now(&grant);
-        let settings = levels::settings(level, &grant.project, &self.settings.chef.always);
+        let gate = crate::install::hook_command(&crate::install::helper_path())
+            .replace(" agent hook", " agent gate");
         let file = settings_file(tab);
-        bus::write_json(&file, &settings)
+        bus::write_json(&file, &levels::settings(level, &gate))
             .map_err(|e| format!("The rules of its level could not be written: {e}"))?;
         self.runs_at(tab, level);
         Ok(vec![
@@ -148,20 +104,12 @@ impl Core {
         ])
     }
 
-    /// The same for Codex, which takes its limits as arguments.
-    pub(super) fn codex_level_args(&mut self, tab: &str) -> Vec<String> {
-        let Some(grant) = self.layout.tabs.get(tab).and_then(|t| t.grant.clone()) else {
-            return Vec::new();
-        };
-        let level = self.level_now(&grant);
-        self.runs_at(tab, level);
-        levels::codex_args(level).map(str::to_owned).to_vec()
-    }
-
     fn runs_at(&mut self, tab: &str, level: u8) {
         if let Some(grant) = self.layout.tabs.get_mut(tab).and_then(|t| t.grant.as_mut()) {
-            grant.running = level;
-            self.changed();
+            if grant.running != level {
+                grant.running = level;
+                self.changed();
+            }
         }
     }
 
@@ -197,130 +145,134 @@ impl Core {
     pub(super) fn chef_state(&self) -> Value {
         let mut state = json!(self.settings.chef);
         state["active"] = json!(self.chef().is_some());
-        state["recorded"] = json!(self.chef_record.last().map(|e| e.at));
+        let last = self.chef_record.len().saturating_sub(50);
+        state["record"] = json!(self.chef_record[last..]);
+        state["approvals"] = self.approvals_state();
         state
     }
 
-    /// What the user changes in the window; agents and other devices cannot.
+    /// What the user changes in the window.
     pub(super) fn chef_request(&mut self, method: &str, p: &Value) -> Result<Value, String> {
         match method {
-            "chef.set" => self.set_chef(p)?,
-            "chef.project" => {
-                let project = p["project"].as_str().unwrap_or("").trim().to_string();
-                if project.is_empty() {
-                    return Err("project is missing".into());
+            "chef.set" => {
+                let mut chef = self.settings.chef.clone();
+                if let Some(tab) = p["tab"].as_str() {
+                    if !self.layout.tabs.get(tab).is_some_and(|t| t.agent.is_some()) {
+                        return Err("No agent runs there".into());
+                    }
+                    if chef.tab.as_deref() != Some(tab) {
+                        self.record("user", tab, "", "Chosen as chef");
+                    }
+                    chef.tab = Some(tab.into());
                 }
-                self.settings
-                    .chef
-                    .projects
-                    .retain(|k, _| !k.eq_ignore_ascii_case(&project));
-                let what = if p["level"].is_null() {
-                    "Ceiling as for its kind again".to_string()
-                } else {
-                    let level = level_of(&p["level"])?;
-                    self.settings.chef.projects.insert(project.clone(), level);
-                    format!("Ceiling set to {} ({level})", levels::name(level))
-                };
+                if let Some(on) = p["on"].as_bool() {
+                    if on != chef.on {
+                        self.record(
+                            "user",
+                            "",
+                            "",
+                            if on { "Chef mode on" } else { "Chef mode off" },
+                        );
+                    }
+                    chef.on = on;
+                }
+                self.settings.chef = chef;
                 self.save_settings();
-                self.record("user", "", &project, &what);
+                self.sync_names();
             }
-            "chef.revoke" | "chef.restart" => {
+            "chef.level" => {
                 let tab = p["tab"].as_str().unwrap_or("").to_string();
+                let level = match p["level"].as_u64() {
+                    Some(1) => levels::READ,
+                    Some(2) => levels::BUILD,
+                    _ => return Err("level is 1 or 2".into()),
+                };
                 let grant = self
                     .layout
                     .tabs
                     .get_mut(&tab)
                     .and_then(|t| t.grant.as_mut())
                     .ok_or("The chef does not steer this one")?;
+                grant.level = level;
                 let project = grant.project.clone();
-                if method == "chef.revoke" {
-                    grant.level = grant.level.min(levels::BUILD);
-                    self.changed();
-                    self.record("user", &tab, &project, "Passed-on rights taken back");
-                }
+                self.changed();
+                self.record(
+                    "user",
+                    &tab,
+                    &project,
+                    &format!("Level set to {}", levels::name(level)),
+                );
                 self.restart_agent(&tab)?;
             }
-            "chef.record" => return Ok(json!({"entries": self.chef_record})),
+            "approvals.decide" => {
+                let ids: Vec<String> = p["ids"]
+                    .as_array()
+                    .map(|i| {
+                        i.iter()
+                            .filter_map(|i| i.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let note = p["note"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .filter(|n| !n.trim().is_empty());
+                return self.decide(&ids, p["approve"] == true, "user in the window", None, note);
+            }
             _ => return Err(format!("Unknown method {method}")),
         }
         Ok(Value::Null)
     }
 
-    fn set_chef(&mut self, p: &Value) -> Result<(), String> {
-        let mut chef = self.settings.chef.clone();
-        let mut said: Vec<(String, String)> = Vec::new();
-        if let Some(tab) = p["tab"].as_str() {
-            if !self.layout.tabs.get(tab).is_some_and(|t| t.agent.is_some()) {
-                return Err("No agent runs there".into());
+    /// What agents ask of the host about approvals; the pane is the one the helper runs in.
+    pub(super) fn agent_approvals(&mut self, method: &str, p: &Value) -> Result<Value, String> {
+        let by = p["pane"].as_str().unwrap_or("").to_string();
+        match method {
+            "approvals.gate" => self.gate(p),
+            "approvals.request" => self.ask_approval(p),
+            "approvals.list" => self.list_approvals(&by),
+            "approvals.confirm" | "approvals.deny" => {
+                if self.chef() != Some(by.as_str()) {
+                    return Err(
+                        "Only the session the user chose as chef passes on the user's decisions."
+                            .into(),
+                    );
+                }
+                let ids: Vec<String> = p["ids"]
+                    .as_array()
+                    .map(|i| {
+                        i.iter()
+                            .filter_map(|i| i.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if ids.is_empty() {
+                    return Err("Name the approvals.".into());
+                }
+                if method == "approvals.confirm" {
+                    self.decide(
+                        &ids,
+                        true,
+                        "user through the chef",
+                        Some(&p["commands"]),
+                        None,
+                    )
+                } else {
+                    let note = p["reason"].as_str().map(str::to_owned);
+                    self.decide(&ids, false, "user through the chef", None, note)
+                }
             }
-            if chef.tab.as_deref() != Some(tab) {
-                said.push((tab.into(), "Chosen as chef".into()));
-            }
-            chef.tab = Some(tab.into());
+            _ => Err(format!("Unknown method {method}")),
         }
-        if let Some(on) = p["on"].as_bool() {
-            if on != chef.on {
-                let what = if on { "Chef mode on" } else { "Chef mode off" };
-                said.push((String::new(), what.into()));
-            }
-            chef.on = on;
-        }
-        for (key, level, whose) in [
-            ("own", &mut chef.own, "own repositories"),
-            ("other", &mut chef.other, "everything else"),
-        ] {
-            if !p[key].is_null() {
-                *level = level_of(&p[key])?;
-                said.push((
-                    String::new(),
-                    format!(
-                        "Ceiling for {whose} set to {} ({level})",
-                        levels::name(*level)
-                    ),
-                ));
-            }
-        }
-        if let Some(owners) = p["owners"].as_array() {
-            chef.owners = owners
-                .iter()
-                .filter_map(Value::as_str)
-                .map(|o| o.trim().trim_start_matches('@').to_string())
-                .filter(|o| !o.is_empty())
-                .collect();
-            said.push((
-                String::new(),
-                format!("Own GitHub accounts: {}", chef.owners.join(", ")),
-            ));
-        }
-        if let Some(always) = p["always"].as_array() {
-            chef.always = levels::always()
-                .filter(|id| always.iter().any(|a| a == id))
-                .map(str::to_owned)
-                .collect();
-            said.push((
-                String::new(),
-                format!("Always asks me about: {}", chef.always.join(", ")),
-            ));
-        }
-        let look_up = chef.on && chef.owners.is_empty() && p["owners"].is_null();
-        self.settings.chef = chef;
-        self.save_settings();
-        self.sync_names();
-        for (agent, what) in said {
-            self.record("user", &agent, "", &what);
-        }
-        if look_up {
-            let tx = self.tx.clone();
-            self.runtime.spawn_blocking(move || {
-                let Some(name) = github_account() else { return };
-                let _ = tx.send(Msg::Run(Box::new(move |core| {
-                    if core.settings.chef.owners.is_empty() {
-                        core.settings.chef.owners = vec![name];
-                        core.save_settings();
-                    }
-                })));
-            });
-        }
-        Ok(())
+    }
+}
+
+pub(super) fn grant(level: u8, project: String, task: &str) -> Grant {
+    Grant {
+        level,
+        running: level,
+        project,
+        task: task.chars().take(200).collect(),
+        at: bus::now(),
     }
 }

@@ -1,0 +1,215 @@
+#![cfg(windows)]
+
+mod common;
+
+use common::*;
+use serde_json::{json, Value};
+use std::path::Path;
+
+fn git(repo: &Path, args: &[&str]) {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{args:?}");
+}
+
+fn repo(h: &Host) -> std::path::PathBuf {
+    let repo = h.work().join("app");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    std::fs::write(repo.join("a.txt"), "a").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    repo
+}
+
+async fn claude(h: &Host, c: &mut shellrunner_lib::proto::Client) -> String {
+    let (_, tab) = workspace(h, c).await;
+    type_line(c, &tab, "claude").await;
+    expect_text(c, &tab, "FAKE CLAUDE READY").await;
+    until(c, "agent known", |s| s["tabs"][&tab]["agent"] == "claude").await;
+    tab
+}
+
+fn start(h: &Host, by: &str, args: Value) -> String {
+    let out = h.tool(by, "start_agent", args);
+    let new: Value = serde_json::from_str(&out).unwrap_or_else(|_| panic!("{out}"));
+    new["id"].as_str().unwrap().to_string()
+}
+
+fn args_of(h: &Host, tab: &str) -> Vec<String> {
+    h.claude_calls()
+        .into_iter()
+        .filter(|c| c["pane"] == tab)
+        .flat_map(|c| serde_json::from_value::<Vec<String>>(c["args"].clone()).unwrap_or_default())
+        .collect()
+}
+
+fn approvals(s: &Value) -> Vec<Value> {
+    s["chef"]["approvals"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn state_of(s: &Value, id: &str) -> String {
+    approvals(s)
+        .iter()
+        .find(|a| a["id"] == id)
+        .map(|a| a["state"].as_str().unwrap_or("").to_string())
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
+    let mut h = Host::dirs();
+    h.claude_account(".claude");
+    h.fake_claude();
+    let repo = repo(&h);
+    h.run();
+    let mut c = h.connect().await;
+    c.request("setup.consent", json!({"allowTools": false}))
+        .await
+        .unwrap();
+    let chef = claude(&h, &mut c).await;
+    let other = claude(&h, &mut c).await;
+
+    let plain = start(&h, &other, json!({"task": "look around", "folder": repo}));
+    until(&mut c, "the plain agent", |s| {
+        s["tabs"][&plain]["agent"] == "claude"
+    })
+    .await;
+    assert!(!args_of(&h, &plain).contains(&"--settings".to_string()));
+    assert!(state(&mut c).await["tabs"][&plain]["level"].is_null());
+
+    c.request("chef.set", json!({"tab": chef, "on": true}))
+        .await
+        .unwrap();
+    let worker = start(
+        &h,
+        &chef,
+        json!({"task": "build it", "folder": repo, "name": "worker"}),
+    );
+    until(&mut c, "the worker", |s| {
+        s["tabs"][&worker]["agent"] == "claude"
+    })
+    .await;
+    assert_eq!(state(&mut c).await["tabs"][&worker]["level"], 2);
+    let args = args_of(&h, &worker);
+    assert!(
+        args.contains(&"--settings".to_string()),
+        "{args:?} {:?}",
+        h.claude_calls()
+    );
+    let file = &args[args.iter().position(|a| a == "--settings").unwrap() + 1];
+    let rules = std::fs::read_to_string(file).unwrap();
+    assert!(
+        rules.contains("agent gate") && rules.contains("$defaults"),
+        "{rules}"
+    );
+    assert!(!rules.contains("bypass"), "{rules}");
+    assert!(std::fs::read_to_string(h.context_log_path())
+        .unwrap()
+        .contains("level 2"));
+
+    type_line(&mut c, &worker, "run git status").await;
+    expect_text(&mut c, &worker, "RAN: git status").await;
+    type_line(&mut c, &worker, "run git push origin main").await;
+    expect_text(&mut c, &worker, "BLOCKED: git push origin main").await;
+    let s = until(&mut c, "the request", |s| state_of(s, "A1") == "open").await;
+    assert_eq!(
+        approvals(&s)[0]["commands"],
+        json!(["git push origin main"])
+    );
+    assert!(h
+        .tool(&chef, "read_messages", json!({}))
+        .contains("approval"));
+
+    let listed = h.tool(&chef, "approvals", json!({}));
+    assert!(
+        listed.contains("A1") && listed.contains("git push origin main"),
+        "{listed}"
+    );
+    assert!(h.tool(&worker, "approvals", json!({})).contains("Only"));
+    let forged = h.tool(
+        &worker,
+        "approve",
+        json!({"approvals": {"A1": ["git push origin main"]}}),
+    );
+    assert!(forged.contains("Only"), "{forged}");
+    let wrong = h.tool(
+        &chef,
+        "approve",
+        json!({"approvals": {"A1": ["git push --force"]}}),
+    );
+    assert!(wrong.contains("not the ones"), "{wrong}");
+    assert_eq!(state_of(&state(&mut c).await, "A1"), "open");
+
+    let yes = h.tool(
+        &chef,
+        "approve",
+        json!({"approvals": {"A1": ["git push origin main"]}}),
+    );
+    assert!(yes.contains("A1"), "{yes}");
+    assert!(h
+        .tool(&worker, "read_messages", json!({}))
+        .contains("granted by the user"));
+    std::fs::write(repo.join("a.txt"), "b").unwrap();
+    git(&repo, &["commit", "-q", "-am", "second"]);
+    type_line(&mut c, &worker, "run git push origin main").await;
+    expect_text(&mut c, &worker, "BLOCKED").await;
+    until(&mut c, "the stale approval", |s| {
+        state_of(s, "A1") == "expired"
+    })
+    .await;
+
+    type_line(&mut c, &worker, "run gh pr create --fill").await;
+    until(&mut c, "a new request", |s| state_of(s, "A2") == "open").await;
+    c.request("approvals.decide", json!({"ids": ["A2"], "approve": true}))
+        .await
+        .unwrap();
+    type_line(&mut c, &worker, "run gh pr create --fill").await;
+    expect_text(&mut c, &worker, "RAN: gh pr create --fill").await;
+    until(&mut c, "used once", |s| state_of(s, "A2") == "done").await;
+    type_line(&mut c, &worker, "run gh pr create --fill").await;
+    until(&mut c, "asked again", |s| state_of(s, "A3") == "open").await;
+    c.request(
+        "approvals.decide",
+        json!({"ids": ["A3"], "approve": false, "note": "not today"}),
+    )
+    .await
+    .unwrap();
+    assert!(h
+        .tool(&worker, "read_messages", json!({}))
+        .contains("not today"));
+
+    let asked = h.tool(
+        &worker,
+        "request_approval",
+        json!({"action": "Merge and release", "commands": ["gh pr merge 1 --squash", "gh release create v1"], "reason": "done", "ci": "green"}),
+    );
+    assert!(asked.contains("A4"), "{asked}");
+    let reader = start(
+        &h,
+        &chef,
+        json!({"task": "read", "folder": repo, "level": 1}),
+    );
+    until(&mut c, "the reader", |s| {
+        s["tabs"][&reader]["level"] == 1 && s["tabs"][&reader]["agent"] == "claude"
+    })
+    .await;
+    let args = args_of(&h, &reader);
+    let file = &args[args.iter().position(|a| a == "--settings").unwrap() + 1];
+    assert!(std::fs::read_to_string(file).unwrap().contains("\"Edit\""));
+
+    h.kill();
+    h.run();
+    let mut c = h.connect().await;
+    let s = until(&mut c, "approvals kept", |s| state_of(s, "A4") == "open").await;
+    assert_eq!(state_of(&s, "A3"), "denied");
+    assert!(s["chef"]["record"].as_array().unwrap().len() > 5);
+}

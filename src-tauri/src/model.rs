@@ -51,7 +51,7 @@ pub struct Tab {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
 pub struct Grant {
-    /// As granted; what holds is never above the user's ceiling.
+    /// 1 read or 2 build.
     pub level: u8,
     /// What the running session was started with.
     pub running: u8,
