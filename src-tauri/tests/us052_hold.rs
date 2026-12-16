@@ -7,6 +7,11 @@ use serde_json::json;
 use std::time::Duration;
 
 fn full_until(h: &Host, account: &str, seconds: u64) {
+    both_full(h, account, seconds, 20);
+}
+
+fn both_full(h: &Host, account: &str, five_hour: u64, weekly_used: u64) {
+    let weekly_resets = if weekly_used >= 100 { 3600 } else { 86_400 };
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -14,8 +19,8 @@ fn full_until(h: &Host, account: &str, seconds: u64) {
     std::fs::write(
         h.home().join(account).join("shellrunner-limits.json"),
         json!({"at": now, "rate_limits": {
-            "five_hour": {"used_percentage": 100, "resets_at": now + seconds},
-            "seven_day": {"used_percentage": 20, "resets_at": now + 86_400}}})
+            "five_hour": {"used_percentage": 100, "resets_at": now + five_hour},
+            "seven_day": {"used_percentage": weekly_used, "resets_at": now + weekly_resets}}})
         .to_string(),
     )
     .unwrap();
@@ -125,5 +130,139 @@ async fn a_prompt_is_not_held_while_another_account_has_room() {
     let tab = full_claude(&h, &mut c).await;
     type_line(&mut c, &tab, "hello").await;
     expect_text(&mut c, &tab, "GOT: hello").await;
+    assert!(state(&mut c).await["tabs"][&tab]["held"].is_null());
+}
+
+#[tokio::test]
+async fn a_prompt_from_the_phone_is_held_too() {
+    let mut h = single_account(3600);
+    h.run();
+    let mut c = h.connect().await;
+    let tab = full_claude(&h, &mut c).await;
+    c.request("term.send", json!({"tab": tab, "text": "from the phone"}))
+        .await
+        .unwrap();
+    until(&mut c, "held", |s| s["tabs"][&tab]["held"].is_number()).await;
+    expect_text(&mut c, &tab, "from the phone").await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(!text(&mut c, &tab).await.contains("GOT: from the phone"));
+    c.request("term.hold", json!({"tab": tab, "send": true}))
+        .await
+        .unwrap();
+    expect_text(&mut c, &tab, "GOT: from the phone").await;
+}
+
+#[tokio::test]
+async fn nothing_is_held_while_the_limits_are_not_known_to_be_full() {
+    let mut h = Host::dirs().env("SHELLRUNNER_USAGE_URL", "http://127.0.0.1:9/usage");
+    h.claude_account(".claude");
+    h.fake_claude();
+    h.run();
+    let mut c = h.connect().await;
+    c.request("setup.consent", json!({"allowTools": false}))
+        .await
+        .unwrap();
+    let (_, tab) = workspace(&h, &mut c).await;
+    type_line(&mut c, &tab, "claude").await;
+    expect_text(&mut c, &tab, "FAKE CLAUDE READY").await;
+    until(&mut c, "agent known", |s| {
+        s["tabs"][&tab]["agent"] == "claude"
+    })
+    .await;
+    type_line(&mut c, &tab, "hello").await;
+    expect_text(&mut c, &tab, "GOT: hello").await;
+    assert!(state(&mut c).await["tabs"][&tab]["held"].is_null());
+}
+
+#[tokio::test]
+async fn nothing_is_held_in_a_plain_shell() {
+    let mut h = single_account(3600);
+    h.run();
+    let mut c = h.connect().await;
+    let tab = full_claude(&h, &mut c).await;
+    let (_, shell) = workspace(&h, &mut c).await;
+    type_line(&mut c, &shell, "'plain' + 'shell'").await;
+    expect_text(&mut c, &shell, "plainshell").await;
+    assert!(state(&mut c).await["tabs"][&shell]["held"].is_null());
+    assert!(state(&mut c).await["tabs"][&tab]["held"].is_null());
+}
+
+#[tokio::test]
+async fn the_wait_goes_on_while_the_weekly_limit_is_still_full() {
+    let mut h = single_account(3600);
+    both_full(&h, ".claude", 8, 100);
+    h.run();
+    let mut c = h.connect().await;
+    let tab = full_claude(&h, &mut c).await;
+    type_line(&mut c, &tab, "hello").await;
+    let first = until(&mut c, "held", |s| s["tabs"][&tab]["held"].is_number()).await["tabs"][&tab]
+        ["held"]
+        .as_f64()
+        .unwrap();
+    let longer = until(&mut c, "held until the weekly reset", |s| {
+        s["tabs"][&tab]["held"]
+            .as_f64()
+            .is_some_and(|until| until > first + 1800.0)
+    })
+    .await;
+    assert!(longer["tabs"][&tab]["held"].is_number());
+    assert!(!text(&mut c, &tab).await.contains("GOT: hello"));
+}
+
+#[tokio::test]
+async fn an_enter_in_a_menu_is_never_held() {
+    let mut h = Host::dirs()
+        .env("SHELLRUNNER_USAGE_URL", "http://127.0.0.1:9/usage")
+        .env("SHELLRUNNER_HOLD_MARGIN", "1");
+    h.claude_account(".claude");
+    h.fake_claude();
+    h.run();
+    let mut c = h.connect().await;
+    c.request("setup.consent", json!({"allowTools": false}))
+        .await
+        .unwrap();
+    let (_, tab) = workspace(&h, &mut c).await;
+    type_line(&mut c, &tab, "claude").await;
+    expect_text(&mut c, &tab, "FAKE CLAUDE READY").await;
+    until(&mut c, "agent known", |s| {
+        s["tabs"][&tab]["agent"] == "claude"
+    })
+    .await;
+    type_line(&mut c, &tab, "menu").await;
+    expect_text(&mut c, &tab, "Select model").await;
+    full_until(&h, ".claude", 3600);
+    until(&mut c, "the full limit", |s| {
+        s["usage"][".claude"]["fiveHour"]["utilization"] == 100.0
+    })
+    .await;
+    c.request(
+        "term.input",
+        json!({"tab": tab, "data": "\u{1b}[B", "user": true}),
+    )
+    .await
+    .unwrap();
+    c.request(
+        "term.input",
+        json!({"tab": tab, "data": "\r", "user": true}),
+    )
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(state(&mut c).await["tabs"][&tab]["held"].is_null());
+}
+
+#[tokio::test]
+async fn an_enter_on_an_empty_input_is_not_held() {
+    let mut h = single_account(3600);
+    h.run();
+    let mut c = h.connect().await;
+    let tab = full_claude(&h, &mut c).await;
+    c.request(
+        "term.input",
+        json!({"tab": tab, "data": "\r", "user": true}),
+    )
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_secs(2)).await;
     assert!(state(&mut c).await["tabs"][&tab]["held"].is_null());
 }

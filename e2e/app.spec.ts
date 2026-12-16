@@ -40,6 +40,8 @@ test("a first start says what changes and touches nothing before consent", async
   await dialog().getByRole("button", { name: "Not now" }).click();
   expect(app.read(".claude", "settings.json")).toBe("");
   await page().getByRole("button", { name: "Settings" }).click();
+  await expect(dialog()).toContainText("Agent tools");
+  await expect(dialog()).not.toContainText("Claude desktop app");
   await dialog().getByRole("button", { name: "Set up" }).click();
   await dialog().getByRole("button", { name: "Apply changes" }).click();
   await expect.poll(() => app.read(".claude", "settings.json"), { timeout: 30_000 }).toContain("agent hook");

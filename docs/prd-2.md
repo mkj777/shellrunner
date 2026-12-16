@@ -354,6 +354,7 @@ the prompt go out by itself once the limit is over.
 - [ ] Shortly after the limit resets the Enter is pressed and a notification says so; when another limit
       is still reached, the wait goes on until that one ends
 - [ ] Ctrl+C takes the prompt back; a prompt sent from the iPhone is held the same way
+- [ ] An Enter in a menu or dialog, on an empty input or in a shell is never held
 - [ ] With another account that may take over, nothing is held: the session moves as before
 - [ ] Checks pass
 

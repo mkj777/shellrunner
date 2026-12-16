@@ -18,8 +18,30 @@ impl Core {
         self.pick(&account, now).is_none().then_some(until)
     }
 
-    /// Keeps back the Enter of a prompt; says whether it did.
-    pub(super) fn hold_enter(&mut self, tab: &str, now: f64) -> bool {
+    /// Whether there is a prompt to send: text in Claude's input box, or keys typed into Codex.
+    /// Claude's menus and dialogs have no input box, so their Enter is never held.
+    fn prompt_waits(&self, tab: &str, pending: bool) -> bool {
+        let Some(term) = self.terms.get(tab) else {
+            return false;
+        };
+        let typed = pending || term.input.has_draft();
+        let claude = self
+            .layout
+            .tabs
+            .get(tab)
+            .and_then(|t| t.agent.as_ref())
+            .is_some_and(|a| a.kind == "claude");
+        match term.screen.input_empty() {
+            Some(empty) => typed || !empty,
+            None => !claude && typed,
+        }
+    }
+
+    /// Keeps back the Enter of a prompt; says whether it did. `pending` is text that was just written.
+    pub(super) fn hold_enter(&mut self, tab: &str, now: f64, pending: bool) -> bool {
+        if !self.prompt_waits(tab, pending) {
+            return false;
+        }
         let Some(until) = self.hold_until(tab, now) else {
             return false;
         };
@@ -35,6 +57,10 @@ impl Core {
         let Some(until) = self.terms.get(tab).and_then(|t| t.held) else {
             return;
         };
+        if self.layout.tabs.get(tab).is_none_or(|t| t.agent.is_none()) {
+            self.cancel_held(tab);
+            return;
+        }
         if now < until + crate::paths::hold_margin() {
             return;
         }

@@ -533,6 +533,24 @@ mod tests {
     }
 
     #[test]
+    fn a_message_without_a_folder_leaves_the_place_out() {
+        let m = Message {
+            from: "claude-desktop".into(),
+            from_account: "Claude desktop app".into(),
+            from_folder: String::new(),
+            text: "hi".into(),
+            at: now(),
+            workspace: None,
+            computer: None,
+        };
+        let text = format_messages(&[m]);
+        assert!(
+            text.ends_with("- from claude-desktop (Claude desktop app): hi"),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn ids_are_checked() {
         assert!(valid_id("p-lx3k2a_9"));
         assert!(!valid_id("a b"));

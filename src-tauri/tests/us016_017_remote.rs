@@ -302,6 +302,27 @@ async fn a_phone_invites_and_leaves_but_removes_nobody() {
 }
 
 #[tokio::test]
+async fn a_phone_cannot_change_the_computers_setup_or_held_prompts() {
+    let h = remote_host();
+    let (address, code) = {
+        let mut c = h.connect().await;
+        pairing(&mut c).await
+    };
+    let mut phone = paired(&address, &code).await;
+    for method in [
+        "desktop.add",
+        "desktop.remove",
+        "desktop.status",
+        "term.hold",
+    ] {
+        assert!(
+            !phone.error(method, json!({"tab": "p-x"})).await.is_empty(),
+            "{method}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_phone_works_with_terminals_but_never_resizes_them() {
     let h = remote_host();
     let (address, code) = {

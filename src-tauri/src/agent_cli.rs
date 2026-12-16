@@ -392,6 +392,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             }
             let folder = match args["folder"].as_str().filter(|f| !f.trim().is_empty()) {
                 Some(f) => PathBuf::from(f),
+                None if desktop() => return Err("Say which folder the job works in.".into()),
                 None => std::env::current_dir().map_err(|e| e.to_string())?,
             };
             let notify = here.map(|(b, p)| (b.dir.clone(), p.clone()));

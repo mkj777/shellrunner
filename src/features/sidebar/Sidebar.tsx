@@ -117,7 +117,7 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: (e: React.Pointe
     <Row
       active={active}
       data-stale={stale || undefined}
-      className={cn(stale && "opacity-45 hover:opacity-80 focus-within:opacity-80",ws.busy && "relative isolate overflow-hidden")}
+      className={cn(stale && "opacity-45 hover:opacity-80 focus-within:opacity-80", ws.busy && "relative isolate overflow-hidden")}
       data-ws={ws.id}
       data-movable={onDrag ? true : undefined}
       onPointerDown={onDrag}

@@ -731,7 +731,7 @@ impl Core {
                     return ok;
                 }
                 let now = bus::now();
-                if user && data == "\r" && self.hold_enter(tab, now) {
+                if user && data == "\r" && self.hold_enter(tab, now, false) {
                     return ok;
                 }
                 let term = self.terms.get_mut(tab).ok_or("There is no such terminal")?;
@@ -766,12 +766,19 @@ impl Core {
                     return Err("This terminal is switching accounts".into());
                 }
                 let now = bus::now();
-                term.input.typed("\r", now);
-                term.write(&line.replace("\r\n", "\n").replace('\n', "\x1b\r"));
-                if !self.hold_enter(tab, now) {
+                let written = line.replace("\r\n", "\n").replace('\n', "\x1b\r");
+                let held = self.hold_enter(tab, now, true);
+                let Some(term) = self.terms.get_mut(tab) else {
+                    return ok;
+                };
+                term.write(&written);
+                if held {
                     if let Some(term) = self.terms.get_mut(tab) {
-                        term.enters.push(now + 0.3);
+                        term.input.typed(&written, now);
                     }
+                } else if let Some(term) = self.terms.get_mut(tab) {
+                    term.input.typed("\r", now);
+                    term.enters.push(now + 0.3);
                 }
                 self.seen(tab);
                 self.worked(tab, now);

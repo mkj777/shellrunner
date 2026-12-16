@@ -743,11 +743,16 @@ fn apply(allow_tools: bool) -> Vec<String> {
     log
 }
 
-/// The folder of the Claude desktop app's settings, if the app is installed.
-fn desktop_dir() -> Option<PathBuf> {
-    let home = crate::paths::home()?;
+/// The folders of the Claude desktop app's settings: a packaged install keeps them apart from the plain one.
+fn desktop_dirs() -> Vec<PathBuf> {
+    let Some(home) = crate::paths::home() else {
+        return Vec::new();
+    };
     if crate::paths::is_isolated() {
-        return Some(home.join("Claude desktop")).filter(|d| d.is_dir());
+        return vec![home.join("Claude desktop")]
+            .into_iter()
+            .filter(|d| d.is_dir())
+            .collect();
     }
     let mut found: Vec<PathBuf> = Vec::new();
     if cfg!(windows) {
@@ -765,23 +770,27 @@ fn desktop_dir() -> Option<PathBuf> {
     } else if cfg!(target_os = "macos") {
         found.push(home.join("Library/Application Support/Claude"));
     }
-    found.into_iter().find(|d| d.is_dir())
+    found.retain(|d| d.is_dir());
+    found
 }
 
-fn desktop_config() -> Option<PathBuf> {
-    desktop_dir().map(|d| d.join("claude_desktop_config.json"))
+fn desktop_configs() -> Vec<PathBuf> {
+    desktop_dirs()
+        .into_iter()
+        .map(|d| d.join("claude_desktop_config.json"))
+        .collect()
 }
 
 /// Whether the Claude desktop app is installed, and whether it has shellrunner's MCP server.
 pub fn desktop_status() -> (bool, bool) {
-    let Some(file) = desktop_config() else {
-        return (false, false);
-    };
-    let added = read_obj(&file)
-        .ok()
-        .flatten()
-        .is_some_and(|v| v["mcpServers"].get("shellrunner").is_some());
-    (true, added)
+    let files = desktop_configs();
+    let added = files.iter().any(|file| {
+        read_obj(file)
+            .ok()
+            .flatten()
+            .is_some_and(|v| v["mcpServers"].get("shellrunner").is_some())
+    });
+    (!files.is_empty(), added)
 }
 
 /// Adds shellrunner's MCP server to the Claude desktop app, or takes it out.
@@ -789,7 +798,10 @@ pub fn desktop_set(add: bool) -> Result<(), String> {
     if crate::paths::is_dev_on_real_accounts() {
         return Err(DEV.into());
     }
-    let file = desktop_config().ok_or("The Claude desktop app is not installed")?;
+    let files = desktop_configs();
+    if files.is_empty() {
+        return Err("The Claude desktop app is not installed".into());
+    }
     let helper = helper_path();
     if add {
         copy_program(&helper)?;
@@ -798,30 +810,32 @@ pub fn desktop_set(add: bool) -> Result<(), String> {
         }
     }
     let want = json!({"command": helper.to_string_lossy(), "args": ["agent", "mcp"], "env": {"SHELLRUNNER_DESKTOP": "1"}});
-    update_obj(&file, add, |v| {
-        let Some(obj) = v.as_object_mut() else {
-            return false;
-        };
-        if !add {
-            let gone = obj
-                .get_mut("mcpServers")
-                .and_then(Value::as_object_mut)
-                .is_some_and(|s| s.remove("shellrunner").is_some());
-            return gone;
-        }
-        let servers = obj
-            .entry("mcpServers")
-            .or_insert_with(|| Value::Object(Map::new()));
-        let Some(servers) = servers.as_object_mut() else {
-            return false;
-        };
-        if servers.get("shellrunner") == Some(&want) {
-            return false;
-        }
-        servers.insert("shellrunner".into(), want.clone());
-        true
-    })
-    .map(|_| ())
+    for file in files {
+        update_obj(&file, add, |v| {
+            let Some(obj) = v.as_object_mut() else {
+                return false;
+            };
+            if !add {
+                let gone = obj
+                    .get_mut("mcpServers")
+                    .and_then(Value::as_object_mut)
+                    .is_some_and(|s| s.remove("shellrunner").is_some());
+                return gone;
+            }
+            let servers = obj
+                .entry("mcpServers")
+                .or_insert_with(|| Value::Object(Map::new()));
+            let Some(servers) = servers.as_object_mut() else {
+                return false;
+            };
+            if servers.get("shellrunner") == Some(&want) {
+                return false;
+            }
+            servers.insert("shellrunner".into(), want.clone());
+            true
+        })?;
+    }
+    Ok(())
 }
 
 const OPENCODE_PLUGIN: &str = include_str!("../assets/opencode-tui.ts");
