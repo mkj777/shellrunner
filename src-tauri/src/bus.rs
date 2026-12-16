@@ -479,9 +479,14 @@ pub fn format_messages(msgs: &[Message]) -> String {
             .as_ref()
             .map(|c| format!(", on {c}"))
             .unwrap_or_default();
+        let place = if m.from_folder.is_empty() {
+            String::new()
+        } else {
+            format!(", {}", m.from_folder)
+        };
         out.push_str(&format!(
-            "\n- from {} ({}, {}{computer}): {}",
-            m.from, m.from_account, m.from_folder, m.text
+            "\n- from {} ({}{place}{computer}): {}",
+            m.from, m.from_account, m.text
         ));
     }
     out

@@ -58,7 +58,7 @@ fn agent_name(kind: &str) -> &'static str {
 }
 
 /// The account folder name of a `CLAUDE_CONFIG_DIR` value.
-fn account_of(dir: Option<&str>) -> String {
+pub(super) fn account_of(dir: Option<&str>) -> String {
     dir.and_then(|d| d.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next())
         .filter(|n| !n.is_empty())
         .unwrap_or(".claude")
@@ -565,7 +565,7 @@ impl Core {
     }
 
     /// The allowed account with the most room, Claude before Codex.
-    fn pick(&self, from: &str, now: f64) -> Option<String> {
+    pub(super) fn pick(&self, from: &str, now: f64) -> Option<String> {
         let used = |id: &str| {
             self.usage
                 .by_account

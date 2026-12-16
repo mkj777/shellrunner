@@ -2,6 +2,7 @@ mod agents;
 mod chats;
 mod group;
 mod handoff;
+mod hold;
 mod others;
 mod peers;
 pub(crate) use peers::system_name;
@@ -90,6 +91,8 @@ struct Term {
     agent_ends_at: Option<f64>,
     resume: bool,
     enters: Vec<f64>,
+    /// Until when a prompt waits for the limit to end.
+    held: Option<f64>,
     handover: Option<agents::Handover>,
     /// The client that gave the terminal its size.
     driver: Option<u64>,
@@ -116,6 +119,7 @@ impl Term {
             agent_ends_at: None,
             resume: false,
             enters: Vec::new(),
+            held: None,
             handover: None,
             driver: None,
             resizes: 0,
@@ -902,6 +906,7 @@ impl Core {
         let tabs: Vec<String> = self.terms.keys().cloned().collect();
         for tab in &tabs {
             self.type_queued(tab, now);
+            self.release_held(tab, now);
             self.step_handover(tab, now);
             if self
                 .terms

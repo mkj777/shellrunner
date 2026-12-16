@@ -167,3 +167,5 @@
 - 2026-12-14 The iOS workflows run on the xcode-27 runner, so the app is built with the iOS 27 SDK; it still runs on iOS 17.
 - 2026-12-14 The iPhone lists the limits once for all computers (same kind and name is one account) and shows each workspace as a block with its terminals under it.
 - 2026-12-14 The buttons in the sidebar bar are `md` on macOS too; `xs` is only for the bar of the window buttons, at the bottom they sat squeezed into the corner.
+- 2026-12-16 With no other account to take over, a prompt typed at a reached limit is held back by keeping its Enter, not by buffering the text, so the agent keeps showing what the user wrote; it goes out 15 seconds after the reset, once for each limit that is still full.
+- 2026-12-16 The Claude desktop app is reached through the same MCP helper, started with `SHELLRUNNER_DESKTOP=1` so it needs no terminal; it cannot be messaged back and reads transcripts instead, and cannot hand over.

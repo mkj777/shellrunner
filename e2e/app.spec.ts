@@ -45,6 +45,17 @@ test("a first start says what changes and touches nothing before consent", async
   await expect.poll(() => app.read(".claude", "settings.json"), { timeout: 30_000 }).toContain("agent hook");
 });
 
+test("the Claude desktop app is offered shellrunner and loses it again", async () => {
+  mkdirSync(join(app.home, "Claude desktop"), { recursive: true });
+  await page().getByRole("button", { name: "Settings" }).click();
+  await dialog().getByRole("button", { name: "Add", exact: true }).click();
+  await expect.poll(() => app.read("Claude desktop", "claude_desktop_config.json"), { timeout: 30_000 }).toContain("SHELLRUNNER_DESKTOP");
+  await expect(dialog()).toContainText("Restart Claude");
+  await dialog().getByRole("button", { name: "Remove" }).last().click();
+  await expect.poll(() => app.read("Claude desktop", "claude_desktop_config.json")).not.toContain("SHELLRUNNER_DESKTOP");
+  await page().keyboard.press("Escape");
+});
+
 test("limits of every account show with a weekly forecast", async () => {
   await expect(accounts()).toHaveCount(3);
   await expect(accounts().first()).toBeHidden();
@@ -214,6 +225,21 @@ test("a workspace says when it was worked in, and an old one steps back", async 
     await items().last().getByRole("button", { name: "Close" }).click({ timeout: 2_000 });
   }).toPass();
   await expect(items()).toHaveCount(count);
+});
+
+test("a prompt held for a limit says when it is sent", async () => {
+  const tab = await app.focused();
+  await expect(page().locator("[data-held]")).toHaveCount(0);
+  await expect(async () => {
+    await page().evaluate((t) => {
+      (window as any).__shellrunnerTest.state().tabs[t].held = Date.now() / 1000 + 3600;
+    }, tab);
+    await items().last().click({ button: "right" });
+    await page().keyboard.press("Escape");
+    await expect(page().locator("[data-held]")).toContainText("Prompt sent when the limit resets", { timeout: 1_000 });
+  }).toPass();
+  await expect(page().locator("[data-held]").getByRole("button", { name: "Send now" })).toBeVisible();
+  await expect(page().locator("[data-held]").getByRole("button", { name: "Cancel" })).toBeVisible();
 });
 
 test("a workspace names the GitHub repository it is in", async () => {

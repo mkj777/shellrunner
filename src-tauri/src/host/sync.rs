@@ -171,6 +171,19 @@ impl Core {
         });
     }
 
+    pub(super) fn change_desktop(&mut self, client: u64, request: Value) {
+        let add = request["method"] == "desktop.add";
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let done = crate::install::desktop_set(add);
+            let _ = tx.send(Msg::Run(Box::new(move |core| {
+                let (found, added) = crate::install::desktop_status();
+                let result = done.map(|()| json!({"found": found, "added": added}));
+                core.answer(client, request, result);
+            })));
+        });
+    }
+
     fn synced(&mut self, report: Report, error: Option<String>) {
         self.sync.last = Some(crate::bus::now());
         self.sync.report.skipped = report.skipped;

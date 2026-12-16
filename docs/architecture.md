@@ -154,6 +154,8 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   account; if none has it, the answer says so and the terminal is marked as waiting.
 - **MCP tools:** `list_agents`, `start_agent`, `send_message`, `read_messages`, `read_agent_transcript`,
   `hand_over`, `codex_start`, `codex_result`.
+  Started with `SHELLRUNNER_DESKTOP=1` (the entry the settings add to the Claude desktop app) it needs no terminal, is the pane `claude-desktop` and has no `hand_over`.
+- **Held prompts:** `term.input` and `term.send` keep an Enter back (`host/hold.rs`) while the agent's account is full (`limits::full_until`) and `pick` finds no account to take over; the tab state carries `held` until the reset plus a margin, then the host presses Enter.
 - **Agents of other computers:** the helper asks its own host (`agents.list`, `agents.send`,
   `agents.read`), which asks the other computers of the group (`peer.agents`, `peer.deliver`,
   `peer.transcript`, `peer.start`). Their ids are written `@<computer>/<pane>`. The receiving host names the sender

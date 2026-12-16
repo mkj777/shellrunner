@@ -339,8 +339,34 @@ the way.
 
 **Acceptance Criteria:**
 - [ ] Each workspace shows how long ago someone typed or an agent worked in it
-- [ ] One untouched for a day steps back; selected, working and waiting ones never do
+- [ ] One untouched for a day is clearly dimmed until pointed at; selected, working and waiting ones never are
 - [ ] A light runs behind a workspace while something works in it
+- [ ] Checks pass
+
+#### US-052: A prompt waits for the limit to end
+**Description:** As a user with one account, I want to keep prompting when a limit is reached, and have
+the prompt go out by itself once the limit is over.
+
+**Acceptance Criteria:**
+- [ ] With the 5-hour or the 7-day limit of an agent's account reached and no other account allowed to
+      take over, Enter in that terminal is held back; the text stays in the agent's input
+- [ ] The terminal says when the prompt will be sent, and offers "Send now" and "Cancel"
+- [ ] Shortly after the limit resets the Enter is pressed and a notification says so; when another limit
+      is still reached, the wait goes on until that one ends
+- [ ] Ctrl+C takes the prompt back; a prompt sent from the iPhone is held the same way
+- [ ] With another account that may take over, nothing is held: the session moves as before
+- [ ] Checks pass
+
+#### US-053: The Claude desktop app talks to the terminals
+**Description:** As a user, I want to add shellrunner to the Claude desktop app with one click, so it can
+see and message the agents in my terminals.
+
+**Acceptance Criteria:**
+- [ ] Settings show "Claude desktop app" with Add or Remove, only where the app is installed
+- [ ] Adding writes shellrunner's MCP server into the app's settings and keeps every other entry; a
+      settings file that is not valid JSON is left alone
+- [ ] The app lists the agents, reads their transcripts, messages them and starts a Claude Code session in
+      a folder it names
 - [ ] Checks pass
 
 ## 4. Functional Requirements
@@ -367,7 +393,9 @@ the way.
 | FR-45 | On Windows closing the window asks between the tray and quitting completely |
 | FR-46 | A terminal that is switching accounts is covered and takes no input |
 | FR-47 | Computers in the sidebar fold away; plus sits in the computer's line and offers a browser |
-| FR-48 | Workspaces show their last work and step back after a day without |
+| FR-48 | Workspaces show their last work and are dimmed after a day without |
+| FR-49 | An Enter sent while the agent's account is full and no other may take over is held until the limit ends |
+| FR-50 | The Claude desktop app gets shellrunner's MCP server on one click in the settings |
 | FR-36 | Every window shows each terminal as the host has it, through every change of size |
 
 ## 5. Non-Goals

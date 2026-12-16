@@ -174,6 +174,29 @@ impl Host {
             .to_string()
     }
 
+    /// Calls MCP methods the way the Claude desktop app does, outside any terminal.
+    pub fn desktop(&self, requests: &[Value]) -> Vec<Value> {
+        let input: String = requests.iter().map(|r| format!("{r}\n")).collect();
+        let mut child = self
+            .command()
+            .args(["agent", "mcp"])
+            .env("SHELLRUNNER_DESKTOP", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        String::from_utf8_lossy(&child.wait_with_output().unwrap().stdout)
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect()
+    }
+
     /// An MCP server that stays up, like the one inside a running Claude.
     pub fn mcp(&self, pane: &str) -> std::process::Child {
         self.command()

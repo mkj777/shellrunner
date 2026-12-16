@@ -123,6 +123,9 @@ impl Core {
         if !remote && ["setup.consent", "setup.remove"].contains(&method.as_str()) {
             return self.change_setup(client, message);
         }
+        if !remote && ["desktop.add", "desktop.remove"].contains(&method.as_str()) {
+            return self.change_desktop(client, message);
+        }
         if !remote && method == "tailscale.status" {
             return self.tailscale_status(client, message);
         }
@@ -233,6 +236,7 @@ impl Core {
                     "waiting": term.is_some_and(|x| x.waiting),
                     "account": t.account,
                     "switching": term.and_then(|x| x.handover.as_ref()?.switching_to()).map(|a| self.settings.name_of(a)),
+                    "held": term.and_then(|x| x.held),
                     "size": term.map(|x| x.screen.size()),
                 });
                 (id.clone(), state)
@@ -726,13 +730,31 @@ impl Core {
                 if user && term.switching() {
                     return ok;
                 }
-                if user {
-                    term.input.typed(data, bus::now());
+                let now = bus::now();
+                if user && data == "\r" && self.hold_enter(tab, now) {
+                    return ok;
                 }
+                let term = self.terms.get_mut(tab).ok_or("There is no such terminal")?;
+                if user {
+                    term.input.typed(data, now);
+                    if data.ends_with('\x03') {
+                        self.cancel_held(tab);
+                    }
+                }
+                let term = self.terms.get_mut(tab).ok_or("There is no such terminal")?;
                 term.write(data);
                 if user {
                     self.seen(tab);
-                    self.worked(tab, bus::now());
+                    self.worked(tab, now);
+                }
+                ok
+            }
+            "term.hold" => {
+                let tab = text(p, "tab")?;
+                if p["send"].as_bool() == Some(true) {
+                    self.send_held(tab, false);
+                } else {
+                    self.cancel_held(tab);
                 }
                 ok
             }
@@ -746,7 +768,11 @@ impl Core {
                 let now = bus::now();
                 term.input.typed("\r", now);
                 term.write(&line.replace("\r\n", "\n").replace('\n', "\x1b\r"));
-                term.enters.push(now + 0.3);
+                if !self.hold_enter(tab, now) {
+                    if let Some(term) = self.terms.get_mut(tab) {
+                        term.enters.push(now + 0.3);
+                    }
+                }
                 self.seen(tab);
                 self.worked(tab, now);
                 ok
@@ -840,6 +866,10 @@ impl Core {
                 ok
             }
             "setup.status" => Ok(self.setup_status()),
+            "desktop.status" => {
+                let (found, added) = crate::install::desktop_status();
+                Ok(json!({"found": found, "added": added}))
+            }
             "remote.enable" => {
                 self.settings.remote = flag(p, "on");
                 self.save_settings();

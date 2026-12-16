@@ -148,6 +148,19 @@ transcripts like the ones here. A Mac can build and test macOS and iOS apps: if 
 that and an agent runs on a Mac, you are free to ask it to build and test for you. With start_agent you open a new Claude session \
 yourself, here or on another computer, and give it its task.";
 
+const DESKTOP: &str = "claude-desktop";
+
+const DESKTOP_INSTRUCTIONS: &str = "You are the Claude desktop app, connected to shellrunner, which runs terminals \
+with coding agents (Claude Code, Codex) on the user's computers. Use these tools to see who works on what \
+(list_agents), read what an agent did and found (read_agent_transcript), give an agent a message (send_message) \
+or start a new Claude Code session with a task in a folder (start_agent). Agents cannot answer you by \
+message: read their transcript to see their reply. Put everything a receiver needs into the message: \
+it does not see your conversation.";
+
+fn desktop() -> bool {
+    env("SHELLRUNNER_DESKTOP").as_deref() == Some("1")
+}
+
 fn agent_tools() -> Value {
     json!([
         {
@@ -244,10 +257,17 @@ fn codex_tools() -> Value {
     ])
 }
 
-fn tools(in_shellrunner: bool) -> Value {
+fn tools(in_shellrunner: bool, desktop: bool) -> Value {
     let mut list: Vec<Value> = Vec::new();
     if in_shellrunner {
-        list.extend(agent_tools().as_array().cloned().unwrap_or_default());
+        list.extend(
+            agent_tools()
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|t| !(desktop && t["name"] == "hand_over")),
+        );
     }
     if codex::codex_exe().is_some() {
         list.extend(codex_tools().as_array().cloned().unwrap_or_default());
@@ -278,7 +298,11 @@ fn register_codex(bus: &Bus, pane: &str) -> bool {
 }
 
 fn mcp() {
-    let here = here();
+    let here = if desktop() {
+        Some((Bus::new(crate::paths::bus_dir()), DESKTOP.to_string()))
+    } else {
+        here()
+    };
     let mut codex_pane = false;
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
@@ -303,10 +327,14 @@ fn mcp() {
                 "protocolVersion": params["protocolVersion"].as_str().unwrap_or("2025-06-18"),
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "shellrunner", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": if here.is_some() { INSTRUCTIONS } else { "" }
+                "instructions": match (here.is_some(), desktop()) {
+                    (true, true) => DESKTOP_INSTRUCTIONS,
+                    (true, false) => INSTRUCTIONS,
+                    _ => "",
+                }
                 }))
             }
-            "tools/list" => Ok(json!({"tools": tools(here.is_some())})),
+            "tools/list" => Ok(json!({"tools": tools(here.is_some(), desktop())})),
             "tools/call" => {
                 let name = params["name"].as_str().unwrap_or("");
                 let args = params.get("arguments").cloned().unwrap_or(json!({}));
@@ -432,9 +460,12 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
         }
     };
 
+    let from_desktop = desktop();
     let message = |text: &str| Message {
         from: me.clone(),
-        from_account: if mine.kind.as_deref() == Some("codex") {
+        from_account: if from_desktop {
+            "Claude desktop app".into()
+        } else if mine.kind.as_deref() == Some("codex") {
             bus::account_name(Some(mine.account.as_deref().unwrap_or(".codex")))
         } else {
             bus::account_name(
@@ -443,18 +474,26 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                     .or(env("CLAUDE_CONFIG_DIR").as_deref()),
             )
         },
-        from_folder: tilde(
-            &mine
-                .cwd
-                .clone()
-                .or_else(|| {
-                    std::env::current_dir()
-                        .ok()
-                        .map(|d| d.to_string_lossy().into_owned())
-                })
-                .unwrap_or_default(),
-        ),
-        text: text.to_string(),
+        from_folder: if from_desktop {
+            String::new()
+        } else {
+            tilde(
+                &mine
+                    .cwd
+                    .clone()
+                    .or_else(|| {
+                        std::env::current_dir()
+                            .ok()
+                            .map(|d| d.to_string_lossy().into_owned())
+                    })
+                    .unwrap_or_default(),
+            )
+        },
+        text: if from_desktop {
+            format!("{text}\n(Sent by the Claude desktop app, which cannot receive messages. Write your answer as your reply; it reads your transcript.)")
+        } else {
+            text.to_string()
+        },
         at: now(),
         workspace: names.get(me).map(|n| n.workspace.clone()),
         computer: None,
@@ -463,6 +502,9 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
         "list_agents" => {
             let mut you = mine.clone();
             you.pane = me.clone();
+            if from_desktop {
+                you.kind = Some("claude-desktop".into());
+            }
             if you.kind.is_none() && you.account.is_none() {
                 you.account = env("CLAUDE_CONFIG_DIR");
             }
@@ -503,6 +545,9 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                 .into_owned();
             let mut folder = arg("folder");
             if folder.is_empty() && computer.is_empty() {
+                if from_desktop {
+                    return Err("Say which folder the agent works in.".into());
+                }
                 folder = here.clone();
             }
             let started = ask_host(

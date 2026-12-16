@@ -58,6 +58,8 @@ export interface Tab {
   account: string;
   /** The account it is switching to right now; it takes no input meanwhile. */
   switching?: string | null;
+  /** Until when a prompt waits for the limit to end, in seconds. */
+  held?: number | null;
   size: [number, number] | null;
   /** The other computer it runs on; none for this one. */
   peer?: string;

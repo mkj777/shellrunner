@@ -743,6 +743,87 @@ fn apply(allow_tools: bool) -> Vec<String> {
     log
 }
 
+/// The folder of the Claude desktop app's settings, if the app is installed.
+fn desktop_dir() -> Option<PathBuf> {
+    let home = crate::paths::home()?;
+    if crate::paths::is_isolated() {
+        return Some(home.join("Claude desktop")).filter(|d| d.is_dir());
+    }
+    let mut found: Vec<PathBuf> = Vec::new();
+    if cfg!(windows) {
+        if let Some(roaming) = std::env::var_os("APPDATA") {
+            found.push(PathBuf::from(roaming).join("Claude"));
+        }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            let packages = PathBuf::from(local).join("Packages");
+            for e in std::fs::read_dir(packages).into_iter().flatten().flatten() {
+                if e.file_name().to_string_lossy().starts_with("Claude_") {
+                    found.push(e.path().join("LocalCache").join("Roaming").join("Claude"));
+                }
+            }
+        }
+    } else if cfg!(target_os = "macos") {
+        found.push(home.join("Library/Application Support/Claude"));
+    }
+    found.into_iter().find(|d| d.is_dir())
+}
+
+fn desktop_config() -> Option<PathBuf> {
+    desktop_dir().map(|d| d.join("claude_desktop_config.json"))
+}
+
+/// Whether the Claude desktop app is installed, and whether it has shellrunner's MCP server.
+pub fn desktop_status() -> (bool, bool) {
+    let Some(file) = desktop_config() else {
+        return (false, false);
+    };
+    let added = read_obj(&file)
+        .ok()
+        .flatten()
+        .is_some_and(|v| v["mcpServers"].get("shellrunner").is_some());
+    (true, added)
+}
+
+/// Adds shellrunner's MCP server to the Claude desktop app, or takes it out.
+pub fn desktop_set(add: bool) -> Result<(), String> {
+    if crate::paths::is_dev_on_real_accounts() {
+        return Err(DEV.into());
+    }
+    let file = desktop_config().ok_or("The Claude desktop app is not installed")?;
+    let helper = helper_path();
+    if add {
+        copy_program(&helper)?;
+        if !helper.is_file() {
+            return Err("The helper program could not be set up".into());
+        }
+    }
+    let want = json!({"command": helper.to_string_lossy(), "args": ["agent", "mcp"], "env": {"SHELLRUNNER_DESKTOP": "1"}});
+    update_obj(&file, add, |v| {
+        let Some(obj) = v.as_object_mut() else {
+            return false;
+        };
+        if !add {
+            let gone = obj
+                .get_mut("mcpServers")
+                .and_then(Value::as_object_mut)
+                .is_some_and(|s| s.remove("shellrunner").is_some());
+            return gone;
+        }
+        let servers = obj
+            .entry("mcpServers")
+            .or_insert_with(|| Value::Object(Map::new()));
+        let Some(servers) = servers.as_object_mut() else {
+            return false;
+        };
+        if servers.get("shellrunner") == Some(&want) {
+            return false;
+        }
+        servers.insert("shellrunner".into(), want.clone());
+        true
+    })
+    .map(|_| ())
+}
+
 const OPENCODE_PLUGIN: &str = include_str!("../assets/opencode-tui.ts");
 
 fn opencode_dir() -> Option<std::path::PathBuf> {

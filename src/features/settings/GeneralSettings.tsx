@@ -38,6 +38,43 @@ function PowerShellHint() {
   );
 }
 
+interface DesktopStatus {
+  found: boolean;
+  added: boolean;
+}
+
+/** Only where the Claude desktop app is installed: adds shellrunner's tools to it. */
+function DesktopRow() {
+  const [status, setStatus] = useState<DesktopStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    call<DesktopStatus>("desktop.status")
+      .then(setStatus)
+      .catch(() => {});
+  }, []);
+  if (!status?.found) return null;
+  const change = (add: boolean) => {
+    setBusy(true);
+    call<DesktopStatus>(add ? "desktop.add" : "desktop.remove")
+      .then(setStatus)
+      .catch((e) => showError(String(e)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <SettingRow title="Claude desktop app" hint={status.added ? "Added. Restart Claude to load it" : "Lets it see and message your agents"}>
+      {status.added ? (
+        <Button disabled={busy} onClick={() => change(false)}>
+          Remove
+        </Button>
+      ) : (
+        <Button variant="primary" disabled={busy} onClick={() => change(true)}>
+          Add
+        </Button>
+      )}
+    </SettingRow>
+  );
+}
+
 export function GeneralSettings() {
   const { host, preferences, update } = useApp();
   if (!host) return null;
@@ -83,6 +120,7 @@ export function GeneralSettings() {
           </Button>
         )}
       </SettingRow>
+      <DesktopRow />
       <SettingRow title="Version" hint={update.status ?? (update.current ? `shellrunner ${update.current}` : "shellrunner")}>
         {update.version ? (
           <Button variant="primary" disabled={update.installing} onClick={installUpdate}>
