@@ -37,6 +37,10 @@ pub struct PaneState {
     pub note: Option<String>,
     pub at: f64,
     pub pid: Option<u32>,
+    /// What a status of `asking` waits for: `permission`, `question` or `unknown`.
+    pub asks: Option<String>,
+    /// When the status last changed.
+    pub since: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]

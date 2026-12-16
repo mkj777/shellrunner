@@ -12,11 +12,12 @@ const BACKUP: &str = "shellrunner-backup";
 static REMOVED: Mutex<bool> = Mutex::new(false);
 const PERMISSION: &str = "mcp__shellrunner";
 
-const HOOK_EVENTS: [&str; 5] = [
+const HOOK_EVENTS: [&str; 6] = [
     "SessionStart",
     "UserPromptSubmit",
     "Stop",
     "StopFailure",
+    "Notification",
     "SessionEnd",
 ];
 

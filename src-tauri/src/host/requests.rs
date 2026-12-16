@@ -740,6 +740,12 @@ impl Core {
                     if data.ends_with('\x03') {
                         self.cancel_held(tab);
                     }
+                    if data == "\r"
+                        || data == "\x1b"
+                        || data.starts_with(|c: char| c.is_ascii_digit())
+                    {
+                        self.answered(tab);
+                    }
                 }
                 let term = self.terms.get_mut(tab).ok_or("There is no such terminal")?;
                 term.write(data);
@@ -780,6 +786,7 @@ impl Core {
                     term.input.typed("\r", now);
                     term.enters.push(now + 0.3);
                 }
+                self.answered(tab);
                 self.seen(tab);
                 self.worked(tab, now);
                 ok

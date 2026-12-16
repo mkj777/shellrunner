@@ -316,6 +316,9 @@ while ($true) {
     Write-Host 'PICKER OPEN'
     continue
   }
+  if ($line -eq 'permission') { hook 'Notification' @{ notification_type = 'permission_prompt'; message = 'Claude needs your permission to use Bash' } | Out-Null; Write-Host 'PERMISSION ASKED'; continue }
+  if ($line -eq 'question') { hook 'Notification' @{ notification_type = 'elicitation_dialog'; message = 'Claude has a question' } | Out-Null; Write-Host 'QUESTION ASKED'; continue }
+  if ($line -eq 'idleprompt') { hook 'Notification' @{ notification_type = 'idle_prompt'; message = 'Claude is waiting for your input' } | Out-Null; Write-Host 'IDLE NOTIFIED'; continue }
   if ($line -eq 'limit') { hook 'StopFailure' @{ error = 'rate_limit' } | Out-Null; Write-Host 'LIMIT HIT'; continue }
   hook 'UserPromptSubmit' @{ prompt = $line } | Out-Null
   if ($line -eq 'interrupted') {

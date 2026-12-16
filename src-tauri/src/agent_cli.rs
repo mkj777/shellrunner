@@ -56,6 +56,40 @@ fn truncate(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
 
+/// Whether a prompt was typed by the user, not put there by an agent, a summary or the system.
+fn typed_by_user(prompt: &str) -> bool {
+    let p = prompt.trim_start();
+    ![
+        "[shellrunner]",
+        "<task-notification",
+        "<agent-message",
+        "<system-reminder",
+        "<command-",
+        "<local-command",
+        "Caveat:",
+        "This session is being continued",
+    ]
+    .iter()
+    .any(|start| p.starts_with(start))
+        && !p.is_empty()
+}
+
+/// What a Claude notification says the agent waits for; none when it is only idle or unclear.
+fn notification_asks(data: &Value) -> Option<&'static str> {
+    let kind = data["notification_type"].as_str().unwrap_or("");
+    let message = data["message"].as_str().unwrap_or("").to_lowercase();
+    if kind == "idle_prompt" || message.contains("waiting for your input") {
+        return None;
+    }
+    if message.contains("permission") {
+        return Some("permission");
+    }
+    if kind == "elicitation_dialog" {
+        return Some("question");
+    }
+    (kind == "permission_prompt").then_some("unknown")
+}
+
 fn hook() {
     let mut input = String::new();
     if std::io::stdin().read_to_string(&mut input).is_err() {
@@ -70,6 +104,7 @@ fn hook() {
     }
     let event = data["hook_event_name"].as_str().unwrap_or("");
     let mut st = bus.pane(&pane).unwrap_or_default();
+    let before_status = st.status.clone();
     let session = data["session_id"].as_str().map(str::to_owned);
     if session.is_some() && st.session_id != session {
         st.note = None;
@@ -97,10 +132,19 @@ fn hook() {
         }
         "UserPromptSubmit" => {
             st.status = "working".into();
-            st.last_prompt = data["prompt"].as_str().map(|p| truncate(p, 300));
+            st.asks = None;
+            if let Some(p) = data["prompt"].as_str().filter(|p| typed_by_user(p)) {
+                st.last_prompt = Some(truncate(p, 300));
+            }
             let msgs = bus.take_messages(&pane);
             if !msgs.is_empty() {
                 out = Some(context(event, &msgs));
+            }
+        }
+        "Notification" => {
+            if let Some(asks) = notification_asks(&data) {
+                st.status = "asking".into();
+                st.asks = Some(asks.into());
             }
         }
         "Stop" => {
@@ -111,6 +155,7 @@ fn hook() {
             };
             if msgs.is_empty() {
                 st.status = "idle".into();
+                st.asks = None;
             } else {
                 st.status = "working".into();
                 out = Some(json!({"decision": "block", "reason": format_messages(&msgs)}));
@@ -118,6 +163,7 @@ fn hook() {
         }
         "StopFailure" => {
             st.status = "idle".into();
+            st.asks = None;
             let error = data["error"].as_str().unwrap_or("");
             if error.contains("rate_limit") {
                 st.status = "limit".into();
@@ -129,6 +175,9 @@ fn hook() {
         }
         "SessionEnd" => st.status = "ended".into(),
         _ => {}
+    }
+    if st.status != before_status {
+        st.since = Some(now());
     }
     let _ = bus.save_pane(&st);
     if let Some(out) = out {
@@ -165,7 +214,7 @@ fn agent_tools() -> Value {
     json!([
         {
             "name": "list_agents",
-            "description": "Lists the agents running in shellrunner, in all workspaces and on the other computers of the user's group: you (this agent) and the others with id, computer, system (Windows or macOS), kind (claude, codex or opencode), workspace and tab (as the user names them in shellrunner), project (git repository), folder, account, status (working, idle, limit) and their last prompt.",
+            "description": "Lists the agents running in shellrunner, in all workspaces and on the other computers of the user's group: you (this agent) and the others with id, computer, system (Windows or macOS), kind (claude, codex or opencode), workspace and tab (as the user names them in shellrunner), project (git repository), folder, account, status (working, idle = finished and waiting for the next prompt, asking, limit), waiting_for (only with status asking: permission, question or unknown; reported by Claude Code and OpenCode, Codex never says), for_seconds (how long it has had this status) and the last prompt the user typed.",
             "inputSchema": {"type": "object", "properties": {}}
         },
         {
@@ -673,6 +722,8 @@ pub(crate) fn describe(
         "folder": a.cwd.as_deref().map(tilde),
         "account": account,
         "status": a.status,
+        "waiting_for": (a.status == "asking").then(|| a.asks.as_deref().unwrap_or("unknown")),
+        "for_seconds": a.since.map(|t| (now() - t).max(0.0) as u64),
         "last_prompt": a.last_prompt,
     })
 }

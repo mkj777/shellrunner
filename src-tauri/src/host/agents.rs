@@ -194,6 +194,18 @@ impl Core {
         }
     }
 
+    /// The user answered what an agent asked: it works on, which no hook tells.
+    pub(super) fn answered(&mut self, tab: &str) {
+        let now = bus::now();
+        if let Some(mut st) = self.bus.pane(tab).filter(|p| p.status == "asking") {
+            st.status = "working".into();
+            st.asks = None;
+            st.since = Some(now);
+            st.at = now;
+            let _ = self.bus.save_pane(&st);
+        }
+    }
+
     fn apply(&mut self, tab: &str, pane: PaneState, now: f64) {
         let Some(term) = self.terms.get_mut(tab) else {
             return;
