@@ -170,3 +170,4 @@
 - 2026-12-16 With no other account to take over, a prompt typed at a reached limit is held back by keeping its Enter, not by buffering the text, so the agent keeps showing what the user wrote; it goes out 15 seconds after the reset, once for each limit that is still full.
 - 2026-12-16 The Claude desktop app is reached through the same MCP helper, started with `SHELLRUNNER_DESKTOP=1` so it needs no terminal; it cannot be messaged back and reads transcripts instead, and cannot hand over.
 - 2026-12-16 An Enter is held only where a prompt is: text in Claude's input box (menus and dialogs have none) or keys typed into Codex; the settings write to every folder of the Claude desktop app that exists, as a packaged install keeps its own.
+- 2026-12-16 A message for Codex is typed only into its input box shown empty on the screen and its Enter waits while none shows, because typed into an open approval it answered the approval.

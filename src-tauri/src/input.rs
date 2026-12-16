@@ -38,7 +38,15 @@ pub struct Input {
     draft: bool,
     queue: VecDeque<Queued>,
     enter_at: Option<f64>,
+    /// The pending Enter belongs to a line typed into an input box that has to show.
+    enter_boxed: bool,
     free_at: f64,
+}
+
+/// Whether a line may only go into an input box the screen shows empty: Claude's wake
+/// line and anything for Codex, so that it never lands in a menu, a question or a draft.
+pub fn needs_box(wake: bool, kind: Option<&str>) -> bool {
+    wake || kind == Some("codex")
 }
 
 impl Input {
@@ -99,14 +107,16 @@ impl Input {
     }
 
     /// Removes the next line; `Some` is to be typed, followed by Enter.
-    pub fn take(&mut self, now: f64) -> Option<String> {
+    pub fn take(&mut self, now: f64, boxed: bool) -> Option<String> {
         let next = self.queue.pop_front()?;
         self.enter_at = Some(now + ENTER_AFTER);
+        self.enter_boxed = boxed;
         Some(next.line)
     }
 
-    pub fn enter_due(&mut self, now: f64) -> bool {
-        if self.enter_at.is_none_or(|at| now < at) {
+    /// Whether Enter is due; `shown` says whether the screen shows an input box.
+    pub fn enter_due(&mut self, now: f64, shown: bool) -> bool {
+        if self.enter_at.is_none_or(|at| now < at) || self.enter_boxed && !shown {
             return false;
         }
         self.enter_at = None;
@@ -195,9 +205,9 @@ mod tests {
     fn a_key_between_the_line_and_its_enter_cancels_the_enter() {
         let mut i = queued();
         assert!(i.ready(10.0, Some(true)).is_some());
-        assert!(i.take(10.0).is_some());
+        assert!(i.take(10.0, true).is_some());
         i.typed("q", 10.1);
-        assert!(!i.enter_due(11.0));
+        assert!(!i.enter_due(11.0, true));
         assert!(i.has_draft());
     }
 
@@ -206,10 +216,10 @@ mod tests {
         let mut i = Input::default();
         i.queue("a\nb", false, 0.0);
         assert!(i.ready(100.0, None).is_some());
-        assert_eq!(i.take(100.0).as_deref(), Some("a b"));
-        assert!(!i.enter_due(100.1));
-        assert!(i.enter_due(100.4));
-        assert!(!i.enter_due(100.5));
+        assert_eq!(i.take(100.0, false).as_deref(), Some("a b"));
+        assert!(!i.enter_due(100.1, true));
+        assert!(i.enter_due(100.4, true));
+        assert!(!i.enter_due(100.5, true));
     }
 
     #[test]
@@ -225,7 +235,23 @@ mod tests {
     fn several_messages_wake_once() {
         let mut i = queued();
         i.queue("again", true, 1.0);
-        assert!(i.take(10.0).is_some());
+        assert!(i.take(10.0, true).is_some());
         assert_eq!(i.waiting(), None);
+    }
+
+    #[test]
+    fn codex_and_wake_lines_go_only_into_an_input_box() {
+        assert!(needs_box(false, Some("codex")));
+        assert!(needs_box(true, None));
+        assert!(!needs_box(false, Some("opencode")));
+    }
+
+    #[test]
+    fn enter_waits_while_a_question_covers_the_input() {
+        let mut i = Input::default();
+        i.queue("[shellrunner] Message", false, 0.0);
+        assert!(i.take(100.0, true).is_some());
+        assert!(!i.enter_due(101.0, false));
+        assert!(i.enter_due(102.0, true));
     }
 }

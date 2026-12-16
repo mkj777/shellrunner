@@ -849,19 +849,25 @@ impl Core {
                     || pane
                         .as_ref()
                         .is_some_and(|p| p.status == "idle" && term.handover.is_none());
-                // Claude gets a wake line only into an input box that shows, never into a menu.
+                let boxed = crate::input::needs_box(
+                    next.wake,
+                    pane.as_ref().and_then(|p| p.kind.as_deref()),
+                );
                 let empty = match term.screen.input_empty() {
-                    None if next.wake => Some(false),
+                    None if boxed => Some(false),
                     shown => shown,
                 };
                 if free && term.input.ready(now, empty).is_some() {
-                    if let Some(line) = term.input.take(now) {
+                    if let Some(line) = term.input.take(now, boxed) {
                         term.write(&line);
                     }
                 }
             }
         }
-        if term.input.enter_due(now) {
+        if term
+            .input
+            .enter_due(now, term.screen.input_empty().is_some())
+        {
             term.write("\r");
         }
         let due = term.enters.iter().filter(|at| **at <= now).count();
