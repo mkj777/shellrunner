@@ -134,6 +134,7 @@ function PaneGroup({ ws, pane }: { ws: Workspace; pane: Pane }) {
         <div ref={body} className="flex min-h-0 min-w-0 flex-1" />
         <Switching to={app.host?.tabs[pane.active]?.switching} />
         <Held tab={pane.active} until={app.host?.tabs[pane.active]?.held} />
+        <CloseAsked tab={pane.active} asked={app.host?.tabs[pane.active]?.closeAsked} />
       </div>
     </section>
   );
@@ -152,6 +153,22 @@ function Held({ tab, until }: { tab: string; until?: number | null }) {
       </Button>
       <Button size="sm" variant="quiet" onClick={() => request("term.hold", { tab })}>
         Cancel
+      </Button>
+    </div>
+  );
+}
+
+/** Says that another agent asks to close this one, and lets the user decide. */
+function CloseAsked({ tab, asked }: { tab: string; asked?: number | null }) {
+  if (!asked) return null;
+  return (
+    <div data-close-asked role="alertdialog" aria-label="Close this agent?" className="absolute top-2 left-3 layer-raised flex items-center gap-3 rounded-sm border border-line-strong bg-chrome py-1.5 pr-1.5 pl-3 text-sm shadow-lg motion-safe:animate-cover-in">
+      <span>Another agent asks to close this one</span>
+      <Button size="sm" onClick={() => request("term.closeask", { tab, close: true })}>
+        Close
+      </Button>
+      <Button size="sm" variant="quiet" onClick={() => request("term.closeask", { tab })}>
+        Keep
       </Button>
     </div>
   );

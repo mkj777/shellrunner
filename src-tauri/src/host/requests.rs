@@ -20,7 +20,7 @@ fn has_pwsh() -> bool {
 }
 
 /// What a paired phone may do.
-const REMOTE: [&str; 32] = [
+const REMOTE: [&str; 33] = [
     "hello",
     "state",
     "term.attach",
@@ -53,6 +53,7 @@ const REMOTE: [&str; 32] = [
     "peer.deliver",
     "peer.start",
     "peer.transcript",
+    "peer.control",
 ];
 
 fn text<'a>(p: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -115,8 +116,14 @@ impl Core {
             return self.sync_by_hand(client, message);
         }
         if !remote
-            && ["agents.list", "agents.send", "agents.read", "agents.start"]
-                .contains(&method.as_str())
+            && [
+                "agents.list",
+                "agents.send",
+                "agents.read",
+                "agents.start",
+                "agents.control",
+            ]
+            .contains(&method.as_str())
         {
             return self.ask_others(client, message);
         }
@@ -268,6 +275,7 @@ impl Core {
                     "account": t.account,
                     "switching": term.and_then(|x| x.handover.as_ref()?.switching_to()).map(|a| self.settings.name_of(a)),
                     "held": term.and_then(|x| x.held),
+                    "closeAsked": term.and_then(|x| x.close_asked),
                     "size": term.map(|x| x.screen.size()),
                 });
                 (id.clone(), state)
@@ -786,6 +794,19 @@ impl Core {
                 }
                 ok
             }
+            "term.closeask" => {
+                let tab = text(p, "tab")?;
+                if p["close"].as_bool() == Some(true) {
+                    if !self.layout.tabs.contains_key(tab) {
+                        return Err("There is no such tab".into());
+                    }
+                    self.drop_tab(tab);
+                } else if let Some(term) = self.terms.get_mut(tab) {
+                    term.close_asked = None;
+                    self.state_dirty = true;
+                }
+                ok
+            }
             "term.hold" => {
                 let tab = text(p, "tab")?;
                 if p["send"].as_bool() == Some(true) {
@@ -850,7 +871,7 @@ impl Core {
                 self.save_settings();
                 ok
             }
-            "peer.agents" | "peer.deliver" | "peer.transcript" | "peer.start" => {
+            "peer.agents" | "peer.deliver" | "peer.transcript" | "peer.start" | "peer.control" => {
                 self.answer_peer(client, method, p)
             }
             "term.resize" => {

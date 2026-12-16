@@ -279,6 +279,20 @@ fn agent_tools() -> Value {
             }
         },
         {
+            "name": "control_agent",
+            "description": "Controls another agent, here or on another computer: action \"stop\" presses Escape in it to end its running turn (it keeps its session and waits for the next prompt); \"rename\" renames its workspace (or, with scope \"tab\", its tab) to name; \"close\" asks the user in shellrunner to close it and does nothing until they confirm (its folder, branch and uncommitted files are never touched).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "agent": {"type": "string", "description": "Agent id from list_agents"},
+                    "action": {"type": "string", "enum": ["stop", "rename", "close"]},
+                    "name": {"type": "string", "description": "New name, for rename"},
+                    "scope": {"type": "string", "enum": ["workspace", "tab"], "description": "What rename renames (default workspace)"}
+                },
+                "required": ["agent", "action"]
+            }
+        },
+        {
             "name": "hand_over",
             "description": "Continues this conversation on another account: once your turn ends, shellrunner stops this Claude and resumes the same session on the account with the most room, or on the named account. A Codex account gets the task with a pointer to this transcript instead (Codex cannot resume Claude sessions). Use it when your account is close to its usage limit. End your turn right after calling it.",
             "inputSchema": {
@@ -707,6 +721,18 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                 }
             };
             serde_json::to_string_pretty(&agent_details(&found)).map_err(|e| e.to_string())
+        }
+        "control_agent" => {
+            let id = args["agent"].as_str().unwrap_or("");
+            let agent = match find(id) {
+                Ok(a) => a.pane.clone(),
+                Err(e) => elsewhere(id).ok_or(e)?,
+            };
+            let done = ask_host(
+                "agents.control",
+                json!({"agent": agent, "action": args["action"], "name": args["name"], "scope": args["scope"]}),
+            )?;
+            serde_json::to_string_pretty(&done).map_err(|e| e.to_string())
         }
         "hand_over" => {
             if mine.session_id.is_none() {

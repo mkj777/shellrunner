@@ -165,3 +165,87 @@ async fn the_details_of_an_agent_say_branch_and_unsaved_work() {
     assert!(d["open_pull_request"].is_null());
     assert!(d["last_prompt"].is_string());
 }
+
+fn control(h: &Host, from_tab: &str, agent: &str, args: Value) -> String {
+    let mut arguments = json!({"agent": agent});
+    for (k, v) in args.as_object().unwrap() {
+        arguments[k] = v.clone();
+    }
+    h.tool(from_tab, "control_agent", arguments)
+}
+
+#[tokio::test]
+async fn an_agent_stops_renames_and_asks_to_close_another_one() {
+    let mut h = Host::dirs();
+    h.claude_account(".claude");
+    h.fake_claude();
+    h.run();
+    let mut c = h.connect().await;
+    c.request("setup.consent", json!({"allowTools": false}))
+        .await
+        .unwrap();
+    let (ws_a, a) = workspace(&h, &mut c).await;
+    type_line(&mut c, &a, "claude").await;
+    expect_text(&mut c, &a, "FAKE CLAUDE READY").await;
+    let (_, b) = workspace(&h, &mut c).await;
+    type_line(&mut c, &b, "claude").await;
+    expect_text(&mut c, &b, "FAKE CLAUDE READY").await;
+    until(&mut c, "both known", |s| {
+        s["tabs"][&a]["agent"] == "claude" && s["tabs"][&b]["agent"] == "claude"
+    })
+    .await;
+
+    let out = control(&h, &a, &b, json!({"action": "rename", "name": "Reviewer"}));
+    assert!(!out.contains("rror"), "{out}");
+    until(&mut c, "the new name", |s| {
+        s["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["name"] == "Reviewer")
+    })
+    .await;
+    let out = control(
+        &h,
+        &a,
+        &b,
+        json!({"action": "rename", "name": "Tab two", "scope": "tab"}),
+    );
+    assert!(!out.contains("rror"), "{out}");
+    let out = control(&h, &a, &b, json!({"action": "rename", "name": " "}));
+    assert!(out.contains("empty"), "{out}");
+
+    let out = control(&h, &a, &b, json!({"action": "stop"}));
+    assert!(out.contains("Escape"), "{out}");
+
+    let out = control(&h, &a, &b, json!({"action": "close"}));
+    assert!(out.contains("confirm"), "{out}");
+    until(&mut c, "the question", |s| {
+        s["tabs"][&b]["closeAsked"].is_number()
+    })
+    .await;
+    assert!(
+        state(&mut c).await["tabs"].get(&b).is_some(),
+        "not closed without the user"
+    );
+
+    c.request("term.closeask", json!({"tab": b})).await.unwrap();
+    until(&mut c, "kept", |s| s["tabs"][&b]["closeAsked"].is_null()).await;
+    assert!(state(&mut c).await["tabs"].get(&b).is_some());
+
+    control(&h, &a, &b, json!({"action": "close"}));
+    until(&mut c, "the question again", |s| {
+        s["tabs"][&b]["closeAsked"].is_number()
+    })
+    .await;
+    c.request("term.closeask", json!({"tab": b, "close": true}))
+        .await
+        .unwrap();
+    until(&mut c, "closed", |s| s["tabs"].get(&b).is_none()).await;
+    let _ = ws_a;
+
+    let out = control(&h, &a, &a, json!({"action": "stop"}));
+    assert!(out.contains("No agent"), "{out}");
+    let out = control(&h, &a, "Nobody", json!({"action": "stop"}));
+    assert!(out.contains("No agent"), "{out}");
+}

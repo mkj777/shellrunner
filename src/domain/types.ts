@@ -60,6 +60,7 @@ export interface Tab {
   switching?: string | null;
   /** Until when a prompt waits for the limit to end, in seconds. */
   held?: number | null;
+  closeAsked?: number | null;
   size: [number, number] | null;
   /** The other computer it runs on; none for this one. */
   peer?: string;

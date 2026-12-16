@@ -244,6 +244,21 @@ test("a prompt held for a limit says when it is sent", async () => {
   await expect(page().locator("[data-held]").getByRole("button", { name: "Cancel" })).toBeVisible();
 });
 
+test("another agent asking to close a terminal needs the user's answer", async () => {
+  const tab = await app.focused();
+  await expect(page().locator("[data-close-asked]")).toHaveCount(0);
+  await expect(async () => {
+    await page().evaluate((t) => {
+      (window as any).__shellrunnerTest.state().tabs[t].closeAsked = Date.now() / 1000;
+    }, tab);
+    await items().last().click({ button: "right" });
+    await page().keyboard.press("Escape");
+    await expect(page().locator("[data-close-asked]")).toContainText("Another agent asks to close this one", { timeout: 1_000 });
+  }).toPass();
+  await expect(page().locator("[data-close-asked]").getByRole("button", { name: "Close" })).toBeVisible();
+  await expect(page().locator("[data-close-asked]").getByRole("button", { name: "Keep" })).toBeVisible();
+});
+
 test("a workspace names the GitHub repository it is in", async () => {
   const repo = join(app.root, "repo");
   mkdirSync(join(repo, ".git"), { recursive: true });

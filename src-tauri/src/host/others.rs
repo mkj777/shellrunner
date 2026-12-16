@@ -100,6 +100,17 @@ impl Core {
         match request["method"].as_str() {
             Some("agents.list") => self.list_others(client, request),
             Some("agents.start") => self.start_somewhere(client, request),
+            Some("agents.control") => {
+                let agent = params["agent"].as_str().unwrap_or("").to_string();
+                if agent.starts_with('@') {
+                    let asked = there(&agent);
+                    return self.ask_one(client, request, asked, "peer.control", move |pane| {
+                        json!({"pane": pane, "action": params["action"], "scope": params["scope"], "name": params["name"]})
+                    });
+                }
+                let result = self.control(&agent, &params, false);
+                self.answer(client, request, result);
+            }
             Some("agents.send") => {
                 let asked = there(params["to"].as_str().unwrap_or(""));
                 self.ask_one(
@@ -178,6 +189,69 @@ impl Core {
                 core.answer(client, request, result);
             })));
         });
+    }
+
+    /// Stops the turn of an agent here, renames its workspace or tab, or asks the user to close it.
+    fn control(
+        &mut self,
+        tab: &str,
+        params: &Value,
+        other_computer: bool,
+    ) -> Result<Value, String> {
+        let has_agent = self.layout.tabs.get(tab).is_some_and(|t| t.agent.is_some());
+        if !has_agent || !self.terms.contains_key(tab) {
+            return Err("No such agent here. See list_agents.".into());
+        }
+        let name = line(params["name"].as_str().unwrap_or(""))
+            .trim()
+            .to_string();
+        match params["action"].as_str() {
+            Some("stop") => {
+                self.cancel_held(tab);
+                if let Some(term) = self.terms.get_mut(tab) {
+                    term.write("\x1b");
+                }
+                Ok(
+                    json!({"note": "Escape was pressed in the agent. If it still works, it was not interruptible right now."}),
+                )
+            }
+            Some("rename") => {
+                if name.is_empty() {
+                    return Err("The name is empty.".into());
+                }
+                let name: String = name.chars().take(60).collect();
+                if params["scope"] == "tab" {
+                    let t = self
+                        .layout
+                        .tabs
+                        .get_mut(tab)
+                        .ok_or("There is no such tab")?;
+                    t.name = Some(name);
+                } else {
+                    let (ws, _) = self.layout.place_of(tab).ok_or("There is no such tab")?;
+                    self.layout.workspace_mut(&ws)?.custom_name = Some(name);
+                }
+                self.changed();
+                self.save();
+                Ok(json!({}))
+            }
+            Some("close") => {
+                let term = self.terms.get_mut(tab).ok_or("There is no such tab")?;
+                term.close_asked = Some(bus::now());
+                self.state_dirty = true;
+                let here = self.workspace_name_of(tab).unwrap_or_default();
+                let by = if other_computer {
+                    "An agent of another computer"
+                } else {
+                    "An agent"
+                };
+                self.notify(Some(tab), &here, &format!("{by} asks to close this one"));
+                Ok(
+                    json!({"note": "The user was asked in shellrunner to close it. Nothing happens until they confirm; the folder and its files stay untouched."}),
+                )
+            }
+            _ => Err("Unknown action. Use stop, rename or close.".into()),
+        }
     }
 
     /// Opens a workspace with a new Claude that finds its task in its inbox.
@@ -364,6 +438,10 @@ impl Core {
                 "{} does not take messages from agents of other computers",
                 self.computer_name()
             ));
+        }
+        if method == "peer.control" {
+            let pane = params["pane"].as_str().unwrap_or("").to_string();
+            return self.control(&pane, params, true);
         }
         if method == "peer.start" {
             let message = self.message_of(client, &params["message"])?;

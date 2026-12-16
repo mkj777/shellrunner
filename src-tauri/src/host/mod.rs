@@ -93,6 +93,7 @@ struct Term {
     enters: Vec<f64>,
     /// Until when a prompt waits for the limit to end.
     held: Option<f64>,
+    close_asked: Option<f64>,
     handover: Option<agents::Handover>,
     /// The client that gave the terminal its size.
     driver: Option<u64>,
@@ -120,6 +121,7 @@ impl Term {
             resume: false,
             enters: Vec::new(),
             held: None,
+            close_asked: None,
             handover: None,
             driver: None,
             resizes: 0,
