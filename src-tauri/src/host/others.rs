@@ -33,6 +33,12 @@ fn there(id: &str) -> Result<(String, String), String> {
 fn new_worktree(folder: &str, branch: &str) -> Result<String, String> {
     let git = |args: &[&str]| {
         std::process::Command::new("git")
+            .args([
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "core.fsmonitor=false",
+            ])
             .arg("-C")
             .arg(folder)
             .args(args)
@@ -291,11 +297,18 @@ impl Core {
         if folder.is_empty() || !std::path::Path::new(&folder).is_dir() {
             return Err(format!("There is no folder {folder:?} on {here}"));
         }
+        let account = self.account_for(params["account"].as_str().unwrap_or("").trim())?;
         let folder = match params["worktree"].as_str().map(str::trim) {
-            Some(branch) if !branch.is_empty() => new_worktree(&folder, branch)?,
+            Some(branch) if !branch.is_empty() => {
+                if !self.share_trust(&account, &folder) {
+                    return Err(format!(
+                        "Claude does not trust {folder:?} yet, so no worktree is made there: open Claude in it once and accept the trust question."
+                    ));
+                }
+                new_worktree(&folder, branch)?
+            }
             _ => folder,
         };
-        let account = self.account_for(params["account"].as_str().unwrap_or("").trim())?;
         let name = params["name"].as_str().map(str::trim);
         let created = self.create_workspace(&json!({
             "account": account,

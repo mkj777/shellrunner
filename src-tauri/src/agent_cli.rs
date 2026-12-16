@@ -850,6 +850,12 @@ fn project(cwd: &str) -> Option<String> {
 
 fn git(cwd: &str, args: &[&str]) -> Option<String> {
     let out = std::process::Command::new("git")
+        .args([
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ])
         .arg("-C")
         .arg(cwd)
         .args(args)
