@@ -9,6 +9,7 @@ pub(crate) use peers::system_name;
 mod remote;
 mod requests;
 mod server;
+mod subs;
 mod sync;
 mod usage;
 
@@ -181,6 +182,9 @@ pub struct Core {
     quit_all: bool,
     since: f64,
     idle_since: Option<Instant>,
+    subs: Vec<subs::Sub>,
+    /// Agents a subscription just woke: their next turn is not reported to their own watchers.
+    woken: HashSet<String>,
     /// The terminals the keeper held when the host started.
     held: HashMap<String, bool>,
     keeper_error: Option<String>,
@@ -237,6 +241,8 @@ impl Core {
             quit_all: false,
             since: bus::now(),
             idle_since: None,
+            subs: Vec::new(),
+            woken: HashSet::new(),
             held: HashMap::new(),
             keeper_error: None,
             screens: handoff::take(),
@@ -565,6 +571,7 @@ impl Core {
 
     /// Takes a tab out of the layout and ends its shell.
     fn drop_tab(&mut self, id: &str) {
+        self.drop_subs_of(id);
         self.layout.remove_tab(id, &self.home);
         self.forget_term(id);
         self.changed();

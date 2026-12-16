@@ -240,6 +240,7 @@ fn agent_tools() -> Value {
                     "folder": {"type": "string", "description": "Folder to work in, on that computer (default on this one: your folder; needed for another)"},
                     "account": {"type": "string", "description": "Claude account, e.g. \"Claude 2\" (default: the one with the most room)"},
                     "name": {"type": "string", "description": "Name of the new workspace"},
+                    "subscribe": {"type": "boolean", "description": "Subscribe to the new agent (see subscribe) once, for all events"},
                     "worktree": {"type": "string", "description": "A new branch name: the agent then works in its own git worktree of the folder's repository on that new branch, next to the repository, so it cannot disturb the work there. It fails if the branch or the worktree folder exists; nothing is ever overwritten or deleted."}
                 },
                 "required": ["task"]
@@ -263,6 +264,20 @@ fn agent_tools() -> Value {
                 "properties": {
                     "agent": {"type": "string", "description": "Agent id from list_agents"},
                     "last": {"type": "integer", "description": "How many messages (default 10, at most 50)"}
+                },
+                "required": ["agent"]
+            }
+        },
+        {
+            "name": "subscribe",
+            "description": "Wake yourself when another agent (here or on another computer) finishes its turn, hits a usage limit, ends, or waits for the user (a permission prompt or a question): you get a message when it happens, also while your own turn is over. By default once and for all events; set repeat to hear every time, events to pick some of finished, asking, limit, ended, cancel to take a subscription back. Subscriptions end when shellrunner restarts. A turn you start because of such a message is not reported to your own subscribers, so two agents cannot wake each other endlessly.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "agent": {"type": "string", "description": "Agent id from list_agents"},
+                    "events": {"type": "array", "items": {"type": "string", "enum": ["finished", "asking", "limit", "ended"]}},
+                    "repeat": {"type": "boolean"},
+                    "cancel": {"type": "boolean"}
                 },
                 "required": ["agent"]
             }
@@ -635,6 +650,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                 "agents.start",
                 json!({"computer": computer, "folder": folder, "here": here,
                     "account": arg("account"), "name": arg("name"), "worktree": arg("worktree"),
+                    "subscribe": args["subscribe"].as_bool().unwrap_or(false),
                     "message": message(task)}),
             )?;
             serde_json::to_string_pretty(&started).map_err(|e| e.to_string())
@@ -709,6 +725,19 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             };
             let path = a.transcript.as_deref().ok_or("No transcript yet.")?;
             Ok(transcript_tail(std::path::Path::new(path), last))
+        }
+        "subscribe" => {
+            let id = args["agent"].as_str().unwrap_or("");
+            let agent = match find(id) {
+                Ok(a) => a.pane.clone(),
+                Err(e) => elsewhere(id).ok_or(e)?,
+            };
+            let done = ask_host(
+                "agents.subscribe",
+                json!({"agent": agent, "watcher": mine.pane, "events": args["events"],
+                    "repeat": args["repeat"], "cancel": args["cancel"]}),
+            )?;
+            serde_json::to_string_pretty(&done).map_err(|e| e.to_string())
         }
         "agent_details" => {
             let id = args["agent"].as_str().unwrap_or("");

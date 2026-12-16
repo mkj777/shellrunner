@@ -100,6 +100,24 @@ impl Core {
         match request["method"].as_str() {
             Some("agents.list") => self.list_others(client, request),
             Some("agents.start") => self.start_somewhere(client, request),
+            Some("agents.subscribe") => {
+                let agent = params["agent"].as_str().unwrap_or("").to_string();
+                if agent.starts_with('@') {
+                    let asked = there(&agent);
+                    return self.ask_one(client, request, asked, "peer.subscribe", move |pane| {
+                        json!({"pane": pane, "watcher": params["watcher"], "events": params["events"],
+                            "repeat": params["repeat"], "cancel": params["cancel"]})
+                    });
+                }
+                let result = self.subscribe(
+                    params["watcher"].as_str().unwrap_or(""),
+                    &agent,
+                    &params["events"],
+                    params["repeat"] == true,
+                    params["cancel"] == true,
+                );
+                self.answer(client, request, result);
+            }
             Some("agents.control") => {
                 let agent = params["agent"].as_str().unwrap_or("").to_string();
                 if agent.starts_with('@') {
@@ -291,6 +309,9 @@ impl Core {
             .or_else(|| self.workspace_name_of(&message.from))
             .unwrap_or_else(|| "another agent".into());
         self.bus.send(&tab, &message).map_err(|e| e.to_string())?;
+        if params["subscribe"] == true {
+            let _ = self.subscribe(&message.from, &tab, &Value::Null, false, false);
+        }
         let trusted = self.share_trust(&account, &folder);
         let line = crate::term::command_line(
             cfg!(windows),
@@ -439,6 +460,25 @@ impl Core {
                 self.computer_name()
             ));
         }
+        if method == "peer.subscribe" {
+            let sender = self
+                .clients
+                .get(&client)
+                .and_then(|c| c.device.clone())
+                .ok_or("Unknown computer")?;
+            let watcher = params["watcher"].as_str().unwrap_or("");
+            if !bus::valid_id(watcher) {
+                return Err("No watcher".into());
+            }
+            let target = params["pane"].as_str().unwrap_or("").to_string();
+            return self.subscribe(
+                &format!("@{sender}/{watcher}"),
+                &target,
+                &params["events"],
+                params["repeat"] == true,
+                params["cancel"] == true,
+            );
+        }
         if method == "peer.control" {
             let pane = params["pane"].as_str().unwrap_or("").to_string();
             return self.control(&pane, params, true);
@@ -446,8 +486,9 @@ impl Core {
         if method == "peer.start" {
             let message = self.message_of(client, &params["message"])?;
             let text = |key: &str| line(params[key].as_str().unwrap_or(""));
-            let asked = json!({"folder": text("folder"), "account": text("account"),
+            let mut asked = json!({"folder": text("folder"), "account": text("account"),
                 "name": text("name"), "worktree": text("worktree")});
+            asked["subscribe"] = params["subscribe"].clone();
             return self.start_agent(&asked, message);
         }
         let pane = params["pane"].as_str().unwrap_or("");
@@ -466,6 +507,9 @@ impl Core {
         }
         let message = self.message_of(client, &params["message"])?;
         self.bus.send(pane, &message).map_err(|e| e.to_string())?;
+        if message.text.starts_with(super::subs::NOTICE) {
+            self.woken.insert(pane.to_string());
+        }
         Ok(json!({}))
     }
 

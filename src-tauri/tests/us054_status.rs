@@ -249,3 +249,127 @@ async fn an_agent_stops_renames_and_asks_to_close_another_one() {
     let out = control(&h, &a, "Nobody", json!({"action": "stop"}));
     assert!(out.contains("No agent"), "{out}");
 }
+
+fn subscribe(h: &Host, from_tab: &str, agent: &str, extra: Value) -> String {
+    let mut arguments = json!({"agent": agent});
+    for (k, v) in extra.as_object().unwrap() {
+        arguments[k] = v.clone();
+    }
+    h.tool(from_tab, "subscribe", arguments)
+}
+
+async fn two_claudes() -> (Host, shellrunner_lib::proto::Client, String, String) {
+    let mut h = Host::dirs();
+    h.claude_account(".claude");
+    h.fake_claude();
+    h.run();
+    let mut c = h.connect().await;
+    c.request("setup.consent", json!({"allowTools": false}))
+        .await
+        .unwrap();
+    let mut tabs = Vec::new();
+    for _ in 0..2 {
+        let (_, tab) = workspace(&h, &mut c).await;
+        type_line(&mut c, &tab, "claude").await;
+        expect_text(&mut c, &tab, "FAKE CLAUDE READY").await;
+        tabs.push(tab);
+    }
+    let (a, b) = (tabs[0].clone(), tabs[1].clone());
+    until(&mut c, "both known", |s| {
+        s["tabs"][&a]["agent"] == "claude" && s["tabs"][&b]["agent"] == "claude"
+    })
+    .await;
+    (h, c, a, b)
+}
+
+fn inbox(h: &Host, _tab: &str) -> String {
+    h.prompt_context()
+}
+
+#[tokio::test]
+async fn an_agent_is_woken_once_when_another_one_finishes() {
+    let (h, mut c, a, b) = two_claudes().await;
+    let out = subscribe(&h, &a, &b, json!({}));
+    assert!(out.contains("events"), "{out}");
+    type_line(&mut c, &b, "work one").await;
+    expect_text(&mut c, &b, "GOT: work one").await;
+    let mut seen = String::new();
+    for _ in 0..60 {
+        seen = inbox(&h, &a);
+        if seen.contains("finished its turn") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    assert!(seen.contains("Subscription:"), "{seen}");
+    assert!(seen.contains(&b), "{seen}");
+
+    type_line(&mut c, &b, "work two").await;
+    expect_text(&mut c, &b, "GOT: work two").await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(
+        inbox(&h, &a).matches("finished its turn").count(),
+        1,
+        "a subscription is once unless repeat is set"
+    );
+}
+
+#[tokio::test]
+async fn a_repeating_subscription_hears_a_question_and_can_be_cancelled() {
+    let (h, mut c, a, b) = two_claudes().await;
+    subscribe(&h, &a, &b, json!({"repeat": true, "events": ["asking"]}));
+    type_line(&mut c, &b, "permission").await;
+    let mut seen = String::new();
+    for _ in 0..60 {
+        seen = inbox(&h, &a);
+        if seen.contains("permission prompt") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    assert!(seen.contains("stuck on a permission prompt"), "{seen}");
+
+    c.request("term.input", json!({"tab": b, "data": "\r", "user": true}))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    type_line(&mut c, &b, "question").await;
+    let mut seen = String::new();
+    for _ in 0..60 {
+        seen = inbox(&h, &a);
+        if seen.contains("question for the user") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    assert!(seen.contains("has a question for the user"), "{seen}");
+
+    let out = subscribe(&h, &a, &b, json!({"cancel": true}));
+    assert!(out.contains("Unsubscribed"), "{out}");
+    let bad = subscribe(&h, &a, &b, json!({"events": ["nonsense"]}));
+    assert!(bad.contains("Unknown event"), "{bad}");
+    let own = subscribe(&h, &a, &a, json!({}));
+    assert!(own.contains("No agent"), "{own}");
+}
+
+#[tokio::test]
+async fn two_agents_that_watch_each_other_do_not_wake_each_other_forever() {
+    let (h, mut c, a, b) = two_claudes().await;
+    subscribe(&h, &a, &b, json!({"repeat": true, "events": ["finished"]}));
+    subscribe(&h, &b, &a, json!({"repeat": true, "events": ["finished"]}));
+    type_line(&mut c, &b, "work start").await;
+    expect_text(&mut c, &b, "GOT: work start").await;
+    for _ in 0..60 {
+        if inbox(&h, &a).contains("finished its turn") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let all = inbox(&h, &b);
+    assert_eq!(
+        all.matches("finished its turn").count(),
+        1,
+        "the turn a notice caused is not reported back: {all}"
+    );
+}

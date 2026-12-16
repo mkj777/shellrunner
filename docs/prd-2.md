@@ -370,6 +370,25 @@ see and message the agents in my terminals.
       a folder it names
 - [ ] Checks pass
 
+#### US-054: Agents orchestrate each other
+**Description:** As an agent, I want to know what the others do and to steer them, so that I can run
+several without the user relaying between them.
+
+**Acceptance Criteria:**
+- [ ] `subscribe` wakes an agent with a message when another one finishes, asks, hits a limit or ends;
+      once by default, repeating on request; `start_agent` can subscribe at once; two agents that watch
+      each other do not wake each other endlessly
+- [ ] `list_agents` says whether an agent waits for a permission, a question or something unknown, and
+      for how long; Codex never says what it waits for
+- [ ] `account_limits` shows usage, resets and forecast of every account and never a token
+- [ ] `agent_details` shows last answer, last typed prompt, branch, uncommitted files, unpushed commits and
+      the open pull request, null where unknown
+- [ ] `control_agent` stops a turn, renames a workspace or tab, and asks the user to close an agent; nothing
+      closes without the user's answer
+- [ ] `start_agent` can open its own git worktree on a new branch and never overwrites or deletes anything
+- [ ] All of it also reaches agents of the group's other computers
+- [ ] Checks pass
+
 ## 4. Functional Requirements
 
 | ID | Requirement |
@@ -397,6 +416,7 @@ see and message the agents in my terminals.
 | FR-48 | Workspaces show their last work and are dimmed after a day without |
 | FR-49 | An Enter sent while the agent's account is full and no other may take over is held until the limit ends |
 | FR-50 | The Claude desktop app gets shellrunner's MCP server on one click in the settings |
+| FR-51 | Agents subscribe to, inspect, steer and start agents in their own worktree through MCP, also across computers |
 | FR-36 | Every window shows each terminal as the host has it, through every change of size |
 
 ## 5. Non-Goals

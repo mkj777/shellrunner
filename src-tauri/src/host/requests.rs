@@ -20,7 +20,7 @@ fn has_pwsh() -> bool {
 }
 
 /// What a paired phone may do.
-const REMOTE: [&str; 33] = [
+const REMOTE: [&str; 34] = [
     "hello",
     "state",
     "term.attach",
@@ -54,6 +54,7 @@ const REMOTE: [&str; 33] = [
     "peer.start",
     "peer.transcript",
     "peer.control",
+    "peer.subscribe",
 ];
 
 fn text<'a>(p: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -122,6 +123,7 @@ impl Core {
                 "agents.read",
                 "agents.start",
                 "agents.control",
+                "agents.subscribe",
             ]
             .contains(&method.as_str())
         {
@@ -779,6 +781,9 @@ impl Core {
                     if data.ends_with('\x03') {
                         self.cancel_held(tab);
                     }
+                    if data == "\r" {
+                        self.woken.remove(tab);
+                    }
                     if data == "\r"
                         || data == "\x1b"
                         || data.starts_with(|c: char| c.is_ascii_digit())
@@ -871,9 +876,8 @@ impl Core {
                 self.save_settings();
                 ok
             }
-            "peer.agents" | "peer.deliver" | "peer.transcript" | "peer.start" | "peer.control" => {
-                self.answer_peer(client, method, p)
-            }
+            "peer.agents" | "peer.deliver" | "peer.transcript" | "peer.start" | "peer.control"
+            | "peer.subscribe" => self.answer_peer(client, method, p),
             "term.resize" => {
                 let tab = text(p, "tab")?;
                 let size = |k: &str| p[k].as_u64().map(|n| n.clamp(2, 1000) as u16);

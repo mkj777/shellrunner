@@ -153,7 +153,14 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   `claude '[shellrunner] New task from …'`. It starts nothing without the hooks. Trust in the folder is taken over from another
   account; if none has it, the answer says so and the terminal is marked as waiting.
 - **MCP tools:** `list_agents`, `start_agent`, `send_message`, `read_messages`, `read_agent_transcript`,
-  `hand_over`, `codex_start`, `codex_result`.
+  `hand_over`, `codex_start`, `codex_result`, `subscribe`, `agent_details`, `account_limits`,
+  `control_agent`.
+- **Orchestration:** the `Notification` hook sets a pane to `asking` with `asks` (permission, question) and
+  every status change carries `since`. `host/subs.rs` keeps subscriptions in memory; a status change in
+  `agents.rs` sends the watcher a message (`bus.send`, or `peer.deliver` to another computer). A turn that
+  such a message started is not reported to the watcher's own subscribers. `control_agent` goes through
+  `agents.control` / `peer.control`; closing only sets `closeAsked`, the window's Close button does it.
+  `start_agent` with `worktree` runs `git worktree add -b` next to the repository.
   Started with `SHELLRUNNER_DESKTOP=1` (the entry the settings add to the Claude desktop app) it needs no terminal, is the pane `claude-desktop` and has no `hand_over`.
 - **Held prompts:** `term.input` and `term.send` keep an Enter back (`host/hold.rs`) while the agent's account is full (`limits::full_until`) and `pick` finds no account to take over; the tab state carries `held` until the reset plus a margin, then the host presses Enter.
 - **Agents of other computers:** the helper asks its own host (`agents.list`, `agents.send`,
