@@ -149,6 +149,13 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   the whole message typed, by the same rule: only into its empty input box (marked `›`, between two
   rules), never into an approval, and not within 15 seconds of the last keystroke. The Enter after a
   typed line waits while no input box shows.
+- **Sender:** messages, tasks of `start_agent` and subscriptions go through the host, also on the
+  same computer; the helper writes no inbox. The host reads the process id of a local connection
+  (`GetNamedPipeClientProcessId`, `peer_cred` on Unix) and follows the parent processes up to a
+  terminal's shell (`caller_pane`); `stamp` sets sender, account, folder and workspace from its own
+  data and keeps only the text. A caller in no terminal is refused, except the desktop app, which is
+  named as such. Further lines of a message are indented, so text cannot pass for another sender.
+  Debug builds take the claimed pane with `SHELLRUNNER_TRUST_CLAIMED=1`, for tests only.
 - **Starting agents:** `start_agent` asks the host (`agents.start`, on another computer
   `peer.start`), which opens a workspace, puts the task into the new pane's inbox and runs
   `claude '[shellrunner] New task from …'`. It starts nothing without the hooks. Trust in the folder is taken over from another

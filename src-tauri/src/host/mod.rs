@@ -39,6 +39,8 @@ pub enum Msg {
         client: u64,
         out: UnboundedSender<Frame>,
         remote: bool,
+        /// The process at the other end of a local connection.
+        pid: Option<u32>,
     },
     Disconnect(u64),
     Request {
@@ -55,6 +57,7 @@ pub enum Msg {
 struct Client {
     out: UnboundedSender<Frame>,
     remote: bool,
+    pid: Option<u32>,
     greeted: bool,
     device: Option<String>,
     /// What a device that says who it is has to sign.
@@ -984,12 +987,14 @@ impl Core {
                 client,
                 out,
                 remote,
+                pid,
             } => {
                 self.clients.insert(
                     client,
                     Client {
                         out,
                         remote,
+                        pid,
                         greeted: false,
                         device: None,
                         nonce: None,

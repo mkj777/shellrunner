@@ -72,6 +72,7 @@ impl Host {
             .env("SHELLRUNNER_DATA", self.data())
             .env("SHELLRUNNER_HOME", self.home())
             .env("SHELLRUNNER_NO_PROFILE", "1")
+            .env("SHELLRUNNER_TRUST_CLAIMED", "1")
             .env_remove("SHELLRUNNER_PANE")
             .env_remove("SHELLRUNNER_BUS")
             .env_remove("CLAUDE_CONFIG_DIR")

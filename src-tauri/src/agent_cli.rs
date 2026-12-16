@@ -461,7 +461,7 @@ fn mcp() {
     }
 }
 
-fn tilde(path: &str) -> String {
+pub(crate) fn tilde(path: &str) -> String {
     for home in [
         env("HOME"),
         dirs::home_dir().map(|h| h.to_string_lossy().into_owned()),
@@ -681,12 +681,8 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                 ask_host("agents.send", json!({"to": to, "message": msg}))?;
                 return Ok(format!("Sent to {to}. Answers arrive as messages to you."));
             }
-            let msg = Message {
-                workspace: None,
-                ..msg
-            };
             for a in &targets {
-                bus.send(&a.pane, &msg).map_err(|e| e.to_string())?;
+                ask_host("agents.send", json!({"to": a.pane, "message": msg}))?;
             }
             let sent: Vec<String> = targets
                 .iter()
