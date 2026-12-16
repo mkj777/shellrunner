@@ -275,6 +275,9 @@ impl Core {
                     "busy": term.is_some_and(|x| x.busy()),
                     "waiting": term.is_some_and(|x| x.waiting),
                     "account": t.account,
+                    "level": t.grant.as_ref().map(|g| self.level_now(g)),
+                    "running": t.grant.as_ref().map(|g| g.running),
+                    "task": t.grant.as_ref().map(|g| g.task.as_str()),
                     "switching": term.and_then(|x| x.handover.as_ref()?.switching_to()).map(|a| self.settings.name_of(a)),
                     "held": term.and_then(|x| x.held),
                     "closeAsked": term.and_then(|x| x.close_asked),
@@ -353,6 +356,7 @@ impl Core {
                 "mainAccount": self.settings.main_account,
                 "reserve": self.settings.reserve,
             },
+            "chef": self.chef_state(),
             "home": self.home,
         })
     }
@@ -877,6 +881,9 @@ impl Core {
                 self.state_dirty = true;
                 self.peers_dirty = true;
                 ok
+            }
+            "chef.set" | "chef.project" | "chef.revoke" | "chef.restart" | "chef.record" => {
+                self.chef_request(method, p)
             }
             "agents.allow" => {
                 self.settings.agents_from_others = flag(p, "on");

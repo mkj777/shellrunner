@@ -285,6 +285,7 @@ fn agent_tools() -> Value {
                     "tools": {"type": "array", "items": {"type": "string"}, "description": "For lite: limits the built-in tools (claude --tools), e.g. [\"Read\", \"Grep\", \"Bash\"]"},
                     "name": {"type": "string", "description": "Name of the new workspace"},
                     "subscribe": {"type": "boolean", "description": "Subscribe to the new agent (see subscribe) once, for all events"},
+                    "level": {"type": "integer", "minimum": 1, "maximum": 5, "description": "Only for the session the user chose as chef: what the new agent may do. 1 read, 2 build (files, tests, local commits), 3 deliver (also push feature branches, open pull requests), 4 publish (also merge with green checks, tag, release), 5 everything Claude Code lets through. Default 3; never above the ceiling the user set for the project, whatever you ask for."},
                     "worktree": {"type": "string", "description": "A new branch name: the agent then works in its own git worktree of the folder's repository on that new branch, next to the repository, so it cannot disturb the work there. It fails if the branch or the worktree folder exists; nothing is ever overwritten or deleted."}
                 },
                 "required": ["task"]
@@ -698,6 +699,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                     "account": arg("account"), "name": arg("name"), "worktree": arg("worktree"),
                     "model": arg("model"), "effort": arg("effort"),
                     "profile": arg("profile"), "mcp": args["mcp"], "tools": args["tools"],
+                    "level": args["level"],
                     "subscribe": args["subscribe"].as_bool().unwrap_or(false),
                     "message": message(task)}),
             )?;
@@ -866,6 +868,8 @@ pub(crate) fn describe(
         "profile": a.profile.as_ref().filter(|_| kind == "claude"),
         "model": a.model.as_ref().filter(|_| kind == "claude"),
         "effort": a.effort.as_ref().filter(|_| kind == "claude"),
+        "role": n.role,
+        "level": n.level,
     })
 }
 
