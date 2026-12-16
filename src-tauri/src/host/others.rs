@@ -29,6 +29,70 @@ fn there(id: &str) -> Result<(String, String), String> {
         .ok_or_else(|| format!("No agent {id:?}. See list_agents."))
 }
 
+/// Adds a git worktree on a new branch next to the repository of `folder`; never touches an existing one.
+fn new_worktree(folder: &str, branch: &str) -> Result<String, String> {
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(folder)
+            .args(args)
+            .output()
+            .map_err(|_| "git is not installed".to_string())
+    };
+    let top = git(&["rev-parse", "--show-toplevel"])?;
+    if !top.status.success() {
+        return Err(format!("{folder:?} is not in a git repository"));
+    }
+    let top = String::from_utf8_lossy(&top.stdout).trim().to_string();
+    if !git(&["check-ref-format", "--branch", branch])?
+        .status
+        .success()
+        || branch.starts_with('-')
+    {
+        return Err(format!("{branch:?} is not a valid branch name"));
+    }
+    if git(&[
+        "show-ref",
+        "--verify",
+        "--quiet",
+        &format!("refs/heads/{branch}"),
+    ])?
+    .status
+    .success()
+    {
+        return Err(format!(
+            "The branch {branch:?} exists already; choose a new name"
+        ));
+    }
+    let top = std::path::PathBuf::from(top);
+    let repo = top
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let slug: String = branch
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let path = top.with_file_name(format!("{repo}.worktrees")).join(slug);
+    if path.exists() {
+        return Err(format!("{} exists already", path.display()));
+    }
+    let made = git(&["worktree", "add", "-b", branch, &path.to_string_lossy()])?;
+    if !made.status.success() {
+        return Err(format!(
+            "git could not add the worktree: {}",
+            String::from_utf8_lossy(&made.stderr).trim()
+        ));
+    }
+    Ok(path.to_string_lossy().into_owned())
+}
+
 impl Core {
     /// Answers a helper's question about agents elsewhere, once the other computers did.
     pub(super) fn ask_others(&mut self, client: u64, request: Value) {
@@ -135,6 +199,10 @@ impl Core {
         if folder.is_empty() || !std::path::Path::new(&folder).is_dir() {
             return Err(format!("There is no folder {folder:?} on {here}"));
         }
+        let folder = match params["worktree"].as_str().map(str::trim) {
+            Some(branch) if !branch.is_empty() => new_worktree(&folder, branch)?,
+            _ => folder,
+        };
         let account = self.account_for(params["account"].as_str().unwrap_or("").trim())?;
         let name = params["name"].as_str().map(str::trim);
         let created = self.create_workspace(&json!({
@@ -300,8 +368,8 @@ impl Core {
         if method == "peer.start" {
             let message = self.message_of(client, &params["message"])?;
             let text = |key: &str| line(params[key].as_str().unwrap_or(""));
-            let asked =
-                json!({"folder": text("folder"), "account": text("account"), "name": text("name")});
+            let asked = json!({"folder": text("folder"), "account": text("account"),
+                "name": text("name"), "worktree": text("worktree")});
             return self.start_agent(&asked, message);
         }
         let pane = params["pane"].as_str().unwrap_or("");

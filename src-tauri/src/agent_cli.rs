@@ -239,7 +239,8 @@ fn agent_tools() -> Value {
                     "computer": {"type": "string", "description": "Computer name from list_agents (default: this one)"},
                     "folder": {"type": "string", "description": "Folder to work in, on that computer (default on this one: your folder; needed for another)"},
                     "account": {"type": "string", "description": "Claude account, e.g. \"Claude 2\" (default: the one with the most room)"},
-                    "name": {"type": "string", "description": "Name of the new workspace"}
+                    "name": {"type": "string", "description": "Name of the new workspace"},
+                    "worktree": {"type": "string", "description": "A new branch name: the agent then works in its own git worktree of the folder's repository on that new branch, next to the repository, so it cannot disturb the work there. It fails if the branch or the worktree folder exists; nothing is ever overwritten or deleted."}
                 },
                 "required": ["task"]
             }
@@ -619,7 +620,8 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             let started = ask_host(
                 "agents.start",
                 json!({"computer": computer, "folder": folder, "here": here,
-                    "account": arg("account"), "name": arg("name"), "message": message(task)}),
+                    "account": arg("account"), "name": arg("name"), "worktree": arg("worktree"),
+                    "message": message(task)}),
             )?;
             serde_json::to_string_pretty(&started).map_err(|e| e.to_string())
         }
