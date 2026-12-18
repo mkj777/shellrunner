@@ -186,3 +186,5 @@
 - 2026-12-16 The host sets the sender of agent messages from the process chain of the connection, because the helper named itself from variables any agent can set and wrote other agents' inboxes directly.
 - 2026-12-18 Messages to Claude go through the inbox socket of Claude Code (`CLAUDE_CODE_MESSAGING_SOCKET`, `CLAUDE_CODE_MESSAGING_TOKEN`, auth line then user line), which is documented only as a feature and not as a protocol, so a Claude Code update can change it; every failure falls back to the typed line and the hooks, and arrival is checked by a marker in the transcript instead of a hook.
 - 2026-12-18 `send_message` refuses once two agents wrote each other 10 times in 10 minutes, because a wake on every answer let two agents keep each other busy forever.
+- 2026-12-18 New agents are lean by default: only the shellrunner MCP server and the ones asked for, from the account's own config, with `--strict-mcp-config`, so plugin servers do not fill their context.
+- 2026-12-18 `--bare` is not used: Claude's own help says it skips hooks and never reads OAuth or the keychain, which would take the shellrunner hooks and the subscription login away.

@@ -564,6 +564,38 @@ impl Core {
             }
         };
         let account = self.account_for(params["account"].as_str().unwrap_or("").trim())?;
+        let lite = match params["profile"].as_str().map(str::trim) {
+            None | Some("") | Some("lite") => true,
+            Some("full") => false,
+            Some(p) => return Err(format!("{p:?} is not a profile: use lite or full")),
+        };
+        let list = |key: &str, ok: fn(&str) -> bool| -> Result<Vec<String>, String> {
+            let mut out = Vec::new();
+            for v in params[key].as_array().into_iter().flatten() {
+                let v = v.as_str().unwrap_or("").trim();
+                if v.is_empty() || v.len() > 80 || !ok(v) {
+                    return Err(format!("{v:?} is not allowed in {key}"));
+                }
+                out.push(v.to_string());
+            }
+            Ok(out)
+        };
+        let mcp = list("mcp", |v| {
+            v.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        })?;
+        let tools = list("tools", |v| {
+            v.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_-:*().@/".contains(c))
+        })?;
+        if !lite && (!mcp.is_empty() || !tools.is_empty()) {
+            return Err("mcp and tools only apply to the lite profile".into());
+        }
+        let servers = if lite {
+            Some(crate::install::lean_mcp_servers(&account, &mcp)?)
+        } else {
+            None
+        };
         let folder = match params["worktree"].as_str().map(str::trim) {
             Some(branch) if !branch.is_empty() => {
                 if !self.share_trust(&account, &folder) {
@@ -594,6 +626,16 @@ impl Core {
         pane.model = Some(model.clone());
         pane.effort = Some(effort.clone());
         pane.started_by = Some(from.clone());
+        pane.profile = Some(if lite { "lite" } else { "full" }.into());
+        if let Some(servers) = &servers {
+            let file = crate::paths::data_dir()
+                .join("mcp")
+                .join(format!("{tab}.json"));
+            std::fs::create_dir_all(file.parent().unwrap_or(&file)).map_err(|e| e.to_string())?;
+            std::fs::write(&file, servers.to_string()).map_err(|e| e.to_string())?;
+            pane.mcp_config = Some(file.to_string_lossy().into_owned());
+            pane.tools = Some(tools.join(",")).filter(|t| !t.is_empty());
+        }
         pane.starter = Some(message.from.clone());
         let _ = self.bus.save_pane(&pane);
         if let Some(t) = self.layout.tabs.get_mut(&tab) {
@@ -609,13 +651,13 @@ impl Core {
             "CLAUDE_CONFIG_DIR",
             self.config_dir(&account).as_deref(),
             &[
-                "claude".into(),
-                format!("[shellrunner] New task from {from}."),
-                "--model".into(),
-                model,
-                "--effort".into(),
-                effort,
-            ],
+                vec![
+                    "claude".into(),
+                    format!("[shellrunner] New task from {from}."),
+                ],
+                super::agents::chosen_flags(&pane),
+            ]
+            .concat(),
         );
         let term = self
             .terms
@@ -782,7 +824,8 @@ impl Core {
             let text = |key: &str| line(params[key].as_str().unwrap_or(""));
             let mut asked = json!({"folder": text("folder"), "account": text("account"),
                 "name": text("name"), "worktree": text("worktree"),
-                "model": text("model"), "effort": text("effort")});
+                "model": text("model"), "effort": text("effort"),
+                "profile": text("profile"), "mcp": params["mcp"], "tools": params["tools"]});
             asked["subscribe"] = params["subscribe"].clone();
             return self.start_agent(&asked, message);
         }

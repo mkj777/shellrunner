@@ -280,6 +280,9 @@ fn agent_tools() -> Value {
                     "account": {"type": "string", "description": "Claude account, e.g. \"Claude 2\" (default: an account other than the main one, the one with the most room)"},
                     "model": {"type": "string", "description": "sonnet (default) or haiku for light and research tasks; opus only if the user asked for it"},
                     "effort": {"type": "string", "description": "low, medium (default), high, xhigh or max"},
+                    "profile": {"type": "string", "enum": ["lite", "full"], "description": "lite (default): only the shellrunner MCP server plus those named in mcp, no plugin MCP servers; full: everything the account has"},
+                    "mcp": {"type": "array", "items": {"type": "string"}, "description": "For lite: names of further MCP servers from the account's own config, e.g. firecrawl"},
+                    "tools": {"type": "array", "items": {"type": "string"}, "description": "For lite: limits the built-in tools (claude --tools), e.g. [\"Read\", \"Grep\", \"Bash\"]"},
                     "name": {"type": "string", "description": "Name of the new workspace"},
                     "subscribe": {"type": "boolean", "description": "Subscribe to the new agent (see subscribe) once, for all events"},
                     "worktree": {"type": "string", "description": "A new branch name: the agent then works in its own git worktree of the folder's repository on that new branch, next to the repository, so it cannot disturb the work there. It fails if the branch or the worktree folder exists; nothing is ever overwritten or deleted."}
@@ -694,6 +697,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                 json!({"computer": computer, "folder": folder, "here": here,
                     "account": arg("account"), "name": arg("name"), "worktree": arg("worktree"),
                     "model": arg("model"), "effort": arg("effort"),
+                    "profile": arg("profile"), "mcp": args["mcp"], "tools": args["tools"],
                     "subscribe": args["subscribe"].as_bool().unwrap_or(false),
                     "message": message(task)}),
             )?;
@@ -859,6 +863,7 @@ pub(crate) fn describe(
         "for_seconds": a.since.map(|t| (now() - t).max(0.0) as u64),
         "last_prompt": a.last_prompt,
         "started_by": a.started_by,
+        "profile": a.profile.as_ref().filter(|_| kind == "claude"),
         "model": a.model.as_ref().filter(|_| kind == "claude"),
         "effort": a.effort.as_ref().filter(|_| kind == "claude"),
     })
@@ -1004,6 +1009,10 @@ pub fn agent_details(agent: &PaneState) -> Value {
     json!({
         "id": agent.pane,
         "status": agent.status,
+        "profile": agent.profile,
+        "model": agent.model,
+        "effort": agent.effort,
+        "started_by": agent.started_by,
         "last_answer": answer,
         "last_prompt": prompt,
         "branch": branch,

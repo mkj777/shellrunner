@@ -141,3 +141,139 @@ async fn an_agent_is_closed_only_at_once_when_the_user_said_so() {
         .get(&b)
         .is_some());
 }
+
+fn started_with(h: &Host, before: usize) -> Vec<String> {
+    for _ in 0..80 {
+        let calls = h.claude_calls();
+        if let Some(call) = calls.get(before..).and_then(|c| {
+            c.iter().find(|c| {
+                c["args"][0]
+                    .as_str()
+                    .is_some_and(|a| a.contains("New task"))
+            })
+        }) {
+            return call["args"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|a| a.as_str().unwrap_or("").to_string())
+                .collect();
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    panic!("no new agent started");
+}
+
+#[tokio::test]
+async fn a_lite_agent_gets_only_the_servers_it_needs_and_keeps_them_on_takeover() {
+    let mut h = Host::dirs();
+    h.claude_account(".claude");
+    h.claude_account(".claude2");
+    h.fake_claude();
+    h.run();
+    let mut c = h.connect().await;
+    c.request("setup.consent", json!({"allowTools": false}))
+        .await
+        .unwrap();
+    for config in [
+        h.home().join(".claude.json"),
+        h.home().join(".claude2/.claude.json"),
+    ] {
+        let mut v: Value = std::fs::read_to_string(&config)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_else(|| json!({}));
+        v["mcpServers"]["firecrawl"] =
+            json!({"type": "stdio", "command": "fc", "args": [], "env": {}});
+        v["mcpServers"]["other"] = json!({"type": "stdio", "command": "ot", "args": [], "env": {}});
+        std::fs::write(&config, v.to_string()).unwrap();
+    }
+    let (_, a) = workspace(&h, &mut c).await;
+    type_line(&mut c, &a, "claude").await;
+    expect_text(&mut c, &a, "FAKE CLAUDE READY").await;
+    until(&mut c, "known", |s| s["tabs"][&a]["agent"] == "claude").await;
+
+    let before = h.claude_calls().len();
+    let out = h.tool(
+        &a,
+        "start_agent",
+        json!({"task": "x", "folder": h.work(), "account": "Claude 1", "mcp": ["firecrawl"], "tools": ["Read", "Bash(git:*)"]}),
+    );
+    let new: Value = serde_json::from_str(&out).unwrap_or_else(|_| panic!("{out}"));
+    let id = new["id"].as_str().unwrap().to_string();
+    let args = started_with(&h, before);
+    let at = |flag: &str| {
+        args.iter()
+            .position(|a| a == flag)
+            .unwrap_or_else(|| panic!("{flag} in {args:?}"))
+    };
+    assert!(
+        args.contains(&"--strict-mcp-config".to_string()),
+        "{args:?}"
+    );
+    let file = &args[at("--mcp-config") + 1];
+    assert_eq!(args[at("--tools") + 1], "Read,Bash(git:*)");
+    let config: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    let mut names: Vec<&str> = config["mcpServers"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        ["firecrawl", "shellrunner"],
+        "no other server, no plugin server"
+    );
+    until_listed(&h, &a, &id, "lite", |l| {
+        l["profile"] == "lite" && l["status"] == "idle"
+    })
+    .await;
+    until(&mut c, "the new agent", |s| {
+        s["tabs"][&id]["agent"] == "claude"
+    })
+    .await;
+
+    let before = h.claude_calls().len();
+    let out = h.tool(&id, "hand_over", json!({"account": "Claude 2"}));
+    assert!(out.contains("Handover requested"), "{out}");
+    for _ in 0..80 {
+        if h.claude_calls().len() > before {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    let resumed = &h.claude_calls()[before];
+    let args: Vec<&str> = resumed["args"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        args.contains(&"--resume") && args.contains(&"--strict-mcp-config"),
+        "{args:?}"
+    );
+
+    let before = h.claude_calls().len();
+    h.tool(
+        &a,
+        "start_agent",
+        json!({"task": "y", "folder": h.work(), "profile": "full"}),
+    );
+    let args = started_with(&h, before);
+    assert!(
+        !args.contains(&"--strict-mcp-config".to_string()),
+        "{args:?}"
+    );
+    for bad in [
+        json!({"task": "z", "folder": h.work(), "mcp": ["nonexistent"]}),
+        json!({"task": "z", "folder": h.work(), "profile": "full", "mcp": ["firecrawl"]}),
+        json!({"task": "z", "folder": h.work(), "profile": "tiny"}),
+        json!({"task": "z", "folder": h.work(), "tools": ["Read; rm"]}),
+    ] {
+        let out = h.tool(&a, "start_agent", bad);
+        assert!(!out.contains("\"id\""), "{out}");
+    }
+}

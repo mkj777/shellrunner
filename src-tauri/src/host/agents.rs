@@ -157,12 +157,26 @@ fn locate(agent: &mut Agent, config_dirs: &[PathBuf], default: Option<&Path>) {
 }
 
 /// `--model` and `--effort` for the model and effort a session was started or set with.
-fn chosen_flags(pane: &PaneState) -> Vec<String> {
+pub(super) fn chosen_flags(pane: &PaneState) -> Vec<String> {
     let mut flags = Vec::new();
     for (flag, value) in [("--model", &pane.model), ("--effort", &pane.effort)] {
         if let Some(v) = value.as_deref().filter(|v| !v.is_empty()) {
             flags.extend([flag.to_string(), v.to_string()]);
         }
+    }
+    if let Some(file) = pane
+        .mcp_config
+        .as_deref()
+        .filter(|f| Path::new(f).is_file())
+    {
+        flags.extend([
+            "--strict-mcp-config".into(),
+            "--mcp-config".into(),
+            file.into(),
+        ]);
+    }
+    if let Some(tools) = pane.tools.as_deref().filter(|t| !t.is_empty()) {
+        flags.extend(["--tools".into(), tools.into()]);
     }
     flags
 }

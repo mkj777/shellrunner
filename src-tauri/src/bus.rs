@@ -51,6 +51,11 @@ pub struct PaneState {
     pub started_by: Option<String>,
     /// The pane of the agent that started this one.
     pub starter: Option<String>,
+    /// `lite` or `full`: whether the agent was started with only the MCP servers it needs.
+    pub profile: Option<String>,
+    /// The MCP config file of a lean agent, and its `--tools`, kept for a resume or takeover.
+    pub mcp_config: Option<String>,
+    pub tools: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]

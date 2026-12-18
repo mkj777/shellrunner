@@ -648,6 +648,30 @@ fn config_of(home: &Path, account: &str) -> PathBuf {
     }
 }
 
+/// The MCP servers of an account's own config (user scope) by name, for a lean agent: always
+/// shellrunner, and each of `names` that the account has.
+pub fn lean_mcp_servers(account: &str, names: &[String]) -> Result<Value, String> {
+    let home = crate::paths::home().ok_or("The home folder is unknown")?;
+    let config = read_obj(&config_of(&home, account))?.unwrap_or_default();
+    let all = &config["mcpServers"];
+    let mut servers = Map::new();
+    for name in std::iter::once("shellrunner").chain(names.iter().map(String::as_str)) {
+        if name == "shellrunner" && all.get(name).is_none() {
+            let command = helper_path().to_string_lossy().into_owned();
+            servers.insert(
+                name.into(),
+                json!({"type": "stdio", "command": command, "args": ["agent", "mcp"], "env": {}}),
+            );
+            continue;
+        }
+        let server = all.get(name).ok_or_else(|| {
+            format!("The account has no MCP server {name:?}; start_agent can take only servers of the account's own config")
+        })?;
+        servers.insert(name.into(), server.clone());
+    }
+    Ok(json!({"mcpServers": servers}))
+}
+
 pub fn is_trusted(account: &str, folder: &str) -> bool {
     crate::paths::home().is_some_and(|home| {
         read_obj(&config_of(&home, account)).is_ok_and(|c| c.is_some_and(|c| trusts(&c, folder)))

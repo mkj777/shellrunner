@@ -429,6 +429,7 @@ orchestration never runs dry.
 **Acceptance Criteria:**
 - [ ] `list_agents` shows model and effort of Claude agents, also on other computers
 - [ ] `control_agent` with `set` changes model and/or effort of a running Claude agent, at once when it is idle, otherwise after its turn; a takeover or resume keeps them
+- [ ] `start_agent` starts a lean agent by default (`profile` lite: the shellrunner server and the `mcp` servers named, optional `tools`); `full` starts it as before; `list_agents` and `agent_details` show the profile; resume and takeover keep it
 - [ ] A session another agent started with `start_agent` carries a small icon in the sidebar and `started_by` in `list_agents`
 - [ ] `control_agent` with `close` closes at once and frees the memory only for the Claude desktop app and for the agent that started it; any other caller asks the user
 - [ ] Checks pass
