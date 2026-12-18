@@ -112,13 +112,32 @@ async fn an_agent_is_closed_only_at_once_when_the_user_said_so() {
 
     let asked = h.tool(&a, "control_agent", json!({"agent": b, "action": "close"}));
     assert!(asked.contains("asked"), "{asked}");
+    let claimed = h.tool(
+        &a,
+        "control_agent",
+        json!({"agent": b, "action": "close", "by_user": true, "caller": "p-someone"}),
+    );
+    assert!(
+        claimed.contains("asked"),
+        "a claim in the arguments is no permission: {claimed}"
+    );
     until(&mut c, "the question", |s| s["tabs"].get(&b).is_some()).await;
 
+    let out = h.tool(&a, "start_agent", json!({"task": "x", "folder": h.work()}));
+    let own: Value = serde_json::from_str(&out).unwrap_or_else(|_| panic!("{out}"));
+    let own = own["id"].as_str().unwrap().to_string();
+    until(&mut c, "the sub-session", |s| {
+        s["tabs"][&own]["agent"] == "claude"
+    })
+    .await;
     let closed = h.tool(
         &a,
         "control_agent",
-        json!({"agent": b, "action": "close", "by_user": true}),
+        json!({"agent": own, "action": "close"}),
     );
     assert!(closed.contains("closed"), "{closed}");
-    until(&mut c, "the tab is gone", |s| s["tabs"].get(&b).is_none()).await;
+    until(&mut c, "the tab is gone", |s| s["tabs"].get(&own).is_none()).await;
+    assert!(c.request("state", json!({})).await.unwrap()["tabs"]
+        .get(&b)
+        .is_some());
 }

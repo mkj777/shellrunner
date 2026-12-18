@@ -140,7 +140,7 @@ impl Core {
                 if agent.starts_with('@') {
                     let asked = there(&agent);
                     return self.ask_one(client, request, asked, "peer.control", move |pane| {
-                        json!({"pane": pane, "action": params["action"], "scope": params["scope"], "name": params["name"], "model": params["model"], "effort": params["effort"], "by_user": params["by_user"]})
+                        json!({"pane": pane, "action": params["action"], "scope": params["scope"], "name": params["name"], "model": params["model"], "effort": params["effort"]})
                     });
                 }
                 let result = self.control(&agent, &params, false);
@@ -270,7 +270,7 @@ impl Core {
                 self.save();
                 Ok(json!({}))
             }
-            Some("close") if params["by_user"] == true => {
+            Some("close") if !other_computer && self.may_close_at_once(tab, params) => {
                 let session = self
                     .layout
                     .tabs
@@ -345,6 +345,19 @@ impl Core {
         }
     }
 
+    /// Whether the caller, named by the helper from its process chain, may close `tab` without
+    /// asking the user: the Claude desktop app, or the agent that started it.
+    fn may_close_at_once(&self, tab: &str, params: &Value) -> bool {
+        match params["caller"].as_str().unwrap_or("") {
+            "" => false,
+            "desktop" => true,
+            caller => self
+                .bus
+                .pane(tab)
+                .is_some_and(|p| p.starter.as_deref() == Some(caller)),
+        }
+    }
+
     /// Opens a workspace with a new Claude that finds its task in its inbox.
     fn start_agent(&mut self, params: &Value, message: Message) -> Result<Value, String> {
         let here = self.computer_name();
@@ -409,6 +422,7 @@ impl Core {
         pane.model = Some(model.clone());
         pane.effort = Some(effort.clone());
         pane.started_by = Some(from.clone());
+        pane.starter = Some(message.from.clone());
         let _ = self.bus.save_pane(&pane);
         if let Some(t) = self.layout.tabs.get_mut(&tab) {
             t.started_by = Some(from.clone());

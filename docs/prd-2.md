@@ -430,7 +430,7 @@ orchestration never runs dry.
 - [ ] `list_agents` shows model and effort of Claude agents, also on other computers
 - [ ] `control_agent` with `set` changes model and/or effort of a running Claude agent, at once when it is idle, otherwise after its turn; a takeover or resume keeps them
 - [ ] A session another agent started with `start_agent` carries a small icon in the sidebar and `started_by` in `list_agents`
-- [ ] `control_agent` with `close` and `by_user` closes the agent at once and frees its memory; without `by_user` the user is asked
+- [ ] `control_agent` with `close` closes at once and frees the memory only for the Claude desktop app and for the agent that started it; any other caller asks the user
 - [ ] Checks pass
 
 ## 4. Functional Requirements

@@ -49,6 +49,8 @@ pub struct PaneState {
     pub effort: Option<String>,
     /// The workspace of the agent that started this one with `start_agent`.
     pub started_by: Option<String>,
+    /// The pane of the agent that started this one.
+    pub starter: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
