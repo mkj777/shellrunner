@@ -139,7 +139,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $shas = @($env:GITHUB_SHA) + @(gh api "repos/$env:GITHUB_REPOSITORY/commits/$env:GITHUB_SHA" --jq '.parents[].sha')
+          $shas = @($env:GITHUB_SHA) + @(gh api "repos/$env:GITHUB_REPOSITORY/commits/$env:GITHUB_SHA" --jq '.parents[1:][].sha')
           foreach ($sha in $shas) {
             foreach ($run in @(gh run list --repo $env:GITHUB_REPOSITORY --workflow ci.yml --commit $sha --json databaseId,conclusion | ConvertFrom-Json)) {
               if ($run.conclusion -ne 'success') { continue }
@@ -147,7 +147,7 @@ jobs:
               if ($jobs -contains 'full (windows-latest)' -and $jobs -contains 'full (macos-latest)') { exit 0 }
             }
           }
-          throw "No green full CI run for $env:GITHUB_SHA or its parents. Run CI by hand (workflow_dispatch) on the release branch, then run this job again."
+          throw "No green full CI run for $env:GITHUB_SHA or the head of the merged release PR. Run CI by hand (workflow_dispatch) on the release branch, then run this job again."
 
       - name: Write latest.json from both builds
         shell: bash

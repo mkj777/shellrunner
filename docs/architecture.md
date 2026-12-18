@@ -377,18 +377,18 @@ How a release runs: the version is raised in the release PR itself (`release/<ve
 `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`), with no separate version PR.
 That PR runs the full CI (branch name `release/*`). After it is merged nothing runs on `main`; tag the
 merge commit `v<version>`. The tag only builds and publishes, no tests again; the publish job
-checks that the full CI was green for the tagged commit or the release PR's head (its parent). The
+checks that the full CI was green for the tagged commit or the release PR's head (the second parent of the merge commit). The
 `testflight` job follows the published desktop release, so all three go out together.
 
 ## CI
 
 `.github/workflows/ci.yml` starts with a `plan` job. On a PR it reads the changed files and the
 labels: a change of only `*.md` or `docs/` runs nothing heavy. Every push to a PR runs one fast job,
-`check (windows-latest)`, required: typecheck, `cargo fmt --check`, clippy and
+`check (windows-latest)`: typecheck, `cargo fmt --check`, clippy and
 `cargo test --lib --bins`, with caches; a new push cancels the older run. The full run (job `full`
 on Windows and macOS: all `cargo test`, e2e, build; plus the iOS checks in `ios.yml`) starts only for
 a branch `release/*`, with the label `release` or `full-ci`, or by `workflow_dispatch`. Nothing
-runs after a merge to `main`. The job `check (macos-latest)` only mirrors the full run: green at once on a normal PR, red when the full run fails. Tests that fail without a code change do not belong in the fast job.
+runs after a merge to `main`. Two checks are required: `check (windows-latest)` and `check (macos-latest)`, which only follows the full run (green at once on a normal PR, red when the full run fails, so a release PR cannot merge on a failed full run). Tests that fail without a code change do not belong in the fast job.
 
 ## Permissions
 
