@@ -159,7 +159,22 @@ pub fn clean_title(raw: &str) -> String {
     if drive || program || t.starts_with("Administrator:") || t == "PowerShell" {
         return String::new();
     }
-    t.to_string()
+    strip_branch(t).to_string()
+}
+
+/// Claude Code appends " (Branch N)" to the title of a copied session.
+fn strip_branch(title: &str) -> &str {
+    let Some(open) = title.rfind(" (Branch") else {
+        return title;
+    };
+    let tail = &title[open + " (Branch".len()..];
+    let number = tail.strip_prefix(' ').unwrap_or("");
+    let number = number.strip_suffix(')').unwrap_or("x");
+    if tail == ")" || (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())) {
+        title[..open].trim_end()
+    } else {
+        title
+    }
 }
 
 /// Last part of a folder, `~` for the home folder.
@@ -593,6 +608,9 @@ mod tests {
         assert_eq!(clean_title("⠂ Fix the build"), "Fix the build");
         assert_eq!(clean_title(r"C:\Program Files\PowerShell\7\pwsh.exe"), "");
         assert_eq!(clean_title("✳ Claude Code"), "Claude Code");
+        assert_eq!(clean_title("✳ CHEF SESSION (Branch 3)"), "CHEF SESSION");
+        assert_eq!(clean_title("CHEF SESSION (Branch)"), "CHEF SESSION");
+        assert_eq!(clean_title("Fix (Branch names)"), "Fix (Branch names)");
     }
 
     #[test]
