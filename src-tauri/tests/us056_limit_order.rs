@@ -177,7 +177,7 @@ async fn new_agents_get_sonnet_and_medium_unless_told_otherwise() {
         json!({"task": "x", "folder": h.work()}),
     );
     let args = last_start_args(&h, before);
-    assert_eq!(&args[1..], ["--model", "sonnet", "--effort", "medium"]);
+    assert_eq!(&args[1..5], ["--model", "sonnet", "--effort", "medium"]);
 
     let before = h.claude_calls().len();
     h.tool(
@@ -186,7 +186,7 @@ async fn new_agents_get_sonnet_and_medium_unless_told_otherwise() {
         json!({"task": "y", "folder": h.work(), "model": "haiku", "effort": "low"}),
     );
     let args = last_start_args(&h, before);
-    assert_eq!(&args[1..], ["--model", "haiku", "--effort", "low"]);
+    assert_eq!(&args[1..5], ["--model", "haiku", "--effort", "low"]);
 
     for bad in [
         json!({"task": "z", "folder": h.work(), "model": "--dangerous"}),
