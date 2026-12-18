@@ -93,9 +93,9 @@ impl Core {
             if !self.terms.contains_key(&tab) {
                 continue;
             }
-            if self.is_up(&tab) {
+            if self.is_up(&tab) || now >= until {
                 self.message(&tab, &ev);
-            } else if now < until {
+            } else {
                 self.held_events.push((tab, ev, until));
             }
         }
