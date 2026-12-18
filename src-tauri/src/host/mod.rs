@@ -4,6 +4,7 @@ mod chats;
 mod group;
 mod handoff;
 mod hold;
+mod inbox;
 mod others;
 mod peers;
 pub(crate) use peers::system_name;
@@ -40,6 +41,8 @@ pub enum Msg {
         client: u64,
         out: UnboundedSender<Frame>,
         remote: bool,
+        /// The process at the other end of a local connection.
+        pid: Option<u32>,
     },
     Disconnect(u64),
     Request {
@@ -56,6 +59,7 @@ pub enum Msg {
 struct Client {
     out: UnboundedSender<Frame>,
     remote: bool,
+    pid: Option<u32>,
     greeted: bool,
     device: Option<String>,
     /// What a device that says who it is has to sign.
@@ -192,6 +196,10 @@ pub struct Core {
     subs: Vec<subs::Sub>,
     /// Agents a subscription just woke: their next turn is not reported to their own watchers.
     woken: HashSet<String>,
+    /// When messages were last handed to a Claude's inbox socket, by terminal.
+    posted: HashMap<String, f64>,
+    /// When agents wrote to each other, by sender and receiver.
+    sent: HashMap<(String, String), Vec<f64>>,
     /// The terminals the keeper held when the host started.
     held: HashMap<String, bool>,
     keeper_error: Option<String>,
@@ -250,6 +258,8 @@ impl Core {
             idle_since: None,
             subs: Vec::new(),
             woken: HashSet::new(),
+            posted: HashMap::new(),
+            sent: HashMap::new(),
             held: HashMap::new(),
             keeper_error: None,
             screens: handoff::take(),
@@ -954,6 +964,7 @@ impl Core {
         self.bus_events();
         if self.ticks.is_multiple_of(4) {
             self.watch_agents(now);
+            self.check_posted(bus::now());
             let working: Vec<String> = self
                 .terms
                 .iter()
@@ -1004,12 +1015,14 @@ impl Core {
                 client,
                 out,
                 remote,
+                pid,
             } => {
                 self.clients.insert(
                     client,
                     Client {
                         out,
                         remote,
+                        pid,
                         greeted: false,
                         device: None,
                         nonce: None,

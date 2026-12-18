@@ -74,6 +74,7 @@ fn typed_by_user(prompt: &str) -> bool {
         "[shellrunner]",
         "<task-notification",
         "<agent-message",
+        "<cross-session-message",
         "<system-reminder",
         "<command-",
         "<local-command",
@@ -135,6 +136,17 @@ fn hook() {
         .or(st.model);
     st.kind = None;
     st.at = now();
+
+    let socket = env("CLAUDE_CODE_MESSAGING_SOCKET").map(|socket| bus::InboxSocket {
+        socket,
+        token: env("CLAUDE_CODE_MESSAGING_TOKEN"),
+        session: st.session_id.clone(),
+    });
+    if event == "SessionEnd" {
+        let _ = bus.set_inbox_socket(&pane, None);
+    } else if socket.is_some() {
+        let _ = bus.set_inbox_socket(&pane, socket.as_ref());
+    }
 
     let mut out: Option<Value> = None;
     let context = |name: &str, limits: Option<String>, msgs: &[Message]| {
@@ -492,7 +504,7 @@ fn mcp() {
     }
 }
 
-fn tilde(path: &str) -> String {
+pub(crate) fn tilde(path: &str) -> String {
     for home in [
         env("HOME"),
         dirs::home_dir().map(|h| h.to_string_lossy().into_owned()),
@@ -713,12 +725,8 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                 ask_host("agents.send", json!({"to": to, "message": msg}))?;
                 return Ok(format!("Sent to {to}. Answers arrive as messages to you."));
             }
-            let msg = Message {
-                workspace: None,
-                ..msg
-            };
             for a in &targets {
-                bus.send(&a.pane, &msg).map_err(|e| e.to_string())?;
+                ask_host("agents.send", json!({"to": a.pane, "message": msg}))?;
             }
             let sent: Vec<String> = targets
                 .iter()

@@ -179,10 +179,10 @@
 - 2026-12-18 `account_limits` answers the Claude desktop app with sentences for reading aloud and everyone else with JSON, never with a token.
 - 2026-12-18 The main account is used last and keeps a reserve (default 25 %) in the 5-hour and the weekly window; Codex takes over only where the user turned it on.
 - 2026-12-18 `start_agent` runs `--model sonnet --effort medium` unless the caller says otherwise; the names are checked, not trusted, because they reach a command line.
-
-- 2026-12-18 Agents learn the limits by one line at session start and again only when a bucket (50, 75, 90, 100 percent), a reset or the forecast changes, at their next prompt; nothing wakes an idle agent for it.
-- 2026-12-18 A main account is used last and keeps a reserve (default 25 percent of both windows); Codex takes over only where its own switch is on, as before, so there is no second Codex setting.
-- 2026-12-18 The Claude desktop app's account_limits answers in sentences, as its chat reads them aloud.
 - 2026-12-18 Model and effort of a running Claude session are changed by typing `/model` and `/effort` into it, after its turn if it works, and are put on every resume and takeover; Codex is left out for now.
 - 2026-12-18 An agent closes another one at once only if it started it or is the Claude desktop app, judged by the host from the caller's process chain and not by an argument; everyone else asks the user. The chief setting comes with feat/chef.
 - 2026-12-18 A session started by another agent shows a quiet icon in the sidebar and `started_by` in `list_agents`, so the chief needs no letter in front of the name.
+- 2026-12-16 A message for Codex is typed only into its input box shown empty on the screen and its Enter waits while none shows, because typed into an open approval it answered the approval.
+- 2026-12-16 The host sets the sender of agent messages from the process chain of the connection, because the helper named itself from variables any agent can set and wrote other agents' inboxes directly.
+- 2026-12-18 Messages to Claude go through the inbox socket of Claude Code (`CLAUDE_CODE_MESSAGING_SOCKET`, `CLAUDE_CODE_MESSAGING_TOKEN`, auth line then user line), which is documented only as a feature and not as a protocol, so a Claude Code update can change it; every failure falls back to the typed line and the hooks, and arrival is checked by a marker in the transcript instead of a hook.
+- 2026-12-18 `send_message` refuses once two agents wrote each other 10 times in 10 minutes, because a wake on every answer let two agents keep each other busy forever.

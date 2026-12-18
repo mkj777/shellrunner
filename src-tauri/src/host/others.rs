@@ -1,10 +1,13 @@
 //! The agents of the group's computers: asking the others, and answering them.
 
 use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use super::{Core, Msg};
 use crate::bus::{self, Message, SYSTEM};
+
+const DESKTOP: &str = "claude-desktop";
 
 /// The longest message another computer can put into a terminal here.
 const LONGEST: usize = 20_000;
@@ -111,8 +114,128 @@ fn new_worktree(folder: &str, branch: &str) -> Result<String, String> {
 }
 
 impl Core {
+    /// The processes from a local caller up to the shell of the terminal it runs in, if any.
+    pub(super) fn caller_chain(&self, client: u64) -> Vec<(u32, String)> {
+        let Some(pid) = self
+            .clients
+            .get(&client)
+            .filter(|c| !c.remote)
+            .and_then(|c| c.pid)
+        else {
+            return Vec::new();
+        };
+        let shells: HashSet<u32> = self
+            .terms
+            .values()
+            .filter_map(|t| t.pty.as_ref()?.pid)
+            .collect();
+        let procs: HashMap<u32, (u32, String)> = bus::processes()
+            .into_iter()
+            .map(|(p, parent, name)| (p, (parent, name)))
+            .collect();
+        let mut chain: Vec<(u32, String)> = Vec::new();
+        let mut at = pid;
+        while let Some((parent, name)) = procs.get(&at) {
+            if chain.iter().any(|(p, _)| *p == at) || chain.len() >= 32 {
+                break;
+            }
+            chain.push((at, name.clone()));
+            if shells.contains(&at) || *parent == 0 {
+                break;
+            }
+            at = *parent;
+        }
+        chain
+    }
+
+    /// The terminal a local connection comes from, told by its processes, never by what it says.
+    pub(super) fn caller_pane(&self, client: u64) -> Option<String> {
+        let (shell, _) = self.caller_chain(client).pop()?;
+        self.terms
+            .iter()
+            .find(|(_, t)| t.pty.as_ref().and_then(|p| p.pid) == Some(shell))
+            .map(|(tab, _)| tab.clone())
+    }
+
+    /// The caller's pane; test builds may name it themselves, as their helpers run outside terminals.
+    fn caller(&self, client: u64, claimed: &str) -> Option<String> {
+        self.caller_pane(client).or_else(|| {
+            let trusted = cfg!(debug_assertions)
+                && std::env::var("SHELLRUNNER_TRUST_CLAIMED").as_deref() == Ok("1");
+            (trusted && bus::valid_id(claimed) && self.terms.contains_key(claimed))
+                .then(|| claimed.to_string())
+        })
+    }
+
+    /// The message as the host vouches for it: of the sender only the text is kept.
+    pub(super) fn stamp(&self, client: u64, claimed: &Value) -> Result<Message, String> {
+        let claimed: Message =
+            serde_json::from_value(claimed.clone()).map_err(|_| "No message".to_string())?;
+        let text = plain(&claimed.text, 5 * LONGEST);
+        let Some(pane) = self.caller(client, &claimed.from) else {
+            if claimed.from == DESKTOP {
+                return Ok(Message {
+                    from: DESKTOP.into(),
+                    from_account: "Claude desktop app".into(),
+                    from_folder: String::new(),
+                    text,
+                    at: bus::now(),
+                    workspace: None,
+                    computer: None,
+                });
+            }
+            return Err(
+                "shellrunner could not tell which terminal this comes from, so nothing was sent."
+                    .into(),
+            );
+        };
+        let state = self.bus.pane(&pane).unwrap_or_default();
+        let tab = self.layout.tabs.get(&pane);
+        let account = match state.kind.as_deref() {
+            Some("codex") => bus::account_name(Some(state.account.as_deref().unwrap_or(".codex"))),
+            _ => bus::account_name(
+                state
+                    .account
+                    .as_deref()
+                    .or(tab.map(|t| t.account.as_str()).filter(|a| !a.is_empty())),
+            ),
+        };
+        let folder = state
+            .cwd
+            .or_else(|| tab.map(|t| t.cwd.clone()))
+            .unwrap_or_default();
+        Ok(Message {
+            from: pane.clone(),
+            from_account: account,
+            from_folder: crate::agent_cli::tilde(&folder),
+            text,
+            at: bus::now(),
+            workspace: self.workspace_name_of(&pane),
+            computer: None,
+        })
+    }
+
     /// Answers a helper's question about agents elsewhere, once the other computers did.
-    pub(super) fn ask_others(&mut self, client: u64, request: Value) {
+    pub(super) fn ask_others(&mut self, client: u64, mut request: Value) {
+        if matches!(
+            request["method"].as_str(),
+            Some("agents.send" | "agents.start")
+        ) {
+            match self.stamp(client, &request["params"]["message"]) {
+                Ok(message) => request["params"]["message"] = json!(message),
+                Err(e) => return self.answer(client, request, Err(e)),
+            }
+        }
+        if request["method"] == "agents.subscribe" {
+            let claimed = request["params"]["watcher"].as_str().unwrap_or("");
+            match self.caller(client, claimed) {
+                Some(watcher) => request["params"]["watcher"] = json!(watcher),
+                None => {
+                    let e = "Only an agent in a shellrunner terminal can subscribe.".to_string();
+                    return self.answer(client, request, Err(e));
+                }
+            }
+        }
         let params = request["params"].clone();
         match request["method"].as_str() {
             Some("agents.list") => self.list_others(client, request),
@@ -146,6 +269,10 @@ impl Core {
                 let result = self.control(&agent, &params, false);
                 self.answer(client, request, result);
             }
+            Some("agents.send") if !params["to"].as_str().unwrap_or("").starts_with('@') => {
+                let result = self.deliver_here(&params);
+                self.answer(client, request, result);
+            }
             Some("agents.send") => {
                 let asked = there(params["to"].as_str().unwrap_or(""));
                 self.ask_one(
@@ -167,6 +294,51 @@ impl Core {
                 );
             }
         }
+    }
+
+    /// Refuses a message when the two agents already wrote each other 10 times in 10 minutes.
+    fn guard_loop(&mut self, from: &str, to: &str) -> Result<(), String> {
+        const LIMIT: usize = 10;
+        let now = bus::now();
+        for log in self.sent.values_mut() {
+            log.retain(|t| now - t < 600.0);
+        }
+        self.sent.retain(|_, log| !log.is_empty());
+        let count = |s: &HashMap<(String, String), Vec<f64>>, a: &str, b: &str| {
+            s.get(&(a.to_string(), b.to_string())).map_or(0, Vec::len)
+        };
+        if count(&self.sent, from, to) >= LIMIT && count(&self.sent, to, from) >= LIMIT {
+            return Err(format!(
+                "You and {to} wrote each other {LIMIT} times in the last 10 minutes. Stop, and ask the user how to go on."
+            ));
+        }
+        self.sent
+            .entry((from.to_string(), to.to_string()))
+            .or_default()
+            .push(now);
+        Ok(())
+    }
+
+    /// Puts a stamped message into the inbox of an agent on this computer.
+    fn deliver_here(&mut self, params: &Value) -> Result<Value, String> {
+        let message: Message =
+            serde_json::from_value(params["message"].clone()).map_err(|_| "No message")?;
+        let to = params["to"].as_str().unwrap_or("");
+        let agent = self
+            .bus
+            .pane(to)
+            .filter(|p| p.status != "ended" && self.terms.contains_key(to))
+            .ok_or_else(|| format!("No agent {to:?}. See list_agents."))?;
+        if agent.pane == message.from {
+            return Err("That is you.".into());
+        }
+        self.guard_loop(&message.from, to)?;
+        let message = Message {
+            workspace: None,
+            ..message
+        };
+        self.bus.send(to, &message).map_err(|e| e.to_string())?;
+        Ok(json!({}))
     }
 
     /// Starts an agent here, or has the named computer of the group start one.

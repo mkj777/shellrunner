@@ -443,22 +443,29 @@ impl Core {
         }
     }
 
+    /// How a message names its sender to the user and the receiving agent.
+    pub(super) fn sender_name(&self, from: &str, account: &str, from_name: Option<&str>) -> String {
+        if from == "codex" {
+            return "Codex".to_string();
+        }
+        match self
+            .workspace_name_of(from)
+            .or_else(|| from_name.map(str::to_owned))
+        {
+            Some(w) => format!("{w} ({account})"),
+            None if account.is_empty() => from.to_string(),
+            None => account.to_string(),
+        }
+    }
+
     fn message(&mut self, tab: &str, ev: &Value) {
         let from = ev["from"].as_str().unwrap_or("");
         let account = ev["fromAccount"].as_str().unwrap_or("");
-        let workspace = self
-            .workspace_name_of(from)
-            .or_else(|| ev["fromName"].as_str().map(str::to_owned));
-        let name = if from == "codex" {
-            "Codex".to_string()
-        } else {
-            match workspace {
-                Some(w) => format!("{w} ({account})"),
-                None if account.is_empty() => from.to_string(),
-                None => account.to_string(),
-            }
-        };
+        let name = self.sender_name(from, account, ev["fromName"].as_str());
         let kind = ev["kind"].as_str().unwrap_or("claude");
+        if kind == "claude" && self.post_messages(tab) {
+            return;
+        }
         let now = bus::now();
         let Some(term) = self.terms.get_mut(tab) else {
             return;

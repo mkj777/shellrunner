@@ -9,7 +9,7 @@ pub fn next_client() -> u64 {
     N.fetch_add(1, Ordering::Relaxed)
 }
 
-fn serve_client<S>(stream: S, tx: Sender<Msg>)
+fn serve_client<S>(stream: S, tx: Sender<Msg>, pid: Option<u32>)
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin + 'static,
 {
@@ -21,6 +21,7 @@ where
             client,
             out,
             remote: false,
+            pid,
         })
         .is_err()
     {
@@ -51,5 +52,8 @@ pub fn bind(endpoint: &str) -> Result<crate::ipc::Listener, String> {
 }
 
 pub async fn serve(listener: crate::ipc::Listener, tx: Sender<Msg>) {
-    crate::ipc::serve(listener, move |stream| serve_client(stream, tx.clone())).await
+    crate::ipc::serve(listener, move |stream, pid| {
+        serve_client(stream, tx.clone(), pid)
+    })
+    .await
 }

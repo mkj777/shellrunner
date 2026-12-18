@@ -142,13 +142,27 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   `~/.config/opencode/plugins/shellrunner`. It runs in the terminal's own process and writes the
   session, folder, process id and state (idle, working, asking) to the bus. It stays silent without
   `SHELLRUNNER_OPENCODE`, which the host gives its terminals. A process that is gone ends the agent.
-- **Messages:** a working Claude gets a message at the end of its turn, an idle one is woken at once
+- **Messages:** a Claude takes a message on Claude Code's inbox socket (`host/inbox.rs`): the hooks save
+  `CLAUDE_CODE_MESSAGING_SOCKET` and the token per terminal in the bus, the host renames the message
+  `.json` to `.sent`, writes it to the socket and drops it once its marker shows in the transcript. It
+  arrives at once, also mid-turn, and leaves a draft or an open question alone. If the socket fails,
+  the session is not the saved one, `crossSessionInbound` is not `accept` or a `.sent` stays unseen for
+  15 seconds while idle, the message goes back to the inbox and a typed line wakes the Claude, whose
+  hooks bring it. Two agents that wrote each other 10 times in 10 minutes get no more messages through.
+  Without a socket, a working Claude gets a message at the end of its turn, an idle one is woken at once
   by a typed line and its hooks bring the message. Whether its input is empty is read from the
   input box on the terminal's screen, where faint and grey text is a suggestion; without such a box,
   as with an open menu, nothing is typed. Text typed and not sent keeps the line waiting. Codex gets
   the whole message typed, by the same rule: only into its empty input box (marked `›`, between two
   rules), never into an approval, and not within 15 seconds of the last keystroke. The Enter after a
   typed line waits while no input box shows.
+- **Sender:** messages, tasks of `start_agent` and subscriptions go through the host, also on the
+  same computer; the helper writes no inbox. The host reads the process id of a local connection
+  (`GetNamedPipeClientProcessId`, `peer_cred` on Unix) and follows the parent processes up to a
+  terminal's shell (`caller_pane`); `stamp` sets sender, account, folder and workspace from its own
+  data and keeps only the text. A caller in no terminal is refused, except the desktop app, which is
+  named as such. Further lines of a message are indented, so text cannot pass for another sender.
+  Debug builds take the claimed pane with `SHELLRUNNER_TRUST_CLAIMED=1`, for tests only.
 - **Starting agents:** `start_agent` asks the host (`agents.start`, on another computer
   `peer.start`), which opens a workspace, puts the task into the new pane's inbox and runs
   `claude '[shellrunner] New task from …' --model sonnet --effort medium` (the defaults; `model` and `effort` of the tool replace them). It starts nothing without the hooks. Trust in the folder is taken over from another
