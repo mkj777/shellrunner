@@ -43,6 +43,7 @@ async fn full_claude(h: &Host, c: &mut shellrunner_lib::proto::Client) -> String
     let (_, tab) = workspace(h, c).await;
     type_line(c, &tab, "claude").await;
     expect_text(c, &tab, "FAKE CLAUDE READY").await;
+    expect_text(c, &tab, "\u{276F}").await;
     until(c, "agent known", |s| s["tabs"][&tab]["agent"] == "claude").await;
     until(c, "the full limit", |s| {
         s["usage"][".claude"]["fiveHour"]["utilization"] == 100.0
