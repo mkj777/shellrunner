@@ -117,8 +117,7 @@ repository, in `recent.json`; `recent.list` gives those that still exist.
 reboot or a host restart plain terminals start in their folder; a terminal with an agent is not started but
 sleeps (visible in `list_agents` as `asleep`, with layout, session and transcript kept). It is resumed when a
 window focuses or attaches it, something types into it, or an agent sends it a message (the message waits
-until the agent is up). Then the host types `claude --resume <id>`, `codex resume <id>` (a Guardian review
-thread is replaced by its parent session) or `opencode --session <id>` without a prompt, with the same
+until the agent is up). Then the host types `claude --resume <id>`, `codex resume <id>` or `opencode --session <id>` without a prompt, with the same
 account. An idle agent that nobody watches goes back to sleep after 4 hours. If the folder or transcript
 is gone, the terminal says why. The processes a session carries (its MCP servers, shells and consoles) are
 what the Task Manager counts behind shellrunner, so sleeping sessions also shrink that number.
