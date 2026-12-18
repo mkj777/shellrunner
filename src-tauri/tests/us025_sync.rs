@@ -178,6 +178,7 @@ async fn the_setup_travels_and_nothing_private_with_it() {
 }
 
 #[tokio::test]
+#[ignore = "extended"]
 async fn what_only_works_on_the_other_system_stays_and_is_named() {
     let [ha, hb] = two();
     write(
@@ -232,6 +233,7 @@ async fn changes_and_deletions_travel_both_ways() {
 }
 
 #[tokio::test]
+#[ignore = "extended"]
 async fn what_cannot_be_read_does_not_count_as_deleted() {
     let [ha, hb] = two();
     write(&ha, ".claude/CLAUDE.md", "be brief");
@@ -280,6 +282,7 @@ async fn changed_on_both_sides_the_newer_wins_and_the_other_is_kept() {
 }
 
 #[tokio::test]
+#[ignore = "extended"]
 async fn a_linked_skill_is_sent_and_nothing_is_written_through_a_link() {
     let [ha, hb] = two();
     write(&ha, "repo/SKILL.md", "linked skill");
@@ -319,6 +322,7 @@ async fn a_linked_skill_is_sent_and_nothing_is_written_through_a_link() {
 }
 
 #[tokio::test]
+#[ignore = "extended"]
 async fn a_change_reaches_the_other_accounts_that_did_not_change_it() {
     let [ha, hb] = two();
     hb.claude_account(".claude2");
@@ -419,6 +423,7 @@ async fn comparing_shows_the_differences_and_copies_nothing() {
 }
 
 #[tokio::test]
+#[ignore = "extended"]
 async fn deleted_on_one_side_and_changed_on_the_other_is_a_conflict() {
     let [ha, hb] = two();
     for h in [&ha, &hb] {
@@ -446,6 +451,7 @@ async fn deleted_on_one_side_and_changed_on_the_other_is_a_conflict() {
 }
 
 #[tokio::test]
+#[ignore = "extended"]
 async fn only_what_is_picked_is_synced() {
     let [ha, hb] = two();
     write(&ha, ".claude/agents/one.md", "one");
@@ -466,6 +472,7 @@ async fn only_what_is_picked_is_synced() {
 }
 
 #[tokio::test]
+#[ignore = "extended"]
 async fn what_changed_since_the_comparison_is_left_alone() {
     let [ha, hb] = two();
     write(&ha, ".claude/agents/one.md", "one");
@@ -486,6 +493,7 @@ async fn what_changed_since_the_comparison_is_left_alone() {
 }
 
 #[tokio::test]
+#[ignore = "extended"]
 async fn what_is_found_but_not_synced_is_named() {
     let [h, _other] = two();
     h.claude_account(".claude2");
@@ -554,6 +562,7 @@ async fn what_is_found_but_not_synced_is_named() {
 }
 
 #[tokio::test]
+#[ignore = "extended"]
 async fn codex_servers_plugins_and_marketplaces_travel_and_the_rest_of_the_config_stays() {
     let [ha, hb] = two();
     write(
@@ -619,6 +628,7 @@ async fn codex_servers_plugins_and_marketplaces_travel_and_the_rest_of_the_confi
 }
 
 #[tokio::test]
+#[ignore = "extended"]
 async fn what_the_codex_app_set_up_here_is_never_replaced() {
     let [ha, hb] = two();
     write(
@@ -637,6 +647,7 @@ async fn what_the_codex_app_set_up_here_is_never_replaced() {
 }
 
 #[tokio::test]
+#[ignore = "extended"]
 async fn only_real_differences_count_as_different() {
     let [ha, hb] = two();
     let same = [
@@ -775,6 +786,7 @@ async fn either_side_can_be_chosen_and_deletions_reach_both() {
 }
 
 #[tokio::test]
+#[ignore = "extended"]
 async fn nothing_is_written_there_if_it_changed_or_it_left_the_group() {
     let [ha, hb] = two();
     write(&ha, ".claude/CLAUDE.md", "from a");
