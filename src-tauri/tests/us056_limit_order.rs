@@ -171,7 +171,11 @@ async fn new_agents_get_sonnet_and_medium_unless_told_otherwise() {
     let tab = start(&h, &mut c).await;
 
     let before = h.claude_calls().len();
-    h.tool(&tab, "start_agent", json!({"task": "x", "folder": h.work()}));
+    h.tool(
+        &tab,
+        "start_agent",
+        json!({"task": "x", "folder": h.work()}),
+    );
     let args = last_start_args(&h, before);
     assert_eq!(&args[1..], ["--model", "sonnet", "--effort", "medium"]);
 
@@ -189,6 +193,9 @@ async fn new_agents_get_sonnet_and_medium_unless_told_otherwise() {
         json!({"task": "z", "folder": h.work(), "effort": "turbo"}),
     ] {
         let out = h.tool(&tab, "start_agent", bad);
-        assert!(out.contains("not a model") || out.contains("not an effort"), "{out}");
+        assert!(
+            out.contains("not a model") || out.contains("not an effort"),
+            "{out}"
+        );
     }
 }

@@ -389,6 +389,19 @@ several without the user relaying between them.
 - [ ] All of it also reaches agents of the group's other computers
 - [ ] Checks pass
 
+#### US-055: Agents plan with the limits of every account
+**Description:** As an agent, I want to know how much of each account's limits is left and when they reset, so
+that I can plan my work, including for the next reset.
+
+**Acceptance Criteria:**
+- [ ] Claude Code gets one short line for all accounts at the start of a session, and again before a prompt only
+      when an account crossed 50, 75, 90 or 100 percent, reset, or its weekly forecast changed
+- [ ] The Claude desktop app's `account_limits` answers in sentences that read well aloud
+- [ ] The settings can name a main account and a reserve (default 25 percent of its 5-hour and weekly limit);
+      new tasks and takeovers use the other Claude accounts first, the main one only above its reserve, Codex
+      only where its "Takes over" is on; when none is left the prompt is held until the reset
+- [ ] Checks pass
+
 #### US-055: Agents know the limits
 **Description:** As an agent or the voice chat of the Claude desktop app, I want to know how much of every
 account is left, so that I can plan the work until the next reset.
@@ -408,6 +421,15 @@ orchestration never runs dry.
       account and takeovers use the other Claude accounts first, the main one only while above its
       reserve, Codex only where "takes over" is on
 - [ ] `start_agent` takes `model` and `effort` and starts `claude --model sonnet --effort medium` without them
+- [ ] Checks pass
+
+#### US-057: The chief steers the agents' model and effort
+**Description:** As the orchestrating agent, I want to see and change model and effort of sessions and to end or close them, so that the work stays cheap.
+
+**Acceptance Criteria:**
+- [ ] `list_agents` shows model and effort of Claude agents, also on other computers
+- [ ] `control_agent` with `set` changes model and/or effort of a running Claude agent, at once when it is idle, otherwise after its turn; a takeover or resume keeps them
+- [ ] `control_agent` with `close` and `by_user` closes the agent at once and frees its memory; without `by_user` the user is asked
 - [ ] Checks pass
 
 ## 4. Functional Requirements
@@ -438,6 +460,7 @@ orchestration never runs dry.
 | FR-49 | An Enter sent while the agent's account is full and no other may take over is held until the limit ends |
 | FR-50 | The Claude desktop app gets shellrunner's MCP server on one click in the settings |
 | FR-51 | Agents subscribe to, inspect, steer and start agents in their own worktree through MCP, also across computers |
+| FR-52 | The limits of all accounts are told to agents in one short line when they start and when they change much; a main account keeps a reserve |
 | FR-36 | Every window shows each terminal as the host has it, through every change of size |
 
 ## 5. Non-Goals

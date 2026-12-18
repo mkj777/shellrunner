@@ -128,6 +128,11 @@ fn hook() {
         .map(str::to_owned)
         .or(st.transcript);
     st.account = env("CLAUDE_CONFIG_DIR");
+    st.model = data["model"]
+        .as_str()
+        .filter(|m| !m.is_empty())
+        .map(str::to_owned)
+        .or(st.model);
     st.kind = None;
     st.at = now();
 
@@ -272,7 +277,7 @@ fn agent_tools() -> Value {
         },
         {
             "name": "account_limits",
-            "description": "The usage limits of every Claude and Codex account on this computer: percent used and time to reset of the 5-hour, the 7-day and (for plans that have one) the monthly window, the weekly forecast (whether the week lasts until its reset), until when an account that is full stays full, and whether it may take over sessions of other accounts. Use it to decide which account has room for more agents. It never shows tokens or credentials.",
+            "description": "The usage limits of every Claude and Codex account on this computer: percent used and time to reset of the 5-hour, the 7-day and (for plans that have one) the monthly window, the weekly forecast (whether the week lasts until its reset), until when an account that is full stays full, whether it may take over sessions of other accounts and which one is the main account (used last, keeps a reserve). In the Claude desktop app it answers in plain sentences. Use it to decide which account has room for more agents. It never shows tokens or credentials.",
             "inputSchema": {"type": "object", "properties": {}}
         },
         {
@@ -319,12 +324,15 @@ fn agent_tools() -> Value {
         },
         {
             "name": "control_agent",
-            "description": "Controls another agent, here or on another computer: action \"stop\" presses Escape in it to end its running turn (it keeps its session and waits for the next prompt); \"rename\" renames its workspace (or, with scope \"tab\", its tab) to name; \"close\" asks the user in shellrunner to close it and does nothing until they confirm (its folder, branch and uncommitted files are never touched).",
+            "description": "Controls another agent, here or on another computer: action \"stop\" presses Escape in it to end its running turn (it keeps its session and waits for the next prompt); \"rename\" renames its workspace (or, with scope \"tab\", its tab) to name; \"set\" changes the model and/or effort of a running Claude session (typed as /model and /effort now if it is idle, otherwise when its turn ends) and keeps them across a takeover or resume; \"close\" asks the user in shellrunner to close it and does nothing until they confirm, unless by_user is true: then it closes the agent at once and frees its memory (its folder, branch and uncommitted files are never touched).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "agent": {"type": "string", "description": "Agent id from list_agents"},
-                    "action": {"type": "string", "enum": ["stop", "rename", "close"]},
+                    "action": {"type": "string", "enum": ["stop", "rename", "close", "set"]},
+                    "by_user": {"type": "boolean", "description": "For close: true only if the user told you to close this agent; it is then closed at once and its memory freed. Otherwise the user is asked."},
+                    "model": {"type": "string", "description": "For set: the model, e.g. sonnet or haiku"},
+                    "effort": {"type": "string", "description": "For set: low, medium, high, xhigh or max"},
                     "name": {"type": "string", "description": "New name, for rename"},
                     "scope": {"type": "string", "enum": ["workspace", "tab"], "description": "What rename renames (default workspace)"}
                 },
@@ -787,7 +795,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             };
             let done = ask_host(
                 "agents.control",
-                json!({"agent": agent, "action": args["action"], "name": args["name"], "scope": args["scope"]}),
+                json!({"agent": agent, "action": args["action"], "name": args["name"], "scope": args["scope"], "model": args["model"], "effort": args["effort"], "by_user": args["by_user"]}),
             )?;
             serde_json::to_string_pretty(&done).map_err(|e| e.to_string())
         }
@@ -842,6 +850,8 @@ pub(crate) fn describe(
         "waiting_for": (a.status == "asking").then(|| a.asks.as_deref().unwrap_or("unknown")),
         "for_seconds": a.since.map(|t| (now() - t).max(0.0) as u64),
         "last_prompt": a.last_prompt,
+        "model": a.model.as_ref().filter(|_| kind == "claude"),
+        "effort": a.effort.as_ref().filter(|_| kind == "claude"),
     })
 }
 

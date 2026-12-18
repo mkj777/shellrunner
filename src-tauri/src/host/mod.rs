@@ -93,6 +93,10 @@ struct Term {
     agent_ends_at: Option<f64>,
     resume: bool,
     enters: Vec<f64>,
+    /// Lines to type at the given time, each followed by Enter.
+    typed: Vec<(f64, String)>,
+    /// Slash commands to type once the running turn has ended.
+    later: Vec<String>,
     /// Until when a prompt waits for the limit to end.
     held: Option<f64>,
     close_asked: Option<f64>,
@@ -122,6 +126,8 @@ impl Term {
             agent_ends_at: None,
             resume: false,
             enters: Vec::new(),
+            typed: Vec::new(),
+            later: Vec::new(),
             held: None,
             close_asked: None,
             handover: None,
@@ -873,6 +879,19 @@ impl Core {
         }
         if term.input.enter_due(now) {
             term.write("\r");
+        }
+        let mut gap = 0.0;
+        let ready: Vec<String> = term
+            .typed
+            .iter()
+            .filter(|(at, _)| *at <= now)
+            .map(|(_, text)| text.clone())
+            .collect();
+        term.typed.retain(|(at, _)| *at > now);
+        for text in ready {
+            term.write(&text);
+            gap += 0.5;
+            term.enters.push(now + gap);
         }
         let due = term.enters.iter().filter(|at| **at <= now).count();
         term.enters.retain(|at| *at > now);

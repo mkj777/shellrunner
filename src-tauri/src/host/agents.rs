@@ -156,6 +156,17 @@ fn locate(agent: &mut Agent, config_dirs: &[PathBuf], default: Option<&Path>) {
     }
 }
 
+/// `--model` and `--effort` for the model and effort a session was started or set with.
+fn chosen_flags(pane: &PaneState) -> Vec<String> {
+    let mut flags = Vec::new();
+    for (flag, value) in [("--model", &pane.model), ("--effort", &pane.effort)] {
+        if let Some(v) = value.as_deref().filter(|v| !v.is_empty()) {
+            flags.extend([flag.to_string(), v.to_string()]);
+        }
+    }
+    flags
+}
+
 impl Core {
     /// Takes over what the hooks and helpers report about each terminal.
     pub(super) fn watch_agents(&mut self, now: f64) {
@@ -260,6 +271,13 @@ impl Core {
         let name = agent_name(kind);
         if before == "working" && pane.status == "asking" {
             self.mark(tab, None, &format!("{name} needs an answer"));
+        }
+        if pane.status == "idle" && claude {
+            if let Some(term) = self.terms.get_mut(tab) {
+                for (i, c) in std::mem::take(&mut term.later).into_iter().enumerate() {
+                    term.typed.push((now + 1.0 + 2.0 * i as f64, c));
+                }
+            }
         }
         if matches!(before.as_str(), "working" | "asking")
             && matches!(pane.status.as_str(), "idle" | "limit")
@@ -389,7 +407,10 @@ impl Core {
         } else {
             ("CLAUDE_CONFIG_DIR", vec!["claude", "--resume", &session])
         };
-        let argv: Vec<String> = argv.into_iter().map(str::to_owned).collect();
+        let mut argv: Vec<String> = argv.into_iter().map(str::to_owned).collect();
+        if claude && agent.transcript.is_some() {
+            argv.extend(chosen_flags(&self.bus.pane(tab).unwrap_or_default()));
+        }
         let line = command_line(
             cfg!(windows),
             Some(&cwd),
@@ -871,7 +892,11 @@ impl Core {
             (
                 "CLAUDE_CONFIG_DIR",
                 self.config_dir(&to),
-                vec!["claude".into(), "--resume".into(), session, prompt],
+                [
+                    vec!["claude".into(), "--resume".into(), session, prompt],
+                    chosen_flags(&pane),
+                ]
+                .concat(),
             )
         };
         let _ = self.bus.save_pane(&pane);

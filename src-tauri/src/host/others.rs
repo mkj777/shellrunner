@@ -29,6 +29,10 @@ fn there(id: &str) -> Result<(String, String), String> {
         .ok_or_else(|| format!("No agent {id:?}. See list_agents."))
 }
 
+fn valid_effort(e: &str) -> bool {
+    ["low", "medium", "high", "xhigh", "max"].contains(&e)
+}
+
 fn valid_model(m: &str) -> bool {
     (1..=40).contains(&m.len())
         && !m.starts_with('-')
@@ -136,7 +140,7 @@ impl Core {
                 if agent.starts_with('@') {
                     let asked = there(&agent);
                     return self.ask_one(client, request, asked, "peer.control", move |pane| {
-                        json!({"pane": pane, "action": params["action"], "scope": params["scope"], "name": params["name"]})
+                        json!({"pane": pane, "action": params["action"], "scope": params["scope"], "name": params["name"], "model": params["model"], "effort": params["effort"], "by_user": params["by_user"]})
                     });
                 }
                 let result = self.control(&agent, &params, false);
@@ -266,6 +270,19 @@ impl Core {
                 self.save();
                 Ok(json!({}))
             }
+            Some("close") if params["by_user"] == true => {
+                let session = self
+                    .layout
+                    .tabs
+                    .get(tab)
+                    .and_then(|t| t.agent.as_ref()?.session.clone());
+                self.drop_tab(tab);
+                self.save();
+                Ok(json!({
+                    "note": "The agent and its terminal are closed and its memory is free. Its folder and files are untouched.",
+                    "session": session
+                }))
+            }
             Some("close") => {
                 let term = self.terms.get_mut(tab).ok_or("There is no such tab")?;
                 term.close_asked = Some(bus::now());
@@ -281,7 +298,50 @@ impl Core {
                     json!({"note": "The user was asked in shellrunner to close it. Nothing happens until they confirm; the folder and its files stay untouched."}),
                 )
             }
-            _ => Err("Unknown action. Use stop, rename or close.".into()),
+            Some("set") => {
+                let model = params["model"].as_str().map(str::trim).unwrap_or("");
+                let effort = params["effort"].as_str().map(str::trim).unwrap_or("");
+                if model.is_empty() && effort.is_empty() {
+                    return Err("Say a model or an effort to set.".into());
+                }
+                if !model.is_empty() && !valid_model(model) {
+                    return Err(format!("{model:?} is not a model name"));
+                }
+                if !effort.is_empty() && !valid_effort(effort) {
+                    return Err(format!(
+                        "{effort:?} is not an effort: use low, medium, high, xhigh or max"
+                    ));
+                }
+                let mut pane = self.bus.pane(tab).ok_or("This agent is not known yet.")?;
+                if pane.kind.as_deref().is_some_and(|k| k != "claude") {
+                    return Err("Model and effort can only be set on Claude agents.".into());
+                }
+                let mut commands = Vec::new();
+                if !model.is_empty() {
+                    pane.model = Some(model.into());
+                    commands.push(format!("/model {model}"));
+                }
+                if !effort.is_empty() {
+                    pane.effort = Some(effort.into());
+                    commands.push(format!("/effort {effort}"));
+                }
+                let idle = pane.status == "idle";
+                let _ = self.bus.save_pane(&pane);
+                let term = self.terms.get_mut(tab).ok_or("There is no such tab")?;
+                if idle {
+                    let now = bus::now();
+                    for (i, c) in commands.into_iter().enumerate() {
+                        term.typed.push((now + 2.0 * i as f64, c));
+                    }
+                    Ok(json!({"note": "Typed into the agent now."}))
+                } else {
+                    term.later.extend(commands);
+                    Ok(
+                        json!({"note": "It is working: the commands are typed when its turn ends. A takeover or resume keeps the choice."}),
+                    )
+                }
+            }
+            _ => Err("Unknown action. Use stop, rename, close or set.".into()),
         }
     }
 
@@ -311,7 +371,7 @@ impl Core {
         };
         let effort = match params["effort"].as_str().map(str::trim) {
             None | Some("") => "medium",
-            Some(e) if ["low", "medium", "high", "xhigh", "max"].contains(&e) => e,
+            Some(e) if valid_effort(e) => e,
             Some(e) => {
                 return Err(format!(
                     "{e:?} is not an effort: use low, medium, high, xhigh or max"
@@ -331,6 +391,7 @@ impl Core {
             _ => folder,
         };
         let name = params["name"].as_str().map(str::trim);
+        let (model, effort) = (model.to_string(), effort.to_string());
         let created = self.create_workspace(&json!({
             "account": account,
             "cwd": folder,
@@ -343,6 +404,11 @@ impl Core {
             .or_else(|| self.workspace_name_of(&message.from))
             .unwrap_or_else(|| "another agent".into());
         self.bus.send(&tab, &message).map_err(|e| e.to_string())?;
+        let mut pane = self.bus.pane(&tab).unwrap_or_default();
+        pane.pane = tab.clone();
+        pane.model = Some(model.clone());
+        pane.effort = Some(effort.clone());
+        let _ = self.bus.save_pane(&pane);
         if params["subscribe"] == true {
             let _ = self.subscribe(&message.from, &tab, &Value::Null, false, false);
         }
@@ -356,9 +422,9 @@ impl Core {
                 "claude".into(),
                 format!("[shellrunner] New task from {from}."),
                 "--model".into(),
-                model.into(),
+                model,
                 "--effort".into(),
-                effort.into(),
+                effort,
             ],
         );
         let term = self

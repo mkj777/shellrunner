@@ -179,3 +179,9 @@
 - 2026-12-18 `account_limits` answers the Claude desktop app with sentences for reading aloud and everyone else with JSON, never with a token.
 - 2026-12-18 The main account is used last and keeps a reserve (default 25 %) in the 5-hour and the weekly window; Codex takes over only where the user turned it on.
 - 2026-12-18 `start_agent` runs `--model sonnet --effort medium` unless the caller says otherwise; the names are checked, not trusted, because they reach a command line.
+
+- 2026-12-18 Agents learn the limits by one line at session start and again only when a bucket (50, 75, 90, 100 percent), a reset or the forecast changes, at their next prompt; nothing wakes an idle agent for it.
+- 2026-12-18 A main account is used last and keeps a reserve (default 25 percent of both windows); Codex takes over only where its own switch is on, as before, so there is no second Codex setting.
+- 2026-12-18 The Claude desktop app's account_limits answers in sentences, as its chat reads them aloud.
+- 2026-12-18 Model and effort of a running Claude session are changed by typing `/model` and `/effort` into it, after its turn if it works, and are put on every resume and takeover; Codex is left out for now.
+- 2026-12-18 An agent closes another one at once only with `by_user`, which it may set only when the user said so; otherwise the user is asked.
