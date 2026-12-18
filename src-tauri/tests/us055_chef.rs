@@ -141,16 +141,36 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
         json!({"approvals": {"A1": ["git push origin main"]}}),
     );
     assert!(forged.contains("Only"), "{forged}");
-    let wrong = h.tool(
+    let by_chef = h.tool(
         &chef,
+        "approve",
+        json!({"approvals": {"A1": ["git push origin main"]}}),
+    );
+    assert!(by_chef.contains("cannot approve"), "{by_chef}");
+    let say = |name: &str, args: Value| -> String {
+        let reply = h.desktop(&[json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": name, "arguments": args}})]);
+        reply[0]["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or("")
+            .to_string()
+    };
+    let before = say(
+        "approve",
+        json!({"approvals": {"A1": ["git push origin main"]}}),
+    );
+    assert!(before.contains("Only the user says yes"), "{before}");
+    assert!(say("approvals", json!({})).contains("Only"));
+    c.request("chef.set", json!({"chat": true})).await.unwrap();
+    assert!(say("approvals", json!({})).contains("A1"));
+    let wrong = say(
         "approve",
         json!({"approvals": {"A1": ["git push --force"]}}),
     );
     assert!(wrong.contains("not the ones"), "{wrong}");
     assert_eq!(state_of(&state(&mut c).await, "A1"), "open");
 
-    let yes = h.tool(
-        &chef,
+    let yes = say(
         "approve",
         json!({"approvals": {"A1": ["git push origin main"]}}),
     );

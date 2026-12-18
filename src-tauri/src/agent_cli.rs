@@ -65,6 +65,38 @@ fn head_of(cwd: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|h| !h.is_empty())
 }
 
+/// The newest check run of the folder's branch as GitHub reports it, if `gh` answers in time;
+/// a change of it ends an approval just as new commits do.
+fn checks_of(cwd: &str) -> Option<String> {
+    let mut gh = std::process::Command::new("gh");
+    gh.args(["run", "list", "--limit", "1", "--json", "databaseId,status,conclusion"])
+        .current_dir(cwd)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .stdin(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        gh.creation_flags(0x0800_0000);
+    }
+    let mut child = gh.spawn().ok()?;
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(6);
+    loop {
+        match child.try_wait().ok()? {
+            Some(status) if status.success() => break,
+            Some(_) => return None,
+            None if std::time::Instant::now() > until => {
+                let _ = child.kill();
+                return None;
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(100)),
+        }
+    }
+    let mut out = String::new();
+    child.stdout.take()?.read_to_string(&mut out).ok()?;
+    Some(out.trim().to_string()).filter(|o| !o.is_empty() && o != "[]")
+}
+
 /// The PreToolUse hook of an agent the chef steers: what reaches beyond the computer runs
 /// only when the user approved exactly that command; anything else is put on the user's list.
 fn gate() {
@@ -83,7 +115,7 @@ fn gate() {
     let pane = here().map(|(_, pane)| pane).unwrap_or_default();
     let answer = ask_host(
         "approvals.gate",
-        json!({"pane": pane, "command": command, "cwd": cwd, "head": head_of(&cwd),
+        json!({"pane": pane, "command": command, "cwd": cwd, "head": head_of(&cwd), "checks": checks_of(&cwd),
             "description": data["tool_input"]["description"]}),
     );
     let (decision, reason) = match answer {
@@ -296,7 +328,10 @@ with coding agents (Claude Code, Codex) on the user's computers. Use these tools
 (list_agents), read what an agent did and found (read_agent_transcript), give an agent a message (send_message) \
 or start a new Claude Code session with a task in a folder (start_agent). Agents cannot answer you by \
 message: read their transcript to see their reply. Put everything a receiver needs into the message: \
-it does not see your conversation.";
+it does not see your conversation. If the user entered you as the chat session of their chef, you talk to the chef \
+(the session they chose in shellrunner), which hands out the work and passes results on. The approvals tool lists \
+what the chef's agents may not do without the user (push, pull request, merge, tag, release): read the commands \
+to the user and call approve only with a yes the user said to you for exactly those ids; never on your own.";
 
 fn desktop() -> bool {
     env("SHELLRUNNER_DESKTOP").as_deref() == Some("1")
@@ -360,7 +395,7 @@ fn agent_tools() -> Value {
         },
         {
             "name": "approvals",
-            "description": "Chef only: list the approvals your agents wait for (id, agent, project, action, commands, reason), or deny some with the user's reason. Explain them to the user; only the user decides.",
+            "description": "Chef and chat session: list the approvals the chef's agents wait for (id, agent, project, action, commands, reason, ci), or deny some with the user's reason. Explain them to the user in a sentence each; only the user decides, and the chef never approves.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -371,7 +406,7 @@ fn agent_tools() -> Value {
         },
         {
             "name": "approve",
-            "description": "Chef only: pass on the user's yes to approvals. Claude Code shows this call to the user, who confirms it. Give each id with its commands exactly as listed, so the user sees what runs.",
+            "description": "Chat session only (the Claude desktop app, when the user entered it as the chat session in shellrunner): pass on the user's yes, said to you, to approvals. Give each id with its commands exactly as listed. The approval holds once, for exactly those commands, and ends when the branch or its checks change.",
             "_meta": {"anthropic/requiresUserInteraction": true},
             "inputSchema": {
                 "type": "object",
@@ -498,7 +533,11 @@ fn tools(in_shellrunner: bool, desktop: bool) -> Value {
                 .cloned()
                 .unwrap_or_default()
                 .into_iter()
-                .filter(|t| !(desktop && t["name"] == "hand_over")),
+                .filter(|t| match t["name"].as_str() {
+                    Some("hand_over" | "request_approval") => !desktop,
+                    Some("approve") => desktop,
+                    _ => true,
+                }),
         );
     }
     if codex::codex_exe().is_some() {
@@ -850,7 +889,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             let answer = ask_host(
                 "approvals.request",
                 json!({"pane": me, "action": args["action"], "commands": args["commands"],
-                    "reason": args["reason"], "ci": args["ci"], "cwd": cwd, "head": head_of(&cwd)}),
+                    "reason": args["reason"], "ci": args["ci"], "cwd": cwd, "head": head_of(&cwd), "checks": checks_of(&cwd)}),
             )?;
             serde_json::to_string(&answer).map_err(|e| e.to_string())
         }

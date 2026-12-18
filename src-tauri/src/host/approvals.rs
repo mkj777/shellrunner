@@ -28,6 +28,8 @@ pub struct Approval {
     pub ci: Option<String>,
     /// The commit the agent's branch was at; a new one ends the approval.
     pub head: Option<String>,
+    /// The newest check run of the branch when it was asked; a change ends the approval.
+    pub checks: Option<String>,
     pub at: f64,
     /// `open`, `approved`, `denied`, `done` or `expired`.
     pub state: String,
@@ -159,6 +161,7 @@ impl Core {
             return Ok(json!({"decision": "none"}));
         }
         let head = p["head"].as_str().map(str::to_owned);
+        let checks = p["checks"].as_str().map(str::to_owned);
         let now = bus::now();
         let found = self.approvals.list.iter().position(|a| {
             a.agent == tab
@@ -169,11 +172,14 @@ impl Core {
         if let Some(i) = found {
             let a = &mut self.approvals.list[i];
             let moved = a.head.is_some() && head.is_some() && a.head != head;
+            let rerun = a.checks.is_some() && checks.is_some() && a.checks != checks;
             let stale = now - a.decided.unwrap_or(a.at) > LASTS;
-            if moved || stale {
+            if moved || rerun || stale {
                 a.state = "expired".into();
                 a.note = Some(if moved {
                     "the branch got new commits after the approval".into()
+                } else if rerun {
+                    "the checks of the branch changed after the approval".into()
                 } else {
                     "it was not used within a day".into()
                 });
@@ -211,6 +217,7 @@ impl Core {
                         commands: vec![command],
                         reason: text(&p["description"], 300),
                         head,
+                        checks,
                         ..Approval::default()
                     },
                 )
@@ -250,6 +257,7 @@ impl Core {
                 reason: text(&p["reason"], 500),
                 ci: Some(text(&p["ci"], 200)).filter(|c| !c.is_empty()),
                 head: p["head"].as_str().map(str::to_owned),
+                checks: p["checks"].as_str().map(str::to_owned),
                 ..Approval::default()
             },
         );
@@ -260,9 +268,11 @@ impl Core {
     }
 
     /// The open approvals, short, for the chef to explain.
-    pub(super) fn list_approvals(&mut self, by: &str) -> Result<Value, String> {
-        if self.chef() != Some(by) {
-            return Err("Only the session the user chose as chef lists the approvals.".into());
+    pub(super) fn list_approvals(&mut self, by: &str, chat: bool) -> Result<Value, String> {
+        if !chat && (by.is_empty() || self.chef() != Some(by)) {
+            return Err(
+                "Only the chef or the chat session lists the approvals.".into(),
+            );
         }
         self.approvals.told = false;
         let now = bus::now();
@@ -334,7 +344,7 @@ impl Core {
             let text = if yes {
                 format!(
                     "Approval {} ({}) was granted by the user. Run exactly these commands now, unchanged, once: {}. \
-                     It ends if the branch gets new commits first.",
+                     It ends if the branch gets new commits or its checks change first.",
                     a.id,
                     a.action,
                     a.commands.join(" ; ")

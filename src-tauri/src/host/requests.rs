@@ -20,7 +20,7 @@ fn has_pwsh() -> bool {
 }
 
 /// What a paired phone may do.
-const REMOTE: [&str; 34] = [
+const REMOTE: [&str; 35] = [
     "hello",
     "state",
     "term.attach",
@@ -55,6 +55,7 @@ const REMOTE: [&str; 34] = [
     "peer.transcript",
     "peer.control",
     "peer.subscribe",
+    "approvals.decide",
 ];
 
 fn text<'a>(p: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -311,6 +312,7 @@ impl Core {
                     json!(mine
                         .iter()
                         .find_map(|t| self.layout.tabs.get(t)?.started_by.clone()));
+                v["chef"] = json!(mine.iter().any(|t| self.chef() == Some(t.as_str())));
                 v["used"] = json!(mine
                     .iter()
                     .filter_map(|t| self.layout.tabs.get(t)?.used)
@@ -882,9 +884,11 @@ impl Core {
                 self.peers_dirty = true;
                 ok
             }
-            "chef.set" | "chef.level" | "approvals.decide" => self.chef_request(method, p),
+            "chef.set" | "chef.level" | "approvals.decide" => {
+                self.chef_request(client, method, p)
+            }
             "approvals.gate" | "approvals.request" | "approvals.list" | "approvals.confirm"
-            | "approvals.deny" => self.agent_approvals(method, p),
+            | "approvals.deny" => self.agent_approvals(client, method, p),
             "agents.allow" => {
                 self.settings.agents_from_others = flag(p, "on");
                 self.save_settings();

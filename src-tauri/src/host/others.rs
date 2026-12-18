@@ -159,7 +159,7 @@ impl Core {
     }
 
     /// The caller's pane; test builds may name it themselves, as their helpers run outside terminals.
-    fn caller(&self, client: u64, claimed: &str) -> Option<String> {
+    pub(super) fn caller(&self, client: u64, claimed: &str) -> Option<String> {
         self.caller_pane(client).or_else(|| {
             let trusted = cfg!(debug_assertions)
                 && std::env::var("SHELLRUNNER_TRUST_CLAIMED").as_deref() == Ok("1");

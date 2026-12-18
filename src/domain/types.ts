@@ -63,6 +63,9 @@ export interface Tab {
   closeAsked?: number | null;
   /** The workspace of the agent that started it. */
   startedBy?: string | null;
+  /** For an agent the chef steers: 1 read, 2 build. */
+  level?: number | null;
+  task?: string | null;
   size: [number, number] | null;
   /** The other computer it runs on; none for this one. */
   peer?: string;
@@ -89,6 +92,8 @@ export interface Workspace {
   /** The workspace of the agent that started it, if an agent did. */
   startedBy?: string | null;
   peer?: string;
+  /** The chef runs in it. */
+  chef?: boolean;
 }
 
 export interface Peer {
@@ -148,6 +153,41 @@ export interface Sync {
   skipped: SyncNote[];
 }
 
+/** Something an agent may not do by itself, waiting for the user or decided by them. */
+export interface Approval {
+  id: string;
+  agent: string;
+  workspace: string;
+  project: string;
+  action: string;
+  commands: string[];
+  reason: string;
+  ci: string | null;
+  at: number;
+  state: "open" | "approved" | "denied" | "done" | "expired";
+  by: string | null;
+  note: string | null;
+}
+
+export interface ChefEntry {
+  at: number;
+  by: "user" | "chef" | "rule";
+  agent: string;
+  project: string;
+  what: string;
+}
+
+export interface Chef {
+  on: boolean;
+  tab: string | null;
+  /** The Claude desktop app is the chat session that may pass on the user's yes. */
+  chat: boolean;
+  /** On, and an agent runs in the chosen terminal. */
+  active: boolean;
+  record: ChefEntry[];
+  approvals: Approval[];
+}
+
 export interface State {
   workspaces: Workspace[];
   tabs: Record<string, Tab>;
@@ -157,6 +197,7 @@ export interface State {
   forecast: Forecast | null;
   remote: { enabled: boolean; address: string | null; error: string | null };
   settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; mainAccount: string; reserve: number };
+  chef?: Chef;
   home: string;
   /** The name of this computer. */
   computer?: string;

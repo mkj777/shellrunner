@@ -455,6 +455,20 @@ test("another Codex account is added and logs in with its own folder", async () 
   await expect(accounts()).toHaveCount(shown + 1, { timeout: 30_000 });
 });
 
+test("the chef settings enter the Claude desktop app as the chat session and show what waits", async () => {
+  await page().getByRole("button", { name: "Settings" }).click();
+  await settingsTab("Chef");
+  const chat = dialog().getByRole("switch", { name: "Chat session" });
+  await expect(chat).not.toBeChecked();
+  await chat.click();
+  await expect(chat).toBeChecked();
+  await expect(dialog().locator("[data-approvals]")).toContainText("Nothing waits");
+  await expect(dialog().locator("[data-record]")).toContainText("chat session");
+  await chat.click();
+  await expect(chat).not.toBeChecked();
+  await page().keyboard.press("Escape");
+});
+
 test("remote control is switched on in the settings and shows a QR code", async () => {
   await page().getByRole("button", { name: "Settings" }).click();
   await settingsTab("Devices");

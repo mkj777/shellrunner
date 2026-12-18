@@ -8,6 +8,8 @@ pub struct Chef {
     pub on: bool,
     /// The terminal of the chosen session.
     pub tab: Option<String>,
+    /// The Claude desktop app is the chat session: its connection may pass on the user's yes.
+    pub chat: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

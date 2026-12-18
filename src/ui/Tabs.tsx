@@ -6,9 +6,9 @@ import { Icon } from "./Icon";
 export type TabSection = { id: string; name: string; icon: IconNode; content: ReactNode };
 
 /** Sections listed on the left, one of them shown on the right. */
-export function SideTabs({ sections }: { sections: TabSection[] }) {
+export function SideTabs({ sections, initial }: { sections: TabSection[]; initial?: string }) {
   return (
-    <Tabs.Root defaultValue={sections[0].id} orientation="vertical" className="flex min-h-0 flex-1">
+    <Tabs.Root defaultValue={initial ?? sections[0].id} orientation="vertical" className="flex min-h-0 flex-1">
       <Tabs.List className="flex w-40 shrink-0 flex-col border-r border-line py-2">
         {sections.map((s) => (
           <Tabs.Tab
