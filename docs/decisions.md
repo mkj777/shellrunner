@@ -171,7 +171,6 @@
 - 2026-12-16 The Claude desktop app is reached through the same MCP helper, started with `SHELLRUNNER_DESKTOP=1` so it needs no terminal; it cannot be messaged back and reads transcripts instead, and cannot hand over.
 - 2026-12-16 An Enter is held only where a prompt is: text in Claude's input box (menus and dialogs have none) or keys typed into Codex; the settings write to every folder of the Claude desktop app that exists, as a packaged install keeps its own.
 - 2026-12-16 A message for Codex is typed only into its input box shown empty on the screen and its Enter waits while none shows, because typed into an open approval it answered the approval.
-
 - 2026-12-16 Subscriptions are in memory and one-shot by default; the turn a subscription message starts is not reported back, which is what stops two agents that watch each other.
 - 2026-12-16 An agent can stop, rename and ask to close another one, but only the user closes: the request shows Close and Keep in the window and nothing else touches the agent's folder.
 - 2026-12-16 `start_agent` with a worktree makes a new branch next to the repository and fails on an existing branch or folder instead of reusing it.
