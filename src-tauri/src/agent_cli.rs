@@ -63,6 +63,7 @@ fn typed_by_user(prompt: &str) -> bool {
         "[shellrunner]",
         "<task-notification",
         "<agent-message",
+        "<cross-session-message",
         "<system-reminder",
         "<command-",
         "<local-command",
@@ -119,6 +120,17 @@ fn hook() {
     st.account = env("CLAUDE_CONFIG_DIR");
     st.kind = None;
     st.at = now();
+
+    let socket = env("CLAUDE_CODE_MESSAGING_SOCKET").map(|socket| bus::InboxSocket {
+        socket,
+        token: env("CLAUDE_CODE_MESSAGING_TOKEN"),
+        session: st.session_id.clone(),
+    });
+    if event == "SessionEnd" {
+        let _ = bus.set_inbox_socket(&pane, None);
+    } else if socket.is_some() {
+        let _ = bus.set_inbox_socket(&pane, socket.as_ref());
+    }
 
     let mut out: Option<Value> = None;
     let context = |name: &str, msgs: &[Message]| json!({"hookSpecificOutput": {"hookEventName": name, "additionalContext": format_messages(msgs)}});

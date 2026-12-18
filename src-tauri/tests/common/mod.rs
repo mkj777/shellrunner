@@ -274,6 +274,8 @@ function hook($name, $extra) {
   ($h | ConvertTo-Json -Compress) | & $exe agent hook
 }
 $sid = [guid]::NewGuid().ToString()
+$sock = Join-Path $env:SHELLRUNNER_HOME 'fake-claude-socket'
+if (Test-Path $sock) { $env:CLAUDE_CODE_MESSAGING_SOCKET = (Get-Content $sock -Raw).Trim(); $env:CLAUDE_CODE_MESSAGING_TOKEN = 'tok' }
 $i = [array]::IndexOf($args, '--resume')
 if ($i -ge 0) { $sid = $args[$i + 1] }
 $config = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $env:SHELLRUNNER_HOME '.claude' }

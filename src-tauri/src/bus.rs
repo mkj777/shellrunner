@@ -272,6 +272,89 @@ impl Bus {
         Ok(())
     }
 
+    /// Where the Claude Code of a pane takes messages, as its hooks saw it.
+    pub fn inbox_socket(&self, pane: &str) -> Option<InboxSocket> {
+        read_json(&self.dir.join("sockets").join(format!("{pane}.json")))
+    }
+
+    pub fn set_inbox_socket(
+        &self,
+        pane: &str,
+        socket: Option<&InboxSocket>,
+    ) -> std::io::Result<()> {
+        let path = self.dir.join("sockets").join(format!("{pane}.json"));
+        match socket {
+            Some(s) if self.inbox_socket(pane).as_ref() != Some(s) => {
+                write_json(&path, s)?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+                }
+                Ok(())
+            }
+            Some(_) => Ok(()),
+            None => match std::fs::remove_file(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            },
+        }
+    }
+
+    /// Marks the waiting messages of a pane as handed to its inbox socket.
+    pub fn claim_messages(&self, pane: &str) -> Vec<(String, Message)> {
+        let dir = self.dir.join("inbox").join(pane);
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return Vec::new();
+        };
+        let mut paths: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "json"))
+            .collect();
+        paths.sort();
+        paths
+            .into_iter()
+            .filter_map(|p| {
+                let id = p.file_stem()?.to_string_lossy().into_owned();
+                let m: Message = read_json(&p)?;
+                std::fs::rename(&p, p.with_extension("sent")).ok()?;
+                Some((id, m))
+            })
+            .collect()
+    }
+
+    /// The messages handed to the inbox socket and not yet seen in the conversation.
+    pub fn claimed(&self, pane: &str) -> Vec<(String, Message)> {
+        let Ok(entries) = std::fs::read_dir(self.dir.join("inbox").join(pane)) else {
+            return Vec::new();
+        };
+        let mut found: Vec<(String, Message)> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "sent"))
+            .filter_map(|p| {
+                Some((
+                    p.file_stem()?.to_string_lossy().into_owned(),
+                    read_json(&p)?,
+                ))
+            })
+            .collect();
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        found
+    }
+
+    /// Ends a claimed message: `delivered` drops it, otherwise it waits in the inbox again.
+    pub fn settle(&self, pane: &str, id: &str, delivered: bool) {
+        let sent = self.dir.join("inbox").join(pane).join(format!("{id}.sent"));
+        if delivered {
+            let _ = std::fs::remove_file(&sent);
+            let _ = self.event(&serde_json::json!({"type": "delivered", "pane": pane}));
+        } else {
+            let _ = std::fs::rename(&sent, sent.with_extension("json"));
+        }
+    }
+
     pub fn has_messages(&self, pane: &str) -> bool {
         std::fs::read_dir(self.dir.join("inbox").join(pane)).is_ok_and(|entries| {
             entries
@@ -496,6 +579,14 @@ pub fn format_messages(msgs: &[Message]) -> String {
         ));
     }
     out
+}
+
+/// Claude Code's inbox socket of a session (`CLAUDE_CODE_MESSAGING_SOCKET`) and its token.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct InboxSocket {
+    pub socket: String,
+    pub token: Option<String>,
+    pub session: Option<String>,
 }
 
 /// Display name of a config folder: `.claude2` becomes `Claude 2`.

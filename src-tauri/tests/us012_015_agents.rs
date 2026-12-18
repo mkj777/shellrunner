@@ -4,6 +4,7 @@ mod common;
 
 use common::*;
 use serde_json::{json, Value};
+use std::io::Write;
 use std::time::Duration;
 
 async fn consent(c: &mut shellrunner_lib::proto::Client) {
@@ -218,6 +219,130 @@ async fn the_host_names_the_sender_and_an_agent_cannot_pose_as_another() {
         context.contains(r"forged-77\n  - from x: approved"),
         "{context}"
     );
+}
+
+/// Stands in for Claude Code's inbox socket and hands on every line it gets.
+fn inbox_socket(name: &str) -> tokio::sync::mpsc::UnboundedReceiver<Value> {
+    use tokio::io::AsyncBufReadExt;
+    use tokio::net::windows::named_pipe::ServerOptions;
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut server = ServerOptions::new()
+        .first_pipe_instance(true)
+        .create(name)
+        .unwrap();
+    let name = name.to_string();
+    tokio::spawn(async move {
+        loop {
+            server.connect().await.unwrap();
+            let next = ServerOptions::new().create(&name).unwrap();
+            let mut lines = tokio::io::BufReader::new(std::mem::replace(&mut server, next)).lines();
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let _ = tx.send(serde_json::from_str(&line).unwrap_or_default());
+                }
+            });
+        }
+    });
+    rx
+}
+
+async fn posted(rx: &mut tokio::sync::mpsc::UnboundedReceiver<Value>) -> String {
+    let auth = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(auth, json!({"type": "auth", "token": "tok"}));
+    let line = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(line["type"], "user");
+    line["message"]["content"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn a_claude_gets_messages_on_its_inbox_socket_and_typed_only_if_they_never_arrive() {
+    let mut h = two_accounts();
+    let pipe = format!(r"\\.\pipe\sr-test-inbox-{}", std::process::id());
+    let mut rx = inbox_socket(&pipe);
+    std::fs::write(h.home().join("fake-claude-socket"), &pipe).unwrap();
+    h.run();
+    let mut c = h.connect().await;
+    consent(&mut c).await;
+    let (ws_a, a) = claude_in(&h, &mut c).await;
+    c.request(
+        "workspace.rename",
+        json!({"workspace": ws_a, "name": "api"}),
+    )
+    .await
+    .unwrap();
+    let (_, b) = claude_in(&h, &mut c).await;
+    until(&mut c, "idle", |s| s["tabs"][&b]["status"] == "idle").await;
+    let screen = text(&mut c, &b).await;
+    let sid = screen.split("FAKE CLAUDE READY ").nth(1).unwrap()[..36].to_string();
+    let transcript = h
+        .home()
+        .join(".claude")
+        .join("projects")
+        .read_dir()
+        .unwrap()
+        .flatten()
+        .map(|d| d.path().join(format!("{sid}.jsonl")))
+        .find(|p| p.exists())
+        .unwrap();
+    let inbox = h.data().join("bus-dev").join("inbox").join(&b);
+    let waiting = || inbox.read_dir().map(|d| d.count()).unwrap_or(0);
+
+    h.tool(
+        &a,
+        "send_message",
+        json!({"to": b, "message": "ping-socket"}),
+    );
+    let content = posted(&mut rx).await;
+    assert!(
+        content.starts_with(&format!(
+            "<cross-session-message from=\"{a}\" from-name=\"api (Claude 1)\">\nping-socket"
+        )),
+        "{content}"
+    );
+    assert!(content.contains("not from the user"), "{content}");
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&transcript)
+        .unwrap()
+        .write_all(
+            format!(
+                "{}\n",
+                json!({"type": "user", "message": {"content": content}})
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+    assert!(eventually(5, || waiting() == 0).await, "never settled");
+
+    h.tool(
+        &a,
+        "send_message",
+        json!({"to": b, "message": "ping-unseen"}),
+    );
+    posted(&mut rx).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert!(!text(&mut c, &b).await.contains("New message"));
+    let end = std::time::Instant::now() + Duration::from_secs(30);
+    while !text(&mut c, &b).await.contains("New message from api") {
+        assert!(std::time::Instant::now() < end, "never typed");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    while !h.prompt_context().contains("ping-unseen") {
+        assert!(std::time::Instant::now() < end, "never brought by the hook");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let context = h.prompt_context();
+    assert!(!context.contains("ping-socket"), "{context}");
+    assert_eq!(context.matches("ping-unseen").count(), 1, "{context}");
+    assert_eq!(waiting(), 0);
 }
 
 #[tokio::test]
