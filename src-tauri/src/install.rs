@@ -689,6 +689,58 @@ pub fn carry_trust(from: &str, to: &str, folder: &str) -> Result<bool, String> {
     update_obj(&config_of(&home, to), false, |c| add_trust(c, folder))
 }
 
+fn owner_of(config: &Value) -> Option<(String, String)> {
+    let account = &config["oauthAccount"];
+    Some((
+        account["accountUuid"].as_str()?.to_string(),
+        account["organizationUuid"].as_str()?.to_string(),
+    ))
+}
+
+/// Writes the account `to` as owner of a session transcript, so that Claude Code resumes the same
+/// session there instead of asking to copy it into a new one.
+pub fn claim_session(to: &str, transcript: &Path, session: &str) -> Result<bool, String> {
+    let Some(home) = crate::paths::home() else {
+        return Ok(false);
+    };
+    claim_with(&config_of(&home, to), transcript, session)
+}
+
+fn claim_with(config: &Path, transcript: &Path, session: &str) -> Result<bool, String> {
+    use std::io::Write;
+    let Some((account, organization)) = read_obj(config)?.as_ref().and_then(owner_of) else {
+        return Ok(false);
+    };
+    let text = std::fs::read_to_string(transcript).map_err(|e| e.to_string())?;
+    let current = text
+        .lines()
+        .rev()
+        .filter(|l| l.contains("\"type\":\"session-owner\""))
+        .find_map(|l| serde_json::from_str::<Value>(l).ok())
+        .and_then(|v| v["accountUuid"].as_str().map(str::to_string));
+    if current.as_deref() == Some(account.as_str()) {
+        return Ok(false);
+    }
+    let mut line = json!({
+        "type": "session-owner",
+        "accountUuid": account,
+        "organizationUuid": organization,
+        "via": "login",
+        "sessionId": session,
+    })
+    .to_string();
+    line.push('\n');
+    if !text.is_empty() && !text.ends_with('\n') {
+        line.insert(0, '\n');
+    }
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(transcript)
+        .and_then(|mut f| f.write_all(line.as_bytes()))
+        .map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
 fn claude_jsons(name: &str, dir: &Path) -> Vec<PathBuf> {
     let mut out = vec![dir.join(".claude.json")];
     if name == ".claude" {
@@ -976,6 +1028,37 @@ mod tests {
             json!({"theme": "dark", "projects": {"/a/b": {"allowedTools": [], "hasTrustDialogAccepted": true}}})
         );
         assert!(!add_trust(&mut target, "/a/b"));
+    }
+
+    #[test]
+    fn a_session_is_claimed_for_the_account_that_continues_it() {
+        let dir = std::env::temp_dir().join(format!("sr-claim-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = dir.join("b.json");
+        std::fs::write(
+            &config,
+            r#"{"oauthAccount":{"accountUuid":"b","organizationUuid":"ob"}}"#,
+        )
+        .unwrap();
+        let file = dir.join("s.jsonl");
+        std::fs::write(
+            &file,
+            "{\"type\":\"session-owner\",\"accountUuid\":\"a\"}\n{\"type\":\"user\"}",
+        )
+        .unwrap();
+        assert!(claim_with(&config, &file, "s1").unwrap());
+        let text = std::fs::read_to_string(&file).unwrap();
+        let last: Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+        assert_eq!(last["accountUuid"], "b");
+        assert_eq!(last["organizationUuid"], "ob");
+        assert_eq!(last["sessionId"], "s1");
+        assert_eq!(text.lines().count(), 3);
+        assert!(!claim_with(&config, &file, "s1").unwrap());
+        let none = dir.join("none.json");
+        assert!(!claim_with(&none, &file, "s1").unwrap());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

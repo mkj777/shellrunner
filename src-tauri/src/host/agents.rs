@@ -907,6 +907,11 @@ impl Core {
                     eprintln!("shellrunner: could not carry the folder trust over: {e}");
                 }
             }
+            if let Some(t) = started {
+                if let Err(e) = crate::install::claim_session(&to, t, &session) {
+                    eprintln!("shellrunner: could not hand the session to the account: {e}");
+                }
+            }
             let prompt = format!(
                 "[shellrunner] This session continues on {to_name}: {reason}.{note} Pick up the task where it stopped."
             );
