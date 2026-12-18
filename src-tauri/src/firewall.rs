@@ -20,8 +20,9 @@ pub fn setup_script(program: &Path, port: u16) -> String {
 pub fn rule_fits(output: &str, program: &Path, port: u16) -> bool {
     let text = output.to_lowercase();
     let line = |key: &str, value: &str| {
-        text.lines()
-            .any(|l| l.trim_start().starts_with(key) && l.to_lowercase().contains(&value.to_lowercase()))
+        text.lines().any(|l| {
+            l.trim_start().starts_with(key) && l.to_lowercase().contains(&value.to_lowercase())
+        })
     };
     line("program:", &program.display().to_string())
         && line("localport:", &port.to_string())
@@ -85,10 +86,18 @@ mod tests {
         let shown = "Rule Name: shellrunner remote control\nProfiles: Domain,Private,Public\nAction: Allow\nProgram: C:\\a\\shellrunner-host.exe\nLocalPort: 47615\nRemoteIP: 100.64.0.0/10\n";
         let p = Path::new(r"C:\a\shellrunner-host.exe");
         assert!(rule_fits(shown, p, 47615));
-        assert!(!rule_fits(&shown.replace("Domain,Private,Public", "Private"), p, 47615));
+        assert!(!rule_fits(
+            &shown.replace("Domain,Private,Public", "Private"),
+            p,
+            47615
+        ));
         let any = shown.replace("Domain,Private,Public", "Any");
         assert!(rule_fits(&any, p, 47615));
         assert!(!rule_fits(&any, p, 47616));
-        assert!(!rule_fits(&any, Path::new(r"C:\b\shellrunner-host.exe"), 47615));
+        assert!(!rule_fits(
+            &any,
+            Path::new(r"C:\b\shellrunner-host.exe"),
+            47615
+        ));
     }
 }

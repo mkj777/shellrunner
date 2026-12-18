@@ -108,7 +108,7 @@ async fn opencode_resumes_its_session_after_a_restart() {
     )
     .unwrap();
     h.run();
-    {
+    let tab = {
         let mut c = h.connect().await;
         let (_, tab) = workspace(&h, &mut c).await;
         let pid = shell_pid(&mut c, &tab).await;
@@ -124,9 +124,12 @@ async fn opencode_resumes_its_session_after_a_restart() {
         })
         .await;
         tokio::time::sleep(Duration::from_millis(1500)).await;
-    }
+        tab
+    };
     h.reboot();
     h.run();
+    let mut c = h.connect().await;
+    c.request("term.attach", json!({"tab": tab})).await.unwrap();
     let called = eventually(60, || {
         std::fs::read_to_string(&log)
             .is_ok_and(|l| l.contains("--session ses_d9107e516ffeQxXw4oYR7zoHHq"))

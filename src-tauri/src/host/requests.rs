@@ -590,6 +590,14 @@ impl Core {
     fn call(&mut self, client: u64, method: &str, p: &Value) -> Result<Value, String> {
         let home = self.home.clone();
         let ok = Ok(Value::Null);
+        if matches!(
+            method,
+            "focus" | "term.attach" | "term.input" | "term.send" | "chat.get"
+        ) {
+            if let Some(tab) = p["tab"].as_str() {
+                self.wake(tab);
+            }
+        }
         match method {
             "state" => {
                 let remote = self.clients.get(&client).is_some_and(|c| c.remote);
