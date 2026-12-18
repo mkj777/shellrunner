@@ -384,11 +384,11 @@ checks that the full CI was green for the tagged commit or the release PR's head
 
 `.github/workflows/ci.yml` starts with a `plan` job. On a PR it reads the changed files and the
 labels: a change of only `*.md` or `docs/` runs nothing heavy. Every push to a PR runs one fast job,
-`check (windows-latest)`, the only required check: typecheck, `cargo fmt --check`, clippy and
+`check (windows-latest)`, required: typecheck, `cargo fmt --check`, clippy and
 `cargo test --lib --bins`, with caches; a new push cancels the older run. The full run (job `full`
 on Windows and macOS: all `cargo test`, e2e, build; plus the iOS checks in `ios.yml`) starts only for
 a branch `release/*`, with the label `release` or `full-ci`, or by `workflow_dispatch`. Nothing
-runs after a merge to `main`. Tests that fail without a code change do not belong in the fast job.
+runs after a merge to `main`. The job `check (macos-latest)` only mirrors the full run: green at once on a normal PR, red when the full run fails. Tests that fail without a code change do not belong in the fast job.
 
 ## Permissions
 

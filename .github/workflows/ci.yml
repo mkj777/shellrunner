@@ -92,6 +92,19 @@ jobs:
         if: env.RUN == 'true'
         working-directory: src-tauri
 
+  macos-gate:
+    name: check (macos-latest)
+    needs: full
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Follows the full run, green at once when it was not asked for
+        env:
+          FULL: ${{ needs.full.result }}
+        run: |
+          echo "full: $FULL"
+          [ "$FULL" = success ] || [ "$FULL" = skipped ]
+
   full:
     needs: plan
     if: needs.plan.outputs.full == 'true' && needs.plan.outputs.code == 'true'
