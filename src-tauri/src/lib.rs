@@ -8,6 +8,7 @@ mod chat;
 mod cli;
 mod codex;
 mod codex_config;
+mod firewall;
 mod host;
 pub mod identity;
 mod input;
