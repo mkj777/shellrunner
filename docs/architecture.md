@@ -142,18 +142,50 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   `~/.config/opencode/plugins/shellrunner`. It runs in the terminal's own process and writes the
   session, folder, process id and state (idle, working, asking) to the bus. It stays silent without
   `SHELLRUNNER_OPENCODE`, which the host gives its terminals. A process that is gone ends the agent.
-- **Messages:** a working Claude gets a message at the end of its turn, an idle one is woken at once
+- **Messages:** a Claude takes a message on Claude Code's inbox socket (`host/inbox.rs`): the hooks save
+  `CLAUDE_CODE_MESSAGING_SOCKET` and the token per terminal in the bus, the host renames the message
+  `.json` to `.sent`, writes it to the socket and drops it once its marker shows in the transcript. It
+  arrives at once, also mid-turn, and leaves a draft or an open question alone. If the socket fails,
+  the session is not the saved one, `crossSessionInbound` is not `accept` or a `.sent` stays unseen for
+  15 seconds while idle, the message goes back to the inbox and a typed line wakes the Claude, whose
+  hooks bring it. Two agents that wrote each other 10 times in 10 minutes get no more messages through.
+  Without a socket, a working Claude gets a message at the end of its turn, an idle one is woken at once
   by a typed line and its hooks bring the message. Whether its input is empty is read from the
   input box on the terminal's screen, where faint and grey text is a suggestion; without such a box,
-  as with an open menu, nothing is typed. For Codex the typed keys decide. Text typed and not sent keeps the line waiting. Codex gets the whole
-  message typed, and not within 15 seconds of the last keystroke, as it may be asking for an
-  approval.
+  as with an open menu, nothing is typed. Text typed and not sent keeps the line waiting. Codex gets
+  the whole message typed, by the same rule: only into its empty input box (marked `›`, between two
+  rules), never into an approval, and not within 15 seconds of the last keystroke. The Enter after a
+  typed line waits while no input box shows.
+- **Sender:** messages, tasks of `start_agent` and subscriptions go through the host, also on the
+  same computer; the helper writes no inbox. The host reads the process id of a local connection
+  (`GetNamedPipeClientProcessId`, `peer_cred` on Unix) and follows the parent processes up to a
+  terminal's shell (`caller_pane`); `stamp` sets sender, account, folder and workspace from its own
+  data and keeps only the text. A caller in no terminal is refused, except the desktop app, which is
+  named as such. Further lines of a message are indented, so text cannot pass for another sender.
+  Debug builds take the claimed pane with `SHELLRUNNER_TRUST_CLAIMED=1`, for tests only.
 - **Starting agents:** `start_agent` asks the host (`agents.start`, on another computer
   `peer.start`), which opens a workspace, puts the task into the new pane's inbox and runs
-  `claude '[shellrunner] New task from …'`. It starts nothing without the hooks. Trust in the folder is taken over from another
+  `claude '[shellrunner] New task from …' --model sonnet --effort medium` (the defaults; `model` and `effort` of the tool replace them). It starts nothing without the hooks. Trust in the folder is taken over from another
   account; if none has it, the answer says so and the terminal is marked as waiting.
 - **MCP tools:** `list_agents`, `start_agent`, `send_message`, `read_messages`, `read_agent_transcript`,
-  `hand_over`, `codex_start`, `codex_result`.
+  `hand_over`, `codex_start`, `codex_result`, `subscribe`, `agent_details`, `account_limits`,
+  `control_agent`.
+- **Orchestration:** the `Notification` hook sets a pane to `asking` with `asks` (permission, question) and
+  every status change carries `since`. `host/subs.rs` keeps subscriptions in memory; a status change in
+  `agents.rs` sends the watcher a message (`bus.send`, or `peer.deliver` to another computer). A turn that
+  such a message started is not reported to the watcher's own subscribers. `control_agent` goes through
+  `agents.control` / `peer.control`; closing only sets `closeAsked`, the window's Close button does it.
+  `start_agent` with `worktree` runs `git worktree add -b` next to the repository.
+  Started with `SHELLRUNNER_DESKTOP=1` (the entry the settings add to the Claude desktop app) it needs no terminal, is the pane `claude-desktop` and has no `hand_over`.
+- **Limits for agents:** `host/brief.rs` builds one line per account (percent used and time to reset of the 5-hour and weekly window, when the week runs out at this pace) for the `limits.brief` request. The agent hook puts it into the context at `SessionStart` and at `UserPromptSubmit` only when its key changed (a threshold of 50/75/90/100 %, a reset, a forecast); the key is kept in the pane state. `account_limits` called from the Claude desktop app answers with sentences meant to be read aloud, from anyone else with the full JSON. Neither shows a token.
+- **Account order:** settings `main_account` and `reserve` (default 25 %). `pick` takes the account with the most room among the others, the main account only while it is below `100 - reserve` percent in the 5-hour and the weekly window, and Codex last, only where the user turned "takes over" on. `account_for` applies the same order to `start_agent` without an account.
+- **Limits for agents:** `host/brief.rs` makes one line (about 30 tokens per account) and a key from the usage buckets; the
+  hook adds the line at `SessionStart` and before a prompt only when the key differs from `limits_key` in the pane's state.
+  `pick` orders other Claude accounts, then the main one (only above `reserve` in both windows), then Codex.
+- **Model and effort:** the pane state carries `model` (the hook's `model` field, or what shellrunner set) and `effort` (only what shellrunner started or set); `list_agents` shows both for Claude agents. `control_agent` with `set` types `/model` and `/effort` through `Term.typed` at once into an idle agent, or keeps them in `Term.later` until the turn ends. Resume and takeover add `--model`/`--effort` to the `claude --resume` line. `close` drops the tab and kills its terminal, which frees the agent's memory, only when the helper names as caller the Claude desktop app or the agent that started the tab (`starter` in its pane state); the caller comes from the helper's process chain, never from an argument. Everyone else asks the user as before.
+- **Lean agents:** `start_agent` takes `profile` (`lite` by default, or `full`), `mcp` and `tools`. A lite agent runs with `--strict-mcp-config --mcp-config <file>`: the file (`mcp/<tab>.json` in the data folder) holds the shellrunner server and the servers named in `mcp`, copied from the account's own `.claude.json`, so plugin servers are left out; `tools` goes to `--tools`. The file and the tools are kept in the pane state and put on every resume and takeover (`chosen_flags`). `--bare` is not used.
+- **Sub-sessions:** `start_agent` stores the starter's workspace name as `started_by` in the tab (layout, so it survives a restart) and in the pane state; `list_agents` shows it, the sidebar marks the workspace with a small arrow icon whose tooltip names the starter.
+- **Held prompts:** `term.input` and `term.send` keep an Enter back (`host/hold.rs`) while the agent's account is full (`limits::full_until`) and `pick` finds no account to take over; the tab state carries `held` until the reset plus a margin, then the host presses Enter.
 - **Agents of other computers:** the helper asks its own host (`agents.list`, `agents.send`,
   `agents.read`), which asks the other computers of the group (`peer.agents`, `peer.deliver`,
   `peer.transcript`, `peer.start`). Their ids are written `@<computer>/<pane>`. The receiving host names the sender
@@ -164,7 +196,7 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   take over and is not full, Claude before Codex. The host waits until unsent input is sent or
   cleared (30 minutes) and the turn is over, types `/exit`, then
   `claude --resume <id> '<prompt>'` with the other account and answers Claude Code's question about
-  the session of another account. Before that it marks the folder as trusted for that account if the
+  the session of another account, which it avoids by appending a `session-owner` record for the target account to the transcript. Before that it marks the folder as trusted for that account if the
   previous one trusts it; otherwise Claude Code's trust question stays on screen, the terminal is
   marked as waiting and the handover goes on once the user answered. Codex gets a prompt with a
   pointer to the transcript.

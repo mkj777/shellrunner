@@ -20,7 +20,7 @@ fn has_pwsh() -> bool {
 }
 
 /// What a paired phone may do.
-const REMOTE: [&str; 32] = [
+const REMOTE: [&str; 34] = [
     "hello",
     "state",
     "term.attach",
@@ -53,6 +53,8 @@ const REMOTE: [&str; 32] = [
     "peer.deliver",
     "peer.start",
     "peer.transcript",
+    "peer.control",
+    "peer.subscribe",
 ];
 
 fn text<'a>(p: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -115,13 +117,23 @@ impl Core {
             return self.sync_by_hand(client, message);
         }
         if !remote
-            && ["agents.list", "agents.send", "agents.read", "agents.start"]
-                .contains(&method.as_str())
+            && [
+                "agents.list",
+                "agents.send",
+                "agents.read",
+                "agents.start",
+                "agents.control",
+                "agents.subscribe",
+            ]
+            .contains(&method.as_str())
         {
             return self.ask_others(client, message);
         }
         if !remote && ["setup.consent", "setup.remove"].contains(&method.as_str()) {
             return self.change_setup(client, message);
+        }
+        if !remote && ["desktop.add", "desktop.remove"].contains(&method.as_str()) {
+            return self.change_desktop(client, message);
         }
         if !remote && method == "tailscale.status" {
             return self.tailscale_status(client, message);
@@ -208,6 +220,37 @@ impl Core {
         Ok(out)
     }
 
+    /// The limits of every account of this computer, for agents: no tokens, no credentials.
+    fn limits_list(&self) -> Value {
+        let now = bus::now();
+        let window = |w: &Option<crate::limits::Window>| {
+            w.as_ref().map(|w| {
+                json!({"used_percent": w.utilization, "resets_at": w.resets_at, "resets_in_seconds": w.resets_in(now)})
+            })
+        };
+        let accounts: Vec<Value> = self
+            .visible_accounts()
+            .map(|a| {
+                let usage = self.usage.by_account.get(&a.id).map(|u| u.as_of(now));
+                let forecast = crate::limits::forecast(self.usage.by_account.get(&a.id).into_iter(), now);
+                json!({
+                    "account": self.settings.name_of(&a.id),
+                    "kind": a.kind,
+                    "plan": usage.as_ref().and_then(|u| u.plan.clone()).or_else(|| a.subscription.clone()),
+                    "five_hour": usage.as_ref().and_then(|u| window(&u.five_hour)),
+                    "seven_day": usage.as_ref().and_then(|u| window(&u.seven_day)),
+                    "monthly": usage.as_ref().and_then(|u| window(&u.monthly)),
+                    "weekly_forecast": forecast.map(|f| json!({"level": f.level, "text": f.text, "empty_at": f.at})),
+                    "full_until": self.usage.by_account.get(&a.id).and_then(|u| crate::limits::full_until(u, now)),
+                    "may_take_over": self.settings.takes_over(&a.id),
+                    "fetched_seconds_ago": usage.as_ref().and_then(|u| u.fetched_at).map(|t| (now - t).max(0.0) as u64),
+                    "error": usage.as_ref().and_then(|u| u.error.clone()),
+                })
+            })
+            .collect();
+        json!({"computer": self.computer_name(), "summary": self.limits_say(now), "accounts": accounts})
+    }
+
     pub(super) fn snapshot(&self) -> Value {
         let tabs: serde_json::Map<String, Value> = self
             .layout
@@ -233,6 +276,9 @@ impl Core {
                     "waiting": term.is_some_and(|x| x.waiting),
                     "account": t.account,
                     "switching": term.and_then(|x| x.handover.as_ref()?.switching_to()).map(|a| self.settings.name_of(a)),
+                    "held": term.and_then(|x| x.held),
+                    "closeAsked": term.and_then(|x| x.close_asked),
+                    "startedBy": t.started_by,
                     "size": term.map(|x| x.screen.size()),
                 });
                 (id.clone(), state)
@@ -258,6 +304,10 @@ impl Core {
                     }
                 }
                 v["repos"] = json!(repos);
+                v["startedBy"] =
+                    json!(mine
+                        .iter()
+                        .find_map(|t| self.layout.tabs.get(t)?.started_by.clone()));
                 v["used"] = json!(mine
                     .iter()
                     .filter_map(|t| self.layout.tabs.get(t)?.used)
@@ -300,6 +350,8 @@ impl Core {
                 "consented": self.settings.consented,
                 "agentsFromOthers": self.settings.agents_from_others,
                 "awake": self.settings.awake,
+                "mainAccount": self.settings.main_account,
+                "reserve": self.settings.reserve,
             },
             "home": self.home,
         })
@@ -726,13 +778,53 @@ impl Core {
                 if user && term.switching() {
                     return ok;
                 }
-                if user {
-                    term.input.typed(data, bus::now());
+                let now = bus::now();
+                if user && data == "\r" && self.hold_enter(tab, now, false) {
+                    return ok;
                 }
+                let term = self.terms.get_mut(tab).ok_or("There is no such terminal")?;
+                if user {
+                    term.input.typed(data, now);
+                    if data.ends_with('\x03') {
+                        self.cancel_held(tab);
+                    }
+                    if data == "\r" {
+                        self.woken.remove(tab);
+                    }
+                    if data == "\r"
+                        || data == "\x1b"
+                        || data.starts_with(|c: char| c.is_ascii_digit())
+                    {
+                        self.answered(tab);
+                    }
+                }
+                let term = self.terms.get_mut(tab).ok_or("There is no such terminal")?;
                 term.write(data);
                 if user {
                     self.seen(tab);
-                    self.worked(tab, bus::now());
+                    self.worked(tab, now);
+                }
+                ok
+            }
+            "term.closeask" => {
+                let tab = text(p, "tab")?;
+                if p["close"].as_bool() == Some(true) {
+                    if !self.layout.tabs.contains_key(tab) {
+                        return Err("There is no such tab".into());
+                    }
+                    self.drop_tab(tab);
+                } else if let Some(term) = self.terms.get_mut(tab) {
+                    term.close_asked = None;
+                    self.state_dirty = true;
+                }
+                ok
+            }
+            "term.hold" => {
+                let tab = text(p, "tab")?;
+                if p["send"].as_bool() == Some(true) {
+                    self.send_held(tab, false);
+                } else {
+                    self.cancel_held(tab);
                 }
                 ok
             }
@@ -744,9 +836,21 @@ impl Core {
                     return Err("This terminal is switching accounts".into());
                 }
                 let now = bus::now();
-                term.input.typed("\r", now);
-                term.write(&line.replace("\r\n", "\n").replace('\n', "\x1b\r"));
-                term.enters.push(now + 0.3);
+                let written = line.replace("\r\n", "\n").replace('\n', "\x1b\r");
+                let held = self.hold_enter(tab, now, true);
+                let Some(term) = self.terms.get_mut(tab) else {
+                    return ok;
+                };
+                term.write(&written);
+                if held {
+                    if let Some(term) = self.terms.get_mut(tab) {
+                        term.input.typed(&written, now);
+                    }
+                } else if let Some(term) = self.terms.get_mut(tab) {
+                    term.input.typed("\r", now);
+                    term.enters.push(now + 0.3);
+                }
+                self.answered(tab);
                 self.seen(tab);
                 self.worked(tab, now);
                 ok
@@ -779,9 +883,8 @@ impl Core {
                 self.save_settings();
                 ok
             }
-            "peer.agents" | "peer.deliver" | "peer.transcript" | "peer.start" => {
-                self.answer_peer(client, method, p)
-            }
+            "peer.agents" | "peer.deliver" | "peer.transcript" | "peer.start" | "peer.control"
+            | "peer.subscribe" => self.answer_peer(client, method, p),
             "term.resize" => {
                 let tab = text(p, "tab")?;
                 let size = |k: &str| p[k].as_u64().map(|n| n.clamp(2, 1000) as u16);
@@ -830,6 +933,20 @@ impl Core {
                     self.settings.autostart = on;
                     self.apply_autostart();
                 }
+                if let Some(main) = p["mainAccount"].as_str() {
+                    let known = main.is_empty()
+                        || self
+                            .accounts
+                            .iter()
+                            .any(|a| a.id == main && a.kind != "codex");
+                    if !known {
+                        return Err("There is no such Claude account".into());
+                    }
+                    self.settings.main_account = main.into();
+                }
+                if let Some(reserve) = p["reserve"].as_u64() {
+                    self.settings.reserve = reserve.min(90) as u8;
+                }
                 self.save_settings();
                 ok
             }
@@ -840,6 +957,15 @@ impl Core {
                 ok
             }
             "setup.status" => Ok(self.setup_status()),
+            "limits.list" => Ok(self.limits_list()),
+            "limits.brief" => {
+                let (line, key) = self.limits_brief(bus::now());
+                Ok(json!({"line": line, "key": key}))
+            }
+            "desktop.status" => {
+                let (found, added) = crate::install::desktop_status();
+                Ok(json!({"found": found, "added": added}))
+            }
             "remote.enable" => {
                 self.settings.remote = flag(p, "on");
                 self.save_settings();

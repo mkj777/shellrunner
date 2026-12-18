@@ -1,13 +1,17 @@
 mod agents;
+mod brief;
 mod chats;
 mod group;
 mod handoff;
+mod hold;
+mod inbox;
 mod others;
 mod peers;
 pub(crate) use peers::system_name;
 mod remote;
 mod requests;
 mod server;
+mod subs;
 mod sync;
 mod usage;
 
@@ -37,6 +41,8 @@ pub enum Msg {
         client: u64,
         out: UnboundedSender<Frame>,
         remote: bool,
+        /// The process at the other end of a local connection.
+        pid: Option<u32>,
     },
     Disconnect(u64),
     Request {
@@ -53,6 +59,7 @@ pub enum Msg {
 struct Client {
     out: UnboundedSender<Frame>,
     remote: bool,
+    pid: Option<u32>,
     greeted: bool,
     device: Option<String>,
     /// What a device that says who it is has to sign.
@@ -90,6 +97,13 @@ struct Term {
     agent_ends_at: Option<f64>,
     resume: bool,
     enters: Vec<f64>,
+    /// Lines to type at the given time, each followed by Enter.
+    typed: Vec<(f64, String)>,
+    /// Slash commands to type once the running turn has ended.
+    later: Vec<String>,
+    /// Until when a prompt waits for the limit to end.
+    held: Option<f64>,
+    close_asked: Option<f64>,
     handover: Option<agents::Handover>,
     /// The client that gave the terminal its size.
     driver: Option<u64>,
@@ -116,6 +130,10 @@ impl Term {
             agent_ends_at: None,
             resume: false,
             enters: Vec::new(),
+            typed: Vec::new(),
+            later: Vec::new(),
+            held: None,
+            close_asked: None,
             handover: None,
             driver: None,
             resizes: 0,
@@ -175,6 +193,13 @@ pub struct Core {
     quit_all: bool,
     since: f64,
     idle_since: Option<Instant>,
+    subs: Vec<subs::Sub>,
+    /// Agents a subscription just woke: their next turn is not reported to their own watchers.
+    woken: HashSet<String>,
+    /// When messages were last handed to a Claude's inbox socket, by terminal.
+    posted: HashMap<String, f64>,
+    /// When agents wrote to each other, by sender and receiver.
+    sent: HashMap<(String, String), Vec<f64>>,
     /// The terminals the keeper held when the host started.
     held: HashMap<String, bool>,
     keeper_error: Option<String>,
@@ -231,6 +256,10 @@ impl Core {
             quit_all: false,
             since: bus::now(),
             idle_since: None,
+            subs: Vec::new(),
+            woken: HashSet::new(),
+            posted: HashMap::new(),
+            sent: HashMap::new(),
             held: HashMap::new(),
             keeper_error: None,
             screens: handoff::take(),
@@ -559,6 +588,7 @@ impl Core {
 
     /// Takes a tab out of the layout and ends its shell.
     fn drop_tab(&mut self, id: &str) {
+        self.drop_subs_of(id);
         self.layout.remove_tab(id, &self.home);
         self.forget_term(id);
         self.changed();
@@ -845,20 +875,39 @@ impl Core {
                     || pane
                         .as_ref()
                         .is_some_and(|p| p.status == "idle" && term.handover.is_none());
-                // Claude gets a wake line only into an input box that shows, never into a menu.
+                let boxed = crate::input::needs_box(
+                    next.wake,
+                    pane.as_ref().and_then(|p| p.kind.as_deref()),
+                );
                 let empty = match term.screen.input_empty() {
-                    None if next.wake => Some(false),
+                    None if boxed => Some(false),
                     shown => shown,
                 };
                 if free && term.input.ready(now, empty).is_some() {
-                    if let Some(line) = term.input.take(now) {
+                    if let Some(line) = term.input.take(now, boxed) {
                         term.write(&line);
                     }
                 }
             }
         }
-        if term.input.enter_due(now) {
+        if term
+            .input
+            .enter_due(now, term.screen.input_empty().is_some())
+        {
             term.write("\r");
+        }
+        let mut gap = 0.0;
+        let ready: Vec<String> = term
+            .typed
+            .iter()
+            .filter(|(at, _)| *at <= now)
+            .map(|(_, text)| text.clone())
+            .collect();
+        term.typed.retain(|(at, _)| *at > now);
+        for text in ready {
+            term.write(&text);
+            gap += 0.5;
+            term.enters.push(now + gap);
         }
         let due = term.enters.iter().filter(|at| **at <= now).count();
         term.enters.retain(|at| *at > now);
@@ -902,6 +951,7 @@ impl Core {
         let tabs: Vec<String> = self.terms.keys().cloned().collect();
         for tab in &tabs {
             self.type_queued(tab, now);
+            self.release_held(tab, now);
             self.step_handover(tab, now);
             if self
                 .terms
@@ -914,6 +964,7 @@ impl Core {
         self.bus_events();
         if self.ticks.is_multiple_of(4) {
             self.watch_agents(now);
+            self.check_posted(bus::now());
             let working: Vec<String> = self
                 .terms
                 .iter()
@@ -964,12 +1015,14 @@ impl Core {
                 client,
                 out,
                 remote,
+                pid,
             } => {
                 self.clients.insert(
                     client,
                     Client {
                         out,
                         remote,
+                        pid,
                         greeted: false,
                         device: None,
                         nonce: None,

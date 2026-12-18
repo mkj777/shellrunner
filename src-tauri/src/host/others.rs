@@ -1,10 +1,13 @@
 //! The agents of the group's computers: asking the others, and answering them.
 
 use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use super::{Core, Msg};
 use crate::bus::{self, Message, SYSTEM};
+
+const DESKTOP: &str = "claude-desktop";
 
 /// The longest message another computer can put into a terminal here.
 const LONGEST: usize = 20_000;
@@ -29,13 +32,247 @@ fn there(id: &str) -> Result<(String, String), String> {
         .ok_or_else(|| format!("No agent {id:?}. See list_agents."))
 }
 
+fn valid_effort(e: &str) -> bool {
+    ["low", "medium", "high", "xhigh", "max"].contains(&e)
+}
+
+fn valid_model(m: &str) -> bool {
+    (1..=40).contains(&m.len())
+        && !m.starts_with('-')
+        && m.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '[' | ']'))
+}
+
+/// Adds a git worktree on a new branch next to the repository of `folder`; never touches an existing one.
+fn new_worktree(folder: &str, branch: &str) -> Result<String, String> {
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .args([
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "core.fsmonitor=false",
+            ])
+            .arg("-C")
+            .arg(folder)
+            .args(args)
+            .output()
+            .map_err(|_| "git is not installed".to_string())
+    };
+    let top = git(&["rev-parse", "--show-toplevel"])?;
+    if !top.status.success() {
+        return Err(format!("{folder:?} is not in a git repository"));
+    }
+    let top = String::from_utf8_lossy(&top.stdout).trim().to_string();
+    if !git(&["check-ref-format", "--branch", branch])?
+        .status
+        .success()
+        || branch.starts_with('-')
+    {
+        return Err(format!("{branch:?} is not a valid branch name"));
+    }
+    if git(&[
+        "show-ref",
+        "--verify",
+        "--quiet",
+        &format!("refs/heads/{branch}"),
+    ])?
+    .status
+    .success()
+    {
+        return Err(format!(
+            "The branch {branch:?} exists already; choose a new name"
+        ));
+    }
+    let top = std::path::PathBuf::from(top);
+    let repo = top
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let slug: String = branch
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let path = top.with_file_name(format!("{repo}.worktrees")).join(slug);
+    if path.exists() {
+        return Err(format!("{} exists already", path.display()));
+    }
+    let made = git(&["worktree", "add", "-b", branch, &path.to_string_lossy()])?;
+    if !made.status.success() {
+        return Err(format!(
+            "git could not add the worktree: {}",
+            String::from_utf8_lossy(&made.stderr).trim()
+        ));
+    }
+    Ok(path.to_string_lossy().into_owned())
+}
+
 impl Core {
+    /// The processes from a local caller up to the shell of the terminal it runs in, if any.
+    pub(super) fn caller_chain(&self, client: u64) -> Vec<(u32, String)> {
+        let Some(pid) = self
+            .clients
+            .get(&client)
+            .filter(|c| !c.remote)
+            .and_then(|c| c.pid)
+        else {
+            return Vec::new();
+        };
+        let shells: HashSet<u32> = self
+            .terms
+            .values()
+            .filter_map(|t| t.pty.as_ref()?.pid)
+            .collect();
+        let procs: HashMap<u32, (u32, String)> = bus::processes()
+            .into_iter()
+            .map(|(p, parent, name)| (p, (parent, name)))
+            .collect();
+        let mut chain: Vec<(u32, String)> = Vec::new();
+        let mut at = pid;
+        while let Some((parent, name)) = procs.get(&at) {
+            if chain.iter().any(|(p, _)| *p == at) || chain.len() >= 32 {
+                break;
+            }
+            chain.push((at, name.clone()));
+            if shells.contains(&at) || *parent == 0 {
+                break;
+            }
+            at = *parent;
+        }
+        chain
+    }
+
+    /// The terminal a local connection comes from, told by its processes, never by what it says.
+    pub(super) fn caller_pane(&self, client: u64) -> Option<String> {
+        let (shell, _) = self.caller_chain(client).pop()?;
+        self.terms
+            .iter()
+            .find(|(_, t)| t.pty.as_ref().and_then(|p| p.pid) == Some(shell))
+            .map(|(tab, _)| tab.clone())
+    }
+
+    /// The caller's pane; test builds may name it themselves, as their helpers run outside terminals.
+    fn caller(&self, client: u64, claimed: &str) -> Option<String> {
+        self.caller_pane(client).or_else(|| {
+            let trusted = cfg!(debug_assertions)
+                && std::env::var("SHELLRUNNER_TRUST_CLAIMED").as_deref() == Ok("1");
+            (trusted && bus::valid_id(claimed) && self.terms.contains_key(claimed))
+                .then(|| claimed.to_string())
+        })
+    }
+
+    /// The message as the host vouches for it: of the sender only the text is kept.
+    pub(super) fn stamp(&self, client: u64, claimed: &Value) -> Result<Message, String> {
+        let claimed: Message =
+            serde_json::from_value(claimed.clone()).map_err(|_| "No message".to_string())?;
+        let text = plain(&claimed.text, 5 * LONGEST);
+        let Some(pane) = self.caller(client, &claimed.from) else {
+            if claimed.from == DESKTOP {
+                return Ok(Message {
+                    from: DESKTOP.into(),
+                    from_account: "Claude desktop app".into(),
+                    from_folder: String::new(),
+                    text,
+                    at: bus::now(),
+                    workspace: None,
+                    computer: None,
+                });
+            }
+            return Err(
+                "shellrunner could not tell which terminal this comes from, so nothing was sent."
+                    .into(),
+            );
+        };
+        let state = self.bus.pane(&pane).unwrap_or_default();
+        let tab = self.layout.tabs.get(&pane);
+        let account = match state.kind.as_deref() {
+            Some("codex") => bus::account_name(Some(state.account.as_deref().unwrap_or(".codex"))),
+            _ => bus::account_name(
+                state
+                    .account
+                    .as_deref()
+                    .or(tab.map(|t| t.account.as_str()).filter(|a| !a.is_empty())),
+            ),
+        };
+        let folder = state
+            .cwd
+            .or_else(|| tab.map(|t| t.cwd.clone()))
+            .unwrap_or_default();
+        Ok(Message {
+            from: pane.clone(),
+            from_account: account,
+            from_folder: crate::agent_cli::tilde(&folder),
+            text,
+            at: bus::now(),
+            workspace: self.workspace_name_of(&pane),
+            computer: None,
+        })
+    }
+
     /// Answers a helper's question about agents elsewhere, once the other computers did.
-    pub(super) fn ask_others(&mut self, client: u64, request: Value) {
+    pub(super) fn ask_others(&mut self, client: u64, mut request: Value) {
+        if matches!(
+            request["method"].as_str(),
+            Some("agents.send" | "agents.start")
+        ) {
+            match self.stamp(client, &request["params"]["message"]) {
+                Ok(message) => request["params"]["message"] = json!(message),
+                Err(e) => return self.answer(client, request, Err(e)),
+            }
+        }
+        if request["method"] == "agents.subscribe" {
+            let claimed = request["params"]["watcher"].as_str().unwrap_or("");
+            match self.caller(client, claimed) {
+                Some(watcher) => request["params"]["watcher"] = json!(watcher),
+                None => {
+                    let e = "Only an agent in a shellrunner terminal can subscribe.".to_string();
+                    return self.answer(client, request, Err(e));
+                }
+            }
+        }
         let params = request["params"].clone();
         match request["method"].as_str() {
             Some("agents.list") => self.list_others(client, request),
             Some("agents.start") => self.start_somewhere(client, request),
+            Some("agents.subscribe") => {
+                let agent = params["agent"].as_str().unwrap_or("").to_string();
+                if agent.starts_with('@') {
+                    let asked = there(&agent);
+                    return self.ask_one(client, request, asked, "peer.subscribe", move |pane| {
+                        json!({"pane": pane, "watcher": params["watcher"], "events": params["events"],
+                            "repeat": params["repeat"], "cancel": params["cancel"]})
+                    });
+                }
+                let result = self.subscribe(
+                    params["watcher"].as_str().unwrap_or(""),
+                    &agent,
+                    &params["events"],
+                    params["repeat"] == true,
+                    params["cancel"] == true,
+                );
+                self.answer(client, request, result);
+            }
+            Some("agents.control") => {
+                let agent = params["agent"].as_str().unwrap_or("").to_string();
+                if agent.starts_with('@') {
+                    let asked = there(&agent);
+                    return self.ask_one(client, request, asked, "peer.control", move |pane| {
+                        json!({"pane": pane, "action": params["action"], "scope": params["scope"], "name": params["name"], "model": params["model"], "effort": params["effort"]})
+                    });
+                }
+                let result = self.control(&agent, &params, false);
+                self.answer(client, request, result);
+            }
+            Some("agents.send") if !params["to"].as_str().unwrap_or("").starts_with('@') => {
+                let result = self.deliver_here(&params);
+                self.answer(client, request, result);
+            }
             Some("agents.send") => {
                 let asked = there(params["to"].as_str().unwrap_or(""));
                 self.ask_one(
@@ -53,10 +290,55 @@ impl Core {
                     request,
                     asked,
                     "peer.transcript",
-                    move |pane| json!({"pane": pane, "last": params["last"]}),
+                    move |pane| json!({"pane": pane, "last": params["last"], "details": params["details"]}),
                 );
             }
         }
+    }
+
+    /// Refuses a message when the two agents already wrote each other 10 times in 10 minutes.
+    fn guard_loop(&mut self, from: &str, to: &str) -> Result<(), String> {
+        const LIMIT: usize = 10;
+        let now = bus::now();
+        for log in self.sent.values_mut() {
+            log.retain(|t| now - t < 600.0);
+        }
+        self.sent.retain(|_, log| !log.is_empty());
+        let count = |s: &HashMap<(String, String), Vec<f64>>, a: &str, b: &str| {
+            s.get(&(a.to_string(), b.to_string())).map_or(0, Vec::len)
+        };
+        if count(&self.sent, from, to) >= LIMIT && count(&self.sent, to, from) >= LIMIT {
+            return Err(format!(
+                "You and {to} wrote each other {LIMIT} times in the last 10 minutes. Stop, and ask the user how to go on."
+            ));
+        }
+        self.sent
+            .entry((from.to_string(), to.to_string()))
+            .or_default()
+            .push(now);
+        Ok(())
+    }
+
+    /// Puts a stamped message into the inbox of an agent on this computer.
+    fn deliver_here(&mut self, params: &Value) -> Result<Value, String> {
+        let message: Message =
+            serde_json::from_value(params["message"].clone()).map_err(|_| "No message")?;
+        let to = params["to"].as_str().unwrap_or("");
+        let agent = self
+            .bus
+            .pane(to)
+            .filter(|p| p.status != "ended" && self.terms.contains_key(to))
+            .ok_or_else(|| format!("No agent {to:?}. See list_agents."))?;
+        if agent.pane == message.from {
+            return Err("That is you.".into());
+        }
+        self.guard_loop(&message.from, to)?;
+        let message = Message {
+            workspace: None,
+            ..message
+        };
+        self.bus.send(to, &message).map_err(|e| e.to_string())?;
+        Ok(json!({}))
     }
 
     /// Starts an agent here, or has the named computer of the group start one.
@@ -116,6 +398,138 @@ impl Core {
         });
     }
 
+    /// Stops the turn of an agent here, renames its workspace or tab, or asks the user to close it.
+    fn control(
+        &mut self,
+        tab: &str,
+        params: &Value,
+        other_computer: bool,
+    ) -> Result<Value, String> {
+        let has_agent = self.layout.tabs.get(tab).is_some_and(|t| t.agent.is_some());
+        if !has_agent || !self.terms.contains_key(tab) {
+            return Err("No such agent here. See list_agents.".into());
+        }
+        let name = line(params["name"].as_str().unwrap_or(""))
+            .trim()
+            .to_string();
+        match params["action"].as_str() {
+            Some("stop") => {
+                self.cancel_held(tab);
+                if let Some(term) = self.terms.get_mut(tab) {
+                    term.write("\x1b");
+                }
+                Ok(
+                    json!({"note": "Escape was pressed in the agent. If it still works, it was not interruptible right now."}),
+                )
+            }
+            Some("rename") => {
+                if name.is_empty() {
+                    return Err("The name is empty.".into());
+                }
+                let name: String = name.chars().take(60).collect();
+                if params["scope"] == "tab" {
+                    let t = self
+                        .layout
+                        .tabs
+                        .get_mut(tab)
+                        .ok_or("There is no such tab")?;
+                    t.name = Some(name);
+                } else {
+                    let (ws, _) = self.layout.place_of(tab).ok_or("There is no such tab")?;
+                    self.layout.workspace_mut(&ws)?.custom_name = Some(name);
+                }
+                self.changed();
+                self.save();
+                Ok(json!({}))
+            }
+            Some("close") if !other_computer && self.may_close_at_once(tab, params) => {
+                let session = self
+                    .layout
+                    .tabs
+                    .get(tab)
+                    .and_then(|t| t.agent.as_ref()?.session.clone());
+                self.drop_tab(tab);
+                self.save();
+                Ok(json!({
+                    "note": "The agent and its terminal are closed and its memory is free. Its folder and files are untouched.",
+                    "session": session
+                }))
+            }
+            Some("close") => {
+                let term = self.terms.get_mut(tab).ok_or("There is no such tab")?;
+                term.close_asked = Some(bus::now());
+                self.state_dirty = true;
+                let here = self.workspace_name_of(tab).unwrap_or_default();
+                let by = if other_computer {
+                    "An agent of another computer"
+                } else {
+                    "An agent"
+                };
+                self.notify(Some(tab), &here, &format!("{by} asks to close this one"));
+                Ok(
+                    json!({"note": "The user was asked in shellrunner to close it. Nothing happens until they confirm; the folder and its files stay untouched."}),
+                )
+            }
+            Some("set") => {
+                let model = params["model"].as_str().map(str::trim).unwrap_or("");
+                let effort = params["effort"].as_str().map(str::trim).unwrap_or("");
+                if model.is_empty() && effort.is_empty() {
+                    return Err("Say a model or an effort to set.".into());
+                }
+                if !model.is_empty() && !valid_model(model) {
+                    return Err(format!("{model:?} is not a model name"));
+                }
+                if !effort.is_empty() && !valid_effort(effort) {
+                    return Err(format!(
+                        "{effort:?} is not an effort: use low, medium, high, xhigh or max"
+                    ));
+                }
+                let mut pane = self.bus.pane(tab).ok_or("This agent is not known yet.")?;
+                if pane.kind.as_deref().is_some_and(|k| k != "claude") {
+                    return Err("Model and effort can only be set on Claude agents.".into());
+                }
+                let mut commands = Vec::new();
+                if !model.is_empty() {
+                    pane.model = Some(model.into());
+                    commands.push(format!("/model {model}"));
+                }
+                if !effort.is_empty() {
+                    pane.effort = Some(effort.into());
+                    commands.push(format!("/effort {effort}"));
+                }
+                let idle = pane.status == "idle";
+                let _ = self.bus.save_pane(&pane);
+                let term = self.terms.get_mut(tab).ok_or("There is no such tab")?;
+                if idle {
+                    let now = bus::now();
+                    for (i, c) in commands.into_iter().enumerate() {
+                        term.typed.push((now + 2.0 * i as f64, c));
+                    }
+                    Ok(json!({"note": "Typed into the agent now."}))
+                } else {
+                    term.later.extend(commands);
+                    Ok(
+                        json!({"note": "It is working: the commands are typed when its turn ends. A takeover or resume keeps the choice."}),
+                    )
+                }
+            }
+            _ => Err("Unknown action. Use stop, rename, close or set.".into()),
+        }
+    }
+
+    /// Whether the caller, named by the helper from its process chain, may close `tab` without
+    /// asking the user: the Claude desktop app, or the agent that started it.
+    fn may_close_at_once(&self, tab: &str, params: &Value) -> bool {
+        match params["caller"].as_str().unwrap_or("") {
+            "" => false,
+            "desktop" => true,
+            caller => self
+                .bus
+                .pane(tab)
+                .is_some_and(|p| p.starter.as_deref() == Some(caller)),
+        }
+    }
+
     /// Opens a workspace with a new Claude that finds its task in its inbox.
     fn start_agent(&mut self, params: &Value, message: Message) -> Result<Value, String> {
         let here = self.computer_name();
@@ -135,8 +549,66 @@ impl Core {
         if folder.is_empty() || !std::path::Path::new(&folder).is_dir() {
             return Err(format!("There is no folder {folder:?} on {here}"));
         }
+        let model = match params["model"].as_str().map(str::trim) {
+            None | Some("") => "sonnet",
+            Some(m) if valid_model(m) => m,
+            Some(m) => return Err(format!("{m:?} is not a model name")),
+        };
+        let effort = match params["effort"].as_str().map(str::trim) {
+            None | Some("") => "medium",
+            Some(e) if valid_effort(e) => e,
+            Some(e) => {
+                return Err(format!(
+                    "{e:?} is not an effort: use low, medium, high, xhigh or max"
+                ))
+            }
+        };
         let account = self.account_for(params["account"].as_str().unwrap_or("").trim())?;
+        let lite = match params["profile"].as_str().map(str::trim) {
+            None | Some("") | Some("lite") => true,
+            Some("full") => false,
+            Some(p) => return Err(format!("{p:?} is not a profile: use lite or full")),
+        };
+        let list = |key: &str, ok: fn(&str) -> bool| -> Result<Vec<String>, String> {
+            let mut out = Vec::new();
+            for v in params[key].as_array().into_iter().flatten() {
+                let v = v.as_str().unwrap_or("").trim();
+                if v.is_empty() || v.len() > 80 || !ok(v) {
+                    return Err(format!("{v:?} is not allowed in {key}"));
+                }
+                out.push(v.to_string());
+            }
+            Ok(out)
+        };
+        let mcp = list("mcp", |v| {
+            v.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        })?;
+        let tools = list("tools", |v| {
+            v.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_-:*().@/".contains(c))
+        })?;
+        if !lite && (!mcp.is_empty() || !tools.is_empty()) {
+            return Err("mcp and tools only apply to the lite profile".into());
+        }
+        let servers = if lite {
+            Some(crate::install::lean_mcp_servers(&account, &mcp)?)
+        } else {
+            None
+        };
+        let folder = match params["worktree"].as_str().map(str::trim) {
+            Some(branch) if !branch.is_empty() => {
+                if !self.share_trust(&account, &folder) {
+                    return Err(format!(
+                        "Claude does not trust {folder:?} yet, so no worktree is made there: open Claude in it once and accept the trust question."
+                    ));
+                }
+                new_worktree(&folder, branch)?
+            }
+            _ => folder,
+        };
         let name = params["name"].as_str().map(str::trim);
+        let (model, effort) = (model.to_string(), effort.to_string());
         let created = self.create_workspace(&json!({
             "account": account,
             "cwd": folder,
@@ -149,6 +621,29 @@ impl Core {
             .or_else(|| self.workspace_name_of(&message.from))
             .unwrap_or_else(|| "another agent".into());
         self.bus.send(&tab, &message).map_err(|e| e.to_string())?;
+        let mut pane = self.bus.pane(&tab).unwrap_or_default();
+        pane.pane = tab.clone();
+        pane.model = Some(model.clone());
+        pane.effort = Some(effort.clone());
+        pane.started_by = Some(from.clone());
+        pane.profile = Some(if lite { "lite" } else { "full" }.into());
+        if let Some(servers) = &servers {
+            let file = crate::paths::data_dir()
+                .join("mcp")
+                .join(format!("{tab}.json"));
+            std::fs::create_dir_all(file.parent().unwrap_or(&file)).map_err(|e| e.to_string())?;
+            std::fs::write(&file, servers.to_string()).map_err(|e| e.to_string())?;
+            pane.mcp_config = Some(file.to_string_lossy().into_owned());
+            pane.tools = Some(tools.join(",")).filter(|t| !t.is_empty());
+        }
+        pane.starter = Some(message.from.clone());
+        let _ = self.bus.save_pane(&pane);
+        if let Some(t) = self.layout.tabs.get_mut(&tab) {
+            t.started_by = Some(from.clone());
+        }
+        if params["subscribe"] == true {
+            let _ = self.subscribe(&message.from, &tab, &Value::Null, false, false);
+        }
         let trusted = self.share_trust(&account, &folder);
         let line = crate::term::command_line(
             cfg!(windows),
@@ -156,9 +651,13 @@ impl Core {
             "CLAUDE_CONFIG_DIR",
             self.config_dir(&account).as_deref(),
             &[
-                "claude".into(),
-                format!("[shellrunner] New task from {from}."),
-            ],
+                vec![
+                    "claude".into(),
+                    format!("[shellrunner] New task from {from}."),
+                ],
+                super::agents::chosen_flags(&pane),
+            ]
+            .concat(),
         );
         let term = self
             .terms
@@ -297,11 +796,37 @@ impl Core {
                 self.computer_name()
             ));
         }
+        if method == "peer.subscribe" {
+            let sender = self
+                .clients
+                .get(&client)
+                .and_then(|c| c.device.clone())
+                .ok_or("Unknown computer")?;
+            let watcher = params["watcher"].as_str().unwrap_or("");
+            if !bus::valid_id(watcher) {
+                return Err("No watcher".into());
+            }
+            let target = params["pane"].as_str().unwrap_or("").to_string();
+            return self.subscribe(
+                &format!("@{sender}/{watcher}"),
+                &target,
+                &params["events"],
+                params["repeat"] == true,
+                params["cancel"] == true,
+            );
+        }
+        if method == "peer.control" {
+            let pane = params["pane"].as_str().unwrap_or("").to_string();
+            return self.control(&pane, params, true);
+        }
         if method == "peer.start" {
             let message = self.message_of(client, &params["message"])?;
             let text = |key: &str| line(params[key].as_str().unwrap_or(""));
-            let asked =
-                json!({"folder": text("folder"), "account": text("account"), "name": text("name")});
+            let mut asked = json!({"folder": text("folder"), "account": text("account"),
+                "name": text("name"), "worktree": text("worktree"),
+                "model": text("model"), "effort": text("effort"),
+                "profile": text("profile"), "mcp": params["mcp"], "tools": params["tools"]});
+            asked["subscribe"] = params["subscribe"].clone();
             return self.start_agent(&asked, message);
         }
         let pane = params["pane"].as_str().unwrap_or("");
@@ -309,6 +834,9 @@ impl Core {
             .iter()
             .find(|a| a.pane == pane)
             .ok_or("No such agent on that computer. See list_agents.")?;
+        if method == "peer.transcript" && params["details"] == true {
+            return Ok(crate::agent_cli::agent_details(agent));
+        }
         if method == "peer.transcript" {
             let last = params["last"].as_u64().unwrap_or(10).clamp(1, 50) as usize;
             let path = agent.transcript.as_deref().ok_or("No transcript yet.")?;
@@ -317,6 +845,9 @@ impl Core {
         }
         let message = self.message_of(client, &params["message"])?;
         self.bus.send(pane, &message).map_err(|e| e.to_string())?;
+        if message.text.starts_with(super::subs::NOTICE) {
+            self.woken.insert(pane.to_string());
+        }
         Ok(json!({}))
     }
 

@@ -101,7 +101,23 @@ mod platform {
         })
     }
 
-    pub async fn serve(listener: Listener, on: impl Fn(Box<dyn Stream>) + Send + 'static) {
+    /// The process at the other end of a connected pipe.
+    fn client_pid(pipe: &NamedPipeServer) -> Option<u32> {
+        use std::os::windows::io::AsRawHandle;
+        let mut pid = 0;
+        let ok = unsafe {
+            windows_sys::Win32::System::Pipes::GetNamedPipeClientProcessId(
+                pipe.as_raw_handle(),
+                &mut pid,
+            )
+        };
+        (ok != 0 && pid != 0).then_some(pid)
+    }
+
+    pub async fn serve(
+        listener: Listener,
+        on: impl Fn(Box<dyn Stream>, Option<u32>) + Send + 'static,
+    ) {
         let mut server = listener.first;
         loop {
             if server.connect().await.is_err() {
@@ -113,7 +129,8 @@ mod platform {
                     Err(_) => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
                 }
             };
-            on(Box::new(std::mem::replace(&mut server, next)));
+            let pid = client_pid(&server);
+            on(Box::new(std::mem::replace(&mut server, next)), pid);
         }
     }
 }
@@ -138,10 +155,20 @@ mod platform {
         Ok(Listener(listener))
     }
 
-    pub async fn serve(listener: Listener, on: impl Fn(Box<dyn Stream>) + Send + 'static) {
+    pub async fn serve(
+        listener: Listener,
+        on: impl Fn(Box<dyn Stream>, Option<u32>) + Send + 'static,
+    ) {
         loop {
             match listener.0.accept().await {
-                Ok((stream, _)) => on(Box::new(stream)),
+                Ok((stream, _)) => {
+                    let pid = stream
+                        .peer_cred()
+                        .ok()
+                        .and_then(|c| c.pid())
+                        .and_then(|p| u32::try_from(p).ok());
+                    on(Box::new(stream), pid)
+                }
                 Err(_) => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
             }
         }

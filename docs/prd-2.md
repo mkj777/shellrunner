@@ -339,8 +339,99 @@ the way.
 
 **Acceptance Criteria:**
 - [ ] Each workspace shows how long ago someone typed or an agent worked in it
-- [ ] One untouched for a day steps back; selected, working and waiting ones never do
+- [ ] One untouched for a day is clearly dimmed until pointed at; selected, working and waiting ones never are
 - [ ] A light runs behind a workspace while something works in it
+- [ ] Checks pass
+
+#### US-052: A prompt waits for the limit to end
+**Description:** As a user with one account, I want to keep prompting when a limit is reached, and have
+the prompt go out by itself once the limit is over.
+
+**Acceptance Criteria:**
+- [ ] With the 5-hour or the 7-day limit of an agent's account reached and no other account allowed to
+      take over, Enter in that terminal is held back; the text stays in the agent's input
+- [ ] The terminal says when the prompt will be sent, and offers "Send now" and "Cancel"
+- [ ] Shortly after the limit resets the Enter is pressed and a notification says so; when another limit
+      is still reached, the wait goes on until that one ends
+- [ ] Ctrl+C takes the prompt back; a prompt sent from the iPhone is held the same way
+- [ ] An Enter in a menu or dialog, on an empty input or in a shell is never held
+- [ ] With another account that may take over, nothing is held: the session moves as before
+- [ ] Checks pass
+
+#### US-053: The Claude desktop app talks to the terminals
+**Description:** As a user, I want to add shellrunner to the Claude desktop app with one click, so it can
+see and message the agents in my terminals.
+
+**Acceptance Criteria:**
+- [ ] Settings show "Claude desktop app" with Add or Remove, only where the app is installed
+- [ ] Adding writes shellrunner's MCP server into the app's settings and keeps every other entry; a
+      settings file that is not valid JSON is left alone
+- [ ] The app lists the agents, reads their transcripts, messages them and starts a Claude Code session in
+      a folder it names
+- [ ] Checks pass
+
+#### US-054: Agents orchestrate each other
+**Description:** As an agent, I want to know what the others do and to steer them, so that I can run
+several without the user relaying between them.
+
+**Acceptance Criteria:**
+- [ ] `subscribe` wakes an agent with a message when another one finishes, asks, hits a limit or ends;
+      once by default, repeating on request; `start_agent` can subscribe at once; two agents that watch
+      each other do not wake each other endlessly
+- [ ] `list_agents` says whether an agent waits for a permission, a question or something unknown, and
+      for how long; Codex never says what it waits for
+- [ ] `account_limits` shows usage, resets and forecast of every account and never a token
+- [ ] `agent_details` shows last answer, last typed prompt, branch, uncommitted files, unpushed commits and
+      the open pull request, null where unknown
+- [ ] `control_agent` stops a turn, renames a workspace or tab, and asks the user to close an agent; nothing
+      closes without the user's answer
+- [ ] `start_agent` can open its own git worktree on a new branch and never overwrites or deletes anything
+- [ ] All of it also reaches agents of the group's other computers
+- [ ] Checks pass
+
+#### US-055: Agents plan with the limits of every account
+**Description:** As an agent, I want to know how much of each account's limits is left and when they reset, so
+that I can plan my work, including for the next reset.
+
+**Acceptance Criteria:**
+- [ ] Claude Code gets one short line for all accounts at the start of a session, and again before a prompt only
+      when an account crossed 50, 75, 90 or 100 percent, reset, or its weekly forecast changed
+- [ ] The Claude desktop app's `account_limits` answers in sentences that read well aloud
+- [ ] The settings can name a main account and a reserve (default 25 percent of its 5-hour and weekly limit);
+      new tasks and takeovers use the other Claude accounts first, the main one only above its reserve, Codex
+      only where its "Takes over" is on; when none is left the prompt is held until the reset
+- [ ] Checks pass
+
+#### US-055: Agents know the limits
+**Description:** As an agent or the voice chat of the Claude desktop app, I want to know how much of every
+account is left, so that I can plan the work until the next reset.
+
+**Acceptance Criteria:**
+- [ ] A new agent gets one short line per account (used, time to reset, when the week runs out) at its start
+      and later only when a threshold, a reset or the forecast changed, not with every prompt
+- [ ] `account_limits` answers the Claude desktop app in sentences that read well aloud, never with a token
+- [ ] Checks pass
+
+#### US-056: Account order and agent model
+**Description:** As the user, I want the main account kept for me and agents to run cheaply, so that the
+orchestration never runs dry.
+
+**Acceptance Criteria:**
+- [ ] The settings hold a main account and its reserve (default 25 %); new tasks, `start_agent` without an
+      account and takeovers use the other Claude accounts first, the main one only while above its
+      reserve, Codex only where "takes over" is on
+- [ ] `start_agent` takes `model` and `effort` and starts `claude --model sonnet --effort medium` without them
+- [ ] Checks pass
+
+#### US-057: The chief steers the agents' model and effort
+**Description:** As the orchestrating agent, I want to see and change model and effort of sessions and to end or close them, so that the work stays cheap.
+
+**Acceptance Criteria:**
+- [ ] `list_agents` shows model and effort of Claude agents, also on other computers
+- [ ] `control_agent` with `set` changes model and/or effort of a running Claude agent, at once when it is idle, otherwise after its turn; a takeover or resume keeps them
+- [ ] `start_agent` starts a lean agent by default (`profile` lite: the shellrunner server and the `mcp` servers named, optional `tools`); `full` starts it as before; `list_agents` and `agent_details` show the profile; resume and takeover keep it
+- [ ] A session another agent started with `start_agent` carries a small icon in the sidebar and `started_by` in `list_agents`
+- [ ] `control_agent` with `close` closes at once and frees the memory only for the Claude desktop app and for the agent that started it; any other caller asks the user
 - [ ] Checks pass
 
 ## 4. Functional Requirements
@@ -367,7 +458,11 @@ the way.
 | FR-45 | On Windows closing the window asks between the tray and quitting completely |
 | FR-46 | A terminal that is switching accounts is covered and takes no input |
 | FR-47 | Computers in the sidebar fold away; plus sits in the computer's line and offers a browser |
-| FR-48 | Workspaces show their last work and step back after a day without |
+| FR-48 | Workspaces show their last work and are dimmed after a day without |
+| FR-49 | An Enter sent while the agent's account is full and no other may take over is held until the limit ends |
+| FR-50 | The Claude desktop app gets shellrunner's MCP server on one click in the settings |
+| FR-51 | Agents subscribe to, inspect, steer and start agents in their own worktree through MCP, also across computers |
+| FR-52 | The limits of all accounts are told to agents in one short line when they start and when they change much; a main account keeps a reserve |
 | FR-36 | Every window shows each terminal as the host has it, through every change of size |
 
 ## 5. Non-Goals

@@ -168,6 +168,41 @@ fn choice(line: &str) -> Option<(bool, &str, &str)> {
         .then(|| (marked, key, label.trim()))
 }
 
+/// Whether output follows the choices, so the menu was answered and only remains on the screen.
+fn answered(lines: &[&str], marked: usize) -> bool {
+    let last = lines
+        .iter()
+        .rposition(|l| choice(l).is_some())
+        .unwrap_or(marked);
+    let mut described = true;
+    for line in &lines[last + 1..] {
+        let plain = unframe(line);
+        if !plain.chars().any(char::is_alphanumeric) {
+            described = false;
+            continue;
+        }
+        let indented = line.starts_with(char::is_whitespace) || line.starts_with(['│', '┃', '|']);
+        if described && indented {
+            continue;
+        }
+        described = false;
+        let hint = [
+            "Esc",
+            "esc",
+            "Enter",
+            "Tab",
+            "↑",
+            "↓",
+            "to cancel",
+            "to select",
+        ];
+        if !hint.iter().any(|h| plain.contains(h)) {
+            return true;
+        }
+    }
+    false
+}
+
 /// The question with numbered choices an agent shows at the bottom, if any.
 pub fn question(screen: &str) -> Option<Question> {
     let lines: Vec<&str> = screen.lines().collect();
@@ -189,7 +224,7 @@ pub fn question(screen: &str) -> Option<Question> {
             None => {}
         }
     }
-    if choices.len() < 2 {
+    if choices.len() < 2 || answered(&lines, marked) {
         return None;
     }
     let text = lines[..first]
@@ -279,6 +314,14 @@ mod tests {
         let q = question("Pick one\n  1. Opus\n     slow\n❯ 2. Sonnet\n     fast\n").unwrap();
         assert_eq!(q.text, "Pick one");
         assert_eq!(q.choices.len(), 2);
+    }
+
+    #[test]
+    fn an_answered_menu_is_no_question_any_more() {
+        let asked = "Pick one\n❯ 1. Yes\n  2. No\n";
+        assert!(question(asked).is_some());
+        assert_eq!(question(&format!("{asked}\nchose-2\n% ")), None);
+        assert!(question(&format!("{asked}\nEsc to cancel · Tab to amend\n")).is_some());
     }
 
     #[test]

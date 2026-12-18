@@ -12,11 +12,12 @@ const BACKUP: &str = "shellrunner-backup";
 static REMOVED: Mutex<bool> = Mutex::new(false);
 const PERMISSION: &str = "mcp__shellrunner";
 
-const HOOK_EVENTS: [&str; 5] = [
+const HOOK_EVENTS: [&str; 6] = [
     "SessionStart",
     "UserPromptSubmit",
     "Stop",
     "StopFailure",
+    "Notification",
     "SessionEnd",
 ];
 
@@ -647,6 +648,30 @@ fn config_of(home: &Path, account: &str) -> PathBuf {
     }
 }
 
+/// The MCP servers of an account's own config (user scope) by name, for a lean agent: always
+/// shellrunner, and each of `names` that the account has.
+pub fn lean_mcp_servers(account: &str, names: &[String]) -> Result<Value, String> {
+    let home = crate::paths::home().ok_or("The home folder is unknown")?;
+    let config = read_obj(&config_of(&home, account))?.unwrap_or_default();
+    let all = &config["mcpServers"];
+    let mut servers = Map::new();
+    for name in std::iter::once("shellrunner").chain(names.iter().map(String::as_str)) {
+        if name == "shellrunner" && all.get(name).is_none() {
+            let command = helper_path().to_string_lossy().into_owned();
+            servers.insert(
+                name.into(),
+                json!({"type": "stdio", "command": command, "args": ["agent", "mcp"], "env": {}}),
+            );
+            continue;
+        }
+        let server = all.get(name).ok_or_else(|| {
+            format!("The account has no MCP server {name:?}; start_agent can take only servers of the account's own config")
+        })?;
+        servers.insert(name.into(), server.clone());
+    }
+    Ok(json!({"mcpServers": servers}))
+}
+
 pub fn is_trusted(account: &str, folder: &str) -> bool {
     crate::paths::home().is_some_and(|home| {
         read_obj(&config_of(&home, account)).is_ok_and(|c| c.is_some_and(|c| trusts(&c, folder)))
@@ -662,6 +687,58 @@ pub fn carry_trust(from: &str, to: &str, folder: &str) -> Result<bool, String> {
         return Ok(false);
     }
     update_obj(&config_of(&home, to), false, |c| add_trust(c, folder))
+}
+
+fn owner_of(config: &Value) -> Option<(String, String)> {
+    let account = &config["oauthAccount"];
+    Some((
+        account["accountUuid"].as_str()?.to_string(),
+        account["organizationUuid"].as_str()?.to_string(),
+    ))
+}
+
+/// Writes the account `to` as owner of a session transcript, so that Claude Code resumes the same
+/// session there instead of asking to copy it into a new one.
+pub fn claim_session(to: &str, transcript: &Path, session: &str) -> Result<bool, String> {
+    let Some(home) = crate::paths::home() else {
+        return Ok(false);
+    };
+    claim_with(&config_of(&home, to), transcript, session)
+}
+
+fn claim_with(config: &Path, transcript: &Path, session: &str) -> Result<bool, String> {
+    use std::io::Write;
+    let Some((account, organization)) = read_obj(config)?.as_ref().and_then(owner_of) else {
+        return Ok(false);
+    };
+    let text = std::fs::read_to_string(transcript).map_err(|e| e.to_string())?;
+    let current = text
+        .lines()
+        .rev()
+        .filter(|l| l.contains("\"type\":\"session-owner\""))
+        .find_map(|l| serde_json::from_str::<Value>(l).ok())
+        .and_then(|v| v["accountUuid"].as_str().map(str::to_string));
+    if current.as_deref() == Some(account.as_str()) {
+        return Ok(false);
+    }
+    let mut line = json!({
+        "type": "session-owner",
+        "accountUuid": account,
+        "organizationUuid": organization,
+        "via": "login",
+        "sessionId": session,
+    })
+    .to_string();
+    line.push('\n');
+    if !text.is_empty() && !text.ends_with('\n') {
+        line.insert(0, '\n');
+    }
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(transcript)
+        .and_then(|mut f| f.write_all(line.as_bytes()))
+        .map_err(|e| e.to_string())?;
+    Ok(true)
 }
 
 fn claude_jsons(name: &str, dir: &Path) -> Vec<PathBuf> {
@@ -741,6 +818,101 @@ fn apply(allow_tools: bool) -> Vec<String> {
     write_codex(&codex_mcp_block(&helper), &mut log);
     write_opencode(Some(OPENCODE_PLUGIN), &mut log);
     log
+}
+
+/// The folders of the Claude desktop app's settings: a packaged install keeps them apart from the plain one.
+fn desktop_dirs() -> Vec<PathBuf> {
+    let Some(home) = crate::paths::home() else {
+        return Vec::new();
+    };
+    if crate::paths::is_isolated() {
+        return vec![home.join("Claude desktop")]
+            .into_iter()
+            .filter(|d| d.is_dir())
+            .collect();
+    }
+    let mut found: Vec<PathBuf> = Vec::new();
+    if cfg!(windows) {
+        if let Some(roaming) = std::env::var_os("APPDATA") {
+            found.push(PathBuf::from(roaming).join("Claude"));
+        }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            let packages = PathBuf::from(local).join("Packages");
+            for e in std::fs::read_dir(packages).into_iter().flatten().flatten() {
+                if e.file_name().to_string_lossy().starts_with("Claude_") {
+                    found.push(e.path().join("LocalCache").join("Roaming").join("Claude"));
+                }
+            }
+        }
+    } else if cfg!(target_os = "macos") {
+        found.push(home.join("Library/Application Support/Claude"));
+    }
+    found.retain(|d| d.is_dir());
+    found
+}
+
+fn desktop_configs() -> Vec<PathBuf> {
+    desktop_dirs()
+        .into_iter()
+        .map(|d| d.join("claude_desktop_config.json"))
+        .collect()
+}
+
+/// Whether the Claude desktop app is installed, and whether it has shellrunner's MCP server.
+pub fn desktop_status() -> (bool, bool) {
+    let files = desktop_configs();
+    let added = files.iter().any(|file| {
+        read_obj(file)
+            .ok()
+            .flatten()
+            .is_some_and(|v| v["mcpServers"].get("shellrunner").is_some())
+    });
+    (!files.is_empty(), added)
+}
+
+/// Adds shellrunner's MCP server to the Claude desktop app, or takes it out.
+pub fn desktop_set(add: bool) -> Result<(), String> {
+    if crate::paths::is_dev_on_real_accounts() {
+        return Err(DEV.into());
+    }
+    let files = desktop_configs();
+    if files.is_empty() {
+        return Err("The Claude desktop app is not installed".into());
+    }
+    let helper = helper_path();
+    if add {
+        copy_program(&helper)?;
+        if !helper.is_file() {
+            return Err("The helper program could not be set up".into());
+        }
+    }
+    let want = json!({"command": helper.to_string_lossy(), "args": ["agent", "mcp"], "env": {"SHELLRUNNER_DESKTOP": "1"}});
+    for file in files {
+        update_obj(&file, add, |v| {
+            let Some(obj) = v.as_object_mut() else {
+                return false;
+            };
+            if !add {
+                let gone = obj
+                    .get_mut("mcpServers")
+                    .and_then(Value::as_object_mut)
+                    .is_some_and(|s| s.remove("shellrunner").is_some());
+                return gone;
+            }
+            let servers = obj
+                .entry("mcpServers")
+                .or_insert_with(|| Value::Object(Map::new()));
+            let Some(servers) = servers.as_object_mut() else {
+                return false;
+            };
+            if servers.get("shellrunner") == Some(&want) {
+                return false;
+            }
+            servers.insert("shellrunner".into(), want.clone());
+            true
+        })?;
+    }
+    Ok(())
 }
 
 const OPENCODE_PLUGIN: &str = include_str!("../assets/opencode-tui.ts");
@@ -856,6 +1028,37 @@ mod tests {
             json!({"theme": "dark", "projects": {"/a/b": {"allowedTools": [], "hasTrustDialogAccepted": true}}})
         );
         assert!(!add_trust(&mut target, "/a/b"));
+    }
+
+    #[test]
+    fn a_session_is_claimed_for_the_account_that_continues_it() {
+        let dir = std::env::temp_dir().join(format!("sr-claim-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = dir.join("b.json");
+        std::fs::write(
+            &config,
+            r#"{"oauthAccount":{"accountUuid":"b","organizationUuid":"ob"}}"#,
+        )
+        .unwrap();
+        let file = dir.join("s.jsonl");
+        std::fs::write(
+            &file,
+            "{\"type\":\"session-owner\",\"accountUuid\":\"a\"}\n{\"type\":\"user\"}",
+        )
+        .unwrap();
+        assert!(claim_with(&config, &file, "s1").unwrap());
+        let text = std::fs::read_to_string(&file).unwrap();
+        let last: Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+        assert_eq!(last["accountUuid"], "b");
+        assert_eq!(last["organizationUuid"], "ob");
+        assert_eq!(last["sessionId"], "s1");
+        assert_eq!(text.lines().count(), 3);
+        assert!(!claim_with(&config, &file, "s1").unwrap());
+        let none = dir.join("none.json");
+        assert!(!claim_with(&none, &file, "s1").unwrap());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -58,7 +58,7 @@ fn agent_name(kind: &str) -> &'static str {
 }
 
 /// The account folder name of a `CLAUDE_CONFIG_DIR` value.
-fn account_of(dir: Option<&str>) -> String {
+pub(super) fn account_of(dir: Option<&str>) -> String {
     dir.and_then(|d| d.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next())
         .filter(|n| !n.is_empty())
         .unwrap_or(".claude")
@@ -156,6 +156,31 @@ fn locate(agent: &mut Agent, config_dirs: &[PathBuf], default: Option<&Path>) {
     }
 }
 
+/// `--model` and `--effort` for the model and effort a session was started or set with.
+pub(super) fn chosen_flags(pane: &PaneState) -> Vec<String> {
+    let mut flags = Vec::new();
+    for (flag, value) in [("--model", &pane.model), ("--effort", &pane.effort)] {
+        if let Some(v) = value.as_deref().filter(|v| !v.is_empty()) {
+            flags.extend([flag.to_string(), v.to_string()]);
+        }
+    }
+    if let Some(file) = pane
+        .mcp_config
+        .as_deref()
+        .filter(|f| Path::new(f).is_file())
+    {
+        flags.extend([
+            "--strict-mcp-config".into(),
+            "--mcp-config".into(),
+            file.into(),
+        ]);
+    }
+    if let Some(tools) = pane.tools.as_deref().filter(|t| !t.is_empty()) {
+        flags.extend(["--tools".into(), tools.into()]);
+    }
+    flags
+}
+
 impl Core {
     /// Takes over what the hooks and helpers report about each terminal.
     pub(super) fn watch_agents(&mut self, now: f64) {
@@ -194,6 +219,18 @@ impl Core {
         }
     }
 
+    /// The user answered what an agent asked: it works on, which no hook tells.
+    pub(super) fn answered(&mut self, tab: &str) {
+        let now = bus::now();
+        if let Some(mut st) = self.bus.pane(tab).filter(|p| p.status == "asking") {
+            st.status = "working".into();
+            st.asks = None;
+            st.since = Some(now);
+            st.at = now;
+            let _ = self.bus.save_pane(&st);
+        }
+    }
+
     fn apply(&mut self, tab: &str, pane: PaneState, now: f64) {
         let Some(term) = self.terms.get_mut(tab) else {
             return;
@@ -206,10 +243,12 @@ impl Core {
         self.state_dirty = true;
         let kind = pane.kind.as_deref().unwrap_or("claude");
         let (codex, claude) = (kind == "codex", kind == "claude");
+        let asks = pane.asks.clone();
         if pane.status == "ended" {
             if self.layout.tabs.get(tab).is_some_and(|t| t.agent.is_some()) {
                 term.agent_ends_at = Some(now + 3.0);
             }
+            self.notify_subs(tab, &before, "ended", None);
             return;
         }
         term.agent_ends_at = None;
@@ -242,9 +281,17 @@ impl Core {
             t.agent = Some(agent);
             self.changed();
         }
+        self.notify_subs(tab, &before, &pane.status, asks.as_deref());
         let name = agent_name(kind);
         if before == "working" && pane.status == "asking" {
             self.mark(tab, None, &format!("{name} needs an answer"));
+        }
+        if pane.status == "idle" && claude {
+            if let Some(term) = self.terms.get_mut(tab) {
+                for (i, c) in std::mem::take(&mut term.later).into_iter().enumerate() {
+                    term.typed.push((now + 1.0 + 2.0 * i as f64, c));
+                }
+            }
         }
         if matches!(before.as_str(), "working" | "asking")
             && matches!(pane.status.as_str(), "idle" | "limit")
@@ -374,7 +421,10 @@ impl Core {
         } else {
             ("CLAUDE_CONFIG_DIR", vec!["claude", "--resume", &session])
         };
-        let argv: Vec<String> = argv.into_iter().map(str::to_owned).collect();
+        let mut argv: Vec<String> = argv.into_iter().map(str::to_owned).collect();
+        if claude && agent.transcript.is_some() {
+            argv.extend(chosen_flags(&self.bus.pane(tab).unwrap_or_default()));
+        }
         let line = command_line(
             cfg!(windows),
             Some(&cwd),
@@ -407,22 +457,29 @@ impl Core {
         }
     }
 
+    /// How a message names its sender to the user and the receiving agent.
+    pub(super) fn sender_name(&self, from: &str, account: &str, from_name: Option<&str>) -> String {
+        if from == "codex" {
+            return "Codex".to_string();
+        }
+        match self
+            .workspace_name_of(from)
+            .or_else(|| from_name.map(str::to_owned))
+        {
+            Some(w) => format!("{w} ({account})"),
+            None if account.is_empty() => from.to_string(),
+            None => account.to_string(),
+        }
+    }
+
     fn message(&mut self, tab: &str, ev: &Value) {
         let from = ev["from"].as_str().unwrap_or("");
         let account = ev["fromAccount"].as_str().unwrap_or("");
-        let workspace = self
-            .workspace_name_of(from)
-            .or_else(|| ev["fromName"].as_str().map(str::to_owned));
-        let name = if from == "codex" {
-            "Codex".to_string()
-        } else {
-            match workspace {
-                Some(w) => format!("{w} ({account})"),
-                None if account.is_empty() => from.to_string(),
-                None => account.to_string(),
-            }
-        };
+        let name = self.sender_name(from, account, ev["fromName"].as_str());
         let kind = ev["kind"].as_str().unwrap_or("claude");
+        if kind == "claude" && self.post_messages(tab) {
+            return;
+        }
         let now = bus::now();
         let Some(term) = self.terms.get_mut(tab) else {
             return;
@@ -448,7 +505,7 @@ impl Core {
         }
     }
 
-    fn visible_accounts(&self) -> impl Iterator<Item = &crate::accounts::Account> {
+    pub(super) fn visible_accounts(&self) -> impl Iterator<Item = &crate::accounts::Account> {
         self.accounts
             .iter()
             .filter(|a| !self.settings.hidden_accounts.contains(&a.id))
@@ -550,9 +607,20 @@ impl Core {
                 .ok_or_else(|| format!("There is no Claude account {name:?}"));
         }
         let picked = self.pick("", bus::now());
+        let others: Vec<String> = self
+            .visible_accounts()
+            .filter(|a| a.kind != "codex" && a.id != self.settings.main_account)
+            .map(|a| a.id.clone())
+            .collect();
         Ok(picked
             .filter(|id| claude.any(|a| &a.id == id))
-            .unwrap_or_else(|| self.default_account()))
+            .unwrap_or_else(|| {
+                let default = self.default_account();
+                match others.first() {
+                    Some(other) if default == self.settings.main_account => other.clone(),
+                    _ => default,
+                }
+            }))
     }
 
     /// Whether `account` trusts `folder`, taking the trust over from another account.
@@ -564,8 +632,26 @@ impl Core {
                 .any(|a| crate::install::carry_trust(&a.id, account, folder).unwrap_or(false))
     }
 
-    /// The allowed account with the most room, Claude before Codex.
-    fn pick(&self, from: &str, now: f64) -> Option<String> {
+    /// Whether the main account is above its reserve in both windows; other accounts always are.
+    fn above_reserve(&self, id: &str, now: f64) -> bool {
+        if id != self.settings.main_account {
+            return true;
+        }
+        let Some(usage) = self.usage.by_account.get(id).map(|u| u.as_of(now)) else {
+            return true;
+        };
+        let left = f64::from(100 - self.settings.reserve.min(100));
+        let windows = [usage.five_hour, usage.seven_day];
+        windows
+            .iter()
+            .flatten()
+            .filter_map(|w| w.utilization)
+            .all(|used| used < left)
+    }
+
+    /// The allowed account with the most room: other Claude accounts, then the main one while it
+    /// keeps its reserve, then Codex.
+    pub(super) fn pick(&self, from: &str, now: f64) -> Option<String> {
         let used = |id: &str| {
             self.usage
                 .by_account
@@ -576,6 +662,7 @@ impl Core {
         };
         self.visible_accounts()
             .filter(|a| a.id != from && self.settings.takes_over(&a.id))
+            .filter(|a| self.above_reserve(&a.id, now))
             .filter(|a| self.exhausted.get(&a.id).is_none_or(|until| *until < now))
             .filter(|a| {
                 self.usage
@@ -585,8 +672,10 @@ impl Core {
                     .is_none()
             })
             .min_by(|a, b| {
+                let main = |id: &str| id == self.settings.main_account;
                 (a.kind == "codex")
                     .cmp(&(b.kind == "codex"))
+                    .then(main(&a.id).cmp(&main(&b.id)))
                     .then(used(&a.id).total_cmp(&used(&b.id)))
             })
             .map(|a| a.id.clone())
@@ -818,13 +907,22 @@ impl Core {
                     eprintln!("shellrunner: could not carry the folder trust over: {e}");
                 }
             }
+            if let Some(t) = started {
+                if let Err(e) = crate::install::claim_session(&to, t, &session) {
+                    eprintln!("shellrunner: could not hand the session to the account: {e}");
+                }
+            }
             let prompt = format!(
                 "[shellrunner] This session continues on {to_name}: {reason}.{note} Pick up the task where it stopped."
             );
             (
                 "CLAUDE_CONFIG_DIR",
                 self.config_dir(&to),
-                vec!["claude".into(), "--resume".into(), session, prompt],
+                [
+                    vec!["claude".into(), "--resume".into(), session, prompt],
+                    chosen_flags(&pane),
+                ]
+                .concat(),
             )
         };
         let _ = self.bus.save_pane(&pane);

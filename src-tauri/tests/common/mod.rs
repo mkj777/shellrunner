@@ -72,6 +72,9 @@ impl Host {
             .env("SHELLRUNNER_DATA", self.data())
             .env("SHELLRUNNER_HOME", self.home())
             .env("SHELLRUNNER_NO_PROFILE", "1")
+            .env("SHELLRUNNER_TRUST_CLAIMED", "1")
+            .env_remove("CLAUDE_CODE_MESSAGING_SOCKET")
+            .env_remove("CLAUDE_CODE_MESSAGING_TOKEN")
             .env_remove("SHELLRUNNER_PANE")
             .env_remove("SHELLRUNNER_BUS")
             .env_remove("CLAUDE_CONFIG_DIR")
@@ -174,6 +177,29 @@ impl Host {
             .to_string()
     }
 
+    /// Calls MCP methods the way the Claude desktop app does, outside any terminal.
+    pub fn desktop(&self, requests: &[Value]) -> Vec<Value> {
+        let input: String = requests.iter().map(|r| format!("{r}\n")).collect();
+        let mut child = self
+            .command()
+            .args(["agent", "mcp"])
+            .env("SHELLRUNNER_DESKTOP", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        String::from_utf8_lossy(&child.wait_with_output().unwrap().stdout)
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect()
+    }
+
     /// An MCP server that stays up, like the one inside a running Claude.
     pub fn mcp(&self, pane: &str) -> std::process::Child {
         self.command()
@@ -250,6 +276,8 @@ function hook($name, $extra) {
   ($h | ConvertTo-Json -Compress) | & $exe agent hook
 }
 $sid = [guid]::NewGuid().ToString()
+$sock = Join-Path $env:SHELLRUNNER_HOME 'fake-claude-socket'
+if (Test-Path $sock) { $env:CLAUDE_CODE_MESSAGING_SOCKET = (Get-Content $sock -Raw).Trim(); $env:CLAUDE_CODE_MESSAGING_TOKEN = 'tok' }
 $i = [array]::IndexOf($args, '--resume')
 if ($i -ge 0) { $sid = $args[$i + 1] }
 $config = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $env:SHELLRUNNER_HOME '.claude' }
@@ -293,8 +321,12 @@ while ($true) {
     Write-Host 'PICKER OPEN'
     continue
   }
+  if ($line -eq 'permission') { hook 'Notification' @{ notification_type = 'permission_prompt'; message = 'Claude needs your permission to use Bash' } | Out-Null; Write-Host 'PERMISSION ASKED'; continue }
+  if ($line -eq 'question') { hook 'Notification' @{ notification_type = 'elicitation_dialog'; message = 'Claude has a question' } | Out-Null; Write-Host 'QUESTION ASKED'; continue }
+  if ($line -eq 'idleprompt') { hook 'Notification' @{ notification_type = 'idle_prompt'; message = 'Claude is waiting for your input' } | Out-Null; Write-Host 'IDLE NOTIFIED'; continue }
   if ($line -eq 'limit') { hook 'StopFailure' @{ error = 'rate_limit' } | Out-Null; Write-Host 'LIMIT HIT'; continue }
-  hook 'UserPromptSubmit' @{ prompt = $line } | Out-Null
+  $ctx = hook 'UserPromptSubmit' @{ prompt = $line }
+  if ($ctx) { Add-Content ($log + '.prompts') $ctx }
   if ($line -eq 'interrupted') {
     Start-Sleep -Milliseconds 700
     Add-Content $transcript '{"type":"user","message":{"content":"[Request interrupted by user]"}}'
@@ -326,6 +358,11 @@ Write-Host 'FAKE CLAUDE BYE'
     /// What the hooks gave the fake at its start.
     pub fn context_log_path(&self) -> PathBuf {
         self.root.join("claude-calls.log.context")
+    }
+
+    /// What the hooks gave the fake with each prompt, for example messages of other agents.
+    pub fn prompt_context(&self) -> String {
+        std::fs::read_to_string(self.root.join("claude-calls.log.prompts")).unwrap_or_default()
     }
 
     /// Every start of the fake. A resume that found no conversation fails the test.

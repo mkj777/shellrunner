@@ -495,7 +495,7 @@ impl Screen {
         let bottom = (0..rows.len()).rev().find(rule)?;
         let top = (0..bottom).rev().find(rule)?;
         let first = rows.get(top + 1).filter(|_| top + 1 < bottom)?;
-        if !first.starts_with(['❯', '>']) {
+        if !first.starts_with(['❯', '>', '›']) {
             return None;
         }
         let ghost = |c: &vt100::Cell| c.dim() || grey(c.fgcolor());
@@ -616,6 +616,27 @@ mod tests {
         ] {
             assert_eq!(boxed(typed), Some(false), "{typed:?}");
         }
+    }
+
+    #[test]
+    fn the_input_of_codex_is_read_like_claudes() {
+        let rule = "\x1b[38;2;128;128;128;49m────────────────────\r\n";
+        let codex = |input: &str| {
+            let mut s = Screen::new(40, 6);
+            s.feed(
+                format!("{rule}\x1b[1m\x1b[39;49m›\x1b[22m {input}\x1b[0m\r\n{rule}").as_bytes(),
+            );
+            s.input_empty()
+        };
+        assert_eq!(codex("\x1b[2mAsk Codex to do anything"), Some(true));
+        assert_eq!(codex("approved"), Some(false));
+    }
+
+    #[test]
+    fn a_codex_approval_shows_no_input() {
+        let mut s = Screen::new(60, 8);
+        s.feed("  Allow the shellrunner MCP server to run tool?\r\n› 1. Allow   Run the tool\r\n  4. Cancel\r\n  enter to submit | esc to cancel".as_bytes());
+        assert_eq!(s.input_empty(), None);
     }
 
     #[test]

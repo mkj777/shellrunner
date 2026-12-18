@@ -30,6 +30,11 @@ impl Window {
     fn reset(&self) -> Option<f64> {
         self.resets_at.as_deref().and_then(unix_time)
     }
+
+    /// Seconds until the window resets, if it does and has not yet.
+    pub fn resets_in(&self, now: f64) -> Option<u64> {
+        self.reset().map(|at| (at - now).max(0.0) as u64)
+    }
 }
 
 impl Usage {

@@ -193,6 +193,7 @@ async fn serve_client(stream: tokio::net::TcpStream, tx: Sender<Msg>) {
         client,
         out,
         remote: true,
+        pid: None,
     };
     if tx.send(connect).is_err() {
         return;

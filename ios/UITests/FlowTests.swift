@@ -36,11 +36,24 @@ final class FlowTests: XCTestCase {
         see(element, line: line)
     }
 
+    /// Types into a field and checks what arrived: under load the simulator's keyboard loses or doubles keys.
+    private func fill(_ field: XCUIElement, _ text: String, line: UInt = #line) {
+        for _ in 0..<3 {
+            field.tap()
+            let now = field.value as? String ?? ""
+            if !now.isEmpty && now != field.placeholderValue {
+                field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: now.count))
+            }
+            field.typeText(text)
+            if field.value as? String == text { return }
+        }
+        XCTAssertEqual(field.value as? String, text, "the text is typed into its field", line: line)
+    }
+
     private func type(_ text: String, into id: String) {
         let field = app.descendants(matching: .any)[id].firstMatch
         see(field)
-        field.tap()
-        field.typeText(text)
+        fill(field, text)
     }
 
     /// Kept in the test result, to look at the screens.
@@ -138,9 +151,8 @@ final class FlowTests: XCTestCase {
         ).firstMatch
         see(folder)
         keep("settings")
-        folder.tap()
         let work = try environment("WORK")
-        folder.typeText(work)
+        fill(folder, work)
         XCTAssertEqual(folder.value as? String, work, "the folder is typed into its field")
         folder.typeText("\n")
         app.buttons["bar-workspaces"].tap()

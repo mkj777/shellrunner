@@ -294,7 +294,7 @@ mod server {
         }));
         runtime.spawn({
             let shared = shared.clone();
-            crate::ipc::serve(listener, move |stream| {
+            crate::ipc::serve(listener, move |stream, _| {
                 tokio::spawn(connection(stream, shared.clone()));
             })
         });

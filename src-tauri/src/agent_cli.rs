@@ -56,6 +56,52 @@ fn truncate(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
 
+/// The limits line for an agent's context: always at the start, later only when it changed much.
+fn limits_note(st: &mut PaneState, always: bool) -> Option<String> {
+    let answer = ask_host("limits.brief", json!({})).ok()?;
+    let (line, key) = (answer["line"].as_str()?, answer["key"].as_str()?);
+    if line.is_empty() || (!always && st.limits_key.as_deref() == Some(key)) {
+        return None;
+    }
+    st.limits_key = Some(key.into());
+    Some(line.into())
+}
+
+/// Whether a prompt was typed by the user, not put there by an agent, a summary or the system.
+fn typed_by_user(prompt: &str) -> bool {
+    let p = prompt.trim_start();
+    ![
+        "[shellrunner]",
+        "<task-notification",
+        "<agent-message",
+        "<cross-session-message",
+        "<system-reminder",
+        "<command-",
+        "<local-command",
+        "Caveat:",
+        "This session is being continued",
+    ]
+    .iter()
+    .any(|start| p.starts_with(start))
+        && !p.is_empty()
+}
+
+/// What a Claude notification says the agent waits for; none when it is only idle or unclear.
+fn notification_asks(data: &Value) -> Option<&'static str> {
+    let kind = data["notification_type"].as_str().unwrap_or("");
+    let message = data["message"].as_str().unwrap_or("").to_lowercase();
+    if kind == "idle_prompt" || message.contains("waiting for your input") {
+        return None;
+    }
+    if message.contains("permission") {
+        return Some("permission");
+    }
+    if kind == "elicitation_dialog" {
+        return Some("question");
+    }
+    (kind == "permission_prompt").then_some("unknown")
+}
+
 fn hook() {
     let mut input = String::new();
     if std::io::stdin().read_to_string(&mut input).is_err() {
@@ -70,6 +116,7 @@ fn hook() {
     }
     let event = data["hook_event_name"].as_str().unwrap_or("");
     let mut st = bus.pane(&pane).unwrap_or_default();
+    let before_status = st.status.clone();
     let session = data["session_id"].as_str().map(str::to_owned);
     if session.is_some() && st.session_id != session {
         st.note = None;
@@ -82,25 +129,61 @@ fn hook() {
         .map(str::to_owned)
         .or(st.transcript);
     st.account = env("CLAUDE_CONFIG_DIR");
+    st.model = data["model"]
+        .as_str()
+        .filter(|m| !m.is_empty())
+        .map(str::to_owned)
+        .or(st.model);
     st.kind = None;
     st.at = now();
 
+    let socket = env("CLAUDE_CODE_MESSAGING_SOCKET").map(|socket| bus::InboxSocket {
+        socket,
+        token: env("CLAUDE_CODE_MESSAGING_TOKEN"),
+        session: st.session_id.clone(),
+    });
+    if event == "SessionEnd" {
+        let _ = bus.set_inbox_socket(&pane, None);
+    } else if socket.is_some() {
+        let _ = bus.set_inbox_socket(&pane, socket.as_ref());
+    }
+
     let mut out: Option<Value> = None;
-    let context = |name: &str, msgs: &[Message]| json!({"hookSpecificOutput": {"hookEventName": name, "additionalContext": format_messages(msgs)}});
+    let context = |name: &str, limits: Option<String>, msgs: &[Message]| {
+        let mut text = limits.unwrap_or_default();
+        if !msgs.is_empty() {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&format_messages(msgs));
+        }
+        json!({"hookSpecificOutput": {"hookEventName": name, "additionalContext": text}})
+    };
     match event {
         "SessionStart" => {
             st.status = "idle".into();
             let msgs = bus.take_messages(&pane);
-            if !msgs.is_empty() {
-                out = Some(context(event, &msgs));
+            let limits = limits_note(&mut st, true);
+            if limits.is_some() || !msgs.is_empty() {
+                out = Some(context(event, limits, &msgs));
             }
         }
         "UserPromptSubmit" => {
             st.status = "working".into();
-            st.last_prompt = data["prompt"].as_str().map(|p| truncate(p, 300));
+            st.asks = None;
+            if let Some(p) = data["prompt"].as_str().filter(|p| typed_by_user(p)) {
+                st.last_prompt = Some(truncate(p, 300));
+            }
             let msgs = bus.take_messages(&pane);
-            if !msgs.is_empty() {
-                out = Some(context(event, &msgs));
+            let limits = limits_note(&mut st, false);
+            if limits.is_some() || !msgs.is_empty() {
+                out = Some(context(event, limits, &msgs));
+            }
+        }
+        "Notification" => {
+            if let Some(asks) = notification_asks(&data) {
+                st.status = "asking".into();
+                st.asks = Some(asks.into());
             }
         }
         "Stop" => {
@@ -111,6 +194,7 @@ fn hook() {
             };
             if msgs.is_empty() {
                 st.status = "idle".into();
+                st.asks = None;
             } else {
                 st.status = "working".into();
                 out = Some(json!({"decision": "block", "reason": format_messages(&msgs)}));
@@ -118,6 +202,7 @@ fn hook() {
         }
         "StopFailure" => {
             st.status = "idle".into();
+            st.asks = None;
             let error = data["error"].as_str().unwrap_or("");
             if error.contains("rate_limit") {
                 st.status = "limit".into();
@@ -129,6 +214,9 @@ fn hook() {
         }
         "SessionEnd" => st.status = "ended".into(),
         _ => {}
+    }
+    if st.status != before_status {
+        st.since = Some(now());
     }
     let _ = bus.save_pane(&st);
     if let Some(out) = out {
@@ -148,11 +236,24 @@ transcripts like the ones here. A Mac can build and test macOS and iOS apps: if 
 that and an agent runs on a Mac, you are free to ask it to build and test for you. With start_agent you open a new Claude session \
 yourself, here or on another computer, and give it its task.";
 
+const DESKTOP: &str = "claude-desktop";
+
+const DESKTOP_INSTRUCTIONS: &str = "You are the Claude desktop app, connected to shellrunner, which runs terminals \
+with coding agents (Claude Code, Codex) on the user's computers. Use these tools to see who works on what \
+(list_agents), read what an agent did and found (read_agent_transcript), give an agent a message (send_message) \
+or start a new Claude Code session with a task in a folder (start_agent). Agents cannot answer you by \
+message: read their transcript to see their reply. Put everything a receiver needs into the message: \
+it does not see your conversation.";
+
+fn desktop() -> bool {
+    env("SHELLRUNNER_DESKTOP").as_deref() == Some("1")
+}
+
 fn agent_tools() -> Value {
     json!([
         {
             "name": "list_agents",
-            "description": "Lists the agents running in shellrunner, in all workspaces and on the other computers of the user's group: you (this agent) and the others with id, computer, system (Windows or macOS), kind (claude, codex or opencode), workspace and tab (as the user names them in shellrunner), project (git repository), folder, account, status (working, idle, limit) and their last prompt.",
+            "description": "Lists the agents running in shellrunner, in all workspaces and on the other computers of the user's group: you (this agent) and the others with id, computer, system (Windows or macOS), kind (claude, codex or opencode), workspace and tab (as the user names them in shellrunner), project (git repository), folder, account, status (working, idle = finished and waiting for the next prompt, asking, limit), waiting_for (only with status asking: permission, question or unknown; reported by Claude Code and OpenCode, Codex never says), for_seconds (how long it has had this status) and the last prompt the user typed.",
             "inputSchema": {"type": "object", "properties": {}}
         },
         {
@@ -176,11 +277,23 @@ fn agent_tools() -> Value {
                     "task": {"type": "string", "description": "Complete instructions for the new agent"},
                     "computer": {"type": "string", "description": "Computer name from list_agents (default: this one)"},
                     "folder": {"type": "string", "description": "Folder to work in, on that computer (default on this one: your folder; needed for another)"},
-                    "account": {"type": "string", "description": "Claude account, e.g. \"Claude 2\" (default: the one with the most room)"},
-                    "name": {"type": "string", "description": "Name of the new workspace"}
+                    "account": {"type": "string", "description": "Claude account, e.g. \"Claude 2\" (default: an account other than the main one, the one with the most room)"},
+                    "model": {"type": "string", "description": "sonnet (default) or haiku for light and research tasks; opus only if the user asked for it"},
+                    "effort": {"type": "string", "description": "low, medium (default), high, xhigh or max"},
+                    "profile": {"type": "string", "enum": ["lite", "full"], "description": "lite (default): only the shellrunner MCP server plus those named in mcp, no plugin MCP servers; full: everything the account has"},
+                    "mcp": {"type": "array", "items": {"type": "string"}, "description": "For lite: names of further MCP servers from the account's own config, e.g. firecrawl"},
+                    "tools": {"type": "array", "items": {"type": "string"}, "description": "For lite: limits the built-in tools (claude --tools), e.g. [\"Read\", \"Grep\", \"Bash\"]"},
+                    "name": {"type": "string", "description": "Name of the new workspace"},
+                    "subscribe": {"type": "boolean", "description": "Subscribe to the new agent (see subscribe) once, for all events"},
+                    "worktree": {"type": "string", "description": "A new branch name: the agent then works in its own git worktree of the folder's repository on that new branch, next to the repository, so it cannot disturb the work there. It fails if the branch or the worktree folder exists; nothing is ever overwritten or deleted."}
                 },
                 "required": ["task"]
             }
+        },
+        {
+            "name": "account_limits",
+            "description": "The usage limits of every Claude and Codex account on this computer: percent used and time to reset of the 5-hour, the 7-day and (for plans that have one) the monthly window, the weekly forecast (whether the week lasts until its reset), until when an account that is full stays full, whether it may take over sessions of other accounts and which one is the main account (used last, keeps a reserve). In the Claude desktop app it answers in plain sentences. Use it to decide which account has room for more agents. It never shows tokens or credentials.",
+            "inputSchema": {"type": "object", "properties": {}}
         },
         {
             "name": "read_messages",
@@ -197,6 +310,47 @@ fn agent_tools() -> Value {
                     "last": {"type": "integer", "description": "How many messages (default 10, at most 50)"}
                 },
                 "required": ["agent"]
+            }
+        },
+        {
+            "name": "subscribe",
+            "description": "Wake yourself when another agent (here or on another computer) finishes its turn, hits a usage limit, ends, or waits for the user (a permission prompt or a question): you get a message when it happens, also while your own turn is over. By default once and for all events; set repeat to hear every time, events to pick some of finished, asking, limit, ended, cancel to take a subscription back. Subscriptions end when shellrunner restarts. A turn you start because of such a message is not reported to your own subscribers, so two agents cannot wake each other endlessly.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "agent": {"type": "string", "description": "Agent id from list_agents"},
+                    "events": {"type": "array", "items": {"type": "string", "enum": ["finished", "asking", "limit", "ended"]}},
+                    "repeat": {"type": "boolean"},
+                    "cancel": {"type": "boolean"}
+                },
+                "required": ["agent"]
+            }
+        },
+        {
+            "name": "agent_details",
+            "description": "One agent in detail, where list_agents stays short: its last answer and the last prompt the user typed (both shortened), the git branch of its folder, how many files are uncommitted, how many commits are not pushed and the open pull request of the branch if the gh tool finds one. A value that cannot be found is null, never a guess.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "agent": {"type": "string", "description": "Agent id from list_agents"}
+                },
+                "required": ["agent"]
+            }
+        },
+        {
+            "name": "control_agent",
+            "description": "Controls another agent, here or on another computer: action \"stop\" presses Escape in it to end its running turn (it keeps its session and waits for the next prompt); \"rename\" renames its workspace (or, with scope \"tab\", its tab) to name; \"set\" changes the model and/or effort of a running Claude session (typed as /model and /effort now if it is idle, otherwise when its turn ends) and keeps them across a takeover or resume; \"close\" asks the user in shellrunner to close it and does nothing until they confirm; only an agent you started yourself, or the Claude desktop app, is closed at once and its memory freed (its folder, branch and uncommitted files are never touched).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "agent": {"type": "string", "description": "Agent id from list_agents"},
+                    "action": {"type": "string", "enum": ["stop", "rename", "close", "set"]},
+                    "model": {"type": "string", "description": "For set: the model, e.g. sonnet or haiku"},
+                    "effort": {"type": "string", "description": "For set: low, medium, high, xhigh or max"},
+                    "name": {"type": "string", "description": "New name, for rename"},
+                    "scope": {"type": "string", "enum": ["workspace", "tab"], "description": "What rename renames (default workspace)"}
+                },
+                "required": ["agent", "action"]
             }
         },
         {
@@ -244,10 +398,17 @@ fn codex_tools() -> Value {
     ])
 }
 
-fn tools(in_shellrunner: bool) -> Value {
+fn tools(in_shellrunner: bool, desktop: bool) -> Value {
     let mut list: Vec<Value> = Vec::new();
     if in_shellrunner {
-        list.extend(agent_tools().as_array().cloned().unwrap_or_default());
+        list.extend(
+            agent_tools()
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|t| !(desktop && t["name"] == "hand_over")),
+        );
     }
     if codex::codex_exe().is_some() {
         list.extend(codex_tools().as_array().cloned().unwrap_or_default());
@@ -278,7 +439,11 @@ fn register_codex(bus: &Bus, pane: &str) -> bool {
 }
 
 fn mcp() {
-    let here = here();
+    let here = if desktop() {
+        Some((Bus::new(crate::paths::bus_dir()), DESKTOP.to_string()))
+    } else {
+        here()
+    };
     let mut codex_pane = false;
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
@@ -303,10 +468,14 @@ fn mcp() {
                 "protocolVersion": params["protocolVersion"].as_str().unwrap_or("2025-06-18"),
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "shellrunner", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": if here.is_some() { INSTRUCTIONS } else { "" }
+                "instructions": match (here.is_some(), desktop()) {
+                    (true, true) => DESKTOP_INSTRUCTIONS,
+                    (true, false) => INSTRUCTIONS,
+                    _ => "",
+                }
                 }))
             }
-            "tools/list" => Ok(json!({"tools": tools(here.is_some())})),
+            "tools/list" => Ok(json!({"tools": tools(here.is_some(), desktop())})),
             "tools/call" => {
                 let name = params["name"].as_str().unwrap_or("");
                 let args = params.get("arguments").cloned().unwrap_or(json!({}));
@@ -338,7 +507,7 @@ fn mcp() {
     }
 }
 
-fn tilde(path: &str) -> String {
+pub(crate) fn tilde(path: &str) -> String {
     for home in [
         env("HOME"),
         dirs::home_dir().map(|h| h.to_string_lossy().into_owned()),
@@ -364,6 +533,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             }
             let folder = match args["folder"].as_str().filter(|f| !f.trim().is_empty()) {
                 Some(f) => PathBuf::from(f),
+                None if desktop() => return Err("Say which folder the job works in.".into()),
                 None => std::env::current_dir().map_err(|e| e.to_string())?,
             };
             let notify = here.map(|(b, p)| (b.dir.clone(), p.clone()));
@@ -432,9 +602,12 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
         }
     };
 
+    let from_desktop = desktop();
     let message = |text: &str| Message {
         from: me.clone(),
-        from_account: if mine.kind.as_deref() == Some("codex") {
+        from_account: if from_desktop {
+            "Claude desktop app".into()
+        } else if mine.kind.as_deref() == Some("codex") {
             bus::account_name(Some(mine.account.as_deref().unwrap_or(".codex")))
         } else {
             bus::account_name(
@@ -443,18 +616,26 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                     .or(env("CLAUDE_CONFIG_DIR").as_deref()),
             )
         },
-        from_folder: tilde(
-            &mine
-                .cwd
-                .clone()
-                .or_else(|| {
-                    std::env::current_dir()
-                        .ok()
-                        .map(|d| d.to_string_lossy().into_owned())
-                })
-                .unwrap_or_default(),
-        ),
-        text: text.to_string(),
+        from_folder: if from_desktop {
+            String::new()
+        } else {
+            tilde(
+                &mine
+                    .cwd
+                    .clone()
+                    .or_else(|| {
+                        std::env::current_dir()
+                            .ok()
+                            .map(|d| d.to_string_lossy().into_owned())
+                    })
+                    .unwrap_or_default(),
+            )
+        },
+        text: if from_desktop {
+            format!("{text}\n(Sent by the Claude desktop app, which cannot receive messages. Write your answer as your reply; it reads your transcript.)")
+        } else {
+            text.to_string()
+        },
         at: now(),
         workspace: names.get(me).map(|n| n.workspace.clone()),
         computer: None,
@@ -463,6 +644,9 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
         "list_agents" => {
             let mut you = mine.clone();
             you.pane = me.clone();
+            if from_desktop {
+                you.kind = Some("claude-desktop".into());
+            }
             if you.kind.is_none() && you.account.is_none() {
                 you.account = env("CLAUDE_CONFIG_DIR");
             }
@@ -503,12 +687,19 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                 .into_owned();
             let mut folder = arg("folder");
             if folder.is_empty() && computer.is_empty() {
+                if from_desktop {
+                    return Err("Say which folder the agent works in.".into());
+                }
                 folder = here.clone();
             }
             let started = ask_host(
                 "agents.start",
                 json!({"computer": computer, "folder": folder, "here": here,
-                    "account": arg("account"), "name": arg("name"), "message": message(task)}),
+                    "account": arg("account"), "name": arg("name"), "worktree": arg("worktree"),
+                    "model": arg("model"), "effort": arg("effort"),
+                    "profile": arg("profile"), "mcp": args["mcp"], "tools": args["tools"],
+                    "subscribe": args["subscribe"].as_bool().unwrap_or(false),
+                    "message": message(task)}),
             )?;
             serde_json::to_string_pretty(&started).map_err(|e| e.to_string())
         }
@@ -538,12 +729,8 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                 ask_host("agents.send", json!({"to": to, "message": msg}))?;
                 return Ok(format!("Sent to {to}. Answers arrive as messages to you."));
             }
-            let msg = Message {
-                workspace: None,
-                ..msg
-            };
             for a in &targets {
-                bus.send(&a.pane, &msg).map_err(|e| e.to_string())?;
+                ask_host("agents.send", json!({"to": a.pane, "message": msg}))?;
             }
             let sent: Vec<String> = targets
                 .iter()
@@ -556,6 +743,13 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                 "Sent to {}. Idle agents start on it right away, working ones get it at the end of their turn. Answers arrive as messages to you.",
                 sent.join(", ")
             ))
+        }
+        "account_limits" => {
+            let answer = ask_host("limits.list", json!({}))?;
+            if from_desktop {
+                return Ok(answer["summary"].as_str().unwrap_or("").to_string());
+            }
+            serde_json::to_string_pretty(&answer).map_err(|e| e.to_string())
         }
         "read_messages" => {
             let msgs = bus.take_messages(me);
@@ -578,6 +772,44 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             };
             let path = a.transcript.as_deref().ok_or("No transcript yet.")?;
             Ok(transcript_tail(std::path::Path::new(path), last))
+        }
+        "subscribe" => {
+            let id = args["agent"].as_str().unwrap_or("");
+            let agent = match find(id) {
+                Ok(a) => a.pane.clone(),
+                Err(e) => elsewhere(id).ok_or(e)?,
+            };
+            let done = ask_host(
+                "agents.subscribe",
+                json!({"agent": agent, "watcher": mine.pane, "events": args["events"],
+                    "repeat": args["repeat"], "cancel": args["cancel"]}),
+            )?;
+            serde_json::to_string_pretty(&done).map_err(|e| e.to_string())
+        }
+        "agent_details" => {
+            let id = args["agent"].as_str().unwrap_or("");
+            let found = match find(id) {
+                Ok(a) => a.clone(),
+                Err(e) => {
+                    let agent = elsewhere(id).ok_or(e)?;
+                    let answer = ask_host("agents.read", json!({"agent": agent, "details": true}))?;
+                    return serde_json::to_string_pretty(&answer).map_err(|e| e.to_string());
+                }
+            };
+            serde_json::to_string_pretty(&agent_details(&found)).map_err(|e| e.to_string())
+        }
+        "control_agent" => {
+            let id = args["agent"].as_str().unwrap_or("");
+            let agent = match find(id) {
+                Ok(a) => a.pane.clone(),
+                Err(e) => elsewhere(id).ok_or(e)?,
+            };
+            let done = ask_host(
+                "agents.control",
+                json!({"agent": agent, "action": args["action"], "name": args["name"], "scope": args["scope"], "model": args["model"], "effort": args["effort"],
+                    "caller": if desktop() { "desktop" } else { me.as_str() }}),
+            )?;
+            serde_json::to_string_pretty(&done).map_err(|e| e.to_string())
         }
         "hand_over" => {
             if mine.session_id.is_none() {
@@ -627,7 +859,13 @@ pub(crate) fn describe(
         "folder": a.cwd.as_deref().map(tilde),
         "account": account,
         "status": a.status,
+        "waiting_for": (a.status == "asking").then(|| a.asks.as_deref().unwrap_or("unknown")),
+        "for_seconds": a.since.map(|t| (now() - t).max(0.0) as u64),
         "last_prompt": a.last_prompt,
+        "started_by": a.started_by,
+        "profile": a.profile.as_ref().filter(|_| kind == "claude"),
+        "model": a.model.as_ref().filter(|_| kind == "claude"),
+        "effort": a.effort.as_ref().filter(|_| kind == "claude"),
     })
 }
 
@@ -660,6 +898,128 @@ fn project(cwd: &str) -> Option<String> {
         }
     }
     start.file_name().map(|n| n.to_string_lossy().into_owned())
+}
+
+fn git(cwd: &str, args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("git")
+        .args([
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ])
+        .arg("-C")
+        .arg(cwd)
+        .args(args)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+fn open_pull_request(cwd: &str) -> Option<Value> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let cwd = cwd.to_string();
+    std::thread::spawn(move || {
+        let out = std::process::Command::new("gh")
+            .current_dir(&cwd)
+            .args(["pr", "view", "--json", "number,title,url,state,isDraft"])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok());
+        let _ = tx.send(out);
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(6))
+        .ok()
+        .flatten()
+        .filter(|pr| pr["state"] == "OPEN")
+}
+
+/// The last answer and the last typed prompt of a transcript, shortened.
+fn last_turn(path: &std::path::Path) -> (Option<String>, Option<String>) {
+    use std::io::{Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return (None, None);
+    };
+    let size = f.seek(SeekFrom::End(0)).unwrap_or(0);
+    let _ = f.seek(SeekFrom::Start(size.saturating_sub(4_000_000)));
+    let mut buf = Vec::new();
+    let _ = f.read_to_end(&mut buf);
+    let text = String::from_utf8_lossy(&buf);
+    let (mut answer, mut prompt) = (None, None);
+    for line in text.lines() {
+        let Ok(e) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let kind = e["type"].as_str().unwrap_or("");
+        if !matches!(kind, "user" | "assistant") || e["isMeta"].as_bool() == Some(true) {
+            continue;
+        }
+        let body = match &e["message"]["content"] {
+            Value::String(s) => s.clone(),
+            Value::Array(parts) => parts
+                .iter()
+                .filter(|p| p["type"] == "text")
+                .filter_map(|p| p["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            _ => String::new(),
+        };
+        let body = body.trim();
+        if body.is_empty() {
+            continue;
+        }
+        if kind == "assistant" {
+            answer = Some(truncate(body, 600));
+        } else if typed_by_user(body) {
+            prompt = Some(truncate(body, 600));
+        }
+    }
+    (answer, prompt)
+}
+
+/// What list_agents leaves out about one agent of this computer.
+pub fn agent_details(agent: &PaneState) -> Value {
+    let (answer, prompt) = agent
+        .transcript
+        .as_deref()
+        .map(|p| last_turn(std::path::Path::new(p)))
+        .unwrap_or_default();
+    let cwd = agent
+        .cwd
+        .as_deref()
+        .filter(|c| std::path::Path::new(c).is_dir());
+    let branch = cwd
+        .and_then(|c| git(c, &["rev-parse", "--abbrev-ref", "HEAD"]))
+        .filter(|b| b != "HEAD");
+    let uncommitted = cwd
+        .and_then(|c| git(c, &["status", "--porcelain"]))
+        .map(|s| s.lines().count());
+    let unpushed = cwd
+        .and_then(|c| git(c, &["rev-list", "--count", "@{u}..HEAD"]))
+        .and_then(|n| n.parse::<u64>().ok());
+    let pr = cwd
+        .filter(|_| {
+            branch
+                .as_deref()
+                .is_some_and(|b| !matches!(b, "main" | "master"))
+        })
+        .and_then(open_pull_request);
+    json!({
+        "id": agent.pane,
+        "status": agent.status,
+        "profile": agent.profile,
+        "model": agent.model,
+        "effort": agent.effort,
+        "started_by": agent.started_by,
+        "last_answer": answer,
+        "last_prompt": prompt,
+        "branch": branch,
+        "uncommitted_files": uncommitted,
+        "unpushed_commits": unpushed,
+        "open_pull_request": pr,
+    })
 }
 
 pub fn transcript_tail(path: &std::path::Path, last: usize) -> String {
