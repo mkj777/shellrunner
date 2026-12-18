@@ -167,3 +167,4 @@
 - 2026-12-14 The iOS workflows run on the xcode-27 runner, so the app is built with the iOS 27 SDK; it still runs on iOS 17.
 - 2026-12-14 The iPhone lists the limits once for all computers (same kind and name is one account) and shows each workspace as a block with its terminals under it.
 - 2026-12-14 The buttons in the sidebar bar are `md` on macOS too; `xs` is only for the bar of the window buttons, at the bottom they sat squeezed into the corner.
+- 2026-12-18 Pull requests get an advisory Claude review in CI: Sonnet for the whole PR when it opens, Haiku for the new diff on each push; no required check, skipped without the token secret, drafts, bots and forks.
