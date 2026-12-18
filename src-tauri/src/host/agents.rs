@@ -565,9 +565,20 @@ impl Core {
                 .ok_or_else(|| format!("There is no Claude account {name:?}"));
         }
         let picked = self.pick("", bus::now());
+        let others: Vec<String> = self
+            .visible_accounts()
+            .filter(|a| a.kind != "codex" && a.id != self.settings.main_account)
+            .map(|a| a.id.clone())
+            .collect();
         Ok(picked
             .filter(|id| claude.any(|a| &a.id == id))
-            .unwrap_or_else(|| self.default_account()))
+            .unwrap_or_else(|| {
+                let default = self.default_account();
+                match others.first() {
+                    Some(other) if default == self.settings.main_account => other.clone(),
+                    _ => default,
+                }
+            }))
     }
 
     /// Whether `account` trusts `folder`, taking the trust over from another account.
@@ -579,7 +590,25 @@ impl Core {
                 .any(|a| crate::install::carry_trust(&a.id, account, folder).unwrap_or(false))
     }
 
-    /// The allowed account with the most room, Claude before Codex.
+    /// Whether the main account is above its reserve in both windows; other accounts always are.
+    fn above_reserve(&self, id: &str, now: f64) -> bool {
+        if id != self.settings.main_account {
+            return true;
+        }
+        let Some(usage) = self.usage.by_account.get(id).map(|u| u.as_of(now)) else {
+            return true;
+        };
+        let left = f64::from(100 - self.settings.reserve.min(100));
+        let windows = [usage.five_hour, usage.seven_day];
+        windows
+            .iter()
+            .flatten()
+            .filter_map(|w| w.utilization)
+            .all(|used| used < left)
+    }
+
+    /// The allowed account with the most room: other Claude accounts, then the main one while it
+    /// keeps its reserve, then Codex.
     pub(super) fn pick(&self, from: &str, now: f64) -> Option<String> {
         let used = |id: &str| {
             self.usage
@@ -591,6 +620,7 @@ impl Core {
         };
         self.visible_accounts()
             .filter(|a| a.id != from && self.settings.takes_over(&a.id))
+            .filter(|a| self.above_reserve(&a.id, now))
             .filter(|a| self.exhausted.get(&a.id).is_none_or(|until| *until < now))
             .filter(|a| {
                 self.usage
@@ -600,8 +630,10 @@ impl Core {
                     .is_none()
             })
             .min_by(|a, b| {
+                let main = |id: &str| id == self.settings.main_account;
                 (a.kind == "codex")
                     .cmp(&(b.kind == "codex"))
+                    .then(main(&a.id).cmp(&main(&b.id)))
                     .then(used(&a.id).total_cmp(&used(&b.id)))
             })
             .map(|a| a.id.clone())

@@ -7,6 +7,10 @@ pub struct Settings {
     pub account_names: BTreeMap<String, String>,
     pub hidden_accounts: Vec<String>,
     pub takes_over: BTreeMap<String, bool>,
+    /// The account that is used last and keeps a reserve; empty for none.
+    pub main_account: String,
+    /// Percent of the main account's 5-hour and weekly limit that others may not use up.
+    pub reserve: u8,
     pub start_dir: String,
     pub autostart: bool,
     pub consented: bool,
@@ -27,6 +31,8 @@ impl Default for Settings {
             account_names: BTreeMap::new(),
             hidden_accounts: Vec::new(),
             takes_over: BTreeMap::new(),
+            main_account: String::new(),
+            reserve: 25,
             start_dir: String::new(),
             autostart: true,
             consented: false,

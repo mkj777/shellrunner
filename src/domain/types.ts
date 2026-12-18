@@ -152,7 +152,7 @@ export interface State {
   usage: Record<string, Usage>;
   forecast: Forecast | null;
   remote: { enabled: boolean; address: string | null; error: string | null };
-  settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean };
+  settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; mainAccount: string; reserve: number };
   home: string;
   /** The name of this computer. */
   computer?: string;

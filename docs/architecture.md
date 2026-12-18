@@ -150,7 +150,7 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   approval.
 - **Starting agents:** `start_agent` asks the host (`agents.start`, on another computer
   `peer.start`), which opens a workspace, puts the task into the new pane's inbox and runs
-  `claude '[shellrunner] New task from …'`. It starts nothing without the hooks. Trust in the folder is taken over from another
+  `claude '[shellrunner] New task from …' --model sonnet --effort medium` (the defaults; `model` and `effort` of the tool replace them). It starts nothing without the hooks. Trust in the folder is taken over from another
   account; if none has it, the answer says so and the terminal is marked as waiting.
 - **MCP tools:** `list_agents`, `start_agent`, `send_message`, `read_messages`, `read_agent_transcript`,
   `hand_over`, `codex_start`, `codex_result`, `subscribe`, `agent_details`, `account_limits`,
@@ -162,6 +162,8 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   `agents.control` / `peer.control`; closing only sets `closeAsked`, the window's Close button does it.
   `start_agent` with `worktree` runs `git worktree add -b` next to the repository.
   Started with `SHELLRUNNER_DESKTOP=1` (the entry the settings add to the Claude desktop app) it needs no terminal, is the pane `claude-desktop` and has no `hand_over`.
+- **Limits for agents:** `host/brief.rs` builds one line per account (percent used and time to reset of the 5-hour and weekly window, when the week runs out at this pace) for the `limits.brief` request. The agent hook puts it into the context at `SessionStart` and at `UserPromptSubmit` only when its key changed (a threshold of 50/75/90/100 %, a reset, a forecast); the key is kept in the pane state. `account_limits` called from the Claude desktop app answers with sentences meant to be read aloud, from anyone else with the full JSON. Neither shows a token.
+- **Account order:** settings `main_account` and `reserve` (default 25 %). `pick` takes the account with the most room among the others, the main account only while it is below `100 - reserve` percent in the 5-hour and the weekly window, and Codex last, only where the user turned "takes over" on. `account_for` applies the same order to `start_agent` without an account.
 - **Held prompts:** `term.input` and `term.send` keep an Enter back (`host/hold.rs`) while the agent's account is full (`limits::full_until`) and `pick` finds no account to take over; the tab state carries `held` until the reset plus a margin, then the host presses Enter.
 - **Agents of other computers:** the helper asks its own host (`agents.list`, `agents.send`,
   `agents.read`), which asks the other computers of the group (`peer.agents`, `peer.deliver`,

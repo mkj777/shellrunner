@@ -175,3 +175,7 @@
 - 2026-12-16 An agent can stop, rename and ask to close another one, but only the user closes: the request shows Close and Keep in the window and nothing else touches the agent's folder.
 - 2026-12-16 `start_agent` with a worktree makes a new branch next to the repository and fails on an existing branch or folder instead of reusing it.
 - 2026-12-16 What an agent waits for comes from Claude's Notification hook only; Codex says nothing, so list_agents leaves it unknown instead of guessing.
+- 2026-12-18 Agents get the limits as one line per account at the start and later only when a threshold (50, 75, 90, 100 %), a reset or the weekly forecast changed; the line is for planning, not an alarm.
+- 2026-12-18 `account_limits` answers the Claude desktop app with sentences for reading aloud and everyone else with JSON, never with a token.
+- 2026-12-18 The main account is used last and keeps a reserve (default 25 %) in the 5-hour and the weekly window; Codex takes over only where the user turned it on.
+- 2026-12-18 `start_agent` runs `--model sonnet --effort medium` unless the caller says otherwise; the names are checked, not trusted, because they reach a command line.

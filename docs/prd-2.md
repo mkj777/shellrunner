@@ -389,6 +389,27 @@ several without the user relaying between them.
 - [ ] All of it also reaches agents of the group's other computers
 - [ ] Checks pass
 
+#### US-055: Agents know the limits
+**Description:** As an agent or the voice chat of the Claude desktop app, I want to know how much of every
+account is left, so that I can plan the work until the next reset.
+
+**Acceptance Criteria:**
+- [ ] A new agent gets one short line per account (used, time to reset, when the week runs out) at its start
+      and later only when a threshold, a reset or the forecast changed, not with every prompt
+- [ ] `account_limits` answers the Claude desktop app in sentences that read well aloud, never with a token
+- [ ] Checks pass
+
+#### US-056: Account order and agent model
+**Description:** As the user, I want the main account kept for me and agents to run cheaply, so that the
+orchestration never runs dry.
+
+**Acceptance Criteria:**
+- [ ] The settings hold a main account and its reserve (default 25 %); new tasks, `start_agent` without an
+      account and takeovers use the other Claude accounts first, the main one only while above its
+      reserve, Codex only where "takes over" is on
+- [ ] `start_agent` takes `model` and `effort` and starts `claude --model sonnet --effort medium` without them
+- [ ] Checks pass
+
 ## 4. Functional Requirements
 
 | ID | Requirement |

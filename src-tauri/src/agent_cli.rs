@@ -56,6 +56,17 @@ fn truncate(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
 
+/// The limits line for an agent's context: always at the start, later only when it changed much.
+fn limits_note(st: &mut PaneState, always: bool) -> Option<String> {
+    let answer = ask_host("limits.brief", json!({})).ok()?;
+    let (line, key) = (answer["line"].as_str()?, answer["key"].as_str()?);
+    if line.is_empty() || (!always && st.limits_key.as_deref() == Some(key)) {
+        return None;
+    }
+    st.limits_key = Some(key.into());
+    Some(line.into())
+}
+
 /// Whether a prompt was typed by the user, not put there by an agent, a summary or the system.
 fn typed_by_user(prompt: &str) -> bool {
     let p = prompt.trim_start();
@@ -121,13 +132,23 @@ fn hook() {
     st.at = now();
 
     let mut out: Option<Value> = None;
-    let context = |name: &str, msgs: &[Message]| json!({"hookSpecificOutput": {"hookEventName": name, "additionalContext": format_messages(msgs)}});
+    let context = |name: &str, limits: Option<String>, msgs: &[Message]| {
+        let mut text = limits.unwrap_or_default();
+        if !msgs.is_empty() {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&format_messages(msgs));
+        }
+        json!({"hookSpecificOutput": {"hookEventName": name, "additionalContext": text}})
+    };
     match event {
         "SessionStart" => {
             st.status = "idle".into();
             let msgs = bus.take_messages(&pane);
-            if !msgs.is_empty() {
-                out = Some(context(event, &msgs));
+            let limits = limits_note(&mut st, true);
+            if limits.is_some() || !msgs.is_empty() {
+                out = Some(context(event, limits, &msgs));
             }
         }
         "UserPromptSubmit" => {
@@ -137,8 +158,9 @@ fn hook() {
                 st.last_prompt = Some(truncate(p, 300));
             }
             let msgs = bus.take_messages(&pane);
-            if !msgs.is_empty() {
-                out = Some(context(event, &msgs));
+            let limits = limits_note(&mut st, false);
+            if limits.is_some() || !msgs.is_empty() {
+                out = Some(context(event, limits, &msgs));
             }
         }
         "Notification" => {
@@ -238,7 +260,9 @@ fn agent_tools() -> Value {
                     "task": {"type": "string", "description": "Complete instructions for the new agent"},
                     "computer": {"type": "string", "description": "Computer name from list_agents (default: this one)"},
                     "folder": {"type": "string", "description": "Folder to work in, on that computer (default on this one: your folder; needed for another)"},
-                    "account": {"type": "string", "description": "Claude account, e.g. \"Claude 2\" (default: the one with the most room)"},
+                    "account": {"type": "string", "description": "Claude account, e.g. \"Claude 2\" (default: an account other than the main one, the one with the most room)"},
+                    "model": {"type": "string", "description": "sonnet (default) or haiku for light and research tasks; opus only if the user asked for it"},
+                    "effort": {"type": "string", "description": "low, medium (default), high, xhigh or max"},
                     "name": {"type": "string", "description": "Name of the new workspace"},
                     "subscribe": {"type": "boolean", "description": "Subscribe to the new agent (see subscribe) once, for all events"},
                     "worktree": {"type": "string", "description": "A new branch name: the agent then works in its own git worktree of the folder's repository on that new branch, next to the repository, so it cannot disturb the work there. It fails if the branch or the worktree folder exists; nothing is ever overwritten or deleted."}
@@ -650,6 +674,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                 "agents.start",
                 json!({"computer": computer, "folder": folder, "here": here,
                     "account": arg("account"), "name": arg("name"), "worktree": arg("worktree"),
+                    "model": arg("model"), "effort": arg("effort"),
                     "subscribe": args["subscribe"].as_bool().unwrap_or(false),
                     "message": message(task)}),
             )?;
@@ -702,6 +727,9 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
         }
         "account_limits" => {
             let answer = ask_host("limits.list", json!({}))?;
+            if from_desktop {
+                return Ok(answer["summary"].as_str().unwrap_or("").to_string());
+            }
             serde_json::to_string_pretty(&answer).map_err(|e| e.to_string())
         }
         "read_messages" => {

@@ -29,6 +29,13 @@ fn there(id: &str) -> Result<(String, String), String> {
         .ok_or_else(|| format!("No agent {id:?}. See list_agents."))
 }
 
+fn valid_model(m: &str) -> bool {
+    (1..=40).contains(&m.len())
+        && !m.starts_with('-')
+        && m.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '[' | ']'))
+}
+
 /// Adds a git worktree on a new branch next to the repository of `folder`; never touches an existing one.
 fn new_worktree(folder: &str, branch: &str) -> Result<String, String> {
     let git = |args: &[&str]| {
@@ -297,6 +304,20 @@ impl Core {
         if folder.is_empty() || !std::path::Path::new(&folder).is_dir() {
             return Err(format!("There is no folder {folder:?} on {here}"));
         }
+        let model = match params["model"].as_str().map(str::trim) {
+            None | Some("") => "sonnet",
+            Some(m) if valid_model(m) => m,
+            Some(m) => return Err(format!("{m:?} is not a model name")),
+        };
+        let effort = match params["effort"].as_str().map(str::trim) {
+            None | Some("") => "medium",
+            Some(e) if ["low", "medium", "high", "xhigh", "max"].contains(&e) => e,
+            Some(e) => {
+                return Err(format!(
+                    "{e:?} is not an effort: use low, medium, high, xhigh or max"
+                ))
+            }
+        };
         let account = self.account_for(params["account"].as_str().unwrap_or("").trim())?;
         let folder = match params["worktree"].as_str().map(str::trim) {
             Some(branch) if !branch.is_empty() => {
@@ -334,6 +355,10 @@ impl Core {
             &[
                 "claude".into(),
                 format!("[shellrunner] New task from {from}."),
+                "--model".into(),
+                model.into(),
+                "--effort".into(),
+                effort.into(),
             ],
         );
         let term = self
@@ -500,7 +525,8 @@ impl Core {
             let message = self.message_of(client, &params["message"])?;
             let text = |key: &str| line(params[key].as_str().unwrap_or(""));
             let mut asked = json!({"folder": text("folder"), "account": text("account"),
-                "name": text("name"), "worktree": text("worktree")});
+                "name": text("name"), "worktree": text("worktree"),
+                "model": text("model"), "effort": text("effort")});
             asked["subscribe"] = params["subscribe"].clone();
             return self.start_agent(&asked, message);
         }

@@ -3,8 +3,12 @@ import type { Account } from "../../domain/types";
 import { call } from "../../infra/host";
 import { Button } from "../../ui/Button";
 import { ProviderIcon } from "../../ui/brand/ProviderIcon";
+import { Select } from "../../ui/Select";
 import { Switch } from "../../ui/Switch";
+import { SettingRow } from "../../ui/Parts";
 import { TextField } from "../../ui/TextField";
+
+const RESERVES = [0, 10, 25, 50].map((n) => ({ value: n, text: `${n} %` }));
 
 const COLUMNS = "grid grid-cols-[1fr_5rem_6rem] items-center gap-3";
 
@@ -52,6 +56,23 @@ export function AccountSettings() {
         </div>
       ) : (
         <p className="m-0 text-ink-muted">No account yet.</p>
+      )}
+      {host.accounts.some((a) => a.kind === "claude") && (
+        <div data-main-account className="mt-4 divide-y divide-line border-t border-line">
+          <SettingRow title="Main account" hint="Used last: new tasks and takeovers go to the other accounts first.">
+            <Select
+              label="Main account"
+              value={host.settings.mainAccount}
+              options={[{ value: "", text: "None" }, ...host.accounts.filter((a) => a.kind === "claude").map((a) => ({ value: a.id, text: a.name }))]}
+              onChange={(mainAccount) => call("settings.set", { mainAccount })}
+            />
+          </SettingRow>
+          {host.settings.mainAccount && (
+            <SettingRow title="Reserve" hint="Left on the main account in the 5-hour and the weekly limit.">
+              <Select label="Reserve" value={host.settings.reserve} options={RESERVES} onChange={(reserve) => call("settings.set", { reserve })} />
+            </SettingRow>
+          )}
+        </div>
       )}
       <div className="mt-4 flex items-center justify-between gap-4 border-t border-line pt-4">
         <p className="m-0 text-sm text-ink-muted">"Takes over" continues a session when another account hits its limit.</p>

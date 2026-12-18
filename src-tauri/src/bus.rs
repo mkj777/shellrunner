@@ -41,6 +41,8 @@ pub struct PaneState {
     pub asks: Option<String>,
     /// When the status last changed.
     pub since: Option<f64>,
+    /// What the limits looked like when an agent was last told them.
+    pub limits_key: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]

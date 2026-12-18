@@ -1,4 +1,5 @@
 mod agents;
+mod brief;
 mod chats;
 mod group;
 mod handoff;

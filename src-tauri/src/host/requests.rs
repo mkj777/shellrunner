@@ -248,7 +248,7 @@ impl Core {
                 })
             })
             .collect();
-        json!({"computer": self.computer_name(), "accounts": accounts})
+        json!({"computer": self.computer_name(), "summary": self.limits_say(now), "accounts": accounts})
     }
 
     pub(super) fn snapshot(&self) -> Value {
@@ -345,6 +345,8 @@ impl Core {
                 "consented": self.settings.consented,
                 "agentsFromOthers": self.settings.agents_from_others,
                 "awake": self.settings.awake,
+                "mainAccount": self.settings.main_account,
+                "reserve": self.settings.reserve,
             },
             "home": self.home,
         })
@@ -926,6 +928,20 @@ impl Core {
                     self.settings.autostart = on;
                     self.apply_autostart();
                 }
+                if let Some(main) = p["mainAccount"].as_str() {
+                    let known = main.is_empty()
+                        || self
+                            .accounts
+                            .iter()
+                            .any(|a| a.id == main && a.kind != "codex");
+                    if !known {
+                        return Err("There is no such Claude account".into());
+                    }
+                    self.settings.main_account = main.into();
+                }
+                if let Some(reserve) = p["reserve"].as_u64() {
+                    self.settings.reserve = reserve.min(90) as u8;
+                }
                 self.save_settings();
                 ok
             }
@@ -937,6 +953,10 @@ impl Core {
             }
             "setup.status" => Ok(self.setup_status()),
             "limits.list" => Ok(self.limits_list()),
+            "limits.brief" => {
+                let (line, key) = self.limits_brief(bus::now());
+                Ok(json!({"line": line, "key": key}))
+            }
             "desktop.status" => {
                 let (found, added) = crate::install::desktop_status();
                 Ok(json!({"found": found, "added": added}))
