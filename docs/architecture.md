@@ -328,7 +328,7 @@ is opened, reopened or marked ready, `claude-sonnet-5-5` reviews all of it; on e
 `claude-haiku-5-5` reviews only the new diff (`before..after`), or the whole PR after a force push.
 It posts inline comments and one short summary, without signature and without "Fix this" links,
 and skips drafts, bot PRs and PRs from forks. Needs the repository secret `CLAUDE_CODE_OAUTH_TOKEN`
-(`claude setup-token`) or, instead, an API key in `anthropic_api_key`; without the secret the job
+(`claude setup-token`); without the secret the job
 only prints a note and stays green.
 
 ## Updates and releases
