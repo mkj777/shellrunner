@@ -15,10 +15,30 @@ pub fn plist(program: &Path) -> String {
     )
 }
 
-/// The value of the Windows Run key.
+/// The value of the Windows Run key: the whole app without a window, else only the host.
 #[cfg(any(windows, test))]
-pub fn run_value(program: &Path) -> String {
-    format!("\"{}\" host", program.display())
+pub fn run_value(program: &Path, app: Option<&Path>) -> String {
+    match app {
+        Some(app) => format!("\"{}\" --hidden", app.display()),
+        None => format!("\"{}\" host", program.display()),
+    }
+}
+
+/// The installed app, as the window app noted it.
+#[cfg(any(windows, test))]
+pub fn noted_app() -> Option<std::path::PathBuf> {
+    let path = std::fs::read_to_string(crate::paths::app_file()).ok()?;
+    Some(std::path::PathBuf::from(path.trim())).filter(|p| p.is_file())
+}
+
+/// Notes where this app is installed.
+pub fn note_app() {
+    if cfg!(debug_assertions) || crate::paths::is_isolated() {
+        return;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::fs::write(crate::paths::app_file(), exe.to_string_lossy().as_bytes());
+    }
 }
 
 #[cfg(windows)]
@@ -27,7 +47,7 @@ fn write(program: &Path, on: bool) -> Result<(), String> {
     let mut cmd = crate::proc::command("reg.exe");
     if on {
         cmd.args(["add", KEY, "/v", "shellrunner", "/t", "REG_SZ", "/d"])
-            .arg(run_value(program))
+            .arg(run_value(program, noted_app().as_deref()))
             .arg("/f");
     } else {
         cmd.args(["delete", KEY, "/v", "shellrunner", "/f"]);
@@ -71,8 +91,15 @@ mod tests {
     #[test]
     fn the_host_is_what_starts_at_login() {
         assert_eq!(
-            run_value(Path::new(r"C:\a b\shellrunner-host.exe")),
+            run_value(Path::new(r"C:\a b\shellrunner-host.exe"), None),
             r#""C:\a b\shellrunner-host.exe" host"#
+        );
+        assert_eq!(
+            run_value(
+                Path::new(r"C:\a b\shellrunner-host.exe"),
+                Some(Path::new(r"C:\p\shellrunner.exe"))
+            ),
+            r#""C:\p\shellrunner.exe" --hidden"#
         );
         let p = plist(Path::new("/Users/m/a&b/shellrunner-host"));
         assert!(
