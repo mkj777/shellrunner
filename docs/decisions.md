@@ -203,3 +203,4 @@
 - 2026-12-19 Stdio servers of the account can run once for all sessions: the host serves them as local HTTP MCP (127.0.0.1, secret in the config file) and lean configs point at that copy. Off by default, switched on per server in Settings; the user's own `.claude.json` is never changed.
 - 2026-12-19 Lean terminals are a setting (off by default): `claude` typed in a shellrunner terminal then gets `--strict-mcp-config --mcp-config` with the shellrunner server and the shared ones, unless the command line has its own `--mcp-config`.
 - 2026-12-19 Tool calls forwarded to a shared server wait without a time limit, other requests wait 120 s; a server that exits ends every wait, as its pending requests are dropped.
+- 2026-12-19 `control_agent` can put an agent to sleep (`sleep`) with the same caller rule as `close`; others ask the user in the window.

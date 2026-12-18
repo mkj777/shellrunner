@@ -25,10 +25,10 @@ impl Core {
             account: agent.config_dir.clone(),
             kind: Some(agent.kind.clone()),
             status: "asleep".into(),
-            last_prompt: known.last_prompt,
             note: None,
             at: bus::now(),
             pid: None,
+            ..known
         })
     }
 
@@ -39,11 +39,23 @@ impl Core {
         }
     }
 
+    /// Puts a running agent to sleep now and frees its terminal.
+    pub(super) fn put_to_sleep_now(&mut self, tab: &str) {
+        if !self.terms.contains_key(tab) {
+            return;
+        }
+        self.forget_term(tab);
+        self.put_to_sleep(tab);
+        self.sync_live();
+        self.state_dirty = true;
+    }
+
     /// Resumes a sleeping agent; false when the tab was not asleep.
-    pub(super) fn wake(&mut self, tab: &str) -> bool {
+    pub(super) fn wake_sleeper(&mut self, tab: &str) -> bool {
         if !self.asleep.remove(tab) {
             return false;
         }
+        let _ = self.bus.set_inbox_socket(tab, None);
         self.open_term(tab, true);
         self.sync_live();
         self.state_dirty = true;
@@ -61,7 +73,7 @@ impl Core {
     pub(super) fn deliver_or_hold(&mut self, tab: &str, ev: Value) {
         let now = bus::now();
         if self.asleep.contains(tab) {
-            self.wake(tab);
+            self.wake_sleeper(tab);
         }
         let coming = self.terms.get(tab).is_some_and(|t| {
             now - t.started < COMES_UP_WITHIN

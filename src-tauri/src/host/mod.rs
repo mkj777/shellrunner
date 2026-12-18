@@ -2,6 +2,7 @@ mod agents;
 mod approvals;
 mod brief;
 mod asleep;
+mod brief;
 mod chats;
 mod chef;
 mod group;
@@ -107,6 +108,7 @@ struct Term {
     /// Until when a prompt waits for the limit to end.
     held: Option<f64>,
     close_asked: Option<f64>,
+    sleep_asked: Option<f64>,
     handover: Option<agents::Handover>,
     /// The client that gave the terminal its size.
     driver: Option<u64>,
@@ -137,6 +139,7 @@ impl Term {
             later: Vec::new(),
             held: None,
             close_asked: None,
+            sleep_asked: None,
             handover: None,
             driver: None,
             resizes: 0,

@@ -425,12 +425,12 @@ fn agent_tools() -> Value {
         },
         {
             "name": "control_agent",
-            "description": "Controls another agent, here or on another computer: action \"stop\" presses Escape in it to end its running turn (it keeps its session and waits for the next prompt); \"rename\" renames its workspace (or, with scope \"tab\", its tab) to name; \"set\" changes the model and/or effort of a running Claude session (typed as /model and /effort now if it is idle, otherwise when its turn ends) and keeps them across a takeover or resume; \"close\" asks the user in shellrunner to close it and does nothing until they confirm; only an agent you started yourself, or the Claude desktop app, is closed at once and its memory freed (its folder, branch and uncommitted files are never touched).",
+            "description": "Controls another agent, here or on another computer: action \"stop\" presses Escape in it to end its running turn (it keeps its session and waits for the next prompt); \"rename\" renames its workspace (or, with scope \"tab\", its tab) to name; \"set\" changes the model and/or effort of a running Claude session (typed as /model and /effort now if it is idle, otherwise when its turn ends) and keeps them across a takeover or resume; \"sleep\" ends its terminal to free memory but keeps the session, and a message, a click or remote access wakes it again; \"close\" asks the user in shellrunner to close it and does nothing until they confirm; only an agent you started yourself, or the Claude desktop app, is slept or closed at once and its memory freed (its folder, branch and uncommitted files are never touched).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "agent": {"type": "string", "description": "Agent id from list_agents"},
-                    "action": {"type": "string", "enum": ["stop", "rename", "close", "set"]},
+                    "action": {"type": "string", "enum": ["stop", "rename", "sleep", "close", "set"]},
                     "model": {"type": "string", "description": "For set: the model, e.g. sonnet or haiku"},
                     "effort": {"type": "string", "description": "For set: low, medium, high, xhigh or max"},
                     "name": {"type": "string", "description": "New name, for rename"},
