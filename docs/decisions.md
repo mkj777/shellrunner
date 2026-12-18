@@ -184,5 +184,5 @@
 - 2026-12-18 A main account is used last and keeps a reserve (default 25 percent of both windows); Codex takes over only where its own switch is on, as before, so there is no second Codex setting.
 - 2026-12-18 The Claude desktop app's account_limits answers in sentences, as its chat reads them aloud.
 - 2026-12-18 Model and effort of a running Claude session are changed by typing `/model` and `/effort` into it, after its turn if it works, and are put on every resume and takeover; Codex is left out for now.
-- 2026-12-18 An agent closes another one at once only with `by_user`, which it may set only when the user said so; otherwise the user is asked.
+- 2026-12-18 An agent closes another one at once only if it started it or is the Claude desktop app, judged by the host from the caller's process chain and not by an argument; everyone else asks the user. The chief setting comes with feat/chef.
 - 2026-12-18 A session started by another agent shows a quiet icon in the sidebar and `started_by` in `list_agents`, so the chief needs no letter in front of the name.

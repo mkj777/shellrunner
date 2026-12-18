@@ -324,13 +324,12 @@ fn agent_tools() -> Value {
         },
         {
             "name": "control_agent",
-            "description": "Controls another agent, here or on another computer: action \"stop\" presses Escape in it to end its running turn (it keeps its session and waits for the next prompt); \"rename\" renames its workspace (or, with scope \"tab\", its tab) to name; \"set\" changes the model and/or effort of a running Claude session (typed as /model and /effort now if it is idle, otherwise when its turn ends) and keeps them across a takeover or resume; \"close\" asks the user in shellrunner to close it and does nothing until they confirm, unless by_user is true: then it closes the agent at once and frees its memory (its folder, branch and uncommitted files are never touched).",
+            "description": "Controls another agent, here or on another computer: action \"stop\" presses Escape in it to end its running turn (it keeps its session and waits for the next prompt); \"rename\" renames its workspace (or, with scope \"tab\", its tab) to name; \"set\" changes the model and/or effort of a running Claude session (typed as /model and /effort now if it is idle, otherwise when its turn ends) and keeps them across a takeover or resume; \"close\" asks the user in shellrunner to close it and does nothing until they confirm; only an agent you started yourself, or the Claude desktop app, is closed at once and its memory freed (its folder, branch and uncommitted files are never touched).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "agent": {"type": "string", "description": "Agent id from list_agents"},
                     "action": {"type": "string", "enum": ["stop", "rename", "close", "set"]},
-                    "by_user": {"type": "boolean", "description": "For close: true only if the user told you to close this agent; it is then closed at once and its memory freed. Otherwise the user is asked."},
                     "model": {"type": "string", "description": "For set: the model, e.g. sonnet or haiku"},
                     "effort": {"type": "string", "description": "For set: low, medium, high, xhigh or max"},
                     "name": {"type": "string", "description": "New name, for rename"},
@@ -795,7 +794,8 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             };
             let done = ask_host(
                 "agents.control",
-                json!({"agent": agent, "action": args["action"], "name": args["name"], "scope": args["scope"], "model": args["model"], "effort": args["effort"], "by_user": args["by_user"]}),
+                json!({"agent": agent, "action": args["action"], "name": args["name"], "scope": args["scope"], "model": args["model"], "effort": args["effort"],
+                    "caller": if desktop() { "desktop" } else { me.as_str() }}),
             )?;
             serde_json::to_string_pretty(&done).map_err(|e| e.to_string())
         }
