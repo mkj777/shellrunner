@@ -236,7 +236,7 @@ async fn an_agent_is_started_on_another_computer_unless_it_takes_none() {
     let out = t.ha.tool(
         &t.pa,
         "start_agent",
-        json!({"computer": there, "folder": t.hb.work(), "task": "build the app"}),
+        json!({"computer": there, "folder": t.hb.work(), "task": "build the app", "subscribe": true}),
     );
     let new: Value = serde_json::from_str(&out).unwrap_or_else(|_| panic!("{out}"));
     let id = new["id"].as_str().unwrap();
@@ -265,4 +265,48 @@ async fn an_agent_is_started_on_another_computer_unless_it_takes_none() {
         .unwrap()
         .len();
     assert_eq!(before, after);
+}
+
+#[tokio::test]
+async fn an_agent_on_another_computer_can_be_watched_controlled_and_asked_for_details() {
+    let mut t = two_agents().await;
+    let there = remote(&list(&t.ha, &t.pa))["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let details: Value =
+        serde_json::from_str(&t.ha.tool(&t.pa, "agent_details", json!({"agent": there}))).unwrap();
+    assert!(
+        details["last_answer"]
+            .as_str()
+            .is_some_and(|a| a.contains("said-on-b")),
+        "{details}"
+    );
+
+    let watching =
+        t.ha.tool(&t.pa, "subscribe", json!({"agent": there, "repeat": true}));
+    assert!(watching.contains("repeat"), "{watching}");
+    let bad = t.ha.tool(
+        &t.pa,
+        "subscribe",
+        json!({"agent": there, "events": ["sleeping"]}),
+    );
+    assert!(bad.contains("Unknown event"), "{bad}");
+    let cancelled =
+        t.ha.tool(&t.pa, "subscribe", json!({"agent": there, "cancel": true}));
+    assert!(cancelled.contains("Unsubscribed"), "{cancelled}");
+
+    let renamed = t.ha.tool(
+        &t.pa,
+        "control_agent",
+        json!({"agent": there, "action": "rename", "name": "remote-renamed"}),
+    );
+    assert!(!renamed.contains("No such"), "{renamed}");
+    until(&mut t.b, "the new name", |s| {
+        s["workspaces"]
+            .as_array()
+            .is_some_and(|w| w.iter().any(|w| w["name"] == "remote-renamed"))
+    })
+    .await;
 }

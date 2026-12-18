@@ -191,6 +191,8 @@ pub struct Core {
     woken: HashSet<String>,
     /// When messages were last handed to a Claude's inbox socket, by terminal.
     posted: HashMap<String, f64>,
+    /// When agents wrote to each other, by sender and receiver.
+    sent: HashMap<(String, String), Vec<f64>>,
     /// The terminals the keeper held when the host started.
     held: HashMap<String, bool>,
     keeper_error: Option<String>,
@@ -250,6 +252,7 @@ impl Core {
             subs: Vec::new(),
             woken: HashSet::new(),
             posted: HashMap::new(),
+            sent: HashMap::new(),
             held: HashMap::new(),
             keeper_error: None,
             screens: handoff::take(),

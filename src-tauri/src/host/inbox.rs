@@ -42,7 +42,7 @@ pub fn envelope(id: &str, m: &Message, name: &str) -> String {
     .collect::<Vec<_>>()
     .join(", ");
     format!(
-        "<cross-session-message from=\"{from}\" from-name=\"{name}\">\n{text}\n\n({}, from the agent {} ({place}), not from the user. Answer with the shellrunner send_message tool, to: \"{}\".)\n</cross-session-message>",
+        "<cross-session-message from=\"{from}\" from-name=\"{name}\">\n{text}\n\n({}; agent {} ({place}), not the user. Reply: send_message to \"{}\")\n</cross-session-message>",
         marker(id),
         m.from,
         m.from
@@ -261,10 +261,10 @@ mod tests {
             "<cross-session-message from=\"%40mac/p-1\" from-name=\"api (Claude 2)\">\nhi"
         ));
         assert_eq!(e.matches("cross-session-message").count(), 2);
-        assert!(e.contains(
-            "shellrunner message 7, from the agent @mac/p-1 (Claude 2, ~/work), not from the user"
-        ));
-        assert!(e.contains("to: \"@mac/p-1\""));
+        assert!(
+            e.contains("shellrunner message 7; agent @mac/p-1 (Claude 2, ~/work), not the user")
+        );
+        assert!(e.contains("send_message to \"@mac/p-1\""));
     }
 
     #[test]

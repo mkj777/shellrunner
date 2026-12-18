@@ -279,6 +279,29 @@ impl Core {
         }
     }
 
+    /// Refuses a message when the two agents already wrote each other 10 times in 10 minutes.
+    fn guard_loop(&mut self, from: &str, to: &str) -> Result<(), String> {
+        const LIMIT: usize = 10;
+        let now = bus::now();
+        for log in self.sent.values_mut() {
+            log.retain(|t| now - t < 600.0);
+        }
+        self.sent.retain(|_, log| !log.is_empty());
+        let count = |s: &HashMap<(String, String), Vec<f64>>, a: &str, b: &str| {
+            s.get(&(a.to_string(), b.to_string())).map_or(0, Vec::len)
+        };
+        if count(&self.sent, from, to) >= LIMIT && count(&self.sent, to, from) >= LIMIT {
+            return Err(format!(
+                "You and {to} wrote each other {LIMIT} times in the last 10 minutes. Stop, and ask the user how to go on."
+            ));
+        }
+        self.sent
+            .entry((from.to_string(), to.to_string()))
+            .or_default()
+            .push(now);
+        Ok(())
+    }
+
     /// Puts a stamped message into the inbox of an agent on this computer.
     fn deliver_here(&mut self, params: &Value) -> Result<Value, String> {
         let message: Message =
@@ -292,6 +315,7 @@ impl Core {
         if agent.pane == message.from {
             return Err("That is you.".into());
         }
+        self.guard_loop(&message.from, to)?;
         let message = Message {
             workspace: None,
             ..message

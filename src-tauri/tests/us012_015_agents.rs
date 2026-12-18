@@ -306,7 +306,7 @@ async fn a_claude_gets_messages_on_its_inbox_socket_and_typed_only_if_they_never
         )),
         "{content}"
     );
-    assert!(content.contains("not from the user"), "{content}");
+    assert!(content.contains("not the user"), "{content}");
     std::fs::OpenOptions::new()
         .append(true)
         .open(&transcript)
