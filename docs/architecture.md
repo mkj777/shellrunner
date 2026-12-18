@@ -204,6 +204,29 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   `codex_result` returns the final message and new images. A job whose process is gone counts as
   finished.
 
+## Chef mode
+
+Four levels steer the work, each with its own place, tools and limits:
+
+| Level | Runs in | May | May not |
+| --- | --- | --- | --- |
+| User | everywhere | decides everything that leaves the computer | |
+| Chat session | Claude desktop app (voice, on the way with Remote Control), joined by the shellrunner MCP server | talk to the chef, list the open approvals, pass on the user's yes or no | code, start agents, approve on its own |
+| Chef | one terminal the user chose (Settings, Chef) | start, message, stop and rename agents, read their transcripts, list and deny approvals, hand results on | code, approve, pass its own work through the gate |
+| Workspace agents | terminals the chef starts, each in its own worktree and branch if asked | level 1 read: read and run commands that change nothing; level 2 build (default): edit files, run tests, commit locally | push, pull request, merge, tag, release, delete data, spend money, change credentials, send messages |
+| Subagents | inside an agent | what that agent may | more than their parent |
+
+The chat session listens to the user, the chef to the chat session, every other agent to the chef.
+
+- **State:** `settings.chef` holds `on`, the chosen terminal `tab` and `chat` (the Claude desktop app is entered as the chat session). The chef is `Core::chef()`: the mode is on and an agent runs in that terminal. Agents the chef or its agents start get a `Grant` (level, project, task); `level_args` writes `<data>/levels/<tab>.json` and starts Claude with `--settings` pointing at it: the level's permission rules on top of the user's own (`$defaults`, never `bypassPermissions`) and a PreToolUse hook `agent gate`. A level is changed in the window and restarts the agent.
+- **Gate:** `agent gate` reads the Bash command and asks the host (`approvals.gate`) only when `levels::gated` finds one that leaves the computer (`git push`, `gh pr`, `gh release`, `gh workflow`, `gh api` writes, secrets, auth and the like). The host answers allow for exactly an approved command, once, and deny otherwise, with a reason that tells the agent to continue with other work, end its turn and wait for the message.
+- **Approvals:** an agent reports a need with `request_approval` (action, exact commands, one sentence, state of the checks) or runs into the gate, which queues the command itself. Entries live in `<data>/approvals.json` (`host/approvals.rs`): id, agent, project, commands, reason, HEAD and newest check run when asked, state `open`, `approved`, `denied`, `done` or `expired`. The chef is woken once while some are open and lists them with `approvals`; the window shows them in Settings > Chef and a line in the sidebar.
+- **Who says yes:** the window (Approve, Deny, Approve all), a paired phone (`approvals.decide` is in the remote list) or the chat session's `approve` tool, which repeats the commands of each id and refuses any difference. The chef has no way to approve. The host decides who a caller is from the processes at the other end of its pipe, never from its parameters (`chef.rs`): a terminal is the one whose shell is a parent; the window is a connection outside any terminal whose program file equals the host's own and is not the helper; the Claude desktop app is a connection outside any terminal with a program of its installation (`WindowsApps\Claude_*`, `Claude.app`, `AnthropicClaude`) among its parents and counts only while `chat` is set. A local agent calling `chef.set` or `approvals.decide` on the socket is refused.
+- **Expiry:** an approval holds once and for exactly its commands. Each gate call compares the branch's HEAD (`git rev-parse`) and the newest check run (`gh run list`) with what they were when asked; a change, or a day without use, sets it `expired` and the agent has to ask again. Time never makes anything allowed.
+- **Messages:** the decision reaches the agent as a message from `shellrunner`; the sender of every message comes from the host (see Sender).
+- **Record:** every request, decision and command that ran is a line in `<data>/chef-record.json` (last 500), shown in Settings > Chef with who decided: `user`, `chef` or `rule`.
+- **Not part of it:** account order and limits for agents are the limits section's job.
+
 ## Limits
 
 The access token is read from `.credentials.json` (Claude; on macOS else from the Keychain) or

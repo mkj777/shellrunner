@@ -10,8 +10,22 @@ One window for many Claude Code and Codex sessions: workspaces in the sidebar, t
 - Terminals run in a background process: they keep running when the window closes or updates, and after a restart every agent session is resumed in its place
 - The limits of all your Claude Code and Codex accounts with their subscription (5-hour and 7-day, or monthly on a free plan) and a forecast for the week
 - Every Claude Code conversation can be resumed on every account; at a usage limit a session continues on another account you allowed to take over
-- Agents message each other across workspaces, read each other's transcripts and give Codex tasks such as images; a red number and a notification show when one needs you
+- Agents message each other across workspaces, read each other's transcripts and give Codex tasks such as images; a red number and a notification show when one needs you. In chef mode one session steers the others, and nothing they publish leaves your computer without your yes
 - Your computers use each other's terminals and compare their Claude Code and Codex setups; you choose whose version both get, delete on both, or keep them alike automatically
+
+```mermaid
+flowchart TD
+    U([You]) -->|voice or text| C[Chat session in Claude desktop]
+    C -->|shellrunner MCP| H[Chef session in shellrunner]
+    H -->|tasks| W[Workspace agents: read or build]
+    W --> S[Subagents]
+    W -->|"push, PR, merge, tag, release"| A[(Approval list)]
+    A --> H
+    H -->|explains| C
+    C -->|"your yes"| A
+    U -->|"or the button in the window or on the phone"| A
+    A -->|"one-time pass for exactly that command"| W
+```
 
 ## Installation
 
