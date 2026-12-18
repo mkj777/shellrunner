@@ -50,6 +50,14 @@ function global:prompt {
   }
   & $global:__shellrunnerPrompt
 }
+function global:claude {
+  $program = (Get-Command claude -CommandType Application,ExternalScript | Select-Object -First 1).Source
+  if ($env:SHELLRUNNER_MCP_CONFIG -and (Test-Path -LiteralPath $env:SHELLRUNNER_MCP_CONFIG) -and -not ($args -contains '--mcp-config')) {
+    & $program --strict-mcp-config --mcp-config $env:SHELLRUNNER_MCP_CONFIG @args
+  } else {
+    & $program @args
+  }
+}
 "#;
 
     fn encode(script: &str) -> String {
@@ -102,6 +110,13 @@ autoload -Uz add-zsh-hook
 add-zsh-hook precmd _shellrunner_cwd
 add-zsh-hook precmd _shellrunner_restore
 add-zsh-hook preexec _shellrunner_zsh
+claude() {
+  if [[ -n "$SHELLRUNNER_MCP_CONFIG" && -f "$SHELLRUNNER_MCP_CONFIG" && " $* " != *" --mcp-config "* ]]; then
+    command claude --strict-mcp-config --mcp-config "$SHELLRUNNER_MCP_CONFIG" "$@"
+  else
+    command claude "$@"
+  fi
+}
 "#;
 
     /// Moves the history file to the user's folder.

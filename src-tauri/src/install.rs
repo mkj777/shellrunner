@@ -648,27 +648,26 @@ fn config_of(home: &Path, account: &str) -> PathBuf {
 }
 
 /// The MCP servers of an account's own config (user scope) by name, for a lean agent: always
-/// shellrunner, and each of `names` that the account has.
-pub fn lean_mcp_servers(account: &str, names: &[String]) -> Result<Value, String> {
+/// shellrunner, and each of `names` that the account has. Those in `shared` point at the copy
+/// that the host runs once for all sessions.
+pub fn lean_mcp_servers(
+    account: &str,
+    names: &[String],
+    shared: &[String],
+) -> Result<Value, String> {
     let home = crate::paths::home().ok_or("The home folder is unknown")?;
     let config = read_obj(&config_of(&home, account))?.unwrap_or_default();
-    let all = &config["mcpServers"];
-    let mut servers = Map::new();
-    for name in std::iter::once("shellrunner").chain(names.iter().map(String::as_str)) {
-        if name == "shellrunner" && all.get(name).is_none() {
-            let command = helper_path().to_string_lossy().into_owned();
-            servers.insert(
-                name.into(),
-                json!({"type": "stdio", "command": command, "args": ["agent", "mcp"], "env": {}}),
-            );
-            continue;
-        }
-        let server = all.get(name).ok_or_else(|| {
-            format!("The account has no MCP server {name:?}; start_agent can take only servers of the account's own config")
-        })?;
-        servers.insert(name.into(), server.clone());
-    }
-    Ok(json!({"mcpServers": servers}))
+    let command = helper_path().to_string_lossy().into_owned();
+    let own = json!({"type": "stdio", "command": command, "args": ["agent", "mcp"], "env": {}});
+    crate::mcp::lean_servers(&config["mcpServers"], names, shared, own)
+}
+
+/// The names of the account's own MCP servers that can run once for all sessions.
+pub fn shareable_mcp(account: &str) -> Vec<String> {
+    crate::paths::home()
+        .and_then(|home| read_obj(&config_of(&home, account)).ok().flatten())
+        .map(|c| crate::mcp::stdio_names(&c["mcpServers"]))
+        .unwrap_or_default()
 }
 
 pub fn is_trusted(account: &str, folder: &str) -> bool {

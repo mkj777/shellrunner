@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { openDialog, showError, useApp } from "../../app/store";
 import { when } from "../../domain/limits";
 import { call } from "../../infra/host";
@@ -12,6 +13,10 @@ export function SharingSettings() {
   const { host } = useApp();
   if (!host) return null;
   const { sync, settings, members } = host;
+  const [servers, setServers] = useState<string[]>([]);
+  useEffect(() => {
+    call<string[]>("mcp.servers").then(setServers, () => setServers([]));
+  }, []);
   const computers = members.some((m) => m.kind === "computer");
   const status = sync.error ?? (sync.last ? `Last synced ${when(sync.last)}` : undefined);
   const notes = [
@@ -33,6 +38,17 @@ export function SharingSettings() {
         <SettingRow title="Agents of other computers" hint="May message and read the agents here">
           <Switch label="Agents of other computers" checked={settings.agentsFromOthers} onChange={(on) => call("agents.allow", { on }).catch(failed)} />
         </SettingRow>
+      </div>
+      <SectionLabel className="mt-5 mb-1">MCP servers</SectionLabel>
+      <div className="divide-y divide-line border-t border-line">
+        <SettingRow title="Lean terminals" hint="Claude in a terminal starts with the shellrunner server and the shared ones only. Applies to terminals opened from now on">
+          <Switch label="Lean terminals" checked={settings.leanMcp} onChange={(on) => call("mcp.lean", { on }).catch(failed)} />
+        </SettingRow>
+        {servers.map((name) => (
+          <SettingRow key={name} title={`Share ${name}`} hint="Runs once for all sessions that use the lean config instead of once per session">
+            <Switch label={`Share ${name}`} checked={settings.sharedMcp.includes(name)} onChange={(on) => call("mcp.share", { name, on }).catch(failed)} />
+          </SettingRow>
+        ))}
       </div>
       {notes.length > 0 && (
         <ul className="mt-3 mb-0 list-none divide-y divide-line border-t border-line p-0">

@@ -355,6 +355,8 @@ impl Core {
                 "consented": self.settings.consented,
                 "agentsFromOthers": self.settings.agents_from_others,
                 "awake": self.settings.awake,
+                "leanMcp": self.settings.lean_mcp,
+                "sharedMcp": self.settings.shared_mcp,
                 "mainAccount": self.settings.main_account,
                 "reserve": self.settings.reserve,
             },
@@ -893,6 +895,23 @@ impl Core {
             }
             "approvals.gate" | "approvals.request" | "approvals.list" | "approvals.confirm"
             | "approvals.deny" => self.agent_approvals(client, method, p),
+            "mcp.lean" => {
+                self.settings.lean_mcp = flag(p, "on");
+                self.save_settings();
+                ok
+            }
+            "mcp.share" => {
+                let name = text(p, "name")?.to_string();
+                self.settings.shared_mcp.retain(|n| n != &name);
+                if flag(p, "on") {
+                    self.settings.shared_mcp.push(name);
+                }
+                self.save_settings();
+                ok
+            }
+            "mcp.servers" => Ok(json!(crate::install::shareable_mcp(
+                &self.default_account()
+            ))),
             "agents.allow" => {
                 self.settings.agents_from_others = flag(p, "on");
                 self.save_settings();

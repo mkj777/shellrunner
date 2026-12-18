@@ -196,7 +196,7 @@ export interface State {
   usage: Record<string, Usage>;
   forecast: Forecast | null;
   remote: { enabled: boolean; address: string | null; error: string | null };
-  settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; mainAccount: string; reserve: number };
+  settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; leanMcp: boolean; sharedMcp: string[]; mainAccount: string; reserve: number };
   chef?: Chef;
   home: string;
   /** The name of this computer. */

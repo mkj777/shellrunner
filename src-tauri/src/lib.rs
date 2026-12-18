@@ -17,6 +17,7 @@ mod ipc;
 mod keeper;
 mod levels;
 mod limits;
+mod mcp;
 mod model;
 mod paths;
 pub mod peers;

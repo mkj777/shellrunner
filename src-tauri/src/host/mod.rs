@@ -357,6 +357,22 @@ impl Core {
             term.status = stale.status;
             term.status_at = stale.at;
         }
+        let lean: Vec<(String, String)> = if self.settings.lean_mcp {
+            let account = self.layout.tabs.get(id).map(|t| t.account.clone());
+            account
+                .filter(|a| !a.is_empty() && !a.starts_with(".codex"))
+                .and_then(|a| crate::mcp::terminal_config(&a, &self.settings.shared_mcp).ok())
+                .map(|file| {
+                    (
+                        "SHELLRUNNER_MCP_CONFIG".to_string(),
+                        file.to_string_lossy().into_owned(),
+                    )
+                })
+                .into_iter()
+                .collect()
+        } else {
+            Vec::new()
+        };
         let events = self.tx.clone();
         let name = id.to_string();
         let spawned = Pty::spawn(
@@ -367,7 +383,7 @@ impl Core {
                 config_dir: account.as_deref().map(std::path::Path::new),
                 pane: id,
                 bus: &self.bus.dir,
-                env: &[],
+                env: &lean,
             },
             move |event| {
                 let _ = events.send(Msg::Pty {
@@ -1114,6 +1130,7 @@ pub fn run() -> i32 {
     };
     runtime.spawn(server::serve(listener, tx.clone()));
     let handle = runtime.handle().clone();
+    crate::mcp::init(handle.clone());
     let core = Core::new(tx, handle);
     core.seed_recent();
     core.run(rx);

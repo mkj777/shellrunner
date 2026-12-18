@@ -617,7 +617,11 @@ impl Core {
             return Err("mcp and tools only apply to the lite profile".into());
         }
         let servers = if lite {
-            Some(crate::install::lean_mcp_servers(&account, &mcp)?)
+            Some(crate::install::lean_mcp_servers(
+                &account,
+                &mcp,
+                &self.settings.shared_mcp,
+            )?)
         } else {
             None
         };
@@ -713,6 +717,13 @@ impl Core {
             .terms
             .get_mut(&tab)
             .ok_or("The terminal did not start")?;
+        let line = if lite {
+            line
+        } else if cfg!(windows) {
+            format!("Remove-Item Env:SHELLRUNNER_MCP_CONFIG -ErrorAction Ignore; {line}")
+        } else {
+            format!("unset SHELLRUNNER_MCP_CONFIG; {line}")
+        };
         term.write(&line);
         term.enters.push(bus::now() + 0.2);
         let mut started = json!({"id": tab, "computer": here});

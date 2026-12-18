@@ -35,6 +35,10 @@ pub struct Settings {
     /// Empty for the system's name of this computer.
     pub computer_name: String,
     pub chef: Chef,
+    /// Whether Claude in a terminal that the user opens starts with the lean MCP config.
+    pub lean_mcp: bool,
+    /// Stdio servers that run once for all sessions.
+    pub shared_mcp: Vec<String>,
 }
 
 impl Default for Settings {
@@ -55,6 +59,8 @@ impl Default for Settings {
             agents_from_others: true,
             computer_name: String::new(),
             chef: Chef::default(),
+            lean_mcp: false,
+            shared_mcp: Vec::new(),
         }
     }
 }
