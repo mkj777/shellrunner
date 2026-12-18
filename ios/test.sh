@@ -23,29 +23,34 @@ unset SHELLRUNNER_PANE SHELLRUNNER_BUS CLAUDE_CONFIG_DIR CODEX_HOME
 export SHELLRUNNER_DATA="$root/data" SHELLRUNNER_HOME="$root/home" SHELLRUNNER_NO_PROFILE=1
 export SHELLRUNNER_REMOTE_BIND=127.0.0.1:47616 SHELLRUNNER_PEERS=127.0.0.1:47699 SHELLRUNNER_USAGE_URL=http://127.0.0.1:1/
 export SHELLRUNNER_CODEX_USAGE_URL=http://127.0.0.1:1/
-"$host" host >"$root/host.log" 2>&1 &
-pid=$!
 # A second computer in the group, so the app has one to choose.
-mkdir -p "$root/studio/data" "$root/studio/home"
 studio() {
   COMPUTERNAME=studio SHELLRUNNER_DATA="$root/studio/data" SHELLRUNNER_HOME="$root/studio/home" \
     SHELLRUNNER_REMOTE_BIND=127.0.0.1:47699 SHELLRUNNER_PEERS=127.0.0.1:47616 "$host" "$@"
 }
-studio host >"$root/studio.log" 2>&1 &
-second=$!
-trap '"$host" quit >/dev/null 2>&1 || true; studio quit >/dev/null 2>&1 || true
+pid=
+second=
+start_hosts() {
+  rm -rf "$root/data" "$root/studio" "$root/work"
+  mkdir -p "$root/data" "$root/work" "$root/studio/data" "$root/studio/home"
+  "$host" host >"$root/host.log" 2>&1 &
+  pid=$!
+  studio host >"$root/studio.log" 2>&1 &
+  second=$!
+}
+stop_hosts() {
+  "$host" quit >/dev/null 2>&1 || true
+  studio quit >/dev/null 2>&1 || true
   kill $pid $second 2>/dev/null || true
-  rm -rf "$root"' EXIT
+  wait $pid $second 2>/dev/null || true
+}
+trap 'stop_hosts; rm -rf "$root"' EXIT
 
-first=1
 # Once at the normal text size, once at the largest.
 for size in "" UICTContentSizeCategoryAccessibilityXXXL; do
-  if [ -n "$first" ]; then
-    invite=$(python3 -I invite.py "$("$host" endpoint)" "$(studio endpoint)" "$root/work")
-    first=
-  else
-    invite=$(python3 -I invite.py "$("$host" endpoint)" "$(studio endpoint)" "$root/work" again)
-  fi
+  stop_hosts
+  start_hosts
+  invite=$(python3 -I invite.py "$("$host" endpoint)" "$(studio endpoint)" "$root/work")
   rm -rf "$root/result.xcresult"
   xcrun simctl uninstall "$device" dev.shellrunner.ios >/dev/null 2>&1 || true
   TEST_RUNNER_PAIR_URL="$invite" TEST_RUNNER_WORK="$root/work" TEST_RUNNER_TEXT_SIZE="$size" \
