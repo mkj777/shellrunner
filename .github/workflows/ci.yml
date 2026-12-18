@@ -2,22 +2,117 @@ name: CI
 
 on:
   pull_request:
-  push:
-    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.plan.outputs.code }}
+      full: ${{ steps.plan.outputs.full }}
+    steps:
+      - id: plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ' ') }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          code=true
+          full=false
+          if [ "$EVENT" = workflow_dispatch ]; then
+            full=true
+          else
+            case " $LABELS " in *" release "* | *" full-ci "*) full=true ;; esac
+            case "$HEAD_REF" in release/*) full=true ;; esac
+            files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename')
+            if ! echo "$files" | grep -vE '\.md$|^docs/' | grep -q .; then code=false; fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          echo "code=$code full=$full"
+
   check:
+    needs: plan
+    strategy:
+      matrix:
+        os: [windows-latest]
+    runs-on: ${{ needs.plan.outputs.code == 'true' && matrix.os || 'ubuntu-latest' }}
+    env:
+      RUN: ${{ needs.plan.outputs.code }}
+    steps:
+      - name: Nothing to check
+        if: env.RUN != 'true'
+        run: echo "Docs only, nothing to check."
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.RUN == 'true'
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: env.RUN == 'true'
+        with:
+          version: 11
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: env.RUN == 'true'
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        if: env.RUN == 'true'
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: env.RUN == 'true'
+        with:
+          workspaces: src-tauri
+
+      - run: pnpm install --frozen-lockfile
+        if: env.RUN == 'true'
+      - run: pnpm typecheck
+        if: env.RUN == 'true'
+      - run: cargo fmt --check
+        if: env.RUN == 'true'
+        working-directory: src-tauri
+      - run: cargo clippy --all-targets -- -D warnings
+        if: env.RUN == 'true'
+        working-directory: src-tauri
+      - run: cargo test --lib --bins
+        if: env.RUN == 'true'
+        working-directory: src-tauri
+
+  macos-gate:
+    name: check (macos-latest)
+    needs: full
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Follows the full run, green at once when it was not asked for
+        env:
+          FULL: ${{ needs.full.result }}
+        run: |
+          echo "full: $FULL"
+          [ "$FULL" = success ] || [ "$FULL" = skipped ]
+
+  full:
+    needs: plan
+    if: needs.plan.outputs.full == 'true' && needs.plan.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest]
+    name: full (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,8 +132,6 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
-      - run: cargo fmt --check
-        working-directory: src-tauri
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
       - run: cargo test

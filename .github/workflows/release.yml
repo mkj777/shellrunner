@@ -134,18 +134,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: CI passed for this commit
+      - name: Full CI passed for this commit or its release PR
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          for ($i = 0; $i -lt 60; $i++) {
-            $runs = @(gh run list --repo $env:GITHUB_REPOSITORY --workflow ci.yml --commit $env:GITHUB_SHA --json status,conclusion | ConvertFrom-Json)
-            if ($runs | Where-Object conclusion -eq 'success') { exit 0 }
-            if ($runs.Count -gt 0 -and -not ($runs | Where-Object status -ne 'completed')) { throw "CI failed for $env:GITHUB_SHA" }
-            Start-Sleep -Seconds 20
+          $shas = @($env:GITHUB_SHA) + @(gh api "repos/$env:GITHUB_REPOSITORY/commits/$env:GITHUB_SHA" --jq '.parents[1:][].sha')
+          foreach ($sha in $shas) {
+            foreach ($run in @(gh run list --repo $env:GITHUB_REPOSITORY --workflow ci.yml --commit $sha --json databaseId,conclusion | ConvertFrom-Json)) {
+              if ($run.conclusion -ne 'success') { continue }
+              $jobs = @(gh run view $run.databaseId --repo $env:GITHUB_REPOSITORY --json jobs --jq '.jobs[] | select(.conclusion == "success") | .name')
+              if ($jobs -contains 'full (windows-latest)' -and $jobs -contains 'full (macos-latest)') { exit 0 }
+            }
           }
-          throw "No successful CI run for $env:GITHUB_SHA"
+          throw "No green full CI run for $env:GITHUB_SHA or the head of the merged release PR. Run CI by hand (workflow_dispatch) on the release branch, then run this job again."
 
       - name: Write latest.json from both builds
         shell: bash
@@ -187,3 +189,29 @@ jobs:
             Start-Sleep -Seconds 15
           }
           throw "latest.json does not serve $env:TAG. Rollback: turn the release back into a draft."
+
+  testflight:
+    needs: publish
+    if: vars.IOS_TESTFLIGHT == 'on'
+    runs-on: xcode-27
+    environment: release
+    env:
+      KEY_ID: ${{ secrets.APPLE_API_KEY }}
+      ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: brew install xcodegen
+      - name: Archive and upload to TestFlight
+        working-directory: ios
+        env:
+          KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          printf '%s' "$KEY" > "$RUNNER_TEMP/AuthKey.p8"
+          sign=(-allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8"
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER")
+          xcodegen generate
+          xcodebuild archive -project Shellrunner.xcodeproj -scheme Shellrunner \
+            -destination generic/platform=iOS -archivePath "$RUNNER_TEMP/app.xcarchive" \
+            MARKETING_VERSION="${GITHUB_REF_NAME#v}" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" "${sign[@]}"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/app.xcarchive" \
+            -exportOptionsPlist ExportOptions.plist -exportPath "$RUNNER_TEMP/export" "${sign[@]}"
