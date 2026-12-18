@@ -25,6 +25,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `host/chats.rs` | The conversation a client reads, pushed when it changes. |
 | `host/requests.rs` | The methods of the protocol and what another device of the group may call. |
 | `host/agents.rs` | Agent status, waiting marks, messages, handover, resume after a restart. |
+| `host/asleep.rs` | Agents that are not running: put to sleep at start and when idle for 4 hours, woken by a click, a message or remote access. |
 | `host/usage.rs` | Fetches and caches the limits. |
 | `host/remote.rs` | WebSocket server, codes, who is let in, keeping a Windows computer awake while remote control is on. |
 | `host/group.rs` | The device group: members, joining, leaving, keeping the list the same everywhere. |
@@ -34,8 +35,9 @@ the helper, `endpoint` prints the pipe or socket name.
 | `proto.rs` | The protocol between host and clients; its version. |
 | `bridge.rs` | The window's side: starts the host if needed and forwards messages and output on one channel, so their order holds. |
 | `spawn.rs` | Starts the host from its own copy, outside the window's process group and job. |
-| `autostart.rs` | Start at login: the `Run` registry key on Windows, a LaunchAgent on macOS. |
-| `tray.rs` | Windows: the tray icon where a closed window waits. |
+| `autostart.rs` | Start at login: the `Run` registry key on Windows starts the whole app with `--hidden` (the path the app notes in `app-path.txt`), a LaunchAgent starts the host on macOS. |
+| `firewall.rs` | Windows: the one inbound rule for remote control, created once through UAC. |
+| `tray.rs` | Windows: the tray icon where a closed window waits; the start at login lands in the same state. |
 | `window.rs`, `sleep.rs` | Windows: the hold the host keeps on computer and screen while the switch is on. macOS: the menu with Cmd+W for tabs; the switch that keeps the MacBook awake with its lid closed and its screen on (`pmset disablesleep` plus a detached `caffeinate -d -i`; it is the only thing that keeps a Mac awake, and an older caffeinate with fewer options is replaced). |
 | `term.rs` | A terminal: PowerShell (7, else 5) or a zsh login shell, with the variables of its account and the folder tracking. |
 | `screen.rs` | Headless terminal emulator and scrollback, to redraw a terminal on attach. |
@@ -112,10 +114,14 @@ stays blank for a moment and then draws the slow way, so only a terminal on scre
 repository, in `recent.json`; `recent.list` gives those that still exist.
 
 **Restore:** the layout, folders, names and each agent's session are saved as they change. After a
-reboot or a host restart each terminal starts in its folder; where an agent ran, the host types
-`claude --resume <id>`, `codex resume <id>` or `opencode --session <id>` without a prompt, with the
-same account. If the
-folder or transcript is gone, the terminal says why.
+reboot or a host restart plain terminals start in their folder; a terminal with an agent is not started but
+sleeps (visible in `list_agents` as `asleep`, with layout, session and transcript kept). It is resumed when a
+window focuses or attaches it, something types into it, or an agent sends it a message (the message waits
+until the agent is up). Then the host types `claude --resume <id>`, `codex resume <id>` (a Guardian review
+thread is replaced by its parent session) or `opencode --session <id>` without a prompt, with the same
+account. An idle agent that nobody watches goes back to sleep after 4 hours. If the folder or transcript
+is gone, the terminal says why. The processes a session carries (its MCP servers, shells and consoles) are
+what the Task Manager counts behind shellrunner, so sleeping sessions also shrink that number.
 
 **Waiting terminals:** a terminal is marked when its agent finishes a turn or hits a limit, when
 the title spinner stops and on bell, OSC 9 or OSC 777, unless a window is looking at it. Focus or input clears the mark.
@@ -249,7 +255,9 @@ Off by default. The host listens only on the computer's Tailscale address (port 
 that address is not there, it tries again every 30 seconds. Connections with an `Origin` header
 are rejected. A device of the group may list, attach, type, send, read the conversation and open and
 close terminals; phones cannot resize them or change settings. The connection is not encrypted beyond
-Tailscale itself.
+Tailscale itself. On Windows, turning it on creates once, through a UAC prompt, the inbound rule
+"shellrunner remote control" (TCP 47615, only `shellrunner-host.exe`, only 100.64.0.0/10, all profiles) and
+removes the block rules Windows made at its first prompt; later starts find the rule and ask nothing.
 
 ## Device group
 
