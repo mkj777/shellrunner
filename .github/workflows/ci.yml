@@ -3,8 +3,6 @@ name: CI
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -12,7 +10,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   plan:
@@ -34,10 +32,11 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
         run: |
           code=true
-          full=true
-          if [ "$EVENT" = pull_request ]; then
-            full=false
-            case " $LABELS " in *" ready "* | *" full-ci "*) full=true ;; esac
+          full=false
+          if [ "$EVENT" = workflow_dispatch ]; then
+            full=true
+          else
+            case " $LABELS " in *" release "* | *" full-ci "*) full=true ;; esac
             case "$HEAD_REF" in release/*) full=true ;; esac
             files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename')
             if ! echo "$files" | grep -vE '\.md$|^docs/' | grep -q .; then code=false; fi
@@ -49,62 +48,88 @@ jobs:
   check:
     needs: plan
     strategy:
-      fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ (matrix.os == 'windows-latest' && needs.plan.outputs.code == 'true' && 'windows-latest') || (matrix.os == 'macos-latest' && needs.plan.outputs.code == 'true' && needs.plan.outputs.full == 'true' && 'macos-latest') || 'ubuntu-latest' }}
+        os: [windows-latest]
+    runs-on: ${{ needs.plan.outputs.code == 'true' && matrix.os || 'ubuntu-latest' }}
     env:
-      RUN_FAST: ${{ needs.plan.outputs.code == 'true' && matrix.os == 'windows-latest' }}
-      RUN_FULL: ${{ needs.plan.outputs.code == 'true' && needs.plan.outputs.full == 'true' }}
+      RUN: ${{ needs.plan.outputs.code }}
     steps:
-      - name: Nothing to check on this runner
-        if: env.RUN_FAST != 'true' && env.RUN_FULL != 'true'
-        run: echo "Skipped (docs only, or the full run was not asked for with the label ready or full-ci)."
+      - name: Nothing to check
+        if: env.RUN != 'true'
+        run: echo "Docs only, nothing to check."
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: env.RUN_FAST == 'true' || env.RUN_FULL == 'true'
+        if: env.RUN == 'true'
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: env.RUN_FAST == 'true' || env.RUN_FULL == 'true'
+        if: env.RUN == 'true'
         with:
           version: 11
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: env.RUN_FAST == 'true' || env.RUN_FULL == 'true'
+        if: env.RUN == 'true'
         with:
           node-version: 24
           cache: pnpm
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        if: env.RUN_FAST == 'true' || env.RUN_FULL == 'true'
+        if: env.RUN == 'true'
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: env.RUN_FAST == 'true' || env.RUN_FULL == 'true'
+        if: env.RUN == 'true'
         with:
           workspaces: src-tauri
 
       - run: pnpm install --frozen-lockfile
-        if: env.RUN_FAST == 'true' || env.RUN_FULL == 'true'
+        if: env.RUN == 'true'
       - run: pnpm typecheck
-        if: env.RUN_FAST == 'true' || env.RUN_FULL == 'true'
+        if: env.RUN == 'true'
       - run: cargo fmt --check
-        if: env.RUN_FAST == 'true' || env.RUN_FULL == 'true'
+        if: env.RUN == 'true'
         working-directory: src-tauri
       - run: cargo clippy --all-targets -- -D warnings
-        if: env.RUN_FAST == 'true' || env.RUN_FULL == 'true'
+        if: env.RUN == 'true'
         working-directory: src-tauri
       - run: cargo test --lib --bins
-        if: env.RUN_FAST == 'true' && env.RUN_FULL != 'true'
+        if: env.RUN == 'true'
+        working-directory: src-tauri
+
+  full:
+    needs: plan
+    if: needs.plan.outputs.full == 'true' && needs.plan.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    name: full (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
       - run: cargo test
-        if: env.RUN_FULL == 'true'
         working-directory: src-tauri
       - name: Open the debug port of the elevated window
-        if: env.RUN_FULL == 'true' && runner.os == 'Windows'
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
           New-Item $key -Force | Out-Null
           Set-ItemProperty $key -Name shellrunner.exe -Value '--remote-debugging-port=9333'
       - run: pnpm e2e
-        if: env.RUN_FULL == 'true' && runner.os == 'Windows'
+        if: runner.os == 'Windows'
       - run: pnpm tauri build --no-bundle
-        if: env.RUN_FULL == 'true'

@@ -375,19 +375,20 @@ delete the release or turn it back into a draft; the previous one then counts as
 
 How a release runs: the version is raised in the release PR itself (`release/<version>`, in
 `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`), with no separate version PR.
-That PR gets the full CI by its branch name. After it is merged, the push to `main` runs the full
-CI again; once it is green, tag the merge commit `v<version>`. The tag only builds and publishes
-(no tests again) and waits for that green run of the same commit.
+That PR runs the full CI (branch name `release/*`). After it is merged nothing runs on `main`; tag the
+merge commit `v<version>`. The tag only builds and publishes, no tests again; the publish job
+checks that the full CI was green for the tagged commit or the release PR's head (its parent). The
+`testflight` job follows the published desktop release, so all three go out together.
 
 ## CI
 
 `.github/workflows/ci.yml` starts with a `plan` job. On a PR it reads the changed files and the
-labels: a change of only `*.md` or `docs/` runs nothing heavy (the required checks stay green on a
-light runner). Every push to a PR runs the fast checks on Windows (typecheck, `cargo fmt --check`,
-clippy, `cargo test --lib --bins`, with caches). The full run (all `cargo test`, e2e, Windows and
-macOS build, iOS checks in `ios.yml`) starts with the label `ready` or `full-ci`, for a `release/*`
-branch, on a push to `main` and by `workflow_dispatch`. The required checks are `check (windows-latest)`
-and `check (macos-latest)`; their names stay. A new push cancels the older run of the same PR.
+labels: a change of only `*.md` or `docs/` runs nothing heavy. Every push to a PR runs one fast job,
+`check (windows-latest)`, the only required check: typecheck, `cargo fmt --check`, clippy and
+`cargo test --lib --bins`, with caches; a new push cancels the older run. The full run (job `full`
+on Windows and macOS: all `cargo test`, e2e, build; plus the iOS checks in `ios.yml`) starts only for
+a branch `release/*`, with the label `release` or `full-ci`, or by `workflow_dispatch`. Nothing
+runs after a merge to `main`. Tests that fail without a code change do not belong in the fast job.
 
 ## Permissions
 
