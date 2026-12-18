@@ -332,8 +332,9 @@ a link that was silent for 8 seconds.
 Not there yet: the computers have no method that takes a phone's push address and notification key,
 so no notification is sent and the app does not ask for permission; it comes with the relay.
 
-A tag `v<version>` also starts `.github/workflows/ios-release.yml`, which uploads a build to
-TestFlight once the repository variable `IOS_TESTFLIGHT` is `on`. That needs an app record for
+The last job of `release.yml` (`testflight`) uploads a build to TestFlight once the repository
+variable `IOS_TESTFLIGHT` is `on`; it runs only after the Windows and macOS builds passed and the
+release is published, so the phone never gets a version before the desktop. That needs an app record for
 `dev.shellrunner.ios` in App Store Connect and an API key that may sign in the cloud. Rollback:
 expire the build in TestFlight; testers can install the previous one.
 
@@ -371,6 +372,22 @@ matches the version, build the Windows installer and the universal macOS app sid
 smoke test, wait until CI passed for this commit, write `latest.json` once from both signatures
 (`scripts/latest-json.mjs`), publish, then check that `releases/latest/download/latest.json` serves the new version. Rollback:
 delete the release or turn it back into a draft; the previous one then counts as `latest`.
+
+How a release runs: the version is raised in the release PR itself (`release/<version>`, in
+`package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`), with no separate version PR.
+That PR gets the full CI by its branch name. After it is merged, the push to `main` runs the full
+CI again; once it is green, tag the merge commit `v<version>`. The tag only builds and publishes
+(no tests again) and waits for that green run of the same commit.
+
+## CI
+
+`.github/workflows/ci.yml` starts with a `plan` job. On a PR it reads the changed files and the
+labels: a change of only `*.md` or `docs/` runs nothing heavy (the required checks stay green on a
+light runner). Every push to a PR runs the fast checks on Windows (typecheck, `cargo fmt --check`,
+clippy, `cargo test --lib --bins`, with caches). The full run (all `cargo test`, e2e, Windows and
+macOS build, iOS checks in `ios.yml`) starts with the label `ready` or `full-ci`, for a `release/*`
+branch, on a push to `main` and by `workflow_dispatch`. The required checks are `check (windows-latest)`
+and `check (macos-latest)`; their names stay. A new push cancels the older run of the same PR.
 
 ## Permissions
 
