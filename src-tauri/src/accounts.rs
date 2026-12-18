@@ -62,7 +62,7 @@ fn keychain_service(config_dir: &Path) -> String {
 /// The stored login, or an empty text if `secret` is off and there is one.
 #[cfg(target_os = "macos")]
 fn keychain(config_dir: &Path, secret: bool) -> Option<String> {
-    let mut command = std::process::Command::new("/usr/bin/security");
+    let mut command = crate::proc::command("/usr/bin/security");
     command.args(["find-generic-password", "-s", &keychain_service(config_dir)]);
     if secret {
         command.arg("-w");

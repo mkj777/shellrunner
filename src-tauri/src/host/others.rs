@@ -46,7 +46,7 @@ fn valid_model(m: &str) -> bool {
 /// Adds a git worktree on a new branch next to the repository of `folder`; never touches an existing one.
 fn new_worktree(folder: &str, branch: &str) -> Result<String, String> {
     let git = |args: &[&str]| {
-        std::process::Command::new("git")
+        crate::proc::command("git")
             .args([
                 "-c",
                 "core.hooksPath=/dev/null",

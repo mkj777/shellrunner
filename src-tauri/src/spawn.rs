@@ -26,7 +26,7 @@ pub fn keeper_path() -> PathBuf {
 
 #[cfg(unix)]
 fn command(program: &Path, mode: &str) -> Command {
-    let mut cmd = Command::new(program);
+    let mut cmd = crate::proc::command(program);
     cmd.arg(mode)
         .env_remove("SHELLRUNNER_PANE")
         .env_remove("SHELLRUNNER_BUS")

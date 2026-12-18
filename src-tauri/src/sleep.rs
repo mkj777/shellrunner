@@ -20,7 +20,7 @@ fn holder() -> Option<(u32, String)> {
         .trim()
         .parse()
         .ok()?;
-    let out = std::process::Command::new("/bin/ps")
+    let out = crate::proc::command("/bin/ps")
         .args(["-p", &pid.to_string(), "-o", "command="])
         .output()
         .ok()?;
@@ -50,11 +50,11 @@ fn hold_screen() {
         if holds_all(&command) {
             return;
         }
-        let _ = std::process::Command::new("/bin/kill")
+        let _ = crate::proc::command("/bin/kill")
             .arg(pid.to_string())
             .output();
     }
-    let child = std::process::Command::new("/usr/bin/caffeinate")
+    let child = crate::proc::command("/usr/bin/caffeinate")
         .args(CAFFEINATE)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -70,7 +70,7 @@ fn hold_screen() {
 fn release_screen() {
     let _one = HOLDING.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((pid, _)) = holder() {
-        let _ = std::process::Command::new("/bin/kill")
+        let _ = crate::proc::command("/bin/kill")
             .arg(pid.to_string())
             .output();
     }
@@ -79,7 +79,7 @@ fn release_screen() {
 
 #[cfg(target_os = "macos")]
 fn read() -> Result<bool, String> {
-    let out = std::process::Command::new("/usr/sbin/ioreg")
+    let out = crate::proc::command("/usr/sbin/ioreg")
         .args(["-r", "-c", "IOPMrootDomain", "-d", "1"])
         .output()
         .map_err(|e| e.to_string())?;
@@ -99,7 +99,7 @@ fn write(on: bool) -> Result<(), String> {
         "do shell script \"/usr/bin/pmset -a disablesleep {}\" with administrator privileges",
         u8::from(on)
     );
-    let out = std::process::Command::new("/usr/bin/osascript")
+    let out = crate::proc::command("/usr/bin/osascript")
         .args(["-e", &script])
         .output()
         .map_err(|e| e.to_string())?;

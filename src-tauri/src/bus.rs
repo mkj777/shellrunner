@@ -499,7 +499,7 @@ pub fn processes() -> Vec<(u32, u32, String)> {
 
 #[cfg(not(windows))]
 pub fn processes() -> Vec<(u32, u32, String)> {
-    let Ok(out) = std::process::Command::new("ps")
+    let Ok(out) = crate::proc::command("ps")
         .args(["-axo", "pid=,ppid=,comm="])
         .output()
     else {
