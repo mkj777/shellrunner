@@ -60,6 +60,9 @@ export interface Tab {
   switching?: string | null;
   /** Until when a prompt waits for the limit to end, in seconds. */
   held?: number | null;
+  closeAsked?: number | null;
+  /** The workspace of the agent that started it. */
+  startedBy?: string | null;
   size: [number, number] | null;
   /** The other computer it runs on; none for this one. */
   peer?: string;
@@ -83,6 +86,8 @@ export interface Workspace {
   repos?: string[];
   /** When someone or an agent last worked in it, in seconds. */
   used?: number | null;
+  /** The workspace of the agent that started it, if an agent did. */
+  startedBy?: string | null;
   peer?: string;
 }
 
@@ -151,7 +156,7 @@ export interface State {
   usage: Record<string, Usage>;
   forecast: Forecast | null;
   remote: { enabled: boolean; address: string | null; error: string | null };
-  settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean };
+  settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; mainAccount: string; reserve: number };
   home: string;
   /** The name of this computer. */
   computer?: string;

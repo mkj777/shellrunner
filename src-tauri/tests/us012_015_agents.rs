@@ -567,3 +567,89 @@ async fn a_new_agent_gets_the_trust_another_account_has_for_the_folder() {
     let id = new["id"].as_str().unwrap().to_string();
     assert_eq!(state(&mut c).await["tabs"][&id]["waiting"], true);
 }
+
+#[tokio::test]
+async fn a_new_agent_can_get_its_own_worktree_and_never_overwrites_one() {
+    let mut h = two_accounts();
+    h.run();
+    let mut c = h.connect().await;
+    consent(&mut c).await;
+    let (_, a) = claude_in(&h, &mut c).await;
+    let repo = h.work().join("app");
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    git(&["init", "-q", "-b", "main"]);
+    let hook = repo.join(".git").join("hooks").join("post-checkout");
+    let marker = h.work().join("hook-ran");
+    std::fs::write(
+        &hook,
+        format!(
+            "#!/bin/sh\ntouch \"{}\"\n",
+            marker.to_string_lossy().replace('\\', "/")
+        ),
+    )
+    .unwrap();
+    std::fs::write(repo.join("a.txt"), "a").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "first"]);
+    std::fs::write(repo.join("a.txt"), "unsaved").unwrap();
+
+    let untrusted = h.tool(
+        &a,
+        "start_agent",
+        json!({"task": "work apart", "folder": repo, "worktree": "feat/apart", "name": "apart"}),
+    );
+    assert!(untrusted.contains("does not trust"), "{untrusted}");
+    assert!(git(&["branch", "--list", "feat/apart"]).is_empty());
+    let key = h.work().to_string_lossy().replace('\\', "/");
+    std::fs::write(
+        h.home().join(".claude.json"),
+        json!({"projects": {key.as_str(): {"hasTrustDialogAccepted": true}}}).to_string(),
+    )
+    .unwrap();
+    let out = h.tool(
+        &a,
+        "start_agent",
+        json!({"task": "work apart", "folder": repo, "worktree": "feat/apart", "name": "apart"}),
+    );
+    let new: Value = serde_json::from_str(&out).unwrap_or_else(|_| panic!("{out}"));
+    let id = new["id"].as_str().unwrap().to_string();
+    until(&mut c, "the new agent", |s| {
+        s["tabs"][&id]["agent"] == "claude"
+    })
+    .await;
+    let calls = started(&h);
+    let cwd = calls[0]["cwd"].as_str().unwrap().replace('\\', "/");
+    assert!(cwd.ends_with("app.worktrees/feat-apart"), "{cwd}");
+    assert_eq!(git(&["rev-parse", "--abbrev-ref", "HEAD"]), "main");
+    assert_eq!(
+        std::fs::read_to_string(repo.join("a.txt")).unwrap(),
+        "unsaved"
+    );
+    assert!(git(&["branch", "--list", "feat/apart"]).contains("feat/apart"));
+    assert!(!marker.exists(), "a hook of the repository must not run");
+
+    for args in [
+        json!({"task": "x", "folder": repo, "worktree": "feat/apart"}),
+        json!({"task": "x", "folder": repo, "worktree": "main"}),
+        json!({"task": "x", "folder": repo, "worktree": "no good"}),
+        json!({"task": "x", "folder": h.work(), "worktree": "other"}),
+    ] {
+        let out = h.tool(&a, "start_agent", args);
+        assert!(
+            out.contains("exists") || out.contains("not a valid") || out.contains("not in a git"),
+            "{out}"
+        );
+    }
+    assert_eq!(started(&h).len(), 1);
+}

@@ -37,6 +37,18 @@ pub struct PaneState {
     pub note: Option<String>,
     pub at: f64,
     pub pid: Option<u32>,
+    /// What a status of `asking` waits for: `permission`, `question` or `unknown`.
+    pub asks: Option<String>,
+    /// When the status last changed.
+    pub since: Option<f64>,
+    /// What the limits looked like when an agent was last told them.
+    pub limits_key: Option<String>,
+    /// The model of a Claude session, as it reports it or as shellrunner set it.
+    pub model: Option<String>,
+    /// The effort shellrunner started or set; Claude does not report it.
+    pub effort: Option<String>,
+    /// The workspace of the agent that started this one with `start_agent`.
+    pub started_by: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]

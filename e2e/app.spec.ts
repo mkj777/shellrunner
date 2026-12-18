@@ -244,6 +244,21 @@ test("a prompt held for a limit says when it is sent", async () => {
   await expect(page().locator("[data-held]").getByRole("button", { name: "Cancel" })).toBeVisible();
 });
 
+test("another agent asking to close a terminal needs the user's answer", async () => {
+  const tab = await app.focused();
+  await expect(page().locator("[data-close-asked]")).toHaveCount(0);
+  await expect(async () => {
+    await page().evaluate((t) => {
+      (window as any).__shellrunnerTest.state().tabs[t].closeAsked = Date.now() / 1000;
+    }, tab);
+    await items().last().click({ button: "right" });
+    await page().keyboard.press("Escape");
+    await expect(page().locator("[data-close-asked]")).toContainText("Another agent asks to close this one", { timeout: 1_000 });
+  }).toPass();
+  await expect(page().locator("[data-close-asked]").getByRole("button", { name: "Close" })).toBeVisible();
+  await expect(page().locator("[data-close-asked]").getByRole("button", { name: "Keep" })).toBeVisible();
+});
+
 test("a workspace names the GitHub repository it is in", async () => {
   const repo = join(app.root, "repo");
   mkdirSync(join(repo, ".git"), { recursive: true });
@@ -405,6 +420,22 @@ test("accounts can be renamed, hidden and added", async () => {
   await dialog().getByRole("button", { name: "Add and log in" }).click();
   await expect(item(/^\s*Work\s*$/)).toHaveAttribute("data-active");
   await app.expectScreen(await app.focused(), "FAKE CLAUDE");
+});
+
+test("a main account can be chosen and keeps a reserve", async () => {
+  await page().getByRole("button", { name: "Settings" }).click();
+  await settingsTab("Accounts");
+  await expect(dialog().getByRole("combobox", { name: "Reserve" })).toHaveCount(0);
+  await dialog().getByRole("combobox", { name: "Main account" }).click();
+  await page().getByRole("option", { name: "Claude 1" }).click();
+  await expect(dialog().getByRole("combobox", { name: "Reserve" })).toContainText("25 %");
+  await dialog().getByRole("combobox", { name: "Reserve" }).click();
+  await page().getByRole("option", { name: "10 %" }).click();
+  await expect(dialog().getByRole("combobox", { name: "Reserve" })).toContainText("10 %");
+  await dialog().getByRole("combobox", { name: "Main account" }).click();
+  await page().getByRole("option", { name: "None" }).click();
+  await expect(dialog().getByRole("combobox", { name: "Reserve" })).toHaveCount(0);
+  await page().keyboard.press("Escape");
 });
 
 test("another Codex account is added and logs in with its own folder", async () => {

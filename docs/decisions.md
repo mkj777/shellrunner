@@ -171,3 +171,19 @@
 - 2026-12-16 The Claude desktop app is reached through the same MCP helper, started with `SHELLRUNNER_DESKTOP=1` so it needs no terminal; it cannot be messaged back and reads transcripts instead, and cannot hand over.
 - 2026-12-16 An Enter is held only where a prompt is: text in Claude's input box (menus and dialogs have none) or keys typed into Codex; the settings write to every folder of the Claude desktop app that exists, as a packaged install keeps its own.
 - 2026-12-16 A message for Codex is typed only into its input box shown empty on the screen and its Enter waits while none shows, because typed into an open approval it answered the approval.
+
+- 2026-12-16 Subscriptions are in memory and one-shot by default; the turn a subscription message starts is not reported back, which is what stops two agents that watch each other.
+- 2026-12-16 An agent can stop, rename and ask to close another one, but only the user closes: the request shows Close and Keep in the window and nothing else touches the agent's folder.
+- 2026-12-16 `start_agent` with a worktree makes a new branch next to the repository and fails on an existing branch or folder instead of reusing it.
+- 2026-12-16 What an agent waits for comes from Claude's Notification hook only; Codex says nothing, so list_agents leaves it unknown instead of guessing.
+- 2026-12-18 Agents get the limits as one line per account at the start and later only when a threshold (50, 75, 90, 100 %), a reset or the weekly forecast changed; the line is for planning, not an alarm.
+- 2026-12-18 `account_limits` answers the Claude desktop app with sentences for reading aloud and everyone else with JSON, never with a token.
+- 2026-12-18 The main account is used last and keeps a reserve (default 25 %) in the 5-hour and the weekly window; Codex takes over only where the user turned it on.
+- 2026-12-18 `start_agent` runs `--model sonnet --effort medium` unless the caller says otherwise; the names are checked, not trusted, because they reach a command line.
+
+- 2026-12-18 Agents learn the limits by one line at session start and again only when a bucket (50, 75, 90, 100 percent), a reset or the forecast changes, at their next prompt; nothing wakes an idle agent for it.
+- 2026-12-18 A main account is used last and keeps a reserve (default 25 percent of both windows); Codex takes over only where its own switch is on, as before, so there is no second Codex setting.
+- 2026-12-18 The Claude desktop app's account_limits answers in sentences, as its chat reads them aloud.
+- 2026-12-18 Model and effort of a running Claude session are changed by typing `/model` and `/effort` into it, after its turn if it works, and are put on every resume and takeover; Codex is left out for now.
+- 2026-12-18 An agent closes another one at once only with `by_user`, which it may set only when the user said so; otherwise the user is asked.
+- 2026-12-18 A session started by another agent shows a quiet icon in the sidebar and `started_by` in `list_agents`, so the chief needs no letter in front of the name.

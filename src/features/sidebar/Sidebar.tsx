@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, PanelLeft, Pin, Plus, Settings, X } from "lucide";
+import { ChevronDown, ChevronRight, CornerDownRight, PanelLeft, Pin, Plus, Settings, X } from "lucide";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
   activate,
@@ -153,6 +153,13 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: (e: React.Pointe
         <span data-used className="shrink-0 self-start pt-1.5 font-mono text-micro font-normal text-ink-faint">
           {age(ws.used)}
         </span>
+      )}
+      {ws.startedBy && (
+        <Tip label={`Started by ${ws.startedBy}`} side="right">
+          <span data-started-by role="img" aria-label={`Started by ${ws.startedBy}`} className="text-ink-faint">
+            <Icon node={CornerDownRight} size={12} />
+          </span>
+        </Tip>
       )}
       {ws.pinned && (
         <span data-pinned role="img" aria-label="Pinned" className="text-ink-muted">

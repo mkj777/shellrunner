@@ -151,11 +151,25 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   typed line waits while no input box shows.
 - **Starting agents:** `start_agent` asks the host (`agents.start`, on another computer
   `peer.start`), which opens a workspace, puts the task into the new pane's inbox and runs
-  `claude '[shellrunner] New task from …'`. It starts nothing without the hooks. Trust in the folder is taken over from another
+  `claude '[shellrunner] New task from …' --model sonnet --effort medium` (the defaults; `model` and `effort` of the tool replace them). It starts nothing without the hooks. Trust in the folder is taken over from another
   account; if none has it, the answer says so and the terminal is marked as waiting.
 - **MCP tools:** `list_agents`, `start_agent`, `send_message`, `read_messages`, `read_agent_transcript`,
-  `hand_over`, `codex_start`, `codex_result`.
+  `hand_over`, `codex_start`, `codex_result`, `subscribe`, `agent_details`, `account_limits`,
+  `control_agent`.
+- **Orchestration:** the `Notification` hook sets a pane to `asking` with `asks` (permission, question) and
+  every status change carries `since`. `host/subs.rs` keeps subscriptions in memory; a status change in
+  `agents.rs` sends the watcher a message (`bus.send`, or `peer.deliver` to another computer). A turn that
+  such a message started is not reported to the watcher's own subscribers. `control_agent` goes through
+  `agents.control` / `peer.control`; closing only sets `closeAsked`, the window's Close button does it.
+  `start_agent` with `worktree` runs `git worktree add -b` next to the repository.
   Started with `SHELLRUNNER_DESKTOP=1` (the entry the settings add to the Claude desktop app) it needs no terminal, is the pane `claude-desktop` and has no `hand_over`.
+- **Limits for agents:** `host/brief.rs` builds one line per account (percent used and time to reset of the 5-hour and weekly window, when the week runs out at this pace) for the `limits.brief` request. The agent hook puts it into the context at `SessionStart` and at `UserPromptSubmit` only when its key changed (a threshold of 50/75/90/100 %, a reset, a forecast); the key is kept in the pane state. `account_limits` called from the Claude desktop app answers with sentences meant to be read aloud, from anyone else with the full JSON. Neither shows a token.
+- **Account order:** settings `main_account` and `reserve` (default 25 %). `pick` takes the account with the most room among the others, the main account only while it is below `100 - reserve` percent in the 5-hour and the weekly window, and Codex last, only where the user turned "takes over" on. `account_for` applies the same order to `start_agent` without an account.
+- **Limits for agents:** `host/brief.rs` makes one line (about 30 tokens per account) and a key from the usage buckets; the
+  hook adds the line at `SessionStart` and before a prompt only when the key differs from `limits_key` in the pane's state.
+  `pick` orders other Claude accounts, then the main one (only above `reserve` in both windows), then Codex.
+- **Model and effort:** the pane state carries `model` (the hook's `model` field, or what shellrunner set) and `effort` (only what shellrunner started or set); `list_agents` shows both for Claude agents. `control_agent` with `set` types `/model` and `/effort` through `Term.typed` at once into an idle agent, or keeps them in `Term.later` until the turn ends. Resume and takeover add `--model`/`--effort` to the `claude --resume` line. `close` with `by_user` drops the tab and kills its terminal, which frees the agent's memory; without it the user is asked as before.
+- **Sub-sessions:** `start_agent` stores the starter's workspace name as `started_by` in the tab (layout, so it survives a restart) and in the pane state; `list_agents` shows it, the sidebar marks the workspace with a small arrow icon whose tooltip names the starter.
 - **Held prompts:** `term.input` and `term.send` keep an Enter back (`host/hold.rs`) while the agent's account is full (`limits::full_until`) and `pick` finds no account to take over; the tab state carries `held` until the reset plus a margin, then the host presses Enter.
 - **Agents of other computers:** the helper asks its own host (`agents.list`, `agents.send`,
   `agents.read`), which asks the other computers of the group (`peer.agents`, `peer.deliver`,
