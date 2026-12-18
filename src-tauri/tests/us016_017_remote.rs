@@ -427,7 +427,7 @@ async fn a_phone_gets_the_conversation_and_the_questions_on_screen() {
     type_line(
         &mut c,
         &tab,
-        "cls; 'Do you want to proceed?'; \"$([char]0x276F) 1. Yes\"; '  2. No'",
+        "cls; 'Do you want to proceed?'; \"$([char]0x276F) 1. Yes\"; '  2. No'; Read-Host",
     )
     .await;
     let end = std::time::Instant::now() + Duration::from_secs(20);

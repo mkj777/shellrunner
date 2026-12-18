@@ -170,7 +170,10 @@ fn choice(line: &str) -> Option<(bool, &str, &str)> {
 
 /// Whether output follows the choices, so the menu was answered and only remains on the screen.
 fn answered(lines: &[&str], marked: usize) -> bool {
-    let last = lines.iter().rposition(|l| choice(l).is_some()).unwrap_or(marked);
+    let last = lines
+        .iter()
+        .rposition(|l| choice(l).is_some())
+        .unwrap_or(marked);
     let mut described = true;
     for line in &lines[last + 1..] {
         let plain = unframe(line);
@@ -183,7 +186,16 @@ fn answered(lines: &[&str], marked: usize) -> bool {
             continue;
         }
         described = false;
-        let hint = ["Esc", "esc", "Enter", "Tab", "↑", "↓", "to cancel", "to select"];
+        let hint = [
+            "Esc",
+            "esc",
+            "Enter",
+            "Tab",
+            "↑",
+            "↓",
+            "to cancel",
+            "to select",
+        ];
         if !hint.iter().any(|h| plain.contains(h)) {
             return true;
         }
