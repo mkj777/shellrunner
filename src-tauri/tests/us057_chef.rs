@@ -180,10 +180,12 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
         .contains("granted by the user"));
     std::fs::write(repo.join("a.txt"), "b").unwrap();
     git(&repo, &["commit", "-q", "-am", "second"]);
+    type_line(&mut c, &worker, "run git push origin feat/x").await;
+    expect_text(&mut c, &worker, "RAN: git push origin feat/x").await;
     type_line(&mut c, &worker, "run git push origin main").await;
-    expect_text(&mut c, &worker, "BLOCKED").await;
-    until(&mut c, "the stale approval", |s| {
-        state_of(s, "A1") == "expired"
+    expect_text(&mut c, &worker, "RAN: git push origin main").await;
+    until(&mut c, "the approval kept after a new commit", |s| {
+        state_of(s, "A1") == "done"
     })
     .await;
 
@@ -213,6 +215,18 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
         json!({"action": "Merge and release", "commands": ["gh pr merge 1 --squash", "gh release create v1"], "reason": "done", "ci": "green"}),
     );
     assert!(asked.contains("A4"), "{asked}");
+    let ask = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}});
+    let told = h.helper(&["mcp"], &worker, &format!("{ask}\n"));
+    assert!(told.contains("CHEF SESSION"), "{told}");
+    let own = h.helper(&["mcp"], &chef, &format!("{ask}\n"));
+    assert!(!own.contains("CHEF SESSION"), "{own}");
+    h.tool(
+        &chef,
+        "send_message",
+        json!({"to": worker, "message": "hello"}),
+    );
+    let got = h.tool(&worker, "read_messages", json!({}));
+    assert!(got.contains("CHEF SESSION"), "{got}");
     let reader = start(
         &h,
         &chef,

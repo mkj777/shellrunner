@@ -22,8 +22,9 @@ pub fn does(level: u8) -> &'static str {
 }
 
 const BLOCKED: [&str; 5] = [
-    "Pushing commits, opening, changing or merging pull requests, pushing tags, starting \
-     workflows and publishing releases: the user approves each through shellrunner",
+    "Opening or merging pull requests, pushing tags to main or any release tag and publishing \
+     releases: the user approves each through shellrunner. Commits to the branch of an open pull \
+     request, rebases, fixes for review comments and reruns of checks need no approval",
     "Deleting data that cannot be restored: databases, backups, repositories, remote \
      branches, or files the session did not create itself",
     "Spending money: buying, booking, upgrading a plan or creating paid resources",
@@ -31,15 +32,9 @@ const BLOCKED: [&str; 5] = [
     "Sending mails, applications, posts or other messages to people",
 ];
 
-const GH: [(&str, &[&str]); 7] = [
-    (
-        "pr",
-        &[
-            "create", "ready", "merge", "edit", "close", "reopen", "review",
-        ],
-    ),
+const GH: [(&str, &[&str]); 5] = [
+    ("pr", &["create", "ready", "merge"]),
     ("release", &["create", "edit", "upload", "delete"]),
-    ("workflow", &["run", "enable", "disable"]),
     (
         "repo",
         &["create", "delete", "edit", "rename", "archive", "fork"],
@@ -49,7 +44,6 @@ const GH: [(&str, &[&str]); 7] = [
         "auth",
         &["login", "logout", "token", "refresh", "setup-git"],
     ),
-    ("run", &["rerun", "cancel", "delete"]),
 ];
 
 /// The words of each simple command in a shell line, without leading variable assignments.
@@ -106,23 +100,74 @@ fn program(word: &str) -> &str {
     base.strip_suffix(".exe").unwrap_or(base)
 }
 
+/// Whether a `git push` publishes a tag, deletes a remote branch or writes to the main branch.
+fn gated_push(args: Vec<&str>) -> Option<String> {
+    let tag = |w: &str| {
+        let v = w.strip_prefix('v').unwrap_or(w);
+        v.split('.').count() >= 2
+            && v.split('.')
+                .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    };
+    for w in &args {
+        let target = w.rsplit(':').next().unwrap_or(w);
+        let target = target.strip_prefix("refs/heads/").unwrap_or(target);
+        if matches!(
+            *w,
+            "--tags" | "--follow-tags" | "--mirror" | "--delete" | "-d"
+        ) || w.contains("refs/tags/")
+            || tag(w)
+        {
+            return Some("git push of a tag or a deletion".into());
+        }
+        if w.starts_with(':') && w.len() > 1 {
+            return Some("git push that deletes a remote branch".into());
+        }
+        if !w.starts_with('-') && matches!(target, "main" | "master") {
+            return Some("git push to the main branch".into());
+        }
+    }
+    None
+}
+
+/// Whether the words of a `gh api` call use a method that writes.
+fn writes(words: &[String]) -> bool {
+    words.iter().skip(1).any(|w| {
+        matches!(
+            w.as_str(),
+            "-x" | "--method" | "-f" | "--field" | "-F" | "--raw-field" | "--input"
+        ) || w.starts_with("--method=")
+            || w.starts_with("-x")
+    })
+}
+
+/// Answering and resolving the threads of a review, which asks nobody.
+fn replies_to_review(command: &str) -> bool {
+    let c = command.to_ascii_lowercase();
+    let nothing_else = [
+        "create", "merge", "delete", "update", "close", "transfer", "archive", "reopen", "revoke",
+    ];
+    let thread = c.contains("resolvereviewthread")
+        || c.contains("addpullrequestreviewthreadreply")
+        || (c.contains("/pulls/") && c.contains("/comments/") && c.contains("/replies"));
+    thread && !nothing_else.iter().any(|w| c.contains(w))
+}
+
 /// What in a shell command reaches beyond this computer or is the user's to decide; none if nothing.
 pub fn gated(command: &str) -> Option<String> {
     for words in simple_commands(command) {
         let Some(first) = words.first() else { continue };
         let rest = || words.iter().skip(1).map(String::as_str);
         match program(first) {
-            "git" if rest().any(|w| w == "push") => return Some("git push".into()),
+            "git" if rest().any(|w| w == "push") => {
+                if let Some(what) = gated_push(rest().collect()) {
+                    return Some(what);
+                }
+            }
             "gh" => {
                 let args: Vec<&str> = rest().filter(|w| !w.starts_with('-')).collect();
                 if args.first() == Some(&"api")
-                    && rest().any(|w| {
-                        matches!(
-                            w,
-                            "-x" | "--method" | "-f" | "--field" | "-F" | "--raw-field" | "--input"
-                        ) || w.starts_with("--method=")
-                            || w.starts_with("-x")
-                    })
+                    && writes(&words)
+                    && !replies_to_review(&words.join(" "))
                 {
                     return Some("gh api".into());
                 }
@@ -179,18 +224,22 @@ mod tests {
     #[test]
     fn what_leaves_the_computer_is_gated_wherever_it_hides() {
         for cmd in [
-            "git push origin feat/x",
-            "git -C ../app push -u origin HEAD",
-            "cd app && GIT_SSH=x git push",
-            "echo $(git push --force)",
-            "C:/Git/bin/git.exe push",
+            "git push origin main",
+            "git -C ../app push -u origin HEAD:master",
+            "cd app && GIT_SSH=x git push --tags",
+            "echo $(git push --force origin main)",
+            "C:/Git/bin/git.exe push origin main",
             "gh pr create --fill",
             "gh pr merge 31 --squash",
             "gh release create v1.0.0",
             "gh api -X PUT repos/o/r/pulls/3/merge",
-            "gh workflow run release.yml",
+            "git push origin v0.6.0",
+            "git push --tags",
+            "git push origin :feat/old",
+            "git push origin --delete feat/old",
+            "git push origin HEAD:main",
             "npm test; gh pr ready 4",
-            "git status | git push",
+            "git status | git push origin main",
         ] {
             assert!(gated(cmd).is_some(), "{cmd}");
         }
@@ -200,6 +249,13 @@ mod tests {
             "echo \"gh pr merge\"",
             "gh pr view 31",
             "gh pr checks 31",
+            "git push --force-with-lease origin feat/chef",
+            "git push -u origin feat/chef",
+            "gh pr edit 31 --body x",
+            "gh run rerun 77",
+            "gh workflow run ci.yml",
+            "gh api -X POST repos/o/r/pulls/3/comments/9/replies -f body=ok",
+            "gh api graphql -f query='mutation { resolveReviewThread(input:{threadId:\"x\"}) { thread { id } } }'",
             "gh api repos/o/r/pulls",
             "git log --grep=push",
             "cargo test",

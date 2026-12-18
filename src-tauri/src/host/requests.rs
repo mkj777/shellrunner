@@ -884,8 +884,12 @@ impl Core {
                 self.peers_dirty = true;
                 ok
             }
-            "chef.set" | "chef.level" | "approvals.decide" => {
-                self.chef_request(client, method, p)
+            "chef.set" | "chef.level" | "approvals.decide" => self.chef_request(client, method, p),
+            "chef.known" => {
+                let by = self.caller(client, p["pane"].as_str().unwrap_or(""));
+                let chef = &self.settings.chef;
+                let set = chef.on && chef.tab.is_some();
+                Ok(json!({"on": set && by.as_deref() != chef.tab.as_deref()}))
             }
             "approvals.gate" | "approvals.request" | "approvals.list" | "approvals.confirm"
             | "approvals.deny" => self.agent_approvals(client, method, p),

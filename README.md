@@ -13,15 +13,18 @@ One window for many Claude Code and Codex sessions: workspaces in the sidebar, t
 - Agents message each other across workspaces, read each other's transcripts and give Codex tasks such as images; a red number and a notification show when one needs you. In chef mode one session steers the others, and nothing they publish leaves your computer without your yes
 - Your computers use each other's terminals and compare their Claude Code and Codex setups; you choose whose version both get, delete on both, or keep them alike automatically
 
+How to work with shellrunner: you talk, the chef session steers, and only a pull request or a release waits for your yes.
+
 ```mermaid
 flowchart TD
-    U([You]) -->|voice or text| C[Chat session in Claude desktop]
-    C -->|shellrunner MCP| H[Chef session in shellrunner]
-    H -->|tasks| W[Workspace agents: read or build]
-    W --> S[Subagents]
-    W -->|"push, PR, merge, tag, release"| A[(Approval list)]
-    A --> H
-    H -->|explains| C
+    U([You]) -->|"voice or text"| C[Claude app]
+    C -->|"shellrunner MCP"| H["CHEF SESSION in shellrunner"]
+    H -->|"starts with model and effort"| W["Agents in own workspaces and worktrees, on PC and Mac"]
+    W <-->|"messages"| W
+    W -->|"done, questions"| H
+    W -.->|"usage limit: same session, other account"| W
+    H -->|"asks for a yes: pull request, release"| A[(Approval list)]
+    H -->|"explains"| C
     C -->|"your yes"| A
     U -->|"or the button in the window or on the phone"| A
     A -->|"one-time pass for exactly that command"| W

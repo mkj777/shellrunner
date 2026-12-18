@@ -55,7 +55,11 @@ fn same_program(a: &Path, b: &Path) -> bool {
         && matches!((std::fs::read(a), std::fs::read(b)), (Ok(x), Ok(y)) if x == y)
 }
 
-const DESKTOP_APPS: [&str; 3] = ["/windowsapps/claude_", "/claude.app/contents/", "/anthropicclaude/"];
+const DESKTOP_APPS: [&str; 3] = [
+    "/windowsapps/claude_",
+    "/claude.app/contents/",
+    "/anthropicclaude/",
+];
 
 fn trusts_claims() -> bool {
     cfg!(debug_assertions) && std::env::var("SHELLRUNNER_TRUST_CLAIMED").as_deref() == Ok("1")
@@ -336,7 +340,9 @@ impl Core {
                     );
                 }
                 if !chat && !chef {
-                    return Err("Only the chef or the chat session passes on the user's decisions.".into());
+                    return Err(
+                        "Only the chef or the chat session passes on the user's decisions.".into(),
+                    );
                 }
                 let ids: Vec<String> = p["ids"]
                     .as_array()
@@ -359,7 +365,11 @@ impl Core {
                     )
                 } else {
                     let note = p["reason"].as_str().map(str::to_owned);
-                    let by = if chat { "user in the chat session" } else { "user through the chef" };
+                    let by = if chat {
+                        "user in the chat session"
+                    } else {
+                        "user through the chef"
+                    };
                     self.decide(&ids, false, by, None, note)
                 }
             }

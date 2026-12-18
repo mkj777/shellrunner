@@ -1,4 +1,4 @@
-import { Crown, Keyboard, MonitorSmartphone, SlidersHorizontal, Users } from "lucide";
+import { Crown, Keyboard, MonitorSmartphone, SlidersHorizontal, Users, Workflow } from "lucide";
 import { SHORTCUTS } from "../../app/shortcuts";
 import { closeDialog, useApp } from "../../app/store";
 import { Dialog } from "../../ui/Dialog";
@@ -8,6 +8,7 @@ import { DeviceSettings } from "../devices/DeviceSettings";
 import { AccountSettings } from "./AccountSettings";
 import { ChefSettings } from "./ChefSettings";
 import { GeneralSettings } from "./GeneralSettings";
+import { WorkflowSettings } from "./WorkflowSettings";
 
 function Shortcuts() {
   return (
@@ -28,6 +29,7 @@ const SECTIONS = [
   { id: "general", name: "General", icon: SlidersHorizontal, content: <GeneralSettings /> },
   { id: "accounts", name: "Accounts", icon: Users, content: <AccountSettings /> },
   { id: "chef", name: "Chef", icon: Crown, content: <ChefSettings /> },
+  { id: "workflow", name: "Recommended workflow", icon: Workflow, content: <WorkflowSettings /> },
   { id: "devices", name: "Devices", icon: MonitorSmartphone, content: <DeviceSettings /> },
   { id: "shortcuts", name: "Shortcuts", icon: Keyboard, content: <Shortcuts /> },
 ];

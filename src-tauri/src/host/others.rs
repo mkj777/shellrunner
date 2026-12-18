@@ -201,6 +201,11 @@ impl Core {
                     .or(tab.map(|t| t.account.as_str()).filter(|a| !a.is_empty())),
             ),
         };
+        let account = if self.chef() == Some(pane.as_str()) {
+            format!("CHEF SESSION, {account}")
+        } else {
+            account
+        };
         let folder = state
             .cwd
             .or_else(|| tab.map(|t| t.cwd.clone()))
@@ -683,13 +688,15 @@ impl Core {
             let _ = self.subscribe(&message.from, &tab, &Value::Null, false, false);
         }
         let trusted = self.share_trust(&account, &folder);
-        let mut argv = vec!["claude".to_string()];
+        let mut argv = vec![
+            "claude".to_string(),
+            format!("[shellrunner] New task from {from}."),
+        ];
         argv.extend(super::agents::chosen_flags(&pane));
         if !held.is_empty() {
             argv.extend(held);
             argv.extend(["--permission-mode".into(), "auto".into()]);
         }
-        argv.push(format!("[shellrunner] New task from {from}."));
         let line = crate::term::command_line(
             cfg!(windows),
             None,
