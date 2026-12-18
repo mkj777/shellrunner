@@ -407,7 +407,12 @@ impl Core {
             return;
         }
         let started = agent.session.is_some();
+        let home = codex_home(&agent);
         let session = agent.session.unwrap_or_default();
+        let resume_id = match (codex, home) {
+            (true, Some(home)) => crate::codex::resumable(&home, &session),
+            _ => session.clone(),
+        };
         let (var, argv) = if opencode {
             let mut argv = vec!["opencode"];
             if started {
@@ -415,7 +420,7 @@ impl Core {
             }
             ("SHELLRUNNER_OPENCODE", argv)
         } else if codex {
-            ("CODEX_HOME", vec!["codex", "resume", &session])
+            ("CODEX_HOME", vec!["codex", "resume", &resume_id])
         } else if agent.transcript.is_none() {
             ("CLAUDE_CONFIG_DIR", vec!["claude"])
         } else {
