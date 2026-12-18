@@ -278,6 +278,7 @@ impl Core {
                     "switching": term.and_then(|x| x.handover.as_ref()?.switching_to()).map(|a| self.settings.name_of(a)),
                     "held": term.and_then(|x| x.held),
                     "closeAsked": term.and_then(|x| x.close_asked),
+                    "startedBy": t.started_by,
                     "size": term.map(|x| x.screen.size()),
                 });
                 (id.clone(), state)
@@ -303,6 +304,10 @@ impl Core {
                     }
                 }
                 v["repos"] = json!(repos);
+                v["startedBy"] =
+                    json!(mine
+                        .iter()
+                        .find_map(|t| self.layout.tabs.get(t)?.started_by.clone()));
                 v["used"] = json!(mine
                     .iter()
                     .filter_map(|t| self.layout.tabs.get(t)?.used)

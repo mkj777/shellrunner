@@ -48,6 +48,15 @@ async fn model_and_effort_are_listed_and_set_while_running() {
         l["status"] == "idle" && l["model"] == "sonnet" && l["effort"] == "medium"
     })
     .await;
+    assert!(listed(&h, &a, &id)["started_by"].is_string());
+    until(&mut c, "marked as started by an agent", |s| {
+        s["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["startedBy"].is_string())
+    })
+    .await;
 
     until(&mut c, "the new agent", |s| {
         s["tabs"][&id]["agent"] == "claude"

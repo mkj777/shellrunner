@@ -47,6 +47,8 @@ pub struct PaneState {
     pub model: Option<String>,
     /// The effort shellrunner started or set; Claude does not report it.
     pub effort: Option<String>,
+    /// The workspace of the agent that started this one with `start_agent`.
+    pub started_by: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]

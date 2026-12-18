@@ -850,6 +850,7 @@ pub(crate) fn describe(
         "waiting_for": (a.status == "asking").then(|| a.asks.as_deref().unwrap_or("unknown")),
         "for_seconds": a.since.map(|t| (now() - t).max(0.0) as u64),
         "last_prompt": a.last_prompt,
+        "started_by": a.started_by,
         "model": a.model.as_ref().filter(|_| kind == "claude"),
         "effort": a.effort.as_ref().filter(|_| kind == "claude"),
     })

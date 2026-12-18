@@ -408,7 +408,11 @@ impl Core {
         pane.pane = tab.clone();
         pane.model = Some(model.clone());
         pane.effort = Some(effort.clone());
+        pane.started_by = Some(from.clone());
         let _ = self.bus.save_pane(&pane);
+        if let Some(t) = self.layout.tabs.get_mut(&tab) {
+            t.started_by = Some(from.clone());
+        }
         if params["subscribe"] == true {
             let _ = self.subscribe(&message.from, &tab, &Value::Null, false, false);
         }

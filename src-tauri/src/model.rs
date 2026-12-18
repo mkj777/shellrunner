@@ -41,6 +41,8 @@ pub struct Tab {
     pub agent: Option<Agent>,
     /// When someone or an agent last worked here, in seconds.
     pub used: Option<f64>,
+    /// The workspace of the agent that started this one with `start_agent`.
+    pub started_by: Option<String>,
 }
 
 impl Tab {
