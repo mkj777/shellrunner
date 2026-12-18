@@ -177,3 +177,5 @@
 - 2026-12-16 What an agent waits for comes from Claude's Notification hook only; Codex says nothing, so list_agents leaves it unknown instead of guessing.
 - 2026-12-16 A message for Codex is typed only into its input box shown empty on the screen and its Enter waits while none shows, because typed into an open approval it answered the approval.
 - 2026-12-16 The host sets the sender of agent messages from the process chain of the connection, because the helper named itself from variables any agent can set and wrote other agents' inboxes directly.
+- 2026-12-18 Messages to Claude go through the inbox socket of Claude Code (`CLAUDE_CODE_MESSAGING_SOCKET`, `CLAUDE_CODE_MESSAGING_TOKEN`, auth line then user line), which is documented only as a feature and not as a protocol, so a Claude Code update can change it; every failure falls back to the typed line and the hooks, and arrival is checked by a marker in the transcript instead of a hook.
+- 2026-12-18 `send_message` refuses once two agents wrote each other 10 times in 10 minutes, because a wake on every answer let two agents keep each other busy forever.
