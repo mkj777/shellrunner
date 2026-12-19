@@ -341,6 +341,9 @@ impl Core {
                         );
                     }
                     chef.on = on;
+                    if !on {
+                        chef.session = None;
+                    }
                 }
                 self.settings.chef = chef;
                 self.save_settings();
@@ -435,14 +438,14 @@ impl Core {
                     self.decide(
                         &ids,
                         true,
-                        "user in the chat session",
-                        Some(&p["commands"]),
+                        "user through the Claude desktop app",
+                        Some(&p["checks"]),
                         None,
                     )
                 } else {
                     let note = p["reason"].as_str().map(str::to_owned);
                     let by = if chat {
-                        "user in the chat session"
+                        "user through the Claude desktop app"
                     } else {
                         "user through the chef"
                     };

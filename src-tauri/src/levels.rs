@@ -1,6 +1,7 @@
 //! What an agent that the chef started may do by itself, and what always waits for the user.
 
 use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
 
 pub const READ: u8 = 1;
 pub const BUILD: u8 = 2;
@@ -22,9 +23,11 @@ pub fn does(level: u8) -> &'static str {
 }
 
 const BLOCKED: [&str; 5] = [
-    "Opening or merging pull requests, pushing tags to main or any release tag and publishing \
-     releases: the user approves each through shellrunner. Commits to the branch of an open pull \
-     request, rebases, fixes for review comments and reruns of checks need no approval",
+    "Pushing to the default branch, force-pushing the default branch or someone else's branch, \
+     opening or merging pull requests, pushing tags and publishing releases: the user approves each \
+     through shellrunner. Pushing your own feature branch (also the first time and with \
+     --force-with-lease), commits to the branch of an open pull request, rebases, fixes for review \
+     comments and reruns of checks need no approval",
     "Deleting data that cannot be restored: databases, backups, repositories, remote \
      branches, or files the session did not create itself",
     "Spending money: buying, booking, upgrading a plan or creating paid resources",
@@ -100,6 +103,94 @@ fn program(word: &str) -> &str {
     base.strip_suffix(".exe").unwrap_or(base)
 }
 
+/// The checked out and the default branch of a folder, lowercase like the words of a command.
+fn branches(dir: &Path) -> (Option<String>, Option<String>) {
+    let ask = |name: &str| {
+        let dir = dir.to_string_lossy();
+        crate::agent_cli::git(&dir, &["symbolic-ref", "--short", "-q", name])
+            .map(|b| b.to_ascii_lowercase())
+    };
+    let default = ask("refs/remotes/origin/HEAD")
+        .map(|b| b.strip_prefix("origin/").map(str::to_owned).unwrap_or(b));
+    (ask("HEAD"), default)
+}
+
+/// The branch a `git checkout` or `git switch` leaves checked out; none where it restores files.
+fn switched_to(args: &[&str], dir: &Path) -> Option<String> {
+    let after = args
+        .iter()
+        .position(|w| matches!(*w, "checkout" | "switch"))?
+        + 1;
+    let args = &args[after..];
+    if args.contains(&"--") {
+        return None;
+    }
+    if let Some(new) = args.iter().position(|w| matches!(*w, "-b" | "-c")) {
+        return args.get(new + 1).map(|w| w.to_string());
+    }
+    let named: Vec<&&str> = args.iter().filter(|w| !w.starts_with('-')).collect();
+    let [branch] = named.as_slice() else {
+        return None;
+    };
+    let full = format!("refs/heads/{branch}");
+    let dir = dir.to_string_lossy();
+    crate::agent_cli::git(&dir, &["rev-parse", "--verify", "-q", &full]).map(|_| branch.to_string())
+}
+
+/// What a push does that the words alone do not show: it writes the default branch without
+/// naming it, or forces a branch other than the checked out one.
+fn gated_target(args: &[&str], current: Option<&str>, default: Option<&str>) -> Option<String> {
+    let after = args.iter().position(|w| *w == "push")? + 1;
+    let mut force = false;
+    let mut named: Vec<&str> = Vec::new();
+    let mut value = false;
+    for w in &args[after..] {
+        if std::mem::take(&mut value) {
+            continue;
+        }
+        if matches!(
+            *w,
+            "-o" | "--push-option" | "--repo" | "--receive-pack" | "--exec"
+        ) {
+            value = true;
+        } else if w.starts_with("--") {
+            force |= *w == "--force" || w.starts_with("--force-with-lease");
+        } else if w.starts_with('-') {
+            force |= w.contains('f');
+        } else {
+            named.push(w);
+        }
+    }
+    let mut targets: Vec<Option<&str>> = named
+        .iter()
+        .skip(1)
+        .map(|w| {
+            force |= w.starts_with('+');
+            let w = w.trim_start_matches('+');
+            let w = w.rsplit(':').next().unwrap_or(w);
+            match w.strip_prefix("refs/heads/").unwrap_or(w) {
+                "head" | "@" => current,
+                w => Some(w),
+            }
+        })
+        .collect();
+    if targets.is_empty() {
+        targets.push(current);
+    }
+    for target in targets {
+        let Some(target) = target else {
+            return Some("git push of a branch that cannot be told".into());
+        };
+        if matches!(target, "main" | "master") || Some(target) == default {
+            return Some("git push to the main branch".into());
+        }
+        if force && Some(target) != current {
+            return Some("git force push to a branch that is not checked out here".into());
+        }
+    }
+    None
+}
+
 /// Whether a `git push` publishes a tag, deletes a remote branch or writes to the main branch.
 fn gated_push(args: Vec<&str>) -> Option<String> {
     let tag = |w: &str| {
@@ -109,8 +200,12 @@ fn gated_push(args: Vec<&str>) -> Option<String> {
                 .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
     };
     for w in &args {
-        let target = w.rsplit(':').next().unwrap_or(w);
+        let target = w.trim_start_matches('+');
+        let target = target.rsplit(':').next().unwrap_or(target);
         let target = target.strip_prefix("refs/heads/").unwrap_or(target);
+        if matches!(*w, "--all" | "--branches") {
+            return Some("git push of every branch".into());
+        }
         if matches!(
             *w,
             "--tags" | "--follow-tags" | "--mirror" | "--delete" | "-d"
@@ -159,24 +254,79 @@ fn replies_to_review(command: &str) -> bool {
 }
 
 /// What in a shell command reaches beyond this computer or is the user's to decide; none if nothing.
-pub fn gated(command: &str) -> Option<String> {
+#[cfg(test)]
+fn gated(command: &str) -> Option<String> {
+    scan(command, None, false)
+}
+
+/// Like `gated`, and also judges pushes by the branches of the folder the command runs in.
+pub fn gated_in(command: &str, cwd: &str) -> Option<String> {
+    scan(command, Some(PathBuf::from(cwd)), false)
+}
+
+/// `redirected` holds once the line, or one around it, points git at another repository.
+fn scan(command: &str, mut dir: Option<PathBuf>, redirected: bool) -> Option<String> {
+    let mut switched: Option<String> = None;
+    let line = command
+        .to_ascii_lowercase()
+        .replace(['"', '\'', '`', '\\'], "");
+    let redirected = redirected
+        || [
+            "git_dir",
+            "git_work_tree",
+            "git_common_dir",
+            "--git-dir",
+            "--work-tree",
+            "core.worktree",
+        ]
+        .iter()
+        .any(|w| line.contains(w));
     for words in simple_commands(command) {
         let Some(first) = words.first() else { continue };
         let rest = || words.iter().skip(1).map(String::as_str);
         match program(first) {
+            "cd" | "pushd" | "set-location" => {
+                // A target the words do not show, as an unquoted variable, is no folder.
+                let to = rest().next_back().unwrap_or("?");
+                dir = dir.map(|d| d.join(to));
+            }
             "git" if rest().any(|w| w == "push") => {
-                if let Some(what) = gated_push(rest().collect()) {
+                let args: Vec<&str> = rest().collect();
+                if let Some(what) = gated_push(args.clone()) {
                     return Some(what);
+                }
+                if let Some(dir) = &dir {
+                    if redirected {
+                        return Some("git push to a redirected repository".into());
+                    }
+                    let other = args
+                        .windows(2)
+                        .find(|w| w[0] == "-c" && !w[1].contains('='))
+                        .map(|w| dir.join(w[1]));
+                    let (current, default) = branches(other.as_deref().unwrap_or(dir));
+                    let current = switched.clone().or(current);
+                    if let Some(what) = gated_target(&args, current.as_deref(), default.as_deref())
+                    {
+                        return Some(what);
+                    }
+                }
+            }
+            "git" if rest().any(|w| w == "checkout" || w == "switch") => {
+                if let Some(dir) = &dir {
+                    let args: Vec<&str> = rest().collect();
+                    switched = switched_to(&args, dir).or(switched);
                 }
             }
             "bash" | "sh" | "zsh" | "dash" | "ksh" | "fish" | "pwsh" | "powershell" | "cmd"
             | "eval" | "xargs" | "timeout" | "nice" | "watch" => {
-                if let Some(what) = rest().find_map(|w| gated(w).or_else(|| gated(&unwrap_arg(w))))
-                {
+                if let Some(what) = rest().find_map(|w| {
+                    scan(w, dir.clone(), redirected)
+                        .or_else(|| scan(&unwrap_arg(w), dir.clone(), redirected))
+                }) {
                     return Some(what);
                 }
                 let all = rest().collect::<Vec<_>>().join(" ");
-                if let Some(what) = gated(&all) {
+                if let Some(what) = scan(&all, dir.clone(), redirected) {
                     return Some(what);
                 }
             }
@@ -298,6 +448,88 @@ mod tests {
         ] {
             assert_eq!(gated(cmd), None, "{cmd}");
         }
+    }
+
+    #[test]
+    fn a_push_is_judged_by_the_branch_it_moves() {
+        let judged = |cmd: &str, current: &str| {
+            let args: Vec<&str> = cmd.split(' ').skip(1).collect();
+            gated_push(args.clone()).or_else(|| gated_target(&args, Some(current), Some("trunk")))
+        };
+        for cmd in [
+            "git push",
+            "git push -u origin feat/x",
+            "git push origin head",
+            "git push --force",
+            "git push -f origin feat/x",
+            "git push --force-with-lease origin head",
+            "git push origin +feat/x",
+        ] {
+            assert_eq!(judged(cmd, "feat/x"), None, "{cmd}");
+        }
+        for (cmd, current) in [
+            ("git push", "main"),
+            ("git push", "trunk"),
+            ("git push origin head", "main"),
+            ("git push origin trunk", "feat/x"),
+            ("git push -f origin theirs", "feat/x"),
+            ("git push origin +theirs", "feat/x"),
+            ("git push --force-with-lease origin feat/x:theirs", "feat/x"),
+            ("git push --all origin", "feat/x"),
+            ("git push origin +main", "feat/x"),
+        ] {
+            assert!(judged(cmd, current).is_some(), "{cmd} on {current}");
+        }
+    }
+
+    #[test]
+    fn the_folder_tells_which_branch_a_push_moves() {
+        let dir = std::env::temp_dir().join(format!("shellrunner-gate-{}", crate::bus::unique()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let repo = dir.to_string_lossy().into_owned();
+        for args in [
+            &["init", "-q", "-b", "main"][..],
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "a",
+            ],
+        ] {
+            assert!(crate::agent_cli::git(&repo, args).is_some(), "{args:?}");
+        }
+        for cmd in [
+            "git checkout -q -b feat/y && git push -u origin feat/y",
+            "git push origin feat/y",
+        ] {
+            assert_eq!(gated_in(cmd, &repo), None, "{cmd}");
+        }
+        for cmd in [
+            "git push",
+            "git checkout -- a.txt && git push",
+            "bash -c 'git push'",
+            "git push -f origin theirs",
+            "cd \"$APP\" && git push",
+            "cd $APP && git push",
+            "cd ~/app; git push origin head",
+            "git --git-dir=../x/.git push",
+            "GIT_DIR=../x/.git git push",
+            "export GIT_DIR=../x/.git; git push",
+            "$env:GIT_WORK_TREE='../x'; git push",
+            "GIT_DIR=../x/.git bash -c 'git push'",
+            "export GIT_DIR=../x/.git; sh -c 'git push origin feat/y'",
+            "GIT_DIR=../x/.git git push origin trunk",
+            "export GIT_D\"\"IR=../x/.git; git push origin feat/y",
+            "git -c core.worktree=../x push",
+        ] {
+            assert!(gated_in(cmd, &repo).is_some(), "{cmd}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
