@@ -439,8 +439,10 @@ a host of another version and replaces it while the keeper keeps the terminals (
 if `keeper_protocol` in the release's `latest.json` (written by `scripts/latest-json.mjs` from
 `PROTOCOL` in `keeper.rs`) equals the `protocol` of the running keeper in `background.status`; a release
 without the field counts as not compatible, and the buttons are "Later" and "Restart everything".
-Closing the question means later: the download stays and General and the sidebar offer "Restart" until
-the app is started again.
+Closing the question means later: the download stays, General and the sidebar offer "Restart", and the
+version is stored (`shellrunner.update.later`); when the next start finds that version again it
+downloads in the background and asks once more. A failed install after the background processes ended
+connects the window to a new host (`resumeAfterFailedEnd`).
 
 ## Updates and releases
 

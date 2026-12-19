@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { keeperCompatible, quitQuestion, restartEverythingText } from "../src/domain/lifecycle.ts";
+import { asksAgain, keeperCompatible, restartSteps, quitQuestion, restartEverythingText } from "../src/domain/lifecycle.ts";
 
 const info = (terminals, working, agents = []) => ({ terminals, working, agents });
 
@@ -22,4 +22,16 @@ test("the keeper is compatible only with an announced, equal protocol", () => {
   assert.equal(keeperCompatible(1, 2), false);
   assert.equal(keeperCompatible(1, undefined), false);
   assert.equal(keeperCompatible(undefined, 1), false);
+});
+
+test("a failed install on macOS leaves the background processes running", () => {
+  assert.deepEqual(restartSteps(true, true), ["install", "end", "relaunch"]);
+  assert.deepEqual(restartSteps(true, false), ["end", "install", "relaunch"]);
+  assert.deepEqual(restartSteps(false, true), ["install", "relaunch"]);
+});
+
+test("the question returns only for the version that was put off", () => {
+  assert.equal(asksAgain("0.7.0", "0.7.0"), true);
+  assert.equal(asksAgain("0.7.0", "0.7.1"), false);
+  assert.equal(asksAgain(null, "0.7.0"), false);
 });

@@ -166,9 +166,17 @@ export async function endBackground() {
   await new Promise((r) => setTimeout(r, 800));
 }
 
+/** Connects the window to a new host again after an ending that did not lead to a restart. */
+export function resumeAfterFailedEnd() {
+  restarting = false;
+  reconnecting = false;
+  reconnect();
+}
+
 async function showWindow() {
   if (isMac) await showApp();
   const win = getCurrentWindow();
+  await win.unminimize();
   await win.show();
   await win.setFocus();
 }
@@ -207,7 +215,7 @@ export async function hideWindow() {
 export function noteHidden() {
   if (localStorage.getItem(TRAY_HINT)) return;
   localStorage.setItem(TRAY_HINT, "1");
-  if (notifyAllowed) sendNotification({ title: "shellrunner", body: "shellrunner keeps running in the tray. Quit it there." });
+  if (notifyAllowed) sendNotification({ title: "shellrunner", body: isMac ? "shellrunner keeps running in the Dock. Quit it with Cmd+Q." : "shellrunner keeps running in the tray. Quit it there." });
 }
 
 async function offerSetup() {

@@ -1,10 +1,12 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
-import { keeperCompatible, restartEverythingText } from "../domain/lifecycle";
-import { endBackground, hostInfo, keeperProtocol } from "./session";
+import { asksAgain, keeperCompatible, restartEverythingText, restartSteps } from "../domain/lifecycle";
+import { isMac } from "../infra/platform";
+import { endBackground, hostInfo, keeperProtocol, resumeAfterFailedEnd } from "./session";
 import { app, changed, choose } from "./store";
 
+const LATER = "shellrunner.update.later";
 const SIX_HOURS = 6 * 60 * 60 * 1000;
 let found: Update | null = null;
 
@@ -30,7 +32,11 @@ export function startUpdateChecks() {
     })
     .catch(() => {});
   if (import.meta.env.DEV) return;
-  checkForUpdate().catch(() => {});
+  checkForUpdate()
+    .then(async (newer) => {
+      if (newer && found && asksAgain(localStorage.getItem(LATER), found.version)) await installUpdate();
+    })
+    .catch(() => {});
   setInterval(() => found || checkForUpdate().catch(() => {}), SIX_HOURS);
 }
 
@@ -82,14 +88,24 @@ async function askRestart(update: Update) {
         "Later",
         "Restart everything",
       );
-  if (!pick || (!stays && pick === 1)) return;
+  if (!pick || (!stays && pick === 1)) {
+    localStorage.setItem(LATER, update.version);
+    return;
+  }
+  localStorage.removeItem(LATER);
   app.update.installing = true;
   changed();
+  let ended = false;
   try {
-    if (!stays || pick === 2) await endBackground();
-    await update.install();
-    await relaunch();
+    for (const step of restartSteps(!stays || pick === 2, isMac)) {
+      if (step === "end") {
+        ended = true;
+        await endBackground();
+      } else if (step === "install") await update.install();
+      else await relaunch();
+    }
   } catch (err) {
+    if (ended) resumeAfterFailedEnd();
     app.update.installing = false;
     status(`Update failed: ${err}`);
   }
