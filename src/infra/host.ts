@@ -9,9 +9,24 @@ export interface Handlers {
 
 const waiting = new Map<number, { ok: (v: any) => void; fail: (e: string) => void }>();
 let next = 0;
+let current: Channel<any> | null = null;
+let ended = Promise.resolve();
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Waits for a host that was told to stop: until it closes the connection, at most 10 seconds. */
+export async function hostEnded() {
+  await Promise.all([sleep(800), Promise.race([ended, sleep(10_000)])]);
+}
+
+function failWaiting() {
+  for (const w of waiting.values()) w.fail("The connection to the session host was lost");
+  waiting.clear();
+}
 
 /** Sends a request to the session host and waits for its answer. */
 export function call<T = any>(method: string, params: object = {}): Promise<T> {
+  if (!current) return Promise.reject("Not connected");
   const id = ++next;
   return new Promise<T>((ok, fail) => {
     waiting.set(id, { ok, fail });
@@ -24,9 +39,12 @@ export function call<T = any>(method: string, params: object = {}): Promise<T> {
 
 /** Connects to the session host, starting it if it is not running. */
 export async function connect(handlers: Handlers): Promise<void> {
-  for (const w of waiting.values()) w.fail("The connection to the session host was lost");
-  waiting.clear();
+  current = null;
+  failWaiting();
   const frames = new Channel<any>();
+  let closed = false;
+  let end = () => {};
+  ended = new Promise((r) => (end = r));
   const text = new TextDecoder();
   const output = (raw: ArrayBuffer | number[]) => {
     const bytes = new Uint8Array(raw);
@@ -35,6 +53,13 @@ export async function connect(handlers: Handlers): Promise<void> {
   };
   frames.onmessage = (m) => {
     if (m instanceof ArrayBuffer || Array.isArray(m)) return output(m);
+    if (m.event === "disconnected") {
+      closed = true;
+      end();
+      if (current !== frames) return;
+      current = null;
+      failWaiting();
+    }
     if (m.event) return handlers.event(m.event, m.data);
     const w = waiting.get(m.id);
     if (!w) return;
@@ -43,4 +68,6 @@ export async function connect(handlers: Handlers): Promise<void> {
     else w.ok(m.ok);
   };
   await invoke("host_connect", { frames });
+  if (closed) throw "The session host closed the connection";
+  current = frames;
 }

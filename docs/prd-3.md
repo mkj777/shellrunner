@@ -132,9 +132,10 @@ already that.
 ### 4.4 Update
 
 1. shellrunner finds a version and shows it in General and as a quiet mark in the sidebar, as now.
-2. The user clicks Install. The update downloads and installs.
-3. The app then asks once: "shellrunner 0.6.0 is installed. Restart now?" with two buttons; closing
-   the question with X or Escape means later:
+2. The user clicks Install. The update downloads; it is installed after the answer, because the
+   installer of Windows ends the app.
+3. The app then asks once: "Restart for 0.6.0?" with two buttons; closing the question with X or
+   Escape means later:
    - **Restart window** keeps every terminal and agent running. The window and the session host
      start again in their new version; the keeper stays. Offered only if the keeper of the new
      version is compatible with the running one.
@@ -382,45 +383,45 @@ Numbering continues after `prd-2.md`. "Checks pass" and "Verified in the app" me
 question every time.
 
 **Acceptance Criteria:**
-- [ ] Closing the window on Windows and macOS hides it and asks nothing; terminals and agents keep running
-- [ ] The first time ever a one-line notice says it keeps running in the tray and how to quit it; it does not return
-- [ ] A click on the tray icon or a second start shows the window again
-- [ ] Cmd+W and Ctrl+W still close only the tab
-- [ ] Checks pass
+- [x] Closing the window on Windows and macOS hides it and asks nothing; terminals and agents keep running
+- [x] The first time ever a one-line notice says it keeps running in the tray and how to quit it; it does not return
+- [x] A click on the tray icon or a second start shows the window again
+- [x] Cmd+W and Ctrl+W still close only the tab
+- [x] Checks pass
 - [ ] Verified in the app on Windows and macOS
 
 #### US-061: Quit asks only when something would end
 **Description:** As a user, I want one short question before quitting, and none when nothing would be lost.
 
 **Acceptance Criteria:**
-- [ ] Quit from the tray menu, Cmd+Q and the app menu use one function and one question
-- [ ] With no terminal process and no working agent it quits without asking
-- [ ] Otherwise it asks with exactly two buttons, "Quit" and "Cancel", and the text says how many terminals end and how many agents work
-- [ ] Idle and sleeping agents alone do not make it ask
-- [ ] The names "Quit everything" and "Quit shellrunner Completely" no longer appear anywhere
-- [ ] Checks pass
+- [x] Quit from the tray menu, Cmd+Q and the app menu use one function and one question
+- [x] With no terminal process and no working agent it quits without asking
+- [x] Otherwise it asks with exactly two buttons, "Quit" and "Cancel", and the text says how many terminals end and how many agents work
+- [x] Idle and sleeping agents alone do not make it ask
+- [x] The names "Quit everything" and "Quit shellrunner Completely" no longer appear anywhere
+- [x] Checks pass
 - [ ] Verified in the app
 
 #### US-062: Update asks to restart the window or everything
 **Description:** As a user, I want to choose after an update whether my running terminals survive.
 
 **Acceptance Criteria:**
-- [ ] After installing, the app asks once with exactly two buttons, "Restart window" and "Restart everything"; X and Escape mean later
-- [ ] "Restart window" keeps every terminal and agent; the host is replaced, the keeper is not
-- [ ] "Restart everything" also replaces the keeper and says how many terminals end and which agents resume
-- [ ] If the keeper of the new version is not compatible, the buttons are "Restart everything" and "Later" and the text says why
-- [ ] Later (X, Escape or the button) leaves the old version running and the question returns at the next start and in General
-- [ ] Checks pass
+- [x] After installing, the app asks once with exactly two buttons, "Restart window" and "Restart everything"; X and Escape mean later
+- [x] "Restart window" keeps every terminal and agent; the host is replaced, the keeper is not
+- [x] "Restart everything" also replaces the keeper and says how many terminals end and which agents resume
+- [x] If the keeper of the new version is not compatible, the buttons are "Restart everything" and "Later" and the text says why
+- [x] Later (X, Escape or the button) leaves the old version running and the question returns at the next start and in General
+- [x] Checks pass
 - [ ] Verified in the app with a running terminal and a running agent
 
 #### US-063: The terminal keeper row says Restart everything
 **Description:** As a user, I want the button to say what it does.
 
 **Acceptance Criteria:**
-- [ ] The row "Terminal keeper" in General, Advanced has the button "Restart everything", not "Quit everything"
-- [ ] It asks the question of US-062 and afterwards starts shellrunner again
-- [ ] The session host row keeps "Restart" and keeps terminals running
-- [ ] Checks pass
+- [x] The row "Terminal keeper" in General, Advanced has the button "Restart everything", not "Quit everything"
+- [x] It asks the question of US-062 and afterwards starts shellrunner again
+- [x] The session host row keeps "Restart" and keeps terminals running
+- [x] Checks pass
 - [ ] Verified in the app
 
 ### Milestone 12: Fewer settings and an automatic connection

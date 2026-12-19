@@ -1,4 +1,4 @@
-//! macOS only: Cmd+W closes a tab, the red button hides the app.
+//! macOS only: Cmd+W closes a tab, the red button hides the app, Cmd+Q asks the window to quit.
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem as Item, Submenu};
 use tauri::{AppHandle, Emitter, Runtime};
@@ -7,13 +7,7 @@ use tauri::{AppHandle, Emitter, Runtime};
 pub fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let name = &app.package_info().name;
     let close_tab = MenuItem::with_id(app, "close-tab", "Close Tab", true, Some("CmdOrCtrl+W"))?;
-    let quit_all = MenuItem::with_id(
-        app,
-        "quit-all",
-        "Quit shellrunner Completely",
-        true,
-        None::<&str>,
-    )?;
+    let quit = MenuItem::with_id(app, "quit", "Quit shellrunner", true, Some("CmdOrCtrl+Q"))?;
     Menu::with_items(
         app,
         &[
@@ -30,8 +24,7 @@ pub fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                     &Item::hide_others(app, None)?,
                     &Item::show_all(app, None)?,
                     &Item::separator(app)?,
-                    &Item::quit(app, None)?,
-                    &quit_all,
+                    &quit,
                 ],
             )?,
             &Submenu::with_items(app, "File", true, &[&close_tab])?,
@@ -63,7 +56,7 @@ pub fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 pub fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
     if id == "close-tab" {
         let _ = app.emit_to("main", "close-tab", ());
-    } else if id == "quit-all" {
-        let _ = app.emit_to("main", "quit-all", ());
+    } else if id == "quit" {
+        let _ = app.emit_to("main", "quit", ());
     }
 }

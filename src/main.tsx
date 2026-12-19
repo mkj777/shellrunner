@@ -6,9 +6,9 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { listen } from "@tauri-apps/api/event";
 import { closeTab, focusedTab, reportFocus } from "./app/commands";
-import { quitEverything, startSession } from "./app/session";
+import { hideWindow, noteHidden, quitShellrunner, startSession } from "./app/session";
 import { shortcutFor } from "./app/shortcuts";
-import { app, changed, closeMenu, openDialog } from "./app/store";
+import { app, changed, closeMenu } from "./app/store";
 import { startUpdateChecks } from "./app/updates";
 import { syncBrowsers } from "./features/browser/BrowserView";
 import { disposeViews, pruneViews, resizeView, views, writeOutput } from "./features/workspaces/views";
@@ -67,17 +67,17 @@ listen("close-tab", () => {
   else win.close();
 });
 
-listen("quit-all", quitEverything);
+listen("quit", quitShellrunner);
+listen("window-hidden", noteHidden);
 
 if (!isMac)
   win.onCloseRequested((e) => {
     e.preventDefault();
-    openDialog({ kind: "close" });
+    hideWindow();
   });
 
 createRoot(root).render(<App />);
-startUpdateChecks();
-startSession({ output: writeOutput, resize: resizeView, reset: disposeViews, prune: pruneViews });
+startUpdateChecks(startSession({ output: writeOutput, resize: resizeView, reset: disposeViews, prune: pruneViews }));
 
 if (import.meta.env.DEV)
   Object.assign(window, {

@@ -1,11 +1,15 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const [folder, repo, tag] = process.argv.slice(2);
 const bundles = [
   { suffix: "_x64-setup.exe", platforms: ["windows-x86_64", "windows-x86_64-nsis"] },
   { suffix: "_universal.app.tar.gz", platforms: ["darwin-aarch64", "darwin-x86_64", "darwin-universal", "darwin-aarch64-app", "darwin-x86_64-app", "darwin-universal-app"] },
 ];
+
+const keeper = readFileSync(fileURLToPath(new URL("../src-tauri/src/keeper.rs", import.meta.url)), "utf8").match(/pub const PROTOCOL: u32 = (\d+);/);
+if (!keeper) throw new Error("keeper.rs has no PROTOCOL");
 
 const platforms = {};
 for (const bundle of bundles) {
@@ -16,4 +20,4 @@ for (const bundle of bundles) {
   for (const platform of bundle.platforms) platforms[platform] = { signature, url };
 }
 
-console.log(JSON.stringify({ version: tag.replace(/^v/, ""), notes: "", pub_date: new Date().toISOString(), platforms }, null, 2));
+console.log(JSON.stringify({ version: tag.replace(/^v/, ""), notes: "", keeper_protocol: Number(keeper[1]), pub_date: new Date().toISOString(), platforms }, null, 2));
