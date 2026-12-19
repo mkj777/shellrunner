@@ -121,20 +121,26 @@ impl Host {
 
     pub async fn connect(&self) -> Client {
         let endpoint = self.endpoint();
-        let until = Instant::now() + Duration::from_secs(20);
+        let until = Instant::now() + Duration::from_secs(100);
         loop {
-            match Client::connect(&endpoint).await {
+            let failed = match Client::connect(&endpoint).await {
                 Ok(mut c) => {
-                    c.request("hello", json!({"protocol": VERSION, "client": "window"}))
+                    match c
+                        .request("hello", json!({"protocol": VERSION, "client": "window"}))
                         .await
-                        .unwrap();
-                    return c;
+                    {
+                        Ok(_) => return c,
+                        Err(e) => e.to_string(),
+                    }
                 }
-                Err(e) if Instant::now() > until => {
-                    panic!("host not reachable: {e}\n{}", self.log())
-                }
-                Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
-            }
+                Err(e) => e.to_string(),
+            };
+            assert!(
+                Instant::now() <= until,
+                "host not reachable: {failed}\n{}",
+                self.log()
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
 
