@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
 use super::{state_file, Core};
@@ -19,6 +20,8 @@ pub struct Approval {
     pub agent: String,
     pub workspace: String,
     pub project: String,
+    /// The folder the agent asked from.
+    pub cwd: String,
     pub action: String,
     /// Exactly as the agent will run them.
     pub commands: Vec<String>,
@@ -66,6 +69,48 @@ fn same(a: &str, b: &str) -> bool {
     a.split_whitespace().eq(b.split_whitespace())
 }
 
+/// Changes when the commands of an approval or the branch of its folder change, so a yes by id
+/// covers what was read out.
+fn check(a: &Approval) -> String {
+    let head = crate::agent_cli::git(
+        &a.cwd,
+        &["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"],
+    );
+    let seen = json!([a.id, a.commands, head]).to_string();
+    Sha256::digest(seen.as_bytes())
+        .iter()
+        .take(3)
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// One approval as a sentence to read out.
+fn say(a: &Approval) -> String {
+    let project = a.project.rsplit('/').next().unwrap_or(&a.project);
+    let commands: Vec<String> = a
+        .commands
+        .iter()
+        .map(|c| {
+            let line = c.split_whitespace().collect::<Vec<_>>().join(" ");
+            match line.char_indices().nth(100) {
+                Some((end, _)) => format!("{}…", &line[..end]),
+                None => line,
+            }
+        })
+        .collect();
+    let ci =
+        a.ci.as_deref()
+            .map(|c| format!(" Checks: {c}."))
+            .unwrap_or_default();
+    format!(
+        "{}: {} in {project} asks for \"{}\" and would run: {}.{ci}",
+        a.id,
+        a.workspace,
+        a.action,
+        commands.join(" ; ")
+    )
+}
+
 const AFTER: &str = "Go on with what works without it, then end your turn. You get a message \
     with the decision; do not wait, poll, retry it or get it done another way.";
 
@@ -111,7 +156,7 @@ impl Core {
         if self.approvals.told {
             return;
         }
-        let open = self.open_approvals().count();
+        let open = self.open_approvals().filter(|a| a.agent != chef).count();
         if open == 0 {
             return;
         }
@@ -148,7 +193,8 @@ impl Core {
     pub(super) fn gate(&mut self, p: &Value) -> Result<Value, String> {
         let tab = p["pane"].as_str().unwrap_or("").to_string();
         let command = text(&p["command"], LONGEST);
-        let Some(kind) = levels::gated(&command) else {
+        let cwd = p["cwd"].as_str().unwrap_or("");
+        let Some(kind) = levels::gated_in(&command, cwd) else {
             return Ok(json!({"decision": "none"}));
         };
         if !self.steered(&tab) {
@@ -179,23 +225,21 @@ impl Core {
             .map(|a| a.id.clone());
         let id = match waiting {
             Some(id) => id,
-            None => {
-                let project = super::chef::project_of(p["cwd"].as_str().unwrap_or(""));
-                self.new_approval(
-                    &tab,
-                    Approval {
-                        project,
-                        action: kind,
-                        commands: vec![command],
-                        reason: text(&p["description"], 300),
-                        ..Approval::default()
-                    },
-                )
-            }
+            None => self.new_approval(
+                &tab,
+                Approval {
+                    project: super::chef::project_of(cwd),
+                    cwd: cwd.into(),
+                    action: kind,
+                    commands: vec![command],
+                    reason: text(&p["description"], 300),
+                    ..Approval::default()
+                },
+            ),
         };
         Ok(json!({"decision": "deny", "reason": format!(
             "This needs the user's approval. It waits as {id} in shellrunner, where the user decides. {AFTER} \
-             Related steps (push, pull request, merge, tag, release) go into one request with request_approval."
+             Related steps (pull request, merge, tag, release) go into one request with request_approval."
         )}))
     }
 
@@ -222,6 +266,7 @@ impl Core {
             &tab,
             Approval {
                 project: super::chef::project_of(p["cwd"].as_str().unwrap_or("")),
+                cwd: p["cwd"].as_str().unwrap_or("").into(),
                 action,
                 commands,
                 reason: text(&p["reason"], 500),
@@ -235,7 +280,8 @@ impl Core {
         )}))
     }
 
-    /// The open approvals, short, for the chef to explain.
+    /// The open approvals, short, for the chef to explain or the desktop app to read out.
+    /// The chef also gets what became of its own requests.
     pub(super) fn list_approvals(&mut self, by: &str, chat: bool) -> Result<Value, String> {
         if !chat && (by.is_empty() || self.chef() != Some(by)) {
             return Err("Only the chef or the chat session lists the approvals.".into());
@@ -251,21 +297,42 @@ impl Core {
                 if let Some(ci) = &a.ci {
                     v["ci"] = json!(ci);
                 }
+                if chat {
+                    v["check"] = json!(check(a));
+                    v["say"] = json!(say(a));
+                }
                 v
             })
             .collect();
+        let mut answer = json!({"open": open});
+        if !chat {
+            let own: Vec<Value> = self
+                .approvals
+                .list
+                .iter()
+                .rev()
+                .filter(|a| a.agent == by)
+                .take(10)
+                .map(|a| {
+                    json!({"id": a.id, "action": a.action, "commands": a.commands,
+                        "state": a.state, "by": a.by, "note": a.note,
+                        "decided_minutes_ago": a.decided.map(|t| ((now - t) / 60.0) as u64)})
+                })
+                .collect();
+            answer["own"] = json!(own);
+        }
         let _ = bus::write_json(&book_file(), &self.approvals);
-        Ok(json!({"open": open}))
+        Ok(answer)
     }
 
-    /// Says yes or no to approvals. Only the user decides: in the window, or through the chef's
-    /// tool that Claude Code always puts before the user, which repeats the full commands.
+    /// Says yes or no to approvals. Only the user decides: in the window, on the phone or
+    /// through the Claude desktop app, which gives each id the check it was listed with.
     pub(super) fn decide(
         &mut self,
         ids: &[String],
         yes: bool,
         by: &str,
-        commands: Option<&Value>,
+        checks: Option<&Value>,
         note: Option<String>,
     ) -> Result<Value, String> {
         for id in ids {
@@ -273,16 +340,10 @@ impl Core {
                 .open_approvals()
                 .find(|a| &a.id == id)
                 .ok_or_else(|| format!("{id} does not wait for a decision"))?;
-            if let Some(shown) = commands {
-                let shown: Vec<String> = shown[id.as_str()]
-                    .as_array()
-                    .map(|c| c.iter().map(|c| text(c, LONGEST)).collect())
-                    .unwrap_or_default();
-                let matches = shown.len() == a.commands.len()
-                    && shown.iter().zip(&a.commands).all(|(s, c)| same(s, c));
-                if !matches {
+            if let Some(checks) = checks {
+                if checks[id.as_str()].as_str().map(str::trim) != Some(check(a).as_str()) {
                     return Err(format!(
-                        "The commands given for {id} are not the ones it asks for; nothing was approved. Give them exactly as listed."
+                        "Nothing was approved: the check of {id} does not fit, because its commands or the branch changed since it was listed. Call approvals again, read it to the user and approve with the new check."
                     ));
                 }
             }
@@ -302,9 +363,9 @@ impl Core {
         self.save_book();
         for a in &done {
             let what = if yes {
-                format!("{} approved: {}", a.id, a.action)
+                format!("{} approved: {} ({by})", a.id, a.action)
             } else {
-                format!("{} denied: {}", a.id, a.action)
+                format!("{} denied: {} ({by})", a.id, a.action)
             };
             self.record("user", &a.agent, &a.project, &what);
             let text = if yes {
