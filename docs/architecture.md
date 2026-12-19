@@ -343,7 +343,7 @@ project is generated from `ios/project.yml` with XcodeGen.
 | Path | Purpose |
 | --- | --- |
 | `Kit/` | Swift package with everything but the views: key pair and signatures, pairing link, one link per computer, chats, what is kept in the Keychain, notification content. |
-| `App/` | The views: join, computers with workspaces and limits, chat, settings. |
+| `App/` | The views: join, computers with workspaces and limits, chat, settings, and the approvals of the chef mode. |
 | `NotificationService/` | Extension that decrypts the content of a notification. |
 | `Shared/` | The notification key, in a Keychain group of app and extension. |
 
@@ -352,6 +352,12 @@ learns the other members from the roster, which every state pushed to a remote c
 connects with Network.framework: App Transport Security refuses `URLSession` a plain WebSocket, also
 to a Tailscale address. It opens one chat per computer, as a host follows one per client, and drops
 a link that was silent for 8 seconds.
+
+The state of a computer carries `chef` with its approvals; a banner under the header counts the open ones
+of the online computers and opens a sheet with agent, project, action, reason and the exact commands of
+each, and Approve and Deny, which send `approvals.decide`. Unknown states and missing fields decode
+tolerantly, and a computer without `chef` shows nothing. Not there yet: a tap on a notification does not
+open it, as no notification is sent.
 
 Not there yet: the computers have no method that takes a phone's push address and notification key,
 so no notification is sent and the app does not ask for permission; it comes with the relay.

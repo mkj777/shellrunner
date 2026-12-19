@@ -327,6 +327,37 @@ final class PhoneTests: XCTestCase {
         }
     }
 
+    func testAnApprovalIsSeenAndDecidedOnThePhone() async throws {
+        let host = try host()
+        let phone = try await joined(to: host)
+        let (computer, tab) = try await newShell(phone)
+        XCTAssertTrue(phone.openApprovals.isEmpty)
+        for name in ["Tag the release", "Merge the PR"] {
+            _ = try host.local(
+                "approvals.request",
+                ["pane": tab, "action": name, "commands": ["git tag v1", "git push origin v1"],
+                 "reason": "CI is green", "cwd": host.work.path])
+        }
+        try await eventually("both approvals") { phone.openApprovals.count == 2 }
+        let first = try XCTUnwrap(phone.openApprovals.first).approval
+        XCTAssertEqual(first.commands, ["git tag v1", "git push origin v1"])
+        XCTAssertEqual(first.reason, "CI is green")
+        XCTAssertEqual(first.agent, tab)
+
+        try await phone.decide(computer, ids: [first.id], approve: true)
+        XCTAssertEqual(phone.openApprovals.count, 1)
+        try await eventually("the host knows it") {
+            phone.computers[0].snapshot?.chef?.approvals.first { $0.id == first.id }?.state == "approved"
+        }
+        let second = try XCTUnwrap(phone.openApprovals.first).approval
+        try await phone.decide(computer, ids: [second.id], approve: false, note: "not now")
+        try await eventually("denied") {
+            let denied = phone.computers[0].snapshot?.chef?.approvals.first { $0.id == second.id }
+            return denied?.state == "denied" && denied?.note == "not now"
+        }
+        XCTAssertTrue(phone.openApprovals.isEmpty)
+    }
+
     func testAnOlderAppSaysSo() async throws {
         let host = try host()
         let phone = phone()

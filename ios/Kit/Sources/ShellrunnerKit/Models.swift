@@ -87,6 +87,8 @@ public struct Snapshot: Decodable, Equatable, Sendable {
     public var tabs: [String: Tab]
     public var accounts: [Account]
     public var usage: [String: Usage]
+    /// Absent on computers that do not know the chef mode.
+    public var chef: Chef?
 
     public func workspace(of tab: String) -> Workspace? {
         workspaces.first { $0.tabIds.contains(tab) }
@@ -98,6 +100,96 @@ public struct Snapshot: Decodable, Equatable, Sendable {
 
     /// The folders its terminals are in, to open a new workspace in one.
     public var folders: [String] { Set(tabs.values.map(\.cwd).filter { !$0.isEmpty }).sorted() }
+}
+
+/// What the chef mode of a computer shows the phone: the approvals that wait for the user.
+public struct Chef: Decodable, Equatable, Sendable {
+    public var on: Bool
+    public var approvals: [Approval]
+
+    public init(on: Bool = false, approvals: [Approval] = []) {
+        self.on = on
+        self.approvals = approvals
+    }
+
+    private enum Keys: String, CodingKey { case on, approvals }
+
+    public init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: Keys.self)
+        on = (try? box.decode(Bool.self, forKey: .on)) ?? false
+        approvals = (try? box.decode([Lossy<Approval>].self, forKey: .approvals))?.compactMap(\.value) ?? []
+    }
+
+    /// The approvals that wait for a decision.
+    public var open: [Approval] { approvals.filter { $0.state == Approval.open } }
+}
+
+/// An element that is skipped when it does not decode.
+struct Lossy<T: Decodable>: Decodable {
+    var value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+}
+
+/// A request of an agent for something it may not do by itself.
+public struct Approval: Decodable, Equatable, Sendable, Identifiable {
+    public static let open = "open"
+
+    public var id: String
+    public var agent: String
+    public var workspace: String
+    public var project: String
+    public var action: String
+    /// Exactly as the agent will run them.
+    public var commands: [String]
+    public var reason: String
+    public var ci: String?
+    public var at: Double
+    /// `open`, `approved`, `denied`, `done`, or what a newer computer adds.
+    public var state: String
+    public var by: String?
+    public var decided: Double?
+    public var note: String?
+
+    public init(
+        id: String, agent: String = "", workspace: String = "", project: String = "", action: String = "",
+        commands: [String] = [], reason: String = "", ci: String? = nil, at: Double = 0,
+        state: String = Approval.open, by: String? = nil, decided: Double? = nil, note: String? = nil
+    ) {
+        self.id = id
+        self.agent = agent
+        self.workspace = workspace
+        self.project = project
+        self.action = action
+        self.commands = commands
+        self.reason = reason
+        self.ci = ci
+        self.at = at
+        self.state = state
+        self.by = by
+        self.decided = decided
+        self.note = note
+    }
+
+    private enum Keys: String, CodingKey {
+        case id, agent, workspace, project, action, commands, reason, ci, at, state, by, decided, note
+    }
+
+    public init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: Keys.self)
+        id = try box.decode(String.self, forKey: .id)
+        agent = (try? box.decode(String.self, forKey: .agent)) ?? ""
+        workspace = (try? box.decode(String.self, forKey: .workspace)) ?? ""
+        project = (try? box.decode(String.self, forKey: .project)) ?? ""
+        action = (try? box.decode(String.self, forKey: .action)) ?? ""
+        commands = (try? box.decode([String].self, forKey: .commands)) ?? []
+        reason = (try? box.decode(String.self, forKey: .reason)) ?? ""
+        ci = try? box.decodeIfPresent(String.self, forKey: .ci)
+        at = (try? box.decode(Double.self, forKey: .at)) ?? 0
+        state = (try? box.decode(String.self, forKey: .state)) ?? ""
+        by = try? box.decodeIfPresent(String.self, forKey: .by)
+        decided = try? box.decodeIfPresent(Double.self, forKey: .decided)
+        note = try? box.decodeIfPresent(String.self, forKey: .note)
+    }
 }
 
 public struct ChatItem: Decodable, Equatable, Sendable {
