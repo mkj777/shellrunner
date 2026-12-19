@@ -185,15 +185,13 @@ struct Shared {
 
 fn start_process(def: &Def) -> std::io::Result<tokio::process::Child> {
     let run = |command: &str| {
-        let mut cmd = tokio::process::Command::new(command);
+        let mut cmd = tokio::process::Command::from(crate::proc::command(command));
         cmd.args(&def.args)
             .envs(&def.env)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
             .kill_on_drop(true);
-        #[cfg(windows)]
-        cmd.creation_flags(0x0800_0000);
         cmd.spawn()
     };
     match run(&def.command) {
