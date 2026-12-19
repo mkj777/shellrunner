@@ -144,7 +144,7 @@ jobs:
             foreach ($run in @(gh run list --repo $env:GITHUB_REPOSITORY --workflow ci.yml --commit $sha --json databaseId,conclusion | ConvertFrom-Json)) {
               if ($run.conclusion -ne 'success') { continue }
               $jobs = @(gh run view $run.databaseId --repo $env:GITHUB_REPOSITORY --json jobs --jq '.jobs[] | select(.conclusion == "success") | .name')
-              if ($jobs -contains 'full (windows-latest)' -and $jobs -contains 'full (macos-latest)') { exit 0 }
+              if ($jobs -contains 'check (windows-latest)' -and $jobs -contains 'full (windows-latest)' -and $jobs -contains 'full (macos-latest)') { exit 0 }
             }
           }
           throw "No green full CI run for $env:GITHUB_SHA or the head of the merged release PR. Run CI by hand (workflow_dispatch) on the release branch, then run this job again."

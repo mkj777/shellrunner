@@ -54,7 +54,7 @@ const onlyVisibleTerminalsHoldAContext = async () => {
   expect(await app.page.locator(".term .xterm-screen canvas").count()).toBeLessThanOrEqual(terminals * 2);
 };
 
-test("terminals show what they hold, however often one switches", async () => {
+test("terminals show what they hold, however often one switches @extended", async () => {
   test.setTimeout(120_000);
   for (let n = 0; n < 4; n++) {
     const before = Object.keys((await app.state()).tabs);

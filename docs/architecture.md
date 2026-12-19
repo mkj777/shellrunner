@@ -376,7 +376,7 @@ expire the build in TestFlight; testers can install the previous one.
   start a real host with its own data folder, fake accounts and a stand-in for Claude Code and
   Codex.
 - `pnpm e2e`: Playwright drives the dev build over the WebView's debug port, with the same
-  isolation.
+  isolation. Tests titled `@extended` (redraw and pixel checks, display variants) and Rust tests with `#[ignore = "extended"]` (the full-screen redraw on attach) are the extended tier: `cargo test -- --include-ignored` and `pnpm e2e:full` run it, the plain commands do not.
 
 - `swift test` in `ios/Kit`: the phone's core against real debug hosts over loopback.
 - `ios/test.sh`: the iOS app in the simulator against a real debug host.
@@ -418,8 +418,8 @@ checks that the full CI was green for the tagged commit or the release PR's head
 labels: a change of only `*.md` or `docs/` runs nothing heavy. Every push to a PR runs one fast job,
 `check (windows-latest)`: typecheck, `cargo fmt --check`, clippy and
 `cargo test --lib --bins`, with caches; a new push cancels the older run. The full run (job `full`
-on Windows and macOS: all `cargo test`, e2e, build; plus the iOS checks in `ios.yml`) starts only for
-a branch `release/*`, with the label `release` or `full-ci`, or by `workflow_dispatch`. Nothing
+on Windows and macOS: all core `cargo test`, e2e (Windows), the frontend `pnpm build`, clippy on macOS only, since `check (windows-latest)` of the same run already covers typecheck, fmt and clippy there; no `tauri build`, the tag builds the release apps; plus the iOS checks in `ios.yml`) starts only for
+a branch `release/*`, with the label `release` or `full-ci`, or by `workflow_dispatch`. The full run covers the core tier only; the extended tier joins it only with the label `full-ci` or by `workflow_dispatch`. Nothing
 runs after a merge to `main`. Two checks are required: `check (windows-latest)` and `check (macos-latest)`, which only follows the full run (green at once on a normal PR, red when the full run fails, so a release PR cannot merge on a failed full run). Tests that fail without a code change do not belong in the fast job.
 
 ## Permissions

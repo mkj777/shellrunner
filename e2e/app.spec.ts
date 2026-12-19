@@ -198,7 +198,7 @@ test("a computer's workspaces fold away, and plus offers a browser", async () =>
   await expect(items()).toHaveCount(count);
 });
 
-test("a workspace says when it was worked in, and an old one steps back", async () => {
+test("a workspace says when it was worked in, and an old one steps back @extended", async () => {
   const count = await items().count();
   await newWorkspace();
   await expect(items().first().locator("[data-used]")).toHaveText("now");
@@ -286,7 +286,7 @@ test("a workspace names the GitHub repository it is in", async () => {
   await item("Project").click();
 });
 
-test("workspaces are put in another order by dragging, pinned ones stay on top", async () => {
+test("workspaces are put in another order by dragging, pinned ones stay on top @extended", async () => {
   const count = await items().count();
   const made: string[] = [];
   for (const name of ["one", "two"]) made.push((await app.call<{ workspace: string }>("workspace.create", { cwd: app.work, name })).workspace);
