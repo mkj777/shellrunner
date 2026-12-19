@@ -464,13 +464,18 @@ pub async fn text(c: &mut Client, tab: &str) -> String {
         .to_string()
 }
 
-/// Waits until the fake Claude has drawn its input box again below the given line.
+/// Waits until the fake Claude has drawn its whole input box again below the given line,
+/// down to the rule under the prompt: only then does the host see a box to type into.
 pub async fn expect_box_after(c: &mut Client, tab: &str, needle: &str) {
     let end = Instant::now() + Duration::from_secs(30);
     loop {
         let t = text(c, tab).await;
         if let Some(at) = t.rfind(needle) {
-            if t[at..].contains('\u{276F}') {
+            let below = &t[at..];
+            if below
+                .find('\u{276F}')
+                .is_some_and(|prompt| below[prompt..].contains("\u{2500}\u{2500}\u{2500}"))
+            {
                 return;
             }
         }

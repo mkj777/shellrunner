@@ -606,13 +606,13 @@ question every time.
 **Description:** As a maintainer, I want every decision recorded and no entry lost when pull requests merge.
 
 **Acceptance Criteria:**
-- [ ] A pull request that sets behavior, a limit or architecture adds a dated line with the reason to `docs/decisions.md`, also for a deliberate restriction
-- [ ] An outdated decision is not deleted or reworded: its line stays and gets the prefix `[superseded YYYY-MM-DD]`, and the new line says what replaced it
-- [ ] The existing fast check fails when the pull request's merge result with `main` no longer contains a line of `main`'s `decisions.md`, apart from the prefix `[superseded YYYY-MM-DD]`
-- [ ] The same check fails, with a message naming the missing lines, after a hand-resolved conflict that dropped a line
-- [ ] The check adds no new job and no new file beyond one short script; it runs only when `decisions.md` differs from `main`
-- [ ] The pull request template (or `CLAUDE.md` line) asks "Decision recorded?" and the check warns, without failing, when `src` or `src-tauri` changed and `decisions.md` did not
-- [ ] A test of the script covers a kept line, a reworded line, a deleted line and a superseded line
+- [x] A pull request that sets behavior, a limit or architecture adds a dated line with the reason to `docs/decisions.md`, also for a deliberate restriction
+- [x] An outdated decision is not deleted or reworded: its line stays and gets the prefix `[superseded YYYY-MM-DD]`, and the new line says what replaced it
+- [x] The existing fast check fails when the pull request's merge result with `main` no longer contains a line of `main`'s `decisions.md`, apart from the prefix `[superseded YYYY-MM-DD]`
+- [x] The same check fails, with a message naming the missing lines, after a hand-resolved conflict that dropped a line
+- [x] The check adds no new job and no new file beyond one short script; it runs only when `decisions.md` differs from `main`
+- [x] The pull request template (or `CLAUDE.md` line) asks "Decision recorded?" and the check warns, without failing, when `src` or `src-tauri` changed and `decisions.md` did not
+- [x] A test of the script covers a kept line, a reworded line, a deleted line and a superseded line
 - [ ] Checks pass
 
 ### Milestone 15: Subagents under the chef session
