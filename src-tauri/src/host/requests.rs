@@ -838,6 +838,11 @@ impl Core {
             }
             "term.sleepask" => {
                 let tab = text(p, "tab")?;
+                if p["sleep"].as_bool() == Some(true)
+                    && self.terms.get(tab).is_some_and(|t| !Self::may_sleep(t))
+                {
+                    return Err("It has unsent input or a handover and stays awake".into());
+                }
                 if let Some(term) = self.terms.get_mut(tab) {
                     term.sleep_asked = None;
                     self.state_dirty = true;

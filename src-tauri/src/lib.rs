@@ -8,6 +8,7 @@ mod chat;
 mod cli;
 mod codex;
 mod codex_config;
+#[cfg(windows)]
 mod firewall;
 mod host;
 pub mod identity;
