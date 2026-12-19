@@ -36,6 +36,20 @@ fn single_account(seconds: u64) -> Host {
     h
 }
 
+async fn full_for(
+    h: &Host,
+    c: &mut shellrunner_lib::proto::Client,
+    five_hour: u64,
+    weekly_used: u64,
+) {
+    let before = state(c).await["usage"][".claude"]["fiveHour"]["resetsAt"].clone();
+    both_full(h, ".claude", five_hour, weekly_used);
+    until(c, "the new limit", |s| {
+        s["usage"][".claude"]["fiveHour"]["resetsAt"] != before
+    })
+    .await;
+}
+
 async fn full_claude(h: &Host, c: &mut shellrunner_lib::proto::Client) -> String {
     c.request("setup.consent", json!({"allowTools": false}))
         .await
@@ -43,7 +57,7 @@ async fn full_claude(h: &Host, c: &mut shellrunner_lib::proto::Client) -> String
     let (_, tab) = workspace(h, c).await;
     type_line(c, &tab, "claude").await;
     expect_text(c, &tab, "FAKE CLAUDE READY").await;
-    expect_text(c, &tab, "\u{276F}").await;
+    expect_box_after(c, &tab, "FAKE CLAUDE READY").await;
     until(c, "agent known", |s| s["tabs"][&tab]["agent"] == "claude").await;
     until(c, "the full limit", |s| {
         let usage = &s["usage"][".claude"];
@@ -55,10 +69,11 @@ async fn full_claude(h: &Host, c: &mut shellrunner_lib::proto::Client) -> String
 
 #[tokio::test]
 async fn a_prompt_sent_while_the_only_account_is_full_waits_for_the_reset() {
-    let mut h = single_account(20);
+    let mut h = single_account(3600);
     h.run();
     let mut c = h.connect().await;
     let tab = full_claude(&h, &mut c).await;
+    full_for(&h, &mut c, 20, 20).await;
     type_line(&mut c, &tab, "hello").await;
     until(&mut c, "held", |s| s["tabs"][&tab]["held"].is_number()).await;
     tokio::time::sleep(Duration::from_secs(3)).await;
@@ -193,10 +208,10 @@ async fn nothing_is_held_in_a_plain_shell() {
 #[tokio::test]
 async fn the_wait_goes_on_while_the_weekly_limit_is_still_full() {
     let mut h = single_account(3600);
-    both_full(&h, ".claude", 15, 100);
     h.run();
     let mut c = h.connect().await;
     let tab = full_claude(&h, &mut c).await;
+    full_for(&h, &mut c, 20, 100).await;
     type_line(&mut c, &tab, "hello").await;
     let first = until(&mut c, "held", |s| s["tabs"][&tab]["held"].is_number()).await["tabs"][&tab]
         ["held"]
@@ -272,10 +287,11 @@ async fn an_enter_on_an_empty_input_is_not_held() {
 
 #[tokio::test]
 async fn a_held_enter_is_dropped_when_the_agent_asks_something_meanwhile() {
-    let mut h = single_account(8);
+    let mut h = single_account(3600);
     h.run();
     let mut c = h.connect().await;
     let tab = full_claude(&h, &mut c).await;
+    full_for(&h, &mut c, 20, 20).await;
     type_line(&mut c, &tab, "hello").await;
     until(&mut c, "held", |s| s["tabs"][&tab]["held"].is_number()).await;
 
