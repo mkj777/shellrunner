@@ -276,7 +276,8 @@ app). The user does not want to connect anything by hand, so this is automatic.
    hears it from the Claude desktop app.
 3. Yes only from: the window, a paired phone, or the Claude desktop app while it is connected and
    not disconnected by the user and the host proves its connection. The chef and every other agent can list and deny, never
-   confirm.
+   confirm. The app says yes on the user's spoken or written word without a click, by id and the
+   check of the listed entry; a changed command or branch refuses it.
 4. The `approvals` tool works for the chef, for the Claude desktop app, and for nobody else. Its
    refusal says what is missing: "This session is not the chef. Ask the user to make it the chef
    session (right-click the workspace)."
