@@ -129,6 +129,12 @@ fn gated_push(args: Vec<&str>) -> Option<String> {
     None
 }
 
+/// A word without the quotes and slashes a wrapper may put around a command.
+fn unwrap_arg(word: &str) -> String {
+    word.trim_matches(|c| matches!(c, '"' | '\'' | '`'))
+        .to_string()
+}
+
 /// Whether the words of a `gh api` call use a method that writes.
 fn writes(words: &[String]) -> bool {
     words.iter().skip(1).any(|w| {
@@ -163,8 +169,30 @@ pub fn gated(command: &str) -> Option<String> {
                     return Some(what);
                 }
             }
+            "bash" | "sh" | "zsh" | "dash" | "ksh" | "fish" | "pwsh" | "powershell" | "cmd"
+            | "eval" | "xargs" | "timeout" | "nice" | "watch" => {
+                if let Some(what) = rest().find_map(|w| gated(w).or_else(|| gated(&unwrap_arg(w))))
+                {
+                    return Some(what);
+                }
+                let all = rest().collect::<Vec<_>>().join(" ");
+                if let Some(what) = gated(&all) {
+                    return Some(what);
+                }
+            }
             "gh" => {
-                let args: Vec<&str> = rest().filter(|w| !w.starts_with('-')).collect();
+                let mut args: Vec<&str> = Vec::new();
+                let mut skip = false;
+                for w in rest() {
+                    if std::mem::take(&mut skip) {
+                        continue;
+                    }
+                    if matches!(w, "-r" | "--repo" | "--hostname") {
+                        skip = true;
+                    } else if !w.starts_with('-') {
+                        args.push(w);
+                    }
+                }
                 if args.first() == Some(&"api")
                     && writes(&words)
                     && !replies_to_review(&words.join(" "))
@@ -225,6 +253,14 @@ mod tests {
     fn what_leaves_the_computer_is_gated_wherever_it_hides() {
         for cmd in [
             "git push origin main",
+            "gh -R o/r pr merge 5",
+            "gh --repo o/r pr create --fill",
+            "gh --hostname h.example release create v1",
+            "bash -c \"git push origin main\"",
+            "sh -c 'gh pr merge 3'",
+            "eval \"git push --tags\"",
+            "pwsh -Command \"gh pr create --fill\"",
+            "xargs gh pr merge",
             "git -C ../app push -u origin HEAD:master",
             "cd app && GIT_SSH=x git push --tags",
             "echo $(git push --force origin main)",
