@@ -24,10 +24,12 @@ pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
         options.mode(0o600);
         let mut file = options.open(path)?;
         file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        return file.write_all(text.as_bytes());
+        file.write_all(text.as_bytes())
     }
     #[cfg(not(unix))]
-    options.open(path)?.write_all(text.as_bytes())
+    {
+        options.open(path)?.write_all(text.as_bytes())
+    }
 }
 
 fn split_spec(spec: &str) -> (&str, Option<&str>) {

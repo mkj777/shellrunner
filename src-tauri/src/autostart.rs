@@ -25,7 +25,7 @@ pub fn run_value(program: &Path, app: Option<&Path>) -> String {
 }
 
 /// The installed app, as the window app noted it.
-#[cfg(any(windows, test))]
+#[cfg(windows)]
 pub fn noted_app() -> Option<std::path::PathBuf> {
     let path = std::fs::read_to_string(crate::paths::app_file()).ok()?;
     Some(std::path::PathBuf::from(path.trim())).filter(|p| p.is_file())
