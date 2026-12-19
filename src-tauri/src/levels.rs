@@ -256,26 +256,28 @@ fn replies_to_review(command: &str) -> bool {
 /// What in a shell command reaches beyond this computer or is the user's to decide; none if nothing.
 #[cfg(test)]
 fn gated(command: &str) -> Option<String> {
-    scan(command, None)
+    scan(command, None, false)
 }
 
 /// Like `gated`, and also judges pushes by the branches of the folder the command runs in.
 pub fn gated_in(command: &str, cwd: &str) -> Option<String> {
-    scan(command, Some(PathBuf::from(cwd)))
+    scan(command, Some(PathBuf::from(cwd)), false)
 }
 
-fn scan(command: &str, mut dir: Option<PathBuf>) -> Option<String> {
+/// `redirected` holds once the line, or one around it, points git at another repository.
+fn scan(command: &str, mut dir: Option<PathBuf>, redirected: bool) -> Option<String> {
     let mut switched: Option<String> = None;
     let line = command.to_ascii_lowercase();
-    let redirected = [
-        "git_dir",
-        "git_work_tree",
-        "git_common_dir",
-        "--git-dir",
-        "--work-tree",
-    ]
-    .iter()
-    .any(|w| line.contains(w));
+    let redirected = redirected
+        || [
+            "git_dir",
+            "git_work_tree",
+            "git_common_dir",
+            "--git-dir",
+            "--work-tree",
+        ]
+        .iter()
+        .any(|w| line.contains(w));
     for words in simple_commands(command) {
         let Some(first) = words.first() else { continue };
         let rest = || words.iter().skip(1).map(String::as_str);
@@ -291,12 +293,15 @@ fn scan(command: &str, mut dir: Option<PathBuf>) -> Option<String> {
                     return Some(what);
                 }
                 if let Some(dir) = &dir {
+                    if redirected {
+                        return Some("git push to a redirected repository".into());
+                    }
                     let other = args
                         .windows(2)
                         .find(|w| w[0] == "-c" && !w[1].contains('='))
                         .map(|w| dir.join(w[1]));
                     let (current, default) = branches(other.as_deref().unwrap_or(dir));
-                    let current = switched.clone().or(current).filter(|_| !redirected);
+                    let current = switched.clone().or(current);
                     if let Some(what) = gated_target(&args, current.as_deref(), default.as_deref())
                     {
                         return Some(what);
@@ -312,12 +317,13 @@ fn scan(command: &str, mut dir: Option<PathBuf>) -> Option<String> {
             "bash" | "sh" | "zsh" | "dash" | "ksh" | "fish" | "pwsh" | "powershell" | "cmd"
             | "eval" | "xargs" | "timeout" | "nice" | "watch" => {
                 if let Some(what) = rest().find_map(|w| {
-                    scan(w, dir.clone()).or_else(|| scan(&unwrap_arg(w), dir.clone()))
+                    scan(w, dir.clone(), redirected)
+                        .or_else(|| scan(&unwrap_arg(w), dir.clone(), redirected))
                 }) {
                     return Some(what);
                 }
                 let all = rest().collect::<Vec<_>>().join(" ");
-                if let Some(what) = scan(&all, dir.clone()) {
+                if let Some(what) = scan(&all, dir.clone(), redirected) {
                     return Some(what);
                 }
             }
@@ -512,6 +518,9 @@ mod tests {
             "GIT_DIR=../x/.git git push",
             "export GIT_DIR=../x/.git; git push",
             "$env:GIT_WORK_TREE='../x'; git push",
+            "GIT_DIR=../x/.git bash -c 'git push'",
+            "export GIT_DIR=../x/.git; sh -c 'git push origin feat/y'",
+            "GIT_DIR=../x/.git git push origin trunk",
         ] {
             assert!(gated_in(cmd, &repo).is_some(), "{cmd}");
         }
