@@ -41,7 +41,7 @@ mod shell {
     use portable_pty::CommandBuilder;
     use std::path::PathBuf;
 
-    const INIT: &str = r#"
+    pub(super) const INIT: &str = r#"
 $global:__shellrunnerPrompt = $function:prompt
 function global:prompt {
   $loc = $executionContext.SessionState.Path.CurrentLocation
@@ -53,7 +53,7 @@ function global:prompt {
 function global:claude {
   $program = (Get-Command claude -CommandType Application,ExternalScript | Select-Object -First 1).Source
   if ($env:SHELLRUNNER_MCP_CONFIG -and (Test-Path -LiteralPath $env:SHELLRUNNER_MCP_CONFIG) -and -not ($args | Where-Object { $_ -like '--mcp-config*' })) {
-    & $program --strict-mcp-config --mcp-config $env:SHELLRUNNER_MCP_CONFIG @args
+    & $program --strict-mcp-config "--mcp-config=$env:SHELLRUNNER_MCP_CONFIG" @args
   } else {
     & $program @args
   }
@@ -88,7 +88,7 @@ function global:claude {
 mod shell {
     use portable_pty::CommandBuilder;
 
-    const HOOK: &str = r#"
+    pub(super) const HOOK: &str = r#"
 _shellrunner_cwd() {
   [[ -n "$SHELLRUNNER_ACCOUNT" ]] && export CLAUDE_CONFIG_DIR="$SHELLRUNNER_ACCOUNT"
   printf '\033]7;file://%s%s\033\\' "${HOST}" "${PWD//\%/%25}"
@@ -112,7 +112,7 @@ add-zsh-hook precmd _shellrunner_restore
 add-zsh-hook preexec _shellrunner_zsh
 claude() {
   if [[ -n "$SHELLRUNNER_MCP_CONFIG" && -f "$SHELLRUNNER_MCP_CONFIG" && " $* " != *" --mcp-config"* ]]; then
-    command claude --strict-mcp-config --mcp-config "$SHELLRUNNER_MCP_CONFIG" "$@"
+    command claude --strict-mcp-config "--mcp-config=$SHELLRUNNER_MCP_CONFIG" "$@"
   else
     command claude "$@"
   fi
@@ -302,6 +302,11 @@ pub fn quote(windows: bool, text: &str) -> String {
     out
 }
 
+/// Adds a prompt as the last word, after `--`, so no option that takes several values reads it as one of its values.
+pub fn push_prompt(argv: &mut Vec<String>, prompt: String) {
+    argv.extend(["--".into(), prompt]);
+}
+
 /// Shell line that changes to `cwd`, sets or clears `var` and runs the program.
 pub fn command_line(
     windows: bool,
@@ -407,6 +412,31 @@ mod tests {
         );
         assert!(command_line(true, None, "CODEX_HOME", None, &argv())
             .starts_with("Remove-Item Env:CODEX_HOME -ErrorAction Ignore; Remove-Item Env:SHELLRUNNER_MCP_CONFIG -ErrorAction Ignore; claude"));
+    }
+
+    #[test]
+    fn a_prompt_comes_last_and_after_dashes() {
+        let mut argv: Vec<String> = ["claude", "--mcp-config", "f.json", "--tools", "Read"]
+            .map(String::from)
+            .into();
+        push_prompt(&mut argv, "do it".into());
+        assert_eq!(argv[argv.len() - 2], "--");
+        assert_eq!(argv[argv.len() - 1], "do it");
+        let line = command_line(true, None, "V", None, &argv);
+        assert!(line.ends_with("'--tools' 'Read' '--' 'do it'"), "{line}");
+        let line = command_line(false, None, "V", None, &argv);
+        assert!(line.ends_with("'--tools' 'Read' '--' 'do it'"), "{line}");
+    }
+
+    #[cfg(windows)]
+    const WRAPPER: &str = shell::INIT;
+    #[cfg(unix)]
+    const WRAPPER: &str = shell::HOOK;
+
+    #[test]
+    fn the_shell_wrapper_passes_the_config_in_one_word() {
+        assert!(WRAPPER.contains("--mcp-config=$"), "{WRAPPER}");
+        assert!(!WRAPPER.contains("--mcp-config $"), "{WRAPPER}");
     }
 
     #[test]

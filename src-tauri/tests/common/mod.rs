@@ -288,6 +288,23 @@ $si = [array]::IndexOf($args, '--settings')
 $settings = if ($si -ge 0) { $args[$si + 1] } else { $null }
 $i = [array]::IndexOf($args, '--resume')
 if ($i -ge 0) { $sid = $args[$i + 1] }
+$several = '--mcp-config', '--tools', '--allowedTools', '--disallowedTools', '--add-dir'
+$open = $false
+$taken = 0
+foreach ($a in $args) {
+  if ($a -eq '--') { break }
+  if ($a -like '-*') { $open = $several -contains $a; $taken = 0; continue }
+  if ($open) { $taken++ }
+  if ($open -and $taken -gt 1) {
+    Add-Content $log (@{ args = @($args); swallowed = $a } | ConvertTo-Json -Compress)
+    Write-Host "Error: Invalid MCP configuration: MCP config file not found: $a"
+    return
+  }
+}
+if ($i -ge 0 -and (Test-Path (Join-Path $env:SHELLRUNNER_HOME 'fake-claude-fails'))) {
+  Write-Host 'Error: the fake does not start'
+  return
+}
 $config = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $env:SHELLRUNNER_HOME '.claude' }
 if ($i -ge 0) {
   $found = Get-ChildItem (Join-Path $config "projects/*/$sid.jsonl") -ErrorAction SilentlyContinue | Select-Object -First 1
