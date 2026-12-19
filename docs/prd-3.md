@@ -59,7 +59,7 @@ Workflow), **Devices**, **Shortcuts**.
 | Notifications | General | Desktop notice when a terminal is done or asks | Stays in General |
 | Agent tools: Set up / Remove | General | Consent to change the account folders (hooks, MCP server) | **Automatic**: asked once at first start (US-070), no row afterwards; a repair button appears in Agents only when something is missing |
 | "Allow the shellrunner tools" switch | Setup dialog | Adds the tools to the accounts' allowed list | **Merged** into the one consent at first start (open question 3) |
-| Claude desktop app: Add / Remove | General | Writes shellrunner's MCP server into the app's settings | **Moves** to Agents, shown as a status with one button (US-071) |
+| Claude desktop app: Add / Remove | General | Writes shellrunner's MCP server into the app's settings | **Moves** to Agents, shown as a status, connected by itself, with Disconnect (US-071) |
 | Version / Check for updates | General | Update check and install | Stays in General; installing follows US-064 |
 | Background processes: Session host, Restart | General | Restarts the host, terminals stay | Stays, moves under "Advanced" at the bottom of General |
 | Background processes: Terminal keeper, "Quit everything" | General | Ends keeper, host and window | **Renamed** "Restart everything", does what the name says (US-063) |
@@ -86,10 +86,10 @@ Workflow), **Devices**, **Shortcuts**.
 **What the chat-session switch does today:** it is `settings.chef.chat`; `is_chat()` is true only
 while it is on and the caller is the Claude desktop app (found by the program files among the
 connection's parent processes), and only then may that connection list the open approvals and pass
-on the user's yes or no. **How it goes:** the user already makes the same decision when pressing
-"Add" for the Claude desktop app (US-071); the host treats the desktop app as chat session when its
-entry was added and the connection's process chain still proves it is the app, so the switch only
-repeated that consent.
+on the user's yes or no. **How it goes:** the user already decides about the Claude desktop app in
+the consent at first start and with Disconnect (US-071); the host treats the desktop app as chat
+session while it is connected, not disconnected by the user, and the connection's process chain
+proves it is the app, so the switch only repeated that decision.
 
 ## 4. User flows
 
@@ -104,7 +104,7 @@ at most two buttons that name what happens, plus a way to cancel with Escape.
    button "Apply changes" and one "Not now".
 3. After "Apply changes" the app shows, once, the picture of how to work (You, Claude app, chef
    session, agents) with a single "Got it". If the Claude desktop app is installed, the same screen
-   offers "Connect Claude desktop app" (flow 4.8).
+   shows its state (flow 4.8); it was connected by the same consent.
 4. Nothing is left to switch on. "Not now" leaves agents unreported, as today, and the Agents tab
    says so with a "Set up" button.
 
@@ -164,54 +164,95 @@ Idle agents sleep after 4 hours and wake on a click, a message or remote access 
 4. When an agent closes several others in a row, the user gets **one** question listing them
    ("Close 6 agents?" with **Close** and **Keep**), not one per agent.
 
-### 4.7 A chef session arises and works
+### 4.7 A chef session arises and works, for the whole group
+
+There is **one chef session for the whole group of computers**, not one per computer (decided,
+see `decisions.md`). It starts, steers and closes agents on every computer of the group, and the
+list of approvals is the group's.
 
 1. The user opens the launcher and picks **Chef session**, or right-clicks any agent workspace and
-   picks "Make chef session". Both are actions in shellrunner's own window or a paired phone. The
-   host marks that terminal as chef.
-2. The workspace is named CHEF SESSION and shows a crown mark in the sidebar.
-3. From then on chef mode is on: the chef's agents ask before they publish, messages from it show
-   as "CHEF SESSION", the chef may list approvals and start agents. There is nothing to switch on
+   picks "Make chef session". Both are actions in shellrunner's own window or a paired phone, on any
+   computer of the group. The host of that computer marks the terminal and tells the group.
+2. The workspace is named CHEF SESSION and shows a crown mark in the sidebar of its own computer;
+   every other computer shows who the chef is ("Chef: CHEF SESSION on MacBook") in its computer line.
+3. From then on chef mode is on in the whole group: agents the chef starts anywhere ask before they
+   publish, messages from it show as "CHEF SESSION", the chef may list the group's approvals and
+   start, message, stop, rename and close agents on any computer. There is nothing to switch on
    and nothing to choose in Settings.
 4. The Claude desktop app, once connected (4.8), can start the chef session itself by voice
    (`start_agent` with `chef`), because it speaks for the user; no other agent can.
-5. A second chef mark on the same computer moves the mark; the previous one loses its powers.
-6. Closing the chef session ends chef mode. A sleeping chef stays the chef and wakes on a message.
+5. Closing the chef session ends chef mode for the group. A sleeping chef stays the chef and wakes on
+   a message.
 
-**How shellrunner knows the chef:** by a mark the host stores on the terminal, never by a name,
-a workspace title or a message text. Only a request from the app's own window, a paired phone, or
-the Claude desktop app counts, decided from the processes at the other end of the connection, as
-`is_app` and `is_desktop` do today. An agent in a terminal that calls the marking request, renames
-its workspace to "CHEF SESSION" or writes "I am the chef" gets nothing: the request is refused and
-the name carries no power. An agent the chef starts is a steered agent, with a level, as now.
+**Approvals on the other computer.** The gate runs on the computer where the agent runs, so a pull
+request, tag or release on the MacBook waits for the user's yes there, whoever started the agent and
+whether the chef is reachable or not. The open approval is shown in every window of the group and on
+the phone. A yes given in any of them is signed by that device and sent to the computer that holds
+the agent; it holds for exactly the commands named, once each, as now. The chef and every other agent
+can list and deny, never confirm.
+
+**When the chef's computer is off or not reachable.**
+- Agents on other computers keep working and stay steered: their level and their gate live on their
+  own computer and need no chef.
+- Their reports to CHEF SESSION wait in the inbox of the chef's computer (at most 50 per agent; the
+  oldest are dropped with a note) and are delivered when it is back. Agents are told in the answer
+  that the chef is not reachable.
+- Approvals stay open, visible in every reachable window, and can be answered there.
+- The chef mark stays: an off computer is still the chef, shown as "not reachable". The user can move
+  the mark to another session at any time (below); nothing moves by itself.
+
+**Two computers that both want the chef.** Marking a session while the group already has a chef asks
+once: "CHEF SESSION is on MacBook. Make this one the chef instead?" with **Move here** and
+**Cancel**. Moving ends the old chef's powers at once; its agents keep running, stay steered and report
+to the new chef. If two marks are made while the computers cannot see each other, the newest wins
+when they meet; the other session is told "You are no longer the chef" and loses its powers without
+stopping anything. Ties are decided by the computer's id, so every computer reaches the same answer.
+
+**How shellrunner knows the chef:** by a mark the host stores on the terminal and tells the group in
+a message signed by that computer's key, never by a name, a workspace title or a message text. Only a
+request from the app's own window, a paired phone, or the Claude desktop app counts, decided from
+the processes at the other end of the connection, as `is_app` and `is_desktop` do today. An agent in
+a terminal that calls the marking request, renames its workspace to "CHEF SESSION" or writes "I am the
+chef" gets nothing: the request is refused and the name carries no power. Another computer takes a
+chef mark only from a member of the group. An agent the chef starts is a steered agent, with a level,
+as now.
 
 **Agents on other computers.** The chef starts an agent on the MacBook the same way as here:
 `start_agent` with a computer name. The Mac's host starts it as a steered agent with the level the
-chef asked for (default Build), so the same gate applies there: a pull request, tag or release on the
-Mac waits for the user's yes, and the approval shows in every window and on the phone of the group.
-The Mac accepts such a request only from a computer of the group, signed by that computer's host, and
-only when that host says the sender is its chef or one of its steered agents; a request from an agent
-without that proof starts a plain agent without a level, as before the chef existed, or is refused.
+chef asked for (default Build), so the same gate applies there. The Mac accepts such a request only
+from a computer of the group, signed by that computer's host, and only when the group's chef mark says
+the sender is the chef or one of its steered agents; a request without that proof starts a plain
+agent without a level, as before the chef existed, or is refused.
 
 **Where a new worktree starts.** `start_agent` with a worktree fetches `origin` and branches from the
 current default branch of the remote (`origin/main`), not from the folder's HEAD. Without a remote or
 without network it says so and uses the local default branch, naming how far behind it may be.
 
-### 4.8 Claude desktop app: connect and use
+### 4.8 Claude desktop app: connected by itself, with a way to disconnect
 
-Target flow only; the cause of today's failure is examined elsewhere and its result changes the
-technical part of US-071, not this flow.
+Cause found for today's failure: for the Store version of the app shellrunner wrote its entry to
+`%LOCALAPPDATA%\Packages\<package>\LocalCache\Roaming\Claude`, but the app reads
+`%LOCALAPPDATA%\Claude-Data\<package>\claude_desktop_config.json`; the button reported success and
+the entry never arrived (fix in progress on `fix/claude-desktop-connection`, not yet tried in the real
+app). The user does not want to connect anything by hand, so this is automatic.
 
-1. The Agents tab (and the first-start screen) shows **Claude desktop app** with a status: Not
-   installed (row hidden), Not connected, Connected, or Connected, restart Claude to load it.
-2. One click on **Connect** writes the entry into every settings folder of the app that exists,
-   keeps every other entry and leaves an invalid file alone, as now.
-3. The status becomes "Connected" only when the host has seen a connection from the app, not when the
-   file was written. Until then it says "Restart Claude to load it".
-4. In the app the user lists agents, reads transcripts, messages agents, starts sessions, and when a
+1. Whenever shellrunner finds the Claude desktop app (at start and when the app is installed later),
+   it finds the folder the app really reads (Store version: `Claude-Data\<package>`, otherwise
+   `%APPDATA%\Claude`, on macOS Application Support), copies the helper program to a fixed place and
+   writes the stdio entry, keeping every other entry and leaving an invalid file alone.
+2. The Agents tab shows **Claude desktop app** with one honest status: **Waiting for Claude to load
+   it** (entry written, restart Claude), **Connected** (the app started the server and the host saw
+   its connection) or **Not working** with the reason.
+3. "Connected" appears only after the host has seen a connection from the app, never after the file
+   was written.
+4. **Disconnect** removes the entry and the app's right to pass on a yes. A disconnected app stays
+   disconnected: shellrunner does not write the entry again, not at the next start and not after an
+   update, until the user presses **Connect**.
+5. A first start where the app exists connects it without a question, as part of the one consent
+   (US-070); the consent text names it.
+6. In the app the user lists agents, reads transcripts, messages agents, starts sessions, and when a
    chef exists talks to it. Approvals can be listed and passed on by the app without a switch
    (flow 4.9).
-5. **Remove** takes the entry out.
 
 ### 4.9 An approval for a pull request or release
 
@@ -236,8 +277,8 @@ every row.
 
 Unchanged in behavior (US-029 to US-035, decision 2026-12-12). Settings for them are in Devices
 only. Agents of other computers can be listed only when "Agents of other computers" is on there.
-A chef session on one computer is a chef for that computer; other computers show its approvals
-through the group, and the user says yes in any window or on the phone.
+The chef session is one for the group (flow 4.7): every computer shows who it is and the group's
+approvals, and the user says yes in any window or on the phone.
 
 ## 5. User stories
 
@@ -294,19 +335,21 @@ question every time.
 
 ### Milestone 12: A chef session without switches
 
-#### US-064: A workspace is marked as chef session
-**Description:** As a user, I want to make a session the chef with one action, so there is nothing to switch on or bind.
+#### US-064: A workspace is marked as chef session for the group
+**Description:** As a user, I want to make a session the chef of all my computers with one action, so there is nothing to switch on or bind.
 
 **Acceptance Criteria:**
-- [ ] The launcher offers "Chef session" while none exists; it opens a Claude workspace named CHEF SESSION
+- [ ] The launcher offers "Chef session" while the group has none; it opens a Claude workspace named CHEF SESSION
 - [ ] The context menu of an agent workspace offers "Make chef session"
-- [ ] The host stores the mark on the terminal; it survives a restart, a resume and an account takeover
-- [ ] A new mark on the same computer moves it
-- [ ] The marked workspace shows a mark in the sidebar
-- [ ] Closing it ends chef mode; a sleeping chef stays the chef
+- [ ] The host stores the mark on the terminal and tells every computer of the group in a signed message; the mark survives a restart, a resume and an account takeover
+- [ ] Every computer's line shows who the chef is and on which computer; the marked workspace shows a mark in its sidebar
+- [ ] Marking while a chef exists asks once with "Move here" and "Cancel"; moving ends the old chef's powers at once and leaves its agents running and steered
+- [ ] Two marks made while the computers cannot see each other: the newest wins when they meet, ties go to the lower computer id, the loser is told and stops nothing
+- [ ] A chef mark from a device outside the group, or from a terminal, is refused
+- [ ] Closing the chef ends chef mode; a sleeping chef stays the chef
 - [ ] Messages from it show as CHEF SESSION and every other agent's MCP text names it, as now
 - [ ] Checks pass
-- [ ] Verified in the app
+- [ ] Verified in the app on two computers
 
 #### US-065: No chef mode switch and no chef selection
 **Description:** As a user, I want chef mode to be on whenever a chef session exists.
@@ -323,8 +366,8 @@ question every time.
 
 **Acceptance Criteria:**
 - [ ] The "Chat session" row is gone
-- [ ] The Claude desktop app lists approvals and passes on a yes or no only while its entry is added and the host proves from the connection's processes that the caller is the app
-- [ ] Removing the entry ends that right at once
+- [ ] The Claude desktop app lists approvals and passes on a yes or no only while it is connected and not disconnected by the user and the host proves from the connection's processes that the caller is the app
+- [ ] Disconnecting ends that right at once
 - [ ] A connection from a terminal, from an agent's child process or from any other program claiming to be the app is refused for `approve`, `chef.set`, the chef mark and `approvals.decide`
 - [ ] A test starts an agent that tries each of these and gets a refusal for all
 - [ ] Checks pass
@@ -360,16 +403,17 @@ question every time.
 - [ ] Checks pass
 - [ ] Verified in the app
 
-#### US-074: The chef starts agents on other computers
-**Description:** As a user, I want the chef to start an agent on the MacBook, so that building and testing there stays one flow.
+#### US-074: The chef steers agents on every computer of the group
+**Description:** As a user, I want the chef to start, steer and close agents on the MacBook as on this computer, and a pull request there still to need my yes.
 
 **Acceptance Criteria:**
-- [ ] `start_agent` with a computer name works for the chef and its steered agents; the refusal "on this computer only, so far" is gone
-- [ ] The receiving computer starts it with the requested level (default Build) and the gate; a pull request, tag or release there creates an approval
-- [ ] That approval shows in the windows of every computer of the group and on the phone, and a yes from any of them reaches the Mac
-- [ ] The receiving host checks the sender is a member of the group and that the sender's host vouches the request comes from its chef or a steered agent; a request without that gets no level raised and no chef right
-- [ ] The new agent on the other computer is listed with its computer name and `started_by`
-- [ ] A test starts a steered agent on a second host and checks that its gated command waits for a yes
+- [ ] `start_agent`, `send_message`, `control_agent` and `read_agent_transcript` work from the chef for agents on any computer of the group; the refusal "start agents on this computer only, so far" is gone
+- [ ] The receiving computer starts the agent with the requested level (default Build) and the gate; a pull request, tag or release there creates an approval on that computer
+- [ ] That approval shows in the windows of every computer of the group and on the phone, and a yes from any of them reaches the computer that holds the agent and covers exactly those commands
+- [ ] The receiving host accepts the request only from a group member whose chef mark it knows; without that no level is raised and no chef right is given
+- [ ] With the chef's computer off, the agents on the other computer keep working and stay steered, their approvals stay open and answerable, and their reports reach the chef after it is back
+- [ ] The new agent is listed with its computer name and `started_by`
+- [ ] A test with two hosts: a steered agent on the second host runs a gated command and waits for a yes; stopping the chef host changes nothing about that
 - [ ] Checks pass
 - [ ] Verified between a Windows PC and a Mac
 
@@ -382,6 +426,21 @@ question every time.
 - [ ] Without a remote or with the fetch failing, it starts from the local default branch and says how far behind `origin` it was last known to be, or that it does not know
 - [ ] An existing branch or folder is still never touched
 - [ ] A test with a bare remote that is ahead of the local main starts the worktree at the remote's commit
+- [ ] Checks pass
+
+### Milestone 12b: Decisions are not lost
+
+#### US-076: Pull requests carry their decisions and merging cannot lose them
+**Description:** As a maintainer, I want every decision recorded and no entry lost when pull requests merge.
+
+**Acceptance Criteria:**
+- [ ] A pull request that sets behavior, a limit or architecture adds a dated line with the reason to `docs/decisions.md`, also for a deliberate restriction
+- [ ] An outdated decision is not deleted or reworded: its line stays and gets the prefix `[superseded YYYY-MM-DD]`, and the new line says what replaced it
+- [ ] The existing fast check fails when the pull request's merge result with `main` no longer contains a line of `main`'s `decisions.md`, apart from the prefix `[superseded YYYY-MM-DD]`
+- [ ] The same check fails, with a message naming the missing lines, after a hand-resolved conflict that dropped a line
+- [ ] The check adds no new job and no new file beyond one short script; it runs only when `decisions.md` differs from `main`
+- [ ] The pull request template (or `CLAUDE.md` line) asks "Decision recorded?" and the check warns, without failing, when `src` or `src-tauri` changed and `decisions.md` did not
+- [ ] A test of the script covers a kept line, a reworded line, a deleted line and a superseded line
 - [ ] Checks pass
 
 ### Milestone 13: Fewer settings
@@ -402,7 +461,7 @@ question every time.
 **Description:** As a new user, I want to agree to the changes once and not hunt for it later.
 
 **Acceptance Criteria:**
-- [ ] The first-start dialog covers hooks, the MCP server and permission for the shellrunner tools in one list and one "Apply changes"
+- [ ] The first-start dialog covers hooks, the MCP server, permission for the shellrunner tools and, where found, the connection of the Claude desktop app in one list and one "Apply changes"
 - [ ] The separate "Allow the shellrunner tools" switch is gone; the permission is part of the list and is shown there in plain words
 - [ ] After consent, General has no "Agent tools" row; the Agents tab shows a "Set up again" button only when a hook or entry is missing
 - [ ] "Not now" changes nothing and the Agents tab says agents cannot report yet, with a "Set up" button
@@ -410,18 +469,18 @@ question every time.
 - [ ] Checks pass
 - [ ] Verified in the app
 
-#### US-071: Claude desktop app connects with one click and shows that it did
-**Description:** As a user, I want to connect the Claude desktop app and see whether it works.
+#### US-071: The Claude desktop app is connected by itself and says whether it works
+**Description:** As a user, I want the Claude desktop app connected without doing anything, with a way to disconnect that stays.
 
 **Acceptance Criteria:**
-- [ ] The row is in the Agents tab and on the first-start screen, only where the app is installed
-- [ ] "Connect" writes the entry into every settings folder of the app, keeps every other entry and leaves an invalid file alone
-- [ ] The status reads "Connected" only after the host has seen a connection from the app; before that "Restart Claude to load it"
-- [ ] After connecting, the app lists agents and reads a transcript in a real try, on Windows and macOS
-- [ ] The technical cause found for the failing connection is fixed and recorded as a decision
-- [ ] "Remove" takes the entry out and ends the app's right to pass on a yes (US-066)
+- [ ] When shellrunner finds the app, it writes the entry into the folder the app really reads (Store version `Claude-Data\<package>`, else `%APPDATA%\Claude`, on macOS Application Support), keeps every other entry and leaves an invalid file alone
+- [ ] The helper program is copied to a fixed place the entry points to
+- [ ] The row in the Agents tab shows Waiting for Claude to load it, Connected or Not working with a reason
+- [ ] "Connected" appears only after the host has seen the app's connection
+- [ ] Disconnect removes the entry and the app's right to pass on a yes (US-066); the app stays disconnected after restarts and updates until the user presses Connect
+- [ ] A test writes the entry for a Store layout and a plain layout in temporary folders and finds it where the app reads
 - [ ] Checks pass
-- [ ] Verified with the real Claude desktop app
+- [ ] Verified with the real Claude desktop app on Windows (Store version) and on macOS
 
 #### US-072: How to work is told once
 **Description:** As a user, I want to understand the chain You, Claude app, chef, agents without a settings tab for it.
@@ -441,18 +500,20 @@ question every time.
 | FR-61 | Quit asks only if a terminal process runs or an agent works, with the buttons Quit and Cancel, and says what ends |
 | FR-62 | After an update the user chooses between Restart window (terminals stay) and Restart everything (terminals end, agents resume) |
 | FR-63 | "Restart everything" is the name of the keeper's button; "Quit everything" does not exist |
-| FR-64 | A chef session is a terminal the host marked on a request from the window, a paired phone or the Claude desktop app |
+| FR-64 | There is one chef session for the whole group: a terminal its host marked on a request from the window, a paired phone or the Claude desktop app, and told the group in a signed message |
 | FR-65 | Chef mode is on exactly while a marked terminal runs an agent; there is no switch |
 | FR-66 | The Claude desktop app may list approvals and pass on a yes while its entry is added and its connection proves it is the app; there is no switch |
 | FR-67 | No agent in a terminal can mark a chef, enter itself as chat session, rename its way to powers or confirm an approval |
 | FR-68 | A refusal of the approvals tool names the reason and the remedy |
 | FR-69 | `close` and `sleep` treat sleeping agents like waking ones; several close requests become one question |
-| FR-74 | The chef starts steered agents on any computer of the group, with the gate and approvals there |
+| FR-74 | The chef starts and steers agents on any computer of the group; the gate and the approval run where the agent runs and show in every window of the group |
+| FR-77 | An unreachable chef computer stops nothing: agents stay steered, approvals stay answerable, reports wait for it; the newest chef mark wins |
+| FR-78 | A pull request records its decisions in `decisions.md`; superseded ones are marked, not removed; the PR check fails when a line is lost |
 | FR-75 | Asking to close an agent never wakes it |
 | FR-76 | A new worktree starts at the remote's current default branch |
 | FR-70 | The settings have five tabs and every setting exists once |
 | FR-71 | One consent at first start covers hooks, the MCP server and the tool permission |
-| FR-72 | The Claude desktop app is connected with one click and shows Connected only after the host saw it |
+| FR-72 | The Claude desktop app is connected by itself, in the folder it really reads, can be disconnected for good, and shows Connected only after the host saw it |
 | FR-73 | How to work is explained once after setup and can be shown again from the Agents tab |
 
 ## 7. Non-Goals
@@ -461,6 +522,8 @@ question every time.
 - No change to approvals: what needs the user's yes stays the list in the decision of 2026-12-19, and a given approval still has no time limit
 - No automatic choice of a chef session by guessing which agent is "the main one"
 - No second chat session, no other app than the Claude desktop app as chat session
+- No chef session per computer and no second chef at the same time in one group
+- No chef that moves by itself when its computer is off
 - No change to limits, takeover rules, the group, sync or the iPhone app
 - No move of the terminals into the window process; keeper and host stay
 
@@ -493,7 +556,7 @@ question every time.
   first and decide between replacing window and host only (as `connectHost` already does for a host of
   another version) and also the keeper (`background.quit`, as `offerKeeperRestart` does). Whether the
   keeper is compatible is known from its protocol version in `background.status`.
-- **Chef mark:** a field on the terminal in the layout, written by a new `chef.mark` request guarded by
+- **Chef mark:** a group record `{computer, tab, markedAt}` signed by the marking computer's key and replicated like the member list (newest `markedAt` wins, ties by computer id), plus a field on the terminal in the layout, written by a new `chef.mark` request guarded by
   `is_app` or the desktop check, replacing `settings.chef.on` and `settings.chef.tab`; `chef()` reads
   the mark; `levels`, `Grant` and the stamp "CHEF SESSION" stay; migrate `chef.tab` once.
 - **Chat session:** `is_chat()` drops `settings.chef.chat` and asks whether the desktop entry exists
@@ -503,6 +566,14 @@ question every time.
 - **Sleeping agents:** in `others.rs::control`, the branch for sleeping agents returns the error for
   `close` whenever `may_close_at_once` is false; it should fall through to the question like the
   waking case, and collect requests for the batched question.
+- **Decisions merge:** options compared. (1) `merge=union` in `.gitattributes`: no conflict for two
+  appended lines, but GitHub's merge button ignores merge drivers, a line edited on both sides comes
+  out twice, and a lost line is not noticed. (2) One file per decision in `docs/decisions/`: no
+  conflicts at all, but it contradicts the rule of four docs files and needs an index. (3) A check in
+  the existing fast check that every line of `main`'s `decisions.md` is still in the merge result:
+  conflicts stay (resolved by hand, as now), but a dropped line fails the PR. **Recommendation: (3)**,
+  with `[superseded YYYY-MM-DD]` as the only way to retire a line. It is one script in `ci.yml`, no new
+  job, and it tests the merge result GitHub builds for the pull request.
 - **Other computers:** the `others.rs` check that refuses `start_agent` for a steered caller with a
   computer name is replaced by forwarding the level and a statement of the sender's host; the
   receiving host verifies the peer signature it already uses for group requests. The grant,
@@ -520,6 +591,8 @@ question every time.
 - The settings show every setting once; the number of settings rows falls from about 34 to about 26
   and from six tabs to five.
 - No dialog in the app has more than two action buttons.
+- With the chef's computer off, agents and approvals on the other computer keep working (test).
+- No decision line is lost in a merge (check).
 - A chef-started agent on the Mac is steered exactly as one here (test).
 - A new worktree is never behind `origin/main` after its start.
 - An agent started in a terminal fails every attempt to mark itself chef or say yes (test).
