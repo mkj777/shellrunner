@@ -5,6 +5,8 @@ cd "$(dirname "$0")"
 cargo build --manifest-path ../src-tauri/Cargo.toml
 host="$PWD/../src-tauri/target/debug/shellrunner"
 root=$(mktemp -d /tmp/sr-ui.XXXXXX)
+out=${IOS_OUT:-$root}
+mkdir -p "$out"
 mkdir -p "$root/data" "$root/home/.claude" "$root/home/.codex" "$root/work"
 echo '{"tokens":{"access_token":"codex-token","account_id":"a"}}' >"$root/home/.codex/auth.json"
 printf '{"claudeAiOauth":{"accessToken":"test-token","expiresAt":9999999999999,"subscriptionType":"max"}}' >"$root/home/.claude/.credentials.json"
@@ -33,9 +35,9 @@ second=
 start_hosts() {
   rm -rf "$root/data" "$root/studio" "$root/work"
   mkdir -p "$root/data" "$root/work" "$root/studio/data" "$root/studio/home"
-  "$host" host >"$root/host.log" 2>&1 &
+  "$host" host >"$out/host.log" 2>&1 &
   pid=$!
-  studio host >"$root/studio.log" 2>&1 &
+  studio host >"$out/studio.log" 2>&1 &
   second=$!
 }
 stop_hosts() {
@@ -44,11 +46,6 @@ stop_hosts() {
   kill $pid $second 2>/dev/null || true
   wait $pid $second 2>/dev/null || true
 }
-keep_failure() {
-  [ -n "${IOS_OUT:-}" ] || return 0
-  mkdir -p "$IOS_OUT"
-  cp -R "$root/result.xcresult" "$root/host.log" "$root/studio.log" "$IOS_OUT" 2>/dev/null || true
-}
 trap 'stop_hosts; rm -rf "$root"' EXIT
 
 # Once at the normal text size, once at the largest.
@@ -56,21 +53,28 @@ for size in "" UICTContentSizeCategoryAccessibilityXXXL; do
   stop_hosts
   start_hosts
   invite=$(python3 -I invite.py "$("$host" endpoint)" "$(studio endpoint)" "$root/work")
-  rm -rf "$root/result.xcresult"
+  rm -rf "$out/result.xcresult"
   xcrun simctl uninstall "$device" dev.shellrunner.ios >/dev/null 2>&1 || true
   TEST_RUNNER_PAIR_URL="$invite" TEST_RUNNER_WORK="$root/work" TEST_RUNNER_TEXT_SIZE="$size" \
     xcodebuild test-without-building $target -quiet \
       -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
       -maximum-test-execution-time-allowance 900 \
-      -resultBundlePath "$root/result.xcresult" || {
-      keep_failure
-      xcrun xcresulttool get test-results summary --path "$root/result.xcresult"
-      tail -n 30 "$root/host.log" "$root/studio.log"
-      exit 1
-    }
+      -resultBundlePath "$out/result.xcresult" &
+  tests=$!
+  (sleep "${IOS_TEST_LIMIT:-1500}"; echo "ios/test.sh: the tests ran over the time limit" >&2; kill $tests) &
+  watchdog=$!
+  status=0
+  wait $tests || status=$?
+  pkill -P $watchdog 2>/dev/null || true
+  kill $watchdog 2>/dev/null || true
+  if [ "$status" != 0 ]; then
+    xcrun xcresulttool get test-results summary --path "$out/result.xcresult" || true
+    tail -n 30 "$out/host.log" "$out/studio.log"
+    exit 1
+  fi
   if [ -n "${KEEP_SHOTS:-}" ]; then
     mkdir -p "$KEEP_SHOTS/${size:-normal}"
-    xcrun xcresulttool export attachments --path "$root/result.xcresult" \
+    xcrun xcresulttool export attachments --path "$out/result.xcresult" \
       --output-path "$KEEP_SHOTS/${size:-normal}" >/dev/null 2>&1 || true
   fi
 done
