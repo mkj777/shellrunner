@@ -327,7 +327,12 @@ impl Core {
 
     fn judge(&mut self, tab: String, command: String, p: &Value) -> Result<Value, String> {
         let cwd = p["cwd"].as_str().unwrap_or("");
-        let Some(kind) = levels::gated_in(&command, cwd) else {
+        let own = self
+            .layout
+            .tabs
+            .get(&tab)
+            .and_then(|t| Some(t.grant.as_ref()?.project.clone()));
+        let Some(kind) = levels::gated_in(&command, cwd, own.as_deref()) else {
             return Ok(json!({"decision": "none"}));
         };
         if !self.layout.tabs.contains_key(&tab) {

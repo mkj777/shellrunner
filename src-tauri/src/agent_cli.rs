@@ -68,7 +68,7 @@ fn gate() {
 fn ask_gate(data: &Value, pane: &str) -> bool {
     let command = data["tool_input"]["command"].as_str().unwrap_or("");
     let cwd = data["cwd"].as_str().unwrap_or("").to_string();
-    if crate::levels::gated_in(command, &cwd).is_none() {
+    if crate::levels::gated_in(command, &cwd, None).is_none() {
         return false;
     }
     let answer = ask_host(
