@@ -66,13 +66,8 @@ fn tailscale_exe() -> std::path::PathBuf {
 }
 
 fn tailscale(args: &[&str]) -> Option<String> {
-    let mut cmd = std::process::Command::new(tailscale_exe());
+    let mut cmd = crate::proc::command(tailscale_exe());
     cmd.args(args);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000);
-    }
     let out = cmd.output().ok().filter(|o| o.status.success())?;
     String::from_utf8(out.stdout).ok()
 }

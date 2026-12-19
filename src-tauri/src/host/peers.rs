@@ -90,7 +90,7 @@ pub(crate) fn system_name() -> String {
 
 fn read_computer_name() -> String {
     let name = std::env::var("COMPUTERNAME").unwrap_or_else(|_| {
-        std::process::Command::new("hostname")
+        crate::proc::command("hostname")
             .output()
             .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
             .unwrap_or_default()

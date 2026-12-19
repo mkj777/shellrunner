@@ -901,7 +901,7 @@ fn project(cwd: &str) -> Option<String> {
 }
 
 fn git(cwd: &str, args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new("git")
+    let out = crate::proc::command("git")
         .args([
             "-c",
             "core.fsmonitor=false",
@@ -921,7 +921,7 @@ fn open_pull_request(cwd: &str) -> Option<Value> {
     let (tx, rx) = std::sync::mpsc::channel();
     let cwd = cwd.to_string();
     std::thread::spawn(move || {
-        let out = std::process::Command::new("gh")
+        let out = crate::proc::command("gh")
             .current_dir(&cwd)
             .args(["pr", "view", "--json", "number,title,url,state,isDraft"])
             .output()

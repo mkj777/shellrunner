@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, SystemTime};
 
 use crate::bus::{self, now, Bus, Message};
@@ -96,15 +96,6 @@ fn job_alive(job: &Job) -> bool {
     })
 }
 
-#[cfg(windows)]
-fn no_window(cmd: &mut Command) {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    cmd.creation_flags(CREATE_NO_WINDOW);
-}
-#[cfg(not(windows))]
-fn no_window(_cmd: &mut Command) {}
-
 pub fn start_job(
     task: &str,
     folder: &Path,
@@ -124,7 +115,7 @@ pub fn start_job(
     let log = std::fs::File::create(dir.join("log.txt")).map_err(|e| e.to_string())?;
     let log2 = log.try_clone().map_err(|e| e.to_string())?;
 
-    let mut cmd = Command::new(&exe);
+    let mut cmd = crate::proc::command(&exe);
     cmd.args([
         "exec",
         "--skip-git-repo-check",
@@ -149,7 +140,6 @@ pub fn start_job(
     };
     cmd.env_remove("SHELLRUNNER_PANE")
         .env_remove("SHELLRUNNER_BUS");
-    no_window(&mut cmd);
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("Could not start Codex: {e}"))?;

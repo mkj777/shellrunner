@@ -19,6 +19,7 @@ mod limits;
 mod model;
 mod paths;
 pub mod peers;
+mod proc;
 pub mod proto;
 mod recent;
 mod repo;

@@ -23,9 +23,8 @@ pub fn run_value(program: &Path) -> String {
 
 #[cfg(windows)]
 fn write(program: &Path, on: bool) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
     const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-    let mut cmd = std::process::Command::new("reg.exe");
+    let mut cmd = crate::proc::command("reg.exe");
     if on {
         cmd.args(["add", KEY, "/v", "shellrunner", "/t", "REG_SZ", "/d"])
             .arg(run_value(program))
@@ -33,10 +32,7 @@ fn write(program: &Path, on: bool) -> Result<(), String> {
     } else {
         cmd.args(["delete", KEY, "/v", "shellrunner", "/f"]);
     }
-    let out = cmd
-        .creation_flags(0x0800_0000)
-        .output()
-        .map_err(|e| e.to_string())?;
+    let out = cmd.output().map_err(|e| e.to_string())?;
     if out.status.success() || !on {
         Ok(())
     } else {
