@@ -251,7 +251,10 @@ fn opens_pull_request(words: &[String]) -> bool {
             if matches!(flag, "-x" | "--method") {
                 method = Some(w);
             }
-        } else if let Some(m) = w.strip_prefix("--method=") {
+        } else if let Some(m) = w
+            .strip_prefix("--method=")
+            .or_else(|| w.strip_prefix("-x").filter(|m| !m.is_empty()))
+        {
             method = Some(m);
         } else if matches!(w, "--input" | "--jq" | "-q" | "--template" | "-t") {
             return false;
@@ -447,6 +450,7 @@ mod tests {
             "gh api graphql -f query='mutation { createPullRequest(input:{}) { clientMutationId } createRelease(input:{}) { clientMutationId } }'",
             "gh api -X POST repos/o/r/pulls -f title=t && gh api -X POST repos/o/r/git/refs -f ref=refs/tags/v1",
             "gh api -X POST repos/o/r/pulls repos/o/r/releases -f tag_name=v1",
+            "gh api -XDELETE repos/o/r/pulls",
             "gh api -X POST repos/o/r/pulls; gh api -X POST repos/o/r/releases -f tag_name=v1",
             "gh pr create --fill; git push origin main",
             "gh pr merge 5 --auto",
@@ -483,6 +487,7 @@ mod tests {
             "pwsh -Command \"gh pr create --fill\"",
             "gh api repos/o/r/pulls -f title=t -f head=feat/x -f base=main",
             "gh api -X POST repos/o/r/pulls -f title=t",
+            "gh api -XPOST repos/o/r/pulls -f title=t",
             "gh pr view 31",
             "gh pr checks 31",
             "git push --force-with-lease origin feat/chef",
