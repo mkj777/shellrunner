@@ -178,7 +178,6 @@ async fn the_setup_travels_and_nothing_private_with_it() {
 }
 
 #[tokio::test]
-#[ignore = "extended"]
 async fn what_only_works_on_the_other_system_stays_and_is_named() {
     let [ha, hb] = two();
     write(
@@ -320,7 +319,6 @@ async fn a_linked_skill_is_sent_and_nothing_is_written_through_a_link() {
 }
 
 #[tokio::test]
-#[ignore = "extended"]
 async fn a_change_reaches_the_other_accounts_that_did_not_change_it() {
     let [ha, hb] = two();
     hb.claude_account(".claude2");
@@ -448,7 +446,6 @@ async fn deleted_on_one_side_and_changed_on_the_other_is_a_conflict() {
 }
 
 #[tokio::test]
-#[ignore = "extended"]
 async fn only_what_is_picked_is_synced() {
     let [ha, hb] = two();
     write(&ha, ".claude/agents/one.md", "one");
@@ -489,7 +486,6 @@ async fn what_changed_since_the_comparison_is_left_alone() {
 }
 
 #[tokio::test]
-#[ignore = "extended"]
 async fn what_is_found_but_not_synced_is_named() {
     let [h, _other] = two();
     h.claude_account(".claude2");
@@ -558,7 +554,6 @@ async fn what_is_found_but_not_synced_is_named() {
 }
 
 #[tokio::test]
-#[ignore = "extended"]
 async fn codex_servers_plugins_and_marketplaces_travel_and_the_rest_of_the_config_stays() {
     let [ha, hb] = two();
     write(
@@ -642,7 +637,6 @@ async fn what_the_codex_app_set_up_here_is_never_replaced() {
 }
 
 #[tokio::test]
-#[ignore = "extended"]
 async fn only_real_differences_count_as_different() {
     let [ha, hb] = two();
     let same = [
