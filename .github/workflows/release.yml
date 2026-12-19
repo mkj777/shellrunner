@@ -190,9 +190,33 @@ jobs:
           }
           throw "latest.json does not serve $env:TAG. Rollback: turn the release back into a draft."
 
-  testflight:
+  testflight-plan:
     needs: publish
-    if: vars.IOS_TESTFLIGHT == 'on'
+    if: vars.IOS_TESTFLIGHT == 'on' || vars.IOS_TESTFLIGHT == 'force'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      upload: ${{ steps.plan.outputs.upload }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Did the iPhone app change since the last upload?
+        id: plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IOS_TESTFLIGHT: ${{ vars.IOS_TESTFLIGHT }}
+        run: node scripts/testflight.mjs
+
+  testflight:
+    needs: [publish, testflight-plan]
+    if: >-
+      !cancelled() && needs.publish.result == 'success'
+      && (vars.IOS_TESTFLIGHT == 'on' || vars.IOS_TESTFLIGHT == 'force')
+      && needs.testflight-plan.outputs.upload != 'false'
     runs-on: xcode-27
     environment: release
     env:
