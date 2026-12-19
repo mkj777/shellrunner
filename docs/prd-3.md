@@ -169,6 +169,13 @@ Idle agents sleep after 4 hours and wake on a click, a message or remote access 
    the agent is idle or asleep with no unsent input, no waiting message and no handover; folder, branch
    and uncommitted files are never touched. Agents the user opened themselves are closed only by the
    user, so the question comes; agents of unknown origin ask too, in one question.
+
+   **How shellrunner knows who started an agent and who the chef is:** the host decides from the
+   process chain of the caller at the moment of `start_agent` and of the chef mark, never from an
+   argument or a text. For an agent on another computer the starter and the chef come in a message
+   signed by the key of a member of the group. The record is written by the host itself. For agents
+   from before this update the host fills the starter in once, only from a start record the host wrote
+   itself; where none exists the origin stays unknown and the user is asked.
 5. When an agent closes several others in a row, the user gets **one** question listing them
    ("Close 6 agents?" with **Close** and **Keep**), not one per agent.
 
@@ -287,6 +294,41 @@ Unchanged in behavior (US-029 to US-035, decision 2026-12-12). Settings for them
 only. Agents of other computers can be listed only when "Agents of other computers" is on there.
 The chef session is one for the group (flow 4.7): every computer shows who it is and the group's
 approvals, and the user says yes in any window or on the phone.
+
+### 4.12 Subagents are shown small, under the chef session
+
+Decided: subagents stand compactly **under the chef session** that started them, not in the
+workspace list. Only what the user opened is a workspace; what runs in the background is a subagent.
+
+1. **What is a subagent:** an agent another agent started with `start_agent` (`started_by` set by the
+   host, see 4.6), not yet promoted by the user. Everything else is a workspace as today.
+2. **Where:** directly under the row of the session that started it, indented on a thin guide line.
+   When that is the chef session, agents on other computers stand there too, with a small computer
+   hint. Their computer's own line shows only the user's workspaces there.
+3. **One row each, 24 px:** status dot, short name, and what it works on, cut off at the end. No
+   repository line, account, path or limits; the tooltip shows task, account, computer, model and for
+   how long it has worked, and a click opens the terminal.
+4. **Order and folding:** first what needs the user (approval, question, limit, error, marked with
+   its word in mono), then working agents, then finished and sleeping ones as one line "3 done" that
+   unfolds in place. The group has a head row "Agents" with counts; folded it shows only the
+   numbers (for example "1 waiting, 2 working, 3 done"). The folded state is remembered like a
+   computer's fold, and a group never folds by itself while something needs the user.
+5. **Name and task:** `start_agent` takes a short `title` (at most 40 characters); the starter, the chef
+   and the agent itself can change it when the work changes. The name is the workspace name.
+6. **Promote and demote:** a right click on a subagent offers "Make workspace"; a right click on a
+   workspace that was started by an agent offers "Make subagent". The quiet "started by" icon stays on a
+   promoted workspace.
+7. **Notices:** a subagent has no shortcut number, adds nothing to the workspace count, and does not
+   notify when it is done; it notifies and adds to the chef row's badge only when it needs the user.
+8. **When the starter closes:** its subagents keep running and move under the chef session, or, with no
+   chef session, become workspaces; their tooltip still names the starter.
+9. **Narrow sidebar:** under about 230 px the task disappears and the name is cut; dot, state word and
+   computer hint stay. The sidebar's least width stays 200 px.
+10. **Many agents:** at most eight rows show; the rest is one line "+ 12 more" that unfolds in place,
+    needing-the-user rows always show.
+11. **Settings:** none. The grouping is automatic.
+12. **iPhone, target only:** the workspace block of the chef session lists its subagents the same way:
+    one line each, needs-the-user first, the rest as counts; a tap opens the chat.
 
 ## 5. User stories
 
@@ -461,7 +503,9 @@ question every time.
 - [ ] `stop` and `set` on a sleeping agent still say to wake it with a message first, as nothing runs to stop
 - [ ] A chef session closes a finished agent that a chef session started, on any computer of the group, without a question; "finished" means idle or asleep, with no unsent input, no waiting message and no handover
 - [ ] Closing only removes the terminal and the tab: the folder, the branch, uncommitted files and unpushed commits are never touched
-- [ ] Who started an agent (`started_by`, with the computer) is stored with the tab and survives a restart, an update, a resume, an account takeover and a change of the chef session; for agents that were started before this update and have none, it is filled in once from the start record where one exists
+- [ ] Who started an agent (`started_by`, with the computer) is stored with the tab by the host, from the caller's process chain (on another computer from a message signed by a group member), never from an argument or a text, and survives a restart, an update, a resume, an account takeover and a change of the chef session
+- [ ] For agents started before this update the starter is filled in once, only from a record the host wrote itself; with none, the origin stays unknown and the user is asked
+- [ ] A test: an agent that passes another session's name as `started_by`, or renames itself, is not taken as started by a chef session and its close asks
 - [ ] An agent the user opened themselves is closed only by the user: a close request for it asks, as before
 - [ ] An agent whose origin is unknown asks too, in one question for all of them
 - [ ] A working agent, or one with unsent input or a waiting message, is never closed without a question, whoever started it
@@ -524,6 +568,59 @@ question every time.
 - [ ] A test of the script covers a kept line, a reworded line, a deleted line and a superseded line
 - [ ] Checks pass
 
+### Milestone 15: Subagents under the chef session
+
+#### US-077: Agents have a name and a task title
+**Description:** As a user, I want every started agent to carry a short name and what it works on.
+
+**Acceptance Criteria:**
+- [ ] `start_agent` takes a `title` of at most 40 characters; without one the first words of the task are used
+- [ ] The starter, the chef and the agent itself can change the title (a tool call), also on other computers
+- [ ] The title is shown in the sidebar row, in `list_agents` and on the iPhone
+- [ ] Checks pass
+
+#### US-078: Subagents stand under their starter
+**Description:** As a user, I want background agents compact under the chef session, so my workspace list shows only what I opened.
+
+**Needs:** US-077 and US-064.
+
+**Acceptance Criteria:**
+- [ ] An agent started by another agent is not a row of the workspace list but a 24 px row under its starter, indented on a guide line
+- [ ] The row has a status dot, the name and the cut-off title; no repository, account, path or limits; the tooltip has task, account, computer, model and working time
+- [ ] Agents on other computers stand under the same chef session with a small computer hint and are not in their computer's list
+- [ ] A click opens the terminal as before
+- [ ] When the starter closes, its subagents move under the chef session, or become workspaces when none exists
+- [ ] Checks pass
+- [ ] Verified in the app, dark and with a narrow sidebar
+
+#### US-079: Needs-you first, the rest counted, the group folds
+**Description:** As a user, I want to see at once what needs me and to hide the rest.
+
+**Needs:** US-078.
+
+**Acceptance Criteria:**
+- [ ] Order: needs the user (approval, question, limit, error, each with its word), working, then one line "N done" for finished and sleeping, which unfolds in place
+- [ ] The head row "Agents" folds the whole group to numbers; a group with something that needs the user does not stay folded
+- [ ] The fold state is kept across restarts, in the same place as the computers' fold
+- [ ] More than eight rows: the rest is "+ N more"; rows that need the user always show
+- [ ] Under about 230 px the title disappears, the name is cut, dot, word and computer hint stay
+- [ ] Checks pass
+- [ ] Verified in the app
+
+#### US-080: Subagents and workspaces can be swapped, and are quiet
+**Description:** As a user, I want to promote an agent I care about and keep the others from disturbing me.
+
+**Needs:** US-078.
+
+**Acceptance Criteria:**
+- [ ] A right click on a subagent offers "Make workspace", on an agent-started workspace "Make subagent"; the choice survives restarts
+- [ ] A subagent has no shortcut number and is not counted in the workspace count
+- [ ] A subagent that finishes does not notify; one that needs the user does, and adds to the chef row's badge
+- [ ] The quiet "started by" icon stays on a promoted workspace
+- [ ] No setting is added
+- [ ] Checks pass
+- [ ] Verified in the app
+
 ## 6. Functional Requirements
 
 | ID | Requirement |
@@ -541,7 +638,9 @@ question every time.
 | FR-74 | The chef starts and steers agents on any computer of the group; the gate and the approval run where the agent runs and show in every window of the group |
 | FR-77 | An unreachable chef computer stops nothing: agents stay steered, approvals stay answerable, reports wait for it; the newest chef mark wins |
 | FR-78 | A pull request records its decisions in `decisions.md`; superseded ones are marked, not removed; the PR check fails when a line is lost |
-| FR-79 | A chef session closes finished agents that a chef session started, on any computer of the group, without a question; the starter is stored and survives restart, update, resume, takeover and a new chef; the user's own sessions and agents of unknown origin ask |
+| FR-80 | Agents started by agents are subagents: shown in one 24 px row under the chef session, needs-you first, the rest counted and foldable, without a setting |
+| FR-81 | A subagent has a short title that its starter, the chef and the agent can change; it takes no shortcut number and notifies only when it needs the user |
+| FR-79 | A chef session closes finished agents that a chef session started, on any computer of the group, without a question; the starter is stored and survives restart, update, resume, takeover and a new chef; the user's own sessions and agents of unknown origin ask. Starter and chef are known from the caller's process chain, on other computers from a signed group message, never from an argument or text; the record of an old agent comes only from an entry the host wrote itself |
 | FR-75 | Asking to close an agent never wakes it |
 | FR-76 | A new worktree starts at the remote's current default branch |
 | FR-70 | The settings have five tabs and every setting exists once |
@@ -562,6 +661,7 @@ question every time.
 
 **Contradicts earlier texts, replaced by this PRD:**
 
+- Decision 2026-12-16 "an agent can stop, rename and ask to close another one, but only the user closes" and decision 2026-12-18 "an agent closes another one at once only if it started it or is the Claude desktop app, … everyone else asks the user": replaced by US-068 (a chef session closes finished agents a chef session started; the user's own sessions still ask)
 - US-048 and decision 2026-12-13 (closing on Windows always asks): replaced by US-060 and US-061
 - US-053 (Claude desktop app, "Add or Remove" in the general settings): moved and extended by US-071
 - Decision 2026-12-18 "the chef never approves … counts only through the Claude desktop app entered as the chat session": the entering is now the app being connected and not disconnected (US-066); who may say yes does not change
@@ -575,6 +675,7 @@ question every time.
   Keep, Connect, Remove.
 - The chef mark is a small crown, matching the quiet icon of started sessions (decision 2026-12-18),
   not a letter in front of the name.
+- Subagents use the quiet scale of the sidebar: `xs` text, 24 px rows (`control-sm`), a thin `line` guide, the status dots of the design system (lime waiting, clay working and pulsing, teal done), the computer hint in mono `micro`. Mockups: not committed.
 - The Agents tab opens with what needs the user (approvals waiting) and ends with what rarely changes.
 - Settings rows have a title and at most one hint; explanations of a whole group are one sentence
   under it.
@@ -620,6 +721,7 @@ question every time.
 
 ## 10. Success Metrics
 
+- With six subagents the workspace list still shows the user's own workspaces without scrolling; subagents take at most one line each.
 - A new user has a working setup after one dialog and no visit to the settings.
 - The settings show every setting once; the number of settings rows falls from about 34 to about 26
   and from six tabs to five.
