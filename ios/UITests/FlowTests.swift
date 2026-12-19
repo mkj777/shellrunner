@@ -79,6 +79,28 @@ final class FlowTests: XCTestCase {
 
         see(text("online"))
         see(text("api"))
+
+        // An approval of the chef mode waits: the banner opens it, its commands are shown, a tap decides it.
+        see(app.buttons["approvals-banner"])
+        keep("approvals-banner")
+        app.buttons["approvals-banner"].tap()
+        see(text("Tag release v9.9.9"))
+        see(text("CI is green on main"))
+        see(text("git push origin v9.9.9"))
+        let approve = app.buttons["approve-A1"]
+        see(approve)
+        var scrolled = 0
+        while !approve.isHittable && scrolled < 4 {
+            app.swipeUp()
+            scrolled += 1
+        }
+        see(app.buttons["deny-A1"])
+        keep("approvals")
+        approve.tap()
+        see(app.staticTexts["approvals-empty"])
+        app.buttons["approvals-done"].tap()
+        XCTAssertTrue(app.buttons["approvals-banner"].waitForNonExistence(timeout: 20))
+
         // Closed, the limits show only what is nearly used up.
         see(app.buttons["limits"])
         XCTAssertFalse(text("62%").exists)

@@ -20,7 +20,7 @@ target="-project Shellrunner.xcodeproj -scheme Shellrunner -destination id=$devi
 # shellcheck disable=SC2086
 xcodebuild build-for-testing $target -quiet
 unset SHELLRUNNER_PANE SHELLRUNNER_BUS CLAUDE_CONFIG_DIR CODEX_HOME
-export SHELLRUNNER_DATA="$root/data" SHELLRUNNER_HOME="$root/home" SHELLRUNNER_NO_PROFILE=1
+export SHELLRUNNER_DATA="$root/data" SHELLRUNNER_HOME="$root/home" SHELLRUNNER_NO_PROFILE=1 SHELLRUNNER_TRUST_CLAIMED=1
 export SHELLRUNNER_REMOTE_BIND=127.0.0.1:47616 SHELLRUNNER_PEERS=127.0.0.1:47699 SHELLRUNNER_USAGE_URL=http://127.0.0.1:1/
 export SHELLRUNNER_CODEX_USAGE_URL=http://127.0.0.1:1/
 # A second computer in the group, so the app has one to choose.
