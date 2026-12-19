@@ -46,7 +46,8 @@ async fn full_claude(h: &Host, c: &mut shellrunner_lib::proto::Client) -> String
     expect_text(c, &tab, "\u{276F}").await;
     until(c, "agent known", |s| s["tabs"][&tab]["agent"] == "claude").await;
     until(c, "the full limit", |s| {
-        s["usage"][".claude"]["fiveHour"]["utilization"] == 100.0
+        let usage = &s["usage"][".claude"];
+        usage["fiveHour"]["utilization"] == 100.0 || usage["sevenDay"]["utilization"] == 100.0
     })
     .await;
     tab
@@ -192,7 +193,7 @@ async fn nothing_is_held_in_a_plain_shell() {
 #[tokio::test]
 async fn the_wait_goes_on_while_the_weekly_limit_is_still_full() {
     let mut h = single_account(3600);
-    both_full(&h, ".claude", 8, 100);
+    both_full(&h, ".claude", 15, 100);
     h.run();
     let mut c = h.connect().await;
     let tab = full_claude(&h, &mut c).await;
