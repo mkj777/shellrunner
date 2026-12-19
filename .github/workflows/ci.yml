@@ -64,7 +64,15 @@ jobs:
         run: echo "Docs only, nothing to check."
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: env.RUN == 'true'
+        if: env.RUN == 'true' || github.event_name == 'pull_request'
+      - name: Decisions are kept
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          node scripts/decisions.mjs FETCH_HEAD
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: env.RUN == 'true'
         with:
@@ -87,7 +95,7 @@ jobs:
         if: env.RUN == 'true'
       - run: pnpm typecheck
         if: env.RUN == 'true'
-      - run: node --test scripts/testflight.test.mjs
+      - run: node --test scripts/testflight.test.mjs scripts/decisions.test.mjs
         if: env.RUN == 'true'
       - run: cargo fmt --check
         if: env.RUN == 'true'
