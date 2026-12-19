@@ -142,18 +142,25 @@ impl Core {
         let Some((_, link)) = self.online_links().into_iter().find(|(p, _)| p == peer) else {
             return;
         };
-        let answer = link.request(
-            "peer.deliver",
-            json!({"pane": pane, "message": message, "notice": true}),
-        );
+        let answer = link.request("peer.deliver", json!({"pane": pane, "message": message}));
         self.runtime.spawn(async move {
             let _ = tokio::time::timeout(Duration::from_secs(5), answer).await;
         });
     }
 
+    /// Notes that `watcher` here waits for `target` on another computer, or that it stopped.
+    pub(super) fn watch_remote(&mut self, watcher: &str, target: &str, cancel: bool) {
+        self.remote_subs
+            .retain(|(w, t)| !(w == watcher && t == target));
+        if !cancel {
+            self.remote_subs.push((watcher.into(), target.into()));
+        }
+    }
+
     /// Forgets what an agent that ended or was closed watched.
     pub(super) fn drop_subs_of(&mut self, tab: &str) {
         self.subs.retain(|s| s.watcher != tab);
+        self.remote_subs.retain(|(watcher, _)| watcher != tab);
         self.woken.remove(tab);
     }
 }

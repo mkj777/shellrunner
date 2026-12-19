@@ -199,6 +199,8 @@ pub struct Core {
     since: f64,
     idle_since: Option<Instant>,
     subs: Vec<subs::Sub>,
+    /// Agents here that wait for agents on other computers: the watcher and the target as `@computer/pane`.
+    remote_subs: Vec<(String, String)>,
     chef_record: Vec<chef::Entry>,
     approvals: approvals::Book,
     /// Agents a subscription just woke: their next turn is not reported to their own watchers.
@@ -268,6 +270,7 @@ impl Core {
             since: bus::now(),
             idle_since: None,
             subs: Vec::new(),
+            remote_subs: Vec::new(),
             chef_record: Core::read_record(),
             approvals: approvals::Book::load(),
             woken: HashSet::new(),
