@@ -408,6 +408,9 @@ pub fn session_for(home: &Path, cwd: &str, since: f64, taken: &[String]) -> Opti
             let _ = std::io::BufReader::new(file).read_line(&mut first);
             let meta: Value = serde_json::from_str(&first).unwrap_or_default();
             let payload = &meta["payload"];
+            if is_review_thread(payload) {
+                continue;
+            }
             if payload["cwd"].as_str().map(norm) != Some(norm(cwd)) {
                 continue;
             }
@@ -420,6 +423,32 @@ pub fn session_for(home: &Path, cwd: &str, since: f64, taken: &[String]) -> Opti
         }
     }
     best.map(|b| b.1)
+}
+
+/// A Guardian or other subagent thread.
+fn is_review_thread(payload: &Value) -> bool {
+    payload["parent_thread_id"].is_string()
+        || payload["source"]["subagent"].is_object()
+        || payload["thread_source"] == "guardian_review"
+}
+
+/// The id to resume: the parent session for a Guardian or subagent thread.
+pub fn resumable(home: &Path, id: &str) -> String {
+    use std::io::BufRead;
+    let Some(file) = session_file(home, id).and_then(|p| std::fs::File::open(p).ok()) else {
+        return id.to_string();
+    };
+    let mut first = String::new();
+    let _ = std::io::BufReader::new(file).read_line(&mut first);
+    let meta: Value = serde_json::from_str(&first).unwrap_or_default();
+    let payload = &meta["payload"];
+    let parent = payload["parent_thread_id"]
+        .as_str()
+        .or_else(|| payload["source"]["subagent"]["thread_spawn"]["parent_thread_id"].as_str());
+    match parent {
+        Some(parent) if is_review_thread(payload) => parent.to_string(),
+        _ => id.to_string(),
+    }
 }
 
 /// The session file of a Codex session id.
@@ -492,6 +521,37 @@ mod tests {
         let taken = ["abc".to_string()];
         assert_eq!(session_for(&home, "c:/dev/api", 0.0, &taken), None);
         assert!(session_file(&home, "abc").is_some());
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn a_guardian_thread_is_never_the_session_to_resume() {
+        let home = std::env::temp_dir().join(format!("shellrunner-guardian-{}", bus::unique()));
+        let day = home.join("sessions/2026/01/02");
+        std::fs::create_dir_all(&day).unwrap();
+        std::fs::write(
+            day.join("rollout-x-parent1.jsonl"),
+            r#"{"type":"session_meta","payload":{"id":"parent1","cwd":"C:\\dev\\api"}}"#,
+        )
+        .unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(
+            day.join("rollout-x-guard1.jsonl"),
+            r#"{"type":"session_meta","payload":{"id":"guard1","parent_thread_id":"parent1","cwd":"C:\\dev\\api","source":{"subagent":{"other":"guardian"}},"thread_source":"guardian_review"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            session_for(&home, "c:/dev/api", 0.0, &[]).as_deref(),
+            Some("parent1")
+        );
+        assert_eq!(resumable(&home, "guard1"), "parent1");
+        assert_eq!(resumable(&home, "parent1"), "parent1");
+        std::fs::write(
+            day.join("rollout-x-sub1.jsonl"),
+            r#"{"type":"session_meta","payload":{"id":"sub1","cwd":"C:\\dev\\api","source":{"subagent":{"thread_spawn":{"parent_thread_id":"parent1"}}}}}"#,
+        )
+        .unwrap();
+        assert_eq!(resumable(&home, "sub1"), "parent1");
         let _ = std::fs::remove_dir_all(home);
     }
 
