@@ -16,7 +16,7 @@ export interface Menu {
 export type Dialog =
   | { kind: "confirm"; title: string; text: string; ok: string; cancel: string; answer: (yes: boolean) => void }
   | { kind: "error"; text: string }
-  | { kind: "close" }
+  | { kind: "choice"; title: string; text: string; first: string; second: string; answer: (pick: 1 | 2 | null) => void }
   | { kind: "settings"; section?: string }
   | { kind: "compare"; peer?: string; connected?: string }
   | { kind: "account" }
@@ -33,7 +33,7 @@ export const app = {
   maximized: false,
   /** Whether the choice of where a new workspace starts is shown. */
   launcher: false,
-  update: { version: null as string | null, current: "", status: null as string | null, installing: false },
+  update: { version: null as string | null, current: "", status: null as string | null, installing: false, ready: false },
 };
 
 const listeners = new Set<() => void>();
@@ -92,12 +92,18 @@ export function closeDialog() {
 
 function dismiss(dialog: Dialog | null) {
   if (dialog?.kind === "confirm") dialog.answer(false);
+  if (dialog?.kind === "choice") dialog.answer(null);
   if (dialog?.kind === "setup") dialog.onSkip();
 }
 
 /** Asks the user to confirm something. */
 export function ask(title: string, text: string, ok: string, cancel = "Cancel"): Promise<boolean> {
   return new Promise((resolve) => openDialog({ kind: "confirm", title, text, ok, cancel, answer: resolve }));
+}
+
+/** Offers two ways forward; the first is the one that loses nothing, and closing the question picks neither. */
+export function choose(title: string, text: string, first: string, second: string): Promise<1 | 2 | null> {
+  return new Promise((resolve) => openDialog({ kind: "choice", title, text, first, second, answer: resolve }));
 }
 
 export const showError = (text: string) => openDialog({ kind: "error", text });

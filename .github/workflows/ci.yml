@@ -87,7 +87,7 @@ jobs:
         if: env.RUN == 'true'
       - run: pnpm typecheck
         if: env.RUN == 'true'
-      - run: node --test scripts/testflight.test.mjs
+      - run: node --test scripts/testflight.test.mjs scripts/lifecycle.test.mjs
         if: env.RUN == 'true'
       - run: cargo fmt --check
         if: env.RUN == 'true'

@@ -1,8 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
+import { show as showApp } from "@tauri-apps/api/app";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { withPeerWorkspaces } from "../domain/layout";
+import { quitQuestion, restartEverythingText, type HostInfo } from "../domain/lifecycle";
 import type { SetupStatus, State } from "../domain/types";
 import { call, connect, PROTOCOL } from "../infra/host";
+import { isMac } from "../infra/platform";
 import { migrate } from "../infra/migrate";
 import { applyWanted, focus, newWorkspace, ownWorkspaces, shownThere } from "./commands";
 import { app, ask, changed, changedSoon, openDialog } from "./store";
@@ -22,6 +26,7 @@ let terminals: Terminals;
 let notifyAllowed = false;
 let starting = true;
 let reconnecting = false;
+let restarting = false;
 
 function adopt(next: State) {
   app.host = withPeerWorkspaces(next, shownThere);
@@ -56,7 +61,7 @@ function onEvent(name: string, data: any) {
     if (notifyAllowed && app.preferences.notifications && (data.always || !document.hasFocus())) sendNotification({ title: data.title, body: data.body });
   } else if (name === "quit") {
     reconnecting = true;
-    invoke("exit_app");
+    if (!restarting) invoke("exit_app");
   } else if (name === "disconnected") {
     reconnect();
   }
@@ -141,27 +146,68 @@ async function keepsTerminals(version: string): Promise<boolean> {
 async function offerKeeperRestart() {
   const status = await call<{ error: string | null }>("background.status").catch(() => null);
   if (!status?.error?.includes("another version")) return;
-  const { agents } = await call<{ agents: string[] }>("host.info");
-  const list = agents.length ? ` Running agents, which are resumed afterwards: ${agents.join(", ")}.` : "";
-  if (await ask("Quit shellrunner completely?", `The terminal keeper is from another version. Quitting it ends running terminals.${list}`, "Quit and start again", "Later")) {
-    await call("background.quit").catch(() => {});
-    await new Promise((r) => setTimeout(r, 800));
+  const text = `The terminal keeper is from another version. ${restartEverythingText(await hostInfo())}`;
+  if (await ask("Restart everything?", text, "Restart everything", "Later")) {
+    await endBackground();
     restarted = false;
     await invoke("restart_app");
   }
 }
 
-/** Ends the terminals, the terminal keeper and the session host, then the window. */
-export async function quitEverything() {
-  const { agents } = await call<{ agents: string[] }>("host.info").catch(() => ({ agents: [] as string[] }));
-  const list = agents.length ? ` Running agents: ${agents.join(", ")}.` : "";
-  if (await ask("Quit shellrunner completely?", `This ends all terminals, agents and the background processes.${list}`, "Quit")) await quitNow();
+export const hostInfo = () => call<HostInfo>("host.info").catch(() => ({ agents: [], terminals: 0, working: 0 }) as HostInfo);
+
+export const keeperProtocol = () => call<{ keeper?: { protocol?: number } }>("background.status").then((s) => s.keeper?.protocol, () => undefined);
+
+/** Ends terminals, keeper and session host; the window is left to the caller. */
+export async function endBackground() {
+  reconnecting = true;
+  restarting = true;
+  await call("background.quit").catch(() => {});
+  await new Promise((r) => setTimeout(r, 800));
+}
+
+async function showWindow() {
+  if (isMac) await showApp();
+  const win = getCurrentWindow();
+  await win.show();
+  await win.setFocus();
+}
+
+/** The one way to quit: asks only when a terminal process runs or an agent works. */
+export async function quitShellrunner() {
+  const question = quitQuestion(await hostInfo());
+  if (question) {
+    await showWindow().catch(() => {});
+    if (!(await ask("Quit shellrunner?", question, "Quit"))) return;
+  }
+  await quitNow();
+}
+
+export async function restartEverything() {
+  if (await ask("Restart everything?", restartEverythingText(await hostInfo()), "Restart everything")) {
+    await endBackground();
+    await invoke("restart_app");
+  }
 }
 
 export async function quitNow() {
   reconnecting = true;
   await call("background.quit").catch(() => {});
   await invoke("exit_app");
+}
+
+const TRAY_HINT = "shellrunner.hint.tray";
+
+/** Closing the window only hides it; the first time ever, a notice says where it went. */
+export async function hideWindow() {
+  await getCurrentWindow().hide();
+  noteHidden();
+}
+
+export function noteHidden() {
+  if (localStorage.getItem(TRAY_HINT)) return;
+  localStorage.setItem(TRAY_HINT, "1");
+  if (notifyAllowed) sendNotification({ title: "shellrunner", body: "shellrunner keeps running in the tray. Quit it there." });
 }
 
 async function offerSetup() {

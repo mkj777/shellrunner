@@ -339,9 +339,9 @@ function UpdateBar() {
   if (!update.version) return null;
   return (
     <section className="flex shrink-0 items-center gap-2 border-t border-line py-2 pr-2 pl-3 text-sm">
-      <span className="min-w-0 flex-1 truncate">{update.status ?? `shellrunner ${update.version} is available`}</span>
+      <span className="min-w-0 flex-1 truncate">{update.status ?? `shellrunner ${update.version} is ${update.ready ? "ready" : "available"}`}</span>
       <Button variant="primary" size="sm" disabled={update.installing} onClick={installUpdate}>
-        Install
+        {update.ready ? "Restart" : "Install"}
       </Button>
     </section>
   );

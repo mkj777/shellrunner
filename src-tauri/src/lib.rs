@@ -118,9 +118,19 @@ pub fn run() {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = tauri::Manager::app_handle(window).hide();
+                let _ = tauri::Emitter::emit_to(window, "main", "window-hidden", ());
             }
         });
     builder
-        .run(tauri::generate_context!())
-        .expect("shellrunner failed to start");
+        .build(tauri::generate_context!())
+        .expect("shellrunner failed to start")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = event
+            {
+                api.prevent_exit();
+                let _ = tauri::Emitter::emit_to(app, "main", "quit", ());
+            }
+        });
 }

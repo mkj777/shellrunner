@@ -37,7 +37,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `spawn.rs` | Starts the host from its own copy, outside the window's process group and job. |
 | `autostart.rs` | Start at login: the `Run` registry key on Windows starts the whole app with `--hidden` (the path the app notes in `app-path.txt`), a LaunchAgent starts the host on macOS. |
 | `firewall.rs` | Windows: the one inbound rule for remote control, created once through UAC. |
-| `tray.rs` | Windows: the tray icon where a closed window waits; the start at login lands in the same state. |
+| `tray.rs` | Windows: the tray icon where a closed window waits; the start at login lands in the same state. Its menu entry "Quit shellrunner" asks the window to quit. |
 | `window.rs`, `sleep.rs` | Windows: the hold the host keeps on computer and screen while the switch is on. macOS: the menu with Cmd+W for tabs; the switch that keeps the MacBook awake with its lid closed and its screen on (`pmset disablesleep` plus a detached `caffeinate -d -i`; it is the only thing that keeps a Mac awake, and an older caffeinate with fewer options is replaced). |
 | `term.rs` | A terminal: PowerShell (7, else 5) or a zsh login shell, with the variables of its account and the folder tracking. |
 | `screen.rs` | Headless terminal emulator and scrollback, to redraw a terminal on attach. |
@@ -84,11 +84,11 @@ terminal's pty and the last 2 MiB of its output and does nothing else, so it alm
 The host connects to it, starts it if it is missing and, after a restart or crash, takes every
 terminal over again: it feeds the kept output into a fresh emulator and, for a full-screen program,
 resizes the terminal by one row and back so that the program redraws. Only when the keeper's own
-protocol changes does the window ask before quitting everything. A keeper without terminals and
+protocol changes does the window ask to restart everything. A keeper without terminals and
 without a host ends after 60 seconds. The host ends itself after the same time when no window or
 phone is connected, no terminal runs and neither remote control, a group nor start at login is on.
 `shellrunner status`, `restart-host` and `quit` show, restart and end both from the command line,
-the settings show them under General and the app menu has "Quit shellrunner Completely". A host that ends
+the settings show them under General, where the keeper's button "Restart everything" asks what ends and starts the app again. A host that ends
 saves what its screens show (`state/screens.json`, deleted when read); the next one starts from that
 and adds only the keeper's output that came after. Without it (the host crashed) the kept output is
 replayed at the last size.
@@ -420,6 +420,27 @@ It posts inline comments and one short summary, without signature and without "F
 and skips drafts, bot PRs and PRs from forks. Needs the repository secret `CLAUDE_CODE_OAUTH_TOKEN`
 (`claude setup-token`); without the secret the job
 only prints a note and stays green.
+
+## Closing, quitting, updating
+
+Closing the window (X, Alt+F4, the red button) only hides it, on Windows through `onCloseRequested` in
+`main.tsx` and on macOS in `lib.rs`; the first time ever a notification says it keeps running in the
+tray (`hideWindow`, `noteHidden` in `app/session.ts`, flag `shellrunner.hint.tray`). Quitting has one
+function, `quitShellrunner`, reached by the tray menu, Cmd+Q and the app menu through the event
+`quit`, and by a quit the system requests (`RunEvent::ExitRequested` without a code, for example the Dock
+menu). It reads `host.info` (`terminals` = live terminals that are not agents, `working` = agents that
+work, `agents` = every agent) and asks "Quit shellrunner?" with Quit and Cancel only if `terminals` or
+`working` is not zero (`domain/lifecycle.ts`); otherwise it ends keeper, host and window at once.
+
+An update is downloaded first (`Update.download`), then the window asks, because the installer of
+Windows ends the app as soon as it runs. "Restart window" installs and relaunches; the new window finds
+a host of another version and replaces it while the keeper keeps the terminals (`connectHost`).
+"Restart everything" first sends `background.quit`. It is offered together with "Restart window" only
+if `keeper_protocol` in the release's `latest.json` (written by `scripts/latest-json.mjs` from
+`PROTOCOL` in `keeper.rs`) equals the `protocol` of the running keeper in `background.status`; a release
+without the field counts as not compatible, and the buttons are "Later" and "Restart everything".
+Closing the question means later: the download stays and General and the sidebar offer "Restart" until
+the app is started again.
 
 ## Updates and releases
 

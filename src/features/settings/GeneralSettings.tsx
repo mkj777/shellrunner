@@ -124,7 +124,7 @@ export function GeneralSettings() {
       <SettingRow title="Version" hint={update.status ?? (update.current ? `shellrunner ${update.current}` : "shellrunner")}>
         {update.version ? (
           <Button variant="primary" disabled={update.installing} onClick={installUpdate}>
-            Install {update.version}
+            {update.ready ? `Restart for ${update.version}` : `Install ${update.version}`}
           </Button>
         ) : (
           <Button onClick={checkNow}>Check for updates</Button>

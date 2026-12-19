@@ -17,6 +17,7 @@
     "core:window:allow-show",
     "core:window:allow-is-maximized",
     "core:window:allow-set-focus",
+    "core:app:allow-app-show",
     "dialog:allow-open",
     "notification:default",
     "clipboard-manager:allow-read-text",

@@ -167,17 +167,24 @@ test("plus offers the projects worked in lately", async () => {
   await expect(items()).toHaveCount(count + 2);
 });
 
-test("closing the window asks, and keeping it in the tray only hides it", async () => {
+test("closing the window hides it without a question", async () => {
   const close = page().getByRole("button", { name: "Close window" });
   const visible = () => page().evaluate(() => (window as any).__TAURI_INTERNALS__.invoke("plugin:window|is_visible", { label: "main" }));
   await close.click();
-  await dialog().getByRole("button", { name: "Cancel" }).click();
-  expect(await visible()).toBe(true);
-  await close.click();
-  await dialog().getByRole("button", { name: "Keep in tray" }).click();
   await expect.poll(visible).toBe(false);
+  await expect(dialog()).toHaveCount(0);
   await page().evaluate(() => (window as any).__TAURI_INTERNALS__.invoke("plugin:window|show", { label: "main" }));
   await expect.poll(visible).toBe(true);
+});
+
+test("quitting asks once with two buttons while a terminal runs, and Cancel keeps everything", async () => {
+  await page().evaluate(() => (window as any).__TAURI_INTERNALS__.invoke("plugin:event|emit", { event: "quit" }));
+  await expect(dialog().getByRole("heading", { name: "Quit shellrunner?" })).toBeVisible();
+  await expect(dialog()).toContainText(/\d+ terminals? ends?\./);
+  await expect(dialog().getByRole("button", { name: /^(Quit|Cancel)$/ })).toHaveCount(2);
+  await page().keyboard.press("Escape");
+  await expect(dialog()).toHaveCount(0);
+  expect((await app.state()).workspaces.length).toBeGreaterThan(0);
 });
 
 test("a computer's workspaces fold away, and plus offers a browser", async () => {

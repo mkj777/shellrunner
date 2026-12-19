@@ -1,7 +1,9 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
-import { app, changed } from "./store";
+import { keeperCompatible, restartEverythingText } from "../domain/lifecycle";
+import { endBackground, hostInfo, keeperProtocol } from "./session";
+import { app, changed, choose } from "./store";
 
 const SIX_HOURS = 6 * 60 * 60 * 1000;
 let found: Update | null = null;
@@ -44,17 +46,48 @@ export async function checkNow() {
 export async function installUpdate() {
   if (!found || app.update.installing) return;
   app.update.installing = true;
-  let total = 0;
-  let done = 0;
   try {
-    await found.downloadAndInstall((e) => {
-      if (e.event === "Started") total = e.data.contentLength ?? 0;
-      if (e.event === "Progress") {
-        done += e.data.chunkLength;
-        status(total ? `Downloading … ${Math.round((done / total) * 100)} %` : "Downloading …");
-      }
-      if (e.event === "Finished") status("Installing …");
-    });
+    if (!app.update.ready) {
+      let total = 0;
+      let done = 0;
+      await found.download((e) => {
+        if (e.event === "Started") total = e.data.contentLength ?? 0;
+        if (e.event === "Progress") {
+          done += e.data.chunkLength;
+          status(total ? `Downloading … ${Math.round((done / total) * 100)} %` : "Downloading …");
+        }
+        if (e.event === "Finished") status(null);
+      });
+      app.update.ready = true;
+    }
+    app.update.installing = false;
+    changed();
+    await askRestart(found);
+  } catch (err) {
+    app.update.installing = false;
+    status(`Update failed: ${err}`);
+  }
+}
+
+/** Offers to restart into the downloaded version; closing the question means later. */
+async function askRestart(update: Update) {
+  const [info, running] = await Promise.all([hostInfo(), keeperProtocol()]);
+  const everything = restartEverythingText(info);
+  const stays = keeperCompatible(running, (update.rawJson as { keeper_protocol?: unknown }).keeper_protocol);
+  const pick = stays
+    ? await choose(`Restart for ${update.version}?`, `Restart window keeps every terminal and agent running. Restart everything also replaces the terminal keeper. ${everything}`, "Restart window", "Restart everything")
+    : await choose(
+        `Restart for ${update.version}?`,
+        `The terminal keeper of ${update.version} cannot take over the running one, so terminals cannot stay. ${everything}`,
+        "Later",
+        "Restart everything",
+      );
+  if (!pick || (!stays && pick === 1)) return;
+  app.update.installing = true;
+  changed();
+  try {
+    if (!stays || pick === 2) await endBackground();
+    await update.install();
     await relaunch();
   } catch (err) {
     app.update.installing = false;
