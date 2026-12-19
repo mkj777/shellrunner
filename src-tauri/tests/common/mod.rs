@@ -332,7 +332,7 @@ if ($i -ge 0) {
   'before the edit' | Set-Content (Join-Path $history 'checkpoint')
 }
 Add-Content $log (@{ args = @($args); config = "$env:CLAUDE_CONFIG_DIR"; cwd = (Get-Location).Path; pane = $env:SHELLRUNNER_PANE } | ConvertTo-Json -Compress)
-$context = hook 'SessionStart' @{}
+$context = hook 'SessionStart' @{ source = $(if ($i -ge 0) { 'resume' } else { 'startup' }) }
 if ($context) { Add-Content ($log + '.context') $context }
 Write-Host "FAKE CLAUDE READY $sid"
 box
