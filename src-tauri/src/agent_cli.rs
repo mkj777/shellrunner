@@ -299,10 +299,9 @@ fn hook() -> i32 {
     match event {
         "SessionStart" => {
             st.status = "idle".into();
-            let msgs = bus.take_messages(&pane);
             let limits = limits_note(&mut st, true);
-            if limits.is_some() || !msgs.is_empty() {
-                out = Some(context(event, limits, &msgs));
+            if limits.is_some() {
+                out = Some(context(event, limits, &[]));
             }
         }
         "UserPromptSubmit" => {
