@@ -85,6 +85,29 @@ async fn while_it_switches_accounts_the_terminal_says_so_and_takes_no_input() {
 }
 
 #[tokio::test]
+async fn when_the_new_claude_ends_at_once_the_notice_goes_and_its_error_stays_readable() {
+    let mut h = two_accounts();
+    h.run();
+    let mut c = h.connect().await;
+    consent(&mut c).await;
+    let (_, tab) = claude_in(&h, &mut c).await;
+    std::fs::write(h.home().join("fake-claude-fails"), "").unwrap();
+    type_line(&mut c, &tab, "limit").await;
+    expect_text(&mut c, &tab, "the fake does not start").await;
+    let since = std::time::Instant::now();
+    until(&mut c, "the notice goes", |s| {
+        s["tabs"][&tab]["switching"].is_null()
+    })
+    .await;
+    assert!(
+        since.elapsed() < Duration::from_secs(8),
+        "the notice hid the error for {:?}",
+        since.elapsed()
+    );
+    assert!(text(&mut c, &tab).await.contains("the fake does not start"));
+}
+
+#[tokio::test]
 async fn a_handover_waits_for_unsent_input_and_never_sends_it() {
     let mut h = two_accounts();
     h.run();
