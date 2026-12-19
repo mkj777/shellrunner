@@ -45,9 +45,17 @@ stop_hosts() {
   "$host" quit >/dev/null 2>&1 || true
   studio quit >/dev/null 2>&1 || true
   kill $pid $second 2>/dev/null || true
-  wait $pid $second 2>/dev/null || true
+  [ -z "$pid" ] || wait $pid $second 2>/dev/null || true
 }
-trap 'stop_hosts; rm -rf "$root"' EXIT
+watch_load() {
+  while :; do
+    echo "load $(date +%T) $(uptime | sed 's/.*load averages*: //') swap $(sysctl -n vm.swapusage | awk '{print $6}') disk $(df -h / | awk 'NR==2{print $4}') free $(memory_pressure -Q 2>/dev/null | awk '/free percentage/{print $NF}') top $(ps -Ao %cpu=,rss=,comm= -r | head -3 | awk '{n=split($3,p,"/"); printf "%s%% %dM %s; ", $1, $2/1024, p[n]}')"
+    sleep 15
+  done
+}
+watch_load | tee -a "$out/load.log" &
+sampler=$!
+trap 'kill $sampler 2>/dev/null; stop_hosts; rm -rf "$root"' EXIT
 
 # Once at the normal text size, once at the largest.
 for size in "" UICTContentSizeCategoryAccessibilityXXXL; do
@@ -58,7 +66,7 @@ for size in "" UICTContentSizeCategoryAccessibilityXXXL; do
   xcrun simctl uninstall "$device" dev.shellrunner.ios >/dev/null 2>&1 || true
   TEST_RUNNER_PAIR_URL="$invite" TEST_RUNNER_WORK="$root/work" TEST_RUNNER_TEXT_SIZE="$size" \
     xcodebuild test-without-building $target -quiet \
-      -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
+      -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
       -maximum-test-execution-time-allowance 900 \
       -resultBundlePath "$out/result.xcresult" &
   tests=$!
