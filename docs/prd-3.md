@@ -309,7 +309,7 @@ workspace list. Only what the user opened is a workspace; what runs in the backg
    repository line, account, path or limits; the tooltip shows task, account, computer, model and for
    how long it has worked, and a click opens the terminal.
 4. **Order and folding:** first what needs the user (approval, question, limit, error, marked with
-   its word in mono), then working agents, then finished and sleeping ones as one line "3 done" that
+   its word in mono), then working agents, then finished and sleeping ones as one line "3 done", with their names shown faintly after it (left out in a narrow sidebar), that
    unfolds in place. The group has a head row "Agents" with counts; folded it shows only the
    numbers (for example "1 waiting, 2 working, 3 done"). The folded state is remembered like a
    computer's fold, and a group never folds by itself while something needs the user.
@@ -325,7 +325,8 @@ workspace list. Only what the user opened is a workspace; what runs in the backg
 9. **Narrow sidebar:** under about 230 px the task disappears and the name is cut; dot, state word and
    computer hint stay. The sidebar's least width stays 200 px.
 10. **Many agents:** at most eight rows show; the rest is one line "+ 12 more" that unfolds in place,
-    needing-the-user rows always show.
+    needing-the-user rows always show. Nothing leaves the group by itself: a finished agent stays
+    in "N done" until the chef or the user closes it.
 11. **Settings:** none. The grouping is automatic.
 12. **iPhone, target only:** the workspace block of the chef session lists its subagents the same way:
     one line each, needs-the-user first, the rest as counts; a tap opens the chat.
@@ -599,7 +600,9 @@ question every time.
 **Needs:** US-078.
 
 **Acceptance Criteria:**
-- [ ] Order: needs the user (approval, question, limit, error, each with its word), working, then one line "N done" for finished and sleeping, which unfolds in place
+- [ ] Order: needs the user (approval, question, limit, error, each with its word), working, then one line "N done" for finished and sleeping, which unfolds in place and shows their names faintly (not in a narrow sidebar)
+- [ ] The dots are the existing `StatusDot` tones `unread`, `busy` and `ok`; no token is added
+- [ ] No agent leaves the group by itself, however long it has been finished
 - [ ] The head row "Agents" folds the whole group to numbers; a group with something that needs the user does not stay folded
 - [ ] The fold state is kept across restarts, in the same place as the computers' fold
 - [ ] More than eight rows: the rest is "+ N more"; rows that need the user always show
@@ -675,7 +678,7 @@ question every time.
   Keep, Connect, Remove.
 - The chef mark is a small crown, matching the quiet icon of started sessions (decision 2026-12-18),
   not a letter in front of the name.
-- Subagents use the quiet scale of the sidebar: `xs` text, 24 px rows (`control-sm`), a thin `line` guide, the status dots of the design system (lime waiting, clay working and pulsing, teal done), the computer hint in mono `micro`. Mockups: not committed.
+- Subagents use the quiet scale of the sidebar: `xs` text, 24 px rows (`control-sm`), a thin `line` guide, the existing `StatusDot` tones (`unread` for needs the user, `busy` for working and pulsing, `ok` for done; no new token), the computer hint in mono `micro`. Mockups: not committed.
 - The Agents tab opens with what needs the user (approvals waiting) and ends with what rarely changes.
 - Settings rows have a title and at most one hint; explanations of a whole group are one sentence
   under it.
