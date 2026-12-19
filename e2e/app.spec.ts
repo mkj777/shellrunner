@@ -473,6 +473,7 @@ test("the settings show the recommended workflow with a sentence per step", asyn
   await page().getByRole("button", { name: "Settings" }).click();
   await settingsTab("Workflow");
   await expect(dialog().locator("[data-workflow-chain]")).toContainText("Chef session");
+  await expect(dialog().locator("[data-workflow-link]")).toContainText("report back");
   await expect(dialog().locator("[data-workflow-agents]")).toContainText("message each other");
   await expect(dialog().locator("[data-workflow-steps] li")).toHaveCount(5);
   await page().keyboard.press("Escape");

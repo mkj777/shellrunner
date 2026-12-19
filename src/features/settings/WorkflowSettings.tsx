@@ -17,6 +17,12 @@ const Both = () => (
   </svg>
 );
 
+const Vertical = () => (
+  <svg width="10" height="26" viewBox="0 0 10 26" aria-hidden className="shrink-0 text-accent">
+    <path d="M5 1v24M1 5l4-4 4 4M1 21l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
 const Arrow = () => (
   <svg width="16" height="10" viewBox="0 0 16 10" aria-hidden className="shrink-0 text-ink-faint">
     <path d="M0 5h13M9 1l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -35,6 +41,10 @@ export function WorkflowSettings() {
               {i < CHAIN.length - 1 && <Arrow />}
             </span>
           ))}
+        </div>
+        <div data-workflow-link className="flex items-center gap-2 pl-4">
+          <Vertical />
+          <span className="text-sm text-ink-muted">Chef session starts agents, agents report back</span>
         </div>
         <div data-workflow-agents className="flex flex-wrap items-center gap-2 rounded-xs border border-dashed border-line-strong px-2 py-2">
           {AGENTS.map((name, i) => (
