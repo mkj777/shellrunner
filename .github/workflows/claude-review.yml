@@ -51,7 +51,9 @@ jobs:
               --jq '.[] | select(.user.login == "github-actions[bot]") | .commit_id' | tail -n 1)
             if [ -n "$LAST" ] && [ "$LAST" != "$HEAD" ] \
               && git merge-base --is-ancestor "$LAST" "$HEAD" 2>/dev/null; then
-              mode=incremental range="$LAST..$HEAD"
+              # Leaves out what only came in by merging the base branch.
+              SEEN=$(git merge-tree --write-tree "$LAST" "$(git merge-base "$BASE" "$HEAD")" | head -n 1)
+              mode=incremental range="${SEEN:-$LAST} $HEAD"
             fi
           fi
           {
