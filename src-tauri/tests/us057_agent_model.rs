@@ -167,6 +167,14 @@ async fn an_agent_is_closed_only_at_once_when_the_user_said_so() {
     let details: Value =
         serde_json::from_str(&h.tool(&a, "agent_details", json!({"agent": b}))).unwrap();
     assert_eq!(details["status"], "asleep", "{details}");
+    let renamed = h.tool(
+        &a,
+        "control_agent",
+        json!({"agent": b, "action": "rename", "name": "Dozing"}),
+    );
+    assert!(!renamed.contains("No such agent"), "{renamed}");
+    let stopped = h.tool(&a, "control_agent", json!({"agent": b, "action": "stop"}));
+    assert!(stopped.contains("asleep"), "{stopped}");
 }
 
 fn started_with(h: &Host, before: usize) -> Vec<String> {

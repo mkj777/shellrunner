@@ -422,10 +422,22 @@ impl Core {
         other_computer: bool,
     ) -> Result<Value, String> {
         let has_agent = self.layout.tabs.get(tab).is_some_and(|t| t.agent.is_some());
-        if params["action"].as_str() == Some("sleep") && has_agent && self.asleep.contains(tab) {
-            return Ok(json!({"note": "It is asleep already and wakes on a message."}));
-        }
-        if !has_agent || !self.terms.contains_key(tab) {
+        if has_agent && self.asleep.contains(tab) {
+            match params["action"].as_str() {
+                Some("sleep") => {
+                    return Ok(json!({"note": "It is asleep already and wakes on a message."}))
+                }
+                Some("stop") | Some("set") => {
+                    return Err(
+                        "It is asleep: send it a message to wake it, then try again.".into(),
+                    )
+                }
+                Some("close") if other_computer || !self.may_close_at_once(tab, params) => {
+                    return Err("It is asleep: wake it with a message first, then ask to close it, or close it in shellrunner.".into())
+                }
+                _ => {}
+            }
+        } else if !has_agent || !self.terms.contains_key(tab) {
             return Err("No such agent here. See list_agents.".into());
         }
         let name = line(params["name"].as_str().unwrap_or(""))

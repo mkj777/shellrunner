@@ -53,7 +53,9 @@ impl Core {
 
     /// Puts a running agent to sleep now and frees its terminal.
     pub(super) fn put_to_sleep_now(&mut self, tab: &str) {
-        if !self.terms.contains_key(tab) {
+        if !self.terms.contains_key(tab)
+            || !self.layout.tabs.get(tab).is_some_and(|t| t.agent.is_some())
+        {
             return;
         }
         self.forget_term(tab);
