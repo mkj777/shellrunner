@@ -7,7 +7,7 @@ const STEPS = [
   { title: "Talk to the Claude app", text: "Say what you want by voice or text; the app passes it on to the chef session in shellrunner." },
   { title: "The chef starts agents", text: "It opens sub-sessions in their own workspaces and worktrees, on this PC or a Mac, each with the model and effort that fits." },
   { title: "Agents talk to each other", text: "They send each other messages across workspaces and computers, and report what is done, and what they need to ask, to the chef session." },
-  { title: "You say yes to what leaves", text: "The chef asks for your yes before a pull request or a release; the app, the window or your phone can give it." },
+  { title: "You say yes to what leaves", text: "The chef asks for your yes before a merge or a release; the app, the window or your phone can give it." },
   { title: "A limit does not stop a session", text: "At a usage limit the same session continues on another account you allowed." },
 ];
 

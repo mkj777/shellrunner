@@ -302,7 +302,7 @@ pub fn quote(windows: bool, text: &str) -> String {
     out
 }
 
-/// Adds a prompt as the last word, after `--`, so no option that takes several values reads it as one of its values.
+/// Adds a prompt as the last word, after `--`.
 pub fn push_prompt(argv: &mut Vec<String>, prompt: String) {
     argv.extend(["--".into(), prompt]);
 }

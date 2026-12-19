@@ -29,7 +29,7 @@ what was named:
   worktree from `start_agent` once started from the old local state of the main folder, 97 commits
   behind `origin/main`.
 
-The one fact that stays as it is: **a pull request, a merge, a tag, a release, deleting data, money,
+The one fact that stays as it is: **a merge, a tag, a release, deleting data, money,
 credentials and rights, and mails, applications or posts need a real yes of the user.** No flow in
 this PRD weakens that.
 
@@ -274,7 +274,7 @@ app). The user does not want to connect anything by hand, so this is automatic.
    chef exists talks to it. Approvals can be listed and passed on by the app without a switch
    (flow 4.9).
 
-### 4.9 An approval for a pull request or release
+### 4.9 An approval for a merge or release
 
 1. An agent hits the gate or calls `request_approval`. The entry waits, as now.
 2. The user sees it in the window (Agents tab, top, and a red line in the sidebar), on the phone, or
@@ -335,6 +335,40 @@ workspace list. Only what the user opened is a workspace; what runs in the backg
 11. **Settings:** none. The grouping is automatic.
 12. **iPhone, target only:** the workspace block of the chef session lists its subagents the same way:
     one line each, needs-the-user first, the rest as counts; a tap opens the chat.
+
+### 4.13 Permission prompts and auto mode blocks are answered from the list (built 2026-12-19)
+
+For every Claude Code session in a shellrunner terminal, chef mode or not. Codex and OpenCode are
+not covered.
+
+**A permission prompt in the terminal.** The prompt shows in the terminal as before, and the same
+call appears on the list as "Permission: <tool>" with the exact input. Whoever answers first decides.
+A yes in the window, on the phone or by voice closes the prompt and the tool runs. A no closes it and
+the agent reads "the user said no" with the note.
+
+**Auto mode blocks a call.** No prompt shows: the agent gets the refusal and goes on with what works
+without it. The call appears on the list as "Blocked by auto mode (<rule>): <tool>". After a yes,
+Claude Code wakes the agent, the agent makes the same call again, and shellrunner lets exactly that
+call through once. A changed command or another folder is checked by auto mode anew. "Approve all" leaves
+blocks out; each is approved by itself. A yes that was given for the exact
+command before (`request_approval`) covers the block without a second question.
+
+**On the iPhone.** The banner counts the entry, the sheet shows the exact input, Approve or Deny.
+
+**By voice.** The Claude desktop app lists the entry and reads its sentence (which names the rule and
+says when the command is longer than what was read), and `approve` takes the id with its check, as
+for every approval.
+
+**Denial.** The entry is done; the same blocked call does not ask a second time in that session.
+
+**Time limit.** A prompt can be answered from the list for 24 hours; after that the entry goes and
+the terminal keeps asking. A blocked call has no time limit and ends when the agent is closed.
+
+**Answered in the terminal.** A yes, a no or Escape there removes the entry within seconds.
+
+**Not covered.** Questions with choices and plan approval (their answer is not a yes or no); the
+network prompt of a sandboxed command and the trust question of a folder (Claude Code runs no hook
+for them); blocks by the rule "Data Exfiltration" and denials without a verdict (not offered).
 
 ## 5. User stories
 
@@ -530,7 +564,7 @@ question every time.
 - [ ] Verified in the app
 
 #### US-074: The chef sessions of two computers work together
-**Description:** As a user, I want the chef on this computer to give work to the MacBook's chef, which starts and steers it there, with every pull request there still needing my yes.
+**Description:** As a user, I want the chef on this computer to give work to the MacBook's chef, which starts and steers it there, with every merge there still needing my yes.
 
 **Needs:** US-064.
 

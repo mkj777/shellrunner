@@ -267,18 +267,34 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
         .unwrap();
 
     type_line(&mut c, &worker, "run gh pr create --fill").await;
-    until(&mut c, "a new request", |s| state_of(s, "A5") == "open").await;
-    c.request("approvals.decide", json!({"ids": ["A5"], "approve": true}))
+    expect_text(&mut c, &worker, "RAN: gh pr create --fill").await;
+    type_line(
+        &mut c,
+        &worker,
+        "run gh pr create --fill && gh pr merge 5 --auto",
+    )
+    .await;
+    until(&mut c, "a merge in a chain", |s| {
+        state_of(s, "A5") == "open"
+    })
+    .await;
+    c.request("approvals.decide", json!({"ids": ["A5"], "approve": false}))
         .await
         .unwrap();
-    type_line(&mut c, &worker, "run gh pr create --fill").await;
-    expect_text(&mut c, &worker, "RAN: gh pr create --fill").await;
-    until(&mut c, "used once", |s| state_of(s, "A5") == "done").await;
-    type_line(&mut c, &worker, "run gh pr create --fill").await;
-    until(&mut c, "asked again", |s| state_of(s, "A6") == "open").await;
+
+    type_line(&mut c, &worker, "run gh pr merge 5 --squash").await;
+    until(&mut c, "a new request", |s| state_of(s, "A6") == "open").await;
+    c.request("approvals.decide", json!({"ids": ["A6"], "approve": true}))
+        .await
+        .unwrap();
+    type_line(&mut c, &worker, "run gh pr merge 5 --squash").await;
+    expect_text(&mut c, &worker, "RAN: gh pr merge 5 --squash").await;
+    until(&mut c, "used once", |s| state_of(s, "A6") == "done").await;
+    type_line(&mut c, &worker, "run gh pr merge 5 --squash").await;
+    until(&mut c, "asked again", |s| state_of(s, "A7") == "open").await;
     c.request(
         "approvals.decide",
-        json!({"ids": ["A6"], "approve": false, "note": "not today"}),
+        json!({"ids": ["A7"], "approve": false, "note": "not today"}),
     )
     .await
     .unwrap();
@@ -291,21 +307,21 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
         "request_approval",
         json!({"action": "Merge and release", "commands": ["gh pr merge 1 --squash", "gh release create v1"], "reason": "done", "ci": "green"}),
     );
-    assert!(asked.contains("A7"), "{asked}");
+    assert!(asked.contains("A8"), "{asked}");
     let own = h.tool(
         &chef,
         "request_approval",
-        json!({"action": "Open the pull request", "commands": ["gh pr create --fill"], "reason": "done"}),
+        json!({"action": "Merge the pull request", "commands": ["gh pr merge 2 --squash"], "reason": "done"}),
     );
-    assert!(own.contains("A8"), "{own}");
+    assert!(own.contains("A9"), "{own}");
     let mine = || -> Value {
         let listed: Value = serde_json::from_str(&h.tool(&chef, "approvals", json!({}))).unwrap();
         listed["own"][0].clone()
     };
     assert_eq!(mine()["state"], "open");
-    let by_itself = h.tool(&chef, "approve", json!({"approvals": {"A8": "000000"}}));
+    let by_itself = h.tool(&chef, "approve", json!({"approvals": {"A9": "000000"}}));
     assert!(by_itself.contains("Nothing was approved"), "{by_itself}");
-    c.request("approvals.decide", json!({"ids": ["A8"], "approve": true}))
+    c.request("approvals.decide", json!({"ids": ["A9"], "approve": true}))
         .await
         .unwrap();
     assert_eq!(mine()["state"], "approved");
@@ -339,7 +355,7 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
     h.kill();
     h.run();
     let mut c = h.connect().await;
-    let s = until(&mut c, "approvals kept", |s| state_of(s, "A7") == "open").await;
-    assert_eq!(state_of(&s, "A6"), "denied");
+    let s = until(&mut c, "approvals kept", |s| state_of(s, "A8") == "open").await;
+    assert_eq!(state_of(&s, "A7"), "denied");
     assert!(s["chef"]["record"].as_array().unwrap().len() > 5);
 }

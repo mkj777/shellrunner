@@ -13,7 +13,7 @@ One window for many Claude Code and Codex sessions: workspaces in the sidebar, t
 - Agents message each other across workspaces, read each other's transcripts and give Codex tasks such as images; a red number and a notification show when one needs you. In chef mode one session per computer steers the others there, the chefs hand work to each other, and nothing their agents publish leaves a computer without your yes
 - Your computers use each other's terminals and compare their Claude Code and Codex setups; you choose whose version both get, delete on both, or keep them alike automatically
 
-How to work with shellrunner: you talk, the chef session steers, and only a pull request or a release waits for your yes.
+How to work with shellrunner: you talk, the chef session steers, and only a merge or a release waits for your yes.
 
 ```mermaid
 flowchart TD
@@ -25,7 +25,7 @@ flowchart TD
     A1 -->|"done, questions"| H
     A2 -->|"done, questions"| H
     A1 -.->|"usage limit: same session, other account"| A1
-    H -->|"asks for a yes: pull request, release"| L[(Approval list)]
+    H -->|"asks for a yes: merge, release"| L[(Approval list)]
     H -->|"explains"| C
     C -->|"your yes"| L
     U -->|"or the button in the window or on the phone"| L

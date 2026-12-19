@@ -165,6 +165,8 @@ export interface Approval {
   reason: string;
   ci: string | null;
   at: number;
+  /** "" for what an agent asked for, else an open permission prompt or an auto mode block. */
+  kind: "" | "prompt" | "blocked";
   state: "open" | "approved" | "denied" | "done" | "expired";
   by: string | null;
   note: string | null;

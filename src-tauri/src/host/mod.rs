@@ -11,6 +11,7 @@ mod inbox;
 mod others;
 mod peers;
 pub(crate) use peers::system_name;
+mod permissions;
 mod remote;
 mod requests;
 mod server;
@@ -203,6 +204,8 @@ pub struct Core {
     remote_subs: Vec<(String, String)>,
     chef_record: Vec<chef::Entry>,
     approvals: approvals::Book,
+    /// The hooks that wait at permission dialogs, by approval.
+    waiting: std::collections::HashMap<String, permissions::Waiting>,
     /// Agents a subscription just woke: their next turn is not reported to their own watchers.
     woken: HashSet<String>,
     /// When messages were last handed to a Claude's inbox socket, by terminal.
@@ -273,6 +276,7 @@ impl Core {
             remote_subs: Vec::new(),
             chef_record: Core::read_record(),
             approvals: approvals::Book::load(),
+            waiting: Default::default(),
             woken: HashSet::new(),
             posted: HashMap::new(),
             sent: HashMap::new(),
@@ -1021,6 +1025,9 @@ impl Core {
         }
         self.bus_events();
         self.deliver_held();
+        if self.ticks.is_multiple_of(10) {
+            self.expire_prompts();
+        }
         if self.ticks.is_multiple_of(600) {
             self.sleep_idle(now);
         }

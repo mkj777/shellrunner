@@ -920,7 +920,8 @@ impl Core {
                 Ok(json!({"on": set && !own, "own": own, "computers": self.other_computers()}))
             }
             "approvals.gate" | "approvals.request" | "approvals.list" | "approvals.confirm"
-            | "approvals.deny" => self.agent_approvals(client, method, p),
+            | "approvals.deny" | "approvals.prompt" | "approvals.wait" | "approvals.blocked"
+            | "approvals.pass" => self.agent_approvals(client, method, p),
             "mcp.lean" => {
                 self.settings.lean_mcp = flag(p, "on");
                 self.save_settings();

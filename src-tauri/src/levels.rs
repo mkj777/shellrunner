@@ -24,9 +24,9 @@ pub fn does(level: u8) -> &'static str {
 
 const BLOCKED: [&str; 5] = [
     "Pushing to the default branch, force-pushing the default branch or someone else's branch, \
-     opening or merging pull requests, pushing tags and publishing releases: the user approves each \
+     merging pull requests, pushing tags and publishing releases: the user approves each \
      through shellrunner. Pushing your own feature branch (also the first time and with \
-     --force-with-lease), commits to the branch of an open pull request, rebases, fixes for review \
+     --force-with-lease), opening a pull request, commits to the branch of an open pull request, rebases, fixes for review \
      comments and reruns of checks need no approval",
     "Deleting data that cannot be restored: databases, backups, repositories, remote \
      branches, or files the session did not create itself",
@@ -36,7 +36,7 @@ const BLOCKED: [&str; 5] = [
 ];
 
 const GH: [(&str, &[&str]); 5] = [
-    ("pr", &["create", "ready", "merge"]),
+    ("pr", &["ready", "merge"]),
     ("release", &["create", "edit", "upload", "delete"]),
     (
         "repo",
@@ -241,6 +241,42 @@ fn writes(words: &[String]) -> bool {
     })
 }
 
+/// Opening a pull request through the API, which asks nobody: one post to the pulls of a repository.
+fn opens_pull_request(words: &[String]) -> bool {
+    let mut method = None;
+    let mut paths: Vec<&str> = Vec::new();
+    let mut value_of: Option<&str> = None;
+    for w in words.iter().skip(2).map(String::as_str) {
+        if let Some(flag) = value_of.take() {
+            if matches!(flag, "-x" | "--method") {
+                method = Some(w);
+            }
+        } else if let Some(m) = w.strip_prefix("--method=") {
+            method = Some(m);
+        } else if matches!(w, "--input" | "--jq" | "-q" | "--template" | "-t") {
+            return false;
+        } else if w.starts_with('-') {
+            if matches!(
+                w,
+                "-x" | "--method"
+                    | "-f"
+                    | "-F"
+                    | "--field"
+                    | "--raw-field"
+                    | "-h"
+                    | "--header"
+                    | "--hostname"
+            ) {
+                value_of = Some(w);
+            }
+        } else {
+            paths.push(w.trim_matches('/'));
+        }
+    }
+    let to_pulls = matches!(paths.as_slice(), [p] if p.starts_with("repos/") && p.ends_with("/pulls") && p.matches('/').count() == 3);
+    to_pulls && method.is_none_or(|m| m == "post")
+}
+
 /// Answering and resolving the threads of a review, which asks nobody.
 fn replies_to_review(command: &str) -> bool {
     let c = command.to_ascii_lowercase();
@@ -346,6 +382,7 @@ fn scan(command: &str, mut dir: Option<PathBuf>, redirected: bool) -> Option<Str
                 if args.first() == Some(&"api")
                     && writes(&words)
                     && !replies_to_review(&words.join(" "))
+                    && !opens_pull_request(&words)
                 {
                     return Some("gh api".into());
                 }
@@ -404,19 +441,27 @@ mod tests {
         for cmd in [
             "git push origin main",
             "gh -R o/r pr merge 5",
-            "gh --repo o/r pr create --fill",
+            "gh pr create --fill && gh pr merge --auto",
+            "gh api graphql -f query='mutation { createPullRequest(input:{repositoryId:\"x\"}) { pullRequest { id } } }'",
+            "gh api graphql -f query='mutation { createPullRequest(input:{}) { pullRequest { id } } createRef(input:{name:\"refs/tags/v1\"}) { ref { id } } }'",
+            "gh api graphql -f query='mutation { createPullRequest(input:{}) { clientMutationId } createRelease(input:{}) { clientMutationId } }'",
+            "gh api -X POST repos/o/r/pulls -f title=t && gh api -X POST repos/o/r/git/refs -f ref=refs/tags/v1",
+            "gh api -X POST repos/o/r/pulls repos/o/r/releases -f tag_name=v1",
+            "gh api -X POST repos/o/r/pulls; gh api -X POST repos/o/r/releases -f tag_name=v1",
+            "gh pr create --fill; git push origin main",
+            "gh pr merge 5 --auto",
             "gh --hostname h.example release create v1",
             "bash -c \"git push origin main\"",
             "sh -c 'gh pr merge 3'",
             "eval \"git push --tags\"",
-            "pwsh -Command \"gh pr create --fill\"",
+            "pwsh -Command \"gh pr create --fill && gh pr merge 4\"",
             "xargs gh pr merge",
             "git -C ../app push -u origin HEAD:master",
             "cd app && GIT_SSH=x git push --tags",
             "echo $(git push --force origin main)",
             "C:/Git/bin/git.exe push origin main",
-            "gh pr create --fill",
             "gh pr merge 31 --squash",
+            "gh api -X POST repos/o/r/pulls/3/merge",
             "gh release create v1.0.0",
             "gh api -X PUT repos/o/r/pulls/3/merge",
             "git push origin v0.6.0",
@@ -433,6 +478,11 @@ mod tests {
             "git status",
             "git commit -m 'git push later'",
             "echo \"gh pr merge\"",
+            "gh pr create --fill",
+            "gh --repo o/r pr create --fill --base main",
+            "pwsh -Command \"gh pr create --fill\"",
+            "gh api repos/o/r/pulls -f title=t -f head=feat/x -f base=main",
+            "gh api -X POST repos/o/r/pulls -f title=t",
             "gh pr view 31",
             "gh pr checks 31",
             "git push --force-with-lease origin feat/chef",
