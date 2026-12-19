@@ -45,21 +45,23 @@ fn valid_model(m: &str) -> bool {
 }
 
 /// An agent that may be started, with everything checked that can be refused.
-struct Start {
+pub(super) struct Start {
     message: Message,
     by: Option<String>,
     subscribe: bool,
-    folder: String,
-    worktree: Option<String>,
+    pub(super) folder: String,
+    pub(super) worktree: Option<String>,
     name: Option<String>,
     model: String,
     effort: String,
-    level: u8,
+    pub(super) level: u8,
     project: String,
     account: String,
     tools: Vec<String>,
     /// The MCP servers of a lean agent.
     servers: Option<Value>,
+    /// The task it is started for.
+    pub(super) task: Option<String>,
 }
 
 impl Core {
@@ -284,6 +286,9 @@ impl Core {
                 self.caller(client, claimed).unwrap_or_default()
             };
             request["params"]["caller"] = json!(caller);
+        }
+        if let Err(e) = self.refuse_task_agent(&request) {
+            return self.answer(client, request, Err(e));
         }
         let params = request["params"].clone();
         let remote = |key: &str| params[key].as_str().is_some_and(|id| id.starts_with('@'));
@@ -710,7 +715,7 @@ impl Core {
     }
 
     /// Checks what a new agent is asked to be, without starting or making anything.
-    fn plan_start(
+    pub(super) fn plan_start(
         &self,
         params: &Value,
         message: Message,
@@ -740,6 +745,7 @@ impl Core {
         };
         let effort = match params["effort"].as_str().map(str::trim) {
             None | Some("") => "medium",
+            Some("default") => "",
             Some(e) if valid_effort(e) => e,
             Some(e) => {
                 return Err(format!(
@@ -810,11 +816,12 @@ impl Core {
             account,
             tools,
             servers,
+            task: None,
         })
     }
 
     /// Opens a workspace with a new Claude that finds its task in its inbox.
-    fn launch_start(
+    pub(super) fn launch_start(
         &mut self,
         start: Start,
         made: Option<crate::worktree::Made>,
@@ -833,6 +840,7 @@ impl Core {
             account,
             tools,
             servers,
+            task,
             ..
         } = start;
         let folder = made.as_ref().map_or(folder, |m| m.path.clone());
@@ -858,7 +866,9 @@ impl Core {
             ));
         }
         self.save();
-        message.text.push_str(&format!(
+        let rules = match &task {
+            Some(_) => super::tasks::rules(level),
+            None => format!(
                 "\n\n[Set by shellrunner, not by the sender] You work at level {level} ({}): you may {}.{} \
                  Merges, pushes to the default branch, force pushes of the default or someone else's branch, tags, deleting remote branches and releases wait for the user: ask with request_approval, \
                  go on with the rest and end your turn; a message tells you the decision. \
@@ -870,13 +880,16 @@ impl Core {
                 } else {
                     ""
                 }
-            ));
+            ),
+        };
+        message.text.push_str(&rules);
         let held = self.level_args(&tab)?;
         self.bus.send(&tab, &message).map_err(|e| e.to_string())?;
         let mut pane = self.bus.pane(&tab).unwrap_or_default();
         pane.pane = tab.clone();
         pane.model = Some(model.clone());
-        pane.effort = Some(effort.clone());
+        pane.effort = Some(effort.clone()).filter(|e| !e.is_empty());
+        pane.task = task;
         pane.started_by = Some(from.clone());
         pane.profile = Some(if servers.is_some() { "lite" } else { "full" }.into());
         if let Some(servers) = &servers {

@@ -296,6 +296,7 @@ impl Core {
             self.changed();
         }
         self.notify_subs(tab, &before, &pane.status, asks.as_deref());
+        self.task_turn(tab, &before, &pane.status);
         let name = agent_name(kind);
         if before == "working" && pane.status == "asking" {
             self.mark(tab, None, &format!("{name} needs an answer"));

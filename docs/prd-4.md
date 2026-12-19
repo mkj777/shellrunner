@@ -224,11 +224,11 @@ PRD 3 that stay are in milestone 20.
 **Description:** As a user, I want one list of everything I handed out, so that nothing depends on a chat's memory.
 
 **Acceptance Criteria:**
-- [ ] The host stores tasks with: id, title (at most 40 characters), task text, kind, project, computer, state, agent, branch, pull request, question, result, who gave it, times
-- [ ] The list survives a restart of window, host and keeper, an update and an account switch
-- [ ] Only the host changes a state; an agent changes only its own task, through `finish_task` and `ask_user`
-- [ ] The last 200 tasks are kept; open ones are never dropped
-- [ ] Reading the list starts no agent
+- [x] The host stores tasks with: id, title (at most 40 characters), task text, kind, project, computer, state, agent, branch, pull request, question, result, who gave it, times
+- [x] The list survives a restart of window, host and keeper, an update and an account switch
+- [x] Only the host changes a state; an agent changes only its own task, through `finish_task` and `ask_user`
+- [x] The last 200 tasks are kept; open ones are never dropped
+- [x] Reading the list starts no agent
 - [ ] Checks pass
 
 #### US-085: The chat hands out a task
@@ -237,11 +237,11 @@ PRD 3 that stay are in milestone 20.
 **Needs:** US-084.
 
 **Acceptance Criteria:**
-- [ ] `start_task` takes `title`, `task`, `kind`, `project` (name or folder) and optional `computer`, `follows`, `skills`, `mcp`, `model`; it replaces `start_agent` in the chat and in sessions the user opened
-- [ ] A project is found by its name among the repositories shellrunner knows; an unknown or ambiguous name gives the candidates and starts nothing
-- [ ] The texts for the Claude desktop app tell it to clear up result, project and definition of done with at most three questions, to say the task back in one sentence, and not to do the work itself
-- [ ] The answer is one sentence that reads well aloud and has no id, path or link in it
-- [ ] With no room in any account the task is in the list as `working`, waits for room and starts by itself
+- [x] `start_task` takes `title`, `task`, `kind`, `project` (name or folder) and optional `computer`, `follows`, `skills`, `mcp`, `model`; it replaces `start_agent` in the chat and in sessions the user opened
+- [x] A project is found by its name among the repositories shellrunner knows; an unknown or ambiguous name gives the candidates and starts nothing
+- [x] The texts for the Claude desktop app tell it to clear up result, project and definition of done with at most three questions, to say the task back in one sentence, and not to do the work itself
+- [x] The answer is one sentence that reads well aloud and has no id, path or link in it
+- [x] With no room in any account the task is in the list as `working`, waits for room and starts by itself
 - [ ] Checks pass
 - [ ] Verified by voice from the phone with a chat opened on the PC
 
@@ -251,12 +251,12 @@ PRD 3 that stay are in milestone 20.
 **Needs:** US-084, US-098.
 
 **Acceptance Criteria:**
-- [ ] A task carries the yes only if the host sees that the caller is the Claude desktop app (process chain, as for approvals) or a session the user opened whose turn the user typed (transcript check, as for `approve`)
-- [ ] A task started by a task agent never carries it, whatever the call says
-- [ ] The yes covers one repository and ends with the task
-- [ ] Everything in R5 still waits for the user, also inside a task
+- [x] A task carries the yes only if the host sees that the caller is the Claude desktop app (process chain, as for approvals) or a session the user opened whose turn the user typed (transcript check, as for `approve`)
+- [x] A task started by a task agent never carries it, whatever the call says
+- [x] The yes covers one repository and ends with the task
+- [x] Everything in R5 still waits for the user, also inside a task
 - [ ] The record shows which task allowed which merge
-- [ ] Tests: an agent's child process, a subagent, a message from another session and a renamed session get no yes
+- [x] Tests: an agent's child process, a subagent, a message from another session and a renamed session get no yes
 - [ ] Checks pass
 
 #### US-087: An agent hands in or asks
@@ -265,12 +265,12 @@ PRD 3 that stay are in milestone 20.
 **Needs:** US-084.
 
 **Acceptance Criteria:**
-- [ ] `finish_task` takes `summary` (at most five sentences, in the user's language, readable aloud), `decided` (what the agent decided itself), `verified` (how it was checked) and the pull request if there is one
-- [ ] `ask_user` takes one question and up to three options; the task becomes `needs you` and the agent's turn ends
-- [ ] For a task with changes, `finish_task` is refused without an open pull request of the task's branch
-- [ ] The agent's texts contain R5, R6 and R7 and no mention of other agents
-- [ ] An agent whose turn ends without either is reminded once; if it happens again, the task is `needs you` with "ended without a result" and the last answer
-- [ ] Task agents have no `send_message`, `list_agents`, `subscribe` or `read_agent_transcript`
+- [x] `finish_task` takes `summary` (at most five sentences, in the user's language, readable aloud), `decided` (what the agent decided itself), `verified` (how it was checked) and the pull request if there is one
+- [x] `ask_user` takes one question and up to three options; the task becomes `needs you` and the agent's turn ends
+- [x] For a task with changes, `finish_task` is refused without an open pull request of the task's branch
+- [x] The agent's texts contain R5, R6 and R7 and no mention of other agents
+- [x] An agent whose turn ends without either is reminded once; if it happens again, the task is `needs you` with "ended without a result" and the last answer
+- [x] Task agents have no `send_message`, `list_agents`, `subscribe` or `read_agent_transcript`
 - [ ] Checks pass
 
 #### US-088: shellrunner watches the pull request and merges

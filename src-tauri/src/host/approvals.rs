@@ -130,11 +130,24 @@ fn say(a: &Approval) -> String {
     )
 }
 
-const APPROVE: &str = "mcp__shellrunner__approve";
+pub(super) const APPROVE: &str = "mcp__shellrunner__approve";
 
-/// Reads the chef's transcript: its turn must come from words the user typed, and the pending
-/// `approve` call must be its own, as a subagent's call stands in another file.
-pub(super) fn asked_by_user(transcript: &Path, given: &Value) -> Result<(), &'static str> {
+/// Why a call does not count as the user's own.
+#[derive(Debug, PartialEq)]
+pub(super) enum Unproven {
+    /// The pending call is not in the session's own conversation, or not yet.
+    NotItsCall,
+    /// The turn was not started by words the user typed.
+    NotTyped,
+}
+
+/// Reads a session's transcript: its turn must come from words the user typed, and the pending
+/// call of `tool` whose input fits must be its own, as a subagent's call stands in another file.
+pub(super) fn asked_by_user(
+    transcript: &Path,
+    tool: &str,
+    fits: impl Fn(&Value) -> bool,
+) -> Result<(), Unproven> {
     use std::io::{Read, Seek, SeekFrom};
     let mut tail = Vec::new();
     if let Ok(mut f) = std::fs::File::open(transcript) {
@@ -163,8 +176,8 @@ pub(super) fn asked_by_user(transcript: &Path, given: &Value) -> Result<(), &'st
         let parts = content.as_array().map(Vec::as_slice).unwrap_or_default();
         let mut result = false;
         for part in parts {
-            if part["type"] == "tool_use" && part["name"] == APPROVE {
-                if part["input"]["approvals"] == *given {
+            if part["type"] == "tool_use" && part["name"] == tool {
+                if fits(&part["input"]) {
                     pending.extend(part["id"].as_str().map(str::to_owned));
                 }
             } else if part["type"] == "tool_result" {
@@ -194,10 +207,10 @@ pub(super) fn asked_by_user(transcript: &Path, given: &Value) -> Result<(), &'st
         user = origin == "human" && e["isMeta"] != true && crate::agent_cli::typed_by_user(&text);
     }
     if pending.is_empty() {
-        return Err(crate::agent_cli::NOT_ITS_CALL);
+        return Err(Unproven::NotItsCall);
     }
     if !user {
-        return Err("Nothing was approved: your turn was not started by a message the user typed to you. Tell the user what waits and approve only after they say so in this session.");
+        return Err(Unproven::NotTyped);
     }
     Ok(())
 }
@@ -286,7 +299,7 @@ impl Core {
         );
     }
 
-    fn tell_agent(&mut self, to: &str, text: &str) {
+    pub(super) fn tell_agent(&mut self, to: &str, text: &str) {
         let message = Message {
             from: "shellrunner".into(),
             from_account: String::new(),
@@ -299,7 +312,7 @@ impl Core {
         let _ = self.bus.send(to, &message);
     }
 
-    fn open_approvals(&self) -> impl Iterator<Item = &Approval> {
+    pub(super) fn open_approvals(&self) -> impl Iterator<Item = &Approval> {
         self.approvals.list.iter().filter(|a| a.state == "open")
     }
 
@@ -327,7 +340,12 @@ impl Core {
 
     fn judge(&mut self, tab: String, command: String, p: &Value) -> Result<Value, String> {
         let cwd = p["cwd"].as_str().unwrap_or("");
-        let Some(kind) = levels::gated_in(&command, cwd) else {
+        let own = self
+            .layout
+            .tabs
+            .get(&tab)
+            .and_then(|t| Some(t.grant.as_ref()?.project.clone()));
+        let Some(kind) = levels::gated_in(&command, cwd, own.as_deref()) else {
             return Ok(json!({"decision": "none"}));
         };
         if !self.layout.tabs.contains_key(&tab) {
@@ -594,7 +612,7 @@ mod tests {
         let judge = |lines: &[Value]| {
             let text: Vec<String> = lines.iter().map(Value::to_string).collect();
             std::fs::write(&path, text.join("\n")).unwrap();
-            asked_by_user(&path, &given).is_ok()
+            asked_by_user(&path, APPROVE, |input| input["approvals"] == given).is_ok()
         };
         assert!(judge(&[typed.clone(), call.clone()]));
         let queued = json!({"type": "attachment", "attachment": {"type": "queued_command",
