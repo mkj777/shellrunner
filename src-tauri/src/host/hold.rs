@@ -15,7 +15,9 @@ impl Core {
             (None, account) => account.to_string(),
         };
         let until = crate::limits::full_until(self.usage.by_account.get(&account)?, now)?;
-        self.pick(&account, now).is_none().then_some(until)
+        self.pick(&account, now, !self.steered(tab))
+            .is_none()
+            .then_some(until)
     }
 
     /// Whether there is a prompt to send: text in Claude's input box, or keys typed into Codex.

@@ -44,74 +44,22 @@ fn valid_model(m: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '[' | ']'))
 }
 
-/// Adds a git worktree on a new branch next to the repository of `folder`; never touches an existing one.
-fn new_worktree(folder: &str, branch: &str) -> Result<String, String> {
-    let git = |args: &[&str]| {
-        crate::proc::command("git")
-            .args([
-                "-c",
-                "core.hooksPath=/dev/null",
-                "-c",
-                "core.fsmonitor=false",
-            ])
-            .arg("-C")
-            .arg(folder)
-            .args(args)
-            .output()
-            .map_err(|_| "git is not installed".to_string())
-    };
-    let top = git(&["rev-parse", "--show-toplevel"])?;
-    if !top.status.success() {
-        return Err(format!("{folder:?} is not in a git repository"));
-    }
-    let top = String::from_utf8_lossy(&top.stdout).trim().to_string();
-    if !git(&["check-ref-format", "--branch", branch])?
-        .status
-        .success()
-        || branch.starts_with('-')
-    {
-        return Err(format!("{branch:?} is not a valid branch name"));
-    }
-    if git(&[
-        "show-ref",
-        "--verify",
-        "--quiet",
-        &format!("refs/heads/{branch}"),
-    ])?
-    .status
-    .success()
-    {
-        return Err(format!(
-            "The branch {branch:?} exists already; choose a new name"
-        ));
-    }
-    let top = std::path::PathBuf::from(top);
-    let repo = top
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let slug: String = branch
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '.' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    let path = top.with_file_name(format!("{repo}.worktrees")).join(slug);
-    if path.exists() {
-        return Err(format!("{} exists already", path.display()));
-    }
-    let made = git(&["worktree", "add", "-b", branch, &path.to_string_lossy()])?;
-    if !made.status.success() {
-        return Err(format!(
-            "git could not add the worktree: {}",
-            String::from_utf8_lossy(&made.stderr).trim()
-        ));
-    }
-    Ok(path.to_string_lossy().into_owned())
+/// An agent that may be started, with everything checked that can be refused.
+struct Start {
+    message: Message,
+    by: Option<String>,
+    subscribe: bool,
+    folder: String,
+    worktree: Option<String>,
+    name: Option<String>,
+    model: String,
+    effort: String,
+    level: u8,
+    project: String,
+    account: String,
+    tools: Vec<String>,
+    /// The MCP servers of a lean agent.
+    servers: Option<Value>,
 }
 
 impl Core {
@@ -241,7 +189,7 @@ impl Core {
             Some(chef) => Err(format!(
                 "Only chef sessions talk to other computers. Send it to the chef session of this computer ({chef}), which passes it on to the chef there."
             )),
-            None if self.steered(by) => Err(
+            None if self.layout.tabs.get(by).is_some_and(|t| t.by_chef) => Err(
                 "Only chef sessions talk to other computers, and this computer has none: ask the user to choose one."
                     .into(),
             ),
@@ -489,21 +437,23 @@ impl Core {
             {
                 params["folder"] = params["here"].clone();
             }
-            let result = serde_json::from_value(params["message"].clone())
-                .map_err(|_| "No task".to_string())
-                .and_then(|message: Message| {
-                    let by = message.from.clone();
-                    self.start_agent(&params, message, Some(&by))
-                });
-            return self.answer(client, request, result);
+            let Ok(message) = serde_json::from_value::<Message>(params["message"].clone()) else {
+                return self.answer(client, request, Err("No task".into()));
+            };
+            let by = message.from.clone();
+            return self.start_agent(client, request, &params, message, Some(&by));
         }
-        let by = params["message"]["from"].as_str().unwrap_or("");
+        let by = params["message"]["from"].as_str().unwrap_or("").to_string();
+        let by = by.as_str();
         if let Err(e) = self.may_reach_out(by) {
             return self.answer(client, request, Err(e));
         }
         if self.chef() != Some(by) && !params["level"].is_null() {
             let error = "Only a chef session asks for a level on another computer.";
             return self.answer(client, request, Err(error.into()));
+        }
+        if let (None, Some(own)) = (self.chef(), self.own_level(by)) {
+            params["level"] = json!(own);
         }
         let link = peer
             .ok_or_else(|| format!("There is no computer {name:?}. See list_agents."))
@@ -521,10 +471,14 @@ impl Core {
         };
         let watcher = params["message"]["from"].as_str().unwrap_or("").to_string();
         let subscribed = params["subscribe"] == true;
+        let within = match params["worktree"].as_str() {
+            None | Some("") => 20,
+            Some(_) => 90,
+        };
         let answer = link.request("peer.start", params);
         let tx = self.tx.clone();
         self.runtime.spawn(async move {
-            let result = tokio::time::timeout(Duration::from_secs(20), answer)
+            let result = tokio::time::timeout(Duration::from_secs(within), answer)
                 .await
                 .ok()
                 .and_then(Result::ok)
@@ -726,14 +680,42 @@ impl Core {
         }
     }
 
-    /// Opens a workspace with a new Claude that finds its task in its inbox.
-    /// `by` is the agent of this computer that asks, whose rights decide those of the new one.
+    /// Starts an agent and answers the request. `by` is the agent of this computer that asks.
+    /// A worktree is made off the host's loop, as it waits for the remote.
     fn start_agent(
         &mut self,
+        client: u64,
+        request: Value,
         params: &Value,
-        mut message: Message,
+        message: Message,
         by: Option<&str>,
-    ) -> Result<Value, String> {
+    ) {
+        let start = match self.plan_start(params, message, by) {
+            Ok(start) => start,
+            Err(e) => return self.answer(client, request, Err(e)),
+        };
+        let Some(branch) = start.worktree.clone() else {
+            let result = self.launch_start(start, None);
+            return self.answer(client, request, result);
+        };
+        let folder = start.folder.clone();
+        let tx = self.tx.clone();
+        self.runtime.spawn_blocking(move || {
+            let made = crate::worktree::add(&folder, &branch);
+            let _ = tx.send(Msg::Run(Box::new(move |core| {
+                let result = made.and_then(|made| core.launch_start(start, Some(made)));
+                core.answer(client, request, result);
+            })));
+        });
+    }
+
+    /// Checks what a new agent is asked to be, without starting or making anything.
+    fn plan_start(
+        &self,
+        params: &Value,
+        message: Message,
+        by: Option<&str>,
+    ) -> Result<Start, String> {
         let here = self.computer_name();
         if !self.settings.consented {
             return Err(format!(
@@ -766,10 +748,7 @@ impl Core {
             }
         };
         let project = super::chef::project_of(&folder);
-        let passed = match by {
-            Some(by) => self.pass_on(by, &params["level"])?,
-            None => None,
-        };
+        let level = self.pass_on(by, &params["level"])?;
         let account = self.account_for(params["account"].as_str().unwrap_or("").trim())?;
         let lite = match params["profile"].as_str().map(str::trim) {
             None | Some("") | Some("lite") => true,
@@ -807,23 +786,60 @@ impl Core {
         } else {
             None
         };
-        let folder = match params["worktree"].as_str().map(str::trim) {
-            Some(branch) if !branch.is_empty() => {
-                if !self.share_trust(&account, &folder) {
-                    return Err(format!(
-                        "Claude does not trust {folder:?} yet, so no worktree is made there: open Claude in it once and accept the trust question."
-                    ));
-                }
-                new_worktree(&folder, branch)?
-            }
-            _ => folder,
+        let filled = |key: &str| {
+            let value = params[key].as_str().map(str::trim);
+            value.filter(|v| !v.is_empty()).map(str::to_owned)
         };
-        let name = params["name"].as_str().map(str::trim);
-        let (model, effort) = (model.to_string(), effort.to_string());
+        let worktree = filled("worktree");
+        if worktree.is_some() && !self.share_trust(&account, &folder) {
+            return Err(format!(
+                "Claude does not trust {folder:?} yet, so no worktree is made there: open Claude in it once and accept the trust question."
+            ));
+        }
+        Ok(Start {
+            message,
+            by: by.map(str::to_owned),
+            subscribe: params["subscribe"] == true,
+            folder,
+            worktree,
+            name: filled("name"),
+            model: model.to_string(),
+            effort: effort.to_string(),
+            level,
+            project,
+            account,
+            tools,
+            servers,
+        })
+    }
+
+    /// Opens a workspace with a new Claude that finds its task in its inbox.
+    fn launch_start(
+        &mut self,
+        start: Start,
+        made: Option<crate::worktree::Made>,
+    ) -> Result<Value, String> {
+        let here = self.computer_name();
+        let Start {
+            mut message,
+            by,
+            subscribe,
+            folder,
+            name,
+            model,
+            effort,
+            level,
+            project,
+            account,
+            tools,
+            servers,
+            ..
+        } = start;
+        let folder = made.as_ref().map_or(folder, |m| m.path.clone());
         let created = self.create_workspace(&json!({
             "account": account,
             "cwd": folder,
-            "name": name.filter(|n| !n.is_empty()),
+            "name": name,
         }))?;
         let tab = created["tab"].as_str().unwrap_or("").to_string();
         let from = message
@@ -831,15 +847,18 @@ impl Core {
             .clone()
             .or_else(|| self.workspace_name_of(&message.from))
             .unwrap_or_else(|| "another agent".into());
-        if let Some(level) = passed {
-            if let Some(t) = self.layout.tabs.get_mut(&tab) {
-                t.grant = Some(super::chef::grant(
-                    level,
-                    project.clone(),
-                    &line(message.text.trim()),
-                ));
-            }
-            message.text.push_str(&format!(
+        let by_chef = by.as_deref().is_some_and(|by| self.is_chef_tab(by));
+        if let Some(t) = self.layout.tabs.get_mut(&tab) {
+            t.started_by = Some(from.clone());
+            t.by_chef = by_chef;
+            t.grant = Some(super::chef::grant(
+                level,
+                project.clone(),
+                &line(message.text.trim()),
+            ));
+        }
+        self.save();
+        message.text.push_str(&format!(
                 "\n\n[Set by shellrunner, not by the sender] You work at level {level} ({}): you may {}.{} \
                  Merges, pushes to the default branch, force pushes of the default or someone else's branch, tags, deleting remote branches and releases wait for the user: ask with request_approval, \
                  go on with the rest and end your turn; a message tells you the decision. \
@@ -852,7 +871,6 @@ impl Core {
                     ""
                 }
             ));
-        }
         let held = self.level_args(&tab)?;
         self.bus.send(&tab, &message).map_err(|e| e.to_string())?;
         let mut pane = self.bus.pane(&tab).unwrap_or_default();
@@ -860,7 +878,7 @@ impl Core {
         pane.model = Some(model.clone());
         pane.effort = Some(effort.clone());
         pane.started_by = Some(from.clone());
-        pane.profile = Some(if lite { "lite" } else { "full" }.into());
+        pane.profile = Some(if servers.is_some() { "lite" } else { "full" }.into());
         if let Some(servers) = &servers {
             let file = crate::paths::data_dir()
                 .join("mcp")
@@ -872,12 +890,7 @@ impl Core {
         }
         pane.starter = Some(message.from.clone());
         let _ = self.bus.save_pane(&pane);
-        let by_chef = by.is_some_and(|by| self.is_chef_tab(by));
-        if let Some(t) = self.layout.tabs.get_mut(&tab) {
-            t.started_by = Some(from.clone());
-            t.by_chef = by_chef;
-        }
-        if params["subscribe"] == true {
+        if subscribe {
             let _ = self.subscribe(&message.from, &tab, &Value::Null, false, false);
         }
         let trusted = self.share_trust(&account, &folder);
@@ -886,10 +899,8 @@ impl Core {
             format!("[shellrunner] New task from {from}."),
         ];
         argv.extend(super::agents::chosen_flags(&pane));
-        if !held.is_empty() {
-            argv.extend(held);
-            argv.extend(["--permission-mode".into(), "auto".into()]);
-        }
+        argv.extend(held);
+        argv.extend(["--permission-mode".into(), "auto".into()]);
         let line = crate::term::command_line(
             cfg!(windows),
             None,
@@ -897,26 +908,30 @@ impl Core {
             self.config_dir(&account).as_deref(),
             &argv,
         );
-        if let Some(level) = passed {
-            let what = format!("Started at level {level} ({})", levels::name(level));
-            self.record(if by_chef { "chef" } else { "rule" }, &tab, &project, &what);
-        }
+        let what = format!("Started at level {level} ({})", levels::name(level));
+        self.record(if by_chef { "chef" } else { "rule" }, &tab, &project, &what);
         let term = self
             .terms
             .get_mut(&tab)
             .ok_or("The terminal did not start")?;
         term.write(&line);
         term.enters.push(bus::now() + 0.2);
-        let mut started = json!({"id": tab, "computer": here});
-        if let Some(level) = passed {
-            started["level"] = json!(level);
+        let mut started = json!({"id": tab, "computer": here, "level": level});
+        let mut notes = Vec::new();
+        if let Some(made) = made {
+            started["worktree"] = json!(made.path);
+            started["base"] = json!({"branch": made.base, "commit": made.commit});
+            notes.extend(made.note);
         }
         if !trusted {
             term.waiting = true;
             self.state_dirty = true;
-            started["note"] = json!(format!(
+            notes.push(format!(
                 "Claude first asks on {here} whether it may trust the folder; the task starts once that is answered."
             ));
+        }
+        if !notes.is_empty() {
+            started["note"] = json!(notes.join(" "));
         }
         Ok(started)
     }
@@ -1019,6 +1034,48 @@ impl Core {
         });
     }
 
+    /// Whether agents of the computer behind `client` may act here.
+    fn lets_in(&self, client: u64) -> Result<(), String> {
+        if !self.is_computer(client) {
+            return Err("Only computers of the group may ask".into());
+        }
+        if !self.settings.agents_from_others {
+            return Err(format!(
+                "{} does not take messages from agents of other computers",
+                self.computer_name()
+            ));
+        }
+        Ok(())
+    }
+
+    /// Starts an agent another computer of the group asks for, or hands the task to the chef here.
+    pub(super) fn start_for_peer(&mut self, client: u64, request: Value) {
+        let params = request["params"].clone();
+        let message = self
+            .lets_in(client)
+            .and_then(|()| self.message_of(client, &params["message"]));
+        let message = match message {
+            Ok(message) => message,
+            Err(e) => return self.answer(client, request, Err(e)),
+        };
+        let text = |key: &str| line(params[key].as_str().unwrap_or(""));
+        let asked = json!({"folder": text("folder"), "account": text("account"),
+            "name": text("name"), "worktree": text("worktree"),
+            "model": text("model"), "effort": text("effort"),
+            "profile": text("profile"), "mcp": params["mcp"], "tools": params["tools"],
+            "subscribe": params["subscribe"], "level": params["level"]});
+        if let Some(chef) = self.chef().map(str::to_owned) {
+            let result = self
+                .may_come_in(&params, &chef)
+                .and_then(|()| self.hand_to_chef(&chef, &asked, message));
+            return self.answer(client, request, result);
+        }
+        if let Err(e) = self.may_come_in(&params, "") {
+            return self.answer(client, request, Err(e));
+        }
+        self.start_agent(client, request, &asked, message, None);
+    }
+
     /// What another computer of the group may ask about the agents here.
     pub(super) fn answer_peer(
         &mut self,
@@ -1047,12 +1104,7 @@ impl Core {
                 json!({"takes": takes, "system": SYSTEM, "chef": self.chef(), "agents": agents}),
             );
         }
-        if !takes {
-            return Err(format!(
-                "{} does not take messages from agents of other computers",
-                self.computer_name()
-            ));
-        }
+        self.lets_in(client)?;
         if method == "peer.subscribe" {
             let sender = self
                 .clients
@@ -1077,22 +1129,6 @@ impl Core {
             let pane = params["pane"].as_str().unwrap_or("").to_string();
             self.may_come_in(params, &pane)?;
             return self.control(&pane, params, true);
-        }
-        if method == "peer.start" {
-            let message = self.message_of(client, &params["message"])?;
-            let text = |key: &str| line(params[key].as_str().unwrap_or(""));
-            let mut asked = json!({"folder": text("folder"), "account": text("account"),
-                "name": text("name"), "worktree": text("worktree"),
-                "model": text("model"), "effort": text("effort"),
-                "profile": text("profile"), "mcp": params["mcp"], "tools": params["tools"]});
-            asked["subscribe"] = params["subscribe"].clone();
-            if let Some(chef) = self.chef().map(str::to_owned) {
-                self.may_come_in(params, &chef)?;
-                asked["level"] = params["level"].clone();
-                return self.hand_to_chef(&chef, &asked, message);
-            }
-            self.may_come_in(params, "")?;
-            return self.start_agent(&asked, message, None);
         }
         let pane = params["pane"].as_str().unwrap_or("");
         let agent = agents

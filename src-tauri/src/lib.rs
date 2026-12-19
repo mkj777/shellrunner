@@ -38,6 +38,7 @@ mod term;
 mod tray;
 #[cfg(target_os = "macos")]
 mod window;
+mod worktree;
 
 pub fn agent(args: &[String]) -> i32 {
     agent_cli::run(args)

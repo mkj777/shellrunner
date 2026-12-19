@@ -145,6 +145,9 @@ impl Core {
         if !remote && method == "recent.list" {
             return self.recent_list(client, message);
         }
+        if remote && greeted && method == "peer.start" {
+            return self.start_for_peer(client, message);
+        }
         let result = if method == "hello" {
             self.hello(client, remote, params)
         } else if remote && !greeted {
@@ -944,7 +947,7 @@ impl Core {
                 self.save_settings();
                 ok
             }
-            "peer.agents" | "peer.deliver" | "peer.transcript" | "peer.start" | "peer.control"
+            "peer.agents" | "peer.deliver" | "peer.transcript" | "peer.control"
             | "peer.subscribe" => self.answer_peer(client, method, p),
             "term.resize" => {
                 let tab = text(p, "tab")?;
