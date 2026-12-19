@@ -119,6 +119,12 @@ impl Core {
         agent.then_some(tab)
     }
 
+    /// Whether the user made this terminal the chef and chef mode is on, also while its agent restarts.
+    pub(super) fn is_chef_tab(&self, tab: &str) -> bool {
+        let chef = &self.settings.chef;
+        chef.on && !tab.is_empty() && chef.tab.as_deref() == Some(tab)
+    }
+
     fn conversation(&self, tab: &str) -> Option<String> {
         let agent = self.layout.tabs.get(tab)?.agent.as_ref()?;
         let written = agent
@@ -209,7 +215,7 @@ impl Core {
             .get(by)
             .and_then(|t| t.grant.as_ref())
             .map(|g| g.level);
-        let steering = self.chef() == Some(by) || own.is_some() || asked.is_some();
+        let steering = self.is_chef_tab(by) || own.is_some() || asked.is_some();
         Ok(steering.then(|| {
             let level = asked.unwrap_or(levels::BUILD);
             own.map_or(level, |own| level.min(own))
@@ -222,6 +228,7 @@ impl Core {
 
     /// The arguments that hold a Claude session to its level; none for one the chef does not steer.
     pub(super) fn level_args(&mut self, tab: &str) -> Result<Vec<String>, String> {
+        self.restore_level(tab);
         let Some(level) = self
             .layout
             .tabs
@@ -243,6 +250,30 @@ impl Core {
         ])
     }
 
+    /// An agent that was steered comes back with the level it had; one a chef session started is
+    /// steered also when its level was never noted.
+    fn restore_level(&mut self, tab: &str) {
+        let Some(t) = self.layout.tabs.get(tab).filter(|t| t.grant.is_none()) else {
+            return;
+        };
+        let last = t.last_level;
+        let pane = self.bus.pane(tab);
+        let by_chef = t.by_chef
+            || pane
+                .as_ref()
+                .and_then(|p| p.starter.as_deref())
+                .is_some_and(|s| self.is_chef_tab(s));
+        if by_chef || last.is_some() {
+            let folder = pane.and_then(|p| p.cwd).unwrap_or_default();
+            let project = project_of(&folder);
+            if let Some(t) = self.layout.tabs.get_mut(tab) {
+                t.grant = Some(grant(last.unwrap_or(levels::BUILD), project, ""));
+                t.by_chef = by_chef;
+            }
+            self.changed();
+        }
+    }
+
     fn runs_at(&mut self, tab: &str, level: u8) {
         if let Some(grant) = self.layout.tabs.get_mut(tab).and_then(|t| t.grant.as_mut()) {
             if grant.running != level {
@@ -255,7 +286,9 @@ impl Core {
     pub(super) fn forget_level(&mut self, tab: &str) {
         let _ = std::fs::remove_file(settings_file(tab));
         if let Some(t) = self.layout.tabs.get_mut(tab) {
-            t.grant = None;
+            if let Some(grant) = t.grant.take() {
+                t.last_level = Some(grant.level);
+            }
         }
     }
 
