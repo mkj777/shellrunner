@@ -359,3 +359,32 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
     assert_eq!(state_of(&s, "A7"), "denied");
     assert!(s["chef"]["record"].as_array().unwrap().len() > 5);
 }
+
+#[tokio::test]
+async fn an_agent_started_while_the_chefs_own_agent_restarts_is_still_steered() {
+    let mut h = Host::dirs();
+    h.claude_account(".claude");
+    h.fake_claude();
+    let repo = repo(&h);
+    h.run();
+    let mut c = h.connect().await;
+    c.request("setup.consent", json!({"allowTools": false}))
+        .await
+        .unwrap();
+    let chef = claude(&h, &mut c).await;
+    c.request("chef.set", json!({"tab": chef, "on": true}))
+        .await
+        .unwrap();
+    type_line(&mut c, &chef, "/exit").await;
+    until(&mut c, "the chef's agent gone", |s| {
+        s["tabs"][&chef]["agent"].is_null()
+    })
+    .await;
+    let worker = start(&h, &chef, json!({"task": "build it", "folder": repo}));
+    until(&mut c, "the worker", |s| {
+        s["tabs"][&worker]["agent"] == "claude"
+    })
+    .await;
+    assert_eq!(state(&mut c).await["tabs"][&worker]["level"], 2);
+    assert!(args_of(&h, &worker).contains(&"--settings".to_string()));
+}
