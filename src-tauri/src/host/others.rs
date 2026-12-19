@@ -617,7 +617,11 @@ impl Core {
             return Err("mcp and tools only apply to the lite profile".into());
         }
         let servers = if lite {
-            Some(crate::install::lean_mcp_servers(&account, &mcp)?)
+            Some(crate::install::lean_mcp_servers(
+                &account,
+                &mcp,
+                &self.settings.shared_mcp,
+            )?)
         } else {
             None
         };
@@ -675,7 +679,7 @@ impl Core {
                 .join("mcp")
                 .join(format!("{tab}.json"));
             std::fs::create_dir_all(file.parent().unwrap_or(&file)).map_err(|e| e.to_string())?;
-            std::fs::write(&file, servers.to_string()).map_err(|e| e.to_string())?;
+            crate::mcp::write_private(&file, &servers.to_string()).map_err(|e| e.to_string())?;
             pane.mcp_config = Some(file.to_string_lossy().into_owned());
             pane.tools = Some(tools.join(",")).filter(|t| !t.is_empty());
         }
