@@ -146,7 +146,7 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
         "approve",
         json!({"approvals": {"A1": ["git push origin main"]}}),
     );
-    assert!(by_chef.contains("cannot approve"), "{by_chef}");
+    assert!(by_chef.contains("Nothing was approved"), "{by_chef}");
     let say = |name: &str, args: Value| -> String {
         let reply = h.desktop(&[json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
             "params": {"name": name, "arguments": args}})]);
@@ -160,6 +160,25 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
     assert!(say("approvals", json!({})).contains("Only"));
     c.request("chef.set", json!({"chat": true})).await.unwrap();
     assert!(say("approvals", json!({})).contains("A1"));
+    let transcript = h.work().join("chef.jsonl");
+    let hook = json!({"hook_event_name": "Notification", "session_id": "chef",
+        "transcript_path": transcript});
+    h.helper(&["hook"], &chef, &hook.to_string());
+    let yes_of_chef = |from: &str| -> String {
+        let listed: Value = serde_json::from_str(&h.tool(&chef, "approvals", json!({}))).unwrap();
+        let given = json!({"A1": listed["open"][0]["check"]});
+        let lines = [
+            json!({"type": "user", "origin": {"kind": from}, "message": {"content": "approve A1"}}),
+            json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1",
+                "name": "mcp__shellrunner__approve", "input": {"approvals": given}}]}}),
+        ];
+        std::fs::write(&transcript, lines.map(|l| l.to_string()).join("\n")).unwrap();
+        h.tool(&chef, "approve", json!({"approvals": given}))
+    };
+    let by_agent = yes_of_chef("peer");
+    assert!(by_agent.contains("not started by"), "{by_agent}");
+    assert_eq!(state_of(&state(&mut c).await, "A1"), "open");
+
     let check = || -> String {
         let listed: Value = serde_json::from_str(&say("approvals", json!({}))).unwrap();
         assert!(listed["open"][0]["say"]
@@ -182,6 +201,37 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
         approvals(&s)[0]["by"],
         "user through the Claude desktop app"
     );
+    let asked = h.tool(
+        &worker,
+        "request_approval",
+        json!({"action": "Tag it", "commands": ["git tag v9.0.0"], "reason": "done"}),
+    );
+    assert!(asked.contains("A2"), "{asked}");
+    let listed: Value = serde_json::from_str(&h.tool(&chef, "approvals", json!({}))).unwrap();
+    let given = json!({"A2": listed["open"][0]["check"]});
+    let lines = [
+        json!({"type": "user", "origin": {"kind": "human"}, "message": {"content": "approve A2"}}),
+        json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t2",
+            "name": "mcp__shellrunner__approve", "input": {"approvals": given}}]}}),
+    ];
+    std::fs::write(&transcript, lines.map(|l| l.to_string()).join("\n")).unwrap();
+    // The woken chef's own hooks name its transcript again, so ours is named until it holds.
+    let mut typed = String::new();
+    for _ in 0..20 {
+        h.helper(&["hook"], &chef, &hook.to_string());
+        typed = h.tool(&chef, "approve", json!({"approvals": given}));
+        if !typed.contains("Nothing was approved") {
+            break;
+        }
+    }
+    assert!(typed.contains("A2"), "{typed}");
+    let s = until(&mut c, "the chef passed it on", |s| {
+        state_of(s, "A2") == "approved"
+    })
+    .await;
+    assert!(approvals(&s)
+        .iter()
+        .any(|a| a["by"] == "user through the chef session"));
     assert!(h
         .tool(&worker, "read_messages", json!({}))
         .contains("granted by the user"));
@@ -199,31 +249,31 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
     type_line(&mut c, &worker, "run git push").await;
     expect_text(&mut c, &worker, "BLOCKED: git push").await;
     until(&mut c, "a bare push on main", |s| {
-        state_of(s, "A2") == "open"
+        state_of(s, "A3") == "open"
     })
     .await;
-    c.request("approvals.decide", json!({"ids": ["A2"], "approve": false}))
+    c.request("approvals.decide", json!({"ids": ["A3"], "approve": false}))
         .await
         .unwrap();
     type_line(&mut c, &worker, "run git push --tags").await;
-    until(&mut c, "a tag", |s| state_of(s, "A3") == "open").await;
-    c.request("approvals.decide", json!({"ids": ["A3"], "approve": false}))
+    until(&mut c, "a tag", |s| state_of(s, "A4") == "open").await;
+    c.request("approvals.decide", json!({"ids": ["A4"], "approve": false}))
         .await
         .unwrap();
 
     type_line(&mut c, &worker, "run gh pr create --fill").await;
-    until(&mut c, "a new request", |s| state_of(s, "A4") == "open").await;
-    c.request("approvals.decide", json!({"ids": ["A4"], "approve": true}))
+    until(&mut c, "a new request", |s| state_of(s, "A5") == "open").await;
+    c.request("approvals.decide", json!({"ids": ["A5"], "approve": true}))
         .await
         .unwrap();
     type_line(&mut c, &worker, "run gh pr create --fill").await;
     expect_text(&mut c, &worker, "RAN: gh pr create --fill").await;
-    until(&mut c, "used once", |s| state_of(s, "A4") == "done").await;
+    until(&mut c, "used once", |s| state_of(s, "A5") == "done").await;
     type_line(&mut c, &worker, "run gh pr create --fill").await;
-    until(&mut c, "asked again", |s| state_of(s, "A5") == "open").await;
+    until(&mut c, "asked again", |s| state_of(s, "A6") == "open").await;
     c.request(
         "approvals.decide",
-        json!({"ids": ["A5"], "approve": false, "note": "not today"}),
+        json!({"ids": ["A6"], "approve": false, "note": "not today"}),
     )
     .await
     .unwrap();
@@ -236,21 +286,21 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
         "request_approval",
         json!({"action": "Merge and release", "commands": ["gh pr merge 1 --squash", "gh release create v1"], "reason": "done", "ci": "green"}),
     );
-    assert!(asked.contains("A6"), "{asked}");
+    assert!(asked.contains("A7"), "{asked}");
     let own = h.tool(
         &chef,
         "request_approval",
         json!({"action": "Open the pull request", "commands": ["gh pr create --fill"], "reason": "done"}),
     );
-    assert!(own.contains("A7"), "{own}");
+    assert!(own.contains("A8"), "{own}");
     let mine = || -> Value {
         let listed: Value = serde_json::from_str(&h.tool(&chef, "approvals", json!({}))).unwrap();
         listed["own"][0].clone()
     };
     assert_eq!(mine()["state"], "open");
-    let by_itself = h.tool(&chef, "approve", json!({"approvals": {"A7": "000000"}}));
-    assert!(by_itself.contains("cannot approve"), "{by_itself}");
-    c.request("approvals.decide", json!({"ids": ["A7"], "approve": true}))
+    let by_itself = h.tool(&chef, "approve", json!({"approvals": {"A8": "000000"}}));
+    assert!(by_itself.contains("Nothing was approved"), "{by_itself}");
+    c.request("approvals.decide", json!({"ids": ["A8"], "approve": true}))
         .await
         .unwrap();
     assert_eq!(mine()["state"], "approved");
@@ -284,7 +334,7 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
     h.kill();
     h.run();
     let mut c = h.connect().await;
-    let s = until(&mut c, "approvals kept", |s| state_of(s, "A6") == "open").await;
-    assert_eq!(state_of(&s, "A5"), "denied");
+    let s = until(&mut c, "approvals kept", |s| state_of(s, "A7") == "open").await;
+    assert_eq!(state_of(&s, "A6"), "denied");
     assert!(s["chef"]["record"].as_array().unwrap().len() > 5);
 }
