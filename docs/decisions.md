@@ -157,7 +157,7 @@
 - 2026-12-13 On macOS the sidebar switch is the only thing that keeps the Mac awake: on holds the lid, the screen and the idle system, off holds nothing, and remote control no longer holds a `caffeinate -i` of its own.
 - 2026-12-13 On Windows the coffee switch is a setting of the host, which holds system and screen awake, so it stays on with the window closed and across updates.
 - 2026-12-13 The device settings say again that every device needs Tailscale, the iPhone included, so it is known before pairing.
-- [superseded 2026-12-19] 2026-12-13 On Windows closing the window always asks between tray and quitting; a second start shows the waiting window (single-instance plugin, release builds only).
+- 2026-12-13 On Windows closing the window always asks between tray and quitting; a second start shows the waiting window (single-instance plugin, release builds only).
 - 2026-12-13 While switching accounts the host drops input to that terminal and the window covers only it; other terminals stay usable.
 - 2026-12-14 On the iPhone Leave group always works: it tells a reachable computer, and when none answers within 3 seconds the phone forgets the group on its own.
 - 2026-12-14 The iPhone app targets iPhones only (device family 1) so App Store Connect does not ask for all four orientations an iPad needs.
@@ -195,7 +195,7 @@
 - 2026-12-18 Agents are not resumed at start but sleep until a click, a message or remote access needs them; idle ones go to sleep after 4 hours; sleeping agents stay in `list_agents`.
 - 2026-12-18 Remote control creates one inbound firewall rule (TCP 47615, host program, tailnet addresses only, all profiles) through one UAC prompt, instead of the Windows prompt per profile.
 - 2026-12-18 Login starts the whole app hidden in the tray (`--hidden`), the same state as closing the window; the host no longer starts alone.
-- [superseded 2026-12-19] 2026-12-18 The chef never approves: a yes counts only from shellrunner's own window or a paired phone, or through the Claude desktop app entered as the chat session; the host tells them by the processes at the other end of the connection (window: the program's own file, outside any terminal; desktop app: a program of its installation among the parents), never by what a caller says.
+- 2026-12-18 The chef never approves: a yes counts only from shellrunner's own window or a paired phone, or through the Claude desktop app entered as the chat session; the host tells them by the processes at the other end of the connection (window: the program's own file, outside any terminal; desktop app: a program of its installation among the parents), never by what a caller says.
 - 2026-12-19 Only opening or merging a pull request, a tag or release, deleting data, money, credentials and rights, and mails, applications or posts wait for the user's yes; pushes to a feature branch, review fixes, reruns, conflicts and rebases do not, and a given approval is not ended by new commits or checks.
 - 2026-12-19 shellrunner tells every agent in its MCP instructions, while a chef session is set, that a message shown as from the CHEF SESSION is the user's task and that yes, answers and reports go to it; the host marks that sender itself, a name in the text counts for nothing.
 - 2026-12-19 An approval has no time limit: it holds for exactly the action it was given for until that ran; only closing the agent ends it, so no rule exists that the user did not ask for.
