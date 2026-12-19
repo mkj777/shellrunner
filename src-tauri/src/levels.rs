@@ -267,7 +267,9 @@ pub fn gated_in(command: &str, cwd: &str) -> Option<String> {
 /// `redirected` holds once the line, or one around it, points git at another repository.
 fn scan(command: &str, mut dir: Option<PathBuf>, redirected: bool) -> Option<String> {
     let mut switched: Option<String> = None;
-    let line = command.to_ascii_lowercase();
+    let line = command
+        .to_ascii_lowercase()
+        .replace(['"', '\'', '`', '\\'], "");
     let redirected = redirected
         || [
             "git_dir",
@@ -275,6 +277,7 @@ fn scan(command: &str, mut dir: Option<PathBuf>, redirected: bool) -> Option<Str
             "git_common_dir",
             "--git-dir",
             "--work-tree",
+            "core.worktree",
         ]
         .iter()
         .any(|w| line.contains(w));
@@ -521,6 +524,8 @@ mod tests {
             "GIT_DIR=../x/.git bash -c 'git push'",
             "export GIT_DIR=../x/.git; sh -c 'git push origin feat/y'",
             "GIT_DIR=../x/.git git push origin trunk",
+            "export GIT_D\"\"IR=../x/.git; git push origin feat/y",
+            "git -c core.worktree=../x push",
         ] {
             assert!(gated_in(cmd, &repo).is_some(), "{cmd}");
         }
