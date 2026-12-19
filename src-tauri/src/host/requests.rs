@@ -916,7 +916,8 @@ impl Core {
                 let by = self.caller(client, p["pane"].as_str().unwrap_or(""));
                 let chef = &self.settings.chef;
                 let set = chef.on && chef.tab.is_some();
-                Ok(json!({"on": set && by.as_deref() != chef.tab.as_deref()}))
+                let own = set && by.as_deref() == chef.tab.as_deref();
+                Ok(json!({"on": set && !own, "own": own, "computers": self.other_computers()}))
             }
             "approvals.gate" | "approvals.request" | "approvals.list" | "approvals.confirm"
             | "approvals.deny" => self.agent_approvals(client, method, p),

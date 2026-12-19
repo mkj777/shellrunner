@@ -631,6 +631,7 @@ impl Core {
         self.forget_level(id);
         self.drop_approvals_of(id);
         if self.settings.chef.tab.as_deref() == Some(id) {
+            self.keep_chefs_agents(id);
             self.settings.chef.tab = None;
             self.save_settings();
         }
@@ -1019,6 +1020,7 @@ impl Core {
         }
         if self.ticks.is_multiple_of(4) {
             self.watch_agents(now);
+            self.follow_chef();
             self.check_posted(bus::now());
             let working: Vec<String> = self
                 .terms

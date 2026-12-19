@@ -142,7 +142,10 @@ impl Core {
         let Some((_, link)) = self.online_links().into_iter().find(|(p, _)| p == peer) else {
             return;
         };
-        let answer = link.request("peer.deliver", json!({"pane": pane, "message": message}));
+        let answer = link.request(
+            "peer.deliver",
+            json!({"pane": pane, "message": message, "notice": true}),
+        );
         self.runtime.spawn(async move {
             let _ = tokio::time::timeout(Duration::from_secs(5), answer).await;
         });

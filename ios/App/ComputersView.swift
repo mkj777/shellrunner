@@ -175,6 +175,10 @@ struct ComputersView: View {
                     .font(Theme.Text.micro).foregroundStyle(Theme.muted).lineLimit(2)
             }
             Spacer(minLength: 0)
+            if workspace.chef == true {
+                Text("CHEF").font(Theme.Text.micro).foregroundStyle(Theme.brand)
+                    .accessibilityLabel("Chef session")
+            }
             if let used = workspace.used {
                 Text(LimitText.age(used)).font(Theme.Text.micro).foregroundStyle(Theme.faint)
             }

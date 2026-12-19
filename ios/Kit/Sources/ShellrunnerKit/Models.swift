@@ -7,6 +7,8 @@ public struct Workspace: Decodable, Equatable, Sendable, Identifiable {
     public var waiting: Int
     public var busy: Bool
     public var repos: [String]?
+    /// Whether the computer's chef session runs in it.
+    public var chef: Bool?
     /// When it was last worked in, in seconds.
     public var used: Double?
     var root: Node
