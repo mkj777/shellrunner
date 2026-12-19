@@ -192,6 +192,8 @@ pub(super) fn chosen_flags(pane: &PaneState) -> Vec<String> {
     flags
 }
 
+const NOT_ON_CODEX: &str = "An agent that another agent started stays on Claude, as Codex has no approval gate in shellrunner yet.";
+
 impl Core {
     /// Takes over what the hooks and helpers report about each terminal.
     pub(super) fn watch_agents(&mut self, now: f64) {
@@ -562,6 +564,7 @@ impl Core {
         }
         let draft = term.input.has_draft();
         let target = ev["target"].as_str().unwrap_or("").trim().to_lowercase();
+        let steered = self.steered(tab);
         let named = (!limit && !target.is_empty()).then(|| {
             self.visible_accounts()
                 .find(|a| {
@@ -578,12 +581,15 @@ impl Core {
                 let text = format!("The agent already runs on {from_name}.");
                 return self.notify(Some(tab), "Handover failed", &text);
             }
+            Some(Some(id)) if steered && id.starts_with(".codex") => {
+                return self.notify(Some(tab), "Handover failed", NOT_ON_CODEX);
+            }
             Some(Some(id)) => Some(id),
             Some(None) => {
                 let text = format!("There is no account \"{target}\".");
                 return self.notify(Some(tab), "Handover failed", &text);
             }
-            None => self.pick(&from, now),
+            None => self.pick(&from, now, !steered),
         };
         let Some(to) = to else {
             let (title, body) = if limit {
@@ -668,7 +674,7 @@ impl Core {
                 .map(|a| a.id.clone())
                 .ok_or_else(|| format!("There is no Claude account {name:?}"));
         }
-        let picked = self.pick("", bus::now());
+        let picked = self.pick("", bus::now(), true);
         let others: Vec<String> = self
             .visible_accounts()
             .filter(|a| a.kind != "codex" && a.id != self.settings.main_account)
@@ -712,8 +718,8 @@ impl Core {
     }
 
     /// The allowed account with the most room: other Claude accounts, then the main one while it
-    /// keeps its reserve, then Codex.
-    pub(super) fn pick(&self, from: &str, now: f64) -> Option<String> {
+    /// keeps its reserve, then Codex where it may take over.
+    pub(super) fn pick(&self, from: &str, now: f64, codex: bool) -> Option<String> {
         let used = |id: &str| {
             self.usage
                 .by_account
@@ -724,6 +730,7 @@ impl Core {
         };
         self.visible_accounts()
             .filter(|a| a.id != from && self.settings.takes_over(&a.id))
+            .filter(|a| codex || a.kind != "codex")
             .filter(|a| self.above_reserve(&a.id, now))
             .filter(|a| self.exhausted.get(&a.id).is_none_or(|until| *until < now))
             .filter(|a| {
@@ -969,7 +976,7 @@ impl Core {
                 .filter(|_| to != ".codex")
                 .map(|d| d.to_string_lossy().into_owned());
             if self.steered(tab) {
-                return self.end_handover(tab, Some("An agent the chef steers stays on Claude, as Codex has no approval gate in shellrunner yet."));
+                return self.end_handover(tab, Some(NOT_ON_CODEX));
             }
             ("CODEX_HOME", dir, vec!["codex".to_string(), prompt])
         } else {

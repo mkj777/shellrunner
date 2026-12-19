@@ -213,12 +213,12 @@ PRD 3 that stay are in milestone 20.
 **Description:** As a user, I want every agent that works for me to stop at what only I may decide, with or without a chef.
 
 **Acceptance Criteria:**
-- [ ] Every agent started by a task or by another agent has the gate, through restart, update, sleep, resume and account switch
-- [ ] If the record of an agent's level is missing, the gate applies
-- [ ] The gate is the same for Windows and macOS
-- [ ] Sessions the user opened stay as they are
-- [ ] Tests cover each way an agent can start or come back
-- [ ] Checks pass
+- [x] Every agent started by a task or by another agent has the gate, through restart, update, sleep, resume and account switch
+- [x] If the record of an agent's level is missing, the gate applies
+- [x] The gate is the same for Windows and macOS
+- [x] Sessions the user opened stay as they are
+- [x] Tests cover each way an agent can start or come back
+- [x] Checks pass
 
 #### US-084: shellrunner keeps the task list
 **Description:** As a user, I want one list of everything I handed out, so that nothing depends on a chat's memory.

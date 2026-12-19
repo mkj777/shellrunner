@@ -50,8 +50,7 @@ fn here() -> Option<(Bus, String)> {
     })
 }
 
-/// The PreToolUse hook of an agent the chef steers: what reaches beyond the computer runs
-/// only when the user approved exactly that command; anything else is put on the user's list.
+/// The PreToolUse hook in the rules of an agent's level.
 fn gate() {
     let mut input = String::new();
     if std::io::stdin().read_to_string(&mut input).is_err() {
@@ -60,19 +59,25 @@ fn gate() {
     let Ok(data) = serde_json::from_str::<Value>(&input) else {
         return;
     };
+    let pane = here().map(|(_, pane)| pane).unwrap_or_default();
+    ask_gate(&data, &pane);
+}
+
+/// What reaches beyond the computer runs only when the user approved exactly that command;
+/// anything else is put on the user's list. Says whether it answered the tool call.
+fn ask_gate(data: &Value, pane: &str) -> bool {
     let command = data["tool_input"]["command"].as_str().unwrap_or("");
     let cwd = data["cwd"].as_str().unwrap_or("").to_string();
     if crate::levels::gated_in(command, &cwd).is_none() {
-        return;
+        return false;
     }
-    let pane = here().map(|(_, pane)| pane).unwrap_or_default();
     let answer = ask_host(
         "approvals.gate",
-        json!({"pane": pane, "command": command, "cwd": cwd,
+        json!({"pane": pane, "command": command, "cwd": cwd, "toolUse": data["tool_use_id"],
             "description": data["tool_input"]["description"]}),
     );
     let (decision, reason) = match answer {
-        Ok(a) if a["decision"] == "none" => return,
+        Ok(a) if a["decision"] == "none" => return false,
         Ok(a) => (
             if a["decision"] == "allow" { "allow" } else { "deny" },
             a["reason"].as_str().unwrap_or("").to_string(),
@@ -84,6 +89,7 @@ fn gate() {
         json!({"hookSpecificOutput": {"hookEventName": "PreToolUse",
             "permissionDecision": decision, "permissionDecisionReason": reason}})
     );
+    true
 }
 
 fn env(name: &str) -> Option<String> {
@@ -239,6 +245,10 @@ fn hook() -> i32 {
     };
     let Some((bus, pane)) = here() else { return 0 };
     let event = data["hook_event_name"].as_str().unwrap_or("");
+    let shell = matches!(data["tool_name"].as_str(), Some("Bash" | "PowerShell"));
+    if event == "PreToolUse" && shell && bus.gate_path(&pane).exists() && ask_gate(&data, &pane) {
+        return 0;
+    }
     // This one runs before every tool, so it ends at once unless the user said yes to something.
     if event == "PreToolUse" && !bus.pass_path(&pane).exists() {
         return 0;
@@ -479,8 +489,8 @@ fn agent_tools() -> Value {
                     "tools": {"type": "array", "items": {"type": "string"}, "description": "For lite: limits the built-in tools (claude --tools), e.g. [\"Read\", \"Grep\", \"Bash\"]"},
                     "name": {"type": "string", "description": "Name of the new workspace"},
                     "subscribe": {"type": "boolean", "description": "Subscribe to the new agent (see subscribe) once, for all events"},
-                    "level": {"type": "integer", "minimum": 1, "maximum": 2, "description": "1 read only, 2 build (files, tests, local commits). Agents the chef starts get 2 by default; they push their own feature branches and open their pull requests themselves, while merges, pushes to the default branch, tags and releases always wait for the user's approval."},
-                    "worktree": {"type": "string", "description": "A new branch name: the agent then works in its own git worktree of the folder's repository on that new branch, next to the repository, so it cannot disturb the work there. It fails if the branch or the worktree folder exists; nothing is ever overwritten or deleted."}
+                    "level": {"type": "integer", "minimum": 1, "maximum": 2, "description": "1 read only, 2 build (files, tests, local commits). Default 2, at most your own level; they push their own feature branches and open their pull requests themselves, while merges, pushes to the default branch, tags and releases always wait for the user's approval."},
+                    "worktree": {"type": "string", "description": "A new branch name: the agent then works in its own git worktree of the folder's repository on that new branch, next to the repository, so it cannot disturb the work there. It starts from the remote's current default branch; the answer names the commit (base) and says in note if the remote could not be reached. It fails if the branch or the worktree folder exists; nothing is ever overwritten or deleted."}
                 },
                 "required": ["task"]
             }
@@ -586,7 +596,7 @@ fn agent_tools() -> Value {
         },
         {
             "name": "hand_over",
-            "description": "Continues this conversation on another account: once your turn ends, shellrunner stops this Claude and resumes the same session on the account with the most room, or on the named account. A Codex account gets the task with a pointer to this transcript instead (Codex cannot resume Claude sessions). Use it when your account is close to its usage limit. End your turn right after calling it.",
+            "description": "Continues this conversation on another account: once your turn ends, shellrunner stops this Claude and resumes the same session on the account with the most room, or on the named account. A Codex account gets the task with a pointer to this transcript instead (Codex cannot resume Claude sessions); an agent that another agent started stays on Claude. Use it when your account is close to its usage limit. End your turn right after calling it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

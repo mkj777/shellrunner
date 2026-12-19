@@ -202,6 +202,8 @@ pub struct Core {
     subs: Vec<subs::Sub>,
     /// Agents here that wait for agents on other computers: the watcher and the target as `@computer/pane`.
     remote_subs: Vec<(String, String)>,
+    /// Recent answers of the gate: agent, tool call, command, answer.
+    gated: Vec<(String, String, String, Value)>,
     chef_record: Vec<chef::Entry>,
     approvals: approvals::Book,
     /// The hooks that wait at permission dialogs, by approval.
@@ -274,6 +276,7 @@ impl Core {
             idle_since: None,
             subs: Vec::new(),
             remote_subs: Vec::new(),
+            gated: Vec::new(),
             chef_record: Core::read_record(),
             approvals: approvals::Book::load(),
             waiting: Default::default(),
@@ -289,6 +292,7 @@ impl Core {
     }
 
     fn start(&mut self) {
+        self.recall_starters();
         self.bus.clean(Duration::from_secs(3 * 86_400));
         match crate::keeper::connect(&self.runtime) {
             Ok(_) => self.held = crate::keeper::held().into_iter().collect(),
@@ -592,6 +596,11 @@ impl Core {
     }
 
     fn sync_names(&self) {
+        for (tab, t) in &self.layout.tabs {
+            if t.held_level().is_some() {
+                let _ = self.bus.set_gate(tab, true);
+            }
+        }
         let mut names = HashMap::new();
         for w in &self.layout.workspaces {
             let workspace = self.layout.workspace_name(w, &self.home);
@@ -644,6 +653,7 @@ impl Core {
         }
         self.drop_subs_of(id);
         self.layout.remove_tab(id, &self.home);
+        let _ = self.bus.set_gate(id, false);
         self.forget_term(id);
         self.changed();
     }

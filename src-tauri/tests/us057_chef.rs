@@ -76,15 +76,6 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
         .await
         .unwrap();
     let chef = claude(&h, &mut c).await;
-    let other = claude(&h, &mut c).await;
-
-    let plain = start(&h, &other, json!({"task": "look around", "folder": repo}));
-    until(&mut c, "the plain agent", |s| {
-        s["tabs"][&plain]["agent"] == "claude"
-    })
-    .await;
-    assert!(!args_of(&h, &plain).contains(&"--settings".to_string()));
-    assert!(state(&mut c).await["tabs"][&plain]["level"].is_null());
 
     c.request("chef.set", json!({"tab": chef, "on": true}))
         .await

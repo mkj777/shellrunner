@@ -359,12 +359,13 @@ while ($true) {
   if ($line -eq 'dialog') { Write-Host "Do you want to proceed?"; Write-Host "$([char]0x276F) 1. Yes"; Write-Host '  2. No'; continue }
   if ($line -like 'run *') {
     $cmd = $line.Substring(4)
-    $out = ''
+    $call = @{ tool_name = 'Bash'; tool_input = @{ command = $cmd; description = 'for the test' }; tool_use_id = [guid]::NewGuid().ToString() }
+    $out = (hook 'PreToolUse' $call) -join ''
     if ($settings) {
       $gate = (Get-Content $settings -Raw | ConvertFrom-Json).hooks.PreToolUse[0].hooks[0].command
       $helper = [regex]::Match($gate, "^'(.*)' agent gate$").Groups[1].Value
-      $in = @{ hook_event_name = 'PreToolUse'; tool_name = 'Bash'; tool_input = @{ command = $cmd; description = 'for the test' }; cwd = (Get-Location).Path; session_id = $sid } | ConvertTo-Json -Compress
-      $out = ($in | & $helper agent gate) -join ''
+      $in = @{ hook_event_name = 'PreToolUse'; cwd = (Get-Location).Path; session_id = $sid } + $call | ConvertTo-Json -Compress
+      $out += ($in | & $helper agent gate) -join ''
       Add-Content ($log + '.gate') $out
     }
     if ($out -match '"deny"') { Write-Host "BLOCKED: $cmd" } else { Write-Host "RAN: $cmd" }

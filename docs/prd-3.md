@@ -594,12 +594,12 @@ question every time.
 **Description:** As an agent, I want a new worktree to start from the newest main, so I do not build on old code.
 
 **Acceptance Criteria:**
-- [ ] `start_agent` with a worktree runs a fetch of `origin` and starts the new branch at `origin/<default branch>`
-- [ ] The answer names the commit it started from
-- [ ] Without a remote or with the fetch failing, it starts from the local default branch and says how far behind `origin` it was last known to be, or that it does not know
-- [ ] An existing branch or folder is still never touched
-- [ ] A test with a bare remote that is ahead of the local main starts the worktree at the remote's commit
-- [ ] Checks pass
+- [x] `start_agent` with a worktree runs a fetch of `origin` and starts the new branch at `origin/<default branch>`
+- [x] The answer names the commit it started from
+- [x] Without a remote or with the fetch failing, it starts from the local default branch and says how far behind `origin` it was last known to be, or that it does not know
+- [x] An existing branch or folder is still never touched
+- [x] A test with a bare remote that is ahead of the local main starts the worktree at the remote's commit
+- [x] Checks pass
 
 ### Milestone 14: Decisions are not lost
 

@@ -45,13 +45,13 @@ pub struct Tab {
     pub started_by: Option<String>,
     /// Whether a chef session started the agent here.
     pub by_chef: bool,
-    /// What the chef passed on to the agent here.
+    /// The level of the agent here, if another agent or a task started it.
     pub grant: Option<Grant>,
     /// The level of an agent that ended here, for when it comes back.
     pub last_level: Option<u8>,
 }
 
-/// The level of an agent that the chef steers.
+/// The level of an agent that another agent or a task started.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
 pub struct Grant {
@@ -66,6 +66,14 @@ pub struct Grant {
 }
 
 impl Tab {
+    /// The level of an agent that another agent or a task started; none for a session the user
+    /// opened. Any trace of the start counts, and without a noted level it is Build.
+    pub fn held_level(&self) -> Option<u8> {
+        let noted = self.grant.as_ref().map(|g| g.level).or(self.last_level);
+        let started = self.by_chef || self.started_by.is_some();
+        noted.or(started.then_some(crate::levels::BUILD))
+    }
+
     /// Notes work at `now`, to the minute; says whether that moved the time.
     pub fn touch(&mut self, now: f64) -> bool {
         let moved = self.used.is_none_or(|used| now - used >= 60.0);
@@ -556,6 +564,46 @@ mod tests {
             cwd: cwd.into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn an_agent_that_was_started_has_a_level_and_a_session_of_the_user_has_none() {
+        let level = |t: Tab| t.held_level();
+        let by = || Some("chat".to_string());
+        assert_eq!(level(Tab::default()), None);
+        let started = || Tab {
+            started_by: by(),
+            ..Tab::default()
+        };
+        assert_eq!(level(started()), Some(2));
+        let last_level = Some(1);
+        assert_eq!(
+            level(Tab {
+                last_level,
+                ..started()
+            }),
+            Some(1)
+        );
+        let grant = Some(Grant {
+            level: 1,
+            ..Grant::default()
+        });
+        assert_eq!(
+            level(Tab {
+                grant,
+                last_level: Some(2),
+                ..started()
+            }),
+            Some(1)
+        );
+        let by_chef = true;
+        assert_eq!(
+            level(Tab {
+                by_chef,
+                ..Tab::default()
+            }),
+            Some(2)
+        );
     }
 
     #[test]

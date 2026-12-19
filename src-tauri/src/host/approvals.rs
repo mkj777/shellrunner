@@ -303,16 +303,35 @@ impl Core {
         self.approvals.list.iter().filter(|a| a.state == "open")
     }
 
-    /// The hook of a steered agent asks whether a command may run.
+    /// A hook of a steered agent asks whether a command may run. A tool call that two hooks ask
+    /// about gets one answer, so that a yes is not used up twice.
     pub(super) fn gate(&mut self, p: &Value) -> Result<Value, String> {
         let tab = p["pane"].as_str().unwrap_or("").to_string();
         let command = text(&p["command"], LONGEST);
+        let call = p["toolUse"].as_str().unwrap_or("").to_string();
+        let known = self
+            .gated
+            .iter()
+            .find(|(t, u, c, _)| !call.is_empty() && *t == tab && *u == call && *c == command);
+        if let Some((.., answer)) = known {
+            return Ok(answer.clone());
+        }
+        let answer = self.judge(tab.clone(), command.clone(), p)?;
+        if !call.is_empty() {
+            self.gated.push((tab, call, command, answer.clone()));
+            let over = self.gated.len().saturating_sub(100);
+            self.gated.drain(..over);
+        }
+        Ok(answer)
+    }
+
+    fn judge(&mut self, tab: String, command: String, p: &Value) -> Result<Value, String> {
         let cwd = p["cwd"].as_str().unwrap_or("");
         let Some(kind) = levels::gated_in(&command, cwd) else {
             return Ok(json!({"decision": "none"}));
         };
-        if !self.steered(&tab) {
-            return Ok(json!({"decision": "none"}));
+        if !self.layout.tabs.contains_key(&tab) {
+            return Err("it is not known which agent asks".into());
         }
         let found = self.approvals.list.iter().position(|a| {
             a.agent == tab

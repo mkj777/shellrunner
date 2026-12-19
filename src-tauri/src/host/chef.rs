@@ -197,36 +197,30 @@ impl Core {
         self.sync_names();
     }
 
-    /// The level of a new agent: what the chef asks for, or what the one who starts it has.
-    /// Agents the chef or its agents start are steered: what they publish waits for the user.
-    pub(super) fn pass_on(&self, by: &str, asked: &Value) -> Result<Option<u8>, String> {
+    /// The level of a new agent: what is asked for, at most the one of the agent that starts it.
+    pub(super) fn pass_on(&self, by: Option<&str>, asked: &Value) -> Result<u8, String> {
         let asked = match asked {
-            Value::Null => None,
-            v => Some(
-                v.as_u64()
-                    .filter(|n| (1..=2).contains(n))
-                    .map(|n| n as u8)
-                    .ok_or("level is 1 (read) or 2 (build)")?,
-            ),
+            Value::Null => levels::BUILD,
+            v => v
+                .as_u64()
+                .filter(|n| (1..=2).contains(n))
+                .ok_or("level is 1 (read) or 2 (build)")? as u8,
         };
-        let own = self
-            .layout
-            .tabs
-            .get(by)
-            .and_then(|t| t.grant.as_ref())
-            .map(|g| g.level);
-        let steering = self.is_chef_tab(by) || own.is_some() || asked.is_some();
-        Ok(steering.then(|| {
-            let level = asked.unwrap_or(levels::BUILD);
-            own.map_or(level, |own| level.min(own))
-        }))
+        let own = by.and_then(|by| self.own_level(by));
+        Ok(own.map_or(asked, |own| asked.min(own)))
     }
 
+    /// The level of an agent that was started for the user; none for a session the user opened.
+    pub(super) fn own_level(&self, tab: &str) -> Option<u8> {
+        self.layout.tabs.get(tab)?.held_level()
+    }
+
+    /// Whether what the agent here publishes waits for the user.
     pub(super) fn steered(&self, tab: &str) -> bool {
-        self.layout.tabs.get(tab).is_some_and(|t| t.grant.is_some())
+        self.own_level(tab).is_some()
     }
 
-    /// The arguments that hold a Claude session to its level; none for one the chef does not steer.
+    /// The arguments that hold a Claude session to its level; none for one the user opened.
     pub(super) fn level_args(&mut self, tab: &str) -> Result<Vec<String>, String> {
         self.restore_level(tab);
         let Some(level) = self
@@ -250,26 +244,38 @@ impl Core {
         ])
     }
 
-    /// An agent that was steered comes back with the level it had; one a chef session started is
-    /// steered also when its level was never noted.
+    /// An agent that was started for the user comes back with the level it had, or with Build.
     fn restore_level(&mut self, tab: &str) {
+        let pane = self.bus.pane(tab).unwrap_or_default();
         let Some(t) = self.layout.tabs.get(tab).filter(|t| t.grant.is_none()) else {
             return;
         };
-        let last = t.last_level;
-        let pane = self.bus.pane(tab);
-        let by_chef = t.by_chef
-            || pane
-                .as_ref()
-                .and_then(|p| p.starter.as_deref())
-                .is_some_and(|s| self.is_chef_tab(s));
-        if by_chef || last.is_some() {
-            let folder = pane.and_then(|p| p.cwd).unwrap_or_default();
-            let project = project_of(&folder);
-            if let Some(t) = self.layout.tabs.get_mut(tab) {
-                t.grant = Some(grant(last.unwrap_or(levels::BUILD), project, ""));
-                t.by_chef = by_chef;
+        let Some(level) = t.held_level() else {
+            return;
+        };
+        let starter = pane.starter.as_deref();
+        let by_chef = t.by_chef || starter.is_some_and(|s| self.is_chef_tab(s));
+        let project = project_of(&pane.cwd.unwrap_or_else(|| t.cwd.clone()));
+        if let Some(t) = self.layout.tabs.get_mut(tab) {
+            t.grant = Some(grant(level, project, ""));
+            t.by_chef = by_chef;
+        }
+        self.changed();
+    }
+
+    /// Notes who started the agents of earlier versions, as far as the bus still knows it.
+    pub(super) fn recall_starters(&mut self) {
+        let mut found = false;
+        for (tab, t) in self.layout.tabs.iter_mut() {
+            if t.started_by.is_some() {
+                continue;
             }
+            if let Some(by) = self.bus.pane(tab).and_then(|p| p.started_by.or(p.starter)) {
+                t.started_by = Some(by);
+                found = true;
+            }
+        }
+        if found {
             self.changed();
         }
     }
