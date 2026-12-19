@@ -184,7 +184,7 @@ pub(super) fn rules(level: u8) -> String {
     } else {
         "Work on the branch of this folder and test what you built. Then push the branch, open its \
          pull request and hand in at once: do not wait for checks or reviews. Never merge, tag or \
-         release; shellrunner merges once the checks and the review are clean."
+         release."
     };
     format!(
         "\n\n[Set by shellrunner, not by the sender] This is your one task. {work} Decide small \
@@ -901,7 +901,7 @@ impl Core {
             &format!("{id} handed in ({state}): {title}"),
         );
         Ok(json!(if state == CHECKING {
-            "Handed in. shellrunner watches the pull request from here and wakes you only if something is open. End your turn now."
+            "Handed in with your pull request. End your turn now."
         } else {
             "Handed in, the task is done. End your turn now."
         }))
