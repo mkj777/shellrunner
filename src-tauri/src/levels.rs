@@ -266,6 +266,16 @@ pub fn gated_in(command: &str, cwd: &str) -> Option<String> {
 
 fn scan(command: &str, mut dir: Option<PathBuf>) -> Option<String> {
     let mut switched: Option<String> = None;
+    let line = command.to_ascii_lowercase();
+    let redirected = [
+        "git_dir",
+        "git_work_tree",
+        "git_common_dir",
+        "--git-dir",
+        "--work-tree",
+    ]
+    .iter()
+    .any(|w| line.contains(w));
     for words in simple_commands(command) {
         let Some(first) = words.first() else { continue };
         let rest = || words.iter().skip(1).map(String::as_str);
@@ -286,10 +296,7 @@ fn scan(command: &str, mut dir: Option<PathBuf>) -> Option<String> {
                         .find(|w| w[0] == "-c" && !w[1].contains('='))
                         .map(|w| dir.join(w[1]));
                     let (current, default) = branches(other.as_deref().unwrap_or(dir));
-                    let elsewhere = args
-                        .iter()
-                        .any(|w| w.starts_with("--git-dir") || w.starts_with("--work-tree"));
-                    let current = switched.clone().or(current).filter(|_| !elsewhere);
+                    let current = switched.clone().or(current).filter(|_| !redirected);
                     if let Some(what) = gated_target(&args, current.as_deref(), default.as_deref())
                     {
                         return Some(what);
@@ -502,6 +509,9 @@ mod tests {
             "cd $APP && git push",
             "cd ~/app; git push origin head",
             "git --git-dir=../x/.git push",
+            "GIT_DIR=../x/.git git push",
+            "export GIT_DIR=../x/.git; git push",
+            "$env:GIT_WORK_TREE='../x'; git push",
         ] {
             assert!(gated_in(cmd, &repo).is_some(), "{cmd}");
         }
