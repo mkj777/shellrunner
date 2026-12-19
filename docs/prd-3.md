@@ -326,7 +326,7 @@ workspace list. Only what the user opened is a workspace; what runs in the backg
    computer hint stay. The sidebar's least width stays 200 px.
 10. **Many agents:** at most eight rows show; the rest is one line "+ 12 more" that unfolds in place,
     needing-the-user rows always show. Nothing leaves the group by itself: a finished agent stays
-    in "N done" until the chef or the user closes it.
+    in "N done" until the user closes it, or a chef session closes it when a chef session started it (US-068).
 11. **Settings:** none. The grouping is automatic.
 12. **iPhone, target only:** the workspace block of the chef session lists its subagents the same way:
     one line each, needs-the-user first, the rest as counts; a tap opens the chat.
