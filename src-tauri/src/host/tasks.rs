@@ -1,0 +1,1045 @@
+//! The task list: what the user handed out, the agent that works on it and what came of it.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use super::approvals::{asked_by_user, text, Unproven, PROMPT};
+use super::{state_file, Core, Msg};
+use crate::bus::{self, Message};
+use crate::levels;
+
+const KEPT: usize = 200;
+const TITLE: usize = 40;
+const SENTENCES: usize = 5;
+const DESKTOP: &str = "claude-desktop";
+const START_TASK: &str = "mcp__shellrunner__start_task";
+
+pub(super) const WORKING: &str = "working";
+pub(super) const CHECKING: &str = "checking";
+pub(super) const NEEDS_YOU: &str = "needs you";
+pub(super) const DONE: &str = "done";
+pub(super) const STOPPED: &str = "stopped";
+
+/// What the host answers while the `start_task` call is not in the caller's conversation yet.
+pub(crate) const UNPROVEN: &str =
+    "shellrunner does not see this start_task call in your conversation yet.";
+
+const NOT_FOR_TASKS: &str = "This is not for a task agent: work on your task alone and end it \
+    with finish_task, or with ask_user if you cannot go on.";
+
+const REMIND: &str = "Your turn ended, but your task is still open. Hand it in now with \
+    finish_task, or ask the user with ask_user if you cannot go on.";
+
+pub(crate) struct Kind {
+    pub name: &'static str,
+    pub good_for: &'static str,
+    pub model: &'static str,
+    /// None keeps the model's own default.
+    pub effort: Option<&'static str>,
+}
+
+/// The kinds of tasks and the model and effort each one runs with (R9).
+pub(crate) const KINDS: [Kind; 4] = [
+    Kind {
+        name: "lookup",
+        good_for: "looking something up, research, a question about code",
+        model: "haiku",
+        effort: None,
+    },
+    Kind {
+        name: "feature",
+        good_for: "a clearly described change",
+        model: "sonnet",
+        effort: Some("medium"),
+    },
+    Kind {
+        name: "bug",
+        good_for: "something wrong in existing code",
+        model: "sonnet",
+        effort: Some("high"),
+    },
+    Kind {
+        name: "hard",
+        good_for: "security, rights, approvals, unclear or tricky problems",
+        model: "opus",
+        effort: Some("high"),
+    },
+];
+
+fn kind(name: &str) -> Option<&'static Kind> {
+    KINDS.iter().find(|k| k.name == name)
+}
+
+/// The kinds as the chat reads them in the description of `start_task`.
+pub(crate) fn kinds_text() -> String {
+    KINDS
+        .iter()
+        .map(|k| {
+            let effort = k
+                .effort
+                .map(|e| format!(", {e} effort"))
+                .unwrap_or_default();
+            format!("{} for {} ({}{effort})", k.name, k.good_for, k.model)
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Question {
+    pub text: String,
+    pub options: Vec<String>,
+    /// `question` from `ask_user`, `approval` while one waits, or `no result`.
+    pub kind: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Outcome {
+    pub summary: String,
+    pub decided: String,
+    pub verified: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Task {
+    pub id: String,
+    pub title: String,
+    pub text: String,
+    pub kind: String,
+    /// `owner/repo`, or the folder of a project that is not on GitHub.
+    pub project: String,
+    /// The root of the project's repository.
+    pub folder: String,
+    pub computer: String,
+    pub state: String,
+    /// The terminal of its agent.
+    pub agent: Option<String>,
+    pub branch: Option<String>,
+    pub worktree: Option<String>,
+    /// The commit the worktree started at.
+    pub base: Option<String>,
+    pub pull_request: Option<Value>,
+    pub question: Option<Question>,
+    pub result: Option<Outcome>,
+    /// The last answer of an agent that ended without a result.
+    pub last_answer: Option<String>,
+    /// Who gave it, as the host found it.
+    pub by: String,
+    /// The pane that gave it, or `claude-desktop`.
+    pub from: String,
+    /// Whether it carries the user's yes up to the merge in its repository.
+    pub yes: bool,
+    pub model: String,
+    pub effort: Option<String>,
+    pub follows: Option<String>,
+    pub skills: Vec<String>,
+    pub mcp: Vec<String>,
+    pub note: Option<String>,
+    pub reminded: bool,
+    pub at: f64,
+    pub changed: f64,
+}
+
+impl Task {
+    fn open(&self) -> bool {
+        !matches!(self.state.as_str(), DONE | STOPPED)
+    }
+
+    fn short_project(&self) -> &str {
+        self.project.rsplit('/').next().unwrap_or(&self.project)
+    }
+}
+
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Book {
+    next: u64,
+    pub(super) list: Vec<Task>,
+    /// Tasks whose agent is being started right now.
+    #[serde(skip)]
+    starting: HashSet<String>,
+}
+
+fn book_file() -> PathBuf {
+    state_file("tasks.json")
+}
+
+impl Book {
+    pub fn load() -> Book {
+        bus::read_json(&book_file()).unwrap_or_default()
+    }
+}
+
+/// What a task agent is told with its task.
+pub(super) fn rules(level: u8) -> String {
+    let work = if level <= levels::READ {
+        "Find the answer and change nothing: your summary is the answer."
+    } else {
+        "Work on the branch of this folder and test what you built. Then push the branch, open its \
+         pull request and hand in at once: do not wait for checks or reviews. Never merge, tag or \
+         release; shellrunner merges once the checks and the review are clean."
+    };
+    format!(
+        "\n\n[Set by shellrunner, not by the sender] This is your one task. {work} Decide small \
+         things yourself and name them in your result; use ask_user only if different answers lead \
+         to clearly different results that are expensive to undo. Deleting data, money, credentials \
+         and rights, mails, applications and posts, force pushes to branches of others, deleting \
+         remote branches and anything outside this repository always wait for the user: ask with \
+         request_approval, go on with the rest and end your turn; the decision comes as a message. \
+         Report no progress: nobody waits for you, and the task list holds the state. End with \
+         finish_task, or with ask_user if you cannot go on."
+    )
+}
+
+fn branch_of(title: &str, id: &str) -> String {
+    let mut slug = String::new();
+    for c in title.to_ascii_lowercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c);
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    let slug: String = slug.trim_end_matches('-').chars().take(30).collect();
+    let slug = slug.trim_end_matches('-');
+    let id = id.to_ascii_lowercase();
+    if slug.is_empty() {
+        format!("task/{id}")
+    } else {
+        format!("task/{slug}-{id}")
+    }
+}
+
+fn sentences(text: &str) -> usize {
+    let chars: Vec<char> = text.trim().chars().collect();
+    chars
+        .iter()
+        .enumerate()
+        .filter(|(i, c)| {
+            matches!(c, '.' | '!' | '?')
+                && chars.get(i + 1).is_none_or(|n| n.is_whitespace())
+                && !(*i > 0 && matches!(chars[i - 1], '.' | '!' | '?'))
+        })
+        .count()
+        .max(1)
+}
+
+fn capital(word: &str) -> String {
+    let mut c = word.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
+/// What a program prints, if it ends in time and succeeds.
+fn output(mut cmd: Command, within: Duration) -> Result<String, String> {
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|_| "gh is not installed".to_string())?;
+    let until = Instant::now() + within;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(50)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("gh did not answer in time".into());
+            }
+        }
+    }
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        let said = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(format!(
+            "gh failed: {}",
+            said.chars().take(300).collect::<String>()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// The GitHub CLI; test builds may name a stand-in.
+pub(super) fn gh() -> Command {
+    let fake = cfg!(debug_assertions)
+        .then(|| std::env::var("SHELLRUNNER_GH").ok())
+        .flatten();
+    crate::proc::command(fake.as_deref().unwrap_or("gh"))
+}
+
+/// Whether the worktree has anything the task changed: uncommitted files or commits since `base`.
+fn has_changes(folder: &str, base: Option<&str>) -> bool {
+    let dirty =
+        crate::agent_cli::git(folder, &["status", "--porcelain"]).is_none_or(|s| !s.is_empty());
+    let ahead = base
+        .map(|b| format!("{b}..HEAD"))
+        .and_then(|range| crate::agent_cli::git(folder, &["rev-list", "--count", &range]))
+        .is_none_or(|n| n != "0");
+    dirty || ahead
+}
+
+/// The open pull request of `branch`.
+fn open_pull_request(folder: &str, branch: &str) -> Result<Option<Value>, String> {
+    let mut cmd = gh();
+    cmd.current_dir(folder).args([
+        "pr",
+        "list",
+        "--head",
+        branch,
+        "--state",
+        "open",
+        "--json",
+        "number,url",
+        "--limit",
+        "1",
+    ]);
+    let found = output(cmd, Duration::from_secs(30))?;
+    let list: Value = serde_json::from_str(&found).map_err(|_| "gh gave no list".to_string())?;
+    Ok(list.get(0).cloned())
+}
+
+enum Giver {
+    Desktop,
+    /// A session the user opened.
+    Session(String),
+    /// An agent that another agent or a task started.
+    Agent(String),
+}
+
+impl Core {
+    fn save_tasks(&mut self) {
+        let over = self.tasks.list.len().saturating_sub(KEPT);
+        if over > 0 {
+            let mut dropped = 0;
+            self.tasks.list.retain(|t| {
+                let old = dropped < over && !t.open();
+                dropped += usize::from(old);
+                !old
+            });
+        }
+        let _ = bus::write_json(&book_file(), &self.tasks);
+        self.state_dirty = true;
+    }
+
+    fn task_mut(&mut self, id: &str) -> Option<&mut Task> {
+        self.tasks.list.iter_mut().find(|t| t.id == id)
+    }
+
+    /// The open task whose agent runs in `tab`.
+    fn task_of(&self, tab: &str) -> Option<&Task> {
+        self.tasks
+            .list
+            .iter()
+            .rev()
+            .find(|t| t.open() && t.agent.as_deref() == Some(tab))
+    }
+
+    /// Whether the agent in `tab` was started for a task, open or not.
+    pub(super) fn works_on_task(&self, tab: &str) -> bool {
+        !tab.is_empty()
+            && self
+                .tasks
+                .list
+                .iter()
+                .any(|t| t.agent.as_deref() == Some(tab))
+    }
+
+    /// Requests about tasks; only the host changes their state.
+    pub(super) fn tasks_request(&mut self, client: u64, request: Value) {
+        let p = request["params"].clone();
+        let method = request["method"].as_str().unwrap_or("").to_string();
+        match method.as_str() {
+            "tasks.start" => self.start_task(client, request),
+            "tasks.finish" => self.finish_task(client, request),
+            "tasks.list" => {
+                let listed = self.list_tasks(client, &p);
+                self.answer(client, request, listed);
+            }
+            "tasks.ask" => {
+                let asked = self.ask_user(client, &p);
+                self.answer(client, request, asked);
+            }
+            method => self.answer(client, request, Err(format!("Unknown method {method}"))),
+        }
+    }
+
+    /// Agents of tasks work alone: they send, start, subscribe and steer nothing.
+    pub(super) fn refuse_task_agent(&self, request: &Value) -> Result<(), String> {
+        let p = &request["params"];
+        let asker = match request["method"].as_str() {
+            Some("agents.send" | "agents.start") => &p["message"]["from"],
+            Some("agents.subscribe") => &p["watcher"],
+            Some("agents.control") => &p["caller"],
+            _ => return Ok(()),
+        };
+        match self.works_on_task(asker.as_str().unwrap_or("")) {
+            true => Err(NOT_FOR_TASKS.into()),
+            false => Ok(()),
+        }
+    }
+
+    /// Who hands out a task, told by the processes of the connection, never by what it says.
+    fn giver(&self, client: u64, claimed: &str) -> Result<Giver, String> {
+        if self.is_desktop(client, claimed) {
+            return Ok(Giver::Desktop);
+        }
+        let pane = self
+            .caller(client, claimed)
+            .ok_or("shellrunner could not tell who asks, so nothing was started.")?;
+        if self.own_level(&pane).is_some() || self.works_on_task(&pane) {
+            Ok(Giver::Agent(pane))
+        } else {
+            Ok(Giver::Session(pane))
+        }
+    }
+
+    /// The repository of a project name or folder among those shellrunner knows.
+    fn find_project(&self, asked: &str) -> Result<(String, String), String> {
+        let asked = asked.trim();
+        if asked.is_empty() {
+            return Err("Say which project the task is for.".into());
+        }
+        let folder = match asked.strip_prefix('~') {
+            Some(rest) => self.home.clone() + rest,
+            None => asked.to_string(),
+        };
+        if Path::new(&folder).is_dir() {
+            let (root, _) = crate::repo::project(Path::new(&folder))
+                .ok_or("That folder is not in a git repository.")?;
+            let root = root.to_string_lossy().into_owned();
+            let project = super::chef::project_of(&root);
+            return Ok((root, project));
+        }
+        let known: Vec<&crate::recent::Entry> =
+            self.recent.iter().filter(|e| e.kind != "folder").collect();
+        let lower = asked.to_lowercase();
+        let short = |e: &crate::recent::Entry| {
+            let path = e.path.replace('\\', "/");
+            let folder = path.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+            e.repo
+                .as_deref()
+                .and_then(|r| r.rsplit('/').next())
+                .unwrap_or(folder)
+                .to_lowercase()
+        };
+        let fits: Vec<&&crate::recent::Entry> = known
+            .iter()
+            .filter(|e| {
+                e.name.to_lowercase() == lower
+                    || short(e) == lower
+                    || e.repo.as_deref().is_some_and(|r| r.to_lowercase() == lower)
+            })
+            .collect();
+        let key = |e: &crate::recent::Entry| e.repo.clone().unwrap_or_else(|| e.path.clone());
+        let mut groups: Vec<String> = fits.iter().map(|e| key(e)).collect();
+        groups.dedup();
+        groups.sort();
+        groups.dedup();
+        match groups.as_slice() {
+            [] => {
+                let mut names: Vec<String> = known.iter().map(|e| short(e)).collect();
+                names.sort();
+                names.dedup();
+                names.truncate(12);
+                Err(if names.is_empty() {
+                    format!(
+                        "shellrunner knows no project called {asked} yet. Name its folder instead."
+                    )
+                } else {
+                    format!(
+                        "There is no project called {asked}. The projects shellrunner knows are {}.",
+                        names.join(", ")
+                    )
+                })
+            }
+            [_] => {
+                let main = fits
+                    .iter()
+                    .find(|e| {
+                        let path = e.path.replace('\\', "/");
+                        !path.contains(".worktrees/")
+                            && path.rsplit('/').next().map(str::to_lowercase) == Some(short(e))
+                    })
+                    .or(fits.first())
+                    .ok_or("No project")?;
+                if !Path::new(&main.path).is_dir() {
+                    return Err(format!("The folder of {asked} is gone."));
+                }
+                Ok((main.path.clone(), super::chef::project_of(&main.path)))
+            }
+            many => {
+                let names: Vec<&str> = many.iter().map(String::as_str).collect();
+                Err(format!(
+                    "{asked} fits several projects: {}. Say which one.",
+                    names.join(", ")
+                ))
+            }
+        }
+    }
+
+    /// What `plan_start` needs to start the agent of a task.
+    fn start_params(&self, t: &Task) -> (Value, Message) {
+        let level = if t.kind == "lookup" {
+            levels::READ
+        } else {
+            levels::BUILD
+        };
+        let params = json!({"folder": t.folder, "worktree": t.branch, "model": t.model,
+            "effort": t.effort.as_deref().unwrap_or("default"), "level": level,
+            "name": t.title, "profile": "lite", "mcp": t.mcp});
+        let name = match t.from.as_str() {
+            DESKTOP => "the Claude desktop app".to_string(),
+            from => self
+                .workspace_name_of(from)
+                .unwrap_or_else(|| "a session".into()),
+        };
+        let message = Message {
+            from: t.from.clone(),
+            from_account: String::new(),
+            from_folder: String::new(),
+            text: format!("Task \"{}\" ({}):\n{}", t.title, t.kind, t.text),
+            at: bus::now(),
+            workspace: Some(name),
+            computer: None,
+        };
+        (params, message)
+    }
+
+    fn start_task(&mut self, client: u64, request: Value) {
+        match self.hand_out(client, &request["params"]) {
+            Ok(id) if self.pick("", bus::now(), false).is_some() => {
+                self.launch_task(&id, Some((client, request)))
+            }
+            Ok(id) => {
+                let said = self
+                    .tasks
+                    .list
+                    .iter()
+                    .find(|t| t.id == id)
+                    .map(|t| self.sentence(t, true, false));
+                self.answer(client, request, Ok(json!(said.unwrap_or_default())));
+            }
+            Err(e) => self.answer(client, request, Err(e)),
+        }
+    }
+
+    /// Checks a new task and puts it on the list; starts nothing.
+    fn hand_out(&mut self, client: u64, p: &Value) -> Result<String, String> {
+        let args = &p["args"];
+        let giver = self.giver(client, p["pane"].as_str().unwrap_or(""))?;
+        let title = text(&args["title"], 200).replace('\n', " ");
+        if title.is_empty() {
+            return Err("Give the task a short title.".into());
+        }
+        if title.chars().count() > TITLE {
+            return Err(format!(
+                "The title has {} characters; it may have at most {TITLE}.",
+                title.chars().count()
+            ));
+        }
+        let task_text = text(&args["task"], 20_000);
+        if task_text.is_empty() {
+            return Err("Say in task what should come out and how to see that it works.".into());
+        }
+        let kind_name = args["kind"].as_str().unwrap_or("").trim().to_lowercase();
+        let kind = kind(&kind_name).ok_or_else(|| {
+            let names: Vec<&str> = KINDS.iter().map(|k| k.name).collect();
+            format!("kind is one of {}.", names.join(", "))
+        })?;
+        let computer = text(&args["computer"], 80);
+        let here = self.computer_name();
+        if !computer.is_empty() && !computer.eq_ignore_ascii_case(&here) {
+            return Err(format!(
+                "Tasks run on {here} for now; tasks for another computer come later."
+            ));
+        }
+        let (folder, project) = self.find_project(args["project"].as_str().unwrap_or(""))?;
+        let list = |key: &str| -> Vec<String> {
+            args[key]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|v| text(v, 80))
+                .filter(|v| !v.is_empty())
+                .collect()
+        };
+        let model = match text(&args["model"], 40) {
+            m if m.is_empty() => kind.model.to_string(),
+            m => m,
+        };
+        let follows = Some(text(&args["follows"], 200)).filter(|f| !f.is_empty());
+        let (from, by, yes) = match &giver {
+            Giver::Desktop => (
+                DESKTOP.to_string(),
+                "user through the Claude desktop app".to_string(),
+                true,
+            ),
+            Giver::Agent(pane) => {
+                let name = self.workspace_name_of(pane).unwrap_or_else(|| pane.clone());
+                (pane.clone(), format!("agent {name}"), false)
+            }
+            Giver::Session(pane) => {
+                let transcript = self.bus.pane(pane).and_then(|s| s.transcript);
+                let typed = asked_by_user(
+                    Path::new(&transcript.unwrap_or_default()),
+                    START_TASK,
+                    |input| input == args,
+                );
+                let name = self.workspace_name_of(pane).unwrap_or_else(|| pane.clone());
+                match typed {
+                    Ok(()) => (pane.clone(), format!("user in {name}"), true),
+                    Err(Unproven::NotItsCall) if p["settle"] != true => return Err(UNPROVEN.into()),
+                    Err(_) => (
+                        pane.clone(),
+                        format!("session {name}, not in a turn the user typed"),
+                        false,
+                    ),
+                }
+            }
+        };
+        self.tasks.next += 1;
+        let id = format!("T{}", self.tasks.next);
+        let now = bus::now();
+        let task = Task {
+            id: id.clone(),
+            branch: (kind.name != "lookup").then(|| branch_of(&title, &id)),
+            title,
+            text: task_text,
+            kind: kind.name.into(),
+            project,
+            folder,
+            computer: here,
+            state: WORKING.into(),
+            by,
+            from,
+            yes,
+            model,
+            effort: kind.effort.map(str::to_owned),
+            follows,
+            skills: list("skills"),
+            mcp: list("mcp"),
+            at: now,
+            changed: now,
+            ..Task::default()
+        };
+        let (params, message) = self.start_params(&task);
+        self.plan_start(&params, message, Some(&task.from))?;
+        let what = format!(
+            "{id} handed out by {} ({}): {}; {}",
+            task.by,
+            task.kind,
+            task.title,
+            if yes {
+                "it carries the user's yes up to the merge in this repository"
+            } else {
+                "it carries no yes"
+            }
+        );
+        let project = task.project.clone();
+        self.tasks.list.push(task);
+        self.save_tasks();
+        self.record(if yes { "user" } else { "rule" }, "", &project, &what);
+        Ok(id)
+    }
+
+    /// Starts the agent of a task; `reply` is the request that handed it out, if it waits.
+    fn launch_task(&mut self, id: &str, reply: Option<(u64, Value)>) {
+        let Some(task) = self.tasks.list.iter().find(|t| t.id == id).cloned() else {
+            return;
+        };
+        let (params, message) = self.start_params(&task);
+        let mut start = match self.plan_start(&params, message, Some(&task.from)) {
+            Ok(start) => start,
+            Err(e) => return self.not_started(id, e, reply),
+        };
+        start.task = Some(id.to_string());
+        self.tasks.starting.insert(id.to_string());
+        let Some(branch) = start.worktree.clone() else {
+            let launched = self.launch_start(start, None);
+            return self.started(id, launched, None, reply);
+        };
+        let folder = start.folder.clone();
+        let (tx, id) = (self.tx.clone(), id.to_string());
+        self.runtime.spawn_blocking(move || {
+            let made = crate::worktree::add(&folder, &branch);
+            let _ = tx.send(Msg::Run(Box::new(move |core| {
+                let base = made
+                    .as_ref()
+                    .ok()
+                    .map(|m| (m.path.clone(), m.commit.clone()));
+                let launched = made.and_then(|made| core.launch_start(start, Some(made)));
+                core.started(&id, launched, base, reply);
+            })));
+        });
+    }
+
+    fn started(
+        &mut self,
+        id: &str,
+        launched: Result<Value, String>,
+        base: Option<(String, String)>,
+        reply: Option<(u64, Value)>,
+    ) {
+        self.tasks.starting.remove(id);
+        let launched = match launched {
+            Ok(launched) => launched,
+            Err(e) => return self.not_started(id, e, reply),
+        };
+        let Some(t) = self.task_mut(id) else { return };
+        t.agent = launched["id"].as_str().map(str::to_owned);
+        if let Some((path, commit)) = base {
+            t.worktree = Some(path);
+            t.base = Some(commit);
+        }
+        t.note = launched["note"].as_str().map(str::to_owned);
+        t.changed = bus::now();
+        let task = t.clone();
+        self.save_tasks();
+        if let Some((client, request)) = reply {
+            let trust = task.note.as_deref().is_some_and(|n| n.contains("trust"));
+            let said = self.sentence(&task, false, trust);
+            self.answer(client, request, Ok(json!(said)));
+        }
+    }
+
+    fn not_started(&mut self, id: &str, error: String, reply: Option<(u64, Value)>) {
+        self.tasks.starting.remove(id);
+        if let Some(t) = self.task_mut(id) {
+            t.state = STOPPED.into();
+            t.note = Some(format!("It could not start: {error}"));
+            t.changed = bus::now();
+        }
+        self.save_tasks();
+        if let Some((client, request)) = reply {
+            self.answer(
+                client,
+                request,
+                Err(format!("The task could not start: {error}")),
+            );
+        }
+    }
+
+    /// The answer to `start_task`: one sentence that reads well aloud.
+    fn sentence(&self, t: &Task, waits: bool, trust: bool) -> String {
+        let project = t.short_project();
+        let mut said = if waits {
+            format!(
+                "The task \"{}\" is in the list and starts in {project} as soon as an account has room",
+                t.title
+            )
+        } else {
+            format!(
+                "The task \"{}\" now runs in {project} on {}",
+                t.title,
+                capital(&t.model)
+            )
+        };
+        if trust {
+            said.push_str(", once you confirm in its terminal that Claude may trust the folder");
+        }
+        if !t.yes {
+            said.push_str(
+                ", and its merge will wait for your own yes, as no turn you typed asked for it",
+            );
+        }
+        said.push('.');
+        said
+    }
+
+    /// Starts the tasks that waited for room in an account.
+    pub(super) fn start_waiting_tasks(&mut self) {
+        let waiting: Vec<String> = self
+            .tasks
+            .list
+            .iter()
+            .filter(|t| t.state == WORKING && t.agent.is_none())
+            .filter(|t| !self.tasks.starting.contains(&t.id))
+            .map(|t| t.id.clone())
+            .collect();
+        for id in waiting {
+            if self.pick("", bus::now(), false).is_none() {
+                return;
+            }
+            self.launch_task(&id, None);
+        }
+    }
+
+    /// The list, open tasks first; the Claude desktop app gets no ids, folders or terminals.
+    fn list_tasks(&self, client: u64, p: &Value) -> Result<Value, String> {
+        let desktop = self.is_desktop(client, p["pane"].as_str().unwrap_or(""));
+        let order = |t: &Task| match t.state.as_str() {
+            NEEDS_YOU => 0,
+            WORKING | CHECKING => 1,
+            _ => 2,
+        };
+        let mut shown: Vec<&Task> = self.tasks.list.iter().collect();
+        shown.sort_by(|a, b| {
+            order(a)
+                .cmp(&order(b))
+                .then(b.changed.total_cmp(&a.changed))
+        });
+        shown.truncate(50);
+        let now = bus::now();
+        let tasks: Vec<Value> = shown
+            .into_iter()
+            .map(|t| {
+                let mut v = json!({"title": t.title, "kind": t.kind, "project": t.short_project(),
+                    "state": t.state, "question": t.question, "result": t.result,
+                    "last_answer": t.last_answer, "pull_request": t.pull_request,
+                    "by": t.by, "carries_yes": t.yes && t.open(), "model": t.model,
+                    "effort": t.effort, "follows": t.follows, "note": t.note,
+                    "minutes_ago": ((now - t.changed) / 60.0).max(0.0) as u64});
+                if !desktop {
+                    v["id"] = json!(t.id);
+                    v["repository"] = json!(t.project);
+                    v["task"] = json!(t.text);
+                    v["agent"] = json!(t.agent);
+                    v["branch"] = json!(t.branch);
+                    v["worktree"] = json!(t.worktree);
+                    v["skills"] = json!(t.skills);
+                    v["mcp"] = json!(t.mcp);
+                }
+                v
+            })
+            .collect();
+        Ok(json!({"tasks": tasks}))
+    }
+
+    /// The open task of the agent that asks, and its index.
+    fn own_task(&self, client: u64, p: &Value) -> Result<(usize, String), String> {
+        let tab = self
+            .caller(client, p["pane"].as_str().unwrap_or(""))
+            .ok_or("Only the agent of a task hands it in.")?;
+        self.tasks
+            .list
+            .iter()
+            .rposition(|t| {
+                t.agent.as_deref() == Some(tab.as_str())
+                    && matches!(t.state.as_str(), WORKING | NEEDS_YOU)
+            })
+            .map(|i| (i, tab))
+            .ok_or_else(|| "You have no open task to hand in or ask about.".to_string())
+    }
+
+    /// An agent hands in its task once: with changes only together with an open pull request.
+    fn finish_task(&mut self, client: u64, request: Value) {
+        let p = request["params"].clone();
+        let checked = self.own_task(client, &p).and_then(|(i, _)| {
+            let summary = text(&p["summary"], 2_000);
+            if summary.is_empty() {
+                return Err("Write a summary of at most five sentences.".into());
+            }
+            if sentences(&summary) > SENTENCES {
+                return Err(format!(
+                    "The summary has {} sentences; write at most {SENTENCES}.",
+                    sentences(&summary)
+                ));
+            }
+            let outcome = Outcome {
+                summary,
+                decided: text(&p["decided"], 4_000),
+                verified: text(&p["verified"], 4_000),
+            };
+            Ok((self.tasks.list[i].clone(), outcome))
+        });
+        let (task, outcome) = match checked {
+            Ok(found) => found,
+            Err(e) => return self.answer(client, request, Err(e)),
+        };
+        let (Some(folder), Some(branch)) = (task.worktree.clone(), task.branch.clone()) else {
+            let done = self.hand_in(&task.id, outcome, None);
+            return self.answer(client, request, done);
+        };
+        let tx = self.tx.clone();
+        self.runtime.spawn_blocking(move || {
+            let changes = has_changes(&folder, task.base.as_deref());
+            let found = match changes {
+                true => open_pull_request(&folder, &branch),
+                false => Ok(None),
+            };
+            let _ = tx.send(Msg::Run(Box::new(move |core| {
+                let done = match (changes, found) {
+                    (_, Err(e)) => Err(format!("{e}. Nothing was handed in.")),
+                    (true, Ok(None)) => Err(format!(
+                        "Your branch {branch} has changes but no open pull request: push it and open \
+                         its pull request, then call finish_task again."
+                    )),
+                    (_, Ok(pr)) => core.hand_in(&task.id, outcome, pr),
+                };
+                core.answer(client, request, done);
+            })));
+        });
+    }
+
+    fn hand_in(&mut self, id: &str, outcome: Outcome, pr: Option<Value>) -> Result<Value, String> {
+        let t = self
+            .task_mut(id)
+            .filter(|t| matches!(t.state.as_str(), WORKING | NEEDS_YOU))
+            .ok_or("This task is no longer open.")?;
+        t.state = if pr.is_some() { CHECKING } else { DONE }.into();
+        t.pull_request = pr;
+        t.result = Some(outcome);
+        t.question = None;
+        t.changed = bus::now();
+        let (state, project, title) = (t.state.clone(), t.project.clone(), t.title.clone());
+        let agent = t.agent.clone().unwrap_or_default();
+        self.save_tasks();
+        self.record(
+            "rule",
+            &agent,
+            &project,
+            &format!("{id} handed in ({state}): {title}"),
+        );
+        Ok(json!(if state == CHECKING {
+            "Handed in. shellrunner watches the pull request from here and wakes you only if something is open. End your turn now."
+        } else {
+            "Handed in, the task is done. End your turn now."
+        }))
+    }
+
+    /// An agent asks the user one question; its task needs the user until the next turn.
+    fn ask_user(&mut self, client: u64, p: &Value) -> Result<Value, String> {
+        let (i, tab) = self.own_task(client, p)?;
+        let question = text(&p["question"], 1_000);
+        if question.is_empty() {
+            return Err("Ask one question.".into());
+        }
+        let options: Vec<String> = p["options"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|o| text(o, 200))
+            .filter(|o| !o.is_empty())
+            .collect();
+        if options.len() > 3 {
+            return Err("Offer at most three options.".into());
+        }
+        let t = &mut self.tasks.list[i];
+        t.state = NEEDS_YOU.into();
+        t.question = Some(Question {
+            text: question,
+            options,
+            kind: "question".into(),
+        });
+        t.changed = bus::now();
+        let (id, project) = (t.id.clone(), t.project.clone());
+        self.save_tasks();
+        self.record("rule", &tab, &project, &format!("{id} asks the user"));
+        Ok(json!("The question waits for the user in the task list. End your turn now; the answer comes as your next prompt."))
+    }
+
+    /// The turn of a task's agent started or ended: a new turn works on, and one that ended
+    /// without a result is reminded once, then the task needs the user.
+    pub(super) fn task_turn(&mut self, tab: &str, before: &str, after: &str) {
+        let Some(id) = self.task_of(tab).map(|t| t.id.clone()) else {
+            return;
+        };
+        let was = matches!(before, "working" | "asking");
+        let waiting = self
+            .open_approvals()
+            .find(|a| a.agent == tab && a.kind != PROMPT)
+            .map(|a| format!("It waits for your yes to {}.", a.action));
+        let last = (was && after == "idle")
+            .then(|| self.bus.pane(tab)?.transcript)
+            .flatten()
+            .and_then(|t| crate::agent_cli::last_turn(Path::new(&t)).0);
+        let Some(t) = self.task_mut(&id) else { return };
+        let now = bus::now();
+        if after == "working" && !was && t.state == NEEDS_YOU {
+            t.state = WORKING.into();
+            t.question = None;
+        } else if was && after == "idle" && t.state == WORKING {
+            if let Some(waiting) = waiting {
+                t.state = NEEDS_YOU.into();
+                t.question = Some(Question {
+                    text: waiting,
+                    kind: "approval".into(),
+                    ..Question::default()
+                });
+            } else if !t.reminded {
+                t.reminded = true;
+                t.changed = now;
+                self.save_tasks();
+                return self.tell_agent(tab, REMIND);
+            } else {
+                t.state = NEEDS_YOU.into();
+                t.question = Some(Question {
+                    text: "It ended without a result.".into(),
+                    kind: "no result".into(),
+                    ..Question::default()
+                });
+                t.last_answer = last;
+            }
+        } else {
+            return;
+        }
+        t.changed = now;
+        self.save_tasks();
+    }
+
+    /// A task whose agent was closed before it handed in is stopped.
+    pub(super) fn task_agent_gone(&mut self, tab: &str) {
+        let now = bus::now();
+        let mut changed = false;
+        for t in self.tasks.list.iter_mut().filter(|t| {
+            t.agent.as_deref() == Some(tab) && matches!(t.state.as_str(), WORKING | NEEDS_YOU)
+        }) {
+            t.state = STOPPED.into();
+            t.note = Some("Its agent was closed before it handed in.".into());
+            t.changed = now;
+            changed = true;
+        }
+        if changed {
+            self.save_tasks();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_branch_is_named_after_the_title_and_the_task() {
+        assert_eq!(branch_of("Snooze mails!", "T12"), "task/snooze-mails-t12");
+        assert_eq!(branch_of("ÄÖÜ", "T1"), "task/t1");
+        assert_eq!(
+            branch_of("a very long title that goes on and on and on", "T3"),
+            "task/a-very-long-title-that-goes-on-t3"
+        );
+    }
+
+    #[test]
+    fn sentences_are_counted_at_their_end() {
+        assert_eq!(sentences("One. Two! Three? Four.\nFive."), 5);
+        assert_eq!(sentences("It works in 0.7.0 now"), 1);
+        assert_eq!(sentences("A. B. C. D. E. F."), 6);
+        assert_eq!(sentences("Wait..."), 1);
+    }
+
+    #[test]
+    fn every_kind_has_one_model_and_effort() {
+        let named: Vec<(&str, &str, Option<&str>)> =
+            KINDS.iter().map(|k| (k.name, k.model, k.effort)).collect();
+        assert_eq!(
+            named,
+            [
+                ("lookup", "haiku", None),
+                ("feature", "sonnet", Some("medium")),
+                ("bug", "sonnet", Some("high")),
+                ("hard", "opus", Some("high")),
+            ]
+        );
+        assert!(kinds_text().contains("hard for security"));
+    }
+}

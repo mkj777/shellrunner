@@ -17,6 +17,7 @@ mod requests;
 mod server;
 mod subs;
 mod sync;
+pub(crate) mod tasks;
 mod usage;
 
 use serde_json::{json, Value};
@@ -206,6 +207,7 @@ pub struct Core {
     gated: Vec<(String, String, String, Value)>,
     chef_record: Vec<chef::Entry>,
     approvals: approvals::Book,
+    tasks: tasks::Book,
     /// The hooks that wait at permission dialogs, by approval.
     waiting: std::collections::HashMap<String, permissions::Waiting>,
     /// Agents a subscription just woke: their next turn is not reported to their own watchers.
@@ -279,6 +281,7 @@ impl Core {
             gated: Vec::new(),
             chef_record: Core::read_record(),
             approvals: approvals::Book::load(),
+            tasks: tasks::Book::load(),
             waiting: Default::default(),
             woken: HashSet::new(),
             posted: HashMap::new(),
@@ -646,6 +649,7 @@ impl Core {
     fn drop_tab(&mut self, id: &str) {
         self.forget_level(id);
         self.drop_approvals_of(id);
+        self.task_agent_gone(id);
         if self.settings.chef.tab.as_deref() == Some(id) {
             self.keep_chefs_agents(id);
             self.settings.chef.tab = None;
@@ -1037,6 +1041,9 @@ impl Core {
         self.deliver_held();
         if self.ticks.is_multiple_of(10) {
             self.expire_prompts();
+        }
+        if self.ticks.is_multiple_of(50) {
+            self.start_waiting_tasks();
         }
         if self.ticks.is_multiple_of(600) {
             self.sleep_idle(now);

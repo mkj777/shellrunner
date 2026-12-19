@@ -130,6 +130,9 @@ impl Core {
         {
             return self.ask_others(client, message);
         }
+        if !remote && method.starts_with("tasks.") {
+            return self.tasks_request(client, message);
+        }
         if !remote && ["setup.consent", "setup.remove"].contains(&method.as_str()) {
             return self.change_setup(client, message);
         }

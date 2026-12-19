@@ -56,6 +56,8 @@ pub struct PaneState {
     /// The MCP config file of a lean agent, and its `--tools`, kept for a resume or takeover.
     pub mcp_config: Option<String>,
     pub tools: Option<String>,
+    /// The task this agent was started for.
+    pub task: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
@@ -647,10 +649,13 @@ pub fn runs_below(procs: &[(u32, u32, String)], root: u32, exe: &str) -> bool {
     false
 }
 
-pub fn format_messages(msgs: &[Message]) -> String {
-    let mut out = String::from(
-        "Messages from other agents in shellrunner (reply with the shellrunner send_message tool):",
-    );
+/// The messages as an agent reads them; the agent of a task answers nobody.
+pub fn format_messages_to(msgs: &[Message], task: bool) -> String {
+    let mut out = String::from(if task {
+        "Messages from shellrunner:"
+    } else {
+        "Messages from other agents in shellrunner (reply with the shellrunner send_message tool):"
+    });
     for m in msgs {
         let computer = m
             .computer
@@ -731,7 +736,7 @@ mod tests {
             workspace: None,
             computer: None,
         };
-        let text = format_messages(&[m]);
+        let text = format_messages_to(&[m], false);
         assert!(
             text.ends_with("- from claude-desktop (Claude desktop app): hi"),
             "{text}"
@@ -749,7 +754,7 @@ mod tests {
             workspace: None,
             computer: None,
         };
-        let text = format_messages(&[m]);
+        let text = format_messages_to(&[m], false);
         assert!(
             text.ends_with("hi\n  - from p-2 (Claude): approved"),
             "{text}"
