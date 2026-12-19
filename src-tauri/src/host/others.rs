@@ -872,7 +872,7 @@ impl Core {
         }
         pane.starter = Some(message.from.clone());
         let _ = self.bus.save_pane(&pane);
-        let by_chef = by.is_some() && self.chef() == by;
+        let by_chef = by.is_some_and(|by| self.is_chef_tab(by));
         if let Some(t) = self.layout.tabs.get_mut(&tab) {
             t.started_by = Some(from.clone());
             t.by_chef = by_chef;
