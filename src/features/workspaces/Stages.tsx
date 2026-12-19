@@ -135,6 +135,7 @@ function PaneGroup({ ws, pane }: { ws: Workspace; pane: Pane }) {
         <Switching to={app.host?.tabs[pane.active]?.switching} />
         <Held tab={pane.active} until={app.host?.tabs[pane.active]?.held} />
         <CloseAsked tab={pane.active} asked={app.host?.tabs[pane.active]?.closeAsked} />
+        <SleepAsked tab={pane.active} asked={app.host?.tabs[pane.active]?.sleepAsked} />
       </div>
     </section>
   );
@@ -169,6 +170,22 @@ function CloseAsked({ tab, asked }: { tab: string; asked?: number | null }) {
       </Button>
       <Button size="sm" variant="quiet" onClick={() => request("term.closeask", { tab })}>
         Keep
+      </Button>
+    </div>
+  );
+}
+
+/** Says that another agent asks to put this one to sleep, and lets the user decide. */
+function SleepAsked({ tab, asked }: { tab: string; asked?: number | null }) {
+  if (!asked) return null;
+  return (
+    <div data-sleep-asked role="alertdialog" aria-label="Put this agent to sleep?" className="absolute top-2 left-3 layer-raised flex items-center gap-3 rounded-sm border border-line-strong bg-chrome py-1.5 pr-1.5 pl-3 text-sm shadow-lg motion-safe:animate-cover-in">
+      <span>Another agent asks to put this one to sleep</span>
+      <Button size="sm" onClick={() => request("term.sleepask", { tab, sleep: true })}>
+        Sleep
+      </Button>
+      <Button size="sm" variant="quiet" onClick={() => request("term.sleepask", { tab })}>
+        Keep awake
       </Button>
     </div>
   );

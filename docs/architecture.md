@@ -25,6 +25,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `host/chats.rs` | The conversation a client reads, pushed when it changes. |
 | `host/requests.rs` | The methods of the protocol and what another device of the group may call. |
 | `host/agents.rs` | Agent status, waiting marks, messages, handover, resume after a restart. |
+| `host/asleep.rs` | Agents that are not running: put to sleep at start and when idle for 4 hours, woken by a click, a message or remote access. |
 | `host/usage.rs` | Fetches and caches the limits. |
 | `host/remote.rs` | WebSocket server, codes, who is let in, keeping a Windows computer awake while remote control is on. |
 | `host/group.rs` | The device group: members, joining, leaving, keeping the list the same everywhere. |
@@ -34,8 +35,9 @@ the helper, `endpoint` prints the pipe or socket name.
 | `proto.rs` | The protocol between host and clients; its version. |
 | `bridge.rs` | The window's side: starts the host if needed and forwards messages and output on one channel, so their order holds. |
 | `spawn.rs` | Starts the host from its own copy, outside the window's process group and job. |
-| `autostart.rs` | Start at login: the `Run` registry key on Windows, a LaunchAgent on macOS. |
-| `tray.rs` | Windows: the tray icon where a closed window waits. |
+| `autostart.rs` | Start at login: the `Run` registry key on Windows starts the whole app with `--hidden` (the path the app notes in `app-path.txt`), a LaunchAgent starts the host on macOS. |
+| `firewall.rs` | Windows: the one inbound rule for remote control, created once through UAC. |
+| `tray.rs` | Windows: the tray icon where a closed window waits; the start at login lands in the same state. |
 | `window.rs`, `sleep.rs` | Windows: the hold the host keeps on computer and screen while the switch is on. macOS: the menu with Cmd+W for tabs; the switch that keeps the MacBook awake with its lid closed and its screen on (`pmset disablesleep` plus a detached `caffeinate -d -i`; it is the only thing that keeps a Mac awake, and an older caffeinate with fewer options is replaced). |
 | `term.rs` | A terminal: PowerShell (7, else 5) or a zsh login shell, with the variables of its account and the folder tracking. |
 | `screen.rs` | Headless terminal emulator and scrollback, to redraw a terminal on attach. |
@@ -112,10 +114,13 @@ stays blank for a moment and then draws the slow way, so only a terminal on scre
 repository, in `recent.json`; `recent.list` gives those that still exist.
 
 **Restore:** the layout, folders, names and each agent's session are saved as they change. After a
-reboot or a host restart each terminal starts in its folder; where an agent ran, the host types
-`claude --resume <id>`, `codex resume <id>` or `opencode --session <id>` without a prompt, with the
-same account. If the
-folder or transcript is gone, the terminal says why.
+reboot or a host restart plain terminals start in their folder; a terminal with an agent is not started but
+sleeps (visible in `list_agents` as `asleep`, with layout, session and transcript kept). It is resumed when a
+window focuses or attaches it, something types into it, or an agent sends it a message (the message waits
+until the agent is up). Then the host types `claude --resume <id>`, `codex resume <id>` or `opencode --session <id>` without a prompt, with the same
+account. An idle agent that nobody watches goes back to sleep after 4 hours. If the folder or transcript
+is gone, the terminal says why. The processes a session carries (its MCP servers, shells and consoles) are
+what the Task Manager counts behind shellrunner, so sleeping sessions also shrink that number.
 
 **Waiting terminals:** a terminal is marked when its agent finishes a turn or hits a limit, when
 the title spinner stops and on bell, OSC 9 or OSC 777, unless a window is looking at it. Focus or input clears the mark.
@@ -182,7 +187,7 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
 - **Limits for agents:** `host/brief.rs` makes one line (about 30 tokens per account) and a key from the usage buckets; the
   hook adds the line at `SessionStart` and before a prompt only when the key differs from `limits_key` in the pane's state.
   `pick` orders other Claude accounts, then the main one (only above `reserve` in both windows), then Codex.
-- **Model and effort:** the pane state carries `model` (the hook's `model` field, or what shellrunner set) and `effort` (only what shellrunner started or set); `list_agents` shows both for Claude agents. `control_agent` with `set` types `/model` and `/effort` through `Term.typed` at once into an idle agent, or keeps them in `Term.later` until the turn ends. Resume and takeover add `--model`/`--effort` to the `claude --resume` line. `close` drops the tab and kills its terminal, which frees the agent's memory, only when the helper names as caller the Claude desktop app or the agent that started the tab (`starter` in its pane state); the caller comes from the helper's process chain, never from an argument. Everyone else asks the user as before.
+- **Model and effort:** the pane state carries `model` (the hook's `model` field, or what shellrunner set) and `effort` (only what shellrunner started or set); `list_agents` shows both for Claude agents. `control_agent` with `set` types `/model` and `/effort` through `Term.typed` at once into an idle agent, or keeps them in `Term.later` until the turn ends. Resume and takeover add `--model`/`--effort` to the `claude --resume` line. `close` drops the tab and kills its terminal, which frees the agent's memory, only when the helper names as caller the Claude desktop app or the agent that started the tab (`starter` in its pane state); the caller comes from the helper's process chain, never from an argument. Everyone else asks the user as before. `sleep` follows the same caller rule and only acts at once while the agent is idle with no draft, queued prompt, handover or waiting message (otherwise the user is asked): it puts the agent to sleep through the existing sleep logic (terminal killed, pane state `asleep`), everyone else sets `sleepAsked` and the window offers Sleep or Keep awake (`term.sleepask`). A message for a sleeping agent wakes it and waits in `held_events` until the agent reports in; then `message` hands it to the inbox socket (the socket left from before the sleep is removed at wake, so a message never goes to a dead one) or, without one, nudges the agent to read it.
 - **Lean agents:** `start_agent` takes `profile` (`lite` by default, or `full`), `mcp` and `tools`. A lite agent runs with `--strict-mcp-config --mcp-config <file>`: the file (`mcp/<tab>.json` in the data folder) holds the shellrunner server and the servers named in `mcp`, copied from the account's own `.claude.json`, so plugin servers are left out; `tools` goes to `--tools`. The file and the tools are kept in the pane state and put on every resume and takeover (`chosen_flags`). `--bare` is not used.
 - **Shared MCP servers and lean terminals:** `mcp.rs` runs a stdio server of the account's config once (`mcp.share` in settings) and serves it to all sessions as HTTP MCP on `127.0.0.1` (port and secret in `mcp/hub.json`, the same port is tried again after a restart). The host starts the process on the first request, answers `initialize` from one handshake, gives each forwarded request its own id and drops server-to-session requests and notifications. Lean configs (`start_agent` lite and, with the setting `mcp.lean`, every terminal through the `claude` function of the shell start-up and `SHELLRUNNER_MCP_CONFIG`) point at that copy. Entries that start a server themselves use `node <installed script>` instead of `npx` when the package is installed.
 - **Sub-sessions:** `start_agent` stores the starter's workspace name as `started_by` in the tab (layout, so it survives a restart) and in the pane state; `list_agents` shows it, the sidebar marks the workspace with a small arrow icon whose tooltip names the starter.
@@ -249,7 +254,9 @@ Off by default. The host listens only on the computer's Tailscale address (port 
 that address is not there, it tries again every 30 seconds. Connections with an `Origin` header
 are rejected. A device of the group may list, attach, type, send, read the conversation and open and
 close terminals; phones cannot resize them or change settings. The connection is not encrypted beyond
-Tailscale itself.
+Tailscale itself. On Windows, turning it on creates once, through a UAC prompt, the inbound rule
+"shellrunner remote control" (TCP 47615, only `shellrunner-host.exe`, only 100.64.0.0/10, all profiles) and
+removes the block rules Windows made at its first prompt; later starts find the rule and ask nothing.
 
 ## Device group
 

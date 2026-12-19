@@ -401,6 +401,14 @@ async fn everything_comes_back_after_a_restart_and_waits_for_the_user() {
     };
     h.reboot();
     h.run();
+    let mut c = h.connect().await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert_eq!(
+        h.claude_calls().len(),
+        1,
+        "an agent nobody needs stays asleep"
+    );
+    wake(&mut c, &tab).await;
     let end = std::time::Instant::now() + Duration::from_secs(60);
     while h.claude_calls().len() < 2 {
         assert!(std::time::Instant::now() < end, "not resumed\n{}", h.log());
@@ -427,6 +435,7 @@ async fn a_session_that_cannot_be_resumed_leaves_a_shell_and_says_why() {
     std::fs::remove_dir_all(h.home().join(".claude/projects")).unwrap();
     h.run();
     let mut c = h.connect().await;
+    wake(&mut c, &tab).await;
     expect_text(&mut c, &tab, "could not resume").await;
     expect_text(&mut c, &tab, "> ").await;
     assert_eq!(h.claude_calls().len(), 1);
@@ -450,6 +459,7 @@ async fn a_session_without_a_conversation_does_not_replace_the_last_one() {
     h.reboot();
     h.run();
     let mut c = h.connect().await;
+    wake(&mut c, &tab).await;
     expect_text(&mut c, &tab, "FAKE CLAUDE READY").await;
     assert_eq!(h.claude_calls()[1]["args"], json!(["--resume", first]));
     assert!(!text(&mut c, &tab).await.contains("could not resume"));
@@ -470,9 +480,14 @@ async fn a_claude_that_never_had_a_conversation_starts_anew() {
     h.reboot();
     h.run();
     let mut c = h.connect().await;
+    wake(&mut c, &tab).await;
     expect_text(&mut c, &tab, "FAKE CLAUDE READY").await;
     assert_eq!(h.claude_calls()[1]["args"], json!([]));
     assert!(!text(&mut c, &tab).await.contains("could not resume"));
+}
+
+async fn wake(c: &mut shellrunner_lib::proto::Client, tab: &str) {
+    c.request("term.attach", json!({"tab": tab})).await.unwrap();
 }
 
 fn first_session(h: &Host) -> String {
@@ -837,4 +852,46 @@ async fn a_new_agent_can_get_its_own_worktree_and_never_overwrites_one() {
         );
     }
     assert_eq!(started(&h).len(), 1);
+}
+
+#[tokio::test]
+async fn a_message_wakes_a_sleeping_agent_and_is_delivered_once_it_is_up() {
+    let mut h = two_accounts();
+    h.run();
+    let (a, b) = {
+        let mut c = h.connect().await;
+        consent(&mut c).await;
+        let (_, a) = claude_in(&h, &mut c).await;
+        let (_, b) = claude_in(&h, &mut c).await;
+        until(&mut c, "idle", |s| s["tabs"][&b]["status"] == "idle").await;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        (a, b)
+    };
+    h.reboot();
+    h.run();
+    let mut c = h.connect().await;
+    wake(&mut c, &a).await;
+    until(&mut c, "idle", |s| s["tabs"][&a]["status"] == "idle").await;
+    let calls = h.claude_calls().len();
+    let list: Value = serde_json::from_str(&h.tool(&a, "list_agents", json!({}))).unwrap();
+    assert_eq!(list["others"][0]["id"], b.as_str());
+    assert_eq!(list["others"][0]["status"], "asleep");
+    let sent = h.tool(&a, "send_message", json!({"to": b, "message": "wake-up-7"}));
+    assert!(sent.starts_with("Sent to"), "{sent}");
+    let end = std::time::Instant::now() + Duration::from_secs(60);
+    while h.claude_calls().len() <= calls {
+        assert!(std::time::Instant::now() < end, "not woken\n{}", h.log());
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    let inbox = h.data().join("bus-dev").join("inbox").join(&b);
+    let delivered = eventually(60, || {
+        std::fs::read_dir(&inbox)
+            .map(|d| {
+                d.flatten()
+                    .all(|e| e.path().extension().is_none_or(|x| x != "json"))
+            })
+            .unwrap_or(true)
+    })
+    .await;
+    assert!(delivered, "the message was not picked up\n{}", h.log());
 }

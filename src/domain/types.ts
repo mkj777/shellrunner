@@ -61,6 +61,7 @@ export interface Tab {
   /** Until when a prompt waits for the limit to end, in seconds. */
   held?: number | null;
   closeAsked?: number | null;
+  sleepAsked?: number | null;
   /** The workspace of the agent that started it. */
   startedBy?: string | null;
   /** For an agent the chef steers: 1 read, 2 build. */

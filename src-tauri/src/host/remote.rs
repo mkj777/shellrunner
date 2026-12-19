@@ -250,6 +250,8 @@ impl Core {
             let listener = std::net::TcpListener::bind(bind).map_err(|e| e.to_string())?;
             listener.set_nonblocking(true).map_err(|e| e.to_string())?;
             let address = listener.local_addr().map_err(|e| e.to_string())?;
+            #[cfg(windows)]
+            std::thread::spawn(|| crate::firewall::ensure(&crate::spawn::host_path(), PORT));
             let _guard = self.runtime.enter();
             let listener =
                 tokio::net::TcpListener::from_std(listener).map_err(|e| e.to_string())?;

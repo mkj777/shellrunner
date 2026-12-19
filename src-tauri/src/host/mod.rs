@@ -1,5 +1,6 @@
 mod agents;
 mod approvals;
+mod asleep;
 mod brief;
 mod chats;
 mod chef;
@@ -106,6 +107,7 @@ struct Term {
     /// Until when a prompt waits for the limit to end.
     held: Option<f64>,
     close_asked: Option<f64>,
+    sleep_asked: Option<f64>,
     handover: Option<agents::Handover>,
     /// The client that gave the terminal its size.
     driver: Option<u64>,
@@ -136,6 +138,7 @@ impl Term {
             later: Vec::new(),
             held: None,
             close_asked: None,
+            sleep_asked: None,
             handover: None,
             driver: None,
             resizes: 0,
@@ -209,6 +212,10 @@ pub struct Core {
     keeper_error: Option<String>,
     /// The screens the last host left.
     screens: HashMap<String, handoff::Saved>,
+    /// Agents that are not running; they are resumed when somebody needs them.
+    asleep: HashSet<String>,
+    /// Messages for woken agents that wait until the agent is up: tab, event, give up at.
+    held_events: Vec<(String, Value, f64)>,
 }
 
 fn state_file(name: &str) -> PathBuf {
@@ -269,6 +276,8 @@ impl Core {
             held: HashMap::new(),
             keeper_error: None,
             screens: handoff::take(),
+            asleep: HashSet::new(),
+            held_events: Vec::new(),
         }
     }
 
@@ -286,7 +295,11 @@ impl Core {
             .map(|(id, t)| (id.clone(), t.clone()))
             .collect();
         for (id, tab) in tabs {
-            self.open_term(&id, tab.agent.is_some());
+            if asleep::sleeps_at_start(&tab, self.held.get(&id).copied()) {
+                self.put_to_sleep(&id);
+            } else {
+                self.open_term(&id, tab.agent.is_some());
+            }
         }
         for (stray, _) in std::mem::take(&mut self.held) {
             if let Ok(link) = crate::keeper::link() {
@@ -565,6 +578,9 @@ impl Core {
             .collect();
         let _ = self.bus.set_pids(&pids);
         let _ = self.bus.set_live(&panes);
+        let mut asleep: Vec<String> = self.asleep.iter().cloned().collect();
+        asleep.sort();
+        let _ = self.bus.set_asleep(&asleep);
         self.sync_names();
     }
 
@@ -625,6 +641,9 @@ impl Core {
     }
 
     fn forget_term(&mut self, id: &str) {
+        if self.asleep.remove(id) {
+            self.sync_live();
+        }
         if let Some(mut term) = self.terms.remove(id) {
             if let Some(pty) = term.pty.as_mut() {
                 pty.kill();
@@ -953,6 +972,8 @@ impl Core {
             Some("a window or device is connected")
         } else if !self.terms.is_empty() {
             Some("terminals are running")
+        } else if !self.asleep.is_empty() {
+            Some("agents are asleep and can be messaged")
         } else if self.settings.remote {
             Some("remote control is on")
         } else if !self.devices.group.me.is_empty() {
@@ -992,6 +1013,10 @@ impl Core {
             }
         }
         self.bus_events();
+        self.deliver_held();
+        if self.ticks.is_multiple_of(600) {
+            self.sleep_idle(now);
+        }
         if self.ticks.is_multiple_of(4) {
             self.watch_agents(now);
             self.check_posted(bus::now());

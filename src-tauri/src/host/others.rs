@@ -333,7 +333,9 @@ impl Core {
         let agent = self
             .bus
             .pane(to)
-            .filter(|p| p.status != "ended" && self.terms.contains_key(to))
+            .filter(|p| {
+                p.status != "ended" && (self.terms.contains_key(to) || self.asleep.contains(to))
+            })
             .ok_or_else(|| format!("No agent {to:?}. See list_agents."))?;
         if agent.pane == message.from {
             return Err("That is you.".into());
@@ -420,7 +422,22 @@ impl Core {
         other_computer: bool,
     ) -> Result<Value, String> {
         let has_agent = self.layout.tabs.get(tab).is_some_and(|t| t.agent.is_some());
-        if !has_agent || !self.terms.contains_key(tab) {
+        if has_agent && self.asleep.contains(tab) {
+            match params["action"].as_str() {
+                Some("sleep") => {
+                    return Ok(json!({"note": "It is asleep already and wakes on a message."}))
+                }
+                Some("stop") | Some("set") => {
+                    return Err(
+                        "It is asleep: send it a message to wake it, then try again.".into(),
+                    )
+                }
+                Some("close") if other_computer || !self.may_close_at_once(tab, params) => {
+                    return Err("It is asleep: wake it with a message first, then ask to close it, or close it in shellrunner.".into())
+                }
+                _ => {}
+            }
+        } else if !has_agent || !self.terms.contains_key(tab) {
             return Err("No such agent here. See list_agents.".into());
         }
         let name = line(params["name"].as_str().unwrap_or(""))
@@ -484,6 +501,35 @@ impl Core {
                     json!({"note": "The user was asked in shellrunner to close it. Nothing happens until they confirm; the folder and its files stay untouched."}),
                 )
             }
+            Some("sleep")
+                if !other_computer
+                    && self.may_close_at_once(tab, params)
+                    && self.is_resting(tab) =>
+            {
+                self.put_to_sleep_now(tab);
+                Ok(json!({
+                    "note": "The agent sleeps and its memory is free. A message, a click or remote access wakes it with its session."
+                }))
+            }
+            Some("sleep") => {
+                let term = self.terms.get_mut(tab).ok_or("There is no such tab")?;
+                term.sleep_asked = Some(bus::now());
+                self.state_dirty = true;
+                let here = self.workspace_name_of(tab).unwrap_or_default();
+                let by = if other_computer {
+                    "An agent of another computer"
+                } else {
+                    "An agent"
+                };
+                self.notify(
+                    Some(tab),
+                    &here,
+                    &format!("{by} asks to put this one to sleep"),
+                );
+                Ok(
+                    json!({"note": "The user was asked in shellrunner to put it to sleep. Nothing happens until they confirm."}),
+                )
+            }
             Some("set") => {
                 let model = params["model"].as_str().map(str::trim).unwrap_or("");
                 let effort = params["effort"].as_str().map(str::trim).unwrap_or("");
@@ -527,7 +573,7 @@ impl Core {
                     )
                 }
             }
-            _ => Err("Unknown action. Use stop, rename, close or set.".into()),
+            _ => Err("Unknown action. Use stop, rename, sleep, close or set.".into()),
         }
     }
 
