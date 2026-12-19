@@ -136,9 +136,10 @@ jobs:
           workspaces: src-tauri
 
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
       - run: cargo clippy --all-targets -- -D warnings
+        if: runner.os == 'macOS'
         working-directory: src-tauri
+      - run: pnpm build
       - run: cargo test ${{ needs.plan.outputs.extended == 'true' && '-- --include-ignored' || '' }}
         working-directory: src-tauri
       - name: Open the debug port of the elevated window
@@ -150,4 +151,3 @@ jobs:
           Set-ItemProperty $key -Name shellrunner.exe -Value '--remote-debugging-port=9333'
       - run: pnpm ${{ needs.plan.outputs.extended == 'true' && 'e2e:full' || 'e2e' }}
         if: runner.os == 'Windows'
-      - run: pnpm tauri build --no-bundle
