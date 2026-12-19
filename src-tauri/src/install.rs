@@ -936,34 +936,59 @@ pub fn desktop_set(add: bool) -> Result<(), String> {
         }
     }
     let want = json!({"command": helper.to_string_lossy(), "args": ["agent", "mcp"], "env": {"SHELLRUNNER_DESKTOP": "1"}});
-    let mut files = vec![(config_file(&active), add)];
-    files.extend(others.iter().map(|d| (config_file(d), false)));
-    for (file, add) in files {
-        update_obj(&file, add, |v| {
-            let Some(obj) = v.as_object_mut() else {
-                return false;
-            };
-            if !add {
-                let gone = obj
-                    .get_mut("mcpServers")
-                    .and_then(Value::as_object_mut)
-                    .is_some_and(|s| s.remove("shellrunner").is_some());
-                return gone;
-            }
-            let servers = obj
-                .entry("mcpServers")
-                .or_insert_with(|| Value::Object(Map::new()));
-            let Some(servers) = servers.as_object_mut() else {
-                return false;
-            };
-            if servers.get("shellrunner") == Some(&want) {
-                return false;
-            }
-            servers.insert("shellrunner".into(), want.clone());
-            true
-        })?;
+    apply_desktop(&active, &others, add, &want)
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    a == b
+        || match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        }
+}
+
+/// Takes the entry out of the other folders first, so a link to the active file cannot undo the
+/// write; a broken file there is skipped. A failure in the active folder is reported.
+fn apply_desktop(active: &Path, others: &[PathBuf], add: bool, want: &Value) -> Result<(), String> {
+    let active_file = config_file(active);
+    for dir in others {
+        let file = config_file(dir);
+        if !same_file(&file, &active_file) {
+            let _ = update_obj(&file, false, remove_entry);
+        }
     }
-    Ok(())
+    update_obj(&active_file, add, |v| {
+        if add {
+            set_entry(v, want)
+        } else {
+            remove_entry(v)
+        }
+    })
+    .map(|_| ())
+}
+
+fn remove_entry(v: &mut Value) -> bool {
+    v.as_object_mut()
+        .and_then(|o| o.get_mut("mcpServers"))
+        .and_then(Value::as_object_mut)
+        .is_some_and(|s| s.remove("shellrunner").is_some())
+}
+
+fn set_entry(v: &mut Value, want: &Value) -> bool {
+    let Some(obj) = v.as_object_mut() else {
+        return false;
+    };
+    let servers = obj
+        .entry("mcpServers")
+        .or_insert_with(|| Value::Object(Map::new()));
+    let Some(servers) = servers.as_object_mut() else {
+        return false;
+    };
+    if servers.get("shellrunner") == Some(want) {
+        return false;
+    }
+    servers.insert("shellrunner".into(), want.clone());
+    true
 }
 
 const OPENCODE_PLUGIN: &str = include_str!("../assets/opencode-tui.ts");
@@ -1095,56 +1120,95 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    fn desktop_folder(root: &Path, name: &str, text: Option<&str>) -> PathBuf {
+        let d = root.join(name);
+        std::fs::create_dir_all(&d).unwrap();
+        if let Some(text) = text {
+            std::fs::write(config_file(&d), text).unwrap();
+        }
+        d
+    }
+
+    fn desktop_entries(dir: &Path) -> Value {
+        read_obj(&config_file(dir)).unwrap().unwrap()["mcpServers"].clone()
+    }
+
     #[test]
-    fn removing_cleans_every_folder_but_keeps_foreign_entries() {
-        let root = std::env::temp_dir().join(format!("sr-desktop-rm-{}", std::process::id()));
+    fn the_desktop_entry_is_added_and_removed_in_every_folder_and_foreign_entries_stay() {
+        let root = std::env::temp_dir().join(format!("sr-desktop-ap-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let local = root.join("local");
-        let roaming = root.join("roaming");
-        let store = local.join("Claude-Data").join("claude_x");
-        let plain = roaming.join("Claude");
-        let package = local
-            .join("Packages")
-            .join("Claude_x")
-            .join("LocalCache")
-            .join("Roaming")
-            .join("Claude");
-        let empty = local.join("Claude-Data").join("claude_y");
-        for d in [&store, &plain, &package, &empty] {
-            std::fs::create_dir_all(d).unwrap();
-        }
-        std::fs::write(plain.join("config.json"), "{}").unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        std::fs::write(store.join("config.json"), "{}").unwrap();
         let entry =
-            json!({"mcpServers": {"shellrunner": {"command": "x"}, "other": {"command": "o"}}});
-        for d in [&store, &plain, &package] {
-            std::fs::write(config_file(d), entry.to_string()).unwrap();
-        }
-        let (real, stale) = windows_desktop_folders(Some(local), Some(roaming));
-        let active = latest_folder(real.clone()).unwrap();
-        assert_eq!(active, store);
-        let mut files = vec![config_file(&active)];
-        files.extend(
-            real.iter()
-                .filter(|d| **d != active)
-                .map(|d| config_file(d)),
+            r#"{"mcpServers": {"shellrunner": {"command": "x"}, "other": {"command": "o"}}}"#;
+        let active = desktop_folder(
+            &root,
+            "active",
+            Some(r#"{"mcpServers": {"other": {"command": "o"}}}"#),
         );
-        files.extend(stale.iter().map(|d| config_file(d)));
-        for f in &files {
-            update_obj(f, false, |v| {
-                v["mcpServers"]
-                    .as_object_mut()
-                    .is_some_and(|s| s.remove("shellrunner").is_some())
-            })
-            .unwrap();
-        }
-        for d in [&store, &plain, &package] {
-            let now = read_obj(&config_file(d)).unwrap().unwrap();
-            assert!(now["mcpServers"].get("shellrunner").is_none());
-            assert_eq!(now["mcpServers"]["other"]["command"], "o");
-        }
+        let old = desktop_folder(&root, "old", Some(entry));
+        let empty = desktop_folder(&root, "empty", None);
+        let want = json!({"command": "new"});
+        apply_desktop(&active, &[old.clone(), empty.clone()], true, &want).unwrap();
+        assert_eq!(desktop_entries(&active)["shellrunner"], want);
+        assert_eq!(desktop_entries(&active)["other"]["command"], "o");
+        assert!(desktop_entries(&old).get("shellrunner").is_none());
+        assert_eq!(desktop_entries(&old)["other"]["command"], "o");
         assert!(!config_file(&empty).exists());
+        apply_desktop(&active, &[old.clone(), empty.clone()], false, &want).unwrap();
+        assert!(desktop_entries(&active).get("shellrunner").is_none());
+        assert_eq!(desktop_entries(&active)["other"]["command"], "o");
+        assert!(!config_file(&empty).exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_second_path_to_the_active_file_does_not_undo_the_write() {
+        let root = std::env::temp_dir().join(format!("sr-desktop-ln-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let active = desktop_folder(&root, "active", Some("{}"));
+        let want = json!({"command": "new"});
+        apply_desktop(
+            &active,
+            &[active.clone(), root.join("active").join(".")],
+            true,
+            &want,
+        )
+        .unwrap();
+        assert_eq!(desktop_entries(&active)["shellrunner"], want);
+        let link = root.join("link");
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_dir(&active, &link).is_ok();
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&active, &link).is_ok();
+        if linked {
+            apply_desktop(&active, &[link], true, &want).unwrap();
+            assert_eq!(desktop_entries(&active)["shellrunner"], want);
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_broken_file_in_an_inactive_folder_is_skipped_but_one_in_the_active_folder_is_reported() {
+        let root = std::env::temp_dir().join(format!("sr-desktop-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let entry = r#"{"mcpServers": {"shellrunner": {"command": "x"}}}"#;
+        let active = desktop_folder(&root, "active", Some("{}"));
+        let broken = desktop_folder(&root, "broken", Some("{ not json"));
+        let old = desktop_folder(&root, "old", Some(entry));
+        let want = json!({"command": "new"});
+        for add in [true, false] {
+            apply_desktop(&active, &[broken.clone(), old.clone()], add, &want).unwrap();
+            assert_eq!(
+                std::fs::read_to_string(config_file(&broken)).unwrap(),
+                "{ not json"
+            );
+            assert!(desktop_entries(&old).get("shellrunner").is_none());
+        }
+        let bad_active = desktop_folder(&root, "bad-active", Some("{ not json"));
+        assert!(apply_desktop(&bad_active, &[old], true, &want).is_err());
+        assert_eq!(
+            std::fs::read_to_string(config_file(&bad_active)).unwrap(),
+            "{ not json"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
