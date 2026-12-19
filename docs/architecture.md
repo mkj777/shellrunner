@@ -418,14 +418,39 @@ Debug builds take these variables for tests: `SHELLRUNNER_DATA`, `SHELLRUNNER_HO
 ## Code review
 
 `.github/workflows/claude-review.yml` reviews pull requests with the official
-`anthropics/claude-code-action` (pinned by SHA). It is advisory and not a required check.
-Every review runs with `claude-opus-5-5` on high effort: the whole PR when it is opened, reopened or
+`anthropics/claude-code-action` (pinned by SHA). It is one file that needs nothing else of this
+repository and can be copied to another one as it is. Every review runs with `claude-opus-5-5` on high effort: the whole PR when it is opened, reopened or
 marked ready, and on every further push the diff since the last published review, or the whole PR
-after a force push.
+after a force push. A run on a commit that was reviewed already (a re-run) has no diff to read: it
+only judges the open blockers against the answers in their threads.
 It posts inline comments and one short summary, without signature and without "Fix this" links,
 and skips drafts, bot PRs and PRs from forks. Needs the repository secret `CLAUDE_CODE_OAUTH_TOKEN`
-(`claude setup-token`); without the secret the job
-only prints a note and stays green.
+(`claude setup-token`).
+
+The model reads and searches the repository and runs `git diff`, `git log` and `git show`; it has
+no tool that writes. It reads only the comments of the repository owner and of `github-actions[bot]`.
+A fixed step publishes its result: `@` is defused, markers the model typed are cut out, the run
+stops when the result holds the token, and the token is never printed.
+
+**Result.** Every finding has `severity`: `blocker` (wrong behavior, crash, data loss, security, a
+decision of `/docs` that the change loses) or `minor`. The model also returns `resolved`: the
+earlier blockers it sees fixed (`fixed`) or whose written answer in the thread it agrees with
+(`answered`). A blocker stays open until a later review lists it there. The job `review` is red
+while a blocker of this or an earlier review is open, green otherwise; minor findings never change it.
+
+**Machine-readable state.** Each published review ends with the comment
+`<!-- claude-review:{...} -->`: `v` 1, `commit`, `state` (`passed` or `blocked`), `blockers` (ids
+open after this review), `resolved` (ids it closed) and `findings` (`id`, `severity`, `path`, `line`,
+`text`). The latest such review of the head commit by `github-actions[bot]` is the state of the
+pull request. Every inline comment carries `<!-- claude-review-finding:<id> -->`; the replies in
+its thread are the answers. The last step of the job (`Verdict`) writes the same result as an
+annotation titled `claude-review`: `state=passed`, `state=blocked blockers=<ids>` or
+`state=not-run reason=<reason>`, and a line in the job summary. A review that could not run is
+red with `not-run` and publishes nothing, so it is never read as a finding. Reasons: `no-token`,
+`limit`, `timeout` (the review step has 25 minutes), `turns` (turn limit), `error` (the review step
+failed otherwise), `no-result`, `invalid-result`, `token-in-result`, `publish-failed`, `setup`
+(checkout, range or reading the earlier findings failed). A job that was cancelled or timed out as a
+whole has no annotation and counts as not run.
 
 ## Updates and releases
 
@@ -449,7 +474,7 @@ when the iPhone app did not change (see above).
 `.github/workflows/ci.yml` starts with a `plan` job. On a PR it reads the changed files and the
 labels: a change of only `*.md` or `docs/` runs nothing heavy. Every push to a PR runs one fast job,
 `check (windows-latest)`: typecheck, `cargo fmt --check`, clippy and
-`cargo test --lib --bins`, with caches; a new push cancels the older run. The full run (job `full`
+`cargo test --lib --bins`, with caches, and the script tests of `scripts/`. On every PR (also one of only docs) its step `Decisions are kept` runs `scripts/decisions.mjs` against the merge result GitHub builds: it fails and names the lines when a line of `docs/decisions.md` of the base branch is missing, apart from `[superseded YYYY-MM-DD] ` put after `- `, and it warns when `src` or `src-tauri` changed and `docs/decisions.md` did not; a new push cancels the older run. The full run (job `full`
 on Windows and macOS: all core `cargo test`, e2e (Windows), the frontend `pnpm build`, clippy on macOS only, since `check (windows-latest)` of the same run already covers typecheck, fmt and clippy there; no `tauri build`, the tag builds the release apps; plus the iOS checks in `ios.yml`) starts only for
 a branch `release/*`, with the label `release` or `full-ci`, or by `workflow_dispatch`. The full run covers the core tier only; the extended tier joins it only with the label `full-ci` or by `workflow_dispatch`. Nothing
 runs after a merge to `main`. Two checks are required: `check (windows-latest)` and `check (macos-latest)`, which only follows the full run (green at once on a normal PR, red when the full run fails, so a release PR cannot merge on a failed full run). Tests that fail without a code change do not belong in the fast job.

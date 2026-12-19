@@ -200,11 +200,11 @@ PRD 3 that stay are in milestone 20.
 **Description:** As shellrunner, I need a clear result of a review, so that I can decide on the merge without reading text.
 
 **Acceptance Criteria:**
-- [ ] Each finding has `severity`: `blocker` (wrong behavior, crash, data loss, security, a lost decision) or `minor`
-- [ ] The review job fails while a blocker of this or an earlier review is open, and succeeds otherwise
-- [ ] A finding is closed when a later review sees it fixed, or agrees with a written answer in its thread
-- [ ] A run again on the same commit reads the answers in the threads
-- [ ] A review that could not run (no token, limit reached, time limit) fails with that reason and is not mistaken for a finding
+- [x] Each finding has `severity`: `blocker` (wrong behavior, crash, data loss, security, a lost decision) or `minor`
+- [x] The review job fails while a blocker of this or an earlier review is open, and succeeds otherwise
+- [x] A finding is closed when a later review sees it fixed, or agrees with a written answer in its thread
+- [x] A run again on the same commit reads the answers in the threads
+- [x] A review that could not run (no token, limit reached, time limit) fails with that reason and is not mistaken for a finding
 - [ ] Tried with one pull request that has a planted bug and one without
 
 ### Milestone 17: Tasks
