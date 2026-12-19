@@ -373,6 +373,13 @@ async fn the_user_is_asked_where_nothing_was_checked_or_gh_is_signed_out() {
     assert_eq!(t["pull_request"]["url"], "https://github.com/o/app/pull/7");
     assert_eq!(p.calls(), "");
 
+    let agent = t["agent"].as_str().unwrap().to_string();
+    type_line(&mut p.c, &agent, "work on something").await;
+    expect_text(&mut p.c, &agent, "GOT: work on something").await;
+    idle(&mut p.c, &agent).await;
+    let after = p.in_state("needs you").await;
+    assert_eq!(after["question"], t["question"], "a turn of its agent");
+
     p.shows(&merged(&head));
     let t = p.in_state("done").await;
     assert!(

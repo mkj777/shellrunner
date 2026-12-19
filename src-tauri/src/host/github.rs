@@ -12,6 +12,8 @@ const MERGES_WITHIN: Duration = Duration::from_secs(90);
 const ATTEMPTS: u8 = 3;
 /// How many reviews in a row may find a blocker before someone else takes over.
 const BLOCKED: u8 = 2;
+/// Seconds a check may stay unfinished before the user hears of it.
+const PENDING_WITHIN: f64 = 7_200.0;
 /// Seconds before a review that met a usage limit is run again, by how often it was.
 const LIMIT_WAITS: [f64; ATTEMPTS as usize] = [600.0, 3_600.0, 14_400.0];
 
@@ -480,6 +482,8 @@ pub struct Watch {
     blocked: u8,
     /// The last review the agent was woken for.
     review: Option<String>,
+    /// Since when something is not over yet.
+    pub pending_since: Option<f64>,
     reruns: u8,
     rerun_at: f64,
     /// Since when a review waits for a usage limit.
@@ -608,23 +612,34 @@ pub(super) fn judge(
     if w.head != s.head {
         w.head = s.head.clone();
         w.since = now;
+        w.pending_since = None;
         w.reruns = 0;
         w.rerun_at = 0.0;
         w.limit_since = None;
         w.refused = 0;
     }
-    let Some(conflict) = s.conflict else {
-        return Verdict::Wait;
-    };
     if s.cut {
         return Verdict::NeedsYou(
             "The pull request has more checks than shellrunner can read, so it does not merge it."
                 .into(),
         );
     }
-    if s.checks.iter().any(|c| c.light == Light::Pending) {
-        return Verdict::Wait;
+    let pending = s.checks.iter().filter(|c| c.light == Light::Pending);
+    let mut pending: Vec<&str> = pending.map(|c| c.name.as_str()).collect();
+    if s.conflict.is_none() {
+        pending.push("the search for conflicts");
     }
+    if !pending.is_empty() {
+        if now - *w.pending_since.get_or_insert(now) < PENDING_WITHIN {
+            return Verdict::Wait;
+        }
+        return Verdict::NeedsYou(format!(
+            "These checks have not finished for two hours: {}.",
+            pending.join(", ")
+        ));
+    }
+    w.pending_since = None;
+    let conflict = s.conflict == Some(true);
 
     let latest = s.reviews.iter().rfind(|r| r.commit == s.head);
     let red_review = s.checks.iter().find(|c| c.review && c.light == Light::Red);
@@ -883,6 +898,22 @@ mod tests {
             panic!()
         };
         assert!(open.contains("Other"), "{open}");
+    }
+
+    #[test]
+    fn a_check_that_never_ends_reaches_the_user() {
+        let jobs =
+            vec![json!({"__typename": "StatusContext", "context": "deploy", "state": "PENDING"})];
+        let a = answer("c1", jobs, vec![], vec![]);
+        let mut w = Watch::default();
+        assert_eq!(at(&a, &mut w, 100.0), Verdict::Wait);
+        assert_eq!(at(&a, &mut w, 7_000.0), Verdict::Wait);
+        let Verdict::NeedsYou(why) = at(&a, &mut w, 7_300.0) else {
+            panic!()
+        };
+        assert!(why.contains("deploy"), "{why}");
+        assert_eq!(at(&clean("c1"), &mut w, 7_400.0), Verdict::Merge);
+        assert_eq!(w.pending_since, None);
     }
 
     #[test]

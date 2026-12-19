@@ -104,12 +104,21 @@ impl Core {
         };
         let mut watch = t.watch.clone();
         watch.failures = 0;
-        let told = t.question.as_ref().is_some_and(|q| q.kind == PULL) && watch.head == seen.head;
+        // What the user was told holds until the commit changes or an endless check ends.
+        let told = t.question.as_ref().is_some_and(|q| q.kind == PULL)
+            && watch.head == seen.head
+            && watch.pending_since.is_none();
         let branch = t.branch.as_deref().unwrap_or("");
         let verdict = github::judge(&seen, &mut watch, branch, t.strong(), every(), bus::now());
         let news = matches!(verdict, Verdict::Wait | Verdict::Merged | Verdict::Closed)
             || verdict == Verdict::Merge && t.yes;
         if told && !news {
+            if t.watch.failures > 0 {
+                if let Some(t) = self.task_mut(id) {
+                    t.watch.failures = 0;
+                }
+                self.save_tasks();
+            }
             return;
         }
         if watch != t.watch {

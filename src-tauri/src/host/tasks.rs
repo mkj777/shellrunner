@@ -954,7 +954,7 @@ impl Core {
             .and_then(|t| crate::agent_cli::last_turn(Path::new(&t)).0);
         let Some(t) = self.task_mut(&id) else { return };
         let now = bus::now();
-        if after == "working" && !was && t.state == NEEDS_YOU {
+        if after == "working" && !was && t.state == NEEDS_YOU && !t.waits_outside() {
             t.state = WORKING.into();
             t.question = None;
         } else if was && after == "idle" && t.state == WORKING {
