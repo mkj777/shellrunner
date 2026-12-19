@@ -33,6 +33,7 @@ final class TestHost: @unchecked Sendable {
         env["SHELLRUNNER_DATA"] = data.path
         env["SHELLRUNNER_HOME"] = root.appending(path: "home").path
         env["SHELLRUNNER_NO_PROFILE"] = "1"
+        env["SHELLRUNNER_TRUST_CLAIMED"] = "1"
         env["SHELLRUNNER_REMOTE_BIND"] = port.map { "127.0.0.1:\($0)" } ?? "127.0.0.1"
         env["SHELLRUNNER_PEERS"] = peers
         env["SHELLRUNNER_USAGE_URL"] = "http://127.0.0.1:1/"
