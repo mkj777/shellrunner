@@ -1,4 +1,4 @@
-//! The chef: the one session that starts and steers agents and gathers what they need approved.
+//! The chef: this computer's session that starts and steers agents and gathers what they need approved.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -119,6 +119,78 @@ impl Core {
         agent.then_some(tab)
     }
 
+    fn conversation(&self, tab: &str) -> Option<String> {
+        let agent = self.layout.tabs.get(tab)?.agent.as_ref()?;
+        let written = agent
+            .transcript
+            .as_deref()
+            .is_some_and(|t| Path::new(t).is_file());
+        (agent.kind == "claude" && written)
+            .then(|| agent.session.clone())
+            .flatten()
+    }
+
+    /// Keeps the agents a chef session started known as such once that terminal is no chef any more.
+    pub(super) fn keep_chefs_agents(&mut self, chef: &str) {
+        let started: Vec<String> = self
+            .layout
+            .tabs
+            .keys()
+            .filter(|tab| {
+                self.bus
+                    .pane(tab)
+                    .is_some_and(|p| p.starter.as_deref() == Some(chef))
+            })
+            .cloned()
+            .collect();
+        for tab in started {
+            if let Some(t) = self.layout.tabs.get_mut(&tab) {
+                t.by_chef = true;
+                self.changed();
+            }
+        }
+    }
+
+    /// Moves the chef role along when its conversation goes on in a terminal that the user opened.
+    pub(super) fn follow_chef(&mut self) {
+        if !self.settings.chef.on {
+            return;
+        }
+        if let Some(session) = self.chef().and_then(|tab| self.conversation(tab)) {
+            if self.settings.chef.session.as_ref() != Some(&session) {
+                self.settings.chef.session = Some(session);
+                self.save_settings();
+            }
+            return;
+        }
+        let Some(session) = self.settings.chef.session.clone() else {
+            return;
+        };
+        let old = self.settings.chef.tab.clone();
+        let next = self
+            .layout
+            .tabs
+            .iter()
+            .find(|(id, t)| {
+                Some(id.as_str()) != old.as_deref()
+                    && t.grant.is_none()
+                    && t.started_by.is_none()
+                    && (self.terms.contains_key(id.as_str()) || self.asleep.contains(id.as_str()))
+                    && self.conversation(id).as_ref() == Some(&session)
+            })
+            .map(|(id, _)| id.clone());
+        let Some(tab) = next else {
+            return;
+        };
+        if let Some(old) = old {
+            self.keep_chefs_agents(&old);
+        }
+        self.record("rule", &tab, "", "Chef role followed its session");
+        self.settings.chef.tab = Some(tab);
+        self.save_settings();
+        self.sync_names();
+    }
+
     /// The level of a new agent: what the chef asks for, or what the one who starts it has.
     /// Agents the chef or its agents start are steered: what they publish waits for the user.
     pub(super) fn pass_on(&self, by: &str, asked: &Value) -> Result<Option<u8>, String> {
@@ -236,6 +308,10 @@ impl Core {
                         return Err("No agent runs there".into());
                     }
                     if chef.tab.as_deref() != Some(tab) {
+                        if let Some(old) = &chef.tab {
+                            self.keep_chefs_agents(old);
+                        }
+                        chef.session = self.conversation(tab);
                         self.record("user", tab, "", "Chosen as chef");
                     }
                     chef.tab = Some(tab.into());
@@ -265,6 +341,9 @@ impl Core {
                         );
                     }
                     chef.on = on;
+                    if !on {
+                        chef.session = None;
+                    }
                 }
                 self.settings.chef = chef;
                 self.save_settings();
@@ -338,10 +417,15 @@ impl Core {
             "approvals.confirm" | "approvals.deny" => {
                 let chef = !by.is_empty() && self.chef() == Some(by.as_str());
                 if method == "approvals.confirm" && !chat {
-                    return Err(
-                        "Only the user says yes: in shellrunner's window, on their phone, or in the Claude desktop app entered as the chat session. The chef cannot approve."
-                            .into(),
-                    );
+                    if !chef {
+                        return Err(
+                            "Only the user says yes: in shellrunner's window, on their phone, or by telling the Claude desktop app entered as the chat session or the chef session. No other agent approves."
+                                .into(),
+                        );
+                    }
+                    let transcript = self.bus.pane(&by).and_then(|p| p.transcript);
+                    let transcript = transcript.unwrap_or_default();
+                    super::approvals::asked_by_user(Path::new(&transcript), &p["checks"])?;
                 }
                 if !chat && !chef {
                     return Err(
@@ -360,13 +444,12 @@ impl Core {
                     return Err("Name the approvals.".into());
                 }
                 if method == "approvals.confirm" {
-                    self.decide(
-                        &ids,
-                        true,
-                        "user through the Claude desktop app",
-                        Some(&p["checks"]),
-                        None,
-                    )
+                    let by = if chat {
+                        "user through the Claude desktop app"
+                    } else {
+                        "user through the chef session"
+                    };
+                    self.decide(&ids, true, by, Some(&p["checks"]), None)
                 } else {
                     let note = p["reason"].as_str().map(str::to_owned);
                     let by = if chat {

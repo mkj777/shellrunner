@@ -200,6 +200,8 @@ pub struct Core {
     since: f64,
     idle_since: Option<Instant>,
     subs: Vec<subs::Sub>,
+    /// Agents here that wait for agents on other computers: the watcher and the target as `@computer/pane`.
+    remote_subs: Vec<(String, String)>,
     chef_record: Vec<chef::Entry>,
     approvals: approvals::Book,
     /// The hooks that wait at permission dialogs, by approval.
@@ -271,6 +273,7 @@ impl Core {
             since: bus::now(),
             idle_since: None,
             subs: Vec::new(),
+            remote_subs: Vec::new(),
             chef_record: Core::read_record(),
             approvals: approvals::Book::load(),
             waiting: Default::default(),
@@ -635,6 +638,7 @@ impl Core {
         self.forget_level(id);
         self.drop_approvals_of(id);
         if self.settings.chef.tab.as_deref() == Some(id) {
+            self.keep_chefs_agents(id);
             self.settings.chef.tab = None;
             self.save_settings();
         }
@@ -1026,6 +1030,7 @@ impl Core {
         }
         if self.ticks.is_multiple_of(4) {
             self.watch_agents(now);
+            self.follow_chef();
             self.check_posted(bus::now());
             let working: Vec<String> = self
                 .terms

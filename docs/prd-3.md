@@ -42,9 +42,9 @@ this PRD weakens that.
 - A chef session works as soon as one exists; there is no switch to turn it on and no list to bind
   it in.
 - The Claude desktop app is connected by itself, the user can see that it works and can disconnect it for good.
-- The chef can start agents on every computer of the group and its yes rule still holds there.
+- Every computer has its own chef session; chefs hand each other work, and the yes rule holds on each.
 - Asking to close an agent never wakes it, and a new worktree starts from the current main.
-- No agent can make itself the chef, name itself the chat session or give a yes.
+- No agent can make itself the chef, name itself the chat session or give a yes of its own; the chef session and the desktop app only pass on the user's.
 
 ## 3. Today's settings and what happens to each
 
@@ -163,85 +163,90 @@ Idle agents sleep after 4 hours and wake on a click, a message or remote access 
    "It is asleep: wake it first".
 3. Asking the user about a sleeping agent does not wake it: the question, its answer "Keep" and a
    refused close all leave it asleep; only "Close" removes it.
-4. The chef session closes finished agents that a chef session started, without asking, on any
-   computer of the group. The host remembers who started each agent (and on which computer) with the
-   tab, through restart, update, resume, account takeover and a new chef. The close happens only while
-   the agent is idle or asleep with no unsent input, no waiting message and no handover; folder, branch
-   and uncommitted files are never touched. Agents the user opened themselves are closed only by the
-   user, so the question comes; agents of unknown origin ask too, in one question.
+4. The chef session of a computer closes finished agents on **its own** computer that a chef session
+   started there, without asking. The host remembers who started each agent with the tab, through
+   restart, update, resume, account takeover and a new chef. The close happens only while the agent is
+   idle or asleep with no unsent input, no waiting message and no handover; folder, branch and
+   uncommitted files are never touched. Agents the user opened themselves are closed only by the user,
+   so the question comes; agents of unknown origin ask too. Agents of another computer are closed by
+   that computer's chef: the chef here asks it to.
 
    **How shellrunner knows who started an agent and who the chef is:** the host decides from the
    process chain of the caller at the moment of `start_agent` and of the chef mark, never from an
-   argument or a text. For an agent on another computer the starter and the chef come in a message
-   signed by the key of a member of the group. The record is written by the host itself. For agents
-   from before this update the host fills the starter in once, only from a start record the host wrote
-   itself; where none exists the origin stays unknown and the user is asked.
+   argument or a text. The record is written by the host itself; for agents from before this update the
+   origin stays unknown and the user is asked, unless the user's choice of a new chef or the move of
+   the role can still read the starter from the host's own record.
 5. When an agent closes several others in a row, the user gets **one** question listing them
    ("Close 6 agents?" with **Close** and **Keep**), not one per agent.
 
-### 4.7 A chef session arises and works, for the whole group
+### 4.7 A chef session on every computer
 
-There is **one chef session for the whole group of computers**, not one per computer (decided,
-see `decisions.md`). It starts, steers and closes agents on every computer of the group, and the
-list of approvals is the group's.
+Every computer of the group (Windows PC, Mac, not the iPhone) has **exactly one chef session of its
+own**, marked by the user on that computer. There is no chef of the group. Chef sessions start and
+steer the agents of their own computer; **between computers only chef sessions talk.**
 
-1. The user opens the launcher and picks **Chef session**, or right-clicks any agent workspace and
-   picks "Make chef session". Both are actions in shellrunner's own window or a paired phone, on any
-   computer of the group. The host of that computer marks the terminal and tells the group.
-2. The workspace is named CHEF SESSION and shows a crown mark in the sidebar of its own computer;
-   every other computer shows who the chef is ("Chef: CHEF SESSION on MacBook") in its computer line.
-3. From then on chef mode is on in the whole group: agents the chef starts anywhere ask before they
-   publish, messages from it show as "CHEF SESSION", the chef may list the group's approvals and
-   start, message, stop, rename and close agents on any computer. There is nothing to switch on
-   and nothing to choose in Settings.
-4. The Claude desktop app, once connected (4.8), can start the chef session itself by voice
-   (`start_agent` with `chef`), because it speaks for the user; no other agent can.
-5. Closing the chef session ends chef mode for the group. A sleeping chef stays the chef and wakes on
-   a message.
+**Mark a chef.**
+1. On the computer, the user picks **Chef session** in the launcher or "Make chef session" in the menu
+   of an agent workspace (today: the chef choice in Settings). This works in that computer's window or
+   from a paired phone.
+2. The host stores the mark on the terminal. The other computers learn it when they ask for the
+   agents; nothing has to be replicated or signed beyond the group connection itself.
+3. Marking another session on the same computer moves the role there. The other computers keep theirs.
 
-**Approvals on the other computer.** The gate runs on the computer where the agent runs, so a pull
-request, tag or release on the MacBook waits for the user's yes there, whoever started the agent and
-whether the chef is reachable or not. The open approval is shown in every window of the group and on
-the phone. A yes given in any of them is signed by that device and sent to the computer that holds
-the agent; it holds for exactly the commands named, once each, as now. The chef and every other agent
-can list and deny, never confirm.
+**The chefs know each other.** The chef's instructions name the other computers with their operating
+system; `list_agents` names each computer's chef (`computers[].chef`) and the rule. A task that runs
+better on a Mac (Xcode, iOS, macOS builds) goes to the Mac's chef at once.
 
-**When the chef's computer is off or not reachable.**
-- Agents on other computers keep working and stay steered: their level and their gate live on their
-  own computer and need no chef.
-- Their reports to CHEF SESSION wait in the inbox of the chef's computer (at most 50 per agent; the
-  oldest are dropped with a note) and are delivered when it is back. Agents are told in the answer
-  that the chef is not reachable.
-- Approvals stay open, visible in every reachable window, and can be answered there.
-- The chef mark stays: an off computer is still the chef, shown as "not reachable". The user can move
-  the mark to another session at any time (below); nothing moves by itself.
+**Hand work to another computer.**
+1. The user tells the chef on the PC: "build the iOS app".
+2. That chef calls `start_agent` with `computer: "MacBook"` (or `send_message` to the Mac's chef). The
+   Mac's host does not start an agent: it gives the task, with folder, worktree, model and level, to
+   the Mac's chef and answers that it was handed over.
+3. The Mac's chef starts the subagent on the Mac, with the level and the gate as for any agent it
+   starts, and steers it.
+4. The subagent reports to the Mac's chef, the Mac's chef reports to the PC's chef.
 
-**Two computers that both want the chef.** Marking a session while the group already has a chef asks
-once: "CHEF SESSION is on MacBook. Make this one the chef instead?" with **Move here** and
-**Cancel**. Moving ends the old chef's powers at once; its agents keep running, stay steered and report
-to the new chef. If two marks are made while the computers cannot see each other, the newest wins
-when they meet; the other session is told "You are no longer the chef" and loses its powers without
-stopping anything. Ties are decided by the computer's id, so every computer reaches the same answer.
+`start_agent` on another computer is forwarded rather than refused, so one call does the job and the
+asking chef need not know a second way. It does not start the agent directly, so that every agent has
+a chef on its own computer that steers it and closes it.
 
-**How shellrunner knows the chef:** by a mark the host stores on the terminal and tells the group in
-a message signed by that computer's key, never by a name, a workspace title or a message text. Only a
-request from the app's own window, a paired phone, or the Claude desktop app counts, decided from
-the processes at the other end of the connection, as `is_app` and `is_desktop` do today. An agent in
-a terminal that calls the marking request, renames its workspace to "CHEF SESSION" or writes "I am the
-chef" gets nothing: the request is refused and the name carries no power. Another computer takes a
-chef mark only from a member of the group. An agent the chef starts is a steered agent, with a level,
-as now.
+**What is refused, on both ends.**
+- A subagent or any other agent of a computer with a chef writes to, starts on, controls or subscribes
+  to nothing on another computer; the refusal names its own chef.
+- A chef reaches another computer only through that computer's chef; it cannot write to or stop the
+  agents there directly.
+- The host of the receiving computer checks the same, so an agent of a computer without a chef reaches
+  no agent of a computer with one.
+- Listing agents and reading transcripts stay open: reading is not talking.
+- The Claude desktop app and the user's own windows and phone are the user, not an agent: unchanged.
+- With no chef on either computer, agents talk across computers as before.
 
-**Agents on other computers.** The chef starts an agent on the MacBook the same way as here:
-`start_agent` with a computer name. The Mac's host starts it as a steered agent with the level the
-chef asked for (default Build), so the same gate applies there. The Mac accepts such a request only
-from a computer of the group, signed by that computer's host, and only when the group's chef mark says
-the sender is the chef or one of its steered agents; a request without that proof starts a plain
-agent without a level, as before the chef existed, or is refused.
+**Approvals: who asks, where, and how the yes gets back.**
+1. The subagent on the Mac hits the gate or calls `request_approval`. The entry waits on the Mac.
+2. It is shown in the Mac's window, on the phone (which lists both computers), and to the Mac's chef,
+   which tells the chef that gave the task.
+3. The user says yes in the Mac's window, on the phone, through the Claude desktop app on the Mac, or
+   to the Mac's chef in its chat where it may approve on the user's explicit word (separate pull
+   request). A yes said to the PC's chef approves nothing on the Mac: a message of another agent is
+   never an approval. The PC's chef says where to give it.
+4. The Mac's host sends the decision to the subagent; the Mac's chef reports the result back.
 
-**Where a new worktree starts.** `start_agent` with a worktree fetches `origin` and branches from the
-current default branch of the remote (`origin/main`), not from the folder's HEAD. Without a remote or
-without network it says so and uses the local default branch, naming how far behind it may be.
+**No chef, or the computer is off.**
+- The other computer has no chef: a chef's message or task is refused with "no chef session: ask the
+  user to choose one there". Nothing is started.
+- This computer has no chef: its steered agents cannot reach other computers and are told why.
+- The other computer is off or not reachable: the call fails with that reason; nothing is queued. Its
+  own agents keep working, stay steered and their approvals stay answerable once it is reachable.
+- A computer with an older shellrunner cannot say that its sender is a chef, so a computer with a chef
+  refuses it: update both.
+
+**The role survives a takeover.** The role belongs to the chef's conversation. When the same
+conversation goes on in another terminal that the user opened (resumed on another account, or after
+the old tab was closed) and the old terminal no longer runs it, the role moves there, and agents the
+old terminal started still count as started by a chef. A started agent never inherits the role. A
+sleeping chef stays the chef and wakes on a message.
+
+**iPhone.** It connects to every computer and marks each computer's chef workspace.
 
 ### 4.8 Claude desktop app: connected by itself, with a way to disconnect
 
@@ -275,8 +280,8 @@ app). The user does not want to connect anything by hand, so this is automatic.
 2. The user sees it in the window (Agents tab, top, and a red line in the sidebar), on the phone, or
    hears it from the Claude desktop app.
 3. Yes only from: the window, a paired phone, or the Claude desktop app while it is connected and
-   not disconnected by the user and the host proves its connection. The chef and every other agent can list and deny, never
-   confirm. The app says yes on the user's spoken or written word without a click, by id and the
+   not disconnected by the user and the host proves its connection. The chef session may pass on a yes the user typed to it (the host
+   checks its transcript); it and every other agent never confirm on their own. The app says yes on the user's spoken or written word without a click, by id and the
    check of the listed entry; a changed command or branch refuses it.
 4. The `approvals` tool works for the chef, for the Claude desktop app, and for nobody else. Its
    refusal says what is missing: "This session is not the chef. Ask the user to make it the chef
@@ -293,8 +298,7 @@ every row.
 
 Unchanged in behavior (US-029 to US-035, decision 2026-12-12). Settings for them are in Devices
 only. Agents of other computers can be listed only when "Agents of other computers" is on there.
-The chef session is one for the group (flow 4.7): every computer shows who it is and the group's
-approvals, and the user says yes in any window or on the phone.
+Each computer has its own chef session (flow 4.7); the phone shows both and their approvals.
 
 ### 4.12 Subagents are shown small, under the chef session
 
@@ -304,8 +308,8 @@ workspace list. Only what the user opened is a workspace; what runs in the backg
 1. **What is a subagent:** an agent another agent started with `start_agent` (`started_by` set by the
    host, see 4.6), not yet promoted by the user. Everything else is a workspace as today.
 2. **Where:** directly under the row of the session that started it, indented on a thin guide line.
-   When that is the chef session, agents on other computers stand there too, with a small computer
-   hint. Their computer's own line shows only the user's workspaces there.
+   Agents of another computer stand under that computer's chef session, in that computer's part of the
+   sidebar.
 3. **One row each, 24 px:** status dot, short name, and what it works on, cut off at the end. No
    repository line, account, path or limits; the tooltip shows task, account, computer, model and for
    how long it has worked, and a click opens the terminal.
@@ -479,19 +483,17 @@ question every time.
 
 ### Milestone 13: A chef session without switches
 
-#### US-064: A workspace is marked as chef session for the group
-**Description:** As a user, I want to make a session the chef of all my computers with one action, so there is nothing to switch on or bind.
+#### US-064: A workspace is marked as chef session of its computer
+**Description:** As a user, I want to make a session the chef of this computer with one action, so there is nothing to switch on or bind.
 
 **Acceptance Criteria:**
-- [ ] The launcher offers "Chef session" while the group has none; it opens a Claude workspace named CHEF SESSION
+- [ ] The launcher offers "Chef session" while this computer has none; it opens a Claude workspace named CHEF SESSION
 - [ ] The context menu of an agent workspace offers "Make chef session"
-- [ ] The host stores the mark on the terminal and tells every computer of the group in a signed message; the mark survives a restart, a resume and an account takeover
-- [ ] Every computer's line shows who the chef is and on which computer; the marked workspace shows a mark in its sidebar
-- [ ] Marking while a chef exists asks once with "Move here" and "Cancel"; moving ends the old chef's powers at once and leaves its agents running and steered
-- [ ] Two marks made while the computers cannot see each other: the newest wins when they meet, ties go to the lower computer id, the loser is told and stops nothing
-- [ ] A chef mark from a device outside the group, or from a terminal, is refused
+- [x] The host stores the mark on the terminal; the mark survives a restart, a resume and an account takeover (US-081)
+- [x] Each computer has its own mark; marking on one changes nothing on another
+- [x] A mark from a terminal is refused
 - [ ] Closing the chef ends chef mode; a sleeping chef stays the chef
-- [ ] Messages from it show as CHEF SESSION and every other agent's MCP text names it, as now
+- [x] Messages from it show as CHEF SESSION and every other agent's MCP text names it, as now
 - [ ] Checks pass
 - [ ] Verified in the app on two computers
 
@@ -537,7 +539,7 @@ question every time.
 **Acceptance Criteria:**
 - [ ] `close` and `sleep` on a sleeping agent either happen at once (same caller rule as for a waking one) or ask the user; the answer "It is asleep: wake it with a message first" is gone for them
 - [ ] `stop` and `set` on a sleeping agent still say to wake it with a message first, as nothing runs to stop
-- [ ] A chef session closes a finished agent that a chef session started, on any computer of the group, without a question; "finished" means idle or asleep, with no unsent input, no waiting message and no handover
+- [x] A chef session closes a finished agent of its computer that a chef session started, without a question; "finished" means idle or asleep, with no unsent input, no waiting message and no handover
 - [ ] Closing only removes the terminal and the tab: the folder, the branch, uncommitted files and unpushed commits are never touched
 - [ ] Who started an agent (`started_by`, with the computer) is stored with the tab by the host, from the caller's process chain (on another computer from a message signed by a group member), never from an argument or a text, and survives a restart, an update, a resume, an account takeover and a change of the chef session
 - [ ] For agents started before this update the starter is filled in once, only from a record the host wrote itself; with none, the origin stays unknown and the user is asked
@@ -561,22 +563,31 @@ question every time.
 - [ ] Checks pass
 - [ ] Verified in the app
 
-#### US-074: The chef steers agents on every computer of the group
-**Description:** As a user, I want the chef to start, steer and close agents on the MacBook as on this computer, and a pull request there still to need my yes.
+#### US-074: The chef sessions of two computers work together
+**Description:** As a user, I want the chef on this computer to give work to the MacBook's chef, which starts and steers it there, with every pull request there still needing my yes.
 
 **Needs:** US-064.
 
 **Acceptance Criteria:**
-- [ ] `start_agent`, `send_message`, `control_agent` and `read_agent_transcript` work from the chef for agents on any computer of the group; the refusal "start agents on this computer only, so far" is gone
-- [ ] The receiving computer starts the agent with the requested level (default Build) and the gate; a pull request, tag or release there creates an approval on that computer
-- [ ] That approval shows in the windows of every computer of the group and on the phone, and a yes from any of them reaches the computer that holds the agent and covers exactly those commands
-- [ ] The receiving host accepts the request only from a group member whose chef mark it knows; without that no level is raised and no chef right is given
-- [ ] With the chef's computer off, the agents on the other computer keep working and stay steered, their approvals stay open and answerable, and their reports reach the chef after it is back
-- [ ] The new agent is listed with its computer name and `started_by`, which the other computer stores with the tab and keeps for good (US-068)
-- [ ] The chef closes finished agents that a chef session started on the other computer without a question, under the rules of US-068
-- [ ] A test with two hosts: a steered agent on the second host runs a gated command and waits for a yes; stopping the chef host changes nothing about that
-- [ ] Checks pass
+- [x] `list_agents` names each computer's chef and the rule; the chef's instructions name the other computers and their systems
+- [x] `start_agent` with a computer that has a chef hands the task and its options to that chef and starts nothing; without a chef there, a chef's request is refused
+- [x] Between computers with a chef only chef sessions send, start, control and subscribe; both hosts refuse anything else
+- [x] The agent the receiving chef starts is steered and its approvals are on that computer
+- [x] Reading a list or a transcript of another computer stays open
+- [x] A test with two hosts covers the hand-over and the refusals
+- [x] Checks pass
 - [ ] Verified between a Windows PC and a Mac
+
+#### US-081: The chef role survives a takeover
+**Description:** As a user, I want the chef session to stay the chef when its conversation moves to another account or terminal.
+
+**Acceptance Criteria:**
+- [x] A chef conversation resumed in a terminal the user opened, while the old one no longer runs it, is the chef there
+- [x] An agent that another agent started never inherits the role
+- [x] Agents a chef session started still count as started by a chef, so the new chef closes finished ones without a question
+- [x] A takeover in the same terminal keeps the steered level of the agent
+- [x] A test covers the move to another terminal and the close
+- [ ] Verified in the app with a real account switch
 
 #### US-075: A worktree starts from the current main
 **Description:** As an agent, I want a new worktree to start from the newest main, so I do not build on old code.
@@ -623,7 +634,7 @@ question every time.
 **Acceptance Criteria:**
 - [ ] An agent started by another agent is not a row of the workspace list but a 24 px row under its starter, indented on a guide line
 - [ ] The row has a status dot, the name and the cut-off title; no repository, account, path or limits; the tooltip has task, account, computer, model and working time
-- [ ] Agents on other computers stand under the same chef session with a small computer hint and are not in their computer's list
+- [ ] Agents of another computer stand under that computer's chef session
 - [ ] A click opens the terminal as before
 - [ ] When the starter closes, its subagents move under the chef session, or become workspaces when none exists
 - [ ] Checks pass
@@ -667,18 +678,18 @@ question every time.
 | FR-61 | Quit asks only if a terminal process runs or an agent works, with the buttons Quit and Cancel, and says what ends |
 | FR-62 | After an update the user chooses between Restart window (terminals stay) and Restart everything (terminals end, agents resume) |
 | FR-63 | "Restart everything" is the name of the keeper's button; "Quit everything" does not exist |
-| FR-64 | There is one chef session for the whole group: a terminal its host marked on a request from the window, a paired phone or the Claude desktop app, and told the group in a signed message |
+| FR-64 | Every computer of the group has at most one chef session of its own: a terminal its host marked on a request from the window, a paired phone or the Claude desktop app |
 | FR-65 | Chef mode is on exactly while a marked terminal runs an agent; there is no switch |
 | FR-66 | The Claude desktop app may list approvals and pass on a yes while it is connected and not disconnected by the user and its connection proves it is the app; there is no switch |
-| FR-67 | No agent in a terminal can mark a chef, enter itself as chat session, rename its way to powers or confirm an approval |
+| FR-67 | No agent in a terminal can mark a chef, enter itself as chat session, rename its way to powers or confirm an approval; only the chef session passes on a yes the user typed to it |
 | FR-68 | A refusal of the approvals tool names the reason and the remedy |
 | FR-69 | `close` and `sleep` treat sleeping agents like waking ones; several close requests become one question |
-| FR-74 | The chef starts and steers agents on any computer of the group; the gate and the approval run where the agent runs and show in every window of the group |
-| FR-77 | An unreachable chef computer stops nothing: agents stay steered, approvals stay answerable, reports wait for it; the newest chef mark wins |
+| FR-74 | A chef starts and steers agents of its own computer; work for another computer goes to that computer's chef; the gate and the approval run where the agent runs; between computers only chefs talk |
+| FR-77 | An unreachable computer stops nothing elsewhere: its agents stay steered; a message to it fails with the reason |
 | FR-78 | A pull request records its decisions in `decisions.md`; superseded ones are marked, not removed; the PR check fails when a line is lost |
 | FR-80 | Agents started by agents are subagents: shown in one 24 px row under the chef session, needs-you first, the rest counted and foldable, without a setting |
 | FR-81 | A subagent has a short title that its starter, the chef and the agent can change; it takes no shortcut number and notifies only when it needs the user |
-| FR-79 | A chef session closes finished agents that a chef session started, on any computer of the group, without a question; the starter is stored and survives restart, update, resume, takeover and a new chef; the user's own sessions and agents of unknown origin ask. Starter and chef are known from the caller's process chain, on other computers from a signed group message, never from an argument or text; the record of an old agent comes only from an entry the host wrote itself |
+| FR-79 | A chef session closes finished agents of its computer that a chef session started, without a question; the starter is stored and survives restart, update, resume, takeover and a new chef; the user's own sessions and agents of unknown origin ask. Starter and chef are known from the caller's process chain, never from an argument or text; the record of an old agent comes only from an entry the host wrote itself |
 | FR-75 | Asking to close an agent never wakes it |
 | FR-76 | A new worktree starts at the remote's current default branch |
 | FR-70 | The settings have five tabs and every setting exists once |
@@ -692,8 +703,9 @@ question every time.
 - No change to approvals: what needs the user's yes stays the list in the decision of 2026-12-19, and a given approval still has no time limit
 - No automatic choice of a chef session by guessing which agent is "the main one"
 - No second chat session, no other app than the Claude desktop app as chat session
-- No chef session per computer and no second chef at the same time in one group
-- No chef that moves by itself when its computer is off
+- No chef of the whole group and no second chef on one computer
+- No role that moves to another computer
+- No queue for messages to a computer that is not reachable
 - No change to limits, takeover rules, the group, sync or the iPhone app
 - No move of the terminals into the window process; keeper and host stay
 
@@ -702,7 +714,7 @@ question every time.
 - Decision 2026-12-16 "an agent can stop, rename and ask to close another one, but only the user closes" and decision 2026-12-18 "an agent closes another one at once only if it started it or is the Claude desktop app, … everyone else asks the user": replaced by US-068 (a chef session closes finished agents a chef session started; the user's own sessions still ask)
 - US-048 and decision 2026-12-13 (closing on Windows always asks): replaced by US-060 and US-061
 - US-053 (Claude desktop app, "Add or Remove" in the general settings): moved and extended by US-071
-- Decision 2026-12-18 "the chef never approves … counts only through the Claude desktop app entered as the chat session": the entering is now the app being connected and not disconnected (US-066); who may say yes does not change
+- Decision 2026-12-18 "the chef never approves … counts only through the Claude desktop app entered as the chat session": the entering is now the app being connected and not disconnected (US-066); since 2026-12-19 the chef session may also pass on the user's typed yes
 - Decisions that name "Settings, Chef" or the chat switch in `architecture.md` (Chef mode section): rewritten when US-064 to US-066 are built
 
 ## 8. Design Considerations
@@ -728,9 +740,9 @@ question every time.
   first and decide between replacing window and host only (as `connectHost` already does for a host of
   another version) and also the keeper (`background.quit`, as `offerKeeperRestart` does). Whether the
   keeper is compatible is known from its protocol version in `background.status`.
-- **Chef mark:** a group record `{computer, tab, markedAt}` signed by the marking computer's key and replicated like the member list (newest `markedAt` wins, ties by computer id), plus a field on the terminal in the layout, written by a new `chef.mark` request guarded by
-  `is_app` or the desktop check, replacing `settings.chef.on` and `settings.chef.tab`; `chef()` reads
-  the mark; `levels`, `Grant` and the stamp "CHEF SESSION" stay; migrate `chef.tab` once.
+- **Chef mark:** local to each computer in `settings.chef` (`tab`, `session`); the other computers
+  learn it from `peer.agents`. The sending host tells the receiving one with each request whether the
+  caller is its chef; the group connection vouches for the host.
 - **Chat session:** `is_chat()` drops `settings.chef.chat` and asks whether the desktop entry exists
   (`desktop.status`). The process-chain check in `is_desktop` stays the proof; its list of installation
   paths (`WindowsApps\Claude_*`, `Claude.app`, `AnthropicClaude`) is part of the Claude desktop app
@@ -746,10 +758,8 @@ question every time.
   conflicts stay (resolved by hand, as now), but a dropped line fails the PR. **Recommendation: (3)**,
   with `[superseded YYYY-MM-DD]` as the only way to retire a line. It is one script in `ci.yml`, no new
   job, and it tests the merge result GitHub builds for the pull request.
-- **Other computers:** the `others.rs` check that refuses `start_agent` for a steered caller with a
-  computer name is replaced by forwarding the level and a statement of the sender's host; the
-  receiving host verifies the peer signature it already uses for group requests. The grant,
-  `level_args` and the gate run on the receiving host.
+- **Other computers:** `others.rs` checks who may reach out (`may_reach_out`) and who may come in
+  (`may_come_in`) and turns `peer.start` into a message to the local chef (`hand_to_chef`).
 - **Worktree:** `new_worktree` in `others.rs` calls `git worktree add -b <branch> <path>` without a
   start point; give it `origin/<default>` after `git fetch origin`.
 - **Settings:** the tabs are in `SettingsDialog.tsx`; `ChefSettings.tsx` becomes `AgentSettings.tsx`,
@@ -764,11 +774,11 @@ question every time.
 - The settings show every setting once; the number of settings rows falls from about 34 to about 26
   and from six tabs to five.
 - No dialog in the app has more than two action buttons.
-- With the chef's computer off, agents and approvals on the other computer keep working (test).
+- With one computer off, agents and approvals on the other keep working.
 - No decision line is lost in a merge (check).
-- A chef-started agent on the Mac is steered exactly as one here (test).
+- A task for the Mac reaches the Mac's chef with one call (test).
 - A new worktree is never behind `origin/main` after its start.
-- An agent started in a terminal fails every attempt to mark itself chef or say yes (test).
+- An agent started in a terminal fails every attempt to mark itself chef or say yes (test); the chef session says yes only after a message the user typed (test).
 - `control_agent close` on six sleeping agents gives one question and no error.
 - The Claude desktop app lists agents without any action by the user on Windows and on macOS.
 
