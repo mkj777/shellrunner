@@ -209,17 +209,22 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
     assert!(asked.contains("A2"), "{asked}");
     let listed: Value = serde_json::from_str(&h.tool(&chef, "approvals", json!({}))).unwrap();
     let given = json!({"A2": listed["open"][0]["check"]});
-    let lines = [
-        json!({"type": "user", "origin": {"kind": "human"}, "message": {"content": "approve A2"}}),
-        json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t2",
-            "name": "mcp__shellrunner__approve", "input": {"approvals": given}}]}}),
-    ];
-    std::fs::write(&transcript, lines.map(|l| l.to_string()).join("\n")).unwrap();
+    let words =
+        json!({"type": "user", "origin": {"kind": "human"}, "message": {"content": "approve A2"}});
+    let call = json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t2",
+        "name": "mcp__shellrunner__approve", "input": {"approvals": given}}]}});
     // The woken chef's own hooks name its transcript again, so ours is named until it holds.
     let mut typed = String::new();
-    for _ in 0..20 {
+    for _ in 0..5 {
+        std::fs::write(&transcript, format!("{words}\n")).unwrap();
         h.helper(&["hook"], &chef, &hook.to_string());
+        let (file, late) = (transcript.clone(), format!("{words}\n{call}\n"));
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(1200));
+            std::fs::write(file, late).unwrap();
+        });
         typed = h.tool(&chef, "approve", json!({"approvals": given}));
+        writer.join().unwrap();
         if !typed.contains("Nothing was approved") {
             break;
         }

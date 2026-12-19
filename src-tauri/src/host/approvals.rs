@@ -175,7 +175,7 @@ pub(super) fn asked_by_user(transcript: &Path, given: &Value) -> Result<(), &'st
         user = origin == "human" && e["isMeta"] != true && crate::agent_cli::typed_by_user(&text);
     }
     if pending.is_empty() {
-        return Err("Nothing was approved: only the chef session itself approves, never a subagent of it. If you are the chef, call approve again.");
+        return Err(crate::agent_cli::NOT_ITS_CALL);
     }
     if !user {
         return Err("Nothing was approved: your turn was not started by a message the user typed to you. Tell the user what waits and approve only after they say so in this session.");

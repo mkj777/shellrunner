@@ -283,6 +283,8 @@ with send_message to the CHEF SESSION, never straight to the user.";
 
 const DESKTOP: &str = "claude-desktop";
 
+pub(crate) const NOT_ITS_CALL: &str = "Nothing was approved: only the chef session itself approves, never a subagent of it. If you are the chef, call approve again.";
+
 const DESKTOP_INSTRUCTIONS: &str = "You are the Claude desktop app, connected to shellrunner, which runs terminals \
 with coding agents (Claude Code, Codex) on the user's computers. Use these tools to see who works on what \
 (list_agents), read what an agent did and found (read_agent_transcript), give an agent a message (send_message) \
@@ -868,16 +870,19 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             serde_json::to_string(&answer).map_err(|e| e.to_string())
         }
         "approve" => {
-            if !from_desktop {
-                // The host reads this call from the transcript, which is written a moment later.
-                std::thread::sleep(std::time::Duration::from_millis(500));
-            }
             let given = args["approvals"].as_object().ok_or("Give the approvals.")?;
             let ids: Vec<&String> = given.keys().collect();
-            let answer = ask_host(
-                "approvals.confirm",
-                json!({"pane": me, "ids": ids, "checks": args["approvals"]}),
-            )?;
+            let confirm = json!({"pane": me, "ids": ids, "checks": args["approvals"]});
+            // The chef's call reaches its transcript, where the host looks for it, a moment later.
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            let answer = loop {
+                match ask_host("approvals.confirm", confirm.clone()) {
+                    Err(e) if e == NOT_ITS_CALL && std::time::Instant::now() < until => {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                    other => break other?,
+                }
+            };
             serde_json::to_string(&answer).map_err(|e| e.to_string())
         }
         "read_messages" => {
