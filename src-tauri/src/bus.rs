@@ -544,7 +544,7 @@ pub fn exe_path(pid: u32) -> Option<String> {
 
 #[cfg(not(windows))]
 pub fn exe_path(pid: u32) -> Option<String> {
-    let out = std::process::Command::new("ps")
+    let out = crate::proc::command("ps")
         .args(["-p", &pid.to_string(), "-o", "comm="])
         .output()
         .ok()?;
