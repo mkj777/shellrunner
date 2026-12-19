@@ -366,6 +366,11 @@ impl Core {
                 let agent = params["agent"].as_str().unwrap_or("").to_string();
                 if agent.starts_with('@') {
                     let asked = there(&agent);
+                    self.watch_remote(
+                        params["watcher"].as_str().unwrap_or(""),
+                        &agent,
+                        params["cancel"] == true,
+                    );
                     return self.ask_one(client, request, asked, "peer.subscribe", move |pane| {
                         json!({"pane": pane, "watcher": params["watcher"], "events": params["events"],
                             "repeat": params["repeat"], "cancel": params["cancel"]})
@@ -514,6 +519,8 @@ impl Core {
             Ok(found) => found,
             Err(e) => return self.answer(client, request, Err(e)),
         };
+        let watcher = params["message"]["from"].as_str().unwrap_or("").to_string();
+        let subscribed = params["subscribe"] == true;
         let answer = link.request("peer.start", params);
         let tx = self.tx.clone();
         self.runtime.spawn(async move {
@@ -528,6 +535,12 @@ impl Core {
                     started
                 });
             let _ = tx.send(Msg::Run(Box::new(move |core| {
+                if let (true, Ok(started)) = (subscribed, &result) {
+                    if started["forwarded"] != true {
+                        let target = started["id"].as_str().unwrap_or("");
+                        core.watch_remote(&watcher, target, false);
+                    }
+                }
                 core.answer(client, request, result);
             })));
         });
@@ -1095,10 +1108,14 @@ impl Core {
             let text = crate::agent_cli::transcript_tail(std::path::Path::new(path), last);
             return Ok(json!({"text": text}));
         }
-        if params["notice"] != true {
+        let message = self.message_of(client, &params["message"])?;
+        let awaited = message.text.starts_with(super::subs::NOTICE)
+            && self
+                .remote_subs
+                .contains(&(pane.to_string(), message.from.clone()));
+        if !awaited {
             self.may_come_in(params, pane)?;
         }
-        let message = self.message_of(client, &params["message"])?;
         self.bus.send(pane, &message).map_err(|e| e.to_string())?;
         if message.text.starts_with(super::subs::NOTICE) {
             self.woken.insert(pane.to_string());

@@ -746,7 +746,6 @@ impl Core {
     fn end_handover(&mut self, tab: &str, error: Option<&str>) {
         if let Some(term) = self.terms.get_mut(tab) {
             term.handover = None;
-            // The exit of the old Claude must not drop the agent before the new one reports.
             if error.is_none() {
                 term.agent_ends_at = term.agent_ends_at.map(|_| bus::now() + 30.0);
             }
