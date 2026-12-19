@@ -104,6 +104,7 @@ async fn a_held_prompt_is_sent_on_request_or_taken_back() {
         .unwrap();
     expect_text(&mut c, &tab, "GOT: helloagain").await;
     until(&mut c, "sent", |s| s["tabs"][&tab]["held"].is_null()).await;
+    expect_box_after(&mut c, &tab, "GOT: helloagain").await;
 
     type_line(&mut c, &tab, "last").await;
     until(&mut c, "held a fourth time", |s| {

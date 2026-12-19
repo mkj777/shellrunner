@@ -433,6 +433,21 @@ pub async fn text(c: &mut Client, tab: &str) -> String {
         .to_string()
 }
 
+/// Waits until the fake Claude has drawn its input box again below the given line.
+pub async fn expect_box_after(c: &mut Client, tab: &str, needle: &str) {
+    let end = Instant::now() + Duration::from_secs(30);
+    loop {
+        let t = text(c, tab).await;
+        if let Some(at) = t.rfind(needle) {
+            if t[at..].contains('\u{276F}') {
+                return;
+            }
+        }
+        assert!(Instant::now() < end, "no input box after {needle}\n{t}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
 pub async fn expect_text(c: &mut Client, tab: &str, needle: &str) -> String {
     let end = Instant::now() + Duration::from_secs(30);
     loop {
