@@ -130,6 +130,23 @@ async fn an_agent_is_closed_only_at_once_when_the_user_said_so() {
         s["tabs"][&own]["agent"] == "claude"
     })
     .await;
+    for caller in ["desktop", b.as_str(), "p-nobody"] {
+        let said = c
+            .request(
+                "agents.control",
+                json!({"agent": own, "action": "close", "caller": caller}),
+            )
+            .await
+            .unwrap();
+        assert!(
+            said["note"].as_str().is_some_and(|n| n.contains("asked")),
+            "a claimed caller {caller:?} must not close at once: {said}"
+        );
+    }
+    until(&mut c, "the tab is still there", |s| {
+        s["tabs"].get(&own).is_some()
+    })
+    .await;
     let closed = h.tool(
         &a,
         "control_agent",
