@@ -435,14 +435,14 @@ pub fn session_for(home: &Path, cwd: &str, since: f64, taken: &[String]) -> Opti
     best.map(|b| b.1)
 }
 
-/// A Guardian or other subagent thread: Codex cannot resume it, only its parent session.
+/// A Guardian or other subagent thread.
 fn is_review_thread(payload: &Value) -> bool {
     payload["parent_thread_id"].is_string()
         || payload["source"]["subagent"].is_object()
         || payload["thread_source"] == "guardian_review"
 }
 
-/// The id to resume: the parent session when `id` is a Guardian review thread.
+/// The id to resume: the parent session for a Guardian or subagent thread.
 pub fn resumable(home: &Path, id: &str) -> String {
     use std::io::BufRead;
     let Some(file) = session_file(home, id).and_then(|p| std::fs::File::open(p).ok()) else {
@@ -452,7 +452,10 @@ pub fn resumable(home: &Path, id: &str) -> String {
     let _ = std::io::BufReader::new(file).read_line(&mut first);
     let meta: Value = serde_json::from_str(&first).unwrap_or_default();
     let payload = &meta["payload"];
-    match payload["parent_thread_id"].as_str() {
+    let parent = payload["parent_thread_id"]
+        .as_str()
+        .or_else(|| payload["source"]["subagent"]["thread_spawn"]["parent_thread_id"].as_str());
+    match parent {
         Some(parent) if is_review_thread(payload) => parent.to_string(),
         _ => id.to_string(),
     }
@@ -553,6 +556,12 @@ mod tests {
         );
         assert_eq!(resumable(&home, "guard1"), "parent1");
         assert_eq!(resumable(&home, "parent1"), "parent1");
+        std::fs::write(
+            day.join("rollout-x-sub1.jsonl"),
+            r#"{"type":"session_meta","payload":{"id":"sub1","cwd":"C:\\dev\\api","source":{"subagent":{"thread_spawn":{"parent_thread_id":"parent1"}}}}}"#,
+        )
+        .unwrap();
+        assert_eq!(resumable(&home, "sub1"), "parent1");
         let _ = std::fs::remove_dir_all(home);
     }
 
