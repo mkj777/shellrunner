@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds the debug host, starts it with its own folders and runs the app's UI tests against it.
 set -eu
+deadline=$(( $(date +%s) + ${IOS_TEST_LIMIT:-1500} ))
 cd "$(dirname "$0")"
 cargo build --manifest-path ../src-tauri/Cargo.toml
 host="$PWD/../src-tauri/target/debug/shellrunner"
@@ -61,7 +62,8 @@ for size in "" UICTContentSizeCategoryAccessibilityXXXL; do
       -maximum-test-execution-time-allowance 900 \
       -resultBundlePath "$out/result.xcresult" &
   tests=$!
-  (sleep "${IOS_TEST_LIMIT:-1500}"; echo "ios/test.sh: the tests ran over the time limit" >&2; kill $tests) &
+  left=$(( deadline - $(date +%s) ))
+  (sleep "$(( left > 1 ? left : 1 ))"; echo "ios/test.sh: the tests ran over the time limit" >&2; kill $tests) &
   watchdog=$!
   status=0
   wait $tests || status=$?
