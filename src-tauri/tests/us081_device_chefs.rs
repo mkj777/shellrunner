@@ -91,6 +91,11 @@ async fn the_chef_role_goes_on_with_its_conversation_in_another_terminal() {
     .await;
     let listed = h.tool(&next, "approvals", json!({}));
     assert!(!listed.contains("Only"), "{listed}");
+    let given = json!({"approvals": {"A1": "000000"}});
+    let by_new = h.tool(&next, "approve", given.clone());
+    assert!(!by_new.contains("Only the user says yes"), "{by_new}");
+    let by_other = h.tool(&other, "approve", given);
+    assert!(by_other.contains("Only the user says yes"), "{by_other}");
 
     let asked = h.tool(
         &next,

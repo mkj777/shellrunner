@@ -413,10 +413,15 @@ impl Core {
             "approvals.confirm" | "approvals.deny" => {
                 let chef = !by.is_empty() && self.chef() == Some(by.as_str());
                 if method == "approvals.confirm" && !chat {
-                    return Err(
-                        "Only the user says yes: in shellrunner's window, on their phone, or in the Claude desktop app entered as the chat session. The chef cannot approve."
-                            .into(),
-                    );
+                    if !chef {
+                        return Err(
+                            "Only the user says yes: in shellrunner's window, on their phone, or by telling the Claude desktop app entered as the chat session or the chef session. No other agent approves."
+                                .into(),
+                        );
+                    }
+                    let transcript = self.bus.pane(&by).and_then(|p| p.transcript);
+                    let transcript = transcript.unwrap_or_default();
+                    super::approvals::asked_by_user(Path::new(&transcript), &p["checks"])?;
                 }
                 if !chat && !chef {
                     return Err(
@@ -435,13 +440,12 @@ impl Core {
                     return Err("Name the approvals.".into());
                 }
                 if method == "approvals.confirm" {
-                    self.decide(
-                        &ids,
-                        true,
-                        "user through the Claude desktop app",
-                        Some(&p["checks"]),
-                        None,
-                    )
+                    let by = if chat {
+                        "user through the Claude desktop app"
+                    } else {
+                        "user through the chef session"
+                    };
+                    self.decide(&ids, true, by, Some(&p["checks"]), None)
                 } else {
                     let note = p["reason"].as_str().map(str::to_owned);
                     let by = if chat {

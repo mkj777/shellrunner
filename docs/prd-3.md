@@ -44,7 +44,7 @@ this PRD weakens that.
 - The Claude desktop app is connected by itself, the user can see that it works and can disconnect it for good.
 - Every computer has its own chef session; chefs hand each other work, and the yes rule holds on each.
 - Asking to close an agent never wakes it, and a new worktree starts from the current main.
-- No agent can make itself the chef, name itself the chat session or give a yes.
+- No agent can make itself the chef, name itself the chat session or give a yes of its own; the chef session and the desktop app only pass on the user's.
 
 ## 3. Today's settings and what happens to each
 
@@ -280,8 +280,8 @@ app). The user does not want to connect anything by hand, so this is automatic.
 2. The user sees it in the window (Agents tab, top, and a red line in the sidebar), on the phone, or
    hears it from the Claude desktop app.
 3. Yes only from: the window, a paired phone, or the Claude desktop app while it is connected and
-   not disconnected by the user and the host proves its connection. The chef and every other agent can list and deny, never
-   confirm. The app says yes on the user's spoken or written word without a click, by id and the
+   not disconnected by the user and the host proves its connection. The chef session may pass on a yes the user typed to it (the host
+   checks its transcript); it and every other agent never confirm on their own. The app says yes on the user's spoken or written word without a click, by id and the
    check of the listed entry; a changed command or branch refuses it.
 4. The `approvals` tool works for the chef, for the Claude desktop app, and for nobody else. Its
    refusal says what is missing: "This session is not the chef. Ask the user to make it the chef
@@ -647,7 +647,7 @@ question every time.
 | FR-64 | Every computer of the group has at most one chef session of its own: a terminal its host marked on a request from the window, a paired phone or the Claude desktop app |
 | FR-65 | Chef mode is on exactly while a marked terminal runs an agent; there is no switch |
 | FR-66 | The Claude desktop app may list approvals and pass on a yes while it is connected and not disconnected by the user and its connection proves it is the app; there is no switch |
-| FR-67 | No agent in a terminal can mark a chef, enter itself as chat session, rename its way to powers or confirm an approval |
+| FR-67 | No agent in a terminal can mark a chef, enter itself as chat session, rename its way to powers or confirm an approval; only the chef session passes on a yes the user typed to it |
 | FR-68 | A refusal of the approvals tool names the reason and the remedy |
 | FR-69 | `close` and `sleep` treat sleeping agents like waking ones; several close requests become one question |
 | FR-74 | A chef starts and steers agents of its own computer; work for another computer goes to that computer's chef; the gate and the approval run where the agent runs; between computers only chefs talk |
@@ -680,7 +680,7 @@ question every time.
 - Decision 2026-12-16 "an agent can stop, rename and ask to close another one, but only the user closes" and decision 2026-12-18 "an agent closes another one at once only if it started it or is the Claude desktop app, … everyone else asks the user": replaced by US-068 (a chef session closes finished agents a chef session started; the user's own sessions still ask)
 - US-048 and decision 2026-12-13 (closing on Windows always asks): replaced by US-060 and US-061
 - US-053 (Claude desktop app, "Add or Remove" in the general settings): moved and extended by US-071
-- Decision 2026-12-18 "the chef never approves … counts only through the Claude desktop app entered as the chat session": the entering is now the app being connected and not disconnected (US-066); who may say yes does not change
+- Decision 2026-12-18 "the chef never approves … counts only through the Claude desktop app entered as the chat session": the entering is now the app being connected and not disconnected (US-066); since 2026-12-19 the chef session may also pass on the user's typed yes
 - Decisions that name "Settings, Chef" or the chat switch in `architecture.md` (Chef mode section): rewritten when US-064 to US-066 are built
 
 ## 8. Design Considerations
@@ -744,7 +744,7 @@ question every time.
 - No decision line is lost in a merge (check).
 - A task for the Mac reaches the Mac's chef with one call (test).
 - A new worktree is never behind `origin/main` after its start.
-- An agent started in a terminal fails every attempt to mark itself chef or say yes (test).
+- An agent started in a terminal fails every attempt to mark itself chef or say yes (test); the chef session says yes only after a message the user typed (test).
 - `control_agent close` on six sleeping agents gives one question and no error.
 - The Claude desktop app lists agents without any action by the user on Windows and on macOS.
 
