@@ -40,10 +40,19 @@ pub struct Handover {
     restart: bool,
     /// Claude shows a question only the user can answer.
     asks: bool,
+    /// The shell showed its prompt again after the new Claude was started.
+    returned: bool,
     phase: Phase,
 }
 
 impl Handover {
+    /// Notes that the shell is back at its prompt: a Claude started by the handover has ended.
+    pub(super) fn shell_returned(&mut self) {
+        if matches!(self.phase, Phase::Confirm { .. }) {
+            self.returned = true;
+        }
+    }
+
     /// The account being switched to, while shellrunner types into the terminal itself.
     pub(super) fn switching_to(&self) -> Option<&str> {
         let typing = !matches!(self.phase, Phase::Draft { .. } | Phase::Turn { .. });
@@ -612,6 +621,7 @@ impl Core {
                 limit,
                 restart: false,
                 asks: false,
+                returned: false,
                 phase: Phase::Draft {
                     until: now + DRAFT_WAIT,
                 },
@@ -641,6 +651,7 @@ impl Core {
             limit: false,
             restart: true,
             asks: false,
+            returned: false,
             phase: Phase::Draft {
                 until: now + DRAFT_WAIT,
             },
@@ -835,6 +846,13 @@ impl Core {
                 asked,
                 at,
             } => {
+                if handover.returned {
+                    let error = format!(
+                        "Claude ended right after it was started on {}. Its output stays in the terminal.",
+                        self.settings.name_of(&handover.to)
+                    );
+                    return self.end_handover(tab, Some(&error));
+                }
                 if now >= at {
                     let screen = term.screen.screen_text();
                     let selected = screen
@@ -979,7 +997,7 @@ impl Core {
                 Err(e) => return self.end_handover(tab, Some(&e)),
             }
             if !restart {
-                argv.push(prompt);
+                crate::term::push_prompt(&mut argv, prompt);
             }
             ("CLAUDE_CONFIG_DIR", self.config_dir(&to), argv)
         };

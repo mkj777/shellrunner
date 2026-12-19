@@ -854,6 +854,9 @@ impl Core {
         match signal {
             Signal::Cwd(cwd) => {
                 let first = !std::mem::replace(&mut term.ready, true);
+                if let Some(handover) = term.handover.as_mut() {
+                    handover.shell_returned();
+                }
                 let now = bus::now();
                 if self.noted.0 != cwd || now - self.noted.1 > 60.0 {
                     self.noted = (cwd.clone(), now);

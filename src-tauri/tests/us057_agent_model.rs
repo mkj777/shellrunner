@@ -307,6 +307,23 @@ async fn a_lite_agent_gets_only_the_servers_it_needs_and_keeps_them_on_takeover(
         args.contains(&"--resume") && args.contains(&"--strict-mcp-config"),
         "{args:?}"
     );
+    assert!(resumed.get("swallowed").is_none(), "{resumed}");
+    let [.., dashes, prompt] = args.as_slice() else {
+        panic!("{args:?}")
+    };
+    assert_eq!(*dashes, "--", "{args:?}");
+    assert!(prompt.starts_with("[shellrunner] This session continues"));
+    until(&mut c, "the new Claude runs", |s| {
+        s["tabs"][&id]["switching"].is_null()
+    })
+    .await;
+    assert!(
+        h.claude_calls()
+            .iter()
+            .all(|c| c.get("swallowed").is_none()),
+        "{:?}",
+        h.claude_calls()
+    );
 
     let before = h.claude_calls().len();
     h.tool(
