@@ -932,7 +932,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             let done = ask_host(
                 "agents.control",
                 json!({"agent": agent, "action": args["action"], "name": args["name"], "scope": args["scope"], "model": args["model"], "effort": args["effort"],
-                    "caller": if desktop() { "desktop" } else { me.as_str() }}),
+                    "caller": if desktop() { "claude-desktop" } else { me.as_str() }}),
             )?;
             serde_json::to_string_pretty(&done).map_err(|e| e.to_string())
         }
