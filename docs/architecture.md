@@ -412,9 +412,10 @@ Debug builds take these variables for tests: `SHELLRUNNER_DATA`, `SHELLRUNNER_HO
 ## Code review
 
 `.github/workflows/claude-review.yml` reviews pull requests with the official
-`anthropics/claude-code-action` (pinned by SHA). It is advisory and not a required check. When a PR
-is opened, reopened or marked ready, `claude-sonnet-5-5` reviews all of it; on every further push
-`claude-haiku-5-5` reviews only the new diff (`before..after`), or the whole PR after a force push.
+`anthropics/claude-code-action` (pinned by SHA). It is advisory and not a required check.
+Every review runs with `claude-opus-5-5` on high effort: the whole PR when it is opened, reopened or
+marked ready, and on every further push the diff since the last published review, or the whole PR
+after a force push.
 It posts inline comments and one short summary, without signature and without "Fix this" links,
 and skips drafts, bot PRs and PRs from forks. Needs the repository secret `CLAUDE_CODE_OAUTH_TOKEN`
 (`claude setup-token`); without the secret the job
