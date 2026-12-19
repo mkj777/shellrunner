@@ -204,3 +204,5 @@
 - 2026-12-19 Lean terminals are a setting (off by default): `claude` typed in a shellrunner terminal then gets `--strict-mcp-config --mcp-config` with the shellrunner server and the shared ones, unless the command line has its own `--mcp-config`.
 - 2026-12-19 Tool calls forwarded to a shared server wait without a time limit, other requests wait 120 s; a server that exits ends every wait, as its pending requests are dropped.
 - 2026-12-19 `control_agent` can put an agent to sleep (`sleep`) with the same caller rule as `close`; others ask the user in the window.
+- 2026-12-19 An immediate `control_agent` sleep only happens while the agent is idle with no draft, queued prompt, handover or waiting message; otherwise the user is asked, so no input is lost.
+- 2026-12-19 The firewall rule check compares only values from `netsh` (program, port, tailnet range), because netsh prints its labels in the display language of Windows, and reads action, profiles, enabled and direction from `Get-NetFirewallRule`, whose enum names stay English.

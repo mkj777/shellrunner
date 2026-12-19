@@ -17,7 +17,6 @@ pub fn setup_script(program: &Path, port: u16) -> String {
 }
 
 /// Whether the output of `netsh ... show rule` shows the rule for this program, port and tailnet.
-/// Only the values are compared: netsh prints the labels in the display language of Windows.
 pub fn rule_fits(output: &str, program: &Path, port: u16) -> bool {
     let values: Vec<String> = output
         .lines()
@@ -30,29 +29,50 @@ pub fn rule_fits(output: &str, program: &Path, port: u16) -> bool {
         && values.iter().any(|v| v.starts_with(TAILNET))
 }
 
+/// Whether the lines `Action|Profile|Enabled|Direction` of `Get-NetFirewallRule` show an enabled inbound allow rule for every profile.
+pub fn rule_allows(shown: &str) -> bool {
+    shown.lines().any(|l| {
+        let f: Vec<&str> = l.trim().split('|').collect();
+        f.len() == 4
+            && f[0] == "Allow"
+            && (f[1] == "Any"
+                || ["Domain", "Private", "Public"]
+                    .iter()
+                    .all(|p| f[1].contains(p)))
+            && f[2] == "True"
+            && f[3] == "Inbound"
+    })
+}
+
 #[cfg(windows)]
-fn netsh(args: &[&str]) -> Option<String> {
-    use std::os::windows::process::CommandExt;
-    let out = std::process::Command::new("netsh")
-        .args(args)
-        .creation_flags(0x0800_0000)
-        .output()
-        .ok()?;
+fn output_of(program: &str, args: &[&str]) -> Option<String> {
+    let out = crate::proc::command(program).args(args).output().ok()?;
     Some(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// Creates the rule once through a UAC prompt; later starts find it and ask nothing.
 #[cfg(windows)]
 pub fn ensure(program: &Path, port: u16) {
-    use std::os::windows::process::CommandExt;
     use std::sync::atomic::{AtomicBool, Ordering};
     static ASKED: AtomicBool = AtomicBool::new(false);
     if cfg!(debug_assertions) || crate::paths::is_isolated() {
         return;
     }
     let name = format!("name={RULE}");
-    let shown = netsh(&["advfirewall", "firewall", "show", "rule", &name, "verbose"]);
-    if shown.is_some_and(|s| rule_fits(&s, program, port)) || ASKED.swap(true, Ordering::SeqCst) {
+    let shown = output_of(
+        "netsh",
+        &["advfirewall", "firewall", "show", "rule", &name, "verbose"],
+    );
+    let query = format!(
+        "Get-NetFirewallRule -DisplayName '{RULE}' -ErrorAction SilentlyContinue | ForEach-Object {{ \"$($_.Action)|$($_.Profile)|$($_.Enabled)|$($_.Direction)\" }}"
+    );
+    let allowed = output_of(
+        "powershell.exe",
+        &["-NoProfile", "-NonInteractive", "-Command", &query],
+    );
+    let fits = shown.is_some_and(|s| rule_fits(&s, program, port))
+        && allowed.is_some_and(|a| rule_allows(&a));
+    if fits || ASKED.swap(true, Ordering::SeqCst) {
         return;
     }
     let script = setup_script(program, port).replace('"', "\\\"");
@@ -60,9 +80,8 @@ pub fn ensure(program: &Path, port: u16) {
         "Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-Command',\"{}\"",
         script.replace('"', "`\"")
     );
-    let _ = std::process::Command::new("powershell.exe")
+    let _ = crate::proc::command("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command", &outer])
-        .creation_flags(0x0800_0000)
         .status();
 }
 
@@ -78,6 +97,16 @@ mod tests {
         assert!(s.contains("remoteip=100.64.0.0/10"));
         assert!(s.contains("profile=any"));
         assert!(s.find("delete rule").unwrap() < s.find("add rule").unwrap());
+    }
+
+    #[test]
+    fn only_an_enabled_inbound_allow_rule_for_every_profile_counts() {
+        assert!(rule_allows("Allow|Any|True|Inbound\n"));
+        assert!(rule_allows("Allow|Domain, Private, Public|True|Inbound\n"));
+        assert!(!rule_allows("Block|Any|True|Inbound\n"));
+        assert!(!rule_allows("Allow|Private|True|Inbound\n"));
+        assert!(!rule_allows("Allow|Any|False|Inbound\n"));
+        assert!(!rule_allows(""));
     }
 
     #[test]
