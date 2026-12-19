@@ -29,7 +29,7 @@ what was named:
   worktree from `start_agent` once started from the old local state of the main folder, 97 commits
   behind `origin/main`.
 
-The one fact that stays as it is: **a pull request, a merge, a tag, a release, deleting data, money,
+The one fact that stays as it is: **a merge, a tag, a release, deleting data, money,
 credentials and rights, and mails, applications or posts need a real yes of the user.** No flow in
 this PRD weakens that.
 
@@ -274,7 +274,7 @@ app). The user does not want to connect anything by hand, so this is automatic.
    chef exists talks to it. Approvals can be listed and passed on by the app without a switch
    (flow 4.9).
 
-### 4.9 An approval for a pull request or release
+### 4.9 An approval for a merge or release
 
 1. An agent hits the gate or calls `request_approval`. The entry waits, as now.
 2. The user sees it in the window (Agents tab, top, and a red line in the sidebar), on the phone, or
@@ -564,7 +564,7 @@ question every time.
 - [ ] Verified in the app
 
 #### US-074: The chef sessions of two computers work together
-**Description:** As a user, I want the chef on this computer to give work to the MacBook's chef, which starts and steers it there, with every pull request there still needing my yes.
+**Description:** As a user, I want the chef on this computer to give work to the MacBook's chef, which starts and steers it there, with every merge there still needing my yes.
 
 **Needs:** US-064.
 

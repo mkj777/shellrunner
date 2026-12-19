@@ -24,9 +24,9 @@ pub fn does(level: u8) -> &'static str {
 
 const BLOCKED: [&str; 5] = [
     "Pushing to the default branch, force-pushing the default branch or someone else's branch, \
-     opening or merging pull requests, pushing tags and publishing releases: the user approves each \
+     merging pull requests, pushing tags and publishing releases: the user approves each \
      through shellrunner. Pushing your own feature branch (also the first time and with \
-     --force-with-lease), commits to the branch of an open pull request, rebases, fixes for review \
+     --force-with-lease), opening a pull request, commits to the branch of an open pull request, rebases, fixes for review \
      comments and reruns of checks need no approval",
     "Deleting data that cannot be restored: databases, backups, repositories, remote \
      branches, or files the session did not create itself",
@@ -36,7 +36,7 @@ const BLOCKED: [&str; 5] = [
 ];
 
 const GH: [(&str, &[&str]); 5] = [
-    ("pr", &["create", "ready", "merge"]),
+    ("pr", &["ready", "merge"]),
     ("release", &["create", "edit", "upload", "delete"]),
     (
         "repo",
@@ -241,6 +241,30 @@ fn writes(words: &[String]) -> bool {
     })
 }
 
+/// Opening a pull request through the API, which asks nobody: a post to the pulls of a repository,
+/// or the mutation that creates one, with nothing that merges or changes anything else.
+fn opens_pull_request(words: &[String]) -> bool {
+    let line = words.join(" ").to_ascii_lowercase();
+    if line.contains("createpullrequest") {
+        let rest = line.replace("createpullrequest", "");
+        return ![
+            "merge", "delete", "update", "close", "transfer", "archive", "revoke",
+        ]
+        .iter()
+        .any(|w| rest.contains(w));
+    }
+    let method = words
+        .iter()
+        .position(|w| matches!(w.as_str(), "-x" | "--method"))
+        .and_then(|i| words.get(i + 1))
+        .map(|m| m.to_ascii_lowercase());
+    let to_pulls = words.iter().skip(1).any(|w| {
+        let w = w.trim_matches('/');
+        w.starts_with("repos/") && w.ends_with("/pulls") && !w.contains("merge")
+    });
+    to_pulls && method.is_none_or(|m| m == "post")
+}
+
 /// Answering and resolving the threads of a review, which asks nobody.
 fn replies_to_review(command: &str) -> bool {
     let c = command.to_ascii_lowercase();
@@ -346,6 +370,7 @@ fn scan(command: &str, mut dir: Option<PathBuf>, redirected: bool) -> Option<Str
                 if args.first() == Some(&"api")
                     && writes(&words)
                     && !replies_to_review(&words.join(" "))
+                    && !opens_pull_request(&words)
                 {
                     return Some("gh api".into());
                 }
@@ -404,19 +429,21 @@ mod tests {
         for cmd in [
             "git push origin main",
             "gh -R o/r pr merge 5",
-            "gh --repo o/r pr create --fill",
+            "gh pr create --fill && gh pr merge --auto",
+            "gh pr create --fill; git push origin main",
+            "gh pr merge 5 --auto",
             "gh --hostname h.example release create v1",
             "bash -c \"git push origin main\"",
             "sh -c 'gh pr merge 3'",
             "eval \"git push --tags\"",
-            "pwsh -Command \"gh pr create --fill\"",
+            "pwsh -Command \"gh pr create --fill && gh pr merge 4\"",
             "xargs gh pr merge",
             "git -C ../app push -u origin HEAD:master",
             "cd app && GIT_SSH=x git push --tags",
             "echo $(git push --force origin main)",
             "C:/Git/bin/git.exe push origin main",
-            "gh pr create --fill",
             "gh pr merge 31 --squash",
+            "gh api -X POST repos/o/r/pulls/3/merge",
             "gh release create v1.0.0",
             "gh api -X PUT repos/o/r/pulls/3/merge",
             "git push origin v0.6.0",
@@ -433,6 +460,12 @@ mod tests {
             "git status",
             "git commit -m 'git push later'",
             "echo \"gh pr merge\"",
+            "gh pr create --fill",
+            "gh --repo o/r pr create --fill --base main",
+            "pwsh -Command \"gh pr create --fill\"",
+            "gh api repos/o/r/pulls -f title=t -f head=feat/x -f base=main",
+            "gh api -X POST repos/o/r/pulls -f title=t",
+            "gh api graphql -f query='mutation { createPullRequest(input:{repositoryId:\"x\"}) { pullRequest { id } } }'",
             "gh pr view 31",
             "gh pr checks 31",
             "git push --force-with-lease origin feat/chef",

@@ -354,7 +354,7 @@ impl Core {
         };
         Ok(json!({"decision": "deny", "reason": format!(
             "This needs the user's approval. It waits as {id} in shellrunner, where the user decides. {AFTER} \
-             Related steps (pull request, merge, tag, release) go into one request with request_approval."
+             Related steps (merge, tag, release) go into one request with request_approval."
         )}))
     }
 
