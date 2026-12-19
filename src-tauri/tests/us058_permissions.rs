@@ -250,3 +250,98 @@ async fn the_desktop_app_approves_a_dialog_by_voice() {
     let answer = String::from_utf8_lossy(&waits.wait_with_output().unwrap().stdout).into_owned();
     assert_eq!(out(&answer)["decision"]["behavior"], "allow", "{answer}");
 }
+
+#[tokio::test]
+async fn only_a_yes_the_user_typed_to_the_chef_answers_a_dialog_or_a_block() {
+    let (h, mut c, tab) = setup().await;
+    let chef = claude(&h, &mut c).await;
+    c.request("chef.set", json!({"tab": chef, "on": true}))
+        .await
+        .unwrap();
+    type_line(&mut c, &tab, "dialog").await;
+    expect_text(&mut c, &tab, "Do you want to proceed?").await;
+    let waits = h.helper_child(
+        &["hook"],
+        &tab,
+        &hook("PermissionRequest", "git push --force", json!({})),
+    );
+    let blocked = h.helper_child(
+        &["hook"],
+        &tab,
+        &denied("git push -f origin main", "Force push"),
+    );
+    until(&mut c, "both listed", |s| {
+        listed(s, "A1")["state"] == "open" && listed(s, "A2")["state"] == "open"
+    })
+    .await;
+    let seen: Value = serde_json::from_str(&h.tool(&chef, "approvals", json!({}))).unwrap();
+    let check = |id: &str| -> Value {
+        seen["open"]
+            .as_array()
+            .and_then(|o| o.iter().find(|e| e["id"] == id))
+            .map(|e| e["check"].clone())
+            .unwrap_or_else(|| panic!("{id} not listed to the chef: {seen}"))
+    };
+    let given = json!({"A1": check("A1"), "A2": check("A2")});
+
+    let by_agent = h.tool(&tab, "approve", json!({"approvals": given}));
+    assert!(by_agent.contains("Only"), "{by_agent}");
+
+    let transcript = h.work().join("chef.jsonl");
+    let named = json!({"hook_event_name": "Notification", "session_id": "chef",
+        "transcript_path": transcript})
+    .to_string();
+    let call = json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1",
+        "name": "mcp__shellrunner__approve", "input": {"approvals": given}}]}});
+    let words = |origin: &str| json!({"type": "user", "origin": {"kind": origin}, "message": {"content": "approve both"}});
+    let yes = |origin: &str, own: bool| -> String {
+        let mut said = String::new();
+        for _ in 0..5 {
+            let lines = if own {
+                format!("{}\n{call}\n", words(origin))
+            } else {
+                format!("{}\n", words(origin))
+            };
+            std::fs::write(&transcript, format!("{}\n", words(origin))).unwrap();
+            h.helper(&["hook"], &chef, &named);
+            let (file, late) = (transcript.clone(), lines);
+            let writer = std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(1200));
+                std::fs::write(file, late).unwrap();
+            });
+            said = h.tool(&chef, "approve", json!({"approvals": given}));
+            writer.join().unwrap();
+            if !said.contains("Nothing was approved") || !own {
+                break;
+            }
+        }
+        said
+    };
+    for (what, said) in [
+        ("a peer's words", yes("peer", true)),
+        ("a subagent's call", yes("human", false)),
+    ] {
+        assert!(!said.contains("A1"), "{what}: {said}");
+        assert_eq!(
+            listed(&state(&mut c).await, "A1")["state"],
+            "open",
+            "{what}"
+        );
+        assert_eq!(
+            listed(&state(&mut c).await, "A2")["state"],
+            "open",
+            "{what}"
+        );
+    }
+
+    let typed = yes("human", true);
+    assert!(typed.contains("A1") && typed.contains("A2"), "{typed}");
+    let s = until(&mut c, "both answered", |s| {
+        listed(s, "A1")["state"] != "open" && listed(s, "A2")["state"] != "open"
+    })
+    .await;
+    assert_eq!(listed(&s, "A2")["by"], "user through the chef session");
+    let answer = String::from_utf8_lossy(&waits.wait_with_output().unwrap().stdout).into_owned();
+    assert_eq!(out(&answer)["decision"]["behavior"], "allow", "{answer}");
+    woke(blocked);
+}
