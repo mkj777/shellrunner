@@ -13,6 +13,23 @@ use tokio::sync::oneshot;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_BODY: usize = 8 << 20;
 
+/// Writes a file that only the user can read, since the shared servers' secret is in it.
+pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        options.mode(0o600);
+        let mut file = options.open(path)?;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        return file.write_all(text.as_bytes());
+    }
+    #[cfg(not(unix))]
+    options.open(path)?.write_all(text.as_bytes())
+}
+
 fn split_spec(spec: &str) -> (&str, Option<&str>) {
     match spec.rfind('@').filter(|&i| i > 0) {
         Some(i) => (&spec[..i], Some(&spec[i + 1..])),
@@ -160,7 +177,7 @@ struct Shared {
     next: AtomicU64,
     alive: AtomicBool,
     hello: OnceLock<Value>,
-    _process: tokio::process::Child,
+    process: Mutex<tokio::process::Child>,
 }
 
 fn start_process(def: &Def) -> std::io::Result<tokio::process::Child> {
@@ -195,7 +212,7 @@ impl Shared {
             next: AtomicU64::new(1),
             alive: AtomicBool::new(true),
             hello: OnceLock::new(),
-            _process: process,
+            process: Mutex::new(process),
         });
         let reader = shared.clone();
         tokio::spawn(async move {
@@ -230,11 +247,20 @@ impl Shared {
                 "initialize",
                 json!({"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "shellrunner", "version": env!("CARGO_PKG_VERSION")}}),
             )
-            .await?;
-        let _ = shared.hello.set(hello);
-        shared
-            .send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
-            .await?;
+            .await;
+        let started = match hello {
+            Ok(hello) => {
+                let _ = shared.hello.set(hello);
+                shared
+                    .send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+                    .await
+            }
+            Err(e) => Err(e),
+        };
+        if let Err(e) = started {
+            shared.stop();
+            return Err(e);
+        }
         Ok(shared)
     }
 
@@ -275,6 +301,13 @@ impl Shared {
         }
     }
 
+    fn stop(&self) {
+        self.alive.store(false, Ordering::SeqCst);
+        if let Ok(mut process) = self.process.lock() {
+            let _ = process.start_kill();
+        }
+    }
+
     fn forget(&self, id: u64) {
         if let Ok(mut pending) = self.pending.lock() {
             pending.remove(&id);
@@ -310,10 +343,12 @@ async fn handle(shared: &Shared, mut message: Value) -> Option<Value> {
     }
 }
 
+type Slot = Arc<tokio::sync::Mutex<Option<Arc<Shared>>>>;
+
 struct Hub {
     runtime: tokio::runtime::Handle,
     defs: Mutex<HashMap<String, Def>>,
-    running: tokio::sync::Mutex<HashMap<String, Arc<Shared>>>,
+    running: Mutex<HashMap<String, Slot>>,
     endpoint: OnceLock<Result<(u16, String), String>>,
 }
 
@@ -324,7 +359,7 @@ pub fn init(runtime: tokio::runtime::Handle) {
     let _ = HUB.set(Arc::new(Hub {
         runtime,
         defs: Mutex::new(HashMap::new()),
-        running: tokio::sync::Mutex::new(HashMap::new()),
+        running: Mutex::new(HashMap::new()),
         endpoint: OnceLock::new(),
     }));
 }
@@ -356,7 +391,7 @@ impl Hub {
                 listener.set_nonblocking(true).map_err(|e| e.to_string())?;
                 let port = listener.local_addr().map_err(|e| e.to_string())?.port();
                 let _ = std::fs::create_dir_all(file.parent().unwrap_or(file));
-                let _ = std::fs::write(file, json!({"port": port, "token": secret}).to_string());
+                let _ = write_private(file, &json!({"port": port, "token": secret}).to_string());
                 let hub = self.clone();
                 let secret_for_serve = secret.clone();
                 self.runtime.spawn(async move {
@@ -376,8 +411,15 @@ impl Hub {
     }
 
     async fn shared(&self, name: &str) -> Result<Arc<Shared>, String> {
-        let mut running = self.running.lock().await;
-        if let Some(found) = running.get(name).filter(|s| s.alive.load(Ordering::SeqCst)) {
+        let slot = self
+            .running
+            .lock()
+            .map_err(|e| e.to_string())?
+            .entry(name.to_string())
+            .or_default()
+            .clone();
+        let mut slot = slot.lock().await;
+        if let Some(found) = slot.as_ref().filter(|s| s.alive.load(Ordering::SeqCst)) {
             return Ok(found.clone());
         }
         let def = self
@@ -387,7 +429,7 @@ impl Hub {
             .and_then(|d| d.get(name).cloned())
             .ok_or_else(|| format!("No shared server {name:?}"))?;
         let started = Shared::start(&def).await?;
-        running.insert(name.to_string(), started.clone());
+        *slot = Some(started.clone());
         Ok(started)
     }
 }
@@ -559,7 +601,7 @@ pub fn terminal_config(account: &str, shared: &[String]) -> Result<PathBuf, Stri
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect();
     let file = dir.join(format!("terminal{safe}.json"));
-    std::fs::write(&file, servers.to_string()).map_err(|e| e.to_string())?;
+    write_private(&file, &servers.to_string()).map_err(|e| e.to_string())?;
     Ok(file)
 }
 
@@ -736,7 +778,7 @@ require("readline").createInterface({ input: process.stdin }).on("line", (l) => 
         let hub = Arc::new(Hub {
             runtime: runtime.handle().clone(),
             defs: Mutex::new(HashMap::new()),
-            running: tokio::sync::Mutex::new(HashMap::new()),
+            running: Mutex::new(HashMap::new()),
             endpoint: OnceLock::new(),
         });
         hub.defs.lock().unwrap().insert(

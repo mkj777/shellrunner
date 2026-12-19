@@ -679,7 +679,7 @@ impl Core {
                 .join("mcp")
                 .join(format!("{tab}.json"));
             std::fs::create_dir_all(file.parent().unwrap_or(&file)).map_err(|e| e.to_string())?;
-            std::fs::write(&file, servers.to_string()).map_err(|e| e.to_string())?;
+            crate::mcp::write_private(&file, &servers.to_string()).map_err(|e| e.to_string())?;
             pane.mcp_config = Some(file.to_string_lossy().into_owned());
             pane.tools = Some(tools.join(",")).filter(|t| !t.is_empty());
         }
@@ -717,13 +717,6 @@ impl Core {
             .terms
             .get_mut(&tab)
             .ok_or("The terminal did not start")?;
-        let line = if lite {
-            line
-        } else if cfg!(windows) {
-            format!("Remove-Item Env:SHELLRUNNER_MCP_CONFIG -ErrorAction Ignore; {line}")
-        } else {
-            format!("unset SHELLRUNNER_MCP_CONFIG; {line}")
-        };
         term.write(&line);
         term.enters.push(bus::now() + 0.2);
         let mut started = json!({"id": tab, "computer": here});

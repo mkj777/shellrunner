@@ -52,7 +52,7 @@ function global:prompt {
 }
 function global:claude {
   $program = (Get-Command claude -CommandType Application,ExternalScript | Select-Object -First 1).Source
-  if ($env:SHELLRUNNER_MCP_CONFIG -and (Test-Path -LiteralPath $env:SHELLRUNNER_MCP_CONFIG) -and -not ($args -contains '--mcp-config')) {
+  if ($env:SHELLRUNNER_MCP_CONFIG -and (Test-Path -LiteralPath $env:SHELLRUNNER_MCP_CONFIG) -and -not ($args | Where-Object { $_ -like '--mcp-config*' })) {
     & $program --strict-mcp-config --mcp-config $env:SHELLRUNNER_MCP_CONFIG @args
   } else {
     & $program @args
@@ -111,7 +111,7 @@ add-zsh-hook precmd _shellrunner_cwd
 add-zsh-hook precmd _shellrunner_restore
 add-zsh-hook preexec _shellrunner_zsh
 claude() {
-  if [[ -n "$SHELLRUNNER_MCP_CONFIG" && -f "$SHELLRUNNER_MCP_CONFIG" && " $* " != *" --mcp-config "* ]]; then
+  if [[ -n "$SHELLRUNNER_MCP_CONFIG" && -f "$SHELLRUNNER_MCP_CONFIG" && " $* " != *" --mcp-config"* ]]; then
     command claude --strict-mcp-config --mcp-config "$SHELLRUNNER_MCP_CONFIG" "$@"
   else
     command claude "$@"
@@ -326,6 +326,9 @@ pub fn command_line(
             Some(v) => out.push_str(&format!("$env:{var} = {}; ", q(v))),
             None => out.push_str(&format!("Remove-Item Env:{var} -ErrorAction Ignore; ")),
         }
+        if program == "claude" {
+            out.push_str("Remove-Item Env:SHELLRUNNER_MCP_CONFIG -ErrorAction Ignore; ");
+        }
         out.push_str(program);
         for a in args {
             out.push(' ');
@@ -344,6 +347,9 @@ pub fn command_line(
                 out.push_str(&format!("export {} && ", set.join(" ")));
             }
             None => out.push_str(&format!("unset {} && ", vars.collect::<Vec<_>>().join(" "))),
+        }
+        if program == "claude" {
+            out.push_str("unset SHELLRUNNER_MCP_CONFIG && ");
         }
         out.push_str(program);
         for a in args {
@@ -377,12 +383,14 @@ mod tests {
                 Some("/Users/m/.claude2"),
                 &argv()
             ),
-            r#"cd '/Users/m/p q' && export CLAUDE_CONFIG_DIR='/Users/m/.claude2' SHELLRUNNER_ACCOUNT='/Users/m/.claude2' && claude '--resume' 'abc-123' 'it'\''s "done" next'"#
+            r#"cd '/Users/m/p q' && export CLAUDE_CONFIG_DIR='/Users/m/.claude2' SHELLRUNNER_ACCOUNT='/Users/m/.claude2' && unset SHELLRUNNER_MCP_CONFIG && claude '--resume' 'abc-123' 'it'\''s "done" next'"#
         );
         let cleared = command_line(false, None, "CODEX_HOME", None, &argv());
-        assert!(cleared.starts_with("unset CODEX_HOME && claude"));
+        assert!(cleared.starts_with("unset CODEX_HOME && unset SHELLRUNNER_MCP_CONFIG && claude"));
         let default = command_line(false, None, "CLAUDE_CONFIG_DIR", None, &argv());
-        assert!(default.starts_with("unset CLAUDE_CONFIG_DIR SHELLRUNNER_ACCOUNT && claude"));
+        assert!(default.starts_with(
+            "unset CLAUDE_CONFIG_DIR SHELLRUNNER_ACCOUNT && unset SHELLRUNNER_MCP_CONFIG && claude"
+        ));
     }
 
     #[test]
@@ -395,10 +403,10 @@ mod tests {
                 Some(r"C:\Users\m\.claude2"),
                 &argv()
             ),
-            r"Set-Location -LiteralPath 'C:\p' -ErrorAction Stop; $env:CLAUDE_CONFIG_DIR = 'C:\Users\m\.claude2'; claude '--resume' 'abc-123' 'it''s ''done'' next'"
+            r"Set-Location -LiteralPath 'C:\p' -ErrorAction Stop; $env:CLAUDE_CONFIG_DIR = 'C:\Users\m\.claude2'; Remove-Item Env:SHELLRUNNER_MCP_CONFIG -ErrorAction Ignore; claude '--resume' 'abc-123' 'it''s ''done'' next'"
         );
         assert!(command_line(true, None, "CODEX_HOME", None, &argv())
-            .starts_with("Remove-Item Env:CODEX_HOME -ErrorAction Ignore; claude"));
+            .starts_with("Remove-Item Env:CODEX_HOME -ErrorAction Ignore; Remove-Item Env:SHELLRUNNER_MCP_CONFIG -ErrorAction Ignore; claude"));
     }
 
     #[test]
