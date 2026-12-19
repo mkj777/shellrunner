@@ -818,9 +818,10 @@ fn apply(allow_tools: bool) -> Vec<String> {
     log
 }
 
-/// The data folders the Claude desktop app may use on Windows, and the package folder an earlier
-/// shellrunner wrote to by mistake: the packaged app keeps its real data in `Claude-Data`, the
-/// plain install in `%APPDATA%\Claude`.
+/// The data folders the Claude desktop app may use on Windows, and the package folders that only
+/// may hold an old entry. The packaged app keeps its data in `Claude-Data`, the plain install in
+/// `%APPDATA%\Claude`; a package folder counts as a data folder only where the app wrote its
+/// own `config.json`.
 fn windows_desktop_folders(
     local: Option<PathBuf>,
     roaming: Option<PathBuf>,
@@ -841,7 +842,12 @@ fn windows_desktop_folders(
             .flatten()
         {
             if e.file_name().to_string_lossy().starts_with("Claude_") {
-                stale.push(e.path().join("LocalCache").join("Roaming").join("Claude"));
+                let folder = e.path().join("LocalCache").join("Roaming").join("Claude");
+                if folder.join("config.json").is_file() {
+                    real.push(folder);
+                } else {
+                    stale.push(folder);
+                }
             }
         }
     }
@@ -925,9 +931,9 @@ pub fn desktop_set(add: bool) -> Result<(), String> {
         return Err(DEV.into());
     }
     let (active, others) = desktop_folders();
-    let Some(active) = active else {
+    if active.is_none() && add {
         return Err("The Claude desktop app is not installed".into());
-    };
+    }
     let helper = helper_path();
     if add {
         copy_program(&helper)?;
@@ -936,7 +942,7 @@ pub fn desktop_set(add: bool) -> Result<(), String> {
         }
     }
     let want = json!({"command": helper.to_string_lossy(), "args": ["agent", "mcp"], "env": {"SHELLRUNNER_DESKTOP": "1"}});
-    apply_desktop(&active, &others, add, &want)
+    apply_desktop(active.as_deref(), &others, add, &want)
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
@@ -948,15 +954,27 @@ fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 /// Takes the entry out of the other folders first, skipping a broken file or the active file there.
-/// Then sets or removes it in the active folder, where a failure is reported.
-fn apply_desktop(active: &Path, others: &[PathBuf], add: bool, want: &Value) -> Result<(), String> {
-    let active_file = config_file(active);
+/// Then sets or removes it in the active folder, where a failure is reported. Without an active
+/// folder, adding fails and removing only cleans the others.
+fn apply_desktop(
+    active: Option<&Path>,
+    others: &[PathBuf],
+    add: bool,
+    want: &Value,
+) -> Result<(), String> {
+    if active.is_none() && add {
+        return Err("The Claude desktop app is not installed".into());
+    }
+    let active_file = active.map(config_file);
     for dir in others {
         let file = config_file(dir);
-        if !same_file(&file, &active_file) {
+        if !active_file.as_ref().is_some_and(|a| same_file(&file, a)) {
             let _ = update_obj(&file, false, remove_entry);
         }
     }
+    let Some(active_file) = active_file else {
+        return Ok(());
+    };
     update_obj(&active_file, add, |v| {
         if add {
             set_entry(v, want)
@@ -1112,7 +1130,11 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(50));
         std::fs::write(store.join("config.json"), "{}").unwrap();
         let (real, stale) = windows_desktop_folders(Some(local.clone()), Some(roaming.clone()));
-        assert_eq!(stale, vec![package]);
+        assert_eq!(stale, vec![package.clone()]);
+        std::fs::write(package.join("config.json"), "{}").unwrap();
+        let (with, without) = windows_desktop_folders(Some(local.clone()), Some(roaming.clone()));
+        assert!(with.contains(&package) && without.is_empty());
+        std::fs::remove_file(package.join("config.json")).unwrap();
         assert!(real.contains(&store) && real.contains(&plain));
         assert_eq!(latest_folder(real), Some(store));
         let (real, _) = windows_desktop_folders(Some(root.join("none")), Some(root.join("none")));
@@ -1147,13 +1169,13 @@ mod tests {
         let old = desktop_folder(&root, "old", Some(entry));
         let empty = desktop_folder(&root, "empty", None);
         let want = json!({"command": "new"});
-        apply_desktop(&active, &[old.clone(), empty.clone()], true, &want).unwrap();
+        apply_desktop(Some(&active), &[old.clone(), empty.clone()], true, &want).unwrap();
         assert_eq!(desktop_entries(&active)["shellrunner"], want);
         assert_eq!(desktop_entries(&active)["other"]["command"], "o");
         assert!(desktop_entries(&old).get("shellrunner").is_none());
         assert_eq!(desktop_entries(&old)["other"]["command"], "o");
         assert!(!config_file(&empty).exists());
-        apply_desktop(&active, &[old.clone(), empty.clone()], false, &want).unwrap();
+        apply_desktop(Some(&active), &[old.clone(), empty.clone()], false, &want).unwrap();
         assert!(desktop_entries(&active).get("shellrunner").is_none());
         assert_eq!(desktop_entries(&active)["other"]["command"], "o");
         assert!(!config_file(&empty).exists());
@@ -1167,7 +1189,7 @@ mod tests {
         let active = desktop_folder(&root, "active", Some("{}"));
         let want = json!({"command": "new"});
         apply_desktop(
-            &active,
+            Some(&active),
             &[active.clone(), root.join("active").join(".")],
             true,
             &want,
@@ -1180,7 +1202,7 @@ mod tests {
         #[cfg(unix)]
         let linked = std::os::unix::fs::symlink(&active, &link).is_ok();
         if linked {
-            apply_desktop(&active, &[link], true, &want).unwrap();
+            apply_desktop(Some(&active), &[link], true, &want).unwrap();
             assert_eq!(desktop_entries(&active)["shellrunner"], want);
         }
         let _ = std::fs::remove_dir_all(&root);
@@ -1196,7 +1218,7 @@ mod tests {
         let old = desktop_folder(&root, "old", Some(entry));
         let want = json!({"command": "new"});
         for add in [true, false] {
-            apply_desktop(&active, &[broken.clone(), old.clone()], add, &want).unwrap();
+            apply_desktop(Some(&active), &[broken.clone(), old.clone()], add, &want).unwrap();
             assert_eq!(
                 std::fs::read_to_string(config_file(&broken)).unwrap(),
                 "{ not json"
@@ -1204,11 +1226,29 @@ mod tests {
             assert!(desktop_entries(&old).get("shellrunner").is_none());
         }
         let bad_active = desktop_folder(&root, "bad-active", Some("{ not json"));
-        assert!(apply_desktop(&bad_active, &[old], true, &want).is_err());
+        assert!(apply_desktop(Some(&bad_active), &[old], true, &want).is_err());
         assert_eq!(
             std::fs::read_to_string(config_file(&bad_active)).unwrap(),
             "{ not json"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn without_an_active_folder_removing_cleans_the_old_ones_and_adding_fails() {
+        let root = std::env::temp_dir().join(format!("sr-desktop-none-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let entry =
+            r#"{"mcpServers": {"shellrunner": {"command": "x"}, "other": {"command": "o"}}}"#;
+        let old = desktop_folder(&root, "old", Some(entry));
+        let empty = desktop_folder(&root, "empty", None);
+        let want = json!({"command": "new"});
+        assert!(apply_desktop(None, &[old.clone(), empty.clone()], true, &want).is_err());
+        assert_eq!(desktop_entries(&old)["shellrunner"]["command"], "x");
+        apply_desktop(None, &[old.clone(), empty.clone()], false, &want).unwrap();
+        assert!(desktop_entries(&old).get("shellrunner").is_none());
+        assert_eq!(desktop_entries(&old)["other"]["command"], "o");
+        assert!(!config_file(&empty).exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 

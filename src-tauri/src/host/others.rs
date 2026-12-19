@@ -174,7 +174,7 @@ impl Core {
             serde_json::from_value(claimed.clone()).map_err(|_| "No message".to_string())?;
         let text = plain(&claimed.text, 5 * LONGEST);
         let Some(pane) = self.caller(client, &claimed.from) else {
-            if claimed.from == DESKTOP {
+            if self.is_desktop(client, &claimed.from) {
                 return Ok(Message {
                     from: DESKTOP.into(),
                     from_account: "Claude desktop app".into(),
@@ -241,6 +241,15 @@ impl Core {
                     return self.answer(client, request, Err(e));
                 }
             }
+        }
+        if request["method"] == "agents.control" {
+            let claimed = request["params"]["caller"].as_str().unwrap_or("");
+            let caller = if self.is_desktop(client, claimed) {
+                "desktop".to_string()
+            } else {
+                self.caller(client, claimed).unwrap_or_default()
+            };
+            request["params"]["caller"] = json!(caller);
         }
         let params = request["params"].clone();
         match request["method"].as_str() {
@@ -577,8 +586,8 @@ impl Core {
         }
     }
 
-    /// Whether the caller, named by the helper from its process chain, may close `tab` without
-    /// asking the user: the Claude desktop app, or the agent that started it.
+    /// Whether the caller, as the host found it, may close `tab` without asking the user: the
+    /// Claude desktop app, or the agent that started it.
     fn may_close_at_once(&self, tab: &str, params: &Value) -> bool {
         match params["caller"].as_str().unwrap_or("") {
             "" => false,
