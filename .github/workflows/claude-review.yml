@@ -146,10 +146,13 @@ jobs:
           }
           if [ "$REVIEW_OUTCOME" != "success" ]; then
             elapsed=$(( $(date +%s) - ${STARTED:-0} ))
-            if [ -f "$EXECUTION_FILE" ] && grep -qiE 'usage limit|rate.?limit|limit reached|quota|overloaded|credit balance|"status": *429' "$EXECUTION_FILE"; then
-              not_run limit
-            elif [ -f "$EXECUTION_FILE" ] && grep -q 'error_max_turns' "$EXECUTION_FILE"; then
+            # Only the final message counts, the rest of the file is what the model read.
+            last=$(jq -c 'if type == "array" then last else . end | select(.type == "result")' "$EXECUTION_FILE" 2>/dev/null || true)
+            if [ "$(jq -r '.subtype // ""' <<< "${last:-null}")" = "error_max_turns" ]; then
               not_run turns
+            elif jq -r '[.result, .error, .errors] | tostring' <<< "${last:-null}" \
+              | grep -qiE 'usage limit|rate.?limit|limit reached|hit your .*limit|quota|overloaded|credit balance|\b429\b'; then
+              not_run limit
             elif [ "$elapsed" -ge 1440 ]; then
               not_run timeout
             fi
@@ -164,7 +167,7 @@ jobs:
             and (.findings | all(.[]; (.severity == "blocker" or .severity == "minor") and (.path | type == "string")))' \
             <<< "$RESULT" > /dev/null || not_run invalid-result
 
-          prefix="r$GITHUB_RUN_ID"
+          prefix="r$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           [ "$MODE" = "answers" ] && RESULT=$(jq '.findings = []' <<< "$RESULT")
           jq --slurpfile open .claude-review/open.json --arg sha "$HEAD" --arg prefix "$prefix" '
             def clean: gsub("<!--|-->"; "") | gsub("@"; "@\u200b") | .[0:2000];
