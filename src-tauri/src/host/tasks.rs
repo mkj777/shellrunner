@@ -2,12 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
 
 use super::approvals::{asked_by_user, text, Unproven, PROMPT};
+use super::github::{open_pull_request, Watch};
 use super::{state_file, Core, Msg};
 use crate::bus::{self, Message};
 use crate::levels;
@@ -70,7 +69,7 @@ pub(crate) const KINDS: [Kind; 4] = [
     },
 ];
 
-fn kind(name: &str) -> Option<&'static Kind> {
+pub(super) fn kind(name: &str) -> Option<&'static Kind> {
     KINDS.iter().find(|k| k.name == name)
 }
 
@@ -94,7 +93,7 @@ pub(crate) fn kinds_text() -> String {
 pub struct Question {
     pub text: String,
     pub options: Vec<String>,
-    /// `question` from `ask_user`, `approval` while one waits, or `no result`.
+    /// `question` from `ask_user`, `approval` while one waits, `no result`, `pull request`, or `gh`.
     pub kind: String,
 }
 
@@ -104,6 +103,10 @@ pub struct Outcome {
     pub summary: String,
     pub decided: String,
     pub verified: String,
+    /// What the review found without blocking the merge.
+    pub minor: Vec<String>,
+    /// What shellrunner adds: who merged it, whether it is live, whether another agent took over.
+    pub notes: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -145,6 +148,11 @@ pub struct Task {
     pub mcp: Vec<String>,
     pub note: Option<String>,
     pub reminded: bool,
+    pub watch: Watch,
+    /// A stronger model took the task over after two reviews in a row with a blocker.
+    pub took_over: bool,
+    /// What the agent that takes over is told besides the task.
+    pub brief: Option<String>,
     pub at: f64,
     pub changed: f64,
 }
@@ -152,6 +160,13 @@ pub struct Task {
 impl Task {
     fn open(&self) -> bool {
         !matches!(self.state.as_str(), DONE | STOPPED)
+    }
+
+    pub(super) fn note_takeover(&mut self) {
+        if let Some(result) = self.result.as_mut().filter(|_| self.took_over) {
+            let note = "Opus took over after two reviews in a row with a blocker.";
+            result.notes.insert(0, note.into());
+        }
     }
 
     fn short_project(&self) -> &str {
@@ -167,6 +182,12 @@ pub struct Book {
     /// Tasks whose agent is being started right now.
     #[serde(skip)]
     starting: HashSet<String>,
+    /// Tasks whose pull request is being asked about or merged right now.
+    #[serde(skip)]
+    pub(super) looking: HashSet<String>,
+    /// When each pull request was last asked about.
+    #[serde(skip)]
+    pub(super) looked: HashMap<String, f64>,
 }
 
 fn book_file() -> PathBuf {
@@ -185,8 +206,8 @@ pub(super) fn rules(level: u8) -> String {
         "Find the answer and change nothing: your summary is the answer."
     } else {
         "Work on the branch of this folder and test what you built. Then push the branch, open its \
-         pull request and hand in at once: do not wait for checks or reviews. Never merge, tag or \
-         release."
+         pull request and hand in at once: do not wait for checks or reviews. shellrunner watches \
+         them and wakes you if something is left to fix. Never merge, tag or release."
     };
     format!(
         "\n\n[Set by shellrunner, not by the sender] This is your one task. {work} Decide small \
@@ -240,45 +261,6 @@ fn capital(word: &str) -> String {
         .unwrap_or_default()
 }
 
-/// What a program prints, if it ends in time and succeeds.
-fn output(mut cmd: Command, within: Duration) -> Result<String, String> {
-    let mut child = cmd
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|_| "gh is not installed".to_string())?;
-    let until = Instant::now() + within;
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(50)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err("gh did not answer in time".into());
-            }
-        }
-    }
-    let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        let said = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(format!(
-            "gh failed: {}",
-            said.chars().take(300).collect::<String>()
-        ));
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-}
-
-/// The GitHub CLI; test builds may name a stand-in.
-pub(super) fn gh() -> Command {
-    let fake = cfg!(debug_assertions)
-        .then(|| std::env::var("SHELLRUNNER_GH").ok())
-        .flatten();
-    crate::proc::command(fake.as_deref().unwrap_or("gh"))
-}
-
 /// Whether the worktree has anything the task changed: uncommitted files or commits since `base`.
 fn has_changes(folder: &str, base: Option<&str>) -> bool {
     let dirty =
@@ -290,26 +272,6 @@ fn has_changes(folder: &str, base: Option<&str>) -> bool {
     dirty || ahead
 }
 
-/// The open pull request of `branch`.
-fn open_pull_request(folder: &str, branch: &str) -> Result<Option<Value>, String> {
-    let mut cmd = gh();
-    cmd.current_dir(folder).args([
-        "pr",
-        "list",
-        "--head",
-        branch,
-        "--state",
-        "open",
-        "--json",
-        "number,url",
-        "--limit",
-        "1",
-    ]);
-    let found = output(cmd, Duration::from_secs(30))?;
-    let list: Value = serde_json::from_str(&found).map_err(|_| "gh gave no list".to_string())?;
-    Ok(list.get(0).cloned())
-}
-
 enum Giver {
     Desktop,
     /// A session the user opened.
@@ -319,7 +281,7 @@ enum Giver {
 }
 
 impl Core {
-    fn save_tasks(&mut self) {
+    pub(super) fn save_tasks(&mut self) {
         let over = self.tasks.list.len().saturating_sub(KEPT);
         if over > 0 {
             let mut dropped = 0;
@@ -333,7 +295,7 @@ impl Core {
         self.state_dirty = true;
     }
 
-    fn task_mut(&mut self, id: &str) -> Option<&mut Task> {
+    pub(super) fn task_mut(&mut self, id: &str) -> Option<&mut Task> {
         self.tasks.list.iter_mut().find(|t| t.id == id)
     }
 
@@ -492,7 +454,13 @@ impl Core {
     /// What `plan_start` needs to start the agent of a task.
     fn start_params(&self, t: &Task) -> (Value, Message) {
         let level = t.level.max(levels::READ);
-        let params = json!({"folder": t.folder, "worktree": t.branch, "model": t.model,
+        // A task that changes hands goes on in the worktree it has.
+        let (folder, branch) = match &t.worktree {
+            Some(worktree) => (worktree, &None),
+            None => (&t.folder, &t.branch),
+        };
+        let brief = t.brief.as_deref().map(|b| format!("\n\n{b}"));
+        let params = json!({"folder": folder, "worktree": branch, "model": t.model,
             "effort": t.effort.as_deref().unwrap_or("default"), "level": level,
             "name": t.title, "profile": "lite", "mcp": t.mcp});
         let name = match t.from.as_str() {
@@ -505,7 +473,13 @@ impl Core {
             from: t.from.clone(),
             from_account: String::new(),
             from_folder: String::new(),
-            text: format!("Task \"{}\" ({}):\n{}", t.title, t.kind, t.text),
+            text: format!(
+                "Task \"{}\" ({}):\n{}{}",
+                t.title,
+                t.kind,
+                t.text,
+                brief.unwrap_or_default()
+            ),
             at: bus::now(),
             workspace: Some(name),
             computer: None,
@@ -717,6 +691,13 @@ impl Core {
 
     fn not_started(&mut self, id: &str, error: String, reply: Option<(u64, Value)>) {
         self.tasks.starting.remove(id);
+        let handed_in = |t: &&Task| t.id == id && t.pull_request.is_some();
+        if self.tasks.list.iter().any(|t| handed_in(&t)) {
+            return self.pull_request_needs_user(
+                id,
+                &format!("Opus was to take over, but could not start: {error}"),
+            );
+        }
         if let Some(t) = self.task_mut(id) {
             t.state = STOPPED.into();
             t.note = Some(format!("It could not start: {error}"));
@@ -800,7 +781,8 @@ impl Core {
                     "state": t.state, "question": t.question, "result": t.result,
                     "last_answer": t.last_answer, "pull_request": t.pull_request,
                     "by": t.by, "carries_yes": t.yes && t.open(), "model": t.model,
-                    "effort": t.effort, "follows": t.follows, "note": t.note,
+                    "effort": t.effort, "opus_took_over": t.took_over,
+                    "follows": t.follows, "note": t.note,
                     "minutes_ago": ((now - t.changed) / 60.0).max(0.0) as u64});
                 if !desktop {
                     v["id"] = json!(t.id);
@@ -853,6 +835,7 @@ impl Core {
                 summary,
                 decided: text(&p["decided"], 4_000),
                 verified: text(&p["verified"], 4_000),
+                ..Outcome::default()
             };
             Ok((self.tasks.list[i].clone(), outcome))
         });
@@ -861,31 +844,38 @@ impl Core {
             Err(e) => return self.answer(client, request, Err(e)),
         };
         let (Some(folder), Some(branch)) = (task.worktree.clone(), task.branch.clone()) else {
-            let done = self.hand_in(&task.id, outcome, None);
+            let done = self.hand_in(&task.id, outcome, None, None);
             return self.answer(client, request, done);
         };
         let tx = self.tx.clone();
         self.runtime.spawn_blocking(move || {
             let changes = has_changes(&folder, task.base.as_deref());
             let found = match changes {
-                true => open_pull_request(&folder, &branch),
+                true => open_pull_request(&task.project, &folder, &branch),
                 false => Ok(None),
             };
+            let commit = crate::agent_cli::git(&folder, &["rev-parse", "HEAD"]);
             let _ = tx.send(Msg::Run(Box::new(move |core| {
                 let done = match (changes, found) {
-                    (_, Err(e)) => Err(format!("{e}. Nothing was handed in.")),
+                    (_, Err(e)) => Err(format!("{}. Nothing was handed in.", e.said)),
                     (true, Ok(None)) => Err(format!(
                         "Your branch {branch} has changes but no open pull request: push it and open \
                          its pull request, then call finish_task again."
                     )),
-                    (_, Ok(pr)) => core.hand_in(&task.id, outcome, pr),
+                    (_, Ok(pr)) => core.hand_in(&task.id, outcome, pr, commit),
                 };
                 core.answer(client, request, done);
             })));
         });
     }
 
-    fn hand_in(&mut self, id: &str, outcome: Outcome, pr: Option<Value>) -> Result<Value, String> {
+    fn hand_in(
+        &mut self,
+        id: &str,
+        outcome: Outcome,
+        pr: Option<Value>,
+        commit: Option<String>,
+    ) -> Result<Value, String> {
         let t = self
             .task_mut(id)
             .filter(|t| matches!(t.state.as_str(), WORKING | NEEDS_YOU))
@@ -895,6 +885,11 @@ impl Core {
         t.result = Some(outcome);
         t.question = None;
         t.changed = bus::now();
+        t.watch.handed = commit;
+        t.watch.handed_at = t.changed;
+        if t.state == DONE {
+            t.note_takeover();
+        }
         let (state, project, title) = (t.state.clone(), t.project.clone(), t.title.clone());
         let agent = t.agent.clone().unwrap_or_default();
         self.save_tasks();
@@ -905,7 +900,7 @@ impl Core {
             &format!("{id} handed in ({state}): {title}"),
         );
         Ok(json!(if state == CHECKING {
-            "Handed in with your pull request. End your turn now."
+            "Handed in with your pull request. shellrunner watches it and wakes you if something is left to fix. End your turn now."
         } else {
             "Handed in, the task is done. End your turn now."
         }))
@@ -996,7 +991,9 @@ impl Core {
         let now = bus::now();
         let mut changed = false;
         for t in self.tasks.list.iter_mut().filter(|t| {
-            t.agent.as_deref() == Some(tab) && matches!(t.state.as_str(), WORKING | NEEDS_YOU)
+            t.agent.as_deref() == Some(tab)
+                && matches!(t.state.as_str(), WORKING | NEEDS_YOU)
+                && !t.waits_outside()
         }) {
             t.state = STOPPED.into();
             t.note = Some("Its agent was closed before it handed in.".into());

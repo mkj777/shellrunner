@@ -550,7 +550,7 @@ fn task_tools() -> Value {
         },
         {
             "name": "finish_task",
-            "description": "Hands in your task, once, with your result for the task list. If you changed anything, first push your branch and open its pull request; do not wait for its checks or reviews. End your turn right after.",
+            "description": "Hands in your task with your result for the task list. If you changed anything, first push your branch and open its pull request; do not wait for its checks or reviews, shellrunner watches them. If it wakes you for something open, fix that and hand in again. End your turn right after.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
