@@ -1,7 +1,5 @@
 import { useEffect, useRef } from "react";
 import { focus, focusedTab, reportFocus } from "./app/commands";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { quitNow } from "./app/session";
 import { app, closeDialog, closeMenu, finishDialog, useApp } from "./app/store";
 import { AddAccountDialog } from "./features/accounts/AddAccountDialog";
 import { setOccluder, suppressBrowsers, syncBrowsers } from "./features/browser/BrowserView";
@@ -27,35 +25,25 @@ function DialogHost() {
   switch (dialog.kind) {
     case "settings":
       return <SettingsDialog />;
-    case "close":
+    case "choice": {
+      const pick = (n: 1 | 2) => {
+        dialog.answer(n);
+        finishDialog();
+      };
       return (
-        <Dialog title="Close shellrunner?" onClose={closeDialog} initialFocus={ok}>
+        <Dialog title={dialog.title} onClose={closeDialog} initialFocus={ok}>
           <DialogBody>
-            <p className="m-0">In the tray, among the hidden icons, your terminals and agents keep running. To close the terminals that are still open, shellrunner has to be quit completely.</p>
+            <p className="m-0">{dialog.text}</p>
           </DialogBody>
           <DialogActions>
-            <Button onClick={closeDialog}>Cancel</Button>
-            <Button
-              onClick={() => {
-                closeDialog();
-                quitNow();
-              }}
-            >
-              Quit completely
-            </Button>
-            <Button
-              ref={ok}
-              variant="primary"
-              onClick={() => {
-                closeDialog();
-                getCurrentWindow().hide();
-              }}
-            >
-              Keep in tray
+            <Button onClick={() => pick(2)}>{dialog.second}</Button>
+            <Button ref={ok} variant="primary" onClick={() => pick(1)}>
+              {dialog.first}
             </Button>
           </DialogActions>
         </Dialog>
       );
+    }
     case "account":
       return <AddAccountDialog />;
     case "compare":

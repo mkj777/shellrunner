@@ -1048,7 +1048,17 @@ impl Core {
                     .filter(|(_, t)| t.agent.is_some())
                     .map(|(id, _)| self.layout.label(id, &self.home))
                     .collect();
-                Ok(json!({"version": env!("CARGO_PKG_VERSION"), "agents": agents}))
+                let is_agent =
+                    |id: &String| self.layout.tabs.get(id).is_some_and(|t| t.agent.is_some());
+                let terminals = self.terms.keys().filter(|id| !is_agent(id)).count();
+                let working = self
+                    .terms
+                    .iter()
+                    .filter(|(id, t)| is_agent(id) && t.busy())
+                    .count();
+                Ok(
+                    json!({"version": env!("CARGO_PKG_VERSION"), "agents": agents, "terminals": terminals, "working": working}),
+                )
             }
             "host.shutdown" | "background.restart_host" => {
                 self.stop_at = Some(Instant::now() + Duration::from_millis(300));

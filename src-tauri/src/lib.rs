@@ -119,6 +119,7 @@ pub fn run() {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = tauri::Manager::app_handle(window).hide();
+                let _ = tauri::Emitter::emit_to(window, "main", "window-hidden", ());
             }
         });
     builder

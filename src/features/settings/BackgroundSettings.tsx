@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { quitEverything } from "../../app/session";
+import { restartEverything } from "../../app/session";
 import { showError } from "../../app/store";
 import { when } from "../../domain/limits";
 import { call } from "../../infra/host";
@@ -44,7 +44,7 @@ export function BackgroundSettings() {
               : (keeper?.error ?? "Not running")
           }
         >
-          <Button onClick={quitEverything}>Quit everything</Button>
+          <Button onClick={restartEverything}>Restart everything</Button>
         </SettingRow>
       </div>
       <p className="mt-2 text-xs text-ink-faint">Restarting the session host keeps every terminal and agent running.</p>

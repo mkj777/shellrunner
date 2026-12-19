@@ -231,3 +231,17 @@ async fn a_host_with_a_terminal_does_not_end_itself() {
     tokio::time::sleep(Duration::from_secs(6)).await;
     assert!(alive(host), "a terminal keeps the host");
 }
+
+#[tokio::test]
+async fn the_host_counts_what_a_quit_would_end() {
+    let h = Host::start();
+    let mut c = h.connect().await;
+    let none = c.request("host.info", json!({})).await.unwrap();
+    assert_eq!(none["terminals"], 0, "{none:#}");
+    assert_eq!(none["working"], 0, "{none:#}");
+    workspace(&h, &mut c).await;
+    let one = c.request("host.info", json!({})).await.unwrap();
+    assert_eq!(one["terminals"], 1, "{one:#}");
+    assert_eq!(one["working"], 0, "{one:#}");
+    assert_eq!(one["agents"], json!([]), "{one:#}");
+}
