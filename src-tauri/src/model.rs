@@ -43,6 +43,8 @@ pub struct Tab {
     pub used: Option<f64>,
     /// The workspace of the agent that started this one with `start_agent`.
     pub started_by: Option<String>,
+    /// Whether a chef session started the agent here.
+    pub by_chef: bool,
     /// What the chef passed on to the agent here.
     pub grant: Option<Grant>,
 }
