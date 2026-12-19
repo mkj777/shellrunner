@@ -866,7 +866,7 @@ fn latest_folder(folders: Vec<PathBuf>) -> Option<PathBuf> {
         .map(|(_, d)| d)
 }
 
-/// The folder the Claude desktop app reads its settings from, and the folders that only hold an old entry.
+/// The folder the Claude desktop app reads its settings from, and the other folders an earlier shellrunner may have written to.
 fn desktop_folders() -> (Option<PathBuf>, Vec<PathBuf>) {
     let Some(home) = crate::paths::home() else {
         return (None, Vec::new());
@@ -882,8 +882,13 @@ fn desktop_folders() -> (Option<PathBuf>, Vec<PathBuf>) {
             std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
             std::env::var_os("APPDATA").map(PathBuf::from),
         );
-        let active = latest_folder(real.clone()).or_else(|| real.into_iter().next());
-        return (active, stale);
+        let active = latest_folder(real.clone()).or_else(|| real.first().cloned());
+        let mut others: Vec<PathBuf> = real
+            .into_iter()
+            .filter(|d| Some(d) != active.as_ref())
+            .collect();
+        others.extend(stale);
+        return (active, others);
     }
     if cfg!(target_os = "macos") {
         return (
@@ -919,7 +924,7 @@ pub fn desktop_set(add: bool) -> Result<(), String> {
     if crate::paths::is_dev_on_real_accounts() {
         return Err(DEV.into());
     }
-    let (active, stale) = desktop_folders();
+    let (active, others) = desktop_folders();
     let Some(active) = active else {
         return Err("The Claude desktop app is not installed".into());
     };
@@ -932,7 +937,7 @@ pub fn desktop_set(add: bool) -> Result<(), String> {
     }
     let want = json!({"command": helper.to_string_lossy(), "args": ["agent", "mcp"], "env": {"SHELLRUNNER_DESKTOP": "1"}});
     let mut files = vec![(config_file(&active), add)];
-    files.extend(stale.iter().map(|d| (config_file(d), false)));
+    files.extend(others.iter().map(|d| (config_file(d), false)));
     for (file, add) in files {
         update_obj(&file, add, |v| {
             let Some(obj) = v.as_object_mut() else {
@@ -1087,6 +1092,59 @@ mod tests {
         assert_eq!(latest_folder(real), Some(store));
         let (real, _) = windows_desktop_folders(Some(root.join("none")), Some(root.join("none")));
         assert!(real.is_empty() && latest_folder(real).is_none());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn removing_cleans_every_folder_but_keeps_foreign_entries() {
+        let root = std::env::temp_dir().join(format!("sr-desktop-rm-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let local = root.join("local");
+        let roaming = root.join("roaming");
+        let store = local.join("Claude-Data").join("claude_x");
+        let plain = roaming.join("Claude");
+        let package = local
+            .join("Packages")
+            .join("Claude_x")
+            .join("LocalCache")
+            .join("Roaming")
+            .join("Claude");
+        let empty = local.join("Claude-Data").join("claude_y");
+        for d in [&store, &plain, &package, &empty] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(plain.join("config.json"), "{}").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::fs::write(store.join("config.json"), "{}").unwrap();
+        let entry =
+            json!({"mcpServers": {"shellrunner": {"command": "x"}, "other": {"command": "o"}}});
+        for d in [&store, &plain, &package] {
+            std::fs::write(config_file(d), entry.to_string()).unwrap();
+        }
+        let (real, stale) = windows_desktop_folders(Some(local), Some(roaming));
+        let active = latest_folder(real.clone()).unwrap();
+        assert_eq!(active, store);
+        let mut files = vec![config_file(&active)];
+        files.extend(
+            real.iter()
+                .filter(|d| **d != active)
+                .map(|d| config_file(d)),
+        );
+        files.extend(stale.iter().map(|d| config_file(d)));
+        for f in &files {
+            update_obj(f, false, |v| {
+                v["mcpServers"]
+                    .as_object_mut()
+                    .is_some_and(|s| s.remove("shellrunner").is_some())
+            })
+            .unwrap();
+        }
+        for d in [&store, &plain, &package] {
+            let now = read_obj(&config_file(d)).unwrap().unwrap();
+            assert!(now["mcpServers"].get("shellrunner").is_none());
+            assert_eq!(now["mcpServers"]["other"]["command"], "o");
+        }
+        assert!(!config_file(&empty).exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 
