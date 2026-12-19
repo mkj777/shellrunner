@@ -818,9 +818,10 @@ fn apply(allow_tools: bool) -> Vec<String> {
     log
 }
 
-/// The data folders the Claude desktop app may use on Windows, and the package folders that may
-/// still hold an old entry: the packaged app keeps its real data in `Claude-Data`, the plain
-/// install in `%APPDATA%\Claude`.
+/// The data folders the Claude desktop app may use on Windows, and the package folders that only
+/// may hold an old entry. The packaged app keeps its data in `Claude-Data`, the plain install in
+/// `%APPDATA%\Claude`; a package folder counts as a data folder only where the app wrote its
+/// own `config.json`.
 fn windows_desktop_folders(
     local: Option<PathBuf>,
     roaming: Option<PathBuf>,
@@ -841,7 +842,12 @@ fn windows_desktop_folders(
             .flatten()
         {
             if e.file_name().to_string_lossy().starts_with("Claude_") {
-                stale.push(e.path().join("LocalCache").join("Roaming").join("Claude"));
+                let folder = e.path().join("LocalCache").join("Roaming").join("Claude");
+                if folder.join("config.json").is_file() {
+                    real.push(folder);
+                } else {
+                    stale.push(folder);
+                }
             }
         }
     }
@@ -1124,7 +1130,11 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(50));
         std::fs::write(store.join("config.json"), "{}").unwrap();
         let (real, stale) = windows_desktop_folders(Some(local.clone()), Some(roaming.clone()));
-        assert_eq!(stale, vec![package]);
+        assert_eq!(stale, vec![package.clone()]);
+        std::fs::write(package.join("config.json"), "{}").unwrap();
+        let (with, without) = windows_desktop_folders(Some(local.clone()), Some(roaming.clone()));
+        assert!(with.contains(&package) && without.is_empty());
+        std::fs::remove_file(package.join("config.json")).unwrap();
         assert!(real.contains(&store) && real.contains(&plain));
         assert_eq!(latest_folder(real), Some(store));
         let (real, _) = windows_desktop_folders(Some(root.join("none")), Some(root.join("none")));
