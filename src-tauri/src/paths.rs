@@ -27,6 +27,11 @@ pub fn home() -> Option<PathBuf> {
     env_dir("SHELLRUNNER_HOME").or_else(dirs::home_dir)
 }
 
+/// The file in which the window app notes where it is installed, for the start at login.
+pub fn app_file() -> PathBuf {
+    data_dir().join(format!("app-path{SUFFIX}.txt"))
+}
+
 /// Where the copy of the program that the host runs from is kept.
 pub fn host_dir() -> PathBuf {
     data_dir().join(format!("host{SUFFIX}"))

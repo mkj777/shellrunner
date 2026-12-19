@@ -19,15 +19,17 @@ How to work with shellrunner: you talk, the chef session steers, and only a pull
 flowchart TD
     U([You]) -->|"voice or text"| C[Claude app]
     C -->|"shellrunner MCP"| H["CHEF SESSION in shellrunner"]
-    H -->|"starts with model and effort"| W["Agents in own workspaces and worktrees, on PC and Mac"]
-    W <-->|"messages"| W
-    W -->|"done, questions"| H
-    W -.->|"usage limit: same session, other account"| W
-    H -->|"asks for a yes: pull request, release"| A[(Approval list)]
+    H -->|"starts with model and effort"| A1["Agent 1: own workspace and worktree, PC"]
+    H -->|"starts with model and effort"| A2["Agent 2: own workspace and worktree, Mac"]
+    A1 <-->|"messages"| A2
+    A1 -->|"done, questions"| H
+    A2 -->|"done, questions"| H
+    A1 -.->|"usage limit: same session, other account"| A1
+    H -->|"asks for a yes: pull request, release"| L[(Approval list)]
     H -->|"explains"| C
-    C -->|"your yes"| A
-    U -->|"or the button in the window or on the phone"| A
-    A -->|"one-time pass for exactly that command"| W
+    C -->|"your yes"| L
+    U -->|"or the button in the window or on the phone"| L
+    L -->|"one-time pass for exactly that command"| A1
 ```
 
 ## Installation

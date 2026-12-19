@@ -21,6 +21,7 @@ jobs:
     outputs:
       code: ${{ steps.plan.outputs.code }}
       full: ${{ steps.plan.outputs.full }}
+      extended: ${{ steps.plan.outputs.extended }}
     steps:
       - id: plan
         shell: bash
@@ -33,17 +34,21 @@ jobs:
         run: |
           code=true
           full=false
+          extended=false
           if [ "$EVENT" = workflow_dispatch ]; then
             full=true
+            extended=true
           else
             case " $LABELS " in *" release "* | *" full-ci "*) full=true ;; esac
+            case " $LABELS " in *" full-ci "*) extended=true ;; esac
             case "$HEAD_REF" in release/*) full=true ;; esac
             files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename')
             if ! echo "$files" | grep -vE '\.md$|^docs/' | grep -q .; then code=false; fi
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "full=$full" >> "$GITHUB_OUTPUT"
-          echo "code=$code full=$full"
+          echo "extended=$extended" >> "$GITHUB_OUTPUT"
+          echo "code=$code full=$full extended=$extended"
 
   check:
     needs: plan
@@ -131,10 +136,11 @@ jobs:
           workspaces: src-tauri
 
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
       - run: cargo clippy --all-targets -- -D warnings
+        if: runner.os == 'macOS'
         working-directory: src-tauri
-      - run: cargo test
+      - run: pnpm build
+      - run: cargo test ${{ needs.plan.outputs.extended == 'true' && '-- --include-ignored' || '' }}
         working-directory: src-tauri
       - name: Open the debug port of the elevated window
         if: runner.os == 'Windows'
@@ -143,6 +149,5 @@ jobs:
           $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
           New-Item $key -Force | Out-Null
           Set-ItemProperty $key -Name shellrunner.exe -Value '--remote-debugging-port=9333'
-      - run: pnpm e2e
+      - run: pnpm ${{ needs.plan.outputs.extended == 'true' && 'e2e:full' || 'e2e' }}
         if: runner.os == 'Windows'
-      - run: pnpm tauri build --no-bundle

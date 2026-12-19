@@ -1,6 +1,6 @@
 [package]
 name = "shellrunner"
-version = "0.5.0"
+version = "0.5.1"
 description = "A terminal for working with many coding agents at once"
 edition = "2021"
 
@@ -27,7 +27,7 @@ tauri-plugin-updater = "2.14.1"
 tauri-plugin-process = "2.4.0"
 vt100 = "0.18.1"
 unicode-width = "0.2"
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros", "process"] }
 tokio-tungstenite = "0.30.0"
 futures-util = "0.3.34"
 qrcode = "0.15.0"

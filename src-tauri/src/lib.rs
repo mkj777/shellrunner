@@ -8,6 +8,8 @@ mod chat;
 mod cli;
 mod codex;
 mod codex_config;
+#[cfg(windows)]
+mod firewall;
 mod host;
 pub mod identity;
 mod input;
@@ -17,6 +19,7 @@ mod ipc;
 mod keeper;
 mod levels;
 mod limits;
+mod mcp;
 mod model;
 mod paths;
 pub mod peers;
@@ -87,12 +90,25 @@ pub fn run() {
             sleep::sleep_disabled,
             sleep::set_sleep_disabled,
         ]);
-    #[cfg(windows)]
-    let builder = builder.setup(|app| Ok(tray::create(app.handle())?));
-    // A second start shows the window that waits in the tray. Development builds run side by side.
+    let hidden = std::env::args().any(|a| a == "--hidden");
+    let builder = builder.setup(move |app| {
+        autostart::note_app();
+        #[cfg(windows)]
+        tray::create(app.handle())?;
+        if !hidden {
+            if let Some(window) = tauri::Manager::get_webview_window(app, "main") {
+                let _ = window.show();
+            }
+        }
+        Ok(())
+    });
+    // A second start shows the window that waits in the tray, unless it is the start at login.
+    // Development builds run side by side.
     #[cfg(all(windows, not(debug_assertions)))]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
-        tray::show(app)
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
+        if !args.iter().any(|a| a == "--hidden") {
+            tray::show(app)
+        }
     }));
     #[cfg(target_os = "macos")]
     let builder = builder

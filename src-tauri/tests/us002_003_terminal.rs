@@ -88,6 +88,7 @@ async fn terminals_outlive_the_window_with_their_scrollback() {
 }
 
 #[tokio::test]
+#[ignore = "extended"]
 async fn a_full_screen_program_is_redrawn_on_attach() {
     let h = Host::start();
     let mut c = h.connect().await;

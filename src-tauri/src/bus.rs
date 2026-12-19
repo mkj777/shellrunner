@@ -142,6 +142,14 @@ impl Bus {
         read_json(&self.dir.join("live.json")).unwrap_or_default()
     }
 
+    pub fn asleep(&self) -> Vec<String> {
+        read_json(&self.dir.join("asleep.json")).unwrap_or_default()
+    }
+
+    pub fn set_asleep(&self, panes: &[String]) -> std::io::Result<()> {
+        write_json(&self.dir.join("asleep.json"), &panes)
+    }
+
     pub fn set_live(&self, panes: &[String]) -> std::io::Result<()> {
         write_json(&self.dir.join("live.json"), &panes)
     }
@@ -242,7 +250,8 @@ impl Bus {
     }
 
     pub fn agents(&self) -> Vec<PaneState> {
-        let live = self.live();
+        let mut live = self.live();
+        live.extend(self.asleep());
         let Ok(entries) = std::fs::read_dir(self.dir.join("panes")) else {
             return Vec::new();
         };
@@ -409,7 +418,8 @@ impl Bus {
 
     /// Removes files of panes that are not open and older than `max_age`.
     pub fn clean(&self, max_age: std::time::Duration) {
-        let live = self.live();
+        let mut live = self.live();
+        live.extend(self.asleep());
         let old = |p: &Path| {
             std::fs::metadata(p)
                 .and_then(|m| m.modified())

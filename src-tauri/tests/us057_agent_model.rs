@@ -140,6 +140,41 @@ async fn an_agent_is_closed_only_at_once_when_the_user_said_so() {
     assert!(c.request("state", json!({})).await.unwrap()["tabs"]
         .get(&b)
         .is_some());
+    let ask = h.tool(&a, "control_agent", json!({"agent": b, "action": "sleep"}));
+    assert!(ask.contains("asked"), "{ask}");
+    until(&mut c, "the sleep question", |s| {
+        s["tabs"][&b]["sleepAsked"].is_number()
+    })
+    .await;
+    c.request("term.sleepask", json!({"tab": b})).await.unwrap();
+    until(&mut c, "the question is gone", |s| {
+        s["tabs"][&b]["sleepAsked"].is_null()
+    })
+    .await;
+    let list: Value = serde_json::from_str(&h.tool(&a, "list_agents", json!({}))).unwrap();
+    assert_ne!(list["others"][0]["status"], "asleep");
+    c.request("term.sleepask", json!({"tab": b, "sleep": true}))
+        .await
+        .unwrap();
+    until(&mut c, "asleep", |_| {
+        let list: Value = serde_json::from_str(&h.tool(&a, "list_agents", json!({}))).unwrap();
+        list["others"].as_array().is_some_and(|o| {
+            o.iter()
+                .any(|x| x["id"] == b.as_str() && x["status"] == "asleep")
+        })
+    })
+    .await;
+    let details: Value =
+        serde_json::from_str(&h.tool(&a, "agent_details", json!({"agent": b}))).unwrap();
+    assert_eq!(details["status"], "asleep", "{details}");
+    let renamed = h.tool(
+        &a,
+        "control_agent",
+        json!({"agent": b, "action": "rename", "name": "Dozing"}),
+    );
+    assert!(!renamed.contains("No such agent"), "{renamed}");
+    let stopped = h.tool(&a, "control_agent", json!({"agent": b, "action": "stop"}));
+    assert!(stopped.contains("asleep"), "{stopped}");
 }
 
 fn started_with(h: &Host, before: usize) -> Vec<String> {

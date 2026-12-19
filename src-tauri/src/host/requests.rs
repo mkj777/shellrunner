@@ -282,6 +282,7 @@ impl Core {
                     "switching": term.and_then(|x| x.handover.as_ref()?.switching_to()).map(|a| self.settings.name_of(a)),
                     "held": term.and_then(|x| x.held),
                     "closeAsked": term.and_then(|x| x.close_asked),
+                    "sleepAsked": term.and_then(|x| x.sleep_asked),
                     "startedBy": t.started_by,
                     "size": term.map(|x| x.screen.size()),
                 });
@@ -355,6 +356,8 @@ impl Core {
                 "consented": self.settings.consented,
                 "agentsFromOthers": self.settings.agents_from_others,
                 "awake": self.settings.awake,
+                "leanMcp": self.settings.lean_mcp,
+                "sharedMcp": self.settings.shared_mcp,
                 "mainAccount": self.settings.main_account,
                 "reserve": self.settings.reserve,
             },
@@ -588,6 +591,14 @@ impl Core {
     fn call(&mut self, client: u64, method: &str, p: &Value) -> Result<Value, String> {
         let home = self.home.clone();
         let ok = Ok(Value::Null);
+        if matches!(
+            method,
+            "focus" | "term.attach" | "term.input" | "term.send" | "chat.get"
+        ) {
+            if let Some(tab) = p["tab"].as_str() {
+                self.wake_sleeper(tab);
+            }
+        }
         match method {
             "state" => {
                 let remote = self.clients.get(&client).is_some_and(|c| c.remote);
@@ -825,6 +836,22 @@ impl Core {
                 }
                 ok
             }
+            "term.sleepask" => {
+                let tab = text(p, "tab")?;
+                if p["sleep"].as_bool() == Some(true)
+                    && self.terms.get(tab).is_some_and(|t| !Self::may_sleep(t))
+                {
+                    return Err("It has unsent input or a handover and stays awake".into());
+                }
+                if let Some(term) = self.terms.get_mut(tab) {
+                    term.sleep_asked = None;
+                    self.state_dirty = true;
+                }
+                if p["sleep"].as_bool() == Some(true) {
+                    self.put_to_sleep_now(tab);
+                }
+                ok
+            }
             "term.hold" => {
                 let tab = text(p, "tab")?;
                 if p["send"].as_bool() == Some(true) {
@@ -893,6 +920,23 @@ impl Core {
             }
             "approvals.gate" | "approvals.request" | "approvals.list" | "approvals.confirm"
             | "approvals.deny" => self.agent_approvals(client, method, p),
+            "mcp.lean" => {
+                self.settings.lean_mcp = flag(p, "on");
+                self.save_settings();
+                ok
+            }
+            "mcp.share" => {
+                let name = text(p, "name")?.to_string();
+                self.settings.shared_mcp.retain(|n| n != &name);
+                if flag(p, "on") {
+                    self.settings.shared_mcp.push(name);
+                }
+                self.save_settings();
+                ok
+            }
+            "mcp.servers" => Ok(json!(crate::install::shareable_mcp(
+                &self.default_account()
+            ))),
             "agents.allow" => {
                 self.settings.agents_from_others = flag(p, "on");
                 self.save_settings();

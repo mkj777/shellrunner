@@ -1,13 +1,14 @@
 {
   "name": "shellrunner",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.5.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "e2e": "cargo build --manifest-path src-tauri/Cargo.toml && playwright test",
+    "e2e": "cargo build --manifest-path src-tauri/Cargo.toml && playwright test --grep-invert @extended",
+    "e2e:full": "cargo build --manifest-path src-tauri/Cargo.toml && playwright test",
     "tauri": "node scripts/tauri.mjs"
   },
   "dependencies": {

@@ -189,7 +189,7 @@ const stopInk = async (tab: string) => {
   execFileSync("powershell", ["-NoProfile", "-Command", `Remove-Item '${join(app.work, "stop")}'`]);
 };
 
-test("a redrawing program stays whole while the size changes hands", async () => {
+test("a redrawing program stays whole while the size changes hands @extended", async () => {
   const tab = await terminal();
   await app.type(".\\ink.ps1");
   await app.expectScreen(tab, "history line 12");
@@ -203,7 +203,7 @@ test("a redrawing program stays whole while the size changes hands", async () =>
   await same(tab, "after twelve changes");
 });
 
-test("output pouring in while the size changes hands arrives whole", async () => {
+test("output pouring in while the size changes hands arrives whole @extended", async () => {
   const tab = await terminal();
   const [cols, rows] = (await app.state()).tabs[tab].size;
   await app.type('1..3000 | % { "burst $_ " + ("=" * ($_ % 90)) }; "BURST DONE"');
@@ -260,7 +260,7 @@ const stopBox = async (tab: string) => {
   execFileSync("powershell", ["-NoProfile", "-Command", `Remove-Item '${join(app.work, "stop")}'`]);
 };
 
-test("an input box stays whole when another one lowers the terminal and gives it back", async () => {
+test("an input box stays whole when another one lowers the terminal and gives it back @extended", async () => {
   const { tab, cols, rows } = await box();
   for (const less of [1, 2, 3, 8]) {
     await driver.resize(tab, cols, rows - less);
@@ -273,7 +273,7 @@ test("an input box stays whole when another one lowers the terminal and gives it
   await stopBox(tab);
 });
 
-test("glyphs take the same room in the window as on the host", async () => {
+test("glyphs take the same room in the window as on the host @extended", async () => {
   const tab = await terminal();
   await app.type('$g = 0x25CF,0x23FA,0x273B,0x23BF,0x276F,0x2500,0x2713,0x26A0,0x2B1D,0x25B6,0x4E2D | % { [string][char]$_ }; $g += [char]::ConvertFromUtf32(0x1F600); $g | % { "$_|x" * 3 }');
   await app.expectScreen(tab, "work>");
@@ -284,7 +284,7 @@ test("glyphs take the same room in the window as on the host", async () => {
   await same(tab, "glyphs after a change");
 });
 
-test("a terminal resized while hidden is whole when shown", async () => {
+test("a terminal resized while hidden is whole when shown @extended", async () => {
   const first = await terminal();
   await app.type(".\\ink.ps1 60");
   await app.expectScreen(first, "INK DONE");
@@ -302,7 +302,7 @@ test("a terminal resized while hidden is whole when shown", async () => {
   expect(second).not.toBe(first);
 });
 
-test("a window opened again shows what the host has", async () => {
+test("a window opened again shows what the host has @extended", async () => {
   const tab = await terminal();
   await app.type('1..80 | % { "row $_ " + ("z" * $_) }');
   await app.expectScreen(tab, "row 80");

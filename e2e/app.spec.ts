@@ -198,7 +198,7 @@ test("a computer's workspaces fold away, and plus offers a browser", async () =>
   await expect(items()).toHaveCount(count);
 });
 
-test("a workspace says when it was worked in, and an old one steps back", async () => {
+test("a workspace says when it was worked in, and an old one steps back @extended", async () => {
   const count = await items().count();
   await newWorkspace();
   await expect(items().first().locator("[data-used]")).toHaveText("now");
@@ -259,6 +259,21 @@ test("another agent asking to close a terminal needs the user's answer", async (
   await expect(page().locator("[data-close-asked]").getByRole("button", { name: "Keep" })).toBeVisible();
 });
 
+test("another agent asking to put a terminal to sleep needs the user's answer", async () => {
+  const tab = await app.focused();
+  await expect(page().locator("[data-sleep-asked]")).toHaveCount(0);
+  await expect(async () => {
+    await page().evaluate((t) => {
+      (window as any).__shellrunnerTest.state().tabs[t].sleepAsked = Date.now() / 1000;
+    }, tab);
+    await items().last().click({ button: "right" });
+    await page().keyboard.press("Escape");
+    await expect(page().locator("[data-sleep-asked]")).toContainText("Another agent asks to put this one to sleep", { timeout: 1_000 });
+  }).toPass();
+  await expect(page().locator("[data-sleep-asked]").getByRole("button", { name: "Sleep" })).toBeVisible();
+  await expect(page().locator("[data-sleep-asked]").getByRole("button", { name: "Keep awake" })).toBeVisible();
+});
+
 test("a workspace names the GitHub repository it is in", async () => {
   const repo = join(app.root, "repo");
   mkdirSync(join(repo, ".git"), { recursive: true });
@@ -271,7 +286,7 @@ test("a workspace names the GitHub repository it is in", async () => {
   await item("Project").click();
 });
 
-test("workspaces are put in another order by dragging, pinned ones stay on top", async () => {
+test("workspaces are put in another order by dragging, pinned ones stay on top @extended", async () => {
   const count = await items().count();
   const made: string[] = [];
   for (const name of ["one", "two"]) made.push((await app.call<{ workspace: string }>("workspace.create", { cwd: app.work, name })).workspace);
@@ -471,8 +486,10 @@ test("the chef settings enter the Claude desktop app as the chat session and sho
 
 test("the settings show the recommended workflow with a sentence per step", async () => {
   await page().getByRole("button", { name: "Settings" }).click();
-  await settingsTab("Recommended workflow");
+  await settingsTab("Workflow");
   await expect(dialog().locator("[data-workflow-chain]")).toContainText("Chef session");
+  await expect(dialog().locator("[data-workflow-link]")).toContainText("report back");
+  await expect(dialog().locator("[data-workflow-agents]")).toContainText("message each other");
   await expect(dialog().locator("[data-workflow-steps] li")).toHaveCount(5);
   await page().keyboard.press("Escape");
 });

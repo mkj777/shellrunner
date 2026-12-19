@@ -460,6 +460,12 @@ impl Core {
             let Some(tab) = ev["pane"].as_str().map(str::to_owned) else {
                 continue;
             };
+            if ev["type"] == "message"
+                && (self.asleep.contains(&tab) || self.terms.contains_key(&tab))
+            {
+                self.deliver_or_hold(&tab, ev);
+                continue;
+            }
             if !self.terms.contains_key(&tab) {
                 continue;
             }
@@ -487,7 +493,7 @@ impl Core {
         }
     }
 
-    fn message(&mut self, tab: &str, ev: &Value) {
+    pub(super) fn message(&mut self, tab: &str, ev: &Value) {
         let from = ev["from"].as_str().unwrap_or("");
         let account = ev["fromAccount"].as_str().unwrap_or("");
         let name = self.sender_name(from, account, ev["fromName"].as_str());
