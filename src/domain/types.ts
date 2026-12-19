@@ -183,8 +183,6 @@ export interface ChefEntry {
 export interface Chef {
   on: boolean;
   tab: string | null;
-  /** The Claude desktop app is the chat session that may pass on the user's yes. */
-  chat: boolean;
   /** On, and an agent runs in the chosen terminal. */
   active: boolean;
   record: ChefEntry[];
@@ -209,9 +207,21 @@ export interface State {
   sync: Sync;
 }
 
+export interface DesktopStatus {
+  found: boolean;
+  added: boolean;
+  state: "absent" | "off" | "disconnected" | "failing" | "waiting" | "connected";
+  reason: string | null;
+  confirmed: boolean;
+  disconnected: boolean;
+  switchGone: boolean;
+}
+
 export interface SetupStatus {
   consented: boolean;
   allowTools: boolean;
+  missing: string[];
+  desktop: DesktopStatus;
   changes: string[];
   requirements: { name: string; found: boolean; install: string; optional: boolean }[];
 }

@@ -414,11 +414,31 @@ impl Core {
         )}))
     }
 
+    /// Why a caller may not list or pass on approvals, and what the user can do about it.
+    pub(super) fn refusal(&self, by: &str, desktop: bool, what: &str) -> String {
+        let user = "The user sees every open approval in shellrunner under Settings, Agents, and decides there.";
+        if desktop {
+            return format!("The Claude desktop app may not {what} yet: the user has not agreed to it, or disconnected it. They agree in shellrunner under Settings, Agents, Claude desktop app, by pressing Connect. {user}");
+        }
+        if by.is_empty() {
+            return format!("This call does not come from an agent's terminal or from the connected Claude desktop app, so it may not {what}. {user}");
+        }
+        if self.chef().is_none() {
+            return format!("No chef session exists, and you are not the Claude desktop app, so you may not {what}. {user} The Claude desktop app does it once it is connected and the user agreed to it.");
+        }
+        format!("Only the chef session and the connected Claude desktop app may {what}; this session is not the chef. {user}")
+    }
+
     /// The open approvals, short, for the chef to explain or the desktop app to read out.
     /// The chef also gets what became of its own requests.
-    pub(super) fn list_approvals(&mut self, by: &str, chat: bool) -> Result<Value, String> {
+    pub(super) fn list_approvals(
+        &mut self,
+        by: &str,
+        chat: bool,
+        desktop: bool,
+    ) -> Result<Value, String> {
         if !chat && (by.is_empty() || self.chef() != Some(by)) {
-            return Err("Only the chef or the chat session lists the approvals.".into());
+            return Err(self.refusal(by, desktop, "list the approvals"));
         }
         self.approvals.told = false;
         let now = bus::now();

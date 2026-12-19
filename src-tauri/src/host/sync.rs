@@ -151,10 +151,25 @@ impl Core {
     /// Sets up or removes the agent tools off the main thread; answers when done.
     pub(super) fn change_setup(&mut self, client: u64, request: Value) {
         let on = request["method"] == "setup.consent";
-        let allow = on && request["params"]["allowTools"].as_bool() == Some(true);
+        let desktop = on && request["params"]["desktop"].as_bool() == Some(true);
+        if desktop && !self.is_app(client) {
+            let error = "Only shellrunner's own window and the user's phone give this consent.";
+            return self.answer(client, request, Err(error.into()));
+        }
+        let allow = on
+            && request["params"]["allowTools"]
+                .as_bool()
+                .unwrap_or(!self.settings.consented || self.settings.allow_tools);
         self.settings.consented = on;
         self.settings.allow_tools = allow;
+        if desktop {
+            self.settings.desktop.confirmed = true;
+            self.settings.desktop.disconnected = false;
+        }
         self.save_settings();
+        if on {
+            self.keep_desktop();
+        }
         if on {
             self.set_up = crate::install::signature();
         }
@@ -167,19 +182,6 @@ impl Core {
             };
             let _ = tx.send(Msg::Run(Box::new(move |core| {
                 core.answer(client, request, Ok(json!(log)));
-            })));
-        });
-    }
-
-    pub(super) fn change_desktop(&mut self, client: u64, request: Value) {
-        let add = request["method"] == "desktop.add";
-        let tx = self.tx.clone();
-        std::thread::spawn(move || {
-            let done = crate::install::desktop_set(add);
-            let _ = tx.send(Msg::Run(Box::new(move |core| {
-                let (found, added) = crate::install::desktop_status();
-                let result = done.map(|()| json!({"found": found, "added": added}));
-                core.answer(client, request, result);
             })));
         });
     }

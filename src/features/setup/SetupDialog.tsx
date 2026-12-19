@@ -1,22 +1,32 @@
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { Copy } from "lucide";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { closeDialog, finishDialog, showError } from "../../app/store";
+import { desktopPending } from "../../domain/desktop";
 import type { SetupStatus } from "../../domain/types";
 import { call } from "../../infra/host";
 import { Button, IconButton } from "../../ui/Button";
 import { Dialog, DialogActions, DialogBody } from "../../ui/Dialog";
-import { Kbd, SectionLabel, SettingRow } from "../../ui/Parts";
-import { Switch } from "../../ui/Switch";
+import { Kbd, SectionLabel } from "../../ui/Parts";
 
-/** What is missing and what shellrunner changes in the account folders. */
+/** What is missing and what shellrunner changes in the account folders, with one consent for all of it. */
 export function SetupDialog({ status }: { status: SetupStatus }) {
-  const [allowTools, setAllowTools] = useState(false);
   const dismiss = useRef<HTMLButtonElement>(null);
   const missing = status.requirements.filter((r) => !r.found);
+  const asksDesktop = desktopPending(status);
+  const told = status.consented && status.desktop.switchGone;
+  const fail = (e: unknown) => showError(String(e));
   const apply = () => {
     finishDialog();
-    call("setup.consent", { allowTools }).catch((e) => showError(String(e)));
+    call("setup.consent", { desktop: status.desktop.found }).catch(fail);
+  };
+  const allow = () => {
+    finishDialog();
+    call("desktop.allow").catch(fail);
+  };
+  const understood = () => {
+    finishDialog();
+    call("desktop.told").catch(fail);
   };
   return (
     <Dialog title="Set up shellrunner" onClose={closeDialog} initialFocus={dismiss} className="w-140">
@@ -44,22 +54,39 @@ export function SetupDialog({ status }: { status: SetupStatus }) {
                 <li key={c}>{c}</li>
               ))}
             </ul>
-            <p className="mt-0 mb-3 text-sm text-ink-muted">Other computers and the iPhone connect only over Tailscale, signed in to the same Tailscale account.</p>
-            <div className="border-t border-line">
-              <SettingRow title="Allow the shellrunner tools" hint="Agents use them without asking each time">
-                <Switch label="Allow the shellrunner tools" checked={allowTools} onChange={setAllowTools} />
-              </SettingRow>
-            </div>
+            <p className="mt-0 text-sm text-ink-muted">Other computers and the iPhone connect only over Tailscale, signed in to the same Tailscale account.</p>
+          </section>
+        )}
+        {asksDesktop && (
+          <section data-desktop-consent>
+            <SectionLabel className="mb-1">Claude desktop app</SectionLabel>
+            <p className="mt-0 mb-0 text-sm">The Claude desktop app is connected to shellrunner. It sees your agents and may pass on your yes to approvals. You can disconnect it at any time in Settings, Agents. Until you allow it, it cannot list or answer approvals.</p>
+          </section>
+        )}
+        {told && !asksDesktop && (
+          <section data-desktop-told>
+            <SectionLabel className="mb-1">Claude desktop app</SectionLabel>
+            <p className="mt-0 mb-0 text-sm">The "Chat session" switch is gone. The Claude desktop app keeps what you allowed: while it is connected it may pass on your yes. You can disconnect it at any time in Settings, Agents.</p>
           </section>
         )}
       </DialogBody>
       <DialogActions>
         <Button ref={dismiss} onClick={closeDialog}>
-          {status.consented ? "Done" : "Not now"}
+          {status.consented && !asksDesktop && !told ? "Done" : told && !asksDesktop ? "Close" : "Not now"}
         </Button>
         {!status.consented && (
           <Button variant="primary" onClick={apply}>
             Apply changes
+          </Button>
+        )}
+        {asksDesktop && (
+          <Button variant="primary" onClick={allow}>
+            Allow
+          </Button>
+        )}
+        {told && !asksDesktop && (
+          <Button variant="primary" onClick={understood}>
+            Got it
           </Button>
         )}
       </DialogActions>

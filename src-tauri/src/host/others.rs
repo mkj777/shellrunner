@@ -518,9 +518,6 @@ impl Core {
                         "It is asleep: send it a message to wake it, then try again.".into(),
                     )
                 }
-                Some("close") if other_computer || !self.may_close_at_once(tab, params) => {
-                    return Err("It is asleep: wake it with a message first, then ask to close it, or close it in shellrunner.".into())
-                }
                 _ => {}
             }
         } else if !has_agent || !self.terms.contains_key(tab) {
@@ -573,8 +570,7 @@ impl Core {
                 }))
             }
             Some("close") => {
-                let term = self.terms.get_mut(tab).ok_or("There is no such tab")?;
-                term.close_asked = Some(bus::now());
+                self.close_asked.insert(tab.to_string(), bus::now());
                 self.state_dirty = true;
                 let here = self.workspace_name_of(tab).unwrap_or_default();
                 let by = if other_computer {

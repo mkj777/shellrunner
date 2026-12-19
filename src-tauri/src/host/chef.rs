@@ -85,7 +85,7 @@ impl Core {
     }
 
     /// Whether a connection is shellrunner's own window, told by its program file, or a paired phone.
-    fn is_app(&self, client: u64) -> bool {
+    pub(super) fn is_app(&self, client: u64) -> bool {
         let Some(c) = self.clients.get(&client) else {
             return false;
         };
@@ -106,9 +106,9 @@ impl Core {
             && std::env::current_exe().is_ok_and(|mine| same_program(Path::new(&theirs), &mine))
     }
 
-    /// Whether the Claude desktop app, entered as the chat session, is the caller.
+    /// Whether the caller is the Claude desktop app while it is connected, agreed to and not disconnected.
     fn is_chat(&self, client: u64, claimed: &str) -> bool {
-        self.settings.chef.chat && self.is_desktop(client, claimed)
+        self.chat_allowed() && self.is_desktop(client, claimed)
     }
 
     /// The chef's terminal, while the mode is on and an agent runs there.
@@ -355,21 +355,6 @@ impl Core {
                     }
                     chef.tab = Some(tab.into());
                 }
-                if let Some(chat) = p["chat"].as_bool() {
-                    if chat != chef.chat {
-                        self.record(
-                            "user",
-                            "",
-                            "",
-                            if chat {
-                                "Claude desktop app entered as the chat session"
-                            } else {
-                                "Claude desktop app is no chat session"
-                            },
-                        );
-                    }
-                    chef.chat = chat;
-                }
                 if let Some(on) = p["on"].as_bool() {
                     if on != chef.on {
                         self.record(
@@ -441,6 +426,7 @@ impl Core {
     ) -> Result<Value, String> {
         let claimed = p["pane"].as_str().unwrap_or("");
         let chat = self.is_chat(client, claimed);
+        let desktop = self.is_desktop(client, claimed);
         let by = self.caller(client, claimed).unwrap_or_default();
         let mut p = p.clone();
         p["pane"] = json!(by);
@@ -452,24 +438,22 @@ impl Core {
             "approvals.wait" => self.permission_wait(p),
             "approvals.blocked" => self.permission_blocked(p),
             "approvals.pass" => self.permission_pass(p),
-            "approvals.list" => self.list_approvals(&by, chat),
+            "approvals.list" => self.list_approvals(&by, chat, desktop),
             "approvals.confirm" | "approvals.deny" => {
                 let chef = !by.is_empty() && self.chef() == Some(by.as_str());
                 if method == "approvals.confirm" && !chat {
                     if !chef {
-                        return Err(
-                            "Only the user says yes: in shellrunner's window, on their phone, or by telling the Claude desktop app entered as the chat session or the chef session. No other agent approves."
-                                .into(),
-                        );
+                        return Err(format!(
+                            "Only the user says yes: in shellrunner's window, on their phone, or by telling the Claude desktop app or the chef session. No other agent approves. {}",
+                            self.refusal(&by, desktop, "pass on the user's yes")
+                        ));
                     }
                     let transcript = self.bus.pane(&by).and_then(|p| p.transcript);
                     let transcript = transcript.unwrap_or_default();
                     super::approvals::asked_by_user(Path::new(&transcript), &p["checks"])?;
                 }
                 if !chat && !chef {
-                    return Err(
-                        "Only the chef or the chat session passes on the user's decisions.".into(),
-                    );
+                    return Err(self.refusal(&by, desktop, "pass on the user's decisions"));
                 }
                 let ids: Vec<String> = p["ids"]
                     .as_array()

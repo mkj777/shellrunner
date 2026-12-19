@@ -148,8 +148,10 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
     };
     let before = say("approve", json!({"approvals": {"A1": "000000"}}));
     assert!(before.contains("Only the user says yes"), "{before}");
-    assert!(say("approvals", json!({})).contains("Only"));
-    c.request("chef.set", json!({"chat": true})).await.unwrap();
+    assert!(say("approvals", json!({})).contains("may not"));
+    c.request("setup.consent", json!({"desktop": true}))
+        .await
+        .unwrap();
     assert!(say("approvals", json!({})).contains("A1"));
     let transcript = h.work().join("chef.jsonl");
     let hook = json!({"hook_event_name": "Notification", "session_id": "chef",
