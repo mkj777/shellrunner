@@ -255,7 +255,7 @@ PRD 3 that stay are in milestone 20.
 - [x] A task started by a task agent never carries it, whatever the call says
 - [x] The yes covers one repository and ends with the task
 - [x] Everything in R5 still waits for the user, also inside a task
-- [ ] The record shows which task allowed which merge
+- [x] The record shows which task allowed which merge
 - [x] Tests: an agent's child process, a subagent, a message from another session and a renamed session get no yes
 - [ ] Checks pass
 
@@ -279,16 +279,16 @@ PRD 3 that stay are in milestone 20.
 **Needs:** US-083, US-086, US-087.
 
 **Acceptance Criteria:**
-- [ ] The host asks GitHub about each `checking` task at most every 30 seconds, through `gh`, without starting an agent
-- [ ] It merges when all checks of the head commit are finished and green, a review of that commit has no open blocker, and there is no conflict; it merges exactly the commit it checked
-- [ ] On a red check, a blocker or a conflict it wakes the agent **once** with everything open at that moment, after all running checks have finished
-- [ ] A check that stays red after three attempts makes the task `needs you`
-- [ ] A repository without any check and without a review does not merge by itself: the task is `needs you` with the link
-- [ ] `gh` missing or not signed in gives `needs you` with the reason
-- [ ] Minor findings are written into the result, not worked on in another round
-- [ ] The agent never runs the merge itself; the gate still stops `gh pr merge` from an agent
-- [ ] It merges the same way in every repository, also where a merge is deployed at once; the result then says that it is live
-- [ ] Tests with a fake `gh`: green, red then green, blocker, conflict, commit changed between check and merge
+- [x] The host asks GitHub about each `checking` task at most every 30 seconds, through `gh`, without starting an agent
+- [x] It merges when all checks of the head commit are finished and green, a review of that commit has no open blocker, and there is no conflict; it merges exactly the commit it checked
+- [x] On a red check, a blocker or a conflict it wakes the agent **once** with everything open at that moment, after all running checks have finished
+- [x] A check that stays red after three attempts makes the task `needs you`
+- [x] A repository without any check and without a review does not merge by itself: the task is `needs you` with the link
+- [x] `gh` missing or not signed in gives `needs you` with the reason
+- [x] Minor findings are written into the result, not worked on in another round
+- [x] The agent never runs the merge itself; the gate still stops `gh pr merge` from an agent
+- [x] It merges the same way in every repository, also where a merge is deployed at once; the result then says that it is live
+- [x] Tests with a fake `gh`: green, red then green, blocker, conflict, commit changed between check and merge
 - [ ] Checks pass
 
 #### US-089: A release is a task
@@ -400,10 +400,10 @@ PRD 3 that stay are in milestone 20.
 **Needs:** US-088, US-096.
 
 **Acceptance Criteria:**
-- [ ] After the second review in a row with a blocker, shellrunner starts a new agent with Opus on high in the same worktree and closes the old one
-- [ ] The new agent gets the task, the pull request and the open findings, not the old conversation
-- [ ] If Opus gets two reviews with a blocker as well, the task is `needs you` with a short reason
-- [ ] The result says that Opus took over
+- [x] After the second review in a row with a blocker, shellrunner starts a new agent with Opus on high in the same worktree and closes the old one
+- [x] The new agent gets the task, the pull request and the open findings, not the old conversation
+- [x] If Opus gets two reviews with a blocker as well, the task is `needs you` with a short reason
+- [x] The result says that Opus took over
 - [ ] Checks pass
 
 ### Milestone 19: No chef session
