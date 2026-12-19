@@ -71,13 +71,22 @@ fn shell(tool: &str) -> bool {
     matches!(tool, "Bash" | "PowerShell")
 }
 
+/// Format characters (Unicode Cf) and line and paragraph separators (Zl, Zp).
+fn invisible(c: char) -> bool {
+    matches!(c,
+        '\u{ad}' | '\u{600}'..='\u{605}' | '\u{61c}' | '\u{6dd}' | '\u{70f}'
+        | '\u{890}'..='\u{891}' | '\u{8e2}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
+        | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206f}'
+        | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{110bd}' | '\u{110cd}'
+        | '\u{13430}'..='\u{1343f}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
+        | '\u{e0001}' | '\u{e0020}'..='\u{e007f}')
+}
+
 /// Characters that do not show or reorder what follows are written out.
 fn visible(s: &str) -> String {
     let mut out = String::new();
     for c in s.replace("\r\n", "\n").chars() {
-        let hidden = (c.is_control() && c != '\n' && c != '\t')
-            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
-        if hidden {
+        if (c.is_control() && c != '\n' && c != '\t') || invisible(c) {
             out.extend(c.escape_unicode());
         } else {
             out.push(c);
@@ -413,6 +422,29 @@ mod tests {
         assert_ne!(first, call_of("Bash", &push, "b"));
         let issue = |d: &str| call_of("mcp__x__create", &json!({"description": d}), "a");
         assert_ne!(issue("one"), issue("two"));
+    }
+
+    #[test]
+    fn no_invisible_character_reaches_the_user_unwritten() {
+        for c in [
+            '\u{ad}',
+            '\u{61c}',
+            '\u{180e}',
+            '\u{200d}',
+            '\u{2028}',
+            '\u{2029}',
+            '\u{202e}',
+            '\u{2066}',
+            '\u{feff}',
+            '\u{e0041}',
+            '\u{e007f}',
+            '\u{85}',
+        ] {
+            let shown = visible(&format!("a{c}b"));
+            assert!(shown.starts_with('a') && shown.ends_with('b'), "{c:?}");
+            assert!(shown.contains("\\u{"), "{c:?} shown as {shown:?}");
+        }
+        assert_eq!(visible("Grüße 👍\n\tok"), "Grüße 👍\n\tok");
     }
 
     #[test]
