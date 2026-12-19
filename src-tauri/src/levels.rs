@@ -178,10 +178,13 @@ fn gated_target(args: &[&str], current: Option<&str>, default: Option<&str>) -> 
         targets.push(current);
     }
     for target in targets {
-        if target.is_some_and(|t| matches!(t, "main" | "master") || Some(t) == default) {
+        let Some(target) = target else {
+            return Some("git push of a branch that cannot be told".into());
+        };
+        if matches!(target, "main" | "master") || Some(target) == default {
             return Some("git push to the main branch".into());
         }
-        if force && (target.is_none() || target != current) {
+        if force && Some(target) != current {
             return Some("git force push to a branch that is not checked out here".into());
         }
     }
@@ -268,9 +271,9 @@ fn scan(command: &str, mut dir: Option<PathBuf>) -> Option<String> {
         let rest = || words.iter().skip(1).map(String::as_str);
         match program(first) {
             "cd" | "pushd" | "set-location" => {
-                if let Some(to) = rest().next_back() {
-                    dir = dir.map(|d| d.join(to));
-                }
+                // A target the words do not show, as an unquoted variable, is no folder.
+                let to = rest().next_back().unwrap_or("?");
+                dir = dir.map(|d| d.join(to));
             }
             "git" if rest().any(|w| w == "push") => {
                 let args: Vec<&str> = rest().collect();
@@ -283,7 +286,10 @@ fn scan(command: &str, mut dir: Option<PathBuf>) -> Option<String> {
                         .find(|w| w[0] == "-c" && !w[1].contains('='))
                         .map(|w| dir.join(w[1]));
                     let (current, default) = branches(other.as_deref().unwrap_or(dir));
-                    let current = switched.clone().or(current);
+                    let elsewhere = args
+                        .iter()
+                        .any(|w| w.starts_with("--git-dir") || w.starts_with("--work-tree"));
+                    let current = switched.clone().or(current).filter(|_| !elsewhere);
                     if let Some(what) = gated_target(&args, current.as_deref(), default.as_deref())
                     {
                         return Some(what);
@@ -492,6 +498,10 @@ mod tests {
             "git checkout -- a.txt && git push",
             "bash -c 'git push'",
             "git push -f origin theirs",
+            "cd \"$APP\" && git push",
+            "cd $APP && git push",
+            "cd ~/app; git push origin head",
+            "git --git-dir=../x/.git push",
         ] {
             assert!(gated_in(cmd, &repo).is_some(), "{cmd}");
         }
