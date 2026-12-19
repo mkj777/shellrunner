@@ -388,3 +388,62 @@ async fn an_agent_started_while_the_chefs_own_agent_restarts_is_still_steered() 
     assert_eq!(state(&mut c).await["tabs"][&worker]["level"], 2);
     assert!(args_of(&h, &worker).contains(&"--settings".to_string()));
 }
+
+#[tokio::test]
+async fn a_steered_agent_that_ended_comes_back_with_the_level_it_had() {
+    let mut h = Host::dirs();
+    h.claude_account(".claude");
+    h.fake_claude();
+    let repo = repo(&h);
+    h.run();
+    let (reader, helper) = {
+        let mut c = h.connect().await;
+        c.request("setup.consent", json!({"allowTools": false}))
+            .await
+            .unwrap();
+        let chef = claude(&h, &mut c).await;
+        c.request("chef.set", json!({"tab": chef, "on": true}))
+            .await
+            .unwrap();
+        let reader = start(
+            &h,
+            &chef,
+            json!({"task": "read it", "folder": repo, "level": 1}),
+        );
+        let builder = start(&h, &chef, json!({"task": "build it", "folder": repo}));
+        until(&mut c, "the builder", |s| {
+            s["tabs"][&builder]["agent"] == "claude"
+        })
+        .await;
+        let helper = start(&h, &builder, json!({"task": "help", "folder": repo}));
+        for tab in [&reader, &helper] {
+            until(&mut c, "the agent idle", |s| {
+                s["tabs"][tab]["agent"] == "claude" && s["tabs"][tab]["status"] == "idle"
+            })
+            .await;
+            type_line(&mut c, tab, "/exit").await;
+            until(&mut c, "the agent gone", |s| {
+                s["tabs"][tab]["agent"].is_null() && s["tabs"][tab]["level"].is_null()
+            })
+            .await;
+            type_line(&mut c, tab, "claude").await;
+            until(&mut c, "the agent back", |s| {
+                s["tabs"][tab]["agent"] == "claude" && s["tabs"][tab]["status"] == "idle"
+            })
+            .await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        (reader, helper)
+    };
+    h.reboot();
+    h.run();
+    let mut c = h.connect().await;
+    for (tab, level) in [(&reader, 1), (&helper, 2)] {
+        c.request("term.attach", json!({"tab": tab})).await.unwrap();
+        until(&mut c, "the agent resumed", |s| {
+            s["tabs"][tab]["status"] == "idle"
+        })
+        .await;
+        assert_eq!(state(&mut c).await["tabs"][tab]["level"], level);
+    }
+}

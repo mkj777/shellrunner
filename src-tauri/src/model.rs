@@ -47,6 +47,8 @@ pub struct Tab {
     pub by_chef: bool,
     /// What the chef passed on to the agent here.
     pub grant: Option<Grant>,
+    /// The level of an agent that ended here, for when it comes back.
+    pub last_level: Option<u8>,
 }
 
 /// The level of an agent that the chef steers.
