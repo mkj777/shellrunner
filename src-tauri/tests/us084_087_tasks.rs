@@ -371,14 +371,18 @@ async fn only_the_user_gives_the_yes() {
     .unwrap();
     let said = h.tool(&agent, "start_task", given("By the agent"));
     assert!(said.contains("not for a task agent"), "{said}");
-    c.request(
-        "tasks.start",
-        json!({"pane": agent, "args": given("By the agent")}),
-    )
-    .await
-    .unwrap();
+    let mut wider = given("By the agent");
+    wider["kind"] = json!("feature");
+    c.request("tasks.start", json!({"pane": agent, "args": wider}))
+        .await
+        .unwrap();
     let forged = task_until(&mut c, "By the agent", "the agent's task", |_| true).await;
     assert_eq!(forged["carries_yes"], false, "{forged}");
+    assert_eq!(
+        forged["level"], 1,
+        "a read-only giver hands out no build task: {forged}"
+    );
+    assert_eq!(typed["level"], 1);
     assert!(
         forged["by"].as_str().unwrap().starts_with("agent"),
         "{forged}"

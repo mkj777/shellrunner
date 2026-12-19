@@ -138,6 +138,8 @@ pub struct Task {
     pub yes: bool,
     pub model: String,
     pub effort: Option<String>,
+    /// The level its agent works at, capped once by the giver's own.
+    pub level: u8,
     pub follows: Option<String>,
     pub skills: Vec<String>,
     pub mcp: Vec<String>,
@@ -489,11 +491,7 @@ impl Core {
 
     /// What `plan_start` needs to start the agent of a task.
     fn start_params(&self, t: &Task) -> (Value, Message) {
-        let level = if t.kind == "lookup" {
-            levels::READ
-        } else {
-            levels::BUILD
-        };
+        let level = t.level.max(levels::READ);
         let params = json!({"folder": t.folder, "worktree": t.branch, "model": t.model,
             "effort": t.effort.as_deref().unwrap_or("default"), "level": level,
             "name": t.title, "profile": "lite", "mcp": t.mcp});
@@ -610,8 +608,13 @@ impl Core {
         self.tasks.next += 1;
         let id = format!("T{}", self.tasks.next);
         let now = bus::now();
-        let task = Task {
+        let mut task = Task {
             id: id.clone(),
+            level: if kind.name == "lookup" {
+                levels::READ
+            } else {
+                levels::BUILD
+            },
             branch: (kind.name != "lookup").then(|| branch_of(&title, &id)),
             title,
             text: task_text,
@@ -633,7 +636,7 @@ impl Core {
             ..Task::default()
         };
         let (params, message) = self.start_params(&task);
-        self.plan_start(&params, message, Some(&task.from))?;
+        task.level = self.plan_start(&params, message, Some(&task.from))?.level;
         let what = format!(
             "{id} handed out by {} ({}): {}; {}",
             task.by,
@@ -805,6 +808,7 @@ impl Core {
                     v["task"] = json!(t.text);
                     v["agent"] = json!(t.agent);
                     v["branch"] = json!(t.branch);
+                    v["level"] = json!(t.level);
                     v["worktree"] = json!(t.worktree);
                     v["skills"] = json!(t.skills);
                     v["mcp"] = json!(t.mcp);

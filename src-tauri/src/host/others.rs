@@ -54,7 +54,7 @@ pub(super) struct Start {
     name: Option<String>,
     model: String,
     effort: String,
-    level: u8,
+    pub(super) level: u8,
     project: String,
     account: String,
     tools: Vec<String>,
