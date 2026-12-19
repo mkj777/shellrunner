@@ -57,7 +57,7 @@ Measured from all Claude Code transcripts on the PC between 2026-12-18 15:01 and
 | Waiting for CI | The agent waits or polls | The chef waits or polls | shellrunner waits |
 | Start of an agent | Everything the account has | `lite`: fewer MCP servers | Only what the task needs, measured |
 | Model and effort | Sonnet, medium, unless told otherwise | Same | By the kind of task, see R9 |
-| Review in CI | None | Sonnet first, Haiku after changes | Opus on high first, Sonnet on high after changes |
+| Review in CI | None | Sonnet first, Haiku after changes | Opus on high, every time |
 | A Mac | Any agent may start or message agents there | Only chef to chef | A helper for macOS work of a task |
 | Sidebar | Workspaces | Subagents under the chef session | Tasks in their own group |
 | Settings, closing, updating | As they grew | Planned clean-up | The same clean-up, minus everything about chefs |
@@ -72,16 +72,16 @@ PRD 3's clean-up ships together with this PRD in 0.7.0.
 | US-069 Five settings tabs | Built, without any chef row. "Agents" shows approvals, the record and the Claude desktop app |
 | US-070 One consent at first start | Built as written |
 | US-071 Desktop app connects by itself | Built as written |
-| US-072 How to work is told once | Replaced by US-102, with the new picture: you, Claude app, tasks, agents |
-| US-064, US-065, US-074, US-081 Chef mark, no chef switch, chefs of two computers, chef role survives | **Withdrawn**, and what 0.6.0 has of them is removed (US-099, US-100) |
+| US-072 How to work is told once | Replaced by US-101, with the new picture: you, Claude app, tasks, agents |
+| US-064, US-065, US-074, US-081 Chef mark, no chef switch, chefs of two computers, chef role survives | **Withdrawn**, and what 0.6.0 has of them is removed (US-098, US-099) |
 | US-066 Desktop app is the chat session without a switch | Built; the desktop app is the chat as soon as it is connected |
 | US-067 A refused `approvals` call explains itself | Built for the two callers that are left |
-| US-068 Closing and sleeping agents is uniform | Built without the chef rules; an agent of a finished task closes by itself (US-091) |
+| US-068 Closing and sleeping agents is uniform | Built without the chef rules; an agent of a finished task closes by itself (US-090) |
 | US-073 Asking to close does not wake | Built as written |
 | US-075 A worktree starts from the current main | Built as written, it is how every task starts |
 | US-076 Decisions cannot get lost in a merge | Built as written |
 | US-077 Agents have a name and a title | Replaced by the title of the task (US-084) |
-| US-078 to US-080 Subagents under their starter | Replaced by the group "Tasks" (US-101) |
+| US-078 to US-080 Subagents under their starter | Replaced by the group "Tasks" (US-100) |
 
 ## 4. The rules
 
@@ -98,12 +98,12 @@ ends. A new wish is a new task with a new agent.
 one repository: branch, pull request, fixes, and the merge once the checks are green and the review
 is clean. The yes counts only if it comes from the user: from the Claude desktop app, or from a
 session the user opened, in a turn the user typed. An agent never gives it, not even to a helper.
+This is the same in every repository: where merging to the default branch deploys by itself, the merge
+of a task puts it live, and that is fine.
 
 **R4 A release is its own task.** A task never releases. Releases are handed out separately ("release
 shellrunner"), and that task is the yes for version, merge, tag and publishing of that repository.
-In a repository where merging to the default branch puts something live, the merge counts as a
-release: a normal task ends there with a green pull request. This holds for every repository, so
-hubris.gg needs no exception of its own.
+No repository has a rule of its own, hubris.gg and kontaktpage included.
 
 **R5 Some things always ask.** Deleting data, money, credentials and rights, mails, applications and
 posts, force pushes to branches of others, deleting remote branches, and anything outside the
@@ -132,9 +132,9 @@ The chat picks the kind. Another model is used only if the user names it. If the
 blocking problems twice in a row, Opus takes over. This replaces "agents run on Sonnet, Opus only if
 the user asks for it".
 
-**R10 Every pull request gets a real review.** The first review looks at the whole pull request with
-Opus on high. After changes Sonnet on high looks at what changed since the last review. A blocking
-finding makes the check red. Author and reviewer are never the same session.
+**R10 Every pull request gets a real review.** Every review runs with Opus on high, the first one and
+each one after a change, without a special case. A blocking finding makes the check red. Author and
+reviewer are never the same session.
 
 **R11 Agents start light.** A task agent gets the tools for working in a repository and nothing else.
 A skill or an MCP server is added only if the task names it.
@@ -184,17 +184,17 @@ PRD 3 that stay are in milestone 20.
 
 ### Milestone 16: Reviews that can stand alone
 
-#### US-082: Opus reviews first, Sonnet follows up
+#### US-082: Every review runs with Opus on high
 **Description:** As a user, I want a thorough review of every pull request, so that I do not have to look over the code myself.
 
 **Acceptance Criteria:**
-- [ ] `claude-review.yml` uses `claude-opus-5-5` with `--effort high` whenever the whole pull request is reviewed: opened, reopened, ready for review, and after a push when there is no earlier review to start from
-- [ ] After a push with an earlier review it uses `claude-sonnet-5-5` with `--effort high` on the changes since that review
-- [ ] Haiku is no longer used, and there is no exception for pull requests that change only docs or a version
+- [ ] `claude-review.yml` names one model and one level, `claude-opus-5-5` with `--effort high`, for every review it starts; the choice between models is gone
+- [ ] There is no exception for small pull requests or ones that change only docs or a version
+- [ ] The first review covers the whole pull request, one after a push the changes since the last review, as today
 - [ ] Changes that only came in by merging the default branch into the pull request are not reviewed again
 - [ ] Turn limit and job time limit are raised so that an Opus review of the largest pull request so far (#62) finishes
 - [ ] The same workflow runs in shellrunner, league-tracker, redpanda, smashcharacter-lab, casecontrol, hubrisgg-desktop and kontaktpage
-- [ ] One pull request per repository shows both models in its logs
+- [ ] One pull request per repository shows Opus in its log, for the first review and for one after a push
 
 #### US-083: The review says whether it blocks
 **Description:** As shellrunner, I need a clear result of a review, so that I can decide on the merge without reading text.
@@ -209,7 +209,7 @@ PRD 3 that stay are in milestone 20.
 
 ### Milestone 17: Tasks
 
-#### US-099: The gate does not depend on a chef
+#### US-098: The gate does not depend on a chef
 **Description:** As a user, I want every agent that works for me to stop at what only I may decide, with or without a chef.
 
 **Acceptance Criteria:**
@@ -248,7 +248,7 @@ PRD 3 that stay are in milestone 20.
 #### US-086: The task is the yes, up to the merge
 **Description:** As a user, I want a task I hand out to count as my yes, so that I am not asked again for what I just ordered.
 
-**Needs:** US-084, US-099.
+**Needs:** US-084, US-098.
 
 **Acceptance Criteria:**
 - [ ] A task carries the yes only if the host sees that the caller is the Claude desktop app (process chain, as for approvals) or a session the user opened whose turn the user typed (transcript check, as for `approve`)
@@ -287,23 +287,11 @@ PRD 3 that stay are in milestone 20.
 - [ ] `gh` missing or not signed in gives `needs you` with the reason
 - [ ] Minor findings are written into the result, not worked on in another round
 - [ ] The agent never runs the merge itself; the gate still stops `gh pr merge` from an agent
+- [ ] It merges the same way in every repository, also where a merge is deployed at once; the result then says that it is live
 - [ ] Tests with a fake `gh`: green, red then green, blocker, conflict, commit changed between check and merge
 - [ ] Checks pass
 
-#### US-089: A merge that goes live counts as a release
-**Description:** As a user, I want nothing to go live that I did not order, also where merging is enough for that.
-
-**Needs:** US-088.
-
-**Acceptance Criteria:**
-- [ ] The host recognizes such a repository: the newest commits of the default branch have a production deployment on GitHub that belongs to the commit and not to a tag
-- [ ] There a normal task ends as `done` with "ready, not live" and the green pull request; a release task merges it
-- [ ] If GitHub does not answer, the repository is treated as one that goes live
-- [ ] Today this is true for kontaktpage and false for the other six repositories (test with recorded answers)
-- [ ] No setting is added
-- [ ] Checks pass
-
-#### US-090: A release is a task
+#### US-089: A release is a task
 **Description:** As a user, I want to order a release separately, so that I decide when something new reaches people.
 
 **Needs:** US-086, US-088.
@@ -317,7 +305,7 @@ PRD 3 that stay are in milestone 20.
 - [ ] A task without `release` that tries to tag or publish is stopped by the gate as before
 - [ ] Checks pass
 
-#### US-091: A finished task closes its agent
+#### US-090: A finished task closes its agent
 **Description:** As a user, I want finished agents to be gone, so that nothing piles up.
 
 **Needs:** US-087.
@@ -330,7 +318,7 @@ PRD 3 that stay are in milestone 20.
 - [ ] Sessions the user opened are never closed by this
 - [ ] Checks pass
 
-#### US-092: "What happened?"
+#### US-091: "What happened?"
 **Description:** As a user, I want to ask and hear what is done, what runs and what needs me.
 
 **Needs:** US-084.
@@ -343,10 +331,10 @@ PRD 3 that stay are in milestone 20.
 - [ ] A new chat gives the same answer as an old one
 - [ ] Checks pass
 
-#### US-093: Answering a question
+#### US-092: Answering a question
 **Description:** As a user, I want to answer an agent through the chat, so that it goes on at once.
 
-**Needs:** US-087, US-092.
+**Needs:** US-087, US-091.
 
 **Acceptance Criteria:**
 - [ ] `answer_task` gives the user's answer to a task that needs it; the agent wakes and goes on, also after hours of sleep
@@ -355,7 +343,7 @@ PRD 3 that stay are in milestone 20.
 - [ ] An answer to a task that no longer waits says so and changes nothing
 - [ ] Checks pass
 
-#### US-094: A follow-up is a new task
+#### US-093: A follow-up is a new task
 **Description:** As a user, I want to say "and now also …" without filling up an old conversation.
 
 **Needs:** US-085.
@@ -366,7 +354,7 @@ PRD 3 that stay are in milestone 20.
 - [ ] `stop_task` ends a task at once and leaves branch and worktree
 - [ ] Checks pass
 
-#### US-095: The Mac helps
+#### US-094: The Mac helps
 **Description:** As a user, I want macOS and iOS work to happen on the MacBook without thinking about it.
 
 **Needs:** US-087.
@@ -381,7 +369,7 @@ PRD 3 that stay are in milestone 20.
 
 ### Milestone 18: Light agents, the right model
 
-#### US-096: Agents start light
+#### US-095: Agents start light
 **Description:** As a user, I want an agent to load only what it needs, so that my limits go into the work.
 
 **Acceptance Criteria:**
@@ -390,11 +378,11 @@ PRD 3 that stay are in milestone 20.
 - [ ] shellrunner's hooks, the user's and the project's CLAUDE.md still apply
 - [ ] shellrunner's own tools for task agents take at most 1,500 tokens
 - [ ] The first request of an agent has at most 25,000 tokens besides the task text, measured in shellrunner, redpanda and league-tracker on both accounts and written down in `architecture.md`
-- [ ] A task agent summarizes its conversation at 150,000 tokens; sessions the user opened keep their own setting
+- [ ] Claude Code's auto-compact stays on Auto for every session: shellrunner passes no window and no limit of its own
 - [ ] The user's own terminals are not changed
 - [ ] Checks pass
 
-#### US-097: Model and effort follow the kind
+#### US-096: Model and effort follow the kind
 **Description:** As a user, I want each task to run on a fitting model without choosing one.
 
 **Needs:** US-085.
@@ -406,10 +394,10 @@ PRD 3 that stay are in milestone 20.
 - [ ] The task list shows model and effort
 - [ ] Checks pass
 
-#### US-098: Opus takes over after two failed reviews
+#### US-097: Opus takes over after two failed reviews
 **Description:** As a user, I want a stuck task to get a stronger model instead of more rounds.
 
-**Needs:** US-088, US-097.
+**Needs:** US-088, US-096.
 
 **Acceptance Criteria:**
 - [ ] After the second review in a row with a blocker, shellrunner starts a new agent with Opus on high in the same worktree and closes the old one
@@ -420,10 +408,10 @@ PRD 3 that stay are in milestone 20.
 
 ### Milestone 19: No chef session
 
-#### US-100: Chef sessions are removed
+#### US-099: Chef sessions are removed
 **Description:** As a user, I want one way to work and no roles to set up.
 
-**Needs:** US-085, US-092, US-099.
+**Needs:** US-085, US-091, US-098.
 
 **Acceptance Criteria:**
 - [ ] The chef mark, chef mode, the chef setting, the crown, the rules between chefs, `subscribe` and the texts about the chef are gone from the host, the window, the iPhone app and the MCP texts
@@ -438,12 +426,12 @@ PRD 3 that stay are in milestone 20.
 
 Built as listed in section 3: US-060, US-061, US-062, US-063, US-066, US-067, US-068, US-069, US-070,
 US-071, US-073, US-075 and US-076, with the acceptance criteria of `prd-3.md`. Criteria that
-name a chef session apply to the chat or drop out with US-100. US-075 and US-076 are built with
+name a chef session apply to the chat or drop out with US-099. US-075 and US-076 are built with
 milestone 17, because every task needs them.
 
 ### Milestone 21: What you see
 
-#### US-101: Tasks have their own place in the sidebar
+#### US-100: Tasks have their own place in the sidebar
 **Description:** As a user at the desk, I want to see my tasks at a glance, apart from the terminals I opened.
 
 **Needs:** US-084.
@@ -459,10 +447,10 @@ milestone 17, because every task needs them.
 - [ ] Checks pass
 - [ ] Verified in the app (Chrome DevTools or Playwright), dark, light and with a narrow sidebar
 
-#### US-102: A newcomer understands it
+#### US-101: A newcomer understands it
 **Description:** As someone who opens shellrunner for the first time, I want to know what it is for and hand out my first task.
 
-**Needs:** US-070, US-071, US-101.
+**Needs:** US-070, US-071, US-100.
 
 **Acceptance Criteria:**
 - [ ] The README starts with the sentence of section 1 in its words, and its picture shows: you, Claude app, tasks, agents, merged result
@@ -476,25 +464,24 @@ milestone 17, because every task needs them.
 
 | ID | Requirement |
 | --- | --- |
-| FR-82 | The whole pull request is reviewed by Opus on high, changes after a review by Sonnet on high |
+| FR-82 | Every review runs with Opus on high, without a special case |
 | FR-83 | A review with an open blocker makes its check red |
 | FR-84 | The host keeps every task with state, question and result; no agent is needed to read it |
 | FR-85 | The chat and sessions the user opened hand out tasks with `start_task` |
 | FR-86 | A task carries the user's yes up to the merge in one repository, only if the host sees that it comes from the user |
 | FR-87 | A task agent ends its work only with `finish_task` or `ask_user`, and sends no messages |
 | FR-88 | The host watches pull requests and merges exactly the commit that is green and reviewed |
-| FR-89 | Where a merge goes live, a normal task ends with a green pull request |
-| FR-90 | Version, tag and publishing happen only in a release task the user ordered |
-| FR-91 | A finished task closes its agent and removes its clean, merged worktree |
-| FR-92 | `tasks` tells what needs the user, what is new and what runs, in sentences |
-| FR-93 | The user's answer wakes exactly the agent that asked |
-| FR-94 | A follow-up starts a new agent with the earlier result, not the earlier conversation |
-| FR-95 | A helper on another computer works for one task and cannot merge, release or start others |
-| FR-96 | A task agent starts with at most 25,000 tokens besides its task |
-| FR-97 | Kind decides model and effort; after two reviews with a blocker Opus takes over with a fresh conversation |
-| FR-98 | Every agent that another one or a task started has the gate, also when its record is missing |
-| FR-99 | There is no chef session, no chef setting and no rule between chefs |
-| FR-100 | The sidebar shows tasks in their own group, apart from workspaces |
+| FR-89 | Version, tag and publishing happen only in a release task the user ordered |
+| FR-90 | A finished task closes its agent and removes its clean, merged worktree |
+| FR-91 | `tasks` tells what needs the user, what is new and what runs, in sentences |
+| FR-92 | The user's answer wakes exactly the agent that asked |
+| FR-93 | A follow-up starts a new agent with the earlier result, not the earlier conversation |
+| FR-94 | A helper on another computer works for one task and cannot merge, release or start others |
+| FR-95 | A task agent starts with at most 25,000 tokens besides its task |
+| FR-96 | Kind decides model and effort; after two reviews with a blocker Opus takes over with a fresh conversation |
+| FR-97 | Every agent that another one or a task started has the gate, also when its record is missing |
+| FR-98 | There is no chef session, no chef setting and no rule between chefs |
+| FR-99 | The sidebar shows tasks in their own group, apart from workspaces |
 
 ## 8. Non-Goals
 
@@ -507,6 +494,8 @@ milestone 17, because every task needs them.
 - No splitting of a task into several agents by shellrunner; the helper on another computer is the one exception
 - No task list in the iPhone app in 0.7.0; the app loses its chef parts and keeps terminals and approvals
 - No settings for models, effort, reviews or the number of agents
+- No rules for single repositories
+- No own limit for how long a conversation may get; Claude Code's auto-compact stays on Auto
 - No change to limits, account switches, the group and its connection
 
 **Contradicts earlier texts, replaced by this PRD:**
@@ -533,7 +522,7 @@ milestone 17, because every task needs them.
   desktop app (`is_desktop`), levels and the record, and loses the rest; it gets a new name.
 - **Who is the user:** `is_desktop` for the Claude desktop app, `asked_by_user` for a session the user
   opened. Both exist. Known gap, accepted before: text that such a chat reads can talk it into handing
-  out a task. A merge can be undone, and releases and R5 stay apart from it.
+  out a task. Releases and R5 stay apart from it, and a merge can be undone, also where it goes live.
 - **Merging** is done by the host through `gh pr merge --match-head-commit`, so neither the gate nor
   auto mode stands in the way, and GitHub's auto-merge, which none of the seven repositories has
   switched on, is not needed.
@@ -551,13 +540,11 @@ milestone 17, because every task needs them.
   level already passes one `--settings` file, so both go into one file.
 - **Plugins off** also means that the security review plugin of Claude 1 does not run for task agents.
   The review of the pull request covers it.
-- **Compaction at 150,000 tokens:** `CLAUDE_CODE_AUTO_COMPACT_WINDOW`. In the measured transcripts this
-  would have saved about 13 %, the light start about 11 %, both together about 20 %.
-- **Live repositories:** `GET /repos/{owner}/{repo}/deployments`. kontaktpage has a production
-  deployment for every merge commit; the others have none since September, or only for version tags.
+- **Length of conversations:** left to auto-compact. What keeps them short is one task per agent (R2)
+  and the light start, which alone would have saved about 11 % in the measured transcripts.
 - **Waking:** an answer wakes a sleeping agent only with the fix of #65 (0.6.1).
 - **Order of building:** milestone 16 first, as everything after it relies on the review; then 17,
-  which starts with the gate (US-099), and 18; then 19, so that the chef goes only when its
+  which starts with the gate (US-098), and 18; then 19, so that the chef goes only when its
   replacement works; 20 and 21 last.
 
 ## 11. Success Metrics
@@ -565,7 +552,8 @@ milestone 17, because every task needs them.
 Measured with the same script over the first 20 tasks with 0.7.0, against section 1:
 
 - First request of a task agent: at most 25,000 tokens besides the task (was about 60,000)
-- Average context per step of task agents: at most 100,000 tokens (was 160,000)
+- Average context per step of task agents: below the 160,000 tokens measured before, without any limit set
+- Usage of the reviews: measured after the first 20 pull requests (Sonnet and Haiku before: about 2 % of all usage)
 - Usage for steering, that is chat, questions and answers: at most 15 % (chef sessions: 41 %)
 - Turns started by a message of another agent, apart from a helper's result: 0
 - At least 8 of 10 clearly described tasks end in `done` without a question
@@ -579,23 +567,23 @@ By the user on 2026-12-19:
 
 1. The chat is the right hand; a session in between is not needed.
 2. A task is the yes up to the merge. It may come from the voice chat or from a session the user opened.
-3. Tasks do not release. Releases are ordered separately.
+3. Tasks do not release. Releases are ordered separately. No repository is an exception: where a merge is deployed by itself, it goes live with the merge.
 4. One task, one agent, one result, then it ends, like Anthropic's subagents. Results are not sent, they are asked for.
 5. The PC is the workstation, the MacBook an extension for macOS. No VPS, no push notifications.
 6. Opus may be used for hard tasks and after two failed reviews.
-7. The whole pull request is reviewed by Opus on high, follow-ups by Sonnet on high, in all seven repositories.
+7. Every review runs with Opus on high, in all seven repositories, without a special case.
 8. The open clean-up of PRD 3 ships together with this PRD in 0.7.0.
 9. Saving applies to idle work, not to the quality of the steering: the user's own session stays on Opus.
+10. Auto-compact stays on Auto for all sessions.
+11. The worktree of a finished task is removed once everything is merged.
 
 Chosen while writing, open for a veto:
 
 - shellrunner merges, not the agent (US-088)
-- Where a merge goes live it counts as a release; today that is kontaktpage (US-089)
-- Task agents summarize at 150,000 tokens (US-096)
-- `feature` tasks verify on high before handing in (US-097)
-- Clean, merged worktrees of finished tasks are removed (US-091)
+- `feature` tasks verify on high before handing in (US-096)
 
 ## 13. Open Questions
 
+- Does a review after a push cover the changes since the last review (as written in US-082) or the whole pull request again?
 - Does a chat that is started on the phone itself reach shellrunner, or only one opened on the PC? To be tried with US-085; the first-start screen says what is true.
-- Does a change of effort in the middle of a task keep the cache with Sonnet? Decided by the measurement in US-097.
+- Does a change of effort in the middle of a task keep the cache with Sonnet? Decided by the measurement in US-096.
