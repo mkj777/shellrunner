@@ -44,6 +44,11 @@ stop_hosts() {
   kill $pid $second 2>/dev/null || true
   wait $pid $second 2>/dev/null || true
 }
+keep_failure() {
+  [ -n "${IOS_OUT:-}" ] || return 0
+  mkdir -p "$IOS_OUT"
+  cp -R "$root/result.xcresult" "$root/host.log" "$root/studio.log" "$IOS_OUT" 2>/dev/null || true
+}
 trap 'stop_hosts; rm -rf "$root"' EXIT
 
 # Once at the normal text size, once at the largest.
@@ -55,7 +60,10 @@ for size in "" UICTContentSizeCategoryAccessibilityXXXL; do
   xcrun simctl uninstall "$device" dev.shellrunner.ios >/dev/null 2>&1 || true
   TEST_RUNNER_PAIR_URL="$invite" TEST_RUNNER_WORK="$root/work" TEST_RUNNER_TEXT_SIZE="$size" \
     xcodebuild test-without-building $target -quiet \
+      -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
+      -maximum-test-execution-time-allowance 900 \
       -resultBundlePath "$root/result.xcresult" || {
+      keep_failure
       xcrun xcresulttool get test-results summary --path "$root/result.xcresult"
       tail -n 30 "$root/host.log" "$root/studio.log"
       exit 1
