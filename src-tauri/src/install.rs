@@ -818,54 +818,100 @@ fn apply(allow_tools: bool) -> Vec<String> {
     log
 }
 
-/// The folders of the Claude desktop app's settings: a packaged install keeps them apart from the plain one.
-fn desktop_dirs() -> Vec<PathBuf> {
-    let Some(home) = crate::paths::home() else {
-        return Vec::new();
-    };
-    if crate::paths::is_isolated() {
-        return vec![home.join("Claude desktop")]
+/// The data folders the Claude desktop app may use on Windows, and the package folder an earlier
+/// shellrunner wrote to by mistake: the packaged app keeps its real data in `Claude-Data`, the
+/// plain install in `%APPDATA%\Claude`.
+fn windows_desktop_folders(
+    local: Option<PathBuf>,
+    roaming: Option<PathBuf>,
+) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let mut real: Vec<PathBuf> = Vec::new();
+    let mut stale: Vec<PathBuf> = Vec::new();
+    if let Some(local) = local {
+        for e in std::fs::read_dir(local.join("Claude-Data"))
             .into_iter()
-            .filter(|d| d.is_dir())
-            .collect();
-    }
-    let mut found: Vec<PathBuf> = Vec::new();
-    if cfg!(windows) {
-        if let Some(roaming) = std::env::var_os("APPDATA") {
-            found.push(PathBuf::from(roaming).join("Claude"));
+            .flatten()
+            .flatten()
+        {
+            real.push(e.path());
         }
-        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-            let packages = PathBuf::from(local).join("Packages");
-            for e in std::fs::read_dir(packages).into_iter().flatten().flatten() {
-                if e.file_name().to_string_lossy().starts_with("Claude_") {
-                    found.push(e.path().join("LocalCache").join("Roaming").join("Claude"));
-                }
+        for e in std::fs::read_dir(local.join("Packages"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if e.file_name().to_string_lossy().starts_with("Claude_") {
+                stale.push(e.path().join("LocalCache").join("Roaming").join("Claude"));
             }
         }
-    } else if cfg!(target_os = "macos") {
-        found.push(home.join("Library/Application Support/Claude"));
     }
-    found.retain(|d| d.is_dir());
-    found
+    if let Some(roaming) = roaming {
+        real.push(roaming.join("Claude"));
+    }
+    real.retain(|d| d.is_dir());
+    stale.retain(|d| d.is_dir());
+    (real, stale)
 }
 
-fn desktop_configs() -> Vec<PathBuf> {
-    desktop_dirs()
+/// Of the folders the app may use, the one it wrote its own settings (`config.json`) to last.
+/// A folder an uninstalled version left behind has older ones.
+fn latest_folder(folders: Vec<PathBuf>) -> Option<PathBuf> {
+    folders
         .into_iter()
-        .map(|d| d.join("claude_desktop_config.json"))
-        .collect()
+        .filter_map(|d| {
+            let written = std::fs::metadata(d.join("config.json")).and_then(|m| m.modified());
+            Some((written.ok()?, d))
+        })
+        .max_by_key(|(written, _)| *written)
+        .map(|(_, d)| d)
+}
+
+/// The folder the Claude desktop app reads its settings from, and the folders that only hold an old entry.
+fn desktop_folders() -> (Option<PathBuf>, Vec<PathBuf>) {
+    let Some(home) = crate::paths::home() else {
+        return (None, Vec::new());
+    };
+    if crate::paths::is_isolated() {
+        return (
+            Some(home.join("Claude desktop")).filter(|d| d.is_dir()),
+            Vec::new(),
+        );
+    }
+    if cfg!(windows) {
+        let (real, stale) = windows_desktop_folders(
+            std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+            std::env::var_os("APPDATA").map(PathBuf::from),
+        );
+        let active = latest_folder(real.clone()).or_else(|| real.into_iter().next());
+        return (active, stale);
+    }
+    if cfg!(target_os = "macos") {
+        return (
+            Some(home.join("Library/Application Support/Claude")).filter(|d| d.is_dir()),
+            Vec::new(),
+        );
+    }
+    (None, Vec::new())
+}
+
+fn config_file(dir: &Path) -> PathBuf {
+    dir.join("claude_desktop_config.json")
+}
+
+fn has_entry(file: &Path) -> bool {
+    read_obj(file)
+        .ok()
+        .flatten()
+        .is_some_and(|v| v["mcpServers"].get("shellrunner").is_some())
 }
 
 /// Whether the Claude desktop app is installed, and whether it has shellrunner's MCP server.
 pub fn desktop_status() -> (bool, bool) {
-    let files = desktop_configs();
-    let added = files.iter().any(|file| {
-        read_obj(file)
-            .ok()
-            .flatten()
-            .is_some_and(|v| v["mcpServers"].get("shellrunner").is_some())
-    });
-    (!files.is_empty(), added)
+    let (active, _) = desktop_folders();
+    let added = active
+        .as_deref()
+        .is_some_and(|d| has_entry(&config_file(d)));
+    (active.is_some(), added)
 }
 
 /// Adds shellrunner's MCP server to the Claude desktop app, or takes it out.
@@ -873,10 +919,10 @@ pub fn desktop_set(add: bool) -> Result<(), String> {
     if crate::paths::is_dev_on_real_accounts() {
         return Err(DEV.into());
     }
-    let files = desktop_configs();
-    if files.is_empty() {
+    let (active, stale) = desktop_folders();
+    let Some(active) = active else {
         return Err("The Claude desktop app is not installed".into());
-    }
+    };
     let helper = helper_path();
     if add {
         copy_program(&helper)?;
@@ -885,7 +931,9 @@ pub fn desktop_set(add: bool) -> Result<(), String> {
         }
     }
     let want = json!({"command": helper.to_string_lossy(), "args": ["agent", "mcp"], "env": {"SHELLRUNNER_DESKTOP": "1"}});
-    for file in files {
+    let mut files = vec![(config_file(&active), add)];
+    files.extend(stale.iter().map(|d| (config_file(d), false)));
+    for (file, add) in files {
         update_obj(&file, add, |v| {
             let Some(obj) = v.as_object_mut() else {
                 return false;
@@ -1012,6 +1060,35 @@ pub fn changes() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_desktop_app_is_found_in_the_folder_it_wrote_to_last() {
+        let root = std::env::temp_dir().join(format!("sr-desktop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let local = root.join("local");
+        let roaming = root.join("roaming");
+        let store = local.join("Claude-Data").join("claude_x");
+        let plain = roaming.join("Claude");
+        let package = local
+            .join("Packages")
+            .join("Claude_x")
+            .join("LocalCache")
+            .join("Roaming")
+            .join("Claude");
+        for d in [&store, &plain, &package] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(plain.join("config.json"), "{}").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::fs::write(store.join("config.json"), "{}").unwrap();
+        let (real, stale) = windows_desktop_folders(Some(local.clone()), Some(roaming.clone()));
+        assert_eq!(stale, vec![package]);
+        assert!(real.contains(&store) && real.contains(&plain));
+        assert_eq!(latest_folder(real), Some(store));
+        let (real, _) = windows_desktop_folders(Some(root.join("none")), Some(root.join("none")));
+        assert!(real.is_empty() && latest_folder(real).is_none());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn trust_is_taken_from_the_folder_or_one_above_it() {
