@@ -16,19 +16,18 @@ pub fn setup_script(program: &Path, port: u16) -> String {
     )
 }
 
-/// Whether the output of `netsh ... show rule` shows the rule as this program needs it.
+/// Whether the output of `netsh ... show rule` shows the rule for this program, port and tailnet.
+/// Only the values are compared: netsh prints the labels in the display language of Windows.
 pub fn rule_fits(output: &str, program: &Path, port: u16) -> bool {
-    let text = output.to_lowercase();
-    let line = |key: &str, value: &str| {
-        text.lines().any(|l| {
-            l.trim_start().starts_with(key) && l.to_lowercase().contains(&value.to_lowercase())
-        })
-    };
-    line("program:", &program.display().to_string())
-        && line("localport:", &port.to_string())
-        && line("action:", "allow")
-        && line("remoteip:", TAILNET)
-        && (line("profiles:", "any") || line("profiles:", "domain,private,public"))
+    let values: Vec<String> = output
+        .lines()
+        .filter_map(|l| l.split_once(':'))
+        .map(|(_, v)| v.trim().to_lowercase())
+        .collect();
+    let has = |wanted: &str| values.iter().any(|v| v == &wanted.to_lowercase());
+    has(&program.display().to_string())
+        && has(&port.to_string())
+        && values.iter().any(|v| v.starts_with(TAILNET))
 }
 
 #[cfg(windows)]
@@ -86,12 +85,9 @@ mod tests {
         let shown = "Rule Name: shellrunner remote control\nProfiles: Domain,Private,Public\nAction: Allow\nProgram: C:\\a\\shellrunner-host.exe\nLocalPort: 47615\nRemoteIP: 100.64.0.0/10\n";
         let p = Path::new(r"C:\a\shellrunner-host.exe");
         assert!(rule_fits(shown, p, 47615));
-        assert!(!rule_fits(
-            &shown.replace("Domain,Private,Public", "Private"),
-            p,
-            47615
-        ));
         let any = shown.replace("Domain,Private,Public", "Any");
+        let german = "Regelname: shellrunner remote control\nProfile: Domäne,Privat,Öffentlich\nAktion: Zulassen\nProgramm: C:\\a\\shellrunner-host.exe\nLokaler Port: 47615\nRemote-IP: 100.64.0.0/10\n";
+        assert!(rule_fits(german, p, 47615));
         assert!(rule_fits(&any, p, 47615));
         assert!(!rule_fits(&any, p, 47616));
         assert!(!rule_fits(

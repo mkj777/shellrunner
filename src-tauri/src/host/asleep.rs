@@ -39,6 +39,18 @@ impl Core {
         }
     }
 
+    /// Whether putting the terminal to sleep loses no input: no draft, queued prompt or handover.
+    pub(super) fn may_sleep(term: &Term) -> bool {
+        !term.input.has_draft() && term.input.waiting().is_none() && term.handover.is_none()
+    }
+
+    /// Whether an agent can be put to sleep right now without losing anything.
+    pub(super) fn is_resting(&self, tab: &str) -> bool {
+        self.terms.get(tab).is_some_and(Self::may_sleep)
+            && self.bus.pane(tab).is_some_and(|p| p.status == "idle")
+            && !self.bus.has_messages(tab)
+    }
+
     /// Puts a running agent to sleep now and frees its terminal.
     pub(super) fn put_to_sleep_now(&mut self, tab: &str) {
         if !self.terms.contains_key(tab) {
@@ -91,6 +103,11 @@ impl Core {
         let now = bus::now();
         for (tab, ev, until) in std::mem::take(&mut self.held_events) {
             if !self.terms.contains_key(&tab) {
+                if ev["kind"].as_str().unwrap_or("claude") != "claude"
+                    && self.layout.tabs.contains_key(&tab)
+                {
+                    self.held_events.push((tab, ev, until));
+                }
                 continue;
             }
             if self.is_up(&tab) || now >= until {
@@ -123,9 +140,7 @@ impl Core {
                     && now - pane.at > SLEEP_AFTER
                     && now - t.status_at > SLEEP_AFTER
                     && !watched.contains(tab)
-                    && !t.input.has_draft()
-                    && t.input.waiting().is_none()
-                    && t.handover.is_none()
+                    && Self::may_sleep(t)
                     && !self.bus.has_messages(tab)
             })
             .map(|(tab, _)| tab.clone())

@@ -489,7 +489,11 @@ impl Core {
                     json!({"note": "The user was asked in shellrunner to close it. Nothing happens until they confirm; the folder and its files stay untouched."}),
                 )
             }
-            Some("sleep") if !other_computer && self.may_close_at_once(tab, params) => {
+            Some("sleep")
+                if !other_computer
+                    && self.may_close_at_once(tab, params)
+                    && self.is_resting(tab) =>
+            {
                 self.put_to_sleep_now(tab);
                 Ok(json!({
                     "note": "The agent sleeps and its memory is free. A message, a click or remote access wakes it with its session."
