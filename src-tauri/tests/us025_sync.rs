@@ -624,7 +624,6 @@ async fn codex_servers_plugins_and_marketplaces_travel_and_the_rest_of_the_confi
 }
 
 #[tokio::test]
-#[ignore = "extended"]
 async fn what_the_codex_app_set_up_here_is_never_replaced() {
     let [ha, hb] = two();
     write(
