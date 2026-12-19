@@ -917,4 +917,9 @@ async fn a_message_wakes_a_sleeping_agent_and_is_delivered_once_it_is_up() {
     })
     .await;
     assert!(delivered, "the message was not picked up\n{}", h.log());
+    let turn = eventually(60, || h.prompt_context().contains("wake-up-7")).await;
+    assert!(turn, "no turn began for the message\n{}", h.log());
+    let at_start = std::fs::read_to_string(h.context_log_path()).unwrap_or_default();
+    assert!(!at_start.contains("wake-up-7"), "{at_start}");
+    assert_eq!(h.prompt_context().matches("wake-up-7").count(), 1);
 }

@@ -299,7 +299,12 @@ fn hook() -> i32 {
     match event {
         "SessionStart" => {
             st.status = "idle".into();
-            let msgs = bus.take_messages(&pane);
+            let fresh = matches!(data["source"].as_str(), None | Some("startup"));
+            let msgs = if fresh {
+                bus.take_messages(&pane)
+            } else {
+                Vec::new()
+            };
             let limits = limits_note(&mut st, true);
             if limits.is_some() || !msgs.is_empty() {
                 out = Some(context(event, limits, &msgs));
