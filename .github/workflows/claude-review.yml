@@ -66,7 +66,7 @@ jobs:
         run: |
           set -o pipefail
           rm -rf .claude-review && mkdir .claude-review
-          # The unfiltered comments hold text of anyone, so the model must not find them in the checkout.
+          # Raw comments stay outside the checkout.
           raw=$(mktemp -d)
           trap 'rm -rf "$raw"' EXIT
           fetch() { gh api --paginate "repos/$GITHUB_REPOSITORY/$1" | jq -s 'add // []'; }
@@ -199,7 +199,7 @@ jobs:
           ' <<< "$RESULT" > .claude-review/publish.json
           post() { jq -c "$1" .claude-review/publish.json | gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" --input - > /dev/null; }
           comment() { gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/comments" --input - > /dev/null; }
-          # A blocker needs a thread for a written answer: at its line, or at the file if the line is not in the diff.
+          # One thread per blocker, at its line or else at its file.
           threads() {
             jq -c '.threads[]' .claude-review/publish.json | while read -r thread; do
               comment <<< "$thread" \
@@ -207,7 +207,7 @@ jobs:
                 || echo "::warning title=claude-review::A blocker has no thread, its file is not in the diff."
             done
           }
-          # GitHub rejects the whole inline review for one wrong line; then the findings go into the review body.
+          # Falls back to the review body when the inline review is rejected.
           if ! post .inline; then
             post .plain || not_run publish-failed
             threads
