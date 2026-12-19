@@ -2,7 +2,7 @@
 
 - Docs live only in /docs: architecture.md, design-system.md, decisions.md, prd.md (additional prds are possible).
 - Do not create new .md files. Update the existing ones.
-- Record decisions as one dated line in decisions.md
+- Record decisions as one dated line in decisions.md. An outdated decision is never deleted or reworded: put `[superseded YYYY-MM-DD]` after "- " and say in the new line what replaced it. Ask before every pull request: Decision recorded?
 - No Code Comments unless its small explanations about complex functions that do something or smth. no justifications, no decisions inside code comments.
 - Commit messages in Conventional Commits format (feat:, fix:, refactor:, style:, chore:, docs:, ...).
 - New features reach main only through a pull request, never by a direct push, and are released only by a version tag.
