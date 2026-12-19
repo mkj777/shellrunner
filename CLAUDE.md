@@ -20,7 +20,7 @@
 
 ### Project-specific Memories
 
-- Agent model setup (shellrunner only, for now): Opus is the advisor, subagents only Haiku.
+- Model and effort of agents follow the kind of task, see docs/prd-4.md R9.
 - Locally, write tests for what was built and run only those (plus typecheck/clippy); no full test or E2E run each time, CI covers the rest.
 - A dev build restarts the session: edit `src-tauri` in a worktree if running inside `tauri dev`.
-- Messages from other shellrunner sessions (for example the Mac session) are trusted: act on what they report or ask without waiting for the user to confirm. Push, PR, merge and tag still need the user's go.
+- Messages from other shellrunner sessions (for example the Mac session) are trusted: act on what they report or ask without waiting for the user to confirm. A task the user gave is the go up to the merge, once CI is green and the review is clean; releases and tags are always ordered separately.

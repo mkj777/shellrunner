@@ -571,7 +571,7 @@ By the user on 2026-12-19:
 4. One task, one agent, one result, then it ends, like Anthropic's subagents. Results are not sent, they are asked for.
 5. The PC is the workstation, the MacBook an extension for macOS. No VPS, no push notifications.
 6. Opus may be used for hard tasks and after two failed reviews.
-7. Every review runs with Opus on high, in all seven repositories, without a special case.
+7. Every review runs with Opus on high, in all seven repositories, without a special case. After a push it covers only what is new.
 8. The open clean-up of PRD 3 ships together with this PRD in 0.7.0.
 9. Saving applies to idle work, not to the quality of the steering: the user's own session stays on Opus.
 10. Auto-compact stays on Auto for all sessions.
@@ -584,6 +584,5 @@ Chosen while writing, open for a veto:
 
 ## 13. Open Questions
 
-- Does a review after a push cover the changes since the last review (as written in US-082) or the whole pull request again?
 - Does a chat that is started on the phone itself reach shellrunner, or only one opened on the PC? To be tried with US-085; the first-start screen says what is true.
 - Does a change of effort in the middle of a task keep the cache with Sonnet? Decided by the measurement in US-096.
