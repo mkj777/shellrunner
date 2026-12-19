@@ -20,7 +20,7 @@ fn has_pwsh() -> bool {
 }
 
 /// What a paired phone may do.
-const REMOTE: [&str; 34] = [
+const REMOTE: [&str; 35] = [
     "hello",
     "state",
     "term.attach",
@@ -55,6 +55,7 @@ const REMOTE: [&str; 34] = [
     "peer.transcript",
     "peer.control",
     "peer.subscribe",
+    "approvals.decide",
 ];
 
 fn text<'a>(p: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -275,6 +276,9 @@ impl Core {
                     "busy": term.is_some_and(|x| x.busy()),
                     "waiting": term.is_some_and(|x| x.waiting),
                     "account": t.account,
+                    "level": t.grant.as_ref().map(|g| g.level),
+                    "running": t.grant.as_ref().map(|g| g.running),
+                    "task": t.grant.as_ref().map(|g| g.task.as_str()),
                     "switching": term.and_then(|x| x.handover.as_ref()?.switching_to()).map(|a| self.settings.name_of(a)),
                     "held": term.and_then(|x| x.held),
                     "closeAsked": term.and_then(|x| x.close_asked),
@@ -308,6 +312,7 @@ impl Core {
                     json!(mine
                         .iter()
                         .find_map(|t| self.layout.tabs.get(t)?.started_by.clone()));
+                v["chef"] = json!(mine.iter().any(|t| self.chef() == Some(t.as_str())));
                 v["used"] = json!(mine
                     .iter()
                     .filter_map(|t| self.layout.tabs.get(t)?.used)
@@ -353,6 +358,7 @@ impl Core {
                 "mainAccount": self.settings.main_account,
                 "reserve": self.settings.reserve,
             },
+            "chef": self.chef_state(),
             "home": self.home,
         })
     }
@@ -878,6 +884,15 @@ impl Core {
                 self.peers_dirty = true;
                 ok
             }
+            "chef.set" | "chef.level" | "approvals.decide" => self.chef_request(client, method, p),
+            "chef.known" => {
+                let by = self.caller(client, p["pane"].as_str().unwrap_or(""));
+                let chef = &self.settings.chef;
+                let set = chef.on && chef.tab.is_some();
+                Ok(json!({"on": set && by.as_deref() != chef.tab.as_deref()}))
+            }
+            "approvals.gate" | "approvals.request" | "approvals.list" | "approvals.confirm"
+            | "approvals.deny" => self.agent_approvals(client, method, p),
             "agents.allow" => {
                 self.settings.agents_from_others = flag(p, "on");
                 self.save_settings();

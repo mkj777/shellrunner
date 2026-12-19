@@ -43,6 +43,22 @@ pub struct Tab {
     pub used: Option<f64>,
     /// The workspace of the agent that started this one with `start_agent`.
     pub started_by: Option<String>,
+    /// What the chef passed on to the agent here.
+    pub grant: Option<Grant>,
+}
+
+/// The level of an agent that the chef steers.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Grant {
+    /// 1 read or 2 build.
+    pub level: u8,
+    /// What the running session was started with.
+    pub running: u8,
+    /// `owner/repo`, or the folder of a project that is not on GitHub.
+    pub project: String,
+    pub task: String,
+    pub at: f64,
 }
 
 impl Tab {

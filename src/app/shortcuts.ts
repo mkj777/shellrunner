@@ -50,7 +50,7 @@ export function shortcutFor(e: KeyboardEvent): (() => void) | null {
     };
     return map[k] ?? null;
   }
-  if (k === ",") return openSettings;
+  if (k === ",") return () => openSettings();
   if (/^[1-9]$/.test(e.key)) {
     const ws = app.host?.workspaces[Number(e.key) - 1];
     return ws ? () => activate(ws.id) : null;

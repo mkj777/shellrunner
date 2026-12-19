@@ -15,6 +15,7 @@ mod install;
 mod inventory;
 mod ipc;
 mod keeper;
+mod levels;
 mod limits;
 mod model;
 mod paths;

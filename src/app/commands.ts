@@ -168,8 +168,8 @@ export function toggleSidebar() {
   changed();
 }
 
-export function openSettings() {
-  openDialog({ kind: "settings" });
+export function openSettings(section?: string) {
+  openDialog({ kind: "settings", section });
   reportFocus();
 }
 

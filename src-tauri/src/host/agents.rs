@@ -36,6 +36,8 @@ pub struct Handover {
     from: String,
     to: String,
     limit: bool,
+    /// Starts the same session again on its account, to give it the rules of its level.
+    restart: bool,
     /// Claude shows a question only the user can answer.
     asks: bool,
     phase: Phase,
@@ -195,6 +197,7 @@ impl Core {
                 if let Some(t) = self.layout.tabs.get_mut(&tab) {
                     t.agent = None;
                 }
+                self.forget_level(&tab);
                 self.changed();
             }
             let Some(mut pane) = pane else { continue };
@@ -372,13 +375,19 @@ impl Core {
                 }
             }
         }
+        let held = match agent.kind.as_str() {
+            "claude" => self.level_args(tab),
+            _ => Ok(Vec::new()),
+        };
         let Some(term) = self.terms.get_mut(tab) else {
             return;
         };
         let name = agent_name(&agent.kind);
         let cwd = agent.cwd.clone().unwrap_or_default();
         let opencode = agent.kind == "opencode";
-        let problem = if agent.session.is_none() && !opencode {
+        let problem = if held.is_err() {
+            Some("the rules of its level could not be written")
+        } else if agent.session.is_none() && !opencode {
             Some("its session is not known")
         } else if !Path::new(&cwd).is_dir() {
             Some("its folder is gone")
@@ -430,6 +439,7 @@ impl Core {
         if claude && agent.transcript.is_some() {
             argv.extend(chosen_flags(&self.bus.pane(tab).unwrap_or_default()));
         }
+        argv.extend(held.unwrap_or_default());
         let line = command_line(
             cfg!(windows),
             Some(&cwd),
@@ -594,12 +604,42 @@ impl Core {
                 from,
                 to,
                 limit,
+                restart: false,
                 asks: false,
                 phase: Phase::Draft {
                     until: now + DRAFT_WAIT,
                 },
             });
         }
+    }
+
+    /// Ends the turn of an agent and resumes its session with the rules of its level as they are now.
+    pub(super) fn restart_agent(&mut self, tab: &str) -> Result<(), String> {
+        let now = bus::now();
+        let agent = self.layout.tabs.get(tab).and_then(|t| t.agent.as_ref());
+        let account = agent
+            .filter(|a| a.kind == "claude")
+            .map(|a| account_of(a.config_dir.as_deref()))
+            .ok_or("No Claude session runs there")?;
+        self.cancel_held(tab);
+        let term = self.terms.get_mut(tab).ok_or("There is no such terminal")?;
+        if term.handover.is_some() {
+            return Err("This terminal is switching accounts".into());
+        }
+        if matches!(term.status.as_str(), "working" | "asking") {
+            term.write("\x1b");
+        }
+        term.handover = Some(Handover {
+            from: account.clone(),
+            to: account,
+            limit: false,
+            restart: true,
+            asks: false,
+            phase: Phase::Draft {
+                until: now + DRAFT_WAIT,
+            },
+        });
+        Ok(())
     }
 
     /// The Claude account of that name, or the one with the most room.
@@ -863,11 +903,11 @@ impl Core {
 
     /// Resumes the session on the other account in the same shell.
     fn launch(&mut self, tab: &str, mut pane: PaneState, now: f64) {
-        let Some((from, to, limit)) = self
+        let Some((from, to, limit, restart)) = self
             .terms
             .get(tab)
             .and_then(|t| t.handover.as_ref())
-            .map(|h| (h.from.clone(), h.to.clone(), h.limit))
+            .map(|h| (h.from.clone(), h.to.clone(), h.limit, h.restart))
         else {
             return;
         };
@@ -901,6 +941,9 @@ impl Core {
                 .map(|h| h.join(&to))
                 .filter(|_| to != ".codex")
                 .map(|d| d.to_string_lossy().into_owned());
+            if self.steered(tab) {
+                return self.end_handover(tab, Some("An agent the chef steers stays on Claude, as Codex has no approval gate in shellrunner yet."));
+            }
             ("CODEX_HOME", dir, vec!["codex".to_string(), prompt])
         } else {
             let started = pane.transcript.as_deref().map(Path::new);
@@ -920,15 +963,16 @@ impl Core {
             let prompt = format!(
                 "[shellrunner] This session continues on {to_name}: {reason}.{note} Pick up the task where it stopped."
             );
-            (
-                "CLAUDE_CONFIG_DIR",
-                self.config_dir(&to),
-                [
-                    vec!["claude".into(), "--resume".into(), session, prompt],
-                    chosen_flags(&pane),
-                ]
-                .concat(),
-            )
+            let mut argv = vec!["claude".to_string(), "--resume".into(), session];
+            argv.extend(chosen_flags(&pane));
+            match self.level_args(tab) {
+                Ok(held) => argv.extend(held),
+                Err(e) => return self.end_handover(tab, Some(&e)),
+            }
+            if !restart {
+                argv.push(prompt);
+            }
+            ("CLAUDE_CONFIG_DIR", self.config_dir(&to), argv)
         };
         let _ = self.bus.save_pane(&pane);
         if let Some(t) = self.layout.tabs.get_mut(tab) {

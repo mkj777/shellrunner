@@ -1,6 +1,17 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// The chef mode: one session of the user's choice gathers what its agents need approved.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Chef {
+    pub on: bool,
+    /// The terminal of the chosen session.
+    pub tab: Option<String>,
+    /// The Claude desktop app is the chat session: its connection may pass on the user's yes.
+    pub chat: bool,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -23,6 +34,7 @@ pub struct Settings {
     pub agents_from_others: bool,
     /// Empty for the system's name of this computer.
     pub computer_name: String,
+    pub chef: Chef,
 }
 
 impl Default for Settings {
@@ -42,6 +54,7 @@ impl Default for Settings {
             autosync: false,
             agents_from_others: true,
             computer_name: String::new(),
+            chef: Chef::default(),
         }
     }
 }

@@ -278,6 +278,8 @@ function hook($name, $extra) {
 $sid = [guid]::NewGuid().ToString()
 $sock = Join-Path $env:SHELLRUNNER_HOME 'fake-claude-socket'
 if (Test-Path $sock) { $env:CLAUDE_CODE_MESSAGING_SOCKET = (Get-Content $sock -Raw).Trim(); $env:CLAUDE_CODE_MESSAGING_TOKEN = 'tok' }
+$si = [array]::IndexOf($args, '--settings')
+$settings = if ($si -ge 0) { $args[$si + 1] } else { $null }
 $i = [array]::IndexOf($args, '--resume')
 if ($i -ge 0) { $sid = $args[$i + 1] }
 $config = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $env:SHELLRUNNER_HOME '.claude' }
@@ -324,6 +326,20 @@ while ($true) {
   if ($line -eq 'permission') { hook 'Notification' @{ notification_type = 'permission_prompt'; message = 'Claude needs your permission to use Bash' } | Out-Null; Write-Host 'PERMISSION ASKED'; continue }
   if ($line -eq 'question') { hook 'Notification' @{ notification_type = 'elicitation_dialog'; message = 'Claude has a question' } | Out-Null; Write-Host 'QUESTION ASKED'; continue }
   if ($line -eq 'idleprompt') { hook 'Notification' @{ notification_type = 'idle_prompt'; message = 'Claude is waiting for your input' } | Out-Null; Write-Host 'IDLE NOTIFIED'; continue }
+  if ($line -like 'run *') {
+    $cmd = $line.Substring(4)
+    $out = ''
+    if ($settings) {
+      $gate = (Get-Content $settings -Raw | ConvertFrom-Json).hooks.PreToolUse[0].hooks[0].command
+      $helper = [regex]::Match($gate, "^'(.*)' agent gate$").Groups[1].Value
+      $in = @{ hook_event_name = 'PreToolUse'; tool_name = 'Bash'; tool_input = @{ command = $cmd; description = 'for the test' }; cwd = (Get-Location).Path; session_id = $sid } | ConvertTo-Json -Compress
+      $out = ($in | & $helper agent gate) -join ''
+      Add-Content ($log + '.gate') $out
+    }
+    if ($out -match '"deny"') { Write-Host "BLOCKED: $cmd" } else { Write-Host "RAN: $cmd" }
+    box
+    continue
+  }
   if ($line -eq 'limit') { hook 'StopFailure' @{ error = 'rate_limit' } | Out-Null; Write-Host 'LIMIT HIT'; continue }
   $ctx = hook 'UserPromptSubmit' @{ prompt = $line }
   if ($ctx) { Add-Content ($log + '.prompts') $ctx }

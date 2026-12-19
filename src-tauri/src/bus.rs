@@ -64,6 +64,10 @@ pub struct PaneName {
     pub workspace: String,
     pub tab: String,
     pub cwd: String,
+    /// `chef` for the session that may pass rights on.
+    pub role: Option<String>,
+    /// The level of an agent the chef steers.
+    pub level: Option<u8>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -516,6 +520,36 @@ pub fn processes() -> Vec<(u32, u32, String)> {
             Some((pid, parent, name))
         })
         .collect()
+}
+
+/// The program file a running process was started from.
+#[cfg(windows)]
+pub fn exe_path(pid: u32) -> Option<String> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return None;
+        }
+        let mut buf = vec![0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len);
+        CloseHandle(handle);
+        (ok != 0).then(|| String::from_utf16_lossy(&buf[..len as usize]))
+    }
+}
+
+#[cfg(not(windows))]
+pub fn exe_path(pid: u32) -> Option<String> {
+    let out = crate::proc::command("ps")
+        .args(["-p", &pid.to_string(), "-o", "comm="])
+        .output()
+        .ok()?;
+    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!path.is_empty()).then_some(path)
 }
 
 pub fn ancestors() -> Vec<(u32, String)> {
