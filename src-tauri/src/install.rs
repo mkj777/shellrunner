@@ -947,8 +947,8 @@ fn same_file(a: &Path, b: &Path) -> bool {
         }
 }
 
-/// Takes the entry out of the other folders first, so a link to the active file cannot undo the
-/// write; a broken file there is skipped. A failure in the active folder is reported.
+/// Takes the entry out of the other folders first, skipping a broken file or the active file there.
+/// Then sets or removes it in the active folder, where a failure is reported.
 fn apply_desktop(active: &Path, others: &[PathBuf], add: bool, want: &Value) -> Result<(), String> {
     let active_file = config_file(active);
     for dir in others {
