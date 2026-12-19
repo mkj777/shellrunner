@@ -8,8 +8,6 @@ use super::{state_file, Core};
 use crate::bus::{self, Message};
 use crate::levels;
 
-/// An approved request that is not used within this time has to be asked for again.
-const LASTS: f64 = 24.0 * 3600.0;
 const KEPT: usize = 200;
 const LONGEST: usize = 2_000;
 
@@ -27,7 +25,7 @@ pub struct Approval {
     pub reason: String,
     pub ci: Option<String>,
     pub at: f64,
-    /// `open`, `approved`, `denied`, `done` or `expired`.
+    /// `open`, `approved`, `denied`, `done`, or `expired` when its agent was closed first.
     pub state: String,
     pub by: Option<String>,
     pub decided: Option<f64>,
@@ -156,7 +154,6 @@ impl Core {
         if !self.steered(&tab) {
             return Ok(json!({"decision": "none"}));
         }
-        let now = bus::now();
         let found = self.approvals.list.iter().position(|a| {
             a.agent == tab
                 && a.state == "approved"
@@ -165,16 +162,6 @@ impl Core {
         });
         if let Some(i) = found {
             let a = &mut self.approvals.list[i];
-            if now - a.decided.unwrap_or(a.at) > LASTS {
-                a.state = "expired".into();
-                a.note = Some("it was not used within a day".into());
-                let id = a.id.clone();
-                let note = a.note.clone().unwrap_or_default();
-                self.save_book();
-                return Ok(json!({"decision": "deny", "reason": format!(
-                    "Approval {id} no longer holds: {note}. Ask for it again with request_approval. {AFTER}"
-                )}));
-            }
             a.used.push(command.clone());
             if a.commands.iter().all(|c| a.used.iter().any(|u| same(u, c))) {
                 a.state = "done".into();

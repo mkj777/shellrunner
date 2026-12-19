@@ -471,8 +471,9 @@ test("the chef settings enter the Claude desktop app as the chat session and sho
 
 test("the settings show the recommended workflow with a sentence per step", async () => {
   await page().getByRole("button", { name: "Settings" }).click();
-  await settingsTab("Recommended workflow");
+  await settingsTab("Workflow");
   await expect(dialog().locator("[data-workflow-chain]")).toContainText("Chef session");
+  await expect(dialog().locator("[data-workflow-agents]")).toContainText("message each other");
   await expect(dialog().locator("[data-workflow-steps] li")).toHaveCount(5);
   await page().keyboard.press("Escape");
 });

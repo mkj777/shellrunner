@@ -29,7 +29,7 @@ const SECTIONS = [
   { id: "general", name: "General", icon: SlidersHorizontal, content: <GeneralSettings /> },
   { id: "accounts", name: "Accounts", icon: Users, content: <AccountSettings /> },
   { id: "chef", name: "Chef", icon: Crown, content: <ChefSettings /> },
-  { id: "workflow", name: "Recommended workflow", icon: Workflow, content: <WorkflowSettings /> },
+  { id: "workflow", name: "Workflow", icon: Workflow, content: <WorkflowSettings /> },
   { id: "devices", name: "Devices", icon: MonitorSmartphone, content: <DeviceSettings /> },
   { id: "shortcuts", name: "Shortcuts", icon: Keyboard, content: <Shortcuts /> },
 ];
