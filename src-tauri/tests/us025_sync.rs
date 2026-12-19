@@ -233,7 +233,6 @@ async fn changes_and_deletions_travel_both_ways() {
 }
 
 #[tokio::test]
-#[ignore = "extended"]
 async fn what_cannot_be_read_does_not_count_as_deleted() {
     let [ha, hb] = two();
     write(&ha, ".claude/CLAUDE.md", "be brief");
@@ -282,7 +281,6 @@ async fn changed_on_both_sides_the_newer_wins_and_the_other_is_kept() {
 }
 
 #[tokio::test]
-#[ignore = "extended"]
 async fn a_linked_skill_is_sent_and_nothing_is_written_through_a_link() {
     let [ha, hb] = two();
     write(&ha, "repo/SKILL.md", "linked skill");
@@ -423,7 +421,6 @@ async fn comparing_shows_the_differences_and_copies_nothing() {
 }
 
 #[tokio::test]
-#[ignore = "extended"]
 async fn deleted_on_one_side_and_changed_on_the_other_is_a_conflict() {
     let [ha, hb] = two();
     for h in [&ha, &hb] {
@@ -472,7 +469,6 @@ async fn only_what_is_picked_is_synced() {
 }
 
 #[tokio::test]
-#[ignore = "extended"]
 async fn what_changed_since_the_comparison_is_left_alone() {
     let [ha, hb] = two();
     write(&ha, ".claude/agents/one.md", "one");
@@ -786,7 +782,6 @@ async fn either_side_can_be_chosen_and_deletions_reach_both() {
 }
 
 #[tokio::test]
-#[ignore = "extended"]
 async fn nothing_is_written_there_if_it_changed_or_it_left_the_group() {
     let [ha, hb] = two();
     write(&ha, ".claude/CLAUDE.md", "from a");
