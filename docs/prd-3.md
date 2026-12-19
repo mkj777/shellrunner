@@ -41,7 +41,7 @@ this PRD weakens that.
   lost, and then with two clearly named buttons.
 - A chef session works as soon as one exists; there is no switch to turn it on and no list to bind
   it in.
-- The Claude desktop app connects with one click and the user can see that it did.
+- The Claude desktop app is connected by itself, the user can see that it works and can disconnect it for good.
 - The chef can start agents on every computer of the group and its yes rule still holds there.
 - Asking to close an agent never wakes it, and a new worktree starts from the current main.
 - No agent can make itself the chef, name itself the chat session or give a yes.
@@ -60,15 +60,15 @@ Workflow), **Devices**, **Shortcuts**.
 | Agent tools: Set up / Remove | General | Consent to change the account folders (hooks, MCP server) | **Automatic**: asked once at first start (US-070), no row afterwards; a repair button appears in Agents only when something is missing |
 | "Allow the shellrunner tools" switch | Setup dialog | Adds the tools to the accounts' allowed list | **Merged** into the one consent at first start (open question 3) |
 | Claude desktop app: Add / Remove | General | Writes shellrunner's MCP server into the app's settings | **Moves** to Agents, shown as a status, connected by itself, with Disconnect (US-071) |
-| Version / Check for updates | General | Update check and install | Stays in General; installing follows US-064 |
+| Version / Check for updates | General | Update check and install | Stays in General; installing follows US-062 |
 | Background processes: Session host, Restart | General | Restarts the host, terminals stay | Stays, moves under "Advanced" at the bottom of General |
 | Background processes: Terminal keeper, "Quit everything" | General | Ends keeper, host and window | **Renamed** "Restart everything", does what the name says (US-063) |
 | Account name, Sidebar, Takes over | Accounts | Per account | Stay in Accounts |
 | Main account, Reserve | Accounts | Used last, keeps a share of the limits | Stay in Accounts |
 | Add account | Accounts | Opens the add dialog | Stays in Accounts |
 | Chef mode switch | Chef | Turns chef mode on; without it `chef()` is none and the chef tools refuse | **Goes**: chef mode is on while a chef session exists (US-065) |
-| Chef session select | Chef | Names the one terminal that is the chef | **Replaced** by marking a workspace as chef session (US-065) |
-| Chat session switch | Chef | See below | **Goes** (US-066) |
+| Chef session select | Chef | Names the one terminal that is the chef | **Replaced** by marking a workspace as chef session (US-064) |
+| Chat session switch | Chef | See below | **Goes** (US-066, with the consent of US-070) |
 | Waiting for you, Approve, Deny, Approve all | Chef | The approvals | Move to the top of Agents; the count also shows in the sidebar |
 | Steered agents: level | Chef | Read or Build per steered agent | Move to Agents |
 | Record | Chef | What was decided by whom | Moves to Agents, below the approvals |
@@ -133,15 +133,17 @@ already that.
 
 1. shellrunner finds a version and shows it in General and as a quiet mark in the sidebar, as now.
 2. The user clicks Install. The update downloads and installs.
-3. The app then asks once: "shellrunner 0.6.0 is installed. Restart now?" with two buttons:
+3. The app then asks once: "shellrunner 0.6.0 is installed. Restart now?" with two buttons; closing
+   the question with X or Escape means later:
    - **Restart window** keeps every terminal and agent running. The window and the session host
      start again in their new version; the keeper stays. Offered only if the keeper of the new
      version is compatible with the running one.
    - **Restart everything** also replaces the keeper. Every terminal ends; agents that were open
      are resumed. The text says how many terminals and working agents end.
-4. When the keeper is not compatible, only **Restart everything** and **Later** are offered, and the
-   text says why.
-5. "Later" leaves the old version running; the question returns at the next start and in General.
+4. When the keeper is not compatible, **Restart window** is not offered; the two buttons are
+   **Restart everything** and **Later**, and the text says why.
+5. Later (the button, X or Escape) leaves the old version running; the question returns at the next
+   start and in General.
 
 ### 4.5 Restart everything from the keeper
 
@@ -259,8 +261,8 @@ app). The user does not want to connect anything by hand, so this is automatic.
 1. An agent hits the gate or calls `request_approval`. The entry waits, as now.
 2. The user sees it in the window (Agents tab, top, and a red line in the sidebar), on the phone, or
    hears it from the Claude desktop app.
-3. Yes only from: the window, a paired phone, or the Claude desktop app whose entry the user added
-   and whose connection the host proves. The chef and every other agent can list and deny, never
+3. Yes only from: the window, a paired phone, or the Claude desktop app while it is connected and
+   not disconnected by the user and the host proves its connection. The chef and every other agent can list and deny, never
    confirm.
 4. The `approvals` tool works for the chef, for the Claude desktop app, and for nobody else. Its
    refusal says what is missing: "This session is not the chef. Ask the user to make it the chef
@@ -283,7 +285,7 @@ approvals, and the user says yes in any window or on the phone.
 ## 5. User stories
 
 Numbering continues after `prd-2.md`. "Checks pass" and "Verified in the app" mean what they mean in
-`prd.md`. Stories are ordered: each only needs the ones before it.
+`prd.md`. Stories are ordered as they appear below, and each needs only earlier ones; the story numbers are ids and do not follow that order. Where a story depends on an earlier one that is not its neighbour, a "Needs" line says so.
 
 ### Milestone 11: Closing, quitting, updating
 
@@ -315,11 +317,11 @@ question every time.
 **Description:** As a user, I want to choose after an update whether my running terminals survive.
 
 **Acceptance Criteria:**
-- [ ] After installing, the app asks once with "Restart window" and "Restart everything" and "Later"
+- [ ] After installing, the app asks once with exactly two buttons, "Restart window" and "Restart everything"; X and Escape mean later
 - [ ] "Restart window" keeps every terminal and agent; the host is replaced, the keeper is not
 - [ ] "Restart everything" also replaces the keeper and says how many terminals end and which agents resume
-- [ ] If the keeper of the new version is not compatible, "Restart window" is not offered and the text says why
-- [ ] "Later" leaves the old version running and the question returns at the next start and in General
+- [ ] If the keeper of the new version is not compatible, the buttons are "Restart everything" and "Later" and the text says why
+- [ ] Later (X, Escape or the button) leaves the old version running and the question returns at the next start and in General
 - [ ] Checks pass
 - [ ] Verified in the app with a running terminal and a running agent
 
@@ -333,7 +335,65 @@ question every time.
 - [ ] Checks pass
 - [ ] Verified in the app
 
-### Milestone 12: A chef session without switches
+### Milestone 12: Fewer settings and an automatic connection
+
+#### US-069: Settings have five tabs
+**Description:** As a user, I want each setting in one obvious place.
+
+**Acceptance Criteria:**
+- [ ] The tabs are General, Accounts, Agents, Devices, Shortcuts; the tabs Chef and Workflow are gone
+- [ ] Every row of the table in section 3 is where that table says, and no row exists twice
+- [ ] Agents holds, in this order: approvals waiting, Claude desktop app, steered agents, lean terminals and shared MCP servers, record
+- [ ] General ends with an "Advanced" part holding the background processes
+- [ ] Each row has a title and at most one short hint
+- [ ] Checks pass
+- [ ] Verified in the app
+
+#### US-071: The Claude desktop app is connected by itself and says whether it works
+**Description:** As a user, I want the Claude desktop app connected without doing anything, with a way to disconnect that stays.
+
+**Needs:** US-069.
+
+**Acceptance Criteria:**
+- [ ] When shellrunner finds the app, it writes the entry into the folder the app really reads (Store version `Claude-Data\<package>`, else `%APPDATA%\Claude`, on macOS Application Support), keeps every other entry and leaves an invalid file alone
+- [ ] The helper program is copied to a fixed place the entry points to
+- [ ] The row in the Agents tab shows Waiting for Claude to load it, Connected or Not working with a reason
+- [ ] "Connected" appears only after the host has seen the app's connection
+- [ ] Disconnect removes the entry and the app's right to pass on a yes (US-066); the app stays disconnected after restarts and updates until the user presses Connect
+- [ ] A test writes the entry for a Store layout and a plain layout in temporary folders and finds it where the app reads
+- [ ] Checks pass
+- [ ] Verified with the real Claude desktop app on Windows (Store version) and on macOS
+
+#### US-070: One consent at first start
+**Description:** As a new user, I want to agree to the changes once and not hunt for it later.
+
+**Needs:** US-071.
+
+**Acceptance Criteria:**
+- [ ] The first-start dialog covers hooks, the MCP server, permission for the shellrunner tools and, where found, the connection of the Claude desktop app in one list and one "Apply changes"
+- [ ] The list says in plain words that the Claude desktop app is connected and may pass on the user's yes to approvals, and that the user can disconnect it at any time
+- [ ] An existing installation where the chat-session switch was off is asked once, after the update, with the same words; until the user says yes the app is connected but may not list or pass on approvals, so the right never arises silently from the update
+- [ ] An existing installation where the switch was on keeps the right and is told once that the switch is gone
+- [ ] The separate "Allow the shellrunner tools" switch is gone; the permission is part of the list and is shown there in plain words
+- [ ] After consent, General has no "Agent tools" row; the Agents tab shows a "Set up again" button only when a hook or entry is missing
+- [ ] "Not now" changes nothing and the Agents tab says agents cannot report yet, with a "Set up" button
+- [ ] Removing the setup stays possible from the Agents tab, with one question
+- [ ] Checks pass
+- [ ] Verified in the app
+
+#### US-072: How to work is told once
+**Description:** As a user, I want to understand the chain You, Claude app, chef, agents without a settings tab for it.
+
+**Needs:** US-070.
+
+**Acceptance Criteria:**
+- [ ] The Workflow tab is gone
+- [ ] After the first consent a screen shows the chain once, with one sentence per step and "Got it"
+- [ ] The Agents tab keeps one sentence and a link "Show how to work" that opens the same screen
+- [ ] Checks pass
+- [ ] Verified in the app
+
+### Milestone 13: A chef session without switches
 
 #### US-064: A workspace is marked as chef session for the group
 **Description:** As a user, I want to make a session the chef of all my computers with one action, so there is nothing to switch on or bind.
@@ -354,6 +414,8 @@ question every time.
 #### US-065: No chef mode switch and no chef selection
 **Description:** As a user, I want chef mode to be on whenever a chef session exists.
 
+**Needs:** US-064.
+
 **Acceptance Criteria:**
 - [ ] "Chef mode" and "Chef session" rows are gone from the settings
 - [ ] `chef()` is true exactly when a marked terminal runs an agent
@@ -364,16 +426,20 @@ question every time.
 #### US-066: The Claude desktop app is the chat session without a switch
 **Description:** As a user, I want the app I added to be allowed to pass on my yes without another switch.
 
+**Needs:** US-071, US-070 and US-065.
+
 **Acceptance Criteria:**
 - [ ] The "Chat session" row is gone
 - [ ] The Claude desktop app lists approvals and passes on a yes or no only while it is connected and not disconnected by the user and the host proves from the connection's processes that the caller is the app
-- [ ] Disconnecting ends that right at once
+- [ ] Disconnecting ends that right at once; a connection that has not been confirmed in the consent (US-070) has no right to approvals
 - [ ] A connection from a terminal, from an agent's child process or from any other program claiming to be the app is refused for `approve`, `chef.set`, the chef mark and `approvals.decide`
 - [ ] A test starts an agent that tries each of these and gets a refusal for all
 - [ ] Checks pass
 
 #### US-067: A refused `approvals` call explains itself
 **Description:** As an agent, I want to know why I may not list approvals.
+
+**Needs:** US-064 and US-066.
 
 **Acceptance Criteria:**
 - [ ] The refusal names the reason (not the chef, no chef exists, not the desktop app) and what the user can do
@@ -406,6 +472,8 @@ question every time.
 #### US-074: The chef steers agents on every computer of the group
 **Description:** As a user, I want the chef to start, steer and close agents on the MacBook as on this computer, and a pull request there still to need my yes.
 
+**Needs:** US-064.
+
 **Acceptance Criteria:**
 - [ ] `start_agent`, `send_message`, `control_agent` and `read_agent_transcript` work from the chef for agents on any computer of the group; the refusal "start agents on this computer only, so far" is gone
 - [ ] The receiving computer starts the agent with the requested level (default Build) and the gate; a pull request, tag or release there creates an approval on that computer
@@ -428,7 +496,7 @@ question every time.
 - [ ] A test with a bare remote that is ahead of the local main starts the worktree at the remote's commit
 - [ ] Checks pass
 
-### Milestone 12b: Decisions are not lost
+### Milestone 14: Decisions are not lost
 
 #### US-076: Pull requests carry their decisions and merging cannot lose them
 **Description:** As a maintainer, I want every decision recorded and no entry lost when pull requests merge.
@@ -443,55 +511,6 @@ question every time.
 - [ ] A test of the script covers a kept line, a reworded line, a deleted line and a superseded line
 - [ ] Checks pass
 
-### Milestone 13: Fewer settings
-
-#### US-069: Settings have five tabs
-**Description:** As a user, I want each setting in one obvious place.
-
-**Acceptance Criteria:**
-- [ ] The tabs are General, Accounts, Agents, Devices, Shortcuts; the tabs Chef and Workflow are gone
-- [ ] Every row of the table in section 3 is where that table says, and no row exists twice
-- [ ] Agents holds, in this order: approvals waiting, Claude desktop app, steered agents, lean terminals and shared MCP servers, record
-- [ ] General ends with an "Advanced" part holding the background processes
-- [ ] Each row has a title and at most one short hint
-- [ ] Checks pass
-- [ ] Verified in the app
-
-#### US-070: One consent at first start
-**Description:** As a new user, I want to agree to the changes once and not hunt for it later.
-
-**Acceptance Criteria:**
-- [ ] The first-start dialog covers hooks, the MCP server, permission for the shellrunner tools and, where found, the connection of the Claude desktop app in one list and one "Apply changes"
-- [ ] The separate "Allow the shellrunner tools" switch is gone; the permission is part of the list and is shown there in plain words
-- [ ] After consent, General has no "Agent tools" row; the Agents tab shows a "Set up again" button only when a hook or entry is missing
-- [ ] "Not now" changes nothing and the Agents tab says agents cannot report yet, with a "Set up" button
-- [ ] Removing the setup stays possible from the Agents tab, with one question
-- [ ] Checks pass
-- [ ] Verified in the app
-
-#### US-071: The Claude desktop app is connected by itself and says whether it works
-**Description:** As a user, I want the Claude desktop app connected without doing anything, with a way to disconnect that stays.
-
-**Acceptance Criteria:**
-- [ ] When shellrunner finds the app, it writes the entry into the folder the app really reads (Store version `Claude-Data\<package>`, else `%APPDATA%\Claude`, on macOS Application Support), keeps every other entry and leaves an invalid file alone
-- [ ] The helper program is copied to a fixed place the entry points to
-- [ ] The row in the Agents tab shows Waiting for Claude to load it, Connected or Not working with a reason
-- [ ] "Connected" appears only after the host has seen the app's connection
-- [ ] Disconnect removes the entry and the app's right to pass on a yes (US-066); the app stays disconnected after restarts and updates until the user presses Connect
-- [ ] A test writes the entry for a Store layout and a plain layout in temporary folders and finds it where the app reads
-- [ ] Checks pass
-- [ ] Verified with the real Claude desktop app on Windows (Store version) and on macOS
-
-#### US-072: How to work is told once
-**Description:** As a user, I want to understand the chain You, Claude app, chef, agents without a settings tab for it.
-
-**Acceptance Criteria:**
-- [ ] The Workflow tab is gone
-- [ ] After the first consent a screen shows the chain once, with one sentence per step and "Got it"
-- [ ] The Agents tab keeps one sentence and a link "Show how to work" that opens the same screen
-- [ ] Checks pass
-- [ ] Verified in the app
-
 ## 6. Functional Requirements
 
 | ID | Requirement |
@@ -502,7 +521,7 @@ question every time.
 | FR-63 | "Restart everything" is the name of the keeper's button; "Quit everything" does not exist |
 | FR-64 | There is one chef session for the whole group: a terminal its host marked on a request from the window, a paired phone or the Claude desktop app, and told the group in a signed message |
 | FR-65 | Chef mode is on exactly while a marked terminal runs an agent; there is no switch |
-| FR-66 | The Claude desktop app may list approvals and pass on a yes while its entry is added and its connection proves it is the app; there is no switch |
+| FR-66 | The Claude desktop app may list approvals and pass on a yes while it is connected and not disconnected by the user and its connection proves it is the app; there is no switch |
 | FR-67 | No agent in a terminal can mark a chef, enter itself as chat session, rename its way to powers or confirm an approval |
 | FR-68 | A refusal of the approvals tool names the reason and the remedy |
 | FR-69 | `close` and `sleep` treat sleeping agents like waking ones; several close requests become one question |
@@ -531,7 +550,7 @@ question every time.
 
 - US-048 and decision 2026-12-13 (closing on Windows always asks): replaced by US-060 and US-061
 - US-053 (Claude desktop app, "Add or Remove" in the general settings): moved and extended by US-071
-- Decision 2026-12-18 "the chef never approves … counts only through the Claude desktop app entered as the chat session": the entering is now adding the app's entry (US-066); who may say yes does not change
+- Decision 2026-12-18 "the chef never approves … counts only through the Claude desktop app entered as the chat session": the entering is now the app being connected and not disconnected (US-066); who may say yes does not change
 - Decisions that name "Settings, Chef" or the chat switch in `architecture.md` (Chef mode section): rewritten when US-064 to US-066 are built
 
 ## 8. Design Considerations
@@ -597,7 +616,7 @@ question every time.
 - A new worktree is never behind `origin/main` after its start.
 - An agent started in a terminal fails every attempt to mark itself chef or say yes (test).
 - `control_agent close` on six sleeping agents gives one question and no error.
-- The Claude desktop app lists agents after one click on Windows and on macOS.
+- The Claude desktop app lists agents without any action by the user on Windows and on macOS.
 
 ## 11. Open Questions
 
