@@ -426,4 +426,3 @@ runs after a merge to `main`. Two checks are required: `check (windows-latest)` 
 
 `src-tauri/capabilities/default.json` applies only to the `main` WebView, and the commands that
 reach the session host check the WebView's label. Pages in browser panes have no access.
-- 2026-12-19 The full CI run no longer runs `tauri build --no-bundle` and, on Windows, no clippy or typecheck (`check (windows-latest)` in the same run did them); the publish gate in `release.yml` now also needs that check green. Cost: an error that shows only in the release build is found after the tag, but before publishing, because the draft is published only when both builds are green. Open: merging the ~19 test binaries into fewer would save an estimated 1-2 minutes of linking, not done.
