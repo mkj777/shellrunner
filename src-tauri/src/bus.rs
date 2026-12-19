@@ -305,6 +305,24 @@ impl Bus {
         read_json(&self.dir.join("sockets").join(format!("{pane}.json")))
     }
 
+    pub fn pass_path(&self, pane: &str) -> PathBuf {
+        self.dir.join("pass").join(pane)
+    }
+
+    /// Notes whether a terminal has a yes the hook before a tool should ask the host about.
+    pub fn set_pass(&self, pane: &str, waits: bool) -> std::io::Result<()> {
+        let path = self.pass_path(pane);
+        if waits == path.exists() {
+            return Ok(());
+        }
+        if waits {
+            std::fs::create_dir_all(self.dir.join("pass"))?;
+            std::fs::write(path, "")
+        } else {
+            std::fs::remove_file(path)
+        }
+    }
+
     pub fn set_inbox_socket(
         &self,
         pane: &str,

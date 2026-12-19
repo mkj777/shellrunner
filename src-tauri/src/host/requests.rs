@@ -919,7 +919,8 @@ impl Core {
                 Ok(json!({"on": set && by.as_deref() != chef.tab.as_deref()}))
             }
             "approvals.gate" | "approvals.request" | "approvals.list" | "approvals.confirm"
-            | "approvals.deny" => self.agent_approvals(client, method, p),
+            | "approvals.deny" | "approvals.prompt" | "approvals.wait" | "approvals.blocked"
+            | "approvals.pass" => self.agent_approvals(client, method, p),
             "mcp.lean" => {
                 self.settings.lean_mcp = flag(p, "on");
                 self.save_settings();

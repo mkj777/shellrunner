@@ -330,6 +330,10 @@ impl Core {
         match method {
             "approvals.gate" => self.gate(p),
             "approvals.request" => self.ask_approval(p),
+            "approvals.prompt" => self.permission_prompt(p),
+            "approvals.wait" => self.permission_wait(p),
+            "approvals.blocked" => self.permission_blocked(p),
+            "approvals.pass" => self.permission_pass(p),
             "approvals.list" => self.list_approvals(&by, chat),
             "approvals.confirm" | "approvals.deny" => {
                 let chef = !by.is_empty() && self.chef() == Some(by.as_str());

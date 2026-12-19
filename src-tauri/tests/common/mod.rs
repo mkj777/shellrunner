@@ -152,6 +152,12 @@ impl Host {
 
     /// Runs the agent helper (hook or MCP server) as a pane would.
     pub fn helper(&self, args: &[&str], pane: &str, input: &str) -> String {
+        let child = self.helper_child(args, pane, input);
+        String::from_utf8_lossy(&child.wait_with_output().unwrap().stdout).into_owned()
+    }
+
+    /// The same, still running, for a hook that waits.
+    pub fn helper_child(&self, args: &[&str], pane: &str, input: &str) -> std::process::Child {
         let mut child = self
             .command()
             .arg("agent")
@@ -160,6 +166,7 @@ impl Host {
             .env("SHELLRUNNER_BUS", self.data().join("bus-dev"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap();
         child
@@ -168,7 +175,7 @@ impl Host {
             .unwrap()
             .write_all(input.as_bytes())
             .unwrap();
-        String::from_utf8_lossy(&child.wait_with_output().unwrap().stdout).into_owned()
+        child
     }
 
     /// Calls one MCP tool the way an agent in `pane` does.
@@ -332,6 +339,7 @@ while ($true) {
   if ($line -eq 'permission') { hook 'Notification' @{ notification_type = 'permission_prompt'; message = 'Claude needs your permission to use Bash' } | Out-Null; Write-Host 'PERMISSION ASKED'; continue }
   if ($line -eq 'question') { hook 'Notification' @{ notification_type = 'elicitation_dialog'; message = 'Claude has a question' } | Out-Null; Write-Host 'QUESTION ASKED'; continue }
   if ($line -eq 'idleprompt') { hook 'Notification' @{ notification_type = 'idle_prompt'; message = 'Claude is waiting for your input' } | Out-Null; Write-Host 'IDLE NOTIFIED'; continue }
+  if ($line -eq 'dialog') { Write-Host "Do you want to proceed?"; Write-Host "$([char]0x276F) 1. Yes"; Write-Host '  2. No'; continue }
   if ($line -like 'run *') {
     $cmd = $line.Substring(4)
     $out = ''

@@ -36,7 +36,7 @@ function OpenApproval({ a }: { a: Approval }) {
         <span className="min-w-0 flex-1 truncate font-medium">{a.action}</span>
         <span className="shrink-0 text-sm text-ink-muted">{a.workspace}</span>
       </div>
-      <pre className="my-1 overflow-x-auto rounded-xs bg-field px-2 py-1 font-mono text-xs whitespace-pre-wrap select-text">{a.commands.join("\n")}</pre>
+      <pre className="my-1 max-h-48 overflow-auto rounded-xs bg-field px-2 py-1 font-mono text-xs whitespace-pre-wrap select-text">{a.commands.join("\n")}</pre>
       {(a.reason || a.ci) && <div className="text-sm text-ink-muted">{[a.reason, a.ci && `Checks: ${a.ci}`].filter(Boolean).join(" · ")}</div>}
       <div className="mt-1.5 flex gap-2">
         <Button size="sm" variant="primary" onClick={() => decide([a.id], true)}>
@@ -57,6 +57,7 @@ export function ChefSettings() {
   const chef = host.chef;
   const tabs = agentTabs(host);
   const open = chef.approvals.filter((a) => a.state === "open");
+  const atOnce = open.filter((a) => a.kind !== "blocked");
   const decided = chef.approvals.filter((a) => a.state !== "open").slice(0, 8);
   const steered = Object.entries(host.tabs).filter(([, t]) => t.level && !t.peer);
   const chosen = chef.tab && tabs.some((t) => t.value === chef.tab) ? chef.tab : "";
@@ -81,8 +82,8 @@ export function ChefSettings() {
       <section data-approvals className="mt-5">
         <div className="mb-1 flex items-center justify-between">
           <SectionLabel>Waiting for you · {open.length}</SectionLabel>
-          {open.length > 1 && (
-            <Button size="sm" onClick={() => decide(open.map((a) => a.id), true)}>
+          {atOnce.length > 1 && (
+            <Button size="sm" onClick={() => decide(atOnce.map((a) => a.id), true)}>
               Approve all
             </Button>
           )}

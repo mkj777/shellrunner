@@ -12,14 +12,20 @@ const BACKUP: &str = "shellrunner-backup";
 static REMOVED: Mutex<bool> = Mutex::new(false);
 const PERMISSION: &str = "mcp__shellrunner";
 
-const HOOK_EVENTS: [&str; 6] = [
-    "SessionStart",
-    "UserPromptSubmit",
-    "Stop",
-    "StopFailure",
-    "Notification",
-    "SessionEnd",
+/// The events shellrunner hooks into, with the seconds Claude Code gives the hook.
+const HOOK_EVENTS: [(&str, u64); 9] = [
+    ("SessionStart", 10),
+    ("UserPromptSubmit", 10),
+    ("Stop", 10),
+    ("StopFailure", 10),
+    ("Notification", 10),
+    ("SessionEnd", 10),
+    ("PreToolUse", 10),
+    ("PermissionRequest", crate::agent_cli::PROMPT_TIMEOUT),
+    ("PermissionDenied", crate::agent_cli::PROMPT_TIMEOUT),
 ];
+/// The event whose hook runs on beside the agent and wakes it with the user's decision.
+const WAKES: &str = "PermissionDenied";
 
 const HELPER: &str = if cfg!(windows) {
     "shellrunner-agent.exe"
@@ -146,7 +152,7 @@ pub fn merge_hooks(settings: &mut Value, command: &str) -> bool {
         return false;
     };
     let mut changed = false;
-    for ev in HOOK_EVENTS {
+    for (ev, timeout) in HOOK_EVENTS {
         let groups = hooks.entry(ev).or_insert_with(|| json!([]));
         let Some(groups) = groups.as_array_mut() else {
             continue;
@@ -175,9 +181,33 @@ pub fn merge_hooks(settings: &mut Value, command: &str) -> bool {
                 .and_then(Value::as_array)
                 .is_none_or(|l| !l.is_empty())
         });
+        for hook in groups
+            .iter_mut()
+            .filter_map(|g| g.get_mut("hooks").and_then(Value::as_array_mut))
+            .flatten()
+        {
+            if hook["command"] == command && hook["timeout"] != timeout {
+                hook["timeout"] = json!(timeout);
+                changed = true;
+            }
+        }
         if !found {
-            groups.push(json!({"hooks": [{"type": "command", "command": command, "timeout": 10}]}));
+            groups.push(
+                json!({"hooks": [{"type": "command", "command": command, "timeout": timeout}]}),
+            );
             changed = true;
+        }
+        if ev == WAKES {
+            for hook in groups
+                .iter_mut()
+                .filter_map(|g| g.get_mut("hooks").and_then(Value::as_array_mut))
+                .flatten()
+            {
+                if hook["command"] == command && hook["asyncRewake"] != true {
+                    hook["asyncRewake"] = json!(true);
+                    changed = true;
+                }
+            }
         }
     }
     changed
@@ -1302,6 +1332,13 @@ mod tests {
             &mut s,
             "'C:/x/shellrunner-agent.exe' agent hook"
         ));
+        let request = &mut s["hooks"]["PermissionRequest"][0]["hooks"][0];
+        assert_eq!(request["timeout"], crate::agent_cli::PROMPT_TIMEOUT);
+        request["timeout"] = json!(10);
+        assert!(merge_hooks(
+            &mut s,
+            "'C:/x/shellrunner-agent.exe' agent hook"
+        ));
         let stop = s["hooks"]["Stop"].as_array().unwrap();
         assert_eq!(stop.len(), 2);
         assert_eq!(stop[0]["hooks"][0]["command"], "echo mine");
@@ -1309,7 +1346,8 @@ mod tests {
             stop[1]["hooks"][0]["command"],
             "'C:/x/shellrunner-agent.exe' agent hook"
         );
-        for ev in HOOK_EVENTS {
+        assert_eq!(s["hooks"][WAKES][0]["hooks"][0]["asyncRewake"], true);
+        for (ev, _) in HOOK_EVENTS {
             assert!(s["hooks"][ev].is_array(), "{ev}");
         }
         assert!(merge_hooks(

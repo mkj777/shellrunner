@@ -10,6 +10,10 @@ use crate::bus::{self, Message};
 use crate::levels;
 
 const KEPT: usize = 200;
+/// An approval for an open permission dialog.
+pub(super) const PROMPT: &str = "prompt";
+/// An approval for a call auto mode blocked.
+pub(super) const BLOCKED: &str = "blocked";
 const LONGEST: usize = 2_000;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -34,13 +38,24 @@ pub struct Approval {
     pub decided: Option<f64>,
     pub note: Option<String>,
     pub used: Vec<String>,
+    /// Empty for what an agent asked for itself, else `prompt` or `blocked`.
+    pub kind: String,
+    pub session: Option<String>,
+    /// The one call a dialog or a block is about.
+    pub call: Option<String>,
+    /// Calls that may pass auto mode once.
+    pub pass: Vec<String>,
+    /// Tool uses that ran under this yes, in case auto mode blocks one.
+    pub seen: Vec<String>,
+    /// Too long to be shown in full.
+    pub cut: bool,
 }
 
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Book {
     next: u64,
-    list: Vec<Approval>,
+    pub(super) list: Vec<Approval>,
     /// Whether the chef was told about open approvals and has not listed them since.
     told: bool,
 }
@@ -55,7 +70,7 @@ impl Book {
     }
 }
 
-fn text(v: &Value, longest: usize) -> String {
+pub(super) fn text(v: &Value, longest: usize) -> String {
     v.as_str()
         .unwrap_or("")
         .trim()
@@ -65,7 +80,7 @@ fn text(v: &Value, longest: usize) -> String {
         .collect()
 }
 
-fn same(a: &str, b: &str) -> bool {
+pub(super) fn same(a: &str, b: &str) -> bool {
     a.split_whitespace().eq(b.split_whitespace())
 }
 
@@ -76,7 +91,7 @@ fn check(a: &Approval) -> String {
         &a.cwd,
         &["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"],
     );
-    let seen = json!([a.id, a.commands, head]).to_string();
+    let seen = json!([a.id, a.commands, a.call, head]).to_string();
     Sha256::digest(seen.as_bytes())
         .iter()
         .take(3)
@@ -93,7 +108,11 @@ fn say(a: &Approval) -> String {
         .map(|c| {
             let line = c.split_whitespace().collect::<Vec<_>>().join(" ");
             match line.char_indices().nth(100) {
-                Some((end, _)) => format!("{}…", &line[..end]),
+                Some((end, _)) => format!(
+                    "{}… ({} more characters, read them in commands before asking)",
+                    &line[..end],
+                    line[end..].chars().count()
+                ),
                 None => line,
             }
         })
@@ -115,7 +134,7 @@ const AFTER: &str = "Go on with what works without it, then end your turn. You g
     with the decision; do not wait, poll, retry it or get it done another way.";
 
 impl Core {
-    fn save_book(&mut self) {
+    pub(super) fn save_book(&mut self) {
         let over = self.approvals.list.len().saturating_sub(KEPT);
         if over > 0 {
             let mut dropped = 0;
@@ -126,10 +145,23 @@ impl Core {
             });
         }
         let _ = bus::write_json(&book_file(), &self.approvals);
+        self.mark_passes();
         self.state_dirty = true;
     }
 
-    fn new_approval(&mut self, tab: &str, mut a: Approval) -> String {
+    /// Tells the hook before a tool which terminals have a yes it may need to ask about.
+    fn mark_passes(&self) {
+        for tab in self.layout.tabs.keys() {
+            let waits = self.approvals.list.iter().any(|a| {
+                &a.agent == tab
+                    && a.state == "approved"
+                    && (!a.pass.is_empty() || a.kind.is_empty() && !self.steered(tab))
+            });
+            let _ = self.bus.set_pass(tab, waits);
+        }
+    }
+
+    pub(super) fn new_approval(&mut self, tab: &str, mut a: Approval) -> String {
         self.approvals.next += 1;
         a.id = format!("A{}", self.approvals.next);
         a.agent = tab.into();
@@ -140,11 +172,21 @@ impl Core {
         let what = format!("{id} asked: {}", a.action);
         let body = format!("{}: {}", a.workspace, a.action);
         let project = a.project.clone();
+        let kind = a.kind.clone();
         self.approvals.list.push(a);
         self.save_book();
-        self.record("rule", tab, &project, &what);
-        self.notify(Some(tab), "Approval needed", &body);
-        self.tell_chef();
+        if kind.is_empty() {
+            self.record("rule", tab, &project, &what);
+            self.notify(Some(tab), "Approval needed", &body);
+        } else if kind == BLOCKED {
+            self.record("rule", tab, &project, &what);
+            if !self.watched(tab) {
+                self.notify(Some(tab), "Auto mode blocked", &body);
+            }
+        }
+        if kind.is_empty() || self.steered(tab) {
+            self.tell_chef();
+        }
         id
     }
 
@@ -202,6 +244,7 @@ impl Core {
         }
         let found = self.approvals.list.iter().position(|a| {
             a.agent == tab
+                && a.kind != PROMPT
                 && a.state == "approved"
                 && a.commands.iter().any(|c| same(c, &command))
                 && !a.used.iter().any(|c| same(c, &command))
@@ -336,10 +379,21 @@ impl Core {
         note: Option<String>,
     ) -> Result<Value, String> {
         for id in ids {
+            let dialog = self
+                .open_approvals()
+                .any(|a| &a.id == id && a.kind == PROMPT);
+            if dialog && !self.still_waits(id) {
+                self.retract(id);
+            }
             let a = self
                 .open_approvals()
                 .find(|a| &a.id == id)
                 .ok_or_else(|| format!("{id} does not wait for a decision"))?;
+            if yes && a.cut {
+                return Err(format!(
+                    "{id} is too long to be shown in full, so it can only be answered in the terminal."
+                ));
+            }
             if let Some(checks) = checks {
                 if checks[id.as_str()].as_str().map(str::trim) != Some(check(a).as_str()) {
                     return Err(format!(
@@ -358,6 +412,9 @@ impl Core {
             a.by = Some(by.into());
             a.decided = Some(now);
             a.note = note.clone();
+            if yes && a.kind == BLOCKED {
+                a.pass = a.call.clone().into_iter().collect();
+            }
             done.push(a.clone());
         }
         self.save_book();
@@ -368,7 +425,18 @@ impl Core {
                 format!("{} denied: {} ({by})", a.id, a.action)
             };
             self.record("user", &a.agent, &a.project, &what);
-            let text = if yes {
+            // A hook that waits takes the decision to its agent; a message is for when none does.
+            if a.kind == PROMPT || self.hook_waits(&a.id) {
+                continue;
+            }
+            let text = if yes && a.kind == BLOCKED {
+                format!(
+                    "Approval {} was granted by the user: what auto mode blocked may run once. Make that call again now, with exactly the same input: {}. \
+                     shellrunner lets exactly this call through once; change nothing about it.",
+                    a.id,
+                    a.commands.join(" ; ")
+                )
+            } else if yes {
                 format!(
                     "Approval {} ({}) was granted by the user. Run exactly these commands now, unchanged, once: {}. \
                      It holds for this request only.",
