@@ -20,7 +20,8 @@ export function quitQuestion(info: HostInfo): string | null {
 }
 
 /** What "Restart everything" ends and which agents are resumed. */
-export function restartEverythingText(info: HostInfo): string {
+export function restartEverythingText(info: HostInfo | null): string {
+  if (!info) return "The session host does not answer, so terminals that still run may end.";
   const ending = info.terminals || info.working ? endingText(info) : "No terminal ends.";
   const resumed = info.agents.length ? ` Agents that were open are resumed: ${info.agents.join(", ")}.` : "";
   return `${ending}${resumed}`;

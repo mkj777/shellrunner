@@ -427,8 +427,8 @@ Closing the window (X, Alt+F4, the red button) only hides it, on Windows through
 `main.tsx` and on macOS in `lib.rs`; the first time ever a notification says it keeps running in the
 tray (`hideWindow`, `noteHidden` in `app/session.ts`, flag `shellrunner.hint.tray`). Quitting has one
 function, `quitShellrunner`, reached by the tray menu, Cmd+Q and the app menu through the event
-`quit`, and by a quit the system requests (`RunEvent::ExitRequested` without a code, for example the Dock
-menu). It reads `host.info` (`terminals` = live terminals that are not agents, `working` = agents that
+`quit`. A quit from the Dock menu or by macOS itself does not pass there: it ends only the window, host and
+keeper stay. `quitShellrunner` reads `host.info` (`terminals` = live terminals that are not agents, `working` = agents that
 work, `agents` = every agent) and asks "Quit shellrunner?" with Quit and Cancel only if `terminals` or
 `working` is not zero (`domain/lifecycle.ts`); otherwise it ends keeper, host and window at once.
 
@@ -439,10 +439,18 @@ a host of another version and replaces it while the keeper keeps the terminals (
 if `keeper_protocol` in the release's `latest.json` (written by `scripts/latest-json.mjs` from
 `PROTOCOL` in `keeper.rs`) equals the `protocol` of the running keeper in `background.status`; a release
 without the field counts as not compatible, and the buttons are "Later" and "Restart everything".
-Closing the question means later: the download stays, General and the sidebar offer "Restart", and the
-version is stored (`shellrunner.update.later`); when the next start finds that version again it
-downloads in the background and asks once more. A failed install after the background processes ended
-connects the window to a new host (`resumeAfterFailedEnd`).
+The version is stored as soon as the question opens (`shellrunner.update.later`). Closing the question means
+later: the download stays, and General and the sidebar offer "Restart". When the next start finds that
+version again it asks once more (`returnToUpdate`), but only after `startSession` is done, the session is
+connected and no dialog is open. A question the user asked for waits for every dialog except the settings.
+A failed install after the background processes ended connects the window to a new host
+(`resumeAfterFailedEnd`). A restart hands on the arguments of the old start, also `--hidden`, so the old
+window leaves the note `shellrunner.show` and the new one shows itself.
+
+A dialog that opens over a question (`confirm`, `choice`, `setup`) does not answer it: `openDialog` keeps
+the question and it comes back when the dialog on top is closed. When the host closes the connection, every
+open request fails at once and new ones are refused until the next `connect` (`infra/host.ts`), so quitting
+also works without a host; what waits for a host to stop waits for that moment (`hostEnded`).
 
 ## Updates and releases
 

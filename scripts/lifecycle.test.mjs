@@ -13,6 +13,7 @@ test("quit asks only when a terminal process runs or an agent works", () => {
 });
 
 test("restart everything names what ends and which agents resume", () => {
+  assert.match(restartEverythingText(null), /does not answer/);
   assert.equal(restartEverythingText(info(0, 0)), "No terminal ends.");
   assert.equal(restartEverythingText(info(2, 0, ["a", "b"])), "2 terminals end. Agents that were open are resumed: a, b.");
 });

@@ -77,8 +77,7 @@ if (!isMac)
   });
 
 createRoot(root).render(<App />);
-startUpdateChecks();
-startSession({ output: writeOutput, resize: resizeView, reset: disposeViews, prune: pruneViews });
+startUpdateChecks(startSession({ output: writeOutput, resize: resizeView, reset: disposeViews, prune: pruneViews }));
 
 if (import.meta.env.DEV)
   Object.assign(window, {

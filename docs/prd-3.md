@@ -132,9 +132,10 @@ already that.
 ### 4.4 Update
 
 1. shellrunner finds a version and shows it in General and as a quiet mark in the sidebar, as now.
-2. The user clicks Install. The update downloads and installs.
-3. The app then asks once: "shellrunner 0.6.0 is installed. Restart now?" with two buttons; closing
-   the question with X or Escape means later:
+2. The user clicks Install. The update downloads; it is installed after the answer, because the
+   installer of Windows ends the app.
+3. The app then asks once: "Restart for 0.6.0?" with two buttons; closing the question with X or
+   Escape means later:
    - **Restart window** keeps every terminal and agent running. The window and the session host
      start again in their new version; the keeper stays. Offered only if the keeper of the new
      version is compatible with the running one.

@@ -69,25 +69,41 @@ export function useApp() {
 
 export const keepPlace = () => savePlace(app.place);
 
+/** Questions another dialog was opened over; each comes back once that one is closed. */
+const covered: Dialog[] = [];
+const QUESTIONS: Dialog["kind"][] = ["confirm", "choice", "setup"];
+
 export function openDialog(dialog: Dialog) {
-  const old = app.dialog;
+  if (app.dialog && QUESTIONS.includes(app.dialog.kind)) covered.push(app.dialog);
   app.dialog = dialog;
   app.menu = null;
-  dismiss(old);
   changed();
 }
 
 /** Closes a dialog whose question was answered, without its dismissal. */
 export function finishDialog() {
-  app.dialog = null;
+  app.dialog = covered.pop() ?? null;
   changed();
 }
 
 export function closeDialog() {
   const old = app.dialog;
-  app.dialog = null;
+  app.dialog = covered.pop() ?? null;
   dismiss(old);
   changed();
+}
+
+/** Waits until no dialog is open, or only one of the kind `except`. */
+export function dialogsClosed(except?: Dialog["kind"]): Promise<void> {
+  return new Promise((resolve) => {
+    const look = () => {
+      if (app.dialog && app.dialog.kind !== except) return;
+      listeners.delete(look);
+      resolve();
+    };
+    listeners.add(look);
+    look();
+  });
 }
 
 function dismiss(dialog: Dialog | null) {

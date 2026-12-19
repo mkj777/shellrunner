@@ -122,15 +122,6 @@ pub fn run() {
             }
         });
     builder
-        .build(tauri::generate_context!())
-        .expect("shellrunner failed to start")
-        .run(|app, event| {
-            if let tauri::RunEvent::ExitRequested {
-                code: None, api, ..
-            } = event
-            {
-                api.prevent_exit();
-                let _ = tauri::Emitter::emit_to(app, "main", "quit", ());
-            }
-        });
+        .run(tauri::generate_context!())
+        .expect("shellrunner failed to start");
 }

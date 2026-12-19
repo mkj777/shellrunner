@@ -5,7 +5,7 @@ import { isPermissionGranted, requestPermission, sendNotification } from "@tauri
 import { withPeerWorkspaces } from "../domain/layout";
 import { quitQuestion, restartEverythingText, type HostInfo } from "../domain/lifecycle";
 import type { SetupStatus, State } from "../domain/types";
-import { call, connect, PROTOCOL } from "../infra/host";
+import { call, connect, hostEnded, PROTOCOL } from "../infra/host";
 import { isMac } from "../infra/platform";
 import { migrate } from "../infra/migrate";
 import { applyWanted, focus, newWorkspace, ownWorkspaces, shownThere } from "./commands";
@@ -82,7 +82,7 @@ async function load() {
 
 async function restartHost() {
   await call("host.shutdown").catch(() => {});
-  await new Promise((r) => setTimeout(r, 800));
+  await hostEnded();
 }
 
 async function reconnect() {
@@ -147,14 +147,11 @@ async function offerKeeperRestart() {
   const status = await call<{ error: string | null }>("background.status").catch(() => null);
   if (!status?.error?.includes("another version")) return;
   const text = `The terminal keeper is from another version. ${restartEverythingText(await hostInfo())}`;
-  if (await ask("Restart everything?", text, "Restart everything", "Later")) {
-    await endBackground();
-    restarted = false;
-    await invoke("restart_app");
-  }
+  if (await ask("Restart everything?", text, "Restart everything", "Later")) await endAndRestart();
 }
 
-export const hostInfo = () => call<HostInfo>("host.info").catch(() => ({ agents: [], terminals: 0, working: 0 }) as HostInfo);
+/** What runs, or null when the host cannot be asked. */
+export const hostInfo = () => call<HostInfo>("host.info").catch(() => null);
 
 export const keeperProtocol = () => call<{ keeper?: { protocol?: number } }>("background.status").then((s) => s.keeper?.protocol, () => undefined);
 
@@ -163,7 +160,18 @@ export async function endBackground() {
   reconnecting = true;
   restarting = true;
   await call("background.quit").catch(() => {});
-  await new Promise((r) => setTimeout(r, 800));
+  await hostEnded();
+}
+
+const SHOW = "shellrunner.show";
+
+/** A restart passes on `--hidden` of a start at login; the note makes the next window show itself all the same. */
+export const showAfterRestart = (on: boolean) => (on ? localStorage.setItem(SHOW, "1") : localStorage.removeItem(SHOW));
+
+async function endAndRestart() {
+  showAfterRestart(true);
+  await endBackground();
+  await invoke("restart_app");
 }
 
 /** Connects the window to a new host again after an ending that did not lead to a restart. */
@@ -181,24 +189,30 @@ async function showWindow() {
   await win.setFocus();
 }
 
+let quitting = false;
+
 /** The one way to quit: asks only when a terminal process runs or an agent works. */
 export async function quitShellrunner() {
-  const question = quitQuestion(await hostInfo());
-  if (question) {
-    await showWindow().catch(() => {});
-    if (!(await ask("Quit shellrunner?", question, "Quit"))) return;
+  if (quitting) return showWindow().catch(() => {});
+  quitting = true;
+  try {
+    const info = await hostInfo();
+    const question = info && quitQuestion(info);
+    if (question) {
+      await showWindow().catch(() => {});
+      if (!(await ask("Quit shellrunner?", question, "Quit"))) return;
+    }
+    await quitNow();
+  } finally {
+    quitting = false;
   }
-  await quitNow();
 }
 
 export async function restartEverything() {
-  if (await ask("Restart everything?", restartEverythingText(await hostInfo()), "Restart everything")) {
-    await endBackground();
-    await invoke("restart_app");
-  }
+  if (await ask("Restart everything?", restartEverythingText(await hostInfo()), "Restart everything")) await endAndRestart();
 }
 
-export async function quitNow() {
+async function quitNow() {
   reconnecting = true;
   await call("background.quit").catch(() => {});
   await invoke("exit_app");
@@ -213,9 +227,9 @@ export async function hideWindow() {
 }
 
 export function noteHidden() {
-  if (localStorage.getItem(TRAY_HINT)) return;
+  if (!notifyAllowed || localStorage.getItem(TRAY_HINT)) return;
   localStorage.setItem(TRAY_HINT, "1");
-  if (notifyAllowed) sendNotification({ title: "shellrunner", body: isMac ? "shellrunner keeps running in the Dock. Quit it with Cmd+Q." : "shellrunner keeps running in the tray. Quit it there." });
+  sendNotification({ title: "shellrunner", body: isMac ? "shellrunner keeps running in the Dock. Quit it with Cmd+Q." : "shellrunner keeps running in the tray. Quit it there." });
 }
 
 async function offerSetup() {
@@ -227,6 +241,10 @@ async function offerSetup() {
 
 export async function startSession(sink: Terminals) {
   terminals = sink;
+  if (localStorage.getItem(SHOW)) {
+    showAfterRestart(false);
+    await showWindow().catch(() => {});
+  }
   await invoke("browser_close_all").catch(() => {});
   if (await connectHost()) await migrate(!app.host?.workspaces.length).catch(() => {});
   await load().catch(() => {});

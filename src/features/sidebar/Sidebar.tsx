@@ -17,7 +17,7 @@ import {
   toggleSidebar,
 } from "../../app/commands";
 import { app, changed, keepPlace, useApp } from "../../app/store";
-import { installUpdate } from "../../app/updates";
+import { installNow } from "../../app/updates";
 import { focusedPane } from "../../domain/layout";
 import { age, when } from "../../domain/limits";
 import type { Peer, Workspace } from "../../domain/types";
@@ -340,7 +340,7 @@ function UpdateBar() {
   return (
     <section className="flex shrink-0 items-center gap-2 border-t border-line py-2 pr-2 pl-3 text-sm">
       <span className="min-w-0 flex-1 truncate">{update.status ?? `shellrunner ${update.version} is ${update.ready ? "ready" : "available"}`}</span>
-      <Button variant="primary" size="sm" disabled={update.installing} onClick={installUpdate}>
+      <Button variant="primary" size="sm" disabled={update.installing} onClick={installNow}>
         {update.ready ? "Restart" : "Install"}
       </Button>
     </section>
