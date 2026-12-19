@@ -47,7 +47,7 @@ jobs:
           model=claude-sonnet-5-5 mode=full range="$BASE...$HEAD"
           if [ "$ACTION" = "synchronize" ]; then
             model=claude-haiku-5-5
-            # Start after the last published review, so that cancelled and failed runs leave no gap.
+            # Range from the last published review to the head, else the whole pull request.
             LAST=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" \
               --jq '.[] | select(.user.login == "github-actions[bot]") | .commit_id' | tail -n 1)
             if [ -n "$LAST" ] && [ "$LAST" != "$HEAD" ] \
@@ -125,7 +125,7 @@ jobs:
           jq --arg sha "$HEAD" "$clean"'{commit_id: $sha, event: "COMMENT", body: (.summary | clean),
               comments: [.findings[] | {path, line, side: "RIGHT", body: (.body | clean)}]}' <<< "$RESULT" \
             | gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" --input - > /dev/null && exit 0
-          # GitHub rejects the whole review if one line is not part of the diff; the findings then go into the body.
+          # Publishes the findings in the review body if the inline review is rejected.
           jq --arg sha "$HEAD" "$clean"'{commit_id: $sha, event: "COMMENT",
               body: ([(.summary | clean)] + [.findings[] | "- `\(.path):\(.line)` \(.body | clean)"] | join("\n"))}' <<< "$RESULT" \
             | gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" --input - > /dev/null
