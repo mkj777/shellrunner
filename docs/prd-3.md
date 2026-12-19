@@ -58,7 +58,7 @@ Workflow), **Devices**, **Shortcuts**.
 | Start at login | General | Starts the app hidden in the tray at login | Stays in General |
 | Notifications | General | Desktop notice when a terminal is done or asks | Stays in General |
 | Agent tools: Set up / Remove | General | Consent to change the account folders (hooks, MCP server) | **Automatic**: asked once at first start (US-070), no row afterwards; a repair button appears in Agents only when something is missing |
-| "Allow the shellrunner tools" switch | Setup dialog | Adds the tools to the accounts' allowed list | **Merged** into the one consent at first start (open question 3) |
+| "Allow the shellrunner tools" switch | Setup dialog | Adds the tools to the accounts' allowed list | **Merged** into the one consent at first start (decision 3, section 11) |
 | Claude desktop app: Add / Remove | General | Writes shellrunner's MCP server into the app's settings | **Moves** to Agents, shown as a status, connected by itself, with Disconnect (US-071) |
 | Version / Check for updates | General | Update check and install | Stays in General; installing follows US-062 |
 | Background processes: Session host, Restart | General | Restarts the host, terminals stay | Stays, moves under "Advanced" at the bottom of General |
@@ -618,17 +618,15 @@ question every time.
 - `control_agent close` on six sleeping agents gives one question and no error.
 - The Claude desktop app lists agents without any action by the user on Windows and on macOS.
 
-## 11. Open Questions
+## 11. Decisions taken
 
-1. **Closing the window silently?** Today Windows asks every time. Recommendation: hide without a
-   question and show a one-time hint, because hiding loses nothing and the quit has its own question.
-   Alternative: keep asking, but with two buttons.
-2. **How does a chef arise?** Recommendation: the user marks it (launcher or right-click), and the
-   Claude desktop app may start it by voice. Alternative: the first session the desktop app starts
-   is the chef without any mark; simpler, but the user never sees the moment it begins.
-3. **Tool permission in the consent.** Recommendation: one consent at first start lists the permission
-   for the shellrunner tools, so the extra switch goes. It means a user who accepts also lets agents
-   use the tools without asking each time; the list says so in plain words.
-4. **Update default.** Recommendation: "Restart window" is the primary button, because terminals
-   survive. Alternative: "Restart everything" primary when anything on the computer runs an old
-   keeper, so no old part stays.
+The user agreed to all four recommendations on 2026-12-19. They are planned, not built, and are in
+`decisions.md`.
+
+1. **Closing the window hides it without a question**, with a one-time hint (US-060). Quitting has its
+   own question (US-061). Replaces "On Windows closing the window always asks" of 2026-12-13.
+2. **The user marks the chef session** (launcher or right-click); the Claude desktop app may start it by
+   voice (US-064). No session becomes the chef by itself.
+3. **One consent at setup includes the tool permission** and the connection of the Claude desktop app
+   (US-070). The separate "Allow the shellrunner tools" switch goes.
+4. **"Restart window" is the main button after an update** (US-062), because terminals survive it.
