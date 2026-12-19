@@ -347,7 +347,7 @@ impl Core {
         let cwd = p["cwd"].as_str().unwrap_or("");
         let session = p["session"].as_str();
         let steered = self.steered(&tab);
-        if steered && command.is_some_and(|c| levels::gated_in(c, cwd).is_some()) {
+        if steered && command.is_some_and(|c| levels::gated_in(c, cwd, None).is_some()) {
             return none;
         }
         let call = call_of(tool, input, cwd);

@@ -450,7 +450,22 @@ impl Core {
                     }
                     let transcript = self.bus.pane(&by).and_then(|p| p.transcript);
                     let transcript = transcript.unwrap_or_default();
-                    super::approvals::asked_by_user(Path::new(&transcript), &p["checks"])?;
+                    let given = &p["checks"];
+                    let asked = super::approvals::asked_by_user(
+                        Path::new(&transcript),
+                        super::approvals::APPROVE,
+                        |input| input["approvals"] == *given,
+                    );
+                    match asked {
+                        Ok(()) => {}
+                        Err(super::approvals::Unproven::NotItsCall) => {
+                            return Err(crate::agent_cli::NOT_ITS_CALL.into())
+                        }
+                        Err(super::approvals::Unproven::NotTyped) => return Err(
+                            "Nothing was approved: your turn was not started by a message the user typed to you. Tell the user what waits and approve only after they say so in this session."
+                                .into(),
+                        ),
+                    }
                 }
                 if !chat && !chef {
                     return Err(self.refusal(&by, desktop, "pass on the user's decisions"));
