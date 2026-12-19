@@ -11,6 +11,7 @@ struct RootView: View {
     @State private var computer: String?
     @State private var asking = false
     @State private var problem: String?
+    @State private var approving = false
 
     private enum Page { case workspaces, settings }
 
@@ -29,6 +30,10 @@ struct RootView: View {
             NavigationStack(path: $path) {
                 VStack(spacing: 0) {
                     header
+                    if !phone.openApprovals.isEmpty {
+                        ApprovalsBanner(count: phone.openApprovals.count) { approving = true }
+                        Hairline()
+                    }
                     switch tab {
                     case .settings: SettingsView()
                     default: ComputersView(path: $path, chosen: $computer)
@@ -48,6 +53,9 @@ struct RootView: View {
                 guard let chat = opened.chat else { return }
                 show(chat)
                 opened.chat = nil
+            }
+            .sheet(isPresented: $approving) {
+                ApprovalsView().presentationBackground(Theme.canvas)
             }
             .confirmationDialog("Open a terminal on", isPresented: $asking, titleVisibility: .visible) {
                 ForEach(online) { entry in
