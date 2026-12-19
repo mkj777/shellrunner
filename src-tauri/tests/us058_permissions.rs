@@ -196,6 +196,15 @@ async fn a_yes_asked_for_beforehand_covers_the_block_without_asking_again() {
         "git push -f",
         json!({"tool_use_id": "t1", "reason": "[Git Destructive]"}),
     );
+    // The tool use of the yes lends it to no other command.
+    let other = blocked.replace("git push -f", "git push -f evil");
+    let mut waits = h.helper_child(&["hook"], &tab, &other);
+    until(&mut c, "asked for itself", |s| {
+        listed(s, "A2")["state"] == "open"
+    })
+    .await;
+    waits.kill().unwrap();
+    waits.wait().unwrap();
     let said = woke(h.helper_child(&["hook"], &tab, &blocked));
     assert!(said.contains("A1"), "{said}");
     let again = run(hook(
@@ -212,7 +221,7 @@ async fn a_yes_asked_for_beforehand_covers_the_block_without_asking_again() {
     ));
     assert_eq!(third, "", "the yes is used up");
     let mut waits = h.helper_child(&["hook"], &tab, &blocked.replace("t1", "t3"));
-    until(&mut c, "asked anew", |s| listed(s, "A2")["state"] == "open").await;
+    until(&mut c, "asked anew", |s| listed(s, "A3")["state"] == "open").await;
     waits.kill().unwrap();
     waits.wait().unwrap();
 }

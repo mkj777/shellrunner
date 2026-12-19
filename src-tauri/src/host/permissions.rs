@@ -47,10 +47,11 @@ fn sorted(v: &Value) -> Value {
     }
 }
 
-/// The input without what an agent words anew each time it makes the same call.
-fn bare(input: &Value) -> Value {
+/// The input without what an agent words anew each time it runs the same command. Every other
+/// tool keeps all of its input, where a description is content.
+fn bare(tool: &str, input: &Value) -> Value {
     let mut input = input.clone();
-    if let Some(o) = input.as_object_mut() {
+    if let Some(o) = input.as_object_mut().filter(|_| shell(tool)) {
         o.remove("description");
         o.remove("timeout");
     }
@@ -59,7 +60,7 @@ fn bare(input: &Value) -> Value {
 
 /// Names one call: the same tool with the same input in the same folder.
 fn call_of(tool: &str, input: &Value, cwd: &str) -> String {
-    let seen = json!([tool, bare(input), cwd]).to_string();
+    let seen = json!([tool, bare(tool, input), cwd]).to_string();
     Sha256::digest(seen.as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -85,12 +86,25 @@ fn visible(s: &str) -> String {
     out
 }
 
+/// What a shell call asks for besides its command, for example hosts to open.
+fn besides(tool: &str, input: &Value) -> Option<String> {
+    let mut rest = bare(tool, input);
+    let o = rest.as_object_mut()?;
+    o.remove("command");
+    o.remove("run_in_background");
+    o.retain(|_, v| !v.is_null() && v != &json!(false));
+    (!o.is_empty()).then(|| rest.to_string())
+}
+
 /// The call as the user reads it, and whether it is too long to be shown in full.
 fn shown(tool: &str, input: &Value) -> (String, bool) {
     let all = match input["command"].as_str().filter(|_| shell(tool)) {
-        Some(command) => visible(command),
+        Some(command) => match besides(tool, input) {
+            Some(more) => visible(&format!("{command}\nwith {more}")),
+            None => visible(command),
+        },
         None => {
-            let input = serde_json::to_string_pretty(&bare(input)).unwrap_or_default();
+            let input = serde_json::to_string_pretty(&bare(tool, input)).unwrap_or_default();
             visible(&format!("{tool} {input}"))
         }
     };
@@ -101,6 +115,12 @@ fn shown(tool: &str, input: &Value) -> (String, bool) {
         ),
         None => (all, false),
     }
+}
+
+/// One tool use with its session and call: a later block must match all three.
+fn ran(p: &Value, call: &str) -> Option<String> {
+    let used = p["toolUse"].as_str().filter(|u| !u.is_empty())?;
+    Some(json!([used, p["session"], call]).to_string())
 }
 
 /// The entry a call of a hook would make.
@@ -274,14 +294,11 @@ impl Core {
         }
         let mut a = entry(BLOCKED, p);
         let call = a.call.clone().unwrap_or_default();
-        let used = p["toolUse"].as_str().unwrap_or("");
+        let ran = ran(p, &call);
         if let Some(said) = self.approvals.list.iter_mut().find(|a| {
-            a.agent == tab
-                && a.kind.is_empty()
-                && !used.is_empty()
-                && a.seen.iter().any(|s| s == used)
+            a.agent == tab && a.kind.is_empty() && a.seen.iter().any(|s| Some(s) == ran.as_ref())
         }) {
-            said.seen.retain(|s| s != used);
+            said.seen.retain(|s| Some(s) != ran.as_ref());
             said.pass.push(call);
             said.state = "approved".into();
             let granted = json!({"granted": said.id, "command": said.commands.join(" ; ")});
@@ -348,10 +365,10 @@ impl Core {
                 "The user approved this as {id} through shellrunner."
             )}));
         }
-        let used = p["toolUse"].as_str().unwrap_or("");
-        let Some(command) = command
-            .filter(|_| !steered && !used.is_empty() && input["dangerouslyDisableSandbox"] != true)
-        else {
+        let Some(ran) = ran(p, &call) else {
+            return none;
+        };
+        let Some(command) = command.filter(|_| !steered && besides(tool, input).is_none()) else {
             return none;
         };
         let asked = self.approvals.list.iter_mut().find(|a| {
@@ -363,7 +380,7 @@ impl Core {
         });
         if let Some(a) = asked {
             a.used.push(command.into());
-            a.seen.push(used.into());
+            a.seen.push(ran);
             if a.commands.iter().all(|c| a.used.iter().any(|u| same(u, c))) {
                 a.state = "done".into();
             }
@@ -394,6 +411,8 @@ mod tests {
         let push = json!({"command": "git push -f"});
         assert_ne!(first, call_of("PowerShell", &push, "a"));
         assert_ne!(first, call_of("Bash", &push, "b"));
+        let issue = |d: &str| call_of("mcp__x__create", &json!({"description": d}), "a");
+        assert_ne!(issue("one"), issue("two"));
     }
 
     #[test]
