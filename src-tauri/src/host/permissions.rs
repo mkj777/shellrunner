@@ -71,7 +71,7 @@ fn shell(tool: &str) -> bool {
     matches!(tool, "Bash" | "PowerShell")
 }
 
-/// Format characters (Unicode Cf) and line and paragraph separators (Zl, Zp).
+/// Format characters (Cf), line and paragraph separators (Zl, Zp) and the other default ignorable code points.
 fn invisible(c: char) -> bool {
     matches!(c,
         '\u{ad}' | '\u{600}'..='\u{605}' | '\u{61c}' | '\u{6dd}' | '\u{70f}'
@@ -79,7 +79,10 @@ fn invisible(c: char) -> bool {
         | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206f}'
         | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{110bd}' | '\u{110cd}'
         | '\u{13430}'..='\u{1343f}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
-        | '\u{e0001}' | '\u{e0020}'..='\u{e007f}')
+        | '\u{e0001}' | '\u{e0020}'..='\u{e007f}'
+        | '\u{34f}' | '\u{115f}'..='\u{1160}' | '\u{17b4}'..='\u{17b5}'
+        | '\u{180b}'..='\u{180f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}'
+        | '\u{fff0}'..='\u{fff8}' | '\u{e0000}'..='\u{e0fff}')
 }
 
 /// Characters that do not show or reorder what follows are written out.
@@ -439,6 +442,18 @@ mod tests {
             '\u{e0041}',
             '\u{e007f}',
             '\u{85}',
+            '\u{3164}',
+            '\u{ffa0}',
+            '\u{115f}',
+            '\u{1160}',
+            '\u{34f}',
+            '\u{17b4}',
+            '\u{17b5}',
+            '\u{180b}',
+            '\u{fe0f}',
+            '\u{fff0}',
+            '\u{e0100}',
+            '\u{e0fff}',
         ] {
             let shown = visible(&format!("a{c}b"));
             assert!(shown.starts_with('a') && shown.ends_with('b'), "{c:?}");

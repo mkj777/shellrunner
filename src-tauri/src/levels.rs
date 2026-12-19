@@ -241,27 +241,39 @@ fn writes(words: &[String]) -> bool {
     })
 }
 
-/// Opening a pull request through the API, which asks nobody: a post to the pulls of a repository,
-/// or the mutation that creates one, with nothing that merges or changes anything else.
+/// Opening a pull request through the API, which asks nobody: one post to the pulls of a repository.
 fn opens_pull_request(words: &[String]) -> bool {
-    let line = words.join(" ").to_ascii_lowercase();
-    if line.contains("createpullrequest") {
-        let rest = line.replace("createpullrequest", "");
-        return ![
-            "merge", "delete", "update", "close", "transfer", "archive", "revoke",
-        ]
-        .iter()
-        .any(|w| rest.contains(w));
+    let mut method = None;
+    let mut paths: Vec<&str> = Vec::new();
+    let mut value_of: Option<&str> = None;
+    for w in words.iter().skip(2).map(String::as_str) {
+        if let Some(flag) = value_of.take() {
+            if matches!(flag, "-x" | "--method") {
+                method = Some(w);
+            }
+        } else if let Some(m) = w.strip_prefix("--method=") {
+            method = Some(m);
+        } else if matches!(w, "--input" | "--jq" | "-q" | "--template" | "-t") {
+            return false;
+        } else if w.starts_with('-') {
+            if matches!(
+                w,
+                "-x" | "--method"
+                    | "-f"
+                    | "-F"
+                    | "--field"
+                    | "--raw-field"
+                    | "-h"
+                    | "--header"
+                    | "--hostname"
+            ) {
+                value_of = Some(w);
+            }
+        } else {
+            paths.push(w.trim_matches('/'));
+        }
     }
-    let method = words
-        .iter()
-        .position(|w| matches!(w.as_str(), "-x" | "--method"))
-        .and_then(|i| words.get(i + 1))
-        .map(|m| m.to_ascii_lowercase());
-    let to_pulls = words.iter().skip(1).any(|w| {
-        let w = w.trim_matches('/');
-        w.starts_with("repos/") && w.ends_with("/pulls") && !w.contains("merge")
-    });
+    let to_pulls = matches!(paths.as_slice(), [p] if p.starts_with("repos/") && p.ends_with("/pulls") && p.matches('/').count() == 3);
     to_pulls && method.is_none_or(|m| m == "post")
 }
 
@@ -430,6 +442,12 @@ mod tests {
             "git push origin main",
             "gh -R o/r pr merge 5",
             "gh pr create --fill && gh pr merge --auto",
+            "gh api graphql -f query='mutation { createPullRequest(input:{repositoryId:\"x\"}) { pullRequest { id } } }'",
+            "gh api graphql -f query='mutation { createPullRequest(input:{}) { pullRequest { id } } createRef(input:{name:\"refs/tags/v1\"}) { ref { id } } }'",
+            "gh api graphql -f query='mutation { createPullRequest(input:{}) { clientMutationId } createRelease(input:{}) { clientMutationId } }'",
+            "gh api -X POST repos/o/r/pulls -f title=t && gh api -X POST repos/o/r/git/refs -f ref=refs/tags/v1",
+            "gh api -X POST repos/o/r/pulls repos/o/r/releases -f tag_name=v1",
+            "gh api -X POST repos/o/r/pulls; gh api -X POST repos/o/r/releases -f tag_name=v1",
             "gh pr create --fill; git push origin main",
             "gh pr merge 5 --auto",
             "gh --hostname h.example release create v1",
@@ -465,7 +483,6 @@ mod tests {
             "pwsh -Command \"gh pr create --fill\"",
             "gh api repos/o/r/pulls -f title=t -f head=feat/x -f base=main",
             "gh api -X POST repos/o/r/pulls -f title=t",
-            "gh api graphql -f query='mutation { createPullRequest(input:{repositoryId:\"x\"}) { pullRequest { id } } }'",
             "gh pr view 31",
             "gh pr checks 31",
             "git push --force-with-lease origin feat/chef",
