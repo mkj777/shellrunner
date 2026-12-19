@@ -286,6 +286,7 @@ impl Shared {
             .send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
             .await;
         let answer = match sent {
+            Ok(()) if method == "tools/call" => Ok(rx.await),
             Ok(()) => tokio::time::timeout(REQUEST_TIMEOUT, rx).await,
             Err(e) => {
                 self.forget(id);
