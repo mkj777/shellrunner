@@ -16,7 +16,7 @@ export interface Menu {
 export type Dialog =
   | { kind: "confirm"; title: string; text: string; ok: string; cancel: string; answer: (yes: boolean) => void }
   | { kind: "error"; text: string }
-  | { kind: "close" }
+  | { kind: "choice"; title: string; text: string; first: string; second: string; answer: (pick: 1 | 2 | null) => void }
   | { kind: "settings"; section?: string }
   | { kind: "compare"; peer?: string; connected?: string }
   | { kind: "account" }
@@ -33,7 +33,7 @@ export const app = {
   maximized: false,
   /** Whether the choice of where a new workspace starts is shown. */
   launcher: false,
-  update: { version: null as string | null, current: "", status: null as string | null, installing: false },
+  update: { version: null as string | null, current: "", status: null as string | null, installing: false, ready: false },
 };
 
 const listeners = new Set<() => void>();
@@ -69,35 +69,57 @@ export function useApp() {
 
 export const keepPlace = () => savePlace(app.place);
 
+/** Questions another dialog was opened over; each comes back once that one is closed. */
+const covered: Dialog[] = [];
+const QUESTIONS: Dialog["kind"][] = ["confirm", "choice", "setup"];
+
 export function openDialog(dialog: Dialog) {
-  const old = app.dialog;
+  if (app.dialog && QUESTIONS.includes(app.dialog.kind)) covered.push(app.dialog);
   app.dialog = dialog;
   app.menu = null;
-  dismiss(old);
   changed();
 }
 
 /** Closes a dialog whose question was answered, without its dismissal. */
 export function finishDialog() {
-  app.dialog = null;
+  app.dialog = covered.pop() ?? null;
   changed();
 }
 
 export function closeDialog() {
   const old = app.dialog;
-  app.dialog = null;
+  app.dialog = covered.pop() ?? null;
   dismiss(old);
   changed();
 }
 
+/** Waits until no dialog is open, or only one of the kind `except`. */
+export function dialogsClosed(except?: Dialog["kind"]): Promise<void> {
+  return new Promise((resolve) => {
+    const look = () => {
+      if (app.dialog && app.dialog.kind !== except) return;
+      listeners.delete(look);
+      resolve();
+    };
+    listeners.add(look);
+    look();
+  });
+}
+
 function dismiss(dialog: Dialog | null) {
   if (dialog?.kind === "confirm") dialog.answer(false);
+  if (dialog?.kind === "choice") dialog.answer(null);
   if (dialog?.kind === "setup") dialog.onSkip();
 }
 
 /** Asks the user to confirm something. */
 export function ask(title: string, text: string, ok: string, cancel = "Cancel"): Promise<boolean> {
   return new Promise((resolve) => openDialog({ kind: "confirm", title, text, ok, cancel, answer: resolve }));
+}
+
+/** Offers two ways forward; the first is the one that loses nothing, and closing the question picks neither. */
+export function choose(title: string, text: string, first: string, second: string): Promise<1 | 2 | null> {
+  return new Promise((resolve) => openDialog({ kind: "choice", title, text, first, second, answer: resolve }));
 }
 
 export const showError = (text: string) => openDialog({ kind: "error", text });

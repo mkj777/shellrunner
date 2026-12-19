@@ -4,7 +4,7 @@ import { Copy, FolderOpen } from "lucide";
 import { useEffect, useState } from "react";
 import { setPreferences } from "../../app/commands";
 import { openDialog, showError, useApp } from "../../app/store";
-import { checkNow, installUpdate } from "../../app/updates";
+import { checkNow, installNow } from "../../app/updates";
 import type { SetupStatus } from "../../domain/types";
 import { call } from "../../infra/host";
 import { Button, IconButton } from "../../ui/Button";
@@ -123,8 +123,8 @@ export function GeneralSettings() {
       <DesktopRow />
       <SettingRow title="Version" hint={update.status ?? (update.current ? `shellrunner ${update.current}` : "shellrunner")}>
         {update.version ? (
-          <Button variant="primary" disabled={update.installing} onClick={installUpdate}>
-            Install {update.version}
+          <Button variant="primary" disabled={update.installing} onClick={installNow}>
+            {update.ready ? `Restart for ${update.version}` : `Install ${update.version}`}
           </Button>
         ) : (
           <Button onClick={checkNow}>Check for updates</Button>

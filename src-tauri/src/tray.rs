@@ -20,9 +20,10 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .menu(&Menu::with_items(app, &[&open, &quit])?)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| {
-            show(app);
             if event.id().as_ref() == "quit" {
-                let _ = app.emit("quit-all", ());
+                let _ = app.emit("quit", ());
+            } else {
+                show(app);
             }
         })
         .on_tray_icon_event(|tray, event| {

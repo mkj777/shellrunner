@@ -79,7 +79,7 @@ export class App {
   }
 
   /** Starts the window; the session host comes with it. */
-  async open() {
+  async open(args: string[] = []) {
     const env: NodeJS.ProcessEnv = { ...process.env };
     for (const key of ["SHELLRUNNER_PANE", "SHELLRUNNER_BUS", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]) delete env[key];
     const path = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
@@ -96,7 +96,7 @@ export class App {
       WEBVIEW2_USER_DATA_FOLDER: join(this.root, "webview"),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`,
     });
-    this.process = spawn(EXE, [], { env, stdio: ["ignore", "pipe", "pipe"] });
+    this.process = spawn(EXE, args, { env, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     for (const stream of [this.process.stdout, this.process.stderr]) stream!.on("data", (d) => (output += d));
     await expect
@@ -105,6 +105,18 @@ export class App {
       .catch((e) => {
         throw new Error(`${e.message}\nexit code: ${this.process!.exitCode}\noutput: ${output}\n${diagnosis()}`);
       });
+    await this.attach();
+  }
+
+  /** Waits until the window has started itself again, then uses the new one. */
+  async restarted() {
+    await expect.poll(() => this.page.isClosed() || !this.browser!.isConnected(), { timeout: 30_000 }).toBe(true);
+    await this.browser!.close().catch(() => {});
+    await expect.poll(() => this.debugPort(), { timeout: 30_000 }).toBe(true);
+    await this.attach();
+  }
+
+  private async attach() {
     this.browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`);
     await expect.poll(() => this.find() !== undefined, { timeout: 30_000 }).toBe(true);
     this.page = this.find()!;
