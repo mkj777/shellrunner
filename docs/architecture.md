@@ -381,7 +381,14 @@ so no notification is sent and the app does not ask for permission; it comes wit
 
 The last job of `release.yml` (`testflight`) uploads a build to TestFlight once the repository
 variable `IOS_TESTFLIGHT` is `on`; it runs only after the Windows and macOS builds passed and the
-release is published, so the phone never gets a version before the desktop. That needs an app record for
+release is published, so the phone never gets a version before the desktop. Before it, `testflight-plan`
+(`scripts/testflight.mjs`, on Ubuntu) skips the upload if nothing that lands in the app changed since
+the commit of the last successful `testflight` job; the run summary says why. Under `ios/` everything
+counts except `UITests/`, `Kit/Tests/`, `test.sh`, `invite.py` and `*.md`. It uploads anyway if that
+upload is more than 60 days old (a build expires after 90), if there is none or the check fails, and
+with `IOS_TESTFLIGHT` set to `force`. The phone keeps the version of the last upload, which can be
+behind the desktop. To force the upload of a skipped release, set `force`, re-run its `testflight-plan`
+job and set `on` again. That needs an app record for
 `dev.shellrunner.ios` in App Store Connect and an API key that may sign in the cloud. Rollback:
 expire the build in TestFlight; testers can install the previous one.
 
@@ -425,7 +432,8 @@ How a release runs: the version is raised in the release PR itself (`release/<ve
 That PR runs the full CI (branch name `release/*`). After it is merged nothing runs on `main`; tag the
 merge commit `v<version>`. The tag only builds and publishes, no tests again; the publish job
 checks that the full CI was green for the tagged commit or the release PR's head (the second parent of the merge commit). The
-`testflight` job follows the published desktop release, so all three go out together.
+`testflight` job follows the published desktop release, so all three go out together; it is skipped
+when the iPhone app did not change (see above).
 
 ## CI
 

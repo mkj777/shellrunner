@@ -178,10 +178,13 @@ fn gated_target(args: &[&str], current: Option<&str>, default: Option<&str>) -> 
         targets.push(current);
     }
     for target in targets {
-        if target.is_some_and(|t| matches!(t, "main" | "master") || Some(t) == default) {
+        let Some(target) = target else {
+            return Some("git push of a branch that cannot be told".into());
+        };
+        if matches!(target, "main" | "master") || Some(target) == default {
             return Some("git push to the main branch".into());
         }
-        if force && (target.is_none() || target != current) {
+        if force && Some(target) != current {
             return Some("git force push to a branch that is not checked out here".into());
         }
     }
@@ -253,24 +256,39 @@ fn replies_to_review(command: &str) -> bool {
 /// What in a shell command reaches beyond this computer or is the user's to decide; none if nothing.
 #[cfg(test)]
 fn gated(command: &str) -> Option<String> {
-    scan(command, None)
+    scan(command, None, false)
 }
 
 /// Like `gated`, and also judges pushes by the branches of the folder the command runs in.
 pub fn gated_in(command: &str, cwd: &str) -> Option<String> {
-    scan(command, Some(PathBuf::from(cwd)))
+    scan(command, Some(PathBuf::from(cwd)), false)
 }
 
-fn scan(command: &str, mut dir: Option<PathBuf>) -> Option<String> {
+/// `redirected` holds once the line, or one around it, points git at another repository.
+fn scan(command: &str, mut dir: Option<PathBuf>, redirected: bool) -> Option<String> {
     let mut switched: Option<String> = None;
+    let line = command
+        .to_ascii_lowercase()
+        .replace(['"', '\'', '`', '\\'], "");
+    let redirected = redirected
+        || [
+            "git_dir",
+            "git_work_tree",
+            "git_common_dir",
+            "--git-dir",
+            "--work-tree",
+            "core.worktree",
+        ]
+        .iter()
+        .any(|w| line.contains(w));
     for words in simple_commands(command) {
         let Some(first) = words.first() else { continue };
         let rest = || words.iter().skip(1).map(String::as_str);
         match program(first) {
             "cd" | "pushd" | "set-location" => {
-                if let Some(to) = rest().next_back() {
-                    dir = dir.map(|d| d.join(to));
-                }
+                // A target the words do not show, as an unquoted variable, is no folder.
+                let to = rest().next_back().unwrap_or("?");
+                dir = dir.map(|d| d.join(to));
             }
             "git" if rest().any(|w| w == "push") => {
                 let args: Vec<&str> = rest().collect();
@@ -278,6 +296,9 @@ fn scan(command: &str, mut dir: Option<PathBuf>) -> Option<String> {
                     return Some(what);
                 }
                 if let Some(dir) = &dir {
+                    if redirected {
+                        return Some("git push to a redirected repository".into());
+                    }
                     let other = args
                         .windows(2)
                         .find(|w| w[0] == "-c" && !w[1].contains('='))
@@ -299,12 +320,13 @@ fn scan(command: &str, mut dir: Option<PathBuf>) -> Option<String> {
             "bash" | "sh" | "zsh" | "dash" | "ksh" | "fish" | "pwsh" | "powershell" | "cmd"
             | "eval" | "xargs" | "timeout" | "nice" | "watch" => {
                 if let Some(what) = rest().find_map(|w| {
-                    scan(w, dir.clone()).or_else(|| scan(&unwrap_arg(w), dir.clone()))
+                    scan(w, dir.clone(), redirected)
+                        .or_else(|| scan(&unwrap_arg(w), dir.clone(), redirected))
                 }) {
                     return Some(what);
                 }
                 let all = rest().collect::<Vec<_>>().join(" ");
-                if let Some(what) = scan(&all, dir.clone()) {
+                if let Some(what) = scan(&all, dir.clone(), redirected) {
                     return Some(what);
                 }
             }
@@ -492,6 +514,18 @@ mod tests {
             "git checkout -- a.txt && git push",
             "bash -c 'git push'",
             "git push -f origin theirs",
+            "cd \"$APP\" && git push",
+            "cd $APP && git push",
+            "cd ~/app; git push origin head",
+            "git --git-dir=../x/.git push",
+            "GIT_DIR=../x/.git git push",
+            "export GIT_DIR=../x/.git; git push",
+            "$env:GIT_WORK_TREE='../x'; git push",
+            "GIT_DIR=../x/.git bash -c 'git push'",
+            "export GIT_DIR=../x/.git; sh -c 'git push origin feat/y'",
+            "GIT_DIR=../x/.git git push origin trunk",
+            "export GIT_D\"\"IR=../x/.git; git push origin feat/y",
+            "git -c core.worktree=../x push",
         ] {
             assert!(gated_in(cmd, &repo).is_some(), "{cmd}");
         }
