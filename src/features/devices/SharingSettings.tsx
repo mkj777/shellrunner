@@ -11,12 +11,12 @@ const failed = (e: unknown) => showError(String(e));
 /** What the computers of the group share: their setups and their agents. */
 export function SharingSettings() {
   const { host } = useApp();
-  if (!host) return null;
-  const { sync, settings, members } = host;
   const [servers, setServers] = useState<string[]>([]);
   useEffect(() => {
     call<string[]>("mcp.servers").then(setServers, () => setServers([]));
   }, []);
+  if (!host) return null;
+  const { sync, settings, members } = host;
   const computers = members.some((m) => m.kind === "computer");
   const status = sync.error ?? (sync.last ? `Last synced ${when(sync.last)}` : undefined);
   const notes = [

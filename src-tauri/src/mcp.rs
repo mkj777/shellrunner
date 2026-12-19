@@ -13,7 +13,7 @@ use tokio::sync::oneshot;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_BODY: usize = 8 << 20;
 
-/// Writes a file that only the user can read, since the shared servers' secret is in it.
+/// Writes a file that only the user can read.
 pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     let mut options = std::fs::OpenOptions::new();
@@ -97,8 +97,7 @@ fn installed_entry(roots: &[PathBuf], package: &str, version: Option<&str>) -> O
     })
 }
 
-/// `node <installed script>` for an `npx` call whose package is installed, which saves the
-/// `cmd`, `npx` and `npm` wrapper processes. `None` when the package is not installed.
+/// `node <installed script>` for an `npx` call whose package is installed, else `None`.
 pub fn direct_launch(
     command: &str,
     args: &[String],
@@ -108,7 +107,11 @@ pub fn direct_launch(
     if stem != "npx" {
         return None;
     }
-    let at = args.iter().position(|a| !a.starts_with('-'))?;
+    let at = args
+        .iter()
+        .take_while(|a| matches!(a.as_str(), "-y" | "--yes"))
+        .count();
+    args.get(at).filter(|a| !a.starts_with('-'))?;
     let (package, version) = split_spec(&args[at]);
     let entry = installed_entry(roots, package, version)?;
     let mut out = vec![entry.to_string_lossy().into_owned()];
@@ -371,8 +374,8 @@ fn token() -> Result<String, String> {
 }
 
 impl Hub {
-    /// The port and secret of the local listener; the listener starts on first use and tries the
-    /// port it had before, so that running sessions find it again after a restart.
+    /// The port and secret of the local listener, which starts on first use and tries the port of
+    /// the last run first.
     fn endpoint(self: &Arc<Self>, file: &Path) -> Result<(u16, String), String> {
         self.endpoint
             .get_or_init(|| {
@@ -548,6 +551,16 @@ async fn serve(
     }
 }
 
+fn fingerprint(def: &Def) -> String {
+    use sha2::{Digest, Sha256};
+    let text = json!([def.command, def.args, def.env]).to_string();
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .take(4)
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 /// The entry that points a session at the shared copy of a stdio server, or `None` when the
 /// server cannot be shared (it is not a stdio server, or the host does not run).
 pub fn shared_entry(name: &str, server: &Value) -> Option<Value> {
@@ -556,13 +569,14 @@ pub fn shared_entry(name: &str, server: &Value) -> Option<Value> {
     if let Some((command, args)) = direct_launch(&def.command, &def.args, &package_roots()) {
         (def.command, def.args) = (command, args);
     }
+    let key = format!("{name}-{}", fingerprint(&def));
     let (port, secret) = hub
         .endpoint(&crate::paths::data_dir().join("mcp").join("hub.json"))
         .ok()?;
-    hub.defs.lock().ok()?.insert(name.to_string(), def);
+    hub.defs.lock().ok()?.insert(key.clone(), def);
     Some(json!({
         "type": "http",
-        "url": format!("http://127.0.0.1:{port}/mcp/{name}"),
+        "url": format!("http://127.0.0.1:{port}/mcp/{key}"),
         "headers": {"Authorization": format!("Bearer {secret}")},
     }))
 }
@@ -593,7 +607,13 @@ pub fn lean_entry(name: &str, server: &Value, shared: &[String]) -> Value {
 
 /// The config file a terminal's Claude is started with, when the user asked for lean terminals.
 pub fn terminal_config(account: &str, shared: &[String]) -> Result<PathBuf, String> {
-    let servers = crate::install::lean_mcp_servers(account, shared, shared)?;
+    let have = crate::install::shareable_mcp(account);
+    let names: Vec<String> = shared
+        .iter()
+        .filter(|n| have.contains(n))
+        .cloned()
+        .collect();
+    let servers = crate::install::lean_mcp_servers(account, &names, &names)?;
     let dir = crate::paths::data_dir().join("mcp");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let safe: String = account
@@ -654,6 +674,36 @@ mod tests {
 
     fn strings(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn npx_flags_other_than_yes_stay_on_npx() {
+        let root = temp("flags");
+        package(&root, "pkg-a", "1.0.0", json!("out/run.js"));
+        assert!(direct_launch(
+            "npx",
+            &strings(&["-p", "pkg-a", "pkg-b"]),
+            std::slice::from_ref(&root)
+        )
+        .is_none());
+        assert!(direct_launch(
+            "npx",
+            &strings(&["--package=pkg-a", "pkg-b"]),
+            std::slice::from_ref(&root)
+        )
+        .is_none());
+        assert!(direct_launch("npx", &strings(&["--yes", "pkg-a"]), &[root]).is_some());
+    }
+
+    #[test]
+    fn different_definitions_of_one_name_get_different_keys() {
+        let def = |token: &str| Def {
+            command: "node".into(),
+            args: vec![],
+            env: BTreeMap::from([("TOKEN".to_string(), token.to_string())]),
+        };
+        assert_eq!(fingerprint(&def("a")), fingerprint(&def("a")));
+        assert_ne!(fingerprint(&def("a")), fingerprint(&def("b")));
     }
 
     #[test]
