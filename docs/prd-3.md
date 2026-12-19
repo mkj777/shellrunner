@@ -163,7 +163,13 @@ Idle agents sleep after 4 hours and wake on a click, a message or remote access 
    "It is asleep: wake it first".
 3. Asking the user about a sleeping agent does not wake it: the question, its answer "Keep" and a
    refused close all leave it asleep; only "Close" removes it.
-4. When an agent closes several others in a row, the user gets **one** question listing them
+4. The chef session closes finished agents that a chef session started, without asking, on any
+   computer of the group. The host remembers who started each agent (and on which computer) with the
+   tab, through restart, update, resume, account takeover and a new chef. The close happens only while
+   the agent is idle or asleep with no unsent input, no waiting message and no handover; folder, branch
+   and uncommitted files are never touched. Agents the user opened themselves are closed only by the
+   user, so the question comes; agents of unknown origin ask too, in one question.
+5. When an agent closes several others in a row, the user gets **one** question listing them
    ("Close 6 agents?" with **Close** and **Keep**), not one per agent.
 
 ### 4.7 A chef session arises and works, for the whole group
@@ -453,6 +459,12 @@ question every time.
 **Acceptance Criteria:**
 - [ ] `close` and `sleep` on a sleeping agent either happen at once (same caller rule as for a waking one) or ask the user; the answer "It is asleep: wake it with a message first" is gone for them
 - [ ] `stop` and `set` on a sleeping agent still say to wake it with a message first, as nothing runs to stop
+- [ ] A chef session closes a finished agent that a chef session started, on any computer of the group, without a question; "finished" means idle or asleep, with no unsent input, no waiting message and no handover
+- [ ] Closing only removes the terminal and the tab: the folder, the branch, uncommitted files and unpushed commits are never touched
+- [ ] Who started an agent (`started_by`, with the computer) is stored with the tab and survives a restart, an update, a resume, an account takeover and a change of the chef session; for agents that were started before this update and have none, it is filled in once from the start record where one exists
+- [ ] An agent the user opened themselves is closed only by the user: a close request for it asks, as before
+- [ ] An agent whose origin is unknown asks too, in one question for all of them
+- [ ] A working agent, or one with unsent input or a waiting message, is never closed without a question, whoever started it
 - [ ] Several close requests from one caller within a few seconds become one question with the list and "Close" and "Keep"
 - [ ] "Keep" answers every waiting call with the same refusal
 - [ ] Checks pass
@@ -480,7 +492,8 @@ question every time.
 - [ ] That approval shows in the windows of every computer of the group and on the phone, and a yes from any of them reaches the computer that holds the agent and covers exactly those commands
 - [ ] The receiving host accepts the request only from a group member whose chef mark it knows; without that no level is raised and no chef right is given
 - [ ] With the chef's computer off, the agents on the other computer keep working and stay steered, their approvals stay open and answerable, and their reports reach the chef after it is back
-- [ ] The new agent is listed with its computer name and `started_by`
+- [ ] The new agent is listed with its computer name and `started_by`, which the other computer stores with the tab and keeps for good (US-068)
+- [ ] The chef closes finished agents that a chef session started on the other computer without a question, under the rules of US-068
 - [ ] A test with two hosts: a steered agent on the second host runs a gated command and waits for a yes; stopping the chef host changes nothing about that
 - [ ] Checks pass
 - [ ] Verified between a Windows PC and a Mac
@@ -528,6 +541,7 @@ question every time.
 | FR-74 | The chef starts and steers agents on any computer of the group; the gate and the approval run where the agent runs and show in every window of the group |
 | FR-77 | An unreachable chef computer stops nothing: agents stay steered, approvals stay answerable, reports wait for it; the newest chef mark wins |
 | FR-78 | A pull request records its decisions in `decisions.md`; superseded ones are marked, not removed; the PR check fails when a line is lost |
+| FR-79 | A chef session closes finished agents that a chef session started, on any computer of the group, without a question; the starter is stored and survives restart, update, resume, takeover and a new chef; the user's own sessions and agents of unknown origin ask |
 | FR-75 | Asking to close an agent never wakes it |
 | FR-76 | A new worktree starts at the remote's current default branch |
 | FR-70 | The settings have five tabs and every setting exists once |
