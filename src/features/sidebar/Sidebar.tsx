@@ -326,7 +326,7 @@ function ApprovalsBar() {
   const open = host?.chef?.approvals.filter((a) => a.state === "open").length ?? 0;
   if (!open) return null;
   return (
-    <button type="button" data-approvals-bar className="flex shrink-0 items-center gap-2 border-t border-line py-2 pr-2 pl-3 text-left text-sm hover:bg-hover focus-ring" onClick={() => openSettings("chef")}>
+    <button type="button" data-approvals-bar className="flex shrink-0 items-center gap-2 border-t border-line py-2 pr-2 pl-3 text-left text-sm hover:bg-hover focus-ring" onClick={() => openSettings("agents")}>
       <StatusDot tone="unread" />
       <span className="min-w-0 flex-1 truncate">{open === 1 ? "1 approval waits for you" : `${open} approvals wait for you`}</span>
       <Badge>{open}</Badge>

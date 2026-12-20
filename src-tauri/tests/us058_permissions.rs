@@ -229,7 +229,9 @@ async fn a_yes_asked_for_beforehand_covers_the_block_without_asking_again() {
 #[tokio::test]
 async fn the_desktop_app_approves_a_dialog_by_voice() {
     let (h, mut c, tab) = setup().await;
-    c.request("chef.set", json!({"chat": true})).await.unwrap();
+    c.request("setup.consent", json!({"desktop": true}))
+        .await
+        .unwrap();
     type_line(&mut c, &tab, "dialog").await;
     expect_text(&mut c, &tab, "Do you want to proceed?").await;
     let input = hook("PermissionRequest", "git push --force", json!({}));

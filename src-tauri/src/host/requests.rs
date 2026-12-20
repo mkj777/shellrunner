@@ -144,7 +144,15 @@ impl Core {
         if !remote && ["setup.consent", "setup.remove"].contains(&method.as_str()) {
             return self.change_setup(client, message);
         }
-        if !remote && ["desktop.add", "desktop.remove"].contains(&method.as_str()) {
+        if !remote
+            && [
+                "desktop.add",
+                "desktop.remove",
+                "desktop.allow",
+                "desktop.told",
+            ]
+            .contains(&method.as_str())
+        {
             return self.change_desktop(client, message);
         }
         if !remote && method == "tailscale.status" {
@@ -295,7 +303,7 @@ impl Core {
                     "task": t.grant.as_ref().map(|g| g.task.as_str()),
                     "switching": term.and_then(|x| x.handover.as_ref()?.switching_to()).map(|a| self.settings.name_of(a)),
                     "held": term.and_then(|x| x.held),
-                    "closeAsked": term.and_then(|x| x.close_asked),
+                    "closeAsked": self.close_asked.get(id),
                     "sleepAsked": term.and_then(|x| x.sleep_asked),
                     "startedBy": t.started_by,
                     "size": term.map(|x| x.screen.size()),
@@ -598,6 +606,8 @@ impl Core {
         json!({
             "consented": self.settings.consented,
             "allowTools": self.settings.allow_tools,
+            "missing": if self.settings.consented { crate::install::missing() } else { Vec::new() },
+            "desktop": self.desktop_report(),
             "changes": crate::install::changes(),
             "requirements": requirements,
         })
@@ -848,8 +858,7 @@ impl Core {
                         return Err("There is no such tab".into());
                     }
                     self.drop_tab(tab);
-                } else if let Some(term) = self.terms.get_mut(tab) {
-                    term.close_asked = None;
+                } else if self.close_asked.remove(tab).is_some() {
                     self.state_dirty = true;
                 }
                 ok
@@ -1044,10 +1053,8 @@ impl Core {
                 let (line, key) = self.limits_brief(bus::now());
                 Ok(json!({"line": line, "key": key}))
             }
-            "desktop.status" => {
-                let (found, added) = crate::install::desktop_status();
-                Ok(json!({"found": found, "added": added}))
-            }
+            "desktop.status" => Ok(self.desktop_report()),
+            "desktop.hello" => self.desktop_hello(client, p["pane"].as_str().unwrap_or("")),
             "remote.enable" => {
                 self.settings.remote = flag(p, "on");
                 self.save_settings();

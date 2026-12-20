@@ -28,10 +28,16 @@ async fn the_claude_desktop_app_gets_shellrunner_with_one_click_and_loses_it_aga
     h.run();
     let mut c = h.connect().await;
     let status = c.request("desktop.status", json!({})).await.unwrap();
-    assert_eq!(status, json!({"found": true, "added": false}));
+    assert_eq!(
+        (status["found"].clone(), status["added"].clone()),
+        (json!(true), json!(false))
+    );
 
     let added = c.request("desktop.add", json!({})).await.unwrap();
-    assert_eq!(added, json!({"found": true, "added": true}));
+    assert_eq!(
+        (added["added"].clone(), added["state"].clone()),
+        (json!(true), json!("waiting"))
+    );
     let now = config(&h);
     let entry = &now["mcpServers"]["shellrunner"];
     assert!(entry["command"]
@@ -44,7 +50,10 @@ async fn the_claude_desktop_app_gets_shellrunner_with_one_click_and_loses_it_aga
     assert_eq!(now["theme"], "dark");
 
     let removed = c.request("desktop.remove", json!({})).await.unwrap();
-    assert_eq!(removed, json!({"found": true, "added": false}));
+    assert_eq!(
+        (removed["added"].clone(), removed["state"].clone()),
+        (json!(false), json!("disconnected"))
+    );
     let now = config(&h);
     assert!(now["mcpServers"].get("shellrunner").is_none());
     assert_eq!(now["mcpServers"]["other"]["command"], "other-server");
@@ -55,9 +64,14 @@ async fn without_the_claude_desktop_app_nothing_is_written() {
     let mut h = Host::dirs();
     h.run();
     let mut c = h.connect().await;
+    let status = c.request("desktop.status", json!({})).await.unwrap();
     assert_eq!(
-        c.request("desktop.status", json!({})).await.unwrap(),
-        json!({"found": false, "added": false})
+        (
+            status["found"].clone(),
+            status["added"].clone(),
+            status["state"].clone()
+        ),
+        (json!(false), json!(false), json!("absent"))
     );
     assert!(c.request("desktop.add", json!({})).await.is_err());
     assert!(!h.home().join("Claude desktop").exists());

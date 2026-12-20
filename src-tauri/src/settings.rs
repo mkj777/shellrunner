@@ -10,8 +10,21 @@ pub struct Chef {
     pub tab: Option<String>,
     /// Its conversation, which the role follows into another terminal.
     pub session: Option<String>,
-    /// The Claude desktop app is the chat session: its connection may pass on the user's yes.
+    /// Only read: the switch of earlier versions, which `migrated` turns into the desktop consent.
+    #[serde(skip_serializing)]
     pub chat: bool,
+}
+
+/// The Claude desktop app: whether the user agreed, in the first-start consent, that it may pass on their yes, and whether they disconnected it for good.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Desktop {
+    pub confirmed: bool,
+    pub disconnected: bool,
+    /// Set when the user is still to be told that the chat-session switch is gone.
+    pub switch_gone: bool,
+    /// When the host last saw the app's connection; cleared when the entry is written again.
+    pub seen: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -37,6 +50,7 @@ pub struct Settings {
     /// Empty for the system's name of this computer.
     pub computer_name: String,
     pub chef: Chef,
+    pub desktop: Desktop,
     /// Whether Claude in a terminal that the user opens starts with the lean MCP config.
     pub lean_mcp: bool,
     /// Stdio servers that run once for all sessions.
@@ -61,6 +75,7 @@ impl Default for Settings {
             agents_from_others: true,
             computer_name: String::new(),
             chef: Chef::default(),
+            desktop: Desktop::default(),
             lean_mcp: false,
             shared_mcp: Vec::new(),
         }
@@ -68,6 +83,16 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The chat-session switch of earlier versions turns into the consent for the desktop app.
+    pub fn migrated(mut self) -> Self {
+        if self.chef.chat {
+            self.chef.chat = false;
+            self.desktop.confirmed = true;
+            self.desktop.switch_gone = true;
+        }
+        self
+    }
+
     /// On for Claude accounts, off for Codex, unless the user said otherwise.
     pub fn takes_over(&self, id: &str) -> bool {
         self.takes_over
@@ -81,5 +106,20 @@ impl Settings {
             .get(id)
             .cloned()
             .unwrap_or_else(|| crate::bus::account_name(Some(id)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_old_chat_switch_becomes_the_consent_and_is_told_once() {
+        let on: Settings = serde_json::from_str(r#"{"chef": {"chat": true}}"#).unwrap();
+        let on = on.migrated();
+        assert!(!on.chef.chat && on.desktop.confirmed && on.desktop.switch_gone);
+        let off: Settings = serde_json::from_str(r#"{"consented": true}"#).unwrap();
+        let off = off.migrated();
+        assert!(!off.desktop.confirmed && !off.desktop.switch_gone);
     }
 }

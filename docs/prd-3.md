@@ -430,12 +430,12 @@ question every time.
 **Description:** As a user, I want each setting in one obvious place.
 
 **Acceptance Criteria:**
-- [ ] The tabs are General, Accounts, Agents, Devices, Shortcuts; the tabs Chef and Workflow are gone
-- [ ] Every row of the table in section 3 is where that table says, and no row exists twice
-- [ ] Agents holds, in this order: approvals waiting, Claude desktop app, steered agents, lean terminals and shared MCP servers, record
-- [ ] General ends with an "Advanced" part holding the background processes
-- [ ] Each row has a title and at most one short hint
-- [ ] Checks pass
+- [x] The tabs are General, Accounts, Agents, Devices, Shortcuts; the tabs Chef and Workflow are gone
+- [x] Every row of the table in section 3 is where that table says, and no row exists twice
+- [x] Agents holds, in this order: approvals waiting, Claude desktop app, steered agents, lean terminals and shared MCP servers, record
+- [x] General ends with an "Advanced" part holding the background processes
+- [x] Each row has a title and at most one short hint
+- [x] Checks pass
 - [ ] Verified in the app
 
 #### US-071: The Claude desktop app is connected by itself and says whether it works
@@ -444,13 +444,13 @@ question every time.
 **Needs:** US-069.
 
 **Acceptance Criteria:**
-- [ ] When shellrunner finds the app, it writes the entry into the folder the app really reads (Store version `Claude-Data\<package>`, else `%APPDATA%\Claude`, on macOS Application Support), keeps every other entry and leaves an invalid file alone
-- [ ] The helper program is copied to a fixed place the entry points to
-- [ ] The row in the Agents tab shows Waiting for Claude to load it, Connected or Not working with a reason
-- [ ] "Connected" appears only after the host has seen the app's connection
-- [ ] Disconnect removes the entry and the app's right to pass on a yes (US-066); the app stays disconnected after restarts and updates until the user presses Connect
-- [ ] A test writes the entry for a Store layout and a plain layout in temporary folders and finds it where the app reads
-- [ ] Checks pass
+- [x] When shellrunner finds the app, it writes the entry into the folder the app really reads (Store version `Claude-Data\<package>`, else `%APPDATA%\Claude`, on macOS Application Support), keeps every other entry and leaves an invalid file alone
+- [x] The helper program is copied to a fixed place the entry points to
+- [x] The row in the Agents tab shows Waiting for Claude to load it, Connected or Not working with a reason
+- [x] "Connected" appears only after the host has seen the app's connection
+- [x] Disconnect removes the entry and the app's right to pass on a yes (US-066); the app stays disconnected after restarts and updates until the user presses Connect
+- [x] A test writes the entry for a Store layout and a plain layout in temporary folders and finds it where the app reads
+- [x] Checks pass
 - [ ] Verified with the real Claude desktop app on Windows (Store version) and on macOS
 
 #### US-070: One consent at first start
@@ -459,15 +459,15 @@ question every time.
 **Needs:** US-071.
 
 **Acceptance Criteria:**
-- [ ] The first-start dialog covers hooks, the MCP server, permission for the shellrunner tools and, where found, the connection of the Claude desktop app in one list and one "Apply changes"
-- [ ] The list says in plain words that the Claude desktop app is connected and may pass on the user's yes to approvals, and that the user can disconnect it at any time
-- [ ] An existing installation where the chat-session switch was off is asked once, after the update, with the same words; until the user says yes the app is connected but may not list or pass on approvals, so the right never arises silently from the update
-- [ ] An existing installation where the switch was on keeps the right and is told once that the switch is gone
-- [ ] The separate "Allow the shellrunner tools" switch is gone; the permission is part of the list and is shown there in plain words
-- [ ] After consent, General has no "Agent tools" row; the Agents tab shows a "Set up again" button only when a hook or entry is missing
-- [ ] "Not now" changes nothing and the Agents tab says agents cannot report yet, with a "Set up" button
-- [ ] Removing the setup stays possible from the Agents tab, with one question
-- [ ] Checks pass
+- [x] The first-start dialog covers hooks, the MCP server, permission for the shellrunner tools and, where found, the connection of the Claude desktop app in one list and one "Apply changes"
+- [x] The list says in plain words that the Claude desktop app is connected and may pass on the user's yes to approvals, and that the user can disconnect it at any time
+- [x] An existing installation where the chat-session switch was off is asked once, after the update, with the same words; until the user says yes the app is connected but may not list or pass on approvals, so the right never arises silently from the update
+- [x] An existing installation where the switch was on keeps the right and is told once that the switch is gone
+- [x] The separate "Allow the shellrunner tools" switch is gone; the permission is part of the list and is shown there in plain words
+- [x] After consent, General has no "Agent tools" row; the Agents tab shows a "Set up again" button only when a hook or entry is missing
+- [x] "Not now" changes nothing and the Agents tab says agents cannot report yet, with a "Set up" button
+- [x] Removing the setup stays possible from the Agents tab, with one question
+- [x] Checks pass
 - [ ] Verified in the app
 
 #### US-072: How to work is told once
@@ -516,12 +516,12 @@ question every time.
 **Needs:** US-071, US-070 and US-065.
 
 **Acceptance Criteria:**
-- [ ] The "Chat session" row is gone
-- [ ] The Claude desktop app lists approvals and passes on a yes or no only while it is connected and not disconnected by the user and the host proves from the connection's processes that the caller is the app
-- [ ] Disconnecting ends that right at once; a connection that has not been confirmed in the consent (US-070) has no right to approvals
-- [ ] A connection from a terminal, from an agent's child process or from any other program claiming to be the app is refused for `approve`, `chef.set`, the chef mark and `approvals.decide`
+- [x] The "Chat session" row is gone
+- [x] The Claude desktop app lists approvals and passes on a yes or no only while it is connected and not disconnected by the user and the host proves from the connection's processes that the caller is the app
+- [x] Disconnecting ends that right at once; a connection that has not been confirmed in the consent (US-070) has no right to approvals
+- [x] A connection from a terminal, from an agent's child process or from any other program claiming to be the app is refused for `approve`, `chef.set`, the chef mark and `approvals.decide`
 - [ ] A test starts an agent that tries each of these and gets a refusal for all
-- [ ] Checks pass
+- [x] Checks pass
 
 #### US-067: A refused `approvals` call explains itself
 **Description:** As an agent, I want to know why I may not list approvals.
@@ -529,19 +529,19 @@ question every time.
 **Needs:** US-064 and US-066.
 
 **Acceptance Criteria:**
-- [ ] The refusal names the reason (not the chef, no chef exists, not the desktop app) and what the user can do
+- [x] The refusal names the reason (not the chef, no chef exists, not the desktop app) and what the user can do
 - [ ] The chef marked in the window lists approvals at once, without any setting
 - [ ] A test covers: marked chef lists, unmarked session in CHEF SESSION is refused with the hint, desktop app lists
-- [ ] Checks pass
+- [x] Checks pass
 
 #### US-068: Closing and sleeping agents is uniform
 **Description:** As an agent, I want `control_agent` to treat sleeping agents like waking ones.
 
 **Acceptance Criteria:**
-- [ ] `close` and `sleep` on a sleeping agent either happen at once (same caller rule as for a waking one) or ask the user; the answer "It is asleep: wake it with a message first" is gone for them
-- [ ] `stop` and `set` on a sleeping agent still say to wake it with a message first, as nothing runs to stop
+- [x] `close` and `sleep` on a sleeping agent either happen at once (same caller rule as for a waking one) or ask the user; the answer "It is asleep: wake it with a message first" is gone for them
+- [x] `stop` and `set` on a sleeping agent still say to wake it with a message first, as nothing runs to stop
 - [x] A chef session closes a finished agent of its computer that a chef session started, without a question; "finished" means idle or asleep, with no unsent input, no waiting message and no handover
-- [ ] Closing only removes the terminal and the tab: the folder, the branch, uncommitted files and unpushed commits are never touched
+- [x] Closing only removes the terminal and the tab: the folder, the branch, uncommitted files and unpushed commits are never touched
 - [ ] Who started an agent (`started_by`, with the computer) is stored with the tab by the host, from the caller's process chain (on another computer from a message signed by a group member), never from an argument or a text, and survives a restart, an update, a resume, an account takeover and a change of the chef session
 - [ ] For agents started before this update the starter is filled in once, only from a record the host wrote itself; with none, the origin stays unknown and the user is asked
 - [ ] A test: an agent that passes another session's name as `started_by`, or renames itself, is not taken as started by a chef session and its close asks
@@ -550,18 +550,18 @@ question every time.
 - [ ] A working agent, or one with unsent input or a waiting message, is never closed without a question, whoever started it
 - [ ] Several close requests from one caller within a few seconds become one question with the list and "Close" and "Keep"
 - [ ] "Keep" answers every waiting call with the same refusal
-- [ ] Checks pass
+- [x] Checks pass
 - [ ] Verified in the app with six sleeping agents
 
 #### US-073: Asking to close does not wake a sleeping agent
 **Description:** As a user, I want a sleeping agent to stay asleep while I decide whether to close it.
 
 **Acceptance Criteria:**
-- [ ] A question about closing or sleeping an agent that sleeps leaves its status `asleep` before the answer and after "Keep"
-- [ ] The question, its text and its answer never type into the terminal and never start the agent's process
-- [ ] "Close" on a sleeping agent removes it without starting it first
-- [ ] A test asks to close a sleeping agent, answers Keep, and finds it still asleep
-- [ ] Checks pass
+- [x] A question about closing or sleeping an agent that sleeps leaves its status `asleep` before the answer and after "Keep"
+- [x] The question, its text and its answer never type into the terminal and never start the agent's process
+- [x] "Close" on a sleeping agent removes it without starting it first
+- [x] A test asks to close a sleeping agent, answers Keep, and finds it still asleep
+- [x] Checks pass
 - [ ] Verified in the app
 
 #### US-074: The chef sessions of two computers work together
