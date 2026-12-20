@@ -59,7 +59,8 @@ const GH: [(&str, &[&str]); 5] = [
 ];
 
 /// Programs that run the command they are given.
-const WRAPPERS: [&str; 14] = [
+const WRAPPERS: [&str; 15] = [
+    "trap",
     "bash",
     "sh",
     "zsh",
@@ -454,13 +455,19 @@ fn replies_to_comment(words: &[String], own: &str) -> bool {
 /// Whether a shell would put something in place of a part of the line, or bash and PowerShell
 /// could read it differently: anything but ASCII, a backslash, or an unquoted character that
 /// expands, redirects or groups.
-fn has_variables(command: &str) -> bool {
-    if command.contains('\\') || !command.is_ascii() {
+/// With `bash` only that shell reads it, so text in quotes may hold any letter and escapes.
+fn has_variables(command: &str, bash: bool) -> bool {
+    if !bash && (command.contains('\\') || !command.is_ascii()) {
         return true;
     }
     let mut quote: Option<char> = None;
-    for c in command.chars() {
+    let mut chars = command.chars();
+    while let Some(c) = chars.next() {
         match quote {
+            Some('"') if c == '\\' => {
+                chars.next();
+            }
+            None if c == '\\' || !c.is_ascii() => return true,
             Some('\'') if c == '\'' => quote = None,
             Some('\'') => {}
             _ if matches!(c, '$' | '`') => return true,
@@ -477,26 +484,34 @@ fn has_variables(command: &str) -> bool {
 /// typographic quote, a backtick outside single quotes, an unquoted brace in a line with an
 /// unquoted comma or `..`, or an unquoted comma, which PowerShell splits into several arguments,
 /// in a push or an API call.
-fn ambiguous(command: &str) -> bool {
-    if command.contains([
+/// With `bash` only that shell reads it: there a typographic quote inside quotes is a letter, and a backslash
+/// keeps the next character from ending a quote.
+fn ambiguous(command: &str, bash: bool) -> bool {
+    let typographic = [
         '\u{2018}', '\u{2019}', '\u{201a}', '\u{201b}', '\u{201c}', '\u{201d}', '\u{201e}',
         '\u{201f}',
-    ]) {
+    ];
+    if !bash && command.contains(typographic) {
         return true;
     }
     let lower = command.to_ascii_lowercase();
     let mut quote: Option<char> = None;
     let (mut brace, mut comma, mut range) = (false, false, false);
     let mut last = ' ';
-    for c in command.chars() {
+    let mut chars = command.chars();
+    while let Some(c) = chars.next() {
         match quote {
             Some('\'') if c == '\'' => quote = None,
             Some('\'') => {}
+            _ if bash && c == '\\' => {
+                chars.next();
+            }
             _ if c == '`' => return true,
             Some(q) if c == q => quote = None,
             Some(_) => {}
             None => match c {
                 '\'' | '"' => quote = Some(c),
+                c if typographic.contains(&c) => return true,
                 '{' | '}' => brace = true,
                 ',' => comma = true,
                 '.' if last == '.' => range = true,
@@ -546,7 +561,7 @@ fn resolves_thread(words: &[String]) -> bool {
 pub fn gated_in(command: &str, cwd: &str, own: Option<&str>, tool: &str) -> Option<String> {
     let lower = command.to_ascii_lowercase();
     let own = own
-        .filter(|_| !lower.contains("gh_host") && !has_variables(command))
+        .filter(|_| !lower.contains("gh_host") && !has_variables(command, tool == "Bash"))
         .map(str::to_ascii_lowercase);
     judge(command, Some(PathBuf::from(cwd)), own.as_deref(), tool)
 }
@@ -563,7 +578,7 @@ fn judge(command: &str, dir: Option<PathBuf>, own: Option<&str>, tool: &str) -> 
     if tool == "Bash" {
         return scan.bash(command, true);
     }
-    if reads_twice(command) {
+    if reads_twice(command, false) {
         return Some(READS_TWICE.into());
     }
     let readings: &[bool] = match tool {
@@ -582,16 +597,16 @@ fn judge(command: &str, dir: Option<PathBuf>, own: Option<&str>, tool: &str) -> 
 const READS_TWICE: &str = "git or gh in a line that bash and PowerShell read differently";
 const UNREADABLE: &str = "commands that shellrunner cannot read";
 
-fn reads_twice(command: &str) -> bool {
+fn reads_twice(command: &str, bash: bool) -> bool {
     let lower = command.to_ascii_lowercase();
-    ambiguous(command) && (lower.contains("git") || lower.contains("gh"))
+    ambiguous(command, bash) && (lower.contains("git") || lower.contains("gh"))
 }
 
 /// Scripts that start scripts are followed this far.
 const DEEPEST: u8 = 4;
 
-/// Larger files are no scripts an agent wrote.
-const LARGEST: u64 = 1_000_000;
+/// Larger files are not read.
+const LARGEST: u64 = 4_000_000;
 
 #[derive(Clone)]
 struct Scan<'a> {
@@ -648,11 +663,30 @@ fn path_of(word: &Word, dir: &Path, posix: bool, home: bool) -> Option<PathBuf> 
     Some(dir.join(text))
 }
 
+/// Whether the system would load a file as a program, or a shell refuse it: a known start, or a
+/// zero byte in its first line.
+fn is_binary(bytes: &[u8]) -> bool {
+    let magic: [&[u8]; 6] = [
+        b"\x7fELF",
+        b"MZ",
+        b"\xcf\xfa\xed\xfe",
+        b"\xca\xfe\xba\xbe",
+        b"\xfe\xed\xfa\xcf",
+        b"\xce\xfa\xed\xfe",
+    ];
+    (magic.iter().any(|m| bytes.starts_with(m)) && bytes.iter().take(1000).any(|b| *b == 0))
+        || bytes
+            .iter()
+            .take(80)
+            .take_while(|b| **b != b'\n')
+            .any(|b| *b == 0)
+}
+
 impl Scan<'_> {
     /// A bash line or script, without the text nothing runs.
     fn bash(&self, text: &str, whole: bool) -> Option<String> {
         let split = data::split(text);
-        if whole && reads_twice(&split.line) {
+        if whole && reads_twice(&split.line, true) {
             return Some(READS_TWICE.into());
         }
         self.line(&split.line).or_else(|| {
@@ -711,46 +745,66 @@ impl Scan<'_> {
             "rm",
             "shellcheck",
         ];
+        const COPYING: [&str; 10] = [
+            "cp", "mv", "ln", "install", "rsync", "curl", "wget", "sed", "tee", "dd",
+        ];
         let dir = self.dir.as_ref()?;
-        let shell = kind.unwrap_or(Kind::Data);
+        let shell = kind.unwrap_or(Kind::Shell(true));
         let name = file_name(&word.text).to_string();
         let is = |w: &Word| file_name(&w.text).eq_ignore_ascii_case(&name);
         let writes = |c: &&Command| c.redirects.iter().any(|(o, w)| o.contains('>') && is(w));
         if let Some(writer) = line.iter().find(writes) {
             let shown = writer.redirects.iter().any(|(o, _)| o == "<<");
-            return if shown {
-                None
-            } else {
-                self.unreadable(kind.unwrap_or(Kind::Shell(true)))
-            };
+            return if shown { None } else { self.unreadable(shell) };
         }
+        // What is started directly is often built in the same line, so only a copy counts there.
         let touched = line.iter().any(|c| {
             let lower = c.lower();
             let first = lower.first().map(|w| program(w)).unwrap_or("");
-            code::run_by(c).is_none() && !LEAVING.contains(&first) && c.words.iter().skip(1).any(is)
+            let changes = match kind {
+                Some(_) => code::run_by(c).is_none() && !LEAVING.contains(&first),
+                None => COPYING.contains(&first),
+            };
+            changes && c.words.iter().skip(1).any(is)
         });
         if touched {
             return self.unreadable(shell);
         }
         let Some(path) = path_of(word, dir, self.posix, true) else {
-            return self.unreadable(shell);
+            return kind.and_then(|k| self.unreadable(k));
         };
-        let found = std::fs::metadata(&path);
-        if !found.is_ok_and(|m| m.is_file() && m.len() <= LARGEST) {
-            // An environment made in the same line holds this one.
-            return (!name.to_ascii_lowercase().starts_with("activate"))
-                .then(|| self.unreadable(shell))?;
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        let opened = std::fs::metadata(&path)
+            .ok()
+            .filter(|m| m.is_file())
+            .and_then(|_| std::fs::File::open(&path).ok());
+        let Some(file) = opened else {
+            // A program built in the same line is no file yet, nor is the environment made there.
+            let expected = kind.is_none() && code::kind_of_file(&name).is_none()
+                || name.to_ascii_lowercase().starts_with("activate");
+            return (!expected).then(|| self.unreadable(shell))?;
+        };
+        if file.take(LARGEST + 1).read_to_end(&mut bytes).is_err() {
+            return self.unreadable(shell);
         }
-        let Ok(bytes) = std::fs::read(&path) else {
-            return self.unreadable(shell);
-        };
-        if bytes.contains(&0) {
+        if is_binary(&bytes) {
             return None;
         }
+        if bytes.len() as u64 > LARGEST {
+            return self.known.then(|| UNREADABLE.into());
+        }
         let text = String::from_utf8_lossy(&bytes);
-        let kind = kind
-            .or_else(|| code::kind_of_text(&text))
-            .or_else(|| code::kind_of_file(&name))?;
+        // A file without a first line that names its program is run by the shell, whatever its ending.
+        let ending = || code::kind_of_file(&name);
+        let kind = match kind.or_else(|| code::kind_of_text(&text)) {
+            Some(kind) => kind,
+            None if self.posix => match ending() {
+                Some(Kind::Shell(false)) => Kind::Shell(false),
+                _ => Kind::Shell(true),
+            },
+            None => ending()?,
+        };
         let Some(deeper) = self.deeper() else {
             return matches!(kind, Kind::Shell(_)).then(|| UNREADABLE.into());
         };
@@ -761,10 +815,15 @@ impl Scan<'_> {
     /// The program text a command runs besides the words the gate reads anyway.
     fn runs(&self, command: &Command, line: &[Command]) -> Option<String> {
         let Some((kind, source)) = code::run_by(command) else {
-            let first = command.words.first()?;
-            let script = first.text.contains(['/', '\\'])
-                || matches!(code::kind_of_file(&first.text), Some(Kind::Shell(_)));
-            return script.then(|| self.file(None, first, line))?;
+            let script = |w: &&Word| {
+                w.text.contains(['/', '\\'])
+                    || matches!(code::kind_of_file(&w.text), Some(Kind::Shell(_)))
+            };
+            return code::starts(command)
+                .iter()
+                .map(|at| &command.words[*at])
+                .filter(script)
+                .find_map(|w| self.file(None, w, line));
         };
         let text = |word: &Word| {
             if matches!(kind, Kind::Shell(_))
@@ -791,7 +850,7 @@ impl Scan<'_> {
                     Some((o, word)) if o == "<" => self.file(Some(kind), word, line),
                     Some((o, word)) if o == "<<<" => text(word),
                     Some(_) => None,
-                    None if command.piped => self.unreadable(kind),
+                    None if command.piped || command.cut => self.unreadable(kind),
                     None => None,
                 }
             }
@@ -800,7 +859,7 @@ impl Scan<'_> {
 
     /// Every command of a line, also those inside parentheses, substitutions and wrappers.
     fn line(&self, text: &str) -> Option<String> {
-        let plain = !has_variables(text);
+        let plain = !has_variables(text, self.known && self.posix);
         let bare = text
             .to_ascii_lowercase()
             .replace(['"', '\'', '`', '\\'], "");
@@ -980,12 +1039,16 @@ impl Scan<'_> {
             }
         }
         let group = args.first()?;
+        let shown = !command.cut && !command.tail && !exact.iter().any(|w| w.live);
+        let plain = plain && shown;
         if *group == "api"
             && (writes(words) || words.iter().any(|w| w.contains("method-override")))
             && (command.cut || command.tail || !only_reads(exact))
             && !(plain && opens_pull_request(words))
             && !(plain && resolves_thread(words))
-            && !self.own.is_some_and(|own| replies_to_comment(words, own))
+            && !self
+                .own
+                .is_some_and(|own| shown && replies_to_comment(words, own))
         {
             return Some("gh api".into());
         }
@@ -1165,6 +1228,33 @@ mod tests {
         let repo = std::env::temp_dir().to_string_lossy().into_owned();
         let own = Some("O/r");
         const TO: &str = "repos/o/r/pulls/3/comments/9/replies";
+        for text in [
+            "\"Fixed in 6394ce5. Nothing passes before the merge and only that one tag and its release after it.\"",
+            "\"Fixed in 6394ce5. Answering merge is now a yes to the merge only. Tag and publishing keep asking.\"",
+            "'gh pr merge 3; git push origin main, delete, create, close'",
+            "\"Geändert – „Später“ löscht nichts, it’s kept, see \\\"merge\\\" and \\$x, (a) and b\"",
+            "\"First line\n\ngit push --tags\"",
+        ] {
+            for cmd in [
+                format!("gh api {TO} -f body={text}"),
+                format!("cd . && gh api --method POST {TO} -f body={text}"),
+            ] {
+                assert_eq!(gated_in(&cmd, &repo, own, "Bash"), None, "{cmd}");
+                assert!(gated_in(&cmd, &repo, None, "Bash").is_some(), "{cmd}");
+            }
+        }
+        for cmd in [
+            format!("gh api {TO} -f body=\"a \\\\\"; gh pr merge 3; echo \"\""),
+            format!("gh api {TO} -f body=\"a $(gh pr merge 3)\""),
+            format!("gh api {TO} -f body=\"a `gh pr merge 3`\""),
+            format!("gh api {TO} -f body=\"$X\""),
+            format!("gh api {TO} -f body=$X"),
+            format!("gh api {TO} -f body=’x; gh pr merge 3; echo ’"),
+            format!("# it's\ngh api {TO} -f body=$X #'"),
+            format!("gh api {TO} -f body='a' -X DELETE"),
+        ] {
+            assert!(gated_in(&cmd, &repo, own, "Bash").is_some(), "{cmd}");
+        }
         for cmd in [
             format!("gh api -X POST {TO} -f body=ok"),
             format!("gh api --method POST /{TO} --raw-field body='Fixed, see the `update` and $x'"),
@@ -1504,6 +1594,14 @@ mod tests {
         f.write("good.mjs", "import { execFileSync } from 'node:child_process';\nexecFileSync('git', ['status']);\nlist.push(1);\n");
         f.write("bad.ps1", "gh pr merge 3\n");
         f.write(
+            "padded",
+            &format!("{}\ngh pr merge 3\n", "#".repeat(5_000_000)),
+        );
+        f.write("zero.sh", "true\ngh pr merge 3\n\0");
+        f.write("other", "#!/usr/bin/expect\nspawn gh pr merge 3\n");
+        f.write("app.exe", "MZ\0\0gh pr merge 3\n");
+        f.write("plain", "cargo test\n");
+        f.write(
             "tool",
             "#!/usr/bin/env python3\nimport os\nos.system('gh pr merge 3')\n",
         );
@@ -1537,7 +1635,35 @@ mod tests {
             "pwsh -File bad.ps1",
             "pwsh ./bad.ps1",
             "./tool",
+            "./bad.txt",
+            "chmod +x bad.txt && ./bad.txt",
+            "cp bad.txt x.sh && ./x.sh",
+            "ln -s bad.txt x && ./x",
+            "./missing.sh",
+            "env ./bad.sh",
+            "env -i ./bad.sh",
+            "nohup ./bad.sh",
+            "exec ./bad.sh",
+            "sudo ./bad.sh",
+            "sudo -u me ./bad.sh",
+            "sudo -u me bash bad.sh",
+            "setsid ./bad.sh",
+            "timeout -s KILL 60 ./bad.sh",
+            "timeout $T ./bad.sh",
+            "nice -n 5 bash bad.sh",
+            "echo 3 | xargs ./bad.sh",
+            "ls *.txt | xargs bash",
+            "find . -name bad.txt -exec ./bad.txt \\;",
+            "find . -name bad.txt -exec bash {} \\;",
+            "trap 'gh pr merge 3' EXIT",
+            "trap ./bad.sh EXIT",
+            "./padded",
+            "bash zero.sh",
+            "./other",
         ]);
+        let powershell = |cmd: &str| gated_in(cmd, &f.path(), None, "PowerShell");
+        assert!(powershell(".\\bad.ps1").is_some() && powershell("& ./bad.ps1").is_some());
+        assert_eq!(powershell("./app.exe"), None);
         f.passes(&[
             "bash good.sh",
             "chmod +x good.sh && ./good.sh",
@@ -1553,6 +1679,12 @@ mod tests {
             "eval \"cargo test\"",
             "python -m venv .venv && source .venv/bin/activate",
             "cargo build && ./target/debug/app",
+            "go build -o ./app.bin && ./app.bin",
+            "./app.exe",
+            "./plain",
+            "env A=1 ./good.sh",
+            "timeout 60 cargo test",
+            "find . -name '*.rs' -exec grep -l x {} +",
         ]);
     }
 

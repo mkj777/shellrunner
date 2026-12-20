@@ -626,7 +626,7 @@ fn agent_tools() -> Value {
         },
         {
             "name": "request_approval",
-            "description": "Ask the user, through shellrunner, to approve what you may not do yourself: merging a pull request, pushing to the default branch, force-pushing the default or someone else's branch, tags, releases, deleting remote branches or data, money, credentials and rights, mails, applications and posts, or anything the safety checks block. Pushing your own feature branch and opening its pull request need no approval: when your work is finished and green locally, open the pull request yourself and report the link. One request for related steps. Then go on with the rest and end your turn: a message brings the decision. Run approved commands exactly as written here.",
+            "description": "Ask the user, through shellrunner, to approve what you may not do yourself: merging a pull request, pushing to the default branch, force-pushing the default or someone else's branch, tags, releases, deleting remote branches or data, money, credentials and rights, mails, applications and posts, or anything the safety checks block. Pushing your own feature branch and opening its pull request need no approval: when your work is finished and green locally, open the pull request yourself and report the link. One request for related steps. Then go on now with every part of your work that does not need it, and end your turn only when nothing of that is left: a message brings the decision. Run approved commands exactly as written here.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

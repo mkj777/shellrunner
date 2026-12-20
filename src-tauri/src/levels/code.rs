@@ -25,7 +25,9 @@ pub enum Source {
 }
 
 /// Programs that run what follows them.
-const RUNNERS: [&str; 18] = [
+const RUNNERS: [&str; 20] = [
+    "xargs",
+    "busybox",
     "timeout",
     "nice",
     "ionice",
@@ -87,22 +89,53 @@ pub fn kind_of_file(name: &str) -> Option<Kind> {
 /// The kind of program the first line of a file names.
 pub fn kind_of_text(text: &str) -> Option<Kind> {
     let line = text.strip_prefix("#!")?.lines().next()?;
-    line.split_whitespace().find_map(interpreter)
+    let named = line.split_whitespace().find_map(interpreter);
+    Some(named.unwrap_or(Kind::Other))
+}
+
+/// Where the program of a command could stand: its first word, or behind a runner the first one
+/// that is no option. An option may have a value, so after one the next words count too.
+pub fn starts(command: &Command) -> Vec<usize> {
+    let words = &command.words;
+    let mut found = Vec::new();
+    let Some(first) = words.first() else {
+        return found;
+    };
+    let lower = first.text.to_ascii_lowercase();
+    if !RUNNERS.contains(&program(&lower)) && !lower.starts_with('-') {
+        found.push(0);
+        let runs = |w: &Word| matches!(w.text.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir");
+        found.extend(words.iter().position(runs).map(|at| at + 1));
+        found.retain(|at| *at < words.len());
+        return found;
+    }
+    let mut allowed = 1;
+    for (at, word) in words.iter().enumerate() {
+        let text = word.text.to_ascii_lowercase();
+        if text.starts_with('-') {
+            allowed = 3;
+        } else if !(RUNNERS.contains(&program(&text))
+            || text.starts_with(|c: char| c.is_ascii_digit())
+            || text.contains('=') && !text.contains(['/', '\\']))
+        {
+            found.push(at);
+            if text.starts_with('$') {
+                allowed = 3;
+            }
+            if found.len() >= allowed {
+                break;
+            }
+        }
+    }
+    found
 }
 
 /// What an interpreter at the start of a command runs; none if the command starts no interpreter.
 pub fn run_by(command: &Command) -> Option<(Kind, Source)> {
     let words = &command.words;
-    let start = words
-        .iter()
-        .position(|w| {
-            let text = w.text.to_ascii_lowercase();
-            !RUNNERS.contains(&program(&text))
-                && !text.starts_with('-')
-                && !text.starts_with(|c: char| c.is_ascii_digit())
-                && !text.contains('=')
-        })
-        .filter(|at| *at == 0 || RUNNERS.contains(&program(&words[0].text.to_ascii_lowercase())))?;
+    let start = starts(command)
+        .into_iter()
+        .find(|at| interpreter(&words[*at].text).is_some())?;
     let kind = interpreter(&words[start].text)?;
     let name = words[start].text.to_ascii_lowercase();
     let args = &words[start + 1..];
@@ -305,11 +338,11 @@ fn python_code(text: &str) -> Option<String> {
             at += 1;
             continue;
         }
-        let prefix = identifiers(&code)
-            .last()
-            .filter(|w| code.ends_with(w))
-            .unwrap_or("")
-            .to_ascii_lowercase();
+        let letters = code.len()
+            - code
+                .trim_end_matches(|c: char| c.is_ascii_alphanumeric() || c == '_')
+                .len();
+        let prefix = code[code.len() - letters..].to_ascii_lowercase();
         let formatted = prefix.len() <= 2 && prefix.contains(['f', 't']);
         let triple = chars[at..].starts_with(&[c, c, c]);
         at += if triple { 3 } else { 1 };

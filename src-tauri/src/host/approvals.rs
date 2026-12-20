@@ -82,7 +82,7 @@ pub(super) fn text(v: &Value, longest: usize) -> String {
 
 /// A command as the list keeps and compares it. One that is too long to show loses its middle and
 /// carries a hash of the whole, so a yes never covers another command with the same ends.
-fn command_text(v: &Value) -> String {
+pub(super) fn command_text(v: &Value) -> String {
     const END: usize = 600;
     let whole = v.as_str().unwrap_or("").trim().replace("\r\n", "\n");
     let shown: Vec<char> = whole
@@ -95,7 +95,7 @@ fn command_text(v: &Value) -> String {
     }
     let hash: String = Sha256::digest(whole.as_bytes())
         .iter()
-        .take(8)
+        .take(16)
         .map(|b| format!("{b:02x}"))
         .collect();
     let left_out = shown.len().saturating_sub(LONGEST);
@@ -107,7 +107,7 @@ fn command_text(v: &Value) -> String {
 }
 
 pub(super) fn same(a: &str, b: &str) -> bool {
-    a.split_whitespace().eq(b.split_whitespace())
+    a.trim() == b.trim()
 }
 
 /// Changes when the commands of an approval or the branch of its folder change, so a yes by id
@@ -244,8 +244,8 @@ pub(super) fn asked_by_user(
 const AFTER: &str =
     "Never get it done another way: not with a script or a file you write and run, \
     not with the Edit or Write tool, not with other words, another tool or another agent. Go on \
-    with what works without it, then end your turn. You get a message with the decision; do not \
-    wait for it in this turn, poll or retry. If you think this was held by mistake, say so in your \
+    now with every part of your work that does not need it, and end your turn only when nothing \
+    of that is left. You get a message with the decision; do not poll or retry. If you think this was held by mistake, say so in your \
     report and leave it waiting.";
 
 impl Core {
@@ -374,6 +374,7 @@ impl Core {
             .layout
             .tabs
             .get(&tab)
+            .filter(|t| t.held_level() >= Some(levels::BUILD))
             .and_then(|t| Some(t.grant.as_ref()?.project.clone()));
         let Some(kind) = levels::gated_in(
             p["command"].as_str().unwrap_or(""),
@@ -646,6 +647,13 @@ mod tests {
         assert_eq!(merge, kept(&long(5000, "gh pr merge 3")));
         assert!(!same(&merge, &kept(&long(5001, "gh pr merge 3"))));
         assert!(!same(&kept("gh pr merge 3"), &kept("gh pr\u{7} merge 3")));
+        assert!(!same(&kept("echo a # b\nc"), &kept("echo a # b c")));
+        for change in [0, 1500, 2500, 5000] {
+            let mut other: Vec<char> = long(5000, "gh pr merge 3").chars().collect();
+            other[change] = 'b';
+            let other: String = other.into_iter().collect();
+            assert!(!same(&merge, &kept(&other)), "{change}");
+        }
     }
 
     #[test]
@@ -655,7 +663,7 @@ mod tests {
             "script",
             "Edit or Write tool",
             "another agent",
-            "end your turn",
+            "Go on",
         ] {
             assert!(AFTER.contains(word), "{word}");
         }
