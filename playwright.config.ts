@@ -1,5 +1,9 @@
 import { defineConfig } from "@playwright/test";
 
+if (!process.env.CI && process.env.SHELLRUNNER_E2E !== "1") {
+  throw new Error("The e2e tests open shellrunner windows, so they run in CI. Set SHELLRUNNER_E2E=1 to run them here anyway.");
+}
+
 export default defineConfig({
   testDir: "e2e",
   workers: 1,

@@ -16,8 +16,12 @@ function status(text: string | null) {
   changed();
 }
 
+/** The updater; in a dev build a test may put a release of its own in `window.__shellrunnerUpdate`. */
+const lookForUpdate = (): Promise<Update | null> =>
+  (import.meta.env.DEV && (window as { __shellrunnerUpdate?: () => Promise<Update | null> }).__shellrunnerUpdate?.()) || check();
+
 async function checkForUpdate(): Promise<boolean> {
-  found ??= await check();
+  found ??= await lookForUpdate();
   if (found) {
     app.update.version = found.version;
     changed();

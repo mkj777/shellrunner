@@ -8,22 +8,31 @@ const button = (name: string) => dialog().getByRole("button", { name, exact: tru
 const visible = () => page().evaluate(() => (window as any).__TAURI_INTERNALS__.invoke("plugin:window|is_visible", { label: "main" }));
 const stored = (key: string) => page().evaluate((k) => localStorage.getItem(k), key);
 
-/** Answers the calls of the updater as a release 9.9.9 would; `install` fails if it is given an error. */
-async function release(install?: string) {
-  const calls: string[] = [];
+/** Puts a release 9.9.9 in place of the updater; its install fails with `failure` if one is given. Returns what the updater was asked since. */
+async function release(failure?: string) {
   const { keeper } = await app.call("background.status");
-  const updater = "http://ipc.localhost/plugin%3Aupdater%7C*";
-  await page().unroute(updater).catch(() => {});
-  await page().route(updater, (route) => {
-    const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-expose-headers": "*" };
-    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
-    const name = decodeURIComponent(new URL(route.request().url()).pathname).split("|")[1];
-    calls.push(name);
-    const answer = { check: { rid: 9001, currentVersion: "0.0.1", version: "9.9.9", rawJson: { keeper_protocol: keeper.protocol } }, download: 9002 }[name] ?? null;
-    const failed = name === "install" && install;
-    return route.fulfill({ status: 200, headers: { ...headers, "tauri-response": failed ? "error" : "ok" }, contentType: "application/json", body: JSON.stringify(failed || answer) });
-  });
-  return calls;
+  await page().evaluate(
+    ({ protocol, failure }) => {
+      const w = window as any;
+      w.__updateCalls = [];
+      w.__updateFails = failure;
+      w.__shellrunnerUpdate = async () => {
+        w.__updateCalls.push("check");
+        return {
+          version: "9.9.9",
+          currentVersion: "0.0.1",
+          rawJson: { keeper_protocol: protocol },
+          download: async () => void w.__updateCalls.push("download"),
+          install: async () => {
+            w.__updateCalls.push("install");
+            if (w.__updateFails) throw w.__updateFails;
+          },
+        };
+      };
+    },
+    { protocol: keeper.protocol, failure },
+  );
+  return () => page().evaluate(() => (window as any).__updateCalls as string[]);
 }
 
 /** What the window does at its start in a release build. */
@@ -62,7 +71,7 @@ test("the question put off waits for the setup dialog, and no question answers a
   await page().keyboard.press("Escape");
   await expect(dialog()).toHaveCount(0);
   expect(await stored("shellrunner.update.later")).toBe("9.9.9");
-  expect(calls).not.toContain("install");
+  expect(await calls()).not.toContain("install");
 });
 
 test("a failed install leaves a working window and can be tried again", async () => {
@@ -71,7 +80,7 @@ test("a failed install leaves a working window and can be tried again", async ()
   await page().getByRole("button", { name: "Restart", exact: true }).click();
   await button("Restart everything").click();
   await expect(page().getByText("Update failed: no space left")).toBeVisible({ timeout: 20_000 });
-  expect(calls).toEqual(["install"]);
+  expect(await calls()).toEqual(["install"]);
   await expect.poll(() => app.call("background.status").then((s) => s.host.pid, () => before.host.pid), { timeout: 20_000 }).not.toBe(before.host.pid);
   await page().getByRole("button", { name: "Restart", exact: true }).click();
   await expect(dialog()).toContainText("Restart for 9.9.9?");
