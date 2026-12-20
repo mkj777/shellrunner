@@ -87,8 +87,14 @@ pub fn prepared(h: &Host) -> PathBuf {
         remote.to_string_lossy().replace('\\', "/")
     );
     git(&repo, &["config", &here, ON_GITHUB]);
-    let key = h.work().to_string_lossy().replace('\\', "/");
-    let trusted = json!({"projects": {key.as_str(): {"hasTrustDialogAccepted": true}}});
+    // The temporary folder may come as a short name (`RUNNER~1`), which a terminal spells out.
+    let long = h.work().canonicalize().unwrap();
+    let [key, long] = [h.work(), long].map(|p| {
+        let p = p.to_string_lossy().replace('\\', "/");
+        p.trim_start_matches("//?/").to_string()
+    });
+    let yes = json!({"hasTrustDialogAccepted": true});
+    let trusted = json!({"projects": {key: yes, long: yes}});
     std::fs::write(h.home().join(".claude/.claude.json"), trusted.to_string()).unwrap();
     std::fs::write(h.home().join(".claude.json"), trusted.to_string()).unwrap();
     std::fs::write(h.bin().join("gh.cmd"), GH.replace('\n', "\r\n")).unwrap();
