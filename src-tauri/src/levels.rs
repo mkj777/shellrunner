@@ -962,8 +962,10 @@ impl Scan<'_> {
         }
         if kind.is_none() && is_compiled(&bytes) {
             // A shell or interpreter reached through `..` would run words the gate does not read.
-            let dodged = word.text.split(['/', '\\']).any(|part| part == "..")
-                && code::interpreter(&name).is_some();
+            let up = |part: &str| {
+                part.matches('.').count() > 1 && part.chars().all(|c| matches!(c, '.' | ' '))
+            };
+            let dodged = word.text.split(['/', '\\']).any(up) && code::interpreter(&name).is_some();
             return dodged.then(|| self.unreadable(shell))?;
         }
         if bytes.len() as u64 > LARGEST {
@@ -2186,6 +2188,8 @@ mod tests {
             "scripts/python good.py",
             "/usr/../bin/sh -c true",
             "tools/x/../sh -c true",
+            "tools/x/.../sh -c true",
+            "\"tools/x/.. /sh\" -c true",
             "cat > plain <<'EOF'\ntrue\nEOF\ncp bad.txt plain; ./plain",
             "cat > plain <<'EOF'\ntrue\nEOF\ncat bad.txt > plain; ./plain",
             "cat >> bad.txt <<'EOF'\ntrue\nEOF\nbash bad.txt",
