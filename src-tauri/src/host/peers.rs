@@ -194,6 +194,13 @@ impl Core {
         self.announced.insert(id.to_string());
     }
 
+    /// Whether a computer of the group sends the state of a shellrunner with chef sessions.
+    pub(super) fn peer_runs_older(&self, id: &str) -> bool {
+        self.peers
+            .get(id)
+            .is_some_and(|p| p.state.get("chef").is_some())
+    }
+
     pub(super) fn online_links(&self) -> Vec<(String, Handle)> {
         self.peers
             .iter()

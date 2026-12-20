@@ -76,7 +76,8 @@ impl Core {
             "tasks.note" => "add_note",
             _ => "stop_task",
         };
-        let asked = match self.is_app(client) {
+        let window = p["pane"].as_str().is_none_or(str::is_empty) && self.is_app(client);
+        let asked = match window {
             true => Ok(super::tasks::Asker {
                 from: "window".into(),
                 by: "user in the shellrunner window".into(),

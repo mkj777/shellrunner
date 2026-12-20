@@ -414,12 +414,12 @@ PRD 3 that stay are in milestone 20.
 **Needs:** US-085, US-091, US-098.
 
 **Acceptance Criteria:**
-- [ ] The chef mark, chef mode, the chef setting, the crown, the rules between chefs, `subscribe` and the texts about the chef are gone from the host, the window, the iPhone app and the MCP texts
-- [ ] An old `chef` setting is ignored and removed; a former chef session goes on as a normal session with its conversation
-- [ ] Running agents of a former chef keep working and keep the gate
+- [x] The chef mark, chef mode, the chef setting, the crown, the rules between chefs, `subscribe` and the texts about the chef are gone from the host, the window, the iPhone app and the MCP texts
+- [x] An old `chef` setting is ignored and removed; a former chef session goes on as a normal session with its conversation
+- [x] Running agents of a former chef keep working and keep the gate
 - [ ] A computer with 0.6 and one with 0.7 in the same group show each other's agents; a task for the old one says "update shellrunner there"
-- [ ] A session the user opened can still list agents, read transcripts, send a message, hand out tasks and pass on the user's typed yes
-- [ ] The decisions that only concern chefs are marked `[superseded <date>]`
+- [x] A session the user opened can still list agents, read transcripts, send a message, hand out tasks and pass on the user's typed yes
+- [x] The decisions that only concern chefs are marked `[superseded <date>]`
 - [ ] Checks pass
 
 ### Milestone 20: The clean-up of PRD 3

@@ -143,8 +143,8 @@ async fn an_agent_is_closed_only_at_once_when_the_user_said_so() {
             "a claimed caller {caller:?} must not close at once: {said}"
         );
     }
-    until(&mut c, "the tab is still there", |s| {
-        s["tabs"].get(&own).is_some()
+    until(&mut c, "the tab is still there and rests", |s| {
+        s["tabs"].get(&own).is_some() && s["tabs"][&own]["status"] == "idle"
     })
     .await;
     let closed = h.tool(

@@ -544,11 +544,11 @@ question every time.
 - [x] Closing only removes the terminal and the tab: the folder, the branch, uncommitted files and unpushed commits are never touched
 - [ ] Who started an agent (`started_by`, with the computer) is stored with the tab by the host, from the caller's process chain (on another computer from a message signed by a group member), never from an argument or a text, and survives a restart, an update, a resume, an account takeover and a change of the chef session
 - [ ] For agents started before this update the starter is filled in once, only from a record the host wrote itself; with none, the origin stays unknown and the user is asked
-- [ ] A test: an agent that passes another session's name as `started_by`, or renames itself, is not taken as started by a chef session and its close asks
-- [ ] An agent the user opened themselves is closed only by the user: a close request for it asks, as before
-- [ ] An agent whose origin is unknown asks too, in one question for all of them
-- [ ] A working agent, or one with unsent input or a waiting message, is never closed without a question, whoever started it
-- [ ] Several close requests from one caller within a few seconds become one question with the list and "Close" and "Keep"
+- [x] A test: an agent that passes another session's name as `started_by`, or renames itself, is not taken as started by a chef session and its close asks
+- [x] An agent the user opened themselves is closed only by the user: a close request for it asks, as before
+- [x] An agent whose origin is unknown asks too, in one question for all of them
+- [x] A working agent, or one with unsent input or a waiting message, is never closed without a question, whoever started it
+- [x] Several close requests from one caller within a few seconds become one question with the list and "Close" and "Keep"
 - [ ] "Keep" answers every waiting call with the same refusal
 - [x] Checks pass
 - [ ] Verified in the app with six sleeping agents

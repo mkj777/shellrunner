@@ -1,17 +1,11 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// The chef mode: one session of the user's choice gathers what its agents need approved.
-#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Chef {
-    pub on: bool,
-    /// The terminal of the chosen session.
-    pub tab: Option<String>,
-    /// Its conversation, which the role follows into another terminal.
-    pub session: Option<String>,
-    /// Only read: the switch of earlier versions, which `migrated` turns into the desktop consent.
-    #[serde(skip_serializing)]
+/// Only read: the `chef` entry of earlier versions. Its chat switch turns into the desktop consent;
+/// the rest is ignored and is gone with the next save.
+#[derive(Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Former {
     pub chat: bool,
 }
 
@@ -49,7 +43,8 @@ pub struct Settings {
     pub agents_from_others: bool,
     /// Empty for the system's name of this computer.
     pub computer_name: String,
-    pub chef: Chef,
+    #[serde(skip_serializing)]
+    pub chef: Former,
     pub desktop: Desktop,
     /// Whether Claude in a terminal that the user opens starts with the lean MCP config.
     pub lean_mcp: bool,
@@ -74,7 +69,7 @@ impl Default for Settings {
             autosync: false,
             agents_from_others: true,
             computer_name: String::new(),
-            chef: Chef::default(),
+            chef: Former::default(),
             desktop: Desktop::default(),
             lean_mcp: false,
             shared_mcp: Vec::new(),
@@ -121,5 +116,15 @@ mod tests {
         let off: Settings = serde_json::from_str(r#"{"consented": true}"#).unwrap();
         let off = off.migrated();
         assert!(!off.desktop.confirmed && !off.desktop.switch_gone);
+    }
+
+    #[test]
+    fn a_former_chef_is_read_and_not_written_again() {
+        let old = r#"{"chef": {"on": true, "tab": "p-1", "session": "s-1"}, "consented": true}"#;
+        let read: Settings = serde_json::from_str(old).unwrap();
+        let read = read.migrated();
+        assert!(read.consented && !read.desktop.confirmed);
+        let saved = serde_json::to_value(&read).unwrap();
+        assert!(saved.get("chef").is_none());
     }
 }

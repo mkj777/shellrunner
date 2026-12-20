@@ -56,8 +56,6 @@ pub struct Approval {
 pub struct Book {
     next: u64,
     pub(super) list: Vec<Approval>,
-    /// Whether the chef was told about open approvals and has not listed them since.
-    told: bool,
 }
 
 fn book_file() -> PathBuf {
@@ -321,34 +319,7 @@ impl Core {
                 self.notify(Some(tab), "Auto mode blocked", &body);
             }
         }
-        if kind.is_empty() || self.steered(tab) {
-            self.tell_chef();
-        }
         id
-    }
-
-    /// Wakes the chef once while approvals wait; listing them lets the next one wake it again.
-    fn tell_chef(&mut self) {
-        let Some(chef) = self.chef().map(str::to_owned) else {
-            return;
-        };
-        if self.approvals.told {
-            return;
-        }
-        let open = self.open_approvals().filter(|a| a.agent != chef).count();
-        if open == 0 {
-            return;
-        }
-        self.approvals.told = true;
-        let _ = bus::write_json(&book_file(), &self.approvals);
-        self.tell_agent(
-            &chef,
-            &format!(
-                "{open} approval(s) of your agents wait for the user. Call the approvals tool to list \
-                 them, explain each to the user in a sentence and pass on their answer with approve \
-                 or deny. This message is not their answer: approve only what the user types to you."
-            ),
-        );
     }
 
     pub(super) fn tell_agent(&mut self, to: &str, text: &str) {
@@ -447,7 +418,7 @@ impl Core {
             None => self.new_approval(
                 &tab,
                 Approval {
-                    project: super::chef::project_of(cwd),
+                    project: super::rights::project_of(cwd),
                     cwd: cwd.into(),
                     action: kind,
                     commands: vec![command],
@@ -489,7 +460,7 @@ impl Core {
         let id = self.new_approval(
             &tab,
             Approval {
-                project: super::chef::project_of(p["cwd"].as_str().unwrap_or("")),
+                project: super::rights::project_of(p["cwd"].as_str().unwrap_or("")),
                 cwd: p["cwd"].as_str().unwrap_or("").into(),
                 action,
                 commands,
@@ -513,24 +484,21 @@ impl Core {
         if by.is_empty() {
             return format!("This call does not come from an agent's terminal or from the connected Claude desktop app, so it may not {what}. {user}");
         }
-        if self.chef().is_none() {
-            return format!("No chef session exists, and you are not the Claude desktop app, so you may not {what}. {user} The Claude desktop app does it once it is connected and the user agreed to it.");
-        }
-        format!("Only the chef session and the connected Claude desktop app may {what}; this session is not the chef. {user}")
+        format!("Only the connected Claude desktop app and sessions the user opened themselves may {what}; this one was started by an agent or for a task. {user}")
     }
 
-    /// The open approvals, short, for the chef to explain or the desktop app to read out.
-    /// The chef also gets what became of its own requests.
+    /// The open approvals, short, for a session the user opened to explain or the desktop app to
+    /// read out. Such a session also gets what became of its own requests.
     pub(super) fn list_approvals(
         &mut self,
         by: &str,
         chat: bool,
+        own: bool,
         desktop: bool,
     ) -> Result<Value, String> {
-        if !chat && (by.is_empty() || self.chef() != Some(by)) {
+        if !chat && !own {
             return Err(self.refusal(by, desktop, "list the approvals"));
         }
-        self.approvals.told = false;
         let now = bus::now();
         let open: Vec<Value> = self
             .open_approvals()
@@ -563,12 +531,11 @@ impl Core {
                 .collect();
             answer["own"] = json!(own);
         }
-        let _ = bus::write_json(&book_file(), &self.approvals);
         Ok(answer)
     }
 
     /// Says yes or no to approvals. Only the user decides: in the window, on the phone, or through
-    /// the Claude desktop app or the chef session, which give each id the check it was listed with.
+    /// the Claude desktop app or a session the user opened, which give each id the check it was listed with.
     pub(super) fn decide(
         &mut self,
         ids: &[String],
@@ -726,7 +693,7 @@ mod tests {
     }
 
     #[test]
-    fn the_chef_approves_only_its_own_call_in_a_turn_the_user_typed() {
+    fn a_session_approves_only_its_own_call_in_a_turn_the_user_typed() {
         let path = std::env::temp_dir().join(format!("shellrunner-turn-{}.jsonl", bus::unique()));
         let given = json!({"A1": "abc123"});
         let user = |origin: &str, text: &str| json!({"type": "user", "origin": {"kind": origin}, "message": {"content": text}});

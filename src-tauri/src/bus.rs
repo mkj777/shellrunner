@@ -70,9 +70,7 @@ pub struct PaneName {
     pub workspace: String,
     pub tab: String,
     pub cwd: String,
-    /// `chef` for the session that may pass rights on.
-    pub role: Option<String>,
-    /// The level of an agent the chef steers.
+    /// The level of an agent that was started for the user.
     pub level: Option<u8>,
 }
 

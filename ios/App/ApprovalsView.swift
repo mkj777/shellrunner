@@ -29,7 +29,7 @@ struct ApprovalsBanner: View {
     }
 }
 
-/// What the chef mode asks the user: every open approval with its exact commands.
+/// What agents ask the user: every open approval with its exact commands.
 struct ApprovalsView: View {
     @Environment(Phone.self) private var phone
     @Environment(\.dismiss) private var dismiss

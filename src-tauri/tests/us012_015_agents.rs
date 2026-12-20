@@ -186,7 +186,9 @@ async fn agents_find_each_other_and_an_idle_one_is_woken() {
 
 #[tokio::test]
 async fn the_host_names_the_sender_and_an_agent_cannot_pose_as_another() {
-    let mut h = two_accounts().env("SHELLRUNNER_TRUST_CLAIMED", "0");
+    let mut h = two_accounts()
+        .env("SHELLRUNNER_TRUST_CLAIMED", "0")
+        .env("SHELLRUNNER_TRUST_WINDOW", "1");
     h.run();
     let mut c = h.connect().await;
     consent(&mut c).await;

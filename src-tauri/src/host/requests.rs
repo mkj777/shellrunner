@@ -135,7 +135,6 @@ impl Core {
                 "agents.read",
                 "agents.start",
                 "agents.control",
-                "agents.subscribe",
             ]
             .contains(&method.as_str())
         {
@@ -313,7 +312,8 @@ impl Core {
                     "taskId": self.task_tab(id).map(|t| t.id.as_str()),
                     "switching": term.and_then(|x| x.handover.as_ref()?.switching_to()).map(|a| self.settings.name_of(a)),
                     "held": term.and_then(|x| x.held),
-                    "closeAsked": self.close_asked.get(id),
+                    "closeAsked": self.close_asked.get(id).map(|(at, _)| at),
+                    "closeWith": self.close_batch(id),
                     "sleepAsked": term.and_then(|x| x.sleep_asked),
                     "startedBy": t.started_by,
                     "size": term.map(|x| x.screen.size()),
@@ -345,7 +345,6 @@ impl Core {
                     json!(mine
                         .iter()
                         .find_map(|t| self.layout.tabs.get(t)?.started_by.clone()));
-                v["chef"] = json!(mine.iter().any(|t| self.chef() == Some(t.as_str())));
                 v["task"] = json!(mine
                     .iter()
                     .find_map(|t| self.task_tab(t).map(|t| t.id.clone())));
@@ -396,7 +395,8 @@ impl Core {
                 "mainAccount": self.settings.main_account,
                 "reserve": self.settings.reserve,
             },
-            "chef": self.chef_state(),
+            "approvals": self.approvals_state(),
+            "record": self.record_state(),
             "tasks": self.tasks_state(),
             "home": self.home,
         })
@@ -847,9 +847,6 @@ impl Core {
                     if data.ends_with('\x03') {
                         self.cancel_held(tab);
                     }
-                    if data == "\r" {
-                        self.woken.remove(tab);
-                    }
                     if data == "\r"
                         || data == "\x1b"
                         || data.starts_with(|c: char| c.is_ascii_digit())
@@ -866,14 +863,25 @@ impl Core {
                 ok
             }
             "term.closeask" => {
-                let tab = text(p, "tab")?;
+                let tab = text(p, "tab")?.to_string();
+                let mut tabs = vec![tab.clone()];
+                if p["all"].as_bool() == Some(true) {
+                    tabs.extend(self.close_batch(&tab));
+                }
                 if p["close"].as_bool() == Some(true) {
-                    if !self.layout.tabs.contains_key(tab) {
+                    if !self.layout.tabs.contains_key(&tab) {
                         return Err("There is no such tab".into());
                     }
-                    self.drop_tab(tab);
-                } else if self.close_asked.remove(tab).is_some() {
-                    self.state_dirty = true;
+                    tabs.retain(|t| self.layout.tabs.contains_key(t));
+                    for tab in tabs {
+                        self.drop_tab(&tab);
+                    }
+                } else {
+                    for tab in &tabs {
+                        if self.close_asked.remove(tab).is_some() {
+                            self.state_dirty = true;
+                        }
+                    }
                 }
                 ok
             }
@@ -954,14 +962,10 @@ impl Core {
                 self.peers_dirty = true;
                 ok
             }
-            "chef.set" | "chef.level" | "approvals.decide" => self.chef_request(client, method, p),
-            "chef.known" => {
-                let by = self.caller(client, p["pane"].as_str().unwrap_or(""));
-                let chef = &self.settings.chef;
-                let set = chef.on && chef.tab.is_some();
-                let own = set && by.as_deref() == chef.tab.as_deref();
-                Ok(json!({"on": set && !own, "own": own, "computers": self.other_computers()}))
+            "agents.level" | "approvals.decide" => {
+                self.window_request(client, method, p)
             }
+            "agents.subscribe" => Err("Subscriptions are gone: nobody waits for another agent. The state of a task is in the task list.".into()),
             "approvals.gate" | "approvals.request" | "approvals.list" | "approvals.confirm"
             | "approvals.deny" | "approvals.prompt" | "approvals.wait" | "approvals.blocked"
             | "approvals.pass" => self.agent_approvals(client, method, p),

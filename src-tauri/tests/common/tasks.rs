@@ -87,8 +87,7 @@ pub fn prepared(h: &Host) -> PathBuf {
         remote.to_string_lossy().replace('\\', "/")
     );
     git(&repo, &["config", &here, ON_GITHUB]);
-    let key = h.work().to_string_lossy().replace('\\', "/");
-    let trusted = json!({"projects": {key.as_str(): {"hasTrustDialogAccepted": true}}});
+    let trusted = json!({ "projects": trusted_work(h) });
     std::fs::write(h.home().join(".claude/.claude.json"), trusted.to_string()).unwrap();
     std::fs::write(h.home().join(".claude.json"), trusted.to_string()).unwrap();
     std::fs::write(h.bin().join("gh.cmd"), GH.replace('\n', "\r\n")).unwrap();

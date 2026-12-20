@@ -46,6 +46,8 @@ test("a first start says what changes and touches nothing before consent", async
   await dialog().getByRole("button", { name: "Set up" }).click();
   await dialog().getByRole("button", { name: "Apply changes" }).click();
   await expect.poll(() => app.read(".claude", "settings.json"), { timeout: 30_000 }).toContain("agent hook");
+  await dialog().getByRole("button", { name: "Got it" }).click();
+  await expect(dialog()).toHaveCount(0);
 });
 
 test("the Claude desktop app is connected by itself and stays disconnected until Connect", async () => {
@@ -266,9 +268,9 @@ test("another agent asking to close a terminal needs the user's answer", async (
     await items().last().click({ button: "right" });
     await page().keyboard.press("Escape");
     await expect(page().locator("[data-close-asked]")).toContainText("Another agent asks to close this one", { timeout: 1_000 });
+    await expect(page().locator("[data-close-asked]").getByRole("button", { name: "Close" })).toBeVisible({ timeout: 1_000 });
+    await expect(page().locator("[data-close-asked]").getByRole("button", { name: "Keep" })).toBeVisible({ timeout: 1_000 });
   }).toPass();
-  await expect(page().locator("[data-close-asked]").getByRole("button", { name: "Close" })).toBeVisible();
-  await expect(page().locator("[data-close-asked]").getByRole("button", { name: "Keep" })).toBeVisible();
 });
 
 test("another agent asking to put a terminal to sleep needs the user's answer", async () => {
@@ -281,9 +283,9 @@ test("another agent asking to put a terminal to sleep needs the user's answer", 
     await items().last().click({ button: "right" });
     await page().keyboard.press("Escape");
     await expect(page().locator("[data-sleep-asked]")).toContainText("Another agent asks to put this one to sleep", { timeout: 1_000 });
+    await expect(page().locator("[data-sleep-asked]").getByRole("button", { name: "Sleep" })).toBeVisible({ timeout: 1_000 });
+    await expect(page().locator("[data-sleep-asked]").getByRole("button", { name: "Keep awake" })).toBeVisible({ timeout: 1_000 });
   }).toPass();
-  await expect(page().locator("[data-sleep-asked]").getByRole("button", { name: "Sleep" })).toBeVisible();
-  await expect(page().locator("[data-sleep-asked]").getByRole("button", { name: "Keep awake" })).toBeVisible();
 });
 
 test("a workspace names the GitHub repository it is in", async () => {

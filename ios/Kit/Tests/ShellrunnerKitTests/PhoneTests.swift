@@ -347,12 +347,12 @@ final class PhoneTests: XCTestCase {
         try await phone.decide(computer, ids: [first.id], approve: true)
         XCTAssertEqual(phone.openApprovals.count, 1)
         try await eventually("the host knows it") {
-            phone.computers[0].snapshot?.chef?.approvals.first { $0.id == first.id }?.state == "approved"
+            phone.computers[0].snapshot?.approvals.first { $0.id == first.id }?.state == "approved"
         }
         let second = try XCTUnwrap(phone.openApprovals.first).approval
         try await phone.decide(computer, ids: [second.id], approve: false, note: "not now")
         try await eventually("denied") {
-            let denied = phone.computers[0].snapshot?.chef?.approvals.first { $0.id == second.id }
+            let denied = phone.computers[0].snapshot?.approvals.first { $0.id == second.id }
             return denied?.state == "denied" && denied?.note == "not now"
         }
         XCTAssertTrue(phone.openApprovals.isEmpty)

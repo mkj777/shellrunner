@@ -167,11 +167,6 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: (e: React.Pointe
           <Icon node={Pin} size={12} />
         </span>
       )}
-      {ws.chef && (
-        <span data-chef className="shrink-0 self-start pt-1.5 font-mono text-micro text-accent uppercase">
-          chef
-        </span>
-      )}
       {ws.waiting > 0 && <Badge>{ws.waiting}</Badge>}
       {!ws.pinned && (
         <RowAction>
@@ -321,10 +316,10 @@ function Detached() {
   );
 }
 
-/** What the chef's agents wait for: one line that opens the list. */
+/** What agents wait for: one line that opens the list. */
 function ApprovalsBar() {
   const { host } = useApp();
-  const open = host?.chef?.approvals.filter((a) => a.state === "open").length ?? 0;
+  const open = host?.approvals?.filter((a) => a.state === "open").length ?? 0;
   if (!open) return null;
   return (
     <button type="button" data-approvals-bar className="flex shrink-0 items-center gap-2 border-t border-line py-2 pr-2 pl-3 text-left text-sm hover:bg-hover focus-ring" onClick={() => openSettings("agents")}>
