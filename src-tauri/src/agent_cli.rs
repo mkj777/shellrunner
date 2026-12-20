@@ -402,6 +402,14 @@ one agent for it, which works up to the pull request, and keeps it in the list t
 answer_task, add_note and stop_task act on such a task, only on the user's word. A release is a task \
 of its own (release: true) that the user orders.";
 
+const HELPER_FINISH: &str = "Hands your part back with your result, once. Commit and push what you changed to the branch you were given first. The agent that started you is woken with this result; it does the rest. End your turn right after.";
+
+const HELPER_INSTRUCTIONS: &str =
+    "You do one part of a task that an agent on another computer started. \
+Work on its branch and hand your result back once with finish_task. You cannot merge, release or \
+start helpers. When your account reaches its usage limit, shellrunner resumes this session on \
+another account by itself.";
+
 const TASK_INSTRUCTIONS: &str = "You work on one task for the user in shellrunner. When your \
 account reaches its usage limit, shellrunner resumes this session on another account by itself. \
 What auto mode blocks lands on the user's list by itself: do not work around it; you are told when \
@@ -477,6 +485,8 @@ enum Role {
     Desktop,
     /// The agent of a task.
     Task,
+    /// The agent that does a part of a task of another computer.
+    Helper,
     /// An agent that another agent started.
     Started,
     /// A session the user opened.
@@ -490,6 +500,9 @@ fn role(here: Option<&(Bus, String)>) -> Role {
     };
     if desktop() {
         return Role::Desktop;
+    }
+    if bus.pane(pane).is_some_and(|p| p.helper) {
+        return Role::Helper;
     }
     if bus.pane(pane).is_some_and(|p| p.task.is_some()) {
         return Role::Task;
@@ -505,20 +518,30 @@ fn role(here: Option<&(Bus, String)>) -> Role {
 }
 
 /// The only tools of a task agent: working in its repository and handing in.
-const TASK_TOOLS: [&str; 6] = [
+const TASK_TOOLS: [&str; 7] = [
     "finish_task",
     "ask_user",
+    "start_helper",
     "request_approval",
     "account_limits",
     "read_messages",
     "hand_over",
 ];
 
+/// The only tools of a helper: its part of a task, handed back once.
+const HELPER_TOOLS: [&str; 4] = [
+    "finish_task",
+    "account_limits",
+    "read_messages",
+    "hand_over",
+];
+
 fn offered(role: Role, name: &str) -> bool {
-    let own_task = matches!(name, "finish_task" | "ask_user");
+    let own_task = matches!(name, "finish_task" | "ask_user" | "start_helper");
     match role {
         Role::Outside => false,
         Role::Task => TASK_TOOLS.contains(&name),
+        Role::Helper => HELPER_TOOLS.contains(&name),
         Role::Desktop => {
             !own_task && !matches!(name, "hand_over" | "request_approval" | "start_agent")
         }
@@ -546,7 +569,7 @@ fn task_tools() -> Value {
                     "task": {"type": "string", "description": "Everything the agent needs: what should come out and how to see that it works. It does not see this conversation."},
                     "kind": {"type": "string", "enum": ["lookup", "feature", "bug", "hard"]},
                     "project": {"type": "string", "description": "Name of the project, or its folder"},
-                    "computer": {"type": "string", "description": "Tasks run on this computer for now"},
+                    "computer": {"type": "string", "description": "Name of another computer of the user that should run the task, for example the Mac for macOS or iOS work; this computer by default. The task is handed to that computer and shows in the same list."},
                     "follows": {"type": "string", "description": "Title of an earlier task this one continues. Its agent is given that task's result, decisions and pull request, not its conversation."},
                     "skills": {"type": "array", "items": {"type": "string"}, "description": "Names of skills in a skills folder that the task needs, e.g. tdd; the agent has only these. Letters, digits, dots, dashes and underscores."},
                     "mcp": {"type": "array", "items": {"type": "string"}, "description": "Further MCP servers from the account's own config that the task needs, e.g. firecrawl"},
@@ -631,6 +654,18 @@ fn task_tools() -> Value {
                     "options": {"type": "array", "items": {"type": "string"}, "maxItems": 3, "description": "Up to three answers to choose from"}
                 },
                 "required": ["question"]
+            }
+        },
+        {
+            "name": "start_helper",
+            "description": "Has one helper on another computer of the user do a part of your task, for example a build or test that needs macOS or iOS. Push your branch first: the helper works on it and pushes to it. Only one helper at a time. Its result wakes you once, so end your turn after you called this; if the computer is not reachable you are told why and go on without it. A helper cannot merge, release or start helpers.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "computer": {"type": "string", "description": "Name of the other computer"},
+                    "task": {"type": "string", "description": "Everything the helper needs: what to do on your branch and how to see that it works. It does not see your conversation."}
+                },
+                "required": ["computer", "task"]
             }
         }
     ])
@@ -833,8 +868,16 @@ fn tools(role: Role) -> Value {
         .flat_map(|t| t.as_array().cloned().unwrap_or_default())
         .filter(|t| offered(role, t["name"].as_str().unwrap_or("")))
         .collect();
-    if role != Role::Task && codex::codex_exe().is_some() {
+    if !matches!(role, Role::Task | Role::Helper) && codex::codex_exe().is_some() {
         list.extend(codex_tools().as_array().cloned().unwrap_or_default());
+    }
+    if role == Role::Helper {
+        for tool in list.iter_mut().filter(|t| t["name"] == "finish_task") {
+            tool["description"] = json!(HELPER_FINISH);
+            if let Some(fields) = tool["inputSchema"]["properties"].as_object_mut() {
+                fields.remove("pull_request");
+            }
+        }
     }
     Value::Array(list)
 }
@@ -898,6 +941,7 @@ fn mcp() {
                     (_, Role::Outside) | (None, _) => String::new(),
                     (_, Role::Desktop) => DESKTOP_INSTRUCTIONS.to_string(),
                     (_, Role::Task) => TASK_INSTRUCTIONS.to_string(),
+                    (_, Role::Helper) => HELPER_INSTRUCTIONS.to_string(),
                     (Some((_, pane)), role) => {
                         let chef = ask_host("chef.known", json!({"pane": pane})).unwrap_or_default();
                         let start = match role {
@@ -960,8 +1004,16 @@ pub(crate) fn tilde(path: &str) -> String {
 }
 
 fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<String, String> {
-    if role(here) == Role::Task && !TASK_TOOLS.contains(&name) {
-        return Err("This is not for a task agent: work on your task alone and end it with finish_task, or with ask_user if you cannot go on.".into());
+    match role(here) {
+        Role::Task if !TASK_TOOLS.contains(&name) => {
+            return Err("This is not for a task agent: work on your task alone and end it with finish_task, or with ask_user if you cannot go on.".into());
+        }
+        Role::Helper if !HELPER_TOOLS.contains(&name) => {
+            return Err(
+                "This is not for a helper: do your part and hand it back with finish_task.".into(),
+            );
+        }
+        _ => {}
     }
     match name {
         "codex_start" => {
@@ -1253,6 +1305,13 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             )?;
             Ok(answer.as_str().unwrap_or("").to_string())
         }
+        "start_helper" => {
+            let answer = ask_host(
+                "tasks.helper",
+                json!({"pane": me, "computer": args["computer"], "task": args["task"]}),
+            )?;
+            Ok(answer.as_str().unwrap_or("").to_string())
+        }
         "ask_user" => {
             let answer = ask_host(
                 "tasks.ask",
@@ -1265,7 +1324,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             Ok(if msgs.is_empty() {
                 "No new messages.".into()
             } else {
-                format_messages_to(&msgs, role(here) == Role::Task)
+                format_messages_to(&msgs, matches!(role(here), Role::Task | Role::Helper))
             })
         }
         "read_agent_transcript" => {
@@ -1624,6 +1683,48 @@ mod tests {
             assert!(offered.contains(&"list_agents".to_string()), "{role:?}");
         }
         assert!(names(Role::Outside).is_empty());
+    }
+
+    #[test]
+    fn a_helper_can_only_hand_back_and_a_task_agent_can_start_one_helper() {
+        let names = |role| -> Vec<String> {
+            [agent_tools(), task_tools()]
+                .iter()
+                .flat_map(|t| t.as_array().cloned().unwrap_or_default())
+                .filter_map(|t| t["name"].as_str().map(str::to_owned))
+                .filter(|n| offered(role, n))
+                .collect()
+        };
+        let helper = names(Role::Helper);
+        helper
+            .iter()
+            .for_each(|n| assert!(HELPER_TOOLS.contains(&n.as_str()), "{n}"));
+        assert_eq!(helper.len(), HELPER_TOOLS.len());
+        for refused in [
+            "start_helper",
+            "start_task",
+            "start_agent",
+            "ask_user",
+            "request_approval",
+            "send_message",
+        ] {
+            assert!(!helper.contains(&refused.to_string()), "{refused}");
+        }
+        assert!(names(Role::Task).contains(&"start_helper".to_string()));
+        for role in [Role::Desktop, Role::Own, Role::Chef, Role::Started] {
+            assert!(
+                !names(role).contains(&"start_helper".to_string()),
+                "{role:?}"
+            );
+        }
+        let finish = tools(Role::Helper)
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "finish_task")
+            .unwrap()
+            .to_string();
+        assert!(finish.contains("push") && !finish.contains("pull request"));
     }
 
     #[test]

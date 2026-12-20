@@ -316,21 +316,7 @@ pub fn add(folder: &str, branch: &str) -> Result<Made, String> {
             "The branch {branch:?} exists already; choose a new name"
         ));
     }
-    let repo = top
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let slug: String = branch
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '.' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    let path = top.with_file_name(format!("{repo}.worktrees")).join(slug);
+    let path = worktree_path(&top, branch);
     if path.exists() {
         return Err(format!("{} exists already", path.display()));
     }
@@ -357,6 +343,125 @@ pub fn add(folder: &str, branch: &str) -> Result<Made, String> {
         commit: start.commit,
         note: start.note,
     })
+}
+
+/// Where the worktree of `branch` goes: next to the repository, in `<name>.worktrees`.
+fn worktree_path(top: &std::path::Path, branch: &str) -> PathBuf {
+    let repo = top
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let slug: String = branch
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    top.with_file_name(format!("{repo}.worktrees")).join(slug)
+}
+
+/// Whether everything in `folder` is committed and `origin` has `branch` at the checked out
+/// commit, so that another computer gets exactly this work. Waits for `origin`.
+pub fn pushed(folder: &str, branch: &str) -> Result<(), String> {
+    let git = Git { folder };
+    match git.ask(&["status", "--porcelain"]) {
+        Some(changes) if changes.is_empty() => {}
+        Some(_) => return Err("It has uncommitted files: commit and push them first.".into()),
+        None => return Err("git could not read the worktree.".into()),
+    }
+    let head = git.commit("HEAD").ok_or("The worktree has no commit.")?;
+    let wanted = format!("refs/heads/{branch}");
+    let there = git
+        .ask_until(
+            &["ls-remote", "origin", &wanted],
+            Instant::now() + ORIGIN_WITHIN,
+        )
+        .ok_or("origin could not be asked.")?;
+    match there.split_whitespace().next() {
+        None => Err(format!(
+            "origin does not have the branch {branch} yet: push it first."
+        )),
+        Some(commit) if commit != head => Err(format!(
+            "origin has {branch} at another commit than your worktree: push your latest commits first."
+        )),
+        Some(_) => Ok(()),
+    }
+}
+
+/// Adds a worktree on a branch that `origin` has, at its newest commit, and lets it track it, so
+/// that a plain push goes there. A local branch of that name is moved only if `origin` has all
+/// of it. Waits for `origin`.
+pub fn add_branch(folder: &str, branch: &str) -> Result<Made, String> {
+    let git = Git { folder };
+    let top = git.run(&["rev-parse", "--show-toplevel"])?;
+    if !top.status.success() {
+        return Err(format!("{folder:?} is not in a git repository"));
+    }
+    let top = PathBuf::from(String::from_utf8_lossy(&top.stdout).trim());
+    let valid = git.ask(&["check-ref-format", "--branch", branch]).is_some();
+    if !valid || branch.starts_with('-') {
+        return Err(format!("{branch:?} is not a valid branch name"));
+    }
+    let path = worktree_path(&top, branch);
+    if path.exists() {
+        return Err(format!("{} exists already", path.display()));
+    }
+    let tracked = format!("refs/remotes/origin/{branch}");
+    let spec = format!("+refs/heads/{branch}:{tracked}");
+    git.ask_until(
+        &["fetch", "--quiet", "origin", &spec],
+        Instant::now() + ORIGIN_WITHIN,
+    )
+    .ok_or_else(|| format!("origin could not be fetched or has no branch {branch}"))?;
+    let commit = git
+        .commit(&tracked)
+        .ok_or_else(|| format!("origin has no branch {branch}"))?;
+    let own = format!("refs/heads/{branch}");
+    if let Some(local) = git.commit(&own) {
+        let inside = git
+            .run(&["merge-base", "--is-ancestor", &local, &commit])
+            .is_ok_and(|o| o.status.success());
+        if !inside {
+            return Err(format!(
+                "The branch {branch} exists here with commits origin does not have; nothing was changed"
+            ));
+        }
+    }
+    let path = path.to_string_lossy().into_owned();
+    let made = git.run(&[
+        "worktree",
+        "add",
+        "--track",
+        "-B",
+        branch,
+        &path,
+        &format!("origin/{branch}"),
+    ])?;
+    if !made.status.success() {
+        return Err(format!(
+            "git could not add the worktree: {}",
+            String::from_utf8_lossy(&made.stderr).trim()
+        ));
+    }
+    Ok(Made {
+        path,
+        base: format!("origin/{branch}"),
+        commit,
+        note: None,
+    })
+}
+
+/// The newest commits of `branch` on `origin` as this repository last fetched them.
+pub fn pushed_commits(folder: &str, branch: &str) -> Vec<String> {
+    let tracked = format!("refs/remotes/origin/{branch}");
+    Git { folder }
+        .ask(&["rev-list", "-n", "500", &tracked])
+        .map(|l| l.lines().map(str::to_owned).collect())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -566,5 +671,70 @@ mod tests {
         assert_eq!(std::fs::read_to_string(there.join("mine")).unwrap(), "kept");
         assert!(git(&r.local, &["branch", "--list", "feat/y"]).is_empty());
         assert!(refused("no good").contains("not a valid"));
+    }
+    #[test]
+    fn a_branch_is_pushed_when_origin_has_it_at_the_checked_out_commit() {
+        let r = repos();
+        let made = added(&r, "task/x");
+        let path = Path::new(&made.path);
+        let say = |r: Result<(), String>| r.unwrap_err();
+        assert!(say(pushed(&made.path, "task/x")).contains("does not have the branch"));
+        git(path, &["push", "-q", "origin", "task/x"]);
+        assert_eq!(pushed(&made.path, "task/x"), Ok(()));
+        commit(path, "more");
+        assert!(say(pushed(&made.path, "task/x")).contains("another commit"));
+        git(path, &["push", "-q", "origin", "task/x"]);
+        std::fs::write(path.join("new.txt"), "n").unwrap();
+        assert!(say(pushed(&made.path, "task/x")).contains("uncommitted"));
+    }
+
+    #[test]
+    fn a_branch_of_origin_gets_a_worktree_that_pushes_back() {
+        let r = repos();
+        let folder = r.local.to_string_lossy().into_owned();
+        git(&r.other, &["checkout", "-q", "-b", "task/x"]);
+        let tip = commit(&r.other, "on x");
+        git(&r.other, &["push", "-q", "-u", "origin", "task/x"]);
+        let made = add_branch(&folder, "task/x").unwrap();
+        let path = Path::new(&made.path);
+        assert_eq!((made.base.as_str(), &made.commit), ("origin/task/x", &tip));
+        assert_eq!(git(path, &["rev-parse", "HEAD"]), tip);
+        assert_eq!(
+            git(path, &["rev-parse", "--abbrev-ref", "@{upstream}"]),
+            "origin/task/x"
+        );
+
+        let work = commit(path, "helper work");
+        git(path, &["push", "-q"]);
+        let bare = r.root.join("remote.git");
+        assert_eq!(git(&bare, &["rev-parse", "task/x"]), work);
+        assert_eq!(pushed_commits(&folder, "task/x")[0], work);
+        assert_eq!(
+            retire(&folder, &made.path, "task/x", |_| pushed_commits(
+                &folder, "task/x"
+            )),
+            Ok(())
+        );
+
+        git(&r.other, &["pull", "-q", "--ff-only", "origin", "task/x"]);
+        let newest = commit(&r.other, "origin goes on");
+        git(&r.other, &["push", "-q", "origin", "task/x"]);
+        let again = add_branch(&folder, "task/x").unwrap();
+        assert_eq!(again.commit, newest);
+        assert_eq!(git(Path::new(&again.path), &["rev-parse", "HEAD"]), newest);
+
+        commit(Path::new(&again.path), "never pushed");
+        git(&r.local, &["worktree", "remove", "--force", &again.path]);
+        let refused = add_branch(&folder, "task/x").err().unwrap();
+        assert!(
+            refused.contains("commits origin does not have"),
+            "{refused}"
+        );
+        let missing = add_branch(&folder, "task/none").err().unwrap();
+        assert!(missing.contains("task/none"), "{missing}");
+        assert!(add_branch(&folder, "no good")
+            .err()
+            .unwrap()
+            .contains("not a valid"));
     }
 }
