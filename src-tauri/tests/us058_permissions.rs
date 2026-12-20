@@ -15,7 +15,7 @@ async fn claude(h: &Host, c: &mut Client) -> String {
 }
 
 fn listed(s: &Value, id: &str) -> Value {
-    s["chef"]["approvals"]
+    s["approvals"]
         .as_array()
         .and_then(|a| a.iter().find(|a| a["id"] == id))
         .cloned()
@@ -85,7 +85,7 @@ async fn an_open_dialog_is_answered_from_the_list() {
     assert_eq!(a["action"], "Permission: Bash");
     assert_eq!(a["commands"], json!(["git push --force"]));
     let forged = h.tool(&tab, "approve", json!({"approvals": {"A1": "000000"}}));
-    assert!(forged.contains("Only the user says yes"), "{forged}");
+    assert!(forged.contains("Nothing was approved"), "{forged}");
 
     decide(&mut c, "A1", true, "").await.unwrap();
     let answer = String::from_utf8_lossy(&waits.wait_with_output().unwrap().stdout).into_owned();
@@ -254,12 +254,9 @@ async fn the_desktop_app_approves_a_dialog_by_voice() {
 }
 
 #[tokio::test]
-async fn only_a_yes_the_user_typed_to_the_chef_answers_a_dialog_or_a_block() {
+async fn only_a_yes_the_user_typed_to_their_session_answers_a_dialog_or_a_block() {
     let (h, mut c, tab) = setup().await;
-    let chef = claude(&h, &mut c).await;
-    c.request("chef.set", json!({"tab": chef, "on": true}))
-        .await
-        .unwrap();
+    let mine = claude(&h, &mut c).await;
     type_line(&mut c, &tab, "dialog").await;
     expect_text(&mut c, &tab, "Do you want to proceed?").await;
     let waits = h.helper_child(
@@ -276,22 +273,22 @@ async fn only_a_yes_the_user_typed_to_the_chef_answers_a_dialog_or_a_block() {
         listed(s, "A1")["state"] == "open" && listed(s, "A2")["state"] == "open"
     })
     .await;
-    let seen: Value = serde_json::from_str(&h.tool(&chef, "approvals", json!({}))).unwrap();
+    let seen: Value = serde_json::from_str(&h.tool(&mine, "approvals", json!({}))).unwrap();
     let check = |id: &str| -> Value {
         seen["open"]
             .as_array()
             .and_then(|o| o.iter().find(|e| e["id"] == id))
             .map(|e| e["check"].clone())
-            .unwrap_or_else(|| panic!("{id} not listed to the chef: {seen}"))
+            .unwrap_or_else(|| panic!("{id} not listed to the session: {seen}"))
     };
     let given = json!({"A1": check("A1"), "A2": check("A2")});
-    h.tool(&chef, "read_messages", json!({}));
+    h.tool(&mine, "read_messages", json!({}));
 
-    let by_agent = h.tool(&tab, "approve", json!({"approvals": given}));
-    assert!(by_agent.contains("Only"), "{by_agent}");
+    let untyped = h.tool(&tab, "approve", json!({"approvals": given}));
+    assert!(untyped.contains("Nothing was approved"), "{untyped}");
 
-    let transcript = h.work().join("chef.jsonl");
-    let named = json!({"hook_event_name": "Notification", "session_id": "chef",
+    let transcript = h.work().join("mine.jsonl");
+    let named = json!({"hook_event_name": "Notification", "session_id": "mine",
         "transcript_path": transcript})
     .to_string();
     let call = json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1",
@@ -306,13 +303,13 @@ async fn only_a_yes_the_user_typed_to_the_chef_answers_a_dialog_or_a_block() {
                 format!("{}\n", words(origin))
             };
             std::fs::write(&transcript, format!("{}\n", words(origin))).unwrap();
-            h.helper(&["hook"], &chef, &named);
+            h.helper(&["hook"], &mine, &named);
             let (file, late) = (transcript.clone(), lines);
             let writer = std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(1200));
                 std::fs::write(file, late).unwrap();
             });
-            said = h.tool(&chef, "approve", json!({"approvals": given}));
+            said = h.tool(&mine, "approve", json!({"approvals": given}));
             writer.join().unwrap();
             if !said.contains("Nothing was approved") || !own {
                 break;
@@ -339,14 +336,17 @@ async fn only_a_yes_the_user_typed_to_the_chef_answers_a_dialog_or_a_block() {
 
     let forged = yes("human", true);
     assert!(forged.contains("did not see"), "{forged}");
-    type_line(&mut c, &chef, "approve both").await;
+    type_line(&mut c, &mine, "approve both").await;
     let typed = yes("human", true);
     assert!(typed.contains("A1") && typed.contains("A2"), "{typed}");
     let s = until(&mut c, "both answered", |s| {
         listed(s, "A1")["state"] != "open" && listed(s, "A2")["state"] != "open"
     })
     .await;
-    assert_eq!(listed(&s, "A2")["by"], "user through the chef session");
+    assert!(listed(&s, "A2")["by"]
+        .as_str()
+        .unwrap()
+        .starts_with("user in "));
     let answer = String::from_utf8_lossy(&waits.wait_with_output().unwrap().stdout).into_owned();
     assert_eq!(out(&answer)["decision"]["behavior"], "allow", "{answer}");
     woke(blocked);

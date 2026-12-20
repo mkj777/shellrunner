@@ -10,26 +10,23 @@ One window for many Claude Code and Codex sessions: workspaces in the sidebar, t
 - Terminals run in a background process: they keep running when the window closes or updates, and after a restart every agent session is resumed in its place
 - The limits of all your Claude Code and Codex accounts with their subscription (5-hour and 7-day, or monthly on a free plan) and a forecast for the week
 - Every Claude Code conversation can be resumed on every account; at a usage limit a session continues on another account you allowed to take over
-- Agents message each other across workspaces, read each other's transcripts and give Codex tasks such as images; a red number and a notification show when one needs you. In chef mode one session per computer steers the others there, the chefs hand work to each other, and nothing their agents publish leaves a computer without your yes
+- Agents message each other across workspaces, read each other's transcripts and give Codex tasks such as images; a red number and a notification show when one needs you. You hand out tasks from the Claude app or a session of your own; each task gets one agent, and nothing it publishes beyond its pull request leaves the computer without your yes
 - Your computers use each other's terminals and compare their Claude Code and Codex setups; you choose whose version both get, delete on both, or keep them alike automatically
 
-How to work with shellrunner: you talk, the chef session steers, and only a merge or a release waits for your yes.
+How to work with shellrunner: you talk to Claude and hand out tasks, one agent finishes each, and only a release waits for an order of its own.
 
 ```mermaid
 flowchart TD
-    U([You]) -->|"voice or text"| C[Claude app]
-    C -->|"shellrunner MCP"| H["CHEF SESSION in shellrunner"]
-    H -->|"starts with model and effort"| A1["Agent 1: own workspace and worktree, PC"]
-    H -->|"starts with model and effort"| A2["Agent 2: own workspace and worktree, Mac"]
-    A1 <-->|"messages"| A2
-    A1 -->|"done, questions"| H
-    A2 -->|"done, questions"| H
+    U([You]) -->|"voice or text"| C[Claude app or a session of your own]
+    C -->|"start_task"| T[(Task list in shellrunner)]
+    T -->|"one agent per task, model and effort by kind"| A1["Agent: own worktree and branch"]
+    A1 -->|"pull request, result"| T
+    T -->|"checks green, review clean"| M["Merged"]
     A1 -.->|"usage limit: same session, other account"| A1
-    H -->|"asks for a yes: merge, release"| L[(Approval list)]
-    H -->|"explains"| C
+    A1 -->|"deleting, money, credentials: asks"| L[(Approval list)]
+    C -->|"what happened?"| T
     C -->|"your yes"| L
     U -->|"or the button in the window or on the phone"| L
-    L -->|"one-time pass for exactly that command"| A1
 ```
 
 ## Installation

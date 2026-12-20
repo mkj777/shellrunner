@@ -25,6 +25,15 @@ fn line(text: &str) -> String {
     plain(text, 200).replace(['\n', '\t'], " ")
 }
 
+/// An answer of a computer that still has chef sessions, with what to do about it.
+fn older(error: String) -> String {
+    if error.to_lowercase().contains("chef session") {
+        format!("{error} That computer runs an older shellrunner with chef sessions: update shellrunner there.")
+    } else {
+        error
+    }
+}
+
 /// The computer and pane of an agent id of the form `@computer/pane`.
 fn there(id: &str) -> Result<(String, String), String> {
     id.strip_prefix('@')
@@ -47,8 +56,6 @@ fn valid_model(m: &str) -> bool {
 /// An agent that may be started, with everything checked that can be refused.
 pub(super) struct Start {
     message: Message,
-    by: Option<String>,
-    subscribe: bool,
     pub(super) folder: String,
     pub(super) worktree: Option<String>,
     name: Option<String>,
@@ -151,11 +158,6 @@ impl Core {
                     .or(tab.map(|t| t.account.as_str()).filter(|a| !a.is_empty())),
             ),
         };
-        let account = if self.chef() == Some(pane.as_str()) {
-            format!("CHEF SESSION, {account}")
-        } else {
-            account
-        };
         let folder = state
             .cwd
             .or_else(|| tab.map(|t| t.cwd.clone()))
@@ -171,92 +173,6 @@ impl Core {
         })
     }
 
-    pub(super) fn other_computers(&self) -> Vec<Value> {
-        let group = &self.devices.group;
-        group
-            .members
-            .iter()
-            .filter(|m| m.id != group.me && m.computer())
-            .map(|m| {
-                let system = self.devices.known.get(&m.id).and_then(|k| k.system.clone());
-                json!({"name": self.member_name(&m.id), "system": system})
-            })
-            .collect()
-    }
-
-    /// Whether an agent here may reach another computer: between computers only chefs talk.
-    fn may_reach_out(&self, by: &str) -> Result<(), String> {
-        match self.chef() {
-            _ if by == DESKTOP || self.chef() == Some(by) => Ok(()),
-            Some(chef) => Err(format!(
-                "Only chef sessions talk to other computers. Send it to the chef session of this computer ({chef}), which passes it on to the chef there."
-            )),
-            None if self.layout.tabs.get(by).is_some_and(|t| t.by_chef) => Err(
-                "Only chef sessions talk to other computers, and this computer has none: ask the user to choose one."
-                    .into(),
-            ),
-            None => Ok(()),
-        }
-    }
-
-    /// Whether another computer may reach the agent `pane` here.
-    fn may_come_in(&self, params: &Value, pane: &str) -> Result<(), String> {
-        if params["desktop"] == true {
-            return Ok(());
-        }
-        let here = self.computer_name();
-        match (self.chef(), params["chef"] == true) {
-            (None, false) => Ok(()),
-            (None, true) => Err(format!(
-                "{here} has no chef session: ask the user to choose one there."
-            )),
-            (Some(chef), true) if chef == pane => Ok(()),
-            (Some(_), true) => Err(format!(
-                "On {here} only its chef session is reached from another computer: ask it (list_agents names it under computers)."
-            )),
-            (Some(_), false) => Err(format!(
-                "{here} has a chef session, and only chef sessions talk between computers."
-            )),
-        }
-    }
-
-    /// Gives a task another computer wants done here to the chef session, which starts the agent.
-    fn hand_to_chef(
-        &mut self,
-        chef: &str,
-        asked: &Value,
-        message: Message,
-    ) -> Result<Value, String> {
-        if message.text.trim().is_empty() {
-            return Err("The task is empty.".into());
-        }
-        let wishes: String = [
-            "folder", "worktree", "name", "account", "model", "effort", "profile", "level", "mcp",
-            "tools",
-        ]
-        .into_iter()
-        .filter_map(|key| {
-            let value = match &asked[key] {
-                Value::Null => return None,
-                Value::String(s) => line(s),
-                other => line(&other.to_string()),
-            };
-            (!value.trim().is_empty()).then(|| format!("\n{key}: {value}"))
-        })
-        .collect();
-        let here = self.computer_name();
-        let from = &message.from;
-        let text = format!(
-            "Have an agent on {here} do this: start it with start_agent, steer it, and report to {from} with send_message when it is done or needs the user.{wishes}\n\nTask:\n{}",
-            message.text
-        );
-        self.bus
-            .send(chef, &Message { text, ..message })
-            .map_err(|e| e.to_string())?;
-        Ok(json!({"id": chef, "computer": here, "forwarded": true,
-            "note": format!("{here} has its own chef session, so the task went to it (the id is the chef's). It starts and steers the agent there and reports back to you.")}))
-    }
-
     /// Answers a helper's question about agents elsewhere, once the other computers did.
     pub(super) fn ask_others(&mut self, client: u64, mut request: Value) {
         if matches!(
@@ -266,16 +182,6 @@ impl Core {
             match self.stamp(client, &request["params"]["message"]) {
                 Ok(message) => request["params"]["message"] = json!(message),
                 Err(e) => return self.answer(client, request, Err(e)),
-            }
-        }
-        if request["method"] == "agents.subscribe" {
-            let claimed = request["params"]["watcher"].as_str().unwrap_or("");
-            match self.caller(client, claimed) {
-                Some(watcher) => request["params"]["watcher"] = json!(watcher),
-                None => {
-                    let e = "Only an agent in a shellrunner terminal can subscribe.".to_string();
-                    return self.answer(client, request, Err(e));
-                }
             }
         }
         if request["method"] == "agents.control" {
@@ -295,7 +201,6 @@ impl Core {
         let by = match request["method"].as_str() {
             Some("agents.send") if remote("to") => params["message"]["from"].as_str(),
             Some("agents.start") => params["message"]["from"].as_str(),
-            Some("agents.subscribe") if remote("agent") => params["watcher"].as_str(),
             Some("agents.control") if remote("agent") => match params["caller"].as_str() {
                 Some("desktop") => Some(DESKTOP),
                 caller => caller,
@@ -303,41 +208,12 @@ impl Core {
             _ => None,
         };
         if let Some(by) = by {
-            request["params"]["chef"] = json!(self.chef() == Some(by));
             request["params"]["desktop"] = json!(by == DESKTOP);
-            if request["method"] != "agents.start" {
-                if let Err(e) = self.may_reach_out(by) {
-                    return self.answer(client, request, Err(e));
-                }
-            }
         }
         let params = request["params"].clone();
         match request["method"].as_str() {
             Some("agents.list") => self.list_others(client, request),
             Some("agents.start") => self.start_somewhere(client, request),
-            Some("agents.subscribe") => {
-                let agent = params["agent"].as_str().unwrap_or("").to_string();
-                if agent.starts_with('@') {
-                    let asked = there(&agent);
-                    self.watch_remote(
-                        params["watcher"].as_str().unwrap_or(""),
-                        &agent,
-                        params["cancel"] == true,
-                    );
-                    return self.ask_one(client, request, asked, "peer.subscribe", move |pane| {
-                        json!({"pane": pane, "watcher": params["watcher"], "events": params["events"],
-                            "repeat": params["repeat"], "cancel": params["cancel"]})
-                    });
-                }
-                let result = self.subscribe(
-                    params["watcher"].as_str().unwrap_or(""),
-                    &agent,
-                    &params["events"],
-                    params["repeat"] == true,
-                    params["cancel"] == true,
-                );
-                self.answer(client, request, result);
-            }
             Some("agents.control") => {
                 let agent = params["agent"].as_str().unwrap_or("").to_string();
                 if agent.starts_with('@') {
@@ -449,16 +325,9 @@ impl Core {
             return self.start_agent(client, request, &params, message, Some(&by));
         }
         let by = params["message"]["from"].as_str().unwrap_or("").to_string();
-        let by = by.as_str();
-        if let Err(e) = self.may_reach_out(by) {
-            return self.answer(client, request, Err(e));
-        }
-        if self.chef() != Some(by) && !params["level"].is_null() {
-            let error = "Only a chef session asks for a level on another computer.";
-            return self.answer(client, request, Err(error.into()));
-        }
-        if let (None, Some(own)) = (self.chef(), self.own_level(by)) {
-            params["level"] = json!(own);
+        match self.pass_on(Some(&by), &params["level"]) {
+            Ok(level) => params["level"] = json!(level),
+            Err(e) => return self.answer(client, request, Err(e)),
         }
         let link = peer
             .ok_or_else(|| format!("There is no computer {name:?}. See list_agents."))
@@ -474,8 +343,6 @@ impl Core {
             Ok(found) => found,
             Err(e) => return self.answer(client, request, Err(e)),
         };
-        let watcher = params["message"]["from"].as_str().unwrap_or("").to_string();
-        let subscribed = params["subscribe"] == true;
         let within = match params["worktree"].as_str() {
             None | Some("") => 20,
             Some(_) => 90,
@@ -488,18 +355,13 @@ impl Core {
                 .ok()
                 .and_then(Result::ok)
                 .unwrap_or_else(|| Err("That computer is not reachable".into()))
+                .map_err(older)
                 .map(|mut started| {
                     let id = started["id"].as_str().unwrap_or("");
                     started["id"] = json!(format!("@{peer}/{id}"));
                     started
                 });
             let _ = tx.send(Msg::Run(Box::new(move |core| {
-                if let (true, Ok(started)) = (subscribed, &result) {
-                    if started["forwarded"] != true {
-                        let target = started["id"].as_str().unwrap_or("");
-                        core.watch_remote(&watcher, target, false);
-                    }
-                }
                 core.answer(client, request, result);
             })));
         });
@@ -576,15 +438,29 @@ impl Core {
                 }))
             }
             Some("close") => {
-                self.close_asked.insert(tab.to_string(), bus::now());
-                self.state_dirty = true;
-                let here = self.workspace_name_of(tab).unwrap_or_default();
-                let by = if other_computer {
-                    "An agent of another computer"
+                let caller = params["caller"].as_str().unwrap_or("").to_string();
+                let caller = if other_computer {
+                    format!("another computer {caller}")
                 } else {
-                    "An agent"
+                    caller
                 };
-                self.notify(Some(tab), &here, &format!("{by} asks to close this one"));
+                let now = bus::now();
+                let joins = !caller.is_empty()
+                    && self
+                        .close_asked
+                        .values()
+                        .any(|(at, by)| *by == caller && now - at < super::CLOSE_BATCH);
+                self.close_asked.insert(tab.to_string(), (now, caller));
+                self.state_dirty = true;
+                if !joins {
+                    let here = self.workspace_name_of(tab).unwrap_or_default();
+                    let by = if other_computer {
+                        "An agent of another computer"
+                    } else {
+                        "An agent"
+                    };
+                    self.notify(Some(tab), &here, &format!("{by} asks to close this one"));
+                }
                 Ok(
                     json!({"note": "The user was asked in shellrunner to close it. Nothing happens until they confirm; the folder and its files stay untouched."}),
                 )
@@ -665,21 +541,37 @@ impl Core {
         }
     }
 
+    /// The other tabs whose closing the same caller asked for within a few seconds of `tab`.
+    pub(super) fn close_batch(&self, tab: &str) -> Vec<String> {
+        let Some((at, by)) = self.close_asked.get(tab).filter(|(_, by)| !by.is_empty()) else {
+            return Vec::new();
+        };
+        let mut batch: Vec<String> = self
+            .close_asked
+            .iter()
+            .filter(|(t, (when, who))| {
+                t.as_str() != tab && who == by && (when - at).abs() < super::CLOSE_BATCH
+            })
+            .map(|(t, _)| t.clone())
+            .collect();
+        batch.sort();
+        batch
+    }
+
     /// Whether the caller, as the host found it, may close `tab` without asking the user: the
-    /// Claude desktop app, the agent that started it, or the chef once an agent a chef started rests.
+    /// Claude desktop app or the agent that started it, once that agent rests or sleeps.
     fn may_close_at_once(&self, tab: &str, params: &Value) -> bool {
-        match params["caller"].as_str().unwrap_or("") {
-            "" => false,
-            "desktop" => true,
-            caller => {
-                self.bus
+        let resting = self.asleep.contains(tab) || self.is_resting(tab);
+        let caller = params["caller"].as_str().unwrap_or("");
+        resting
+            && match caller {
+                "" => false,
+                "desktop" => true,
+                caller => self
+                    .bus
                     .pane(tab)
-                    .is_some_and(|p| p.starter.as_deref() == Some(caller))
-                    || self.chef() == Some(caller)
-                        && self.layout.tabs.get(tab).is_some_and(|t| t.by_chef)
-                        && (self.asleep.contains(tab) || self.is_resting(tab))
+                    .is_some_and(|p| p.starter.as_deref() == Some(caller)),
             }
-        }
     }
 
     /// Starts an agent and answers the request. `by` is the agent of this computer that asks.
@@ -750,7 +642,7 @@ impl Core {
                 ))
             }
         };
-        let project = super::chef::project_of(&folder);
+        let project = super::rights::project_of(&folder);
         let level = self.pass_on(by, &params["level"])?;
         let account = self.account_for(params["account"].as_str().unwrap_or("").trim())?;
         let lite = match params["profile"].as_str().map(str::trim) {
@@ -801,8 +693,6 @@ impl Core {
         }
         Ok(Start {
             message,
-            by: by.map(str::to_owned),
-            subscribe: params["subscribe"] == true,
             folder,
             worktree,
             name: filled("name"),
@@ -826,8 +716,6 @@ impl Core {
         let here = self.computer_name();
         let Start {
             mut message,
-            by,
-            subscribe,
             folder,
             name,
             model,
@@ -852,11 +740,9 @@ impl Core {
             .clone()
             .or_else(|| self.workspace_name_of(&message.from))
             .unwrap_or_else(|| "another agent".into());
-        let by_chef = by.as_deref().is_some_and(|by| self.is_chef_tab(by));
         if let Some(t) = self.layout.tabs.get_mut(&tab) {
             t.started_by = Some(from.clone());
-            t.by_chef = by_chef;
-            t.grant = Some(super::chef::grant(
+            t.grant = Some(super::rights::grant(
                 level,
                 project.clone(),
                 &line(message.text.trim()),
@@ -900,9 +786,6 @@ impl Core {
         }
         pane.starter = Some(message.from.clone());
         let _ = self.bus.save_pane(&pane);
-        if subscribe {
-            let _ = self.subscribe(&message.from, &tab, &Value::Null, false, false);
-        }
         let trusted = self.share_trust(&account, &folder);
         let mut argv = vec![
             "claude".to_string(),
@@ -919,7 +802,7 @@ impl Core {
             &argv,
         );
         let what = format!("Started at level {level} ({})", levels::name(level));
-        self.record(if by_chef { "chef" } else { "rule" }, &tab, &project, &what);
+        self.record("rule", &tab, &project, &what);
         let term = self
             .terms
             .get_mut(&tab)
@@ -967,7 +850,6 @@ impl Core {
             Err(e) => return self.answer(client, request, Err(e)),
         };
         let mut sent = params(&pane);
-        sent["chef"] = request["params"]["chef"].clone();
         sent["desktop"] = request["params"]["desktop"].clone();
         let answer = link.request(method, sent);
         let tx = self.tx.clone();
@@ -976,7 +858,8 @@ impl Core {
                 .await
                 .ok()
                 .and_then(Result::ok)
-                .unwrap_or_else(|| Err("That computer is not reachable".into()));
+                .unwrap_or_else(|| Err("That computer is not reachable".into()))
+                .map_err(older);
             let _ = tx.send(Msg::Run(Box::new(move |core| {
                 core.answer(client, request, result);
             })));
@@ -1000,11 +883,9 @@ impl Core {
             })
             .collect();
         let own = self.computer_name();
-        let has_chef = self.chef().is_some();
         let tx = self.tx.clone();
         self.runtime.spawn(async move {
             let (mut listed, mut agents) = (Vec::new(), Vec::new());
-            let mut chefs = has_chef;
             for (id, name, system, answer) in computers {
                 let reachable = answer.is_some();
                 let theirs = match answer {
@@ -1014,15 +895,15 @@ impl Core {
                         .and_then(Result::ok),
                     None => None,
                 };
-                let (takes, chef, theirs) = match theirs {
+                let (takes, old, theirs) = match theirs {
                     Some(Ok(v)) => (
                         v["takes"] == true,
-                        v["chef"].as_str().map(|c| format!("@{id}/{c}")),
+                        v.get("chef").is_some(),
                         v["agents"].as_array().cloned().unwrap_or_default(),
                     ),
-                    _ => (false, None, Vec::new()),
+                    _ => (false, false, Vec::new()),
                 };
-                chefs |= chef.is_some();
+
                 for mut agent in theirs {
                     agent["id"] = json!(format!("@{id}/{}", agent["id"].as_str().unwrap_or("")));
                     agent["computer"] = json!(name);
@@ -1030,15 +911,14 @@ impl Core {
                     agent["takes_messages"] = json!(takes);
                     agents.push(agent);
                 }
-                listed.push(
-                    json!({"name": name, "system": system, "reachable": reachable,
-                    "takes_messages": takes, "chef": chef}),
-                );
+                let mut computer = json!({"name": name, "system": system, "reachable": reachable,
+                    "takes_messages": takes});
+                if old {
+                    computer["note"] = json!("It runs an older shellrunner: update shellrunner there before handing it tasks.");
+                }
+                listed.push(computer);
             }
-            let mut result = json!({"computer": own, "computers": listed, "agents": agents});
-            if chefs {
-                result["across"] = json!("Between computers only chef sessions talk: a chef writes to the other computer's chef (computers[].chef) and start_agent there hands the task to it. Everyone else asks the chef session of their own computer.");
-            }
+            let result = json!({"computer": own, "computers": listed, "agents": agents});
             let _ = tx.send(Msg::Run(Box::new(move |core| {
                 core.answer(client, request, Ok(result));
             })));
@@ -1059,7 +939,7 @@ impl Core {
         Ok(())
     }
 
-    /// Starts an agent another computer of the group asks for, or hands the task to the chef here.
+    /// Starts an agent another computer of the group asks for.
     pub(super) fn start_for_peer(&mut self, client: u64, request: Value) {
         let params = request["params"].clone();
         let message = self
@@ -1074,16 +954,7 @@ impl Core {
             "name": text("name"), "worktree": text("worktree"),
             "model": text("model"), "effort": text("effort"),
             "profile": text("profile"), "mcp": params["mcp"], "tools": params["tools"],
-            "subscribe": params["subscribe"], "level": params["level"]});
-        if let Some(chef) = self.chef().map(str::to_owned) {
-            let result = self
-                .may_come_in(&params, &chef)
-                .and_then(|()| self.hand_to_chef(&chef, &asked, message));
-            return self.answer(client, request, result);
-        }
-        if let Err(e) = self.may_come_in(&params, "") {
-            return self.answer(client, request, Err(e));
-        }
+            "level": params["level"]});
         self.start_agent(client, request, &asked, message, None);
     }
 
@@ -1111,34 +982,17 @@ impl Core {
                     agent
                 })
                 .collect();
-            return Ok(
-                json!({"takes": takes, "system": SYSTEM, "chef": self.chef(), "agents": agents}),
-            );
+            return Ok(json!({"takes": takes, "system": SYSTEM, "agents": agents}));
         }
         self.lets_in(client)?;
         if method == "peer.subscribe" {
-            let sender = self
-                .clients
-                .get(&client)
-                .and_then(|c| c.device.clone())
-                .ok_or("Unknown computer")?;
-            let watcher = params["watcher"].as_str().unwrap_or("");
-            if !bus::valid_id(watcher) {
-                return Err("No watcher".into());
-            }
-            let target = params["pane"].as_str().unwrap_or("").to_string();
-            self.may_come_in(params, &target)?;
-            return self.subscribe(
-                &format!("@{sender}/{watcher}"),
-                &target,
-                &params["events"],
-                params["repeat"] == true,
-                params["cancel"] == true,
-            );
+            return Err(format!(
+                "{} runs a newer shellrunner without subscriptions: nobody waits for an agent there. Update shellrunner on this computer too.",
+                self.computer_name()
+            ));
         }
         if method == "peer.control" {
             let pane = params["pane"].as_str().unwrap_or("").to_string();
-            self.may_come_in(params, &pane)?;
             return self.control(&pane, params, true);
         }
         let pane = params["pane"].as_str().unwrap_or("");
@@ -1156,17 +1010,7 @@ impl Core {
             return Ok(json!({"text": text}));
         }
         let message = self.message_of(client, &params["message"])?;
-        let awaited = message.text.starts_with(super::subs::NOTICE)
-            && self
-                .remote_subs
-                .contains(&(pane.to_string(), message.from.clone()));
-        if !awaited {
-            self.may_come_in(params, pane)?;
-        }
         self.bus.send(pane, &message).map_err(|e| e.to_string())?;
-        if message.text.starts_with(super::subs::NOTICE) {
-            self.woken.insert(pane.to_string());
-        }
         Ok(json!({}))
     }
 

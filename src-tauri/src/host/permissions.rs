@@ -147,7 +147,7 @@ fn entry(kind: &str, p: &Value) -> Approval {
     }
     Approval {
         kind: kind.into(),
-        project: super::chef::project_of(cwd),
+        project: super::rights::project_of(cwd),
         cwd: cwd.into(),
         action,
         commands: vec![command],

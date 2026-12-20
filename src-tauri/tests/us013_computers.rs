@@ -236,7 +236,7 @@ async fn an_agent_is_started_on_another_computer_unless_it_takes_none() {
     let out = t.ha.tool(
         &t.pa,
         "start_agent",
-        json!({"computer": there, "folder": t.hb.work(), "task": "build the app", "subscribe": true}),
+        json!({"computer": there, "folder": t.hb.work(), "task": "build the app"}),
     );
     let new: Value = serde_json::from_str(&out).unwrap_or_else(|_| panic!("{out}"));
     let id = new["id"].as_str().unwrap();
@@ -268,7 +268,7 @@ async fn an_agent_is_started_on_another_computer_unless_it_takes_none() {
 }
 
 #[tokio::test]
-async fn an_agent_on_another_computer_can_be_watched_controlled_and_asked_for_details() {
+async fn an_agent_on_another_computer_can_be_controlled_and_asked_for_details() {
     let mut t = two_agents().await;
     let there = remote(&list(&t.ha, &t.pa))["id"]
         .as_str()
@@ -283,19 +283,6 @@ async fn an_agent_on_another_computer_can_be_watched_controlled_and_asked_for_de
             .is_some_and(|a| a.contains("said-on-b")),
         "{details}"
     );
-
-    let watching =
-        t.ha.tool(&t.pa, "subscribe", json!({"agent": there, "repeat": true}));
-    assert!(watching.contains("repeat"), "{watching}");
-    let bad = t.ha.tool(
-        &t.pa,
-        "subscribe",
-        json!({"agent": there, "events": ["sleeping"]}),
-    );
-    assert!(bad.contains("Unknown event"), "{bad}");
-    let cancelled =
-        t.ha.tool(&t.pa, "subscribe", json!({"agent": there, "cancel": true}));
-    assert!(cancelled.contains("Unsubscribed"), "{cancelled}");
 
     let renamed = t.ha.tool(
         &t.pa,

@@ -1,4 +1,4 @@
-//! What an agent that the chef started may do by itself, and what always waits for the user.
+//! What an agent that was started for the user may do by itself, and what always waits for the user.
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};

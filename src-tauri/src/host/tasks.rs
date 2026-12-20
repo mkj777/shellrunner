@@ -394,12 +394,11 @@ impl Core {
         }
     }
 
-    /// Agents of tasks work alone: they send, start, subscribe and steer nothing.
+    /// Agents of tasks work alone: they send, start and steer nothing.
     pub(super) fn refuse_task_agent(&self, request: &Value) -> Result<(), String> {
         let p = &request["params"];
         let asker = match request["method"].as_str() {
             Some("agents.send" | "agents.start") => &p["message"]["from"],
-            Some("agents.subscribe") => &p["watcher"],
             Some("agents.control") => &p["caller"],
             _ => return Ok(()),
         };
@@ -407,6 +406,16 @@ impl Core {
             true => Err(NOT_FOR_TASKS.into()),
             false => Ok(()),
         }
+    }
+
+    /// Whether the computer of the group with this name shows a state with chef sessions.
+    fn runs_older(&self, name: &str) -> bool {
+        let group = &self.devices.group;
+        group.members.iter().any(|m| {
+            m.id != group.me
+                && self.member_name(&m.id).eq_ignore_ascii_case(name)
+                && self.peer_runs_older(&m.id)
+        })
     }
 
     /// Who calls `tool`, told by the processes of the connection, never by what it says.
@@ -459,7 +468,7 @@ impl Core {
             let (root, _) = crate::repo::project(Path::new(&folder))
                 .ok_or("That folder is not in a git repository.")?;
             let root = root.to_string_lossy().into_owned();
-            let project = super::chef::project_of(&root);
+            let project = super::rights::project_of(&root);
             return Ok((root, project));
         }
         let known: Vec<&crate::recent::Entry> =
@@ -517,7 +526,7 @@ impl Core {
                 if !Path::new(&main.path).is_dir() {
                     return Err(format!("The folder of {asked} is gone."));
                 }
-                Ok((main.path.clone(), super::chef::project_of(&main.path)))
+                Ok((main.path.clone(), super::rights::project_of(&main.path)))
             }
             many => {
                 let names: Vec<&str> = many.iter().map(String::as_str).collect();
@@ -617,6 +626,11 @@ impl Core {
         let computer = text(&args["computer"], 80);
         let here = self.computer_name();
         if !computer.is_empty() && !computer.eq_ignore_ascii_case(&here) {
+            if self.runs_older(&computer) {
+                return Err(format!(
+                    "{computer} runs an older shellrunner: update shellrunner there. Tasks run on {here} for now."
+                ));
+            }
             return Err(format!(
                 "Tasks run on {here} for now; tasks for another computer come later."
             ));

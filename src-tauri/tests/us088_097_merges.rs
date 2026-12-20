@@ -129,7 +129,7 @@ async fn a_clean_pull_request_is_merged_at_the_commit_that_was_checked() {
     );
     assert_eq!(p.h.claude_calls().len(), before, "watching starts no agent");
     assert_eq!(p.h.prompt_context(), "", "watching wakes no agent");
-    let record = state(&mut p.c).await["chef"]["record"].to_string();
+    let record = state(&mut p.c).await["record"].to_string();
     assert!(
         record.contains("T1 allowed the merge of pull request 7"),
         "{record}"

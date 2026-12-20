@@ -3,7 +3,6 @@ mod approvals;
 mod asleep;
 mod brief;
 mod chats;
-mod chef;
 mod desktop;
 mod github;
 mod group;
@@ -17,8 +16,8 @@ pub(crate) use peers::system_name;
 mod permissions;
 mod remote;
 mod requests;
+mod rights;
 mod server;
-mod subs;
 mod sync;
 mod task_close;
 mod task_release;
@@ -47,6 +46,8 @@ use crate::term::{PtyEvent, Spawn};
 const COLS: u16 = 80;
 const ROWS: u16 = 24;
 const TICK: Duration = Duration::from_millis(100);
+/// Seconds within which close requests of one caller become one question.
+const CLOSE_BATCH: f64 = 10.0;
 
 pub enum Msg {
     Connect {
@@ -209,18 +210,13 @@ pub struct Core {
     quit_all: bool,
     since: f64,
     idle_since: Option<Instant>,
-    subs: Vec<subs::Sub>,
-    /// Agents here that wait for agents on other computers: the watcher and the target as `@computer/pane`.
-    remote_subs: Vec<(String, String)>,
     /// Recent answers of the gate: agent, tool call, command, answer.
     gated: Vec<(String, String, String, Value)>,
-    chef_record: Vec<chef::Entry>,
+    record_book: Vec<rights::Entry>,
     approvals: approvals::Book,
     tasks: tasks::Book,
     /// The hooks that wait at permission dialogs, by approval.
     waiting: std::collections::HashMap<String, permissions::Waiting>,
-    /// Agents a subscription just woke: their next turn is not reported to their own watchers.
-    woken: HashSet<String>,
     /// When messages were last handed to a Claude's inbox socket, by terminal.
     posted: HashMap<String, f64>,
     /// When agents wrote to each other, by sender and receiver.
@@ -234,8 +230,8 @@ pub struct Core {
     asleep: HashSet<String>,
     /// Messages for woken agents that wait until the agent is up: tab, event, give up at.
     held_events: Vec<(String, Value, f64)>,
-    /// When another agent asked to close a tab, by tab; kept while the tab sleeps.
-    close_asked: HashMap<String, f64>,
+    /// When another agent asked to close a tab and who asked, by tab; kept while the tab sleeps.
+    close_asked: HashMap<String, (f64, String)>,
 }
 
 fn state_file(name: &str) -> PathBuf {
@@ -289,14 +285,11 @@ impl Core {
             quit_all: false,
             since: bus::now(),
             idle_since: None,
-            subs: Vec::new(),
-            remote_subs: Vec::new(),
             gated: Vec::new(),
-            chef_record: Core::read_record(),
+            record_book: Core::read_record(),
             approvals: approvals::Book::load(),
             tasks: tasks::Book::load(),
             waiting: Default::default(),
-            woken: HashSet::new(),
             posted: HashMap::new(),
             sent: HashMap::new(),
             held: HashMap::new(),
@@ -310,6 +303,7 @@ impl Core {
 
     fn start(&mut self) {
         self.recall_starters();
+        self.forget_chef();
         self.bus.clean(Duration::from_secs(3 * 86_400));
         match crate::keeper::connect(&self.runtime) {
             Ok(_) => self.held = crate::keeper::held().into_iter().collect(),
@@ -632,8 +626,7 @@ impl Core {
                         workspace: workspace.clone(),
                         tab: self.layout.label(&tab, &self.home),
                         cwd: t.cwd.clone(),
-                        role: (self.chef() == Some(tab.as_str())).then(|| "chef".into()),
-                        level: t.grant.as_ref().map(|g| g.running),
+                        level: t.grant.as_ref().map(|g| g.running).or(t.held_level()),
                     },
                 );
             }
@@ -667,12 +660,6 @@ impl Core {
         self.forget_level(id);
         self.drop_approvals_of(id);
         self.task_agent_gone(id);
-        if self.settings.chef.tab.as_deref() == Some(id) {
-            self.keep_chefs_agents(id);
-            self.settings.chef.tab = None;
-            self.save_settings();
-        }
-        self.drop_subs_of(id);
         self.layout.remove_tab(id, &self.home);
         let _ = self.bus.set_gate(id, false);
         self.forget_term(id);
@@ -1079,7 +1066,6 @@ impl Core {
         }
         if self.ticks.is_multiple_of(4) {
             self.watch_agents(now);
-            self.follow_chef();
             self.check_posted(bus::now());
             let working: Vec<String> = self
                 .terms
