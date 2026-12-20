@@ -1341,13 +1341,17 @@ impl Scan<'_> {
     ) -> Option<String> {
         let mut args: Vec<&str> = Vec::new();
         let mut skip = false;
-        for w in words.iter().skip(1).map(String::as_str) {
+        let mut first = 0;
+        for (at, w) in words.iter().map(String::as_str).enumerate().skip(1) {
             if std::mem::take(&mut skip) {
                 continue;
             }
             if matches!(w, "-r" | "--repo" | "--hostname") {
                 skip = true;
             } else if !w.starts_with('-') {
+                if args.is_empty() {
+                    first = at;
+                }
                 args.push(w);
             }
         }
@@ -1375,7 +1379,7 @@ impl Scan<'_> {
             "ext" | "extensions" => "extension",
             group => group,
         };
-        let spelled = exact.iter().any(|w| w.text == *args[0]);
+        let spelled = exact.get(first).is_some_and(|w| w.text == args[0]);
         let known = lists(GH_KNOWN, group) || GH.iter().any(|(name, _)| *name == group);
         if starts && !(known && spelled) {
             return Some(format!("gh {group}, an alias or extension"));
@@ -2270,6 +2274,8 @@ mod tests {
             "git PUSH",
             "git Status",
             "gh RUN list",
+            "gh RUN run",
+            "gh -R o/r PR pr",
             "cd sub && git deploy",
             "cd sub && git rebase -x ./deploy.sh HEAD~1",
             "git -C sub deploy",
@@ -2310,6 +2316,7 @@ mod tests {
             "git lfs ls-files",
             "git --version && gh --version",
             "gh alias list",
+            "gh -R o/r pr view 3 && gh pr list --repo o/r",
             "gh run list; gh workflow view ci; gh label list",
             "grep -rn git src/levels; echo gh foo",
             "which git gh",
