@@ -34,10 +34,10 @@ export function decisionsWarning(changed) {
 }
 
 function check(baseRef) {
-  const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 64e6 });
-  const base = git("show", `${baseRef}:docs/decisions.md`);
+  const output = { encoding: "utf8", maxBuffer: 64e6 };
+  const base = execFileSync("git", ["show", `${baseRef}:docs/decisions.md`], output);
   const merged = readFileSync("docs/decisions.md", "utf8");
-  const changed = git("diff", "--name-only", "--no-renames", baseRef, "HEAD").split("\n").filter(Boolean);
+  const changed = execFileSync("git", ["diff", "--name-only", "--no-renames", baseRef, "HEAD"], output).split("\n").filter(Boolean);
   if (decisionsWarning(changed)) {
     console.log("::warning file=docs/decisions.md::Decision recorded? src or src-tauri changed, docs/decisions.md did not.");
   }

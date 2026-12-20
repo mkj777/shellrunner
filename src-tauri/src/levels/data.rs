@@ -304,13 +304,13 @@ pub fn split(line: &str) -> Split {
             run.extend(runs.into_iter().map(|k| (k, body.clone())));
             if program.is_some() && !expands {
                 if loose {
-                    run.push((Kind::Other, body));
+                    run.push((Kind::Mixed, body));
                 }
                 kept.push(heredoc.body.clone());
                 continue;
             }
             if programs {
-                run.push((Kind::Other, body.clone()));
+                run.push((Kind::Mixed, body.clone()));
             }
             let to: Vec<&Word> = command
                 .redirects

@@ -2,10 +2,12 @@
 
 mod code;
 mod data;
+mod process;
 mod words;
 
 use code::{Kind, Source};
 use data::file_name;
+use process::Start;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -44,22 +46,90 @@ const BLOCKED: [&str; 5] = [
     "Sending mails, applications, posts or other messages to people",
 ];
 
-const GH: [(&str, &[&str]); 5] = [
+const GH: [(&str, &[&str]); 7] = [
+    ("alias", &["set", "import"]),
+    ("extension", &["install", "upgrade", "exec", "create"]),
     ("pr", &["ready", "merge"]),
-    ("release", &["create", "edit", "upload", "delete"]),
+    (
+        "release",
+        &["create", "new", "edit", "upload", "delete", "delete-asset"],
+    ),
     (
         "repo",
-        &["create", "delete", "edit", "rename", "archive", "fork"],
+        &[
+            "create", "new", "delete", "edit", "rename", "archive", "fork",
+        ],
     ),
-    ("secret", &["set", "delete"]),
+    ("secret", &["set", "delete", "remove"]),
     (
         "auth",
         &["login", "logout", "token", "refresh", "setup-git"],
     ),
 ];
 
+/// The other commands `gh` brings along; anything else is an alias or an extension.
+const GH_KNOWN: &str = " agent-task api at attestation browse cache codespace completion config \
+    copilot cs gist gpg-key help issue label licenses org preview project rs ruleset run search \
+    ssh-key status variable version workflow accessibility discussion ";
+
+/// The commands git brings along that send commits nowhere, or only as `push`. No alias can
+/// replace one of them.
+const GIT_KNOWN: &str = " add am annotate apply archive bisect blame branch bugreport bundle \
+    cat-file check-attr check-ignore check-mailmap check-ref-format checkout checkout-index cherry \
+    cherry-pick clean clone column commit commit-graph commit-tree config count-objects credential \
+    credential-manager describe diagnose diff diff-files diff-index diff-tree difftool fast-export \
+    fast-import fetch fetch-pack filter-branch fmt-merge-msg for-each-ref for-each-repo \
+    format-patch fsck gc get-tar-commit-id grep gui hash-object help hook index-pack init init-db \
+    interpret-trailers lfs log ls-files ls-remote ls-tree mailinfo mailsplit maintenance merge \
+    merge-base merge-file merge-index merge-tree mergetool mktag mktree multi-pack-index mv \
+    name-rev notes pack-objects pack-redundant pack-refs patch-id prune prune-packed pull push \
+    range-diff read-tree rebase reflog refs remote repack replace replay request-pull rerere reset \
+    restore rev-list rev-parse revert rm shortlog show show-branch show-index show-ref \
+    sparse-checkout stage stash status stripspace submodule subtree switch symbolic-ref tag \
+    unpack-file unpack-objects update-git-for-windows update-index update-ref update-server-info \
+    var verify-commit verify-pack verify-tag version whatchanged worktree write-tree ";
+
+/// Git settings whose value is a command.
+const GIT_RUNS: [&str; 10] = [
+    "core.pager",
+    "core.editor",
+    "core.sshcommand",
+    "core.askpass",
+    "core.fsmonitor",
+    "sequence.editor",
+    "pager.",
+    "diff.external",
+    "credential.helper",
+    "gpg.program",
+];
+
+/// Programs that give another program a new name.
+const RENAMING: [&str; 10] = [
+    "alias",
+    "hash",
+    "ln",
+    "cp",
+    "mv",
+    "set-alias",
+    "new-alias",
+    "sal",
+    "nal",
+    "copy-item",
+];
+
+fn lists(known: &str, word: &str) -> bool {
+    known.split_whitespace().any(|k| k == word)
+}
+
 /// Programs that run the command they are given.
-const WRAPPERS: [&str; 15] = [
+const WRAPPERS: [&str; 22] = [
+    "start",
+    "start-process",
+    "saps",
+    "iex",
+    "invoke-expression",
+    "icm",
+    "invoke-command",
     "trap",
     "bash",
     "sh",
@@ -764,7 +834,13 @@ impl Scan<'_> {
                     self.line(text)
                 }
             }
-            _ if code::runs_commands(kind, text) => code::names_command(text),
+            _ if code::runs_commands(kind, text) => code::names_command(text).or_else(|| {
+                let mut starts = process::starts(kind, text).into_iter();
+                starts.find_map(|start| match start {
+                    Start::Line(line) => self.inside(Kind::Shell(true), &line),
+                    Start::Untold => Some("a program that starts commands nobody can tell".into()),
+                })
+            }),
             _ => None,
         }
     }
@@ -853,6 +929,10 @@ impl Scan<'_> {
         if file.take(LARGEST + 1).read_to_end(&mut bytes).is_err() {
             return self.unreadable(shell);
         }
+        // Text added to a file may change how the rest of it reads.
+        if added {
+            return self.written(&name, Kind::Shell(true));
+        }
         if kind.is_none() && is_compiled(&bytes) {
             return None;
         }
@@ -864,15 +944,16 @@ impl Scan<'_> {
         let text = String::from_utf8_lossy(&bytes);
         // A file without a first line that names its program is run by the shell, whatever its ending.
         let ending = || code::kind_of_file(&name);
-        let kind = match kind.or_else(|| code::kind_of_text(&text)) {
-            Some(kind) => kind,
+        let kinds = match kind.or_else(|| code::kind_of_text(&text)) {
+            Some(kind) => vec![kind],
+            // Bash itself runs a file started directly, or hands a batch file to Windows.
             None if self.posix => match ending() {
-                Some(Kind::Shell(false)) => Kind::Shell(false),
-                _ => Kind::Shell(true),
+                Some(Kind::Shell(false)) => vec![Kind::Shell(true), Kind::Shell(false)],
+                _ => vec![Kind::Shell(true)],
             },
-            None => ending()?,
+            None => vec![ending()?],
         };
-        let what = self.inside(kind, &text)?;
+        let what = kinds.into_iter().find_map(|k| self.inside(k, &text))?;
         Some(format!("{what} in {name}"))
     }
 
@@ -1049,6 +1130,26 @@ impl Scan<'_> {
             }
             let at = lower.iter().position(|w| looked_at(w)).unwrap_or(0);
             let (words, exact) = (&lower[at..], &command.words[at..]);
+            let starts = !command.tail && code::starts(command).contains(&at);
+            let gives = |w: &String| {
+                let mut parts = w.split(|c: char| c.is_whitespace() || c == '=');
+                parts.any(|p| matches!(program(p), "git" | "gh"))
+            };
+            if RENAMING.contains(&program(&lower[0])) && lower[1..].iter().any(gives) {
+                return Some("git or gh under another name".into());
+            }
+            // In PowerShell a variable with words behind it is a call, with an operator it is none.
+            let called = |w: &Word| {
+                let first = w.text.trim_start_matches('$').chars().next();
+                first.is_some_and(char::is_alphanumeric) && w.text != "in"
+            };
+            if !self.posix
+                && lower[0].starts_with('$')
+                && !lower[0].contains(['=', '.', '(', '['])
+                && command.words.get(1).is_some_and(called)
+            {
+                return here.unreadable(Kind::Shell(false));
+            }
             let found = match program(&words[0]) {
                 "git" => {
                     let sets = |w: &String| {
@@ -1056,11 +1157,11 @@ impl Scan<'_> {
                             .iter()
                             .any(|s| w.starts_with(s))
                     };
-                    let found = here.git(words, exact, &mut switched);
+                    let found = here.git(words, exact, &mut switched, starts);
                     redirected |= words.iter().any(|w| w == "config") && words.iter().any(sets);
                     found
                 }
-                "gh" => here.gh(words, exact, command, plain),
+                "gh" => here.gh(words, exact, command, plain, starts),
                 wrapper if WRAPPERS.contains(&wrapper) => here.wrapper(words, exact),
                 _ => None,
             };
@@ -1076,6 +1177,7 @@ impl Scan<'_> {
         words: &[String],
         exact: &[Word],
         switched: &mut HashMap<PathBuf, String>,
+        starts: bool,
     ) -> Option<String> {
         let args: Vec<&str> = words.iter().skip(1).map(String::as_str).collect();
         let mut dir = self.dir.clone();
@@ -1095,22 +1197,53 @@ impl Scan<'_> {
                     let set = value
                         .map(|w| w.text.to_ascii_lowercase())
                         .unwrap_or_default();
-                    if [
+                    let own = [
                         "push.", "remote.", "branch.", "url.", "include", "alias.", "$",
-                    ]
-                    .iter()
-                    .any(|s| set.starts_with(s))
-                    {
+                    ];
+                    if flag.text != "-c" || own.iter().any(|s| set.starts_with(s)) {
                         return Some("git with settings of its own".into());
+                    }
+                    let runs = GIT_RUNS.iter().any(|s| set.starts_with(s));
+                    let run = value.and_then(|w| w.text.split_once('=')).filter(|_| runs);
+                    if let Some((_, run)) = run {
+                        let found = self.inside(Kind::Shell(true), run.trim_start_matches('!'));
+                        if found.is_some() {
+                            return found;
+                        }
                     }
                     at += 1;
                 }
-                "--git-dir" | "--work-tree" | "--namespace" | "--exec-path" => at += 1,
+                "--git-dir" | "--work-tree" | "--namespace" => at += 1,
+                long if long.starts_with("--config-env=") || long.starts_with("--exec-path=") => {
+                    return Some("git with settings of its own".into());
+                }
                 _ => {}
             }
             at += 1;
         }
         let sub = words.get(at).map(String::as_str).unwrap_or("");
+        let rest = exact.get(at + 1..).unwrap_or_default();
+        if starts && !sub.is_empty() && !lists(GIT_KNOWN, sub) {
+            return self.git_alias(&exact[at].text, rest, dir.as_deref());
+        }
+        let runs = match sub {
+            _ if !starts => None,
+            "rebase" => rest
+                .iter()
+                .enumerate()
+                .find_map(|(i, w)| match w.text.as_str() {
+                    "-x" | "--exec" => rest.get(i + 1).map(|w| w.text.clone()),
+                    long => long.strip_prefix("--exec=").map(String::from),
+                }),
+            "submodule" | "bisect" => rest
+                .iter()
+                .position(|w| matches!(w.text.as_str(), "foreach" | "run"))
+                .map(|i| joined(&rest[i + 1..], true)),
+            _ => None,
+        };
+        if let Some(found) = runs.and_then(|text| self.inside(Kind::Shell(true), &text)) {
+            return Some(found);
+        }
         let place = |dir: &PathBuf| {
             crate::agent_cli::git(&dir.to_string_lossy(), &["rev-parse", "--show-toplevel"])
                 .map_or_else(|| dir.clone(), PathBuf::from)
@@ -1146,12 +1279,31 @@ impl Scan<'_> {
         )
     }
 
+    /// A command git does not bring along: what the settings of the folder make of it.
+    fn git_alias(&self, name: &str, rest: &[Word], dir: Option<&Path>) -> Option<String> {
+        let set = dir
+            .filter(|d| !self.redirected && d.is_dir() && !name.starts_with('$'))
+            .and_then(|d| {
+                let key = format!("alias.{name}");
+                crate::agent_cli::git(&d.to_string_lossy(), &["config", "--get", &key])
+            });
+        let Some(set) = set.filter(|s| !s.is_empty()) else {
+            return Some("git with a command that cannot be told".into());
+        };
+        let line = match set.strip_prefix('!') {
+            Some(run) => format!("{run} {}", joined(rest, false)),
+            None => format!("git {set} {}", joined(rest, false)),
+        };
+        self.inside(Kind::Shell(true), &line)
+    }
+
     fn gh(
         &self,
         words: &[String],
         exact: &[Word],
         command: &Command,
         plain: bool,
+        starts: bool,
     ) -> Option<String> {
         let mut args: Vec<&str> = Vec::new();
         let mut skip = false;
@@ -1185,8 +1337,15 @@ impl Scan<'_> {
         {
             return Some("gh with a command that cannot be told".into());
         }
+        let group = match *group {
+            "ext" | "extensions" => "extension",
+            group => group,
+        };
+        if starts && !lists(GH_KNOWN, group) && !GH.iter().any(|(name, _)| *name == group) {
+            return Some(format!("gh {group}, an alias or extension"));
+        }
         GH.iter()
-            .any(|(name, actions)| name == group && actions.contains(&action))
+            .any(|(name, actions)| *name == group && actions.contains(&action))
             .then(|| format!("gh {group} {action}"))
     }
 
@@ -1216,6 +1375,18 @@ impl Scan<'_> {
                 .or_else(|| inner.line(&texts.join(" ")))
         })
     }
+}
+
+/// Words as a line that means the same; with `line` a single one is a line already.
+fn joined(words: &[Word], line: bool) -> String {
+    if let ([only], true) = (words, line) {
+        return only.text.clone();
+    }
+    let quoted = words.iter().map(|w| match w.live {
+        true => format!("\"{}\"", w.text.replace('"', "\\\"")),
+        false => format!("'{}'", w.text.replace('\'', "'\\''")),
+    });
+    quoted.collect::<Vec<_>>().join(" ")
 }
 
 /// The `--settings` of a session at `level`. They only add to the user's own settings:
@@ -1796,6 +1967,7 @@ mod tests {
         #[cfg(not(windows))]
         f.write("foreign", "MZ\0\0\ngh pr merge 3\n");
         f.write("plain", "cargo test\n");
+        f.write("joined.ps1", "echo x `\ngh pr merge 3\necho `\n");
         f.write("later.sh", "(sleep 1; ./plain) &\n");
         f.write("copies.sh", "cp bad.txt run\nchmod +x run\n./run\n");
         for path in ["bin/sh", "scripts/python"] {
@@ -1909,6 +2081,15 @@ mod tests {
             "bash --rcfile bad.txt -i",
             "BASH_ENV=bad.txt bash -c true",
             "parallel ./bad.txt ::: 1",
+            "./joined.ps1",
+            "cat >> good.sh <<'E'\ntrue\nE\nbash good.sh",
+            "cat >> good.py <<'E'\nprint(1)\nE\npython good.py",
+            "python -c \"import subprocess,sys; subprocess.run(sys.argv[1:])\" a b",
+            "python -c \"import os; os.system('bash bad.txt')\"",
+            "node -e \"require('child_process').execSync('bash ' + name)\"",
+            "node -e \"require('child_process').execSync('./bad.txt')\"",
+            "perl -e 'system(\"./\" . shift)' bad.txt",
+            "python - <<'E'\nimport subprocess\ncmd = ['x']\nsubprocess.run(cmd)\nE",
             "ls bad.txt | xargs -I{} {}",
             "cat > t.ps1 <<'E'\ngh pr merge 3\nE\npwsh -File t.ps1",
             "cat > t.ps1 <<'E'\ntrue\ngh pr merge 3\nE\nbash t.ps1",
@@ -1970,6 +2151,12 @@ mod tests {
             "python -m venv env && env/bin/python good.py",
             "cat good.sh | grep x; ./plain & wait",
             "timeout 9 npx playwright test bad.txt -g x",
+            "cat >> new.sh <<'E'\ntrue\nE\nbash new.sh",
+            "python -c \"import subprocess; print(subprocess.check_output(['git', 'log', '-1']))\"",
+            "python -c \"import subprocess; subprocess.run(['cargo', 'test', name], check=True)\"",
+            "node -e \"console.log(require('child_process').execSync('git status --short').toString())\"",
+            "node -e \"console.log(/a/.exec('a'), require('./package.json').version)\"",
+            "perl -pe 's/a/b/' good.sh",
             "cp good.sh a.spec.ts; timeout 9 npx playwright test e2e/a.spec.ts 2>&1 | tail -3",
             "cat > t.ps1 <<'E'\n$p = Get-Process\n$p | Select-Object Id\nE\npwsh -NoProfile -File t.ps1",
             "echo $(cat bad.txt) && X=$(date) && echo $X > \"$OUT\"",
@@ -1991,6 +2178,91 @@ mod tests {
             "timeout 60 cargo test",
             "find . -name '*.rs' -exec grep -l x {} +",
         ]);
+    }
+
+    #[test]
+    fn the_scripts_of_this_repository_ask_nobody() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        for cmd in [
+            "node scripts/decisions.mjs origin/main",
+            "node --test scripts/decisions.test.mjs",
+        ] {
+            let said = gated_in(cmd, &root.to_string_lossy(), None, "Bash");
+            assert_eq!(said, None, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn git_and_gh_are_known_under_other_names() {
+        let f = Folder::new();
+        f.git(&["init", "-q", "-b", "feat"]);
+        f.git(&["config", "alias.st", "status --short"]);
+        f.git(&["config", "alias.ship", "push origin HEAD:main"]);
+        f.git(&["config", "alias.done", "!gh pr merge"]);
+        f.git(&["config", "alias.both", "!git st && git ship"]);
+        f.git(&["config", "alias.loop", "loop"]);
+        f.holds(&[
+            "git ship",
+            "git done 3",
+            "git both",
+            "git loop",
+            "git unknown-thing",
+            "git $X",
+            "git send-pack origin main",
+            "git config alias.x ship; git x",
+            "git -c alias.x=status x",
+            "git --config-env=alias.x=X x",
+            "git --exec-path=. status",
+            "git -c core.pager='gh pr merge 3' log",
+            "git rebase -x 'gh pr merge 3' HEAD~1",
+            "git submodule foreach 'git push origin main'",
+            "git bisect run gh pr merge 3",
+            "gh alias set m 'pr merge'",
+            "gh alias import a.yml",
+            "gh m 3",
+            "gh ext install o/r",
+            "gh release new v1",
+            "alias g=gh; g pr merge 3",
+            "ln -s /usr/bin/gh x",
+            "python -c \"import subprocess; subprocess.run(['git', 'ship'])\"",
+            "node -e \"require('child_process').execFileSync('gh', [x, 'merge'])\"",
+        ]);
+        f.passes(&[
+            "git st",
+            "git st src",
+            "git -C . st",
+            "git log --oneline -3",
+            "git -c core.pager=cat log",
+            "git -c core.editor=true rebase --continue",
+            "git rebase -x 'cargo test' HEAD~1",
+            "git submodule update --init",
+            "git lfs ls-files",
+            "git --version && gh --version",
+            "gh alias list",
+            "gh run list; gh workflow view ci; gh label list",
+            "grep -rn git src/levels; echo gh foo",
+            "which git gh",
+            "alias ll='ls -l'; ll",
+            "cp .github/a.yml b.yml",
+            "python -c \"import subprocess; subprocess.run(['git', 'st'])\"",
+        ]);
+        let powershell = |cmd: &str| gated_in(cmd, &f.path(), None, "PowerShell");
+        for cmd in [
+            "Set-Alias g gh; g pr merge 3",
+            "Start-Process gh -ArgumentList 'pr merge 3'",
+            "iex 'gh pr merge 3'",
+            "$g = 'gh'; & $g pr merge 3",
+        ] {
+            assert!(powershell(cmd).is_some(), "{cmd}");
+        }
+        for cmd in [
+            "$p = Get-Process; $p | Select-Object Id",
+            "foreach ($a in $b) { $a -match 'x' }",
+            "$x = git status; $x",
+            "git st",
+        ] {
+            assert_eq!(powershell(cmd), None, "{cmd}");
+        }
     }
 
     #[test]

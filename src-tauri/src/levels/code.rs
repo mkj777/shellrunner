@@ -11,6 +11,8 @@ pub enum Kind {
     Js,
     /// A language whose text is not looked into: it counts as one that runs commands.
     Other,
+    /// Text of which nobody can tell what runs it: only the commands it spells out count.
+    Mixed,
     /// Text nothing runs.
     Data,
 }
@@ -326,7 +328,7 @@ pub fn runs_commands(kind: Kind, text: &str) -> bool {
         Kind::Data => false,
         Kind::Python => !python_only_works_on_files(text),
         Kind::Js => !js_only_works_on_files(text),
-        Kind::Shell(_) | Kind::Other => true,
+        Kind::Shell(_) | Kind::Other | Kind::Mixed => true,
     }
 }
 
