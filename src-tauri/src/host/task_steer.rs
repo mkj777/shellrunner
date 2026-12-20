@@ -76,7 +76,8 @@ impl Core {
             "tasks.note" => "add_note",
             _ => "stop_task",
         };
-        let asked = match self.is_app(client) {
+        // The window names no terminal, an agent's helper always does.
+        let asked = match p["pane"].is_null() && self.is_app(client) {
             true => Ok(super::tasks::Asker {
                 from: "window".into(),
                 by: "user in the shellrunner window".into(),

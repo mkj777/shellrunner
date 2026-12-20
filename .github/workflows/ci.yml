@@ -101,7 +101,7 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
         if: env.RUN == 'true'
         working-directory: src-tauri
-      - run: cargo test --lib --bins
+      - run: cargo test --lib --bins --test us084_087_tasks --test us088_097_merges --test us089_093_task_flow
         if: env.RUN == 'true'
         working-directory: src-tauri
 

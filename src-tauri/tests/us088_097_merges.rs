@@ -73,12 +73,16 @@ impl Pull {
     }
 
     async fn hand_in(&mut self) {
-        let agent = self.task("an agent", |t| t["agent"].is_string()).await["agent"].clone();
-        let said = self.h.tool(
-            agent.as_str().unwrap(),
-            "finish_task",
-            json!({"summary": "Mails can be snoozed.", "decided": "", "verified": "Ran it."}),
-        );
+        let t = self.task("an agent", |t| t["agent"].is_string()).await;
+        let agent = t["agent"].as_str().unwrap();
+        let args =
+            json!({"summary": "Mails can be snoozed.", "decided": "", "verified": "Ran it."});
+        let mut said = self.h.tool(agent, "finish_task", args.clone());
+        if t["effort"] != "high" {
+            idle(&mut self.c, agent).await;
+            let _turn = verifies(&self.h, &mut self.c, agent, &said).await;
+            said = self.h.tool(agent, "finish_task", args);
+        }
         assert!(said.contains("Handed in"), "{said}");
     }
 
