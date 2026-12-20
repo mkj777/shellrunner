@@ -87,17 +87,7 @@ pub fn prepared(h: &Host) -> PathBuf {
         remote.to_string_lossy().replace('\\', "/")
     );
     git(&repo, &["config", &here, ON_GITHUB]);
-    let long = std::fs::canonicalize(h.work()).unwrap_or_else(|_| h.work());
-    let long = long
-        .to_string_lossy()
-        .trim_start_matches(r"\\?\")
-        .to_string();
-    let mut projects = serde_json::Map::new();
-    for folder in [h.work().to_string_lossy().to_string(), long] {
-        let key = folder.replace('\\', "/");
-        projects.insert(key, json!({"hasTrustDialogAccepted": true}));
-    }
-    let trusted = json!({ "projects": projects });
+    let trusted = json!({ "projects": trusted_work(h) });
     std::fs::write(h.home().join(".claude/.claude.json"), trusted.to_string()).unwrap();
     std::fs::write(h.home().join(".claude.json"), trusted.to_string()).unwrap();
     std::fs::write(h.bin().join("gh.cmd"), GH.replace('\n', "\r\n")).unwrap();

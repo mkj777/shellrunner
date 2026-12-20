@@ -394,16 +394,16 @@ async fn a_worktree_starts_at_the_commit_of_the_remote() {
     commit("first");
     git(&h.work(), &["clone", "-q", "remote.git", "app"]);
     let newest = commit("second");
-    let key = h.work().to_string_lossy().replace('\\', "/");
+    let trusted = trusted_work(&h);
     for dir in [".claude", ".claude2"] {
         let file = h.home().join(dir).join(".claude.json");
         let mut config: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-        config["projects"] = json!({key.as_str(): {"hasTrustDialogAccepted": true}});
+        config["projects"] = trusted.clone();
         std::fs::write(file, config.to_string()).unwrap();
     }
     std::fs::write(
         h.home().join(".claude.json"),
-        json!({"projects": {key.as_str(): {"hasTrustDialogAccepted": true}}}).to_string(),
+        json!({ "projects": trusted }).to_string(),
     )
     .unwrap();
 

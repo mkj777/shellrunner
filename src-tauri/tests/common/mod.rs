@@ -528,6 +528,21 @@ pub async fn workspace(h: &Host, c: &mut Client) -> (String, String) {
     (ws, tab)
 }
 
+/// The `projects` of a Claude config that trusts the work folder, under its short and its long path.
+pub fn trusted_work(h: &Host) -> Value {
+    let long = std::fs::canonicalize(h.work()).unwrap_or_else(|_| h.work());
+    let long = long
+        .to_string_lossy()
+        .trim_start_matches(r"\\?\")
+        .to_string();
+    let mut projects = serde_json::Map::new();
+    for folder in [h.work().to_string_lossy().to_string(), long] {
+        let key = folder.replace('\\', "/");
+        projects.insert(key, json!({"hasTrustDialogAccepted": true}));
+    }
+    Value::Object(projects)
+}
+
 pub fn ws<'a>(s: &'a Value, id: &str) -> &'a Value {
     s["workspaces"]
         .as_array()
