@@ -20,7 +20,7 @@ fn has_pwsh() -> bool {
 }
 
 /// What a paired phone may do.
-const REMOTE: [&str; 35] = [
+const REMOTE: [&str; 36] = [
     "hello",
     "state",
     "term.attach",
@@ -55,6 +55,7 @@ const REMOTE: [&str; 35] = [
     "peer.transcript",
     "peer.control",
     "peer.subscribe",
+    "peer.tasks",
     "approvals.decide",
 ];
 
@@ -952,6 +953,7 @@ impl Core {
             }
             "peer.agents" | "peer.deliver" | "peer.transcript" | "peer.control"
             | "peer.subscribe" => self.answer_peer(client, method, p),
+            "peer.tasks" => self.tasks_for_peer(client),
             "term.resize" => {
                 let tab = text(p, "tab")?;
                 let size = |k: &str| p[k].as_u64().map(|n| n.clamp(2, 1000) as u16);

@@ -135,7 +135,8 @@ impl Core {
             Verdict::Merge => self.needs_user(
                 id,
                 PULL,
-                "Its pull request is clean. You did not order this task yourself, so the merge is up to you.",
+                "Its pull request is clean. You did not order this task yourself, so the merge is up to you: \
+                 answer merge and shellrunner does it.",
             ),
             Verdict::Wake(open) => self.wake_for(id, &open),
             Verdict::TakeOver(open) => self.take_over(id, &open),
@@ -276,7 +277,10 @@ impl Core {
                 seen.base
             ));
         }
-        t.state = DONE.into();
+        // A release goes on after its merge, unless the user stopped it meanwhile.
+        let publishes = t.release && t.state != STOPPED;
+        t.state = if publishes { WORKING } else { DONE }.into();
+        t.version_merged |= publishes;
         t.question = None;
         t.changed = bus::now();
         let mut result = t.result.take().unwrap_or_default();
@@ -297,6 +301,9 @@ impl Core {
         };
         self.save_tasks();
         self.record(if by_us { "user" } else { "rule" }, &agent, &project, &what);
+        if publishes {
+            self.wake_to_publish(id, &seen.base);
+        }
     }
 
     fn wake_for(&mut self, id: &str, open: &str) {

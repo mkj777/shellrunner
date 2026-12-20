@@ -85,7 +85,7 @@ impl Core {
     }
 
     /// Whether a connection is shellrunner's own window, told by its program file, or a paired phone.
-    fn is_app(&self, client: u64) -> bool {
+    pub(super) fn is_app(&self, client: u64) -> bool {
         let Some(c) = self.clients.get(&client) else {
             return false;
         };

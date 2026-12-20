@@ -42,7 +42,7 @@ impl Trouble {
 }
 
 /// The GitHub CLI; test builds may name a stand-in.
-fn gh() -> Command {
+pub(super) fn gh() -> Command {
     let fake = cfg!(debug_assertions)
         .then(|| std::env::var("SHELLRUNNER_GH").ok())
         .flatten();
@@ -53,7 +53,7 @@ fn gh() -> Command {
 }
 
 /// What `gh` prints, if it ends in time and succeeds.
-fn output(mut cmd: Command, within: Duration) -> Result<String, Trouble> {
+pub(super) fn output(mut cmd: Command, within: Duration) -> Result<String, Trouble> {
     use std::io::Read;
     let mut child = cmd
         .stdin(Stdio::null())

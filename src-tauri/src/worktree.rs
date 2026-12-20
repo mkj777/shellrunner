@@ -115,6 +115,23 @@ impl Git<'_> {
         head.strip_prefix("refs/remotes/origin/").map(str::to_owned)
     }
 
+    /// The default branch as last fetched from `origin`, or the local one without a remote.
+    fn default_ref(&self) -> Option<String> {
+        let names = self
+            .known_default()
+            .into_iter()
+            .chain(["main".to_string(), "master".to_string()]);
+        let remote = self.ask(&["remote", "get-url", "origin"]).is_some();
+        let prefix = if remote {
+            "refs/remotes/origin/"
+        } else {
+            "refs/heads/"
+        };
+        names
+            .map(|name| format!("{prefix}{name}"))
+            .find(|r| self.commit(r).is_some())
+    }
+
     fn start(&self, within: Duration) -> Result<Start, String> {
         let remote = self.ask(&["remote", "get-url", "origin"]).is_some();
         if remote {
@@ -175,6 +192,106 @@ impl Git<'_> {
             )),
         })
     }
+}
+
+/// How long `origin` may take when the answer is waited for by a chat.
+const NEWS_WITHIN: Duration = Duration::from_secs(12);
+/// How many times a worktree that is still in use is tried again.
+const REMOVE_TRIES: usize = 10;
+
+/// What is new on the default branch since its last release tag.
+pub struct News {
+    pub since: Option<String>,
+    pub subjects: Vec<String>,
+}
+
+/// Fetches `origin` with its tags if it answers in time, and lists what came since the last tag.
+pub fn news(folder: &str) -> News {
+    let git = Git { folder };
+    let until = Instant::now() + NEWS_WITHIN;
+    git.ask_until(&["fetch", "--quiet", "--tags", "origin"], until);
+    let default = git.default_ref().unwrap_or_else(|| "HEAD".into());
+    let since = git.ask(&["describe", "--tags", "--abbrev=0", &default]);
+    let range = match &since {
+        Some(tag) => format!("{tag}..{default}"),
+        None => default,
+    };
+    let subjects = git
+        .ask(&["log", "--no-merges", "--format=%s", "-n", "30", &range])
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    News { since, subjects }
+}
+
+/// Removes the worktree at `path` if everything in it is committed and `branch` and the checked
+/// out commit are merged: into the default branch, or as the head `merged` gives for a branch.
+/// Says why it stays otherwise. Deletes no branch.
+pub fn retire(
+    folder: &str,
+    path: &str,
+    branch: &str,
+    merged: impl Fn(&str) -> Vec<String>,
+) -> Result<(), &'static str> {
+    if !std::path::Path::new(path).is_dir() {
+        return Ok(());
+    }
+    let there = Git { folder: path };
+    match there.ask(&["status", "--porcelain"]) {
+        Some(changes) if changes.is_empty() => {}
+        Some(_) => return Err("it has uncommitted files"),
+        None => return Err("git could not read it"),
+    }
+    there.ask_until(
+        &["fetch", "--quiet", "origin"],
+        Instant::now() + ORIGIN_WITHIN,
+    );
+    let default = there.default_ref();
+    let current = there.ask(&["symbolic-ref", "--short", "-q", "HEAD"]);
+    let own = format!("refs/heads/{branch}");
+    let tips = [
+        there
+            .commit("HEAD")
+            .map(|c| (current.unwrap_or_else(|| branch.to_string()), c)),
+        there.commit(&own).map(|c| (branch.to_string(), c)),
+    ];
+    for (name, commit) in tips.into_iter().flatten() {
+        let inside = default.as_deref().is_some_and(|default| {
+            there
+                .run(&["merge-base", "--is-ancestor", &commit, default])
+                .is_ok_and(|o| o.status.success())
+        });
+        if !inside && !merged(&name).contains(&commit) {
+            return Err("its branch is not merged");
+        }
+    }
+    let git = Git { folder };
+    for _ in 0..REMOVE_TRIES {
+        if git
+            .run(&["worktree", "remove", path])
+            .is_ok_and(|o| o.status.success())
+        {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    Err("it is still in use")
+}
+
+/// Puts a removed worktree back where it was, on its branch; an empty folder if git cannot.
+pub fn restore(folder: &str, path: &str, branch: &str) -> Result<(), String> {
+    if std::path::Path::new(path).is_dir() {
+        return Ok(());
+    }
+    let git = Git { folder };
+    let added = git
+        .run(&["worktree", "add", path, branch])
+        .is_ok_and(|o| o.status.success());
+    if added {
+        return Ok(());
+    }
+    std::fs::create_dir_all(path).map_err(|e| format!("Its folder could not be made again: {e}"))
 }
 
 /// Adds a git worktree on a new branch next to the repository of `folder`; never touches an
@@ -360,6 +477,75 @@ mod tests {
         let start = Git { folder: &folder }.start(Duration::ZERO).unwrap();
         assert_eq!(start.base, "main");
         assert!(start.note.unwrap().contains("could not be fetched"));
+    }
+
+    #[test]
+    fn a_worktree_goes_only_when_it_is_clean_and_merged() {
+        let r = repos();
+        let folder = r.local.to_string_lossy().into_owned();
+        let made = added(&r, "task/x");
+        let path = Path::new(&made.path);
+        let none = |_: &str| Vec::new();
+        std::fs::write(path.join("new.txt"), "n").unwrap();
+        assert_eq!(
+            retire(&folder, &made.path, "task/x", none),
+            Err("it has uncommitted files")
+        );
+        git(path, &["add", "."]);
+        git(path, &["commit", "-q", "-m", "work"]);
+        assert_eq!(
+            retire(&folder, &made.path, "task/x", none),
+            Err("its branch is not merged")
+        );
+        let head = git(path, &["rev-parse", "HEAD"]);
+        let older = head.clone();
+        std::fs::write(path.join("new.txt"), "more").unwrap();
+        git(path, &["commit", "-q", "-am", "after the merge"]);
+        assert_eq!(
+            retire(&folder, &made.path, "task/x", |_| vec![older.clone()]),
+            Err("its branch is not merged")
+        );
+        let head = git(path, &["rev-parse", "HEAD"]);
+        assert_eq!(
+            retire(&folder, &made.path, "task/x", |_| vec![head.clone()]),
+            Ok(())
+        );
+        assert!(!path.exists());
+        assert!(!git(&r.local, &["branch", "--list", "task/x"]).is_empty());
+
+        restore(&folder, &made.path, "task/x").unwrap();
+        assert_eq!(git(path, &["rev-parse", "HEAD"]), head);
+        git(path, &["push", "-q", "origin", "task/x:main"]);
+        assert_eq!(retire(&folder, &made.path, "task/x", none), Ok(()));
+    }
+
+    #[test]
+    fn a_remote_never_fetched_proves_nothing_merged() {
+        let r = repos();
+        let folder = r.local.to_string_lossy().into_owned();
+        let made = added(&r, "task/x");
+        let path = Path::new(&made.path);
+        commit(path, "work");
+        git(&r.local, &["remote", "set-url", "origin", "nowhere"]);
+        git(&r.local, &["update-ref", "-d", "refs/remotes/origin/HEAD"]);
+        git(&r.local, &["update-ref", "-d", "refs/remotes/origin/main"]);
+        assert_eq!(
+            retire(&folder, &made.path, "task/x", |_| Vec::new()),
+            Err("its branch is not merged")
+        );
+    }
+
+    #[test]
+    fn what_is_new_starts_at_the_last_tag() {
+        let r = repos();
+        let folder = r.local.to_string_lossy().into_owned();
+        git(&r.other, &["tag", "v1.0.0"]);
+        git(&r.other, &["push", "-q", "origin", "v1.0.0"]);
+        commit(&r.other, "snooze mails");
+        git(&r.other, &["push", "-q", "origin", "main"]);
+        let new = news(&folder);
+        assert_eq!(new.since.as_deref(), Some("v1.0.0"));
+        assert_eq!(new.subjects, ["snooze mails"]);
     }
 
     #[test]
