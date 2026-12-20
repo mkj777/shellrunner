@@ -60,8 +60,9 @@ pnpm typecheck
 cargo fmt --check --manifest-path src-tauri/Cargo.toml
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml
-pnpm e2e
 ```
+
+The e2e tests (`pnpm e2e`) open shellrunner windows and run in CI; `SHELLRUNNER_E2E=1` runs them locally.
 
 ## Build
 

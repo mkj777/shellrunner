@@ -23,6 +23,7 @@ jobs:
       full: ${{ steps.plan.outputs.full }}
       extended: ${{ steps.plan.outputs.extended }}
       rust: ${{ steps.plan.outputs.rust }}
+      e2e: ${{ steps.plan.outputs.e2e }}
     steps:
       - id: plan
         shell: bash
@@ -37,6 +38,7 @@ jobs:
           full=false
           extended=false
           rust=true
+          e2e=true
           if [ "$EVENT" = workflow_dispatch ]; then
             full=true
             extended=true
@@ -47,12 +49,14 @@ jobs:
             files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename')
             if [ -z "$(echo "$files" | grep -vE '\.md$|^docs/')" ]; then code=false; fi
             if [ -z "$(echo "$files" | grep -v '\.md$' | grep -E '^src-tauri/|^\.github/workflows/ci\.yml$')" ]; then rust=false; fi
+            if [ -z "$(echo "$files" | grep -v '\.md$' | grep -E '^(src|src-tauri|e2e)/|^(package\.json|pnpm-lock\.yaml|playwright\.config\.ts|vite\.config\.ts|index\.html)$|^\.github/workflows/ci\.yml$')" ]; then e2e=false; fi
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "full=$full" >> "$GITHUB_OUTPUT"
           echo "extended=$extended" >> "$GITHUB_OUTPUT"
           echo "rust=$rust" >> "$GITHUB_OUTPUT"
-          echo "code=$code full=$full extended=$extended rust=$rust"
+          echo "e2e=$e2e" >> "$GITHUB_OUTPUT"
+          echo "code=$code full=$full extended=$extended rust=$rust e2e=$e2e"
 
   check:
     needs: plan
@@ -132,22 +136,51 @@ jobs:
       - run: cargo test
         working-directory: src-tauri
 
+  e2e:
+    needs: plan
+    if: needs.plan.outputs.e2e == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Open the debug port of the elevated window
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $key -Force | Out-Null
+          Set-ItemProperty $key -Name shellrunner.exe -Value '--remote-debugging-port=9333'
+      - run: pnpm ${{ needs.plan.outputs.extended == 'true' && 'e2e:full' || 'e2e' }}
+
   macos-gate:
     name: check (macos-latest)
-    needs: [plan, rust, full]
+    needs: [plan, rust, full, e2e]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Follows the host tests and the full run, green at once when neither was needed
+      - name: Follows the host tests, the e2e tests and the full run, green at once when none was needed
         env:
           PLAN: ${{ needs.plan.result }}
           RUST: ${{ needs.rust.result }}
           FULL: ${{ needs.full.result }}
+          E2E: ${{ needs.e2e.result }}
         run: |
-          echo "plan: $PLAN, rust: $RUST, full: $FULL"
+          echo "plan: $PLAN, rust: $RUST, full: $FULL, e2e: $E2E"
           [ "$PLAN" = success ]
           [ "$RUST" = success ] || [ "$RUST" = skipped ]
           [ "$FULL" = success ] || [ "$FULL" = skipped ]
+          [ "$E2E" = success ] || [ "$E2E" = skipped ]
 
   full:
     needs: plan
@@ -181,12 +214,3 @@ jobs:
       - run: pnpm build
       - run: cargo test ${{ needs.plan.outputs.extended == 'true' && '-- --include-ignored' || '' }}
         working-directory: src-tauri
-      - name: Open the debug port of the elevated window
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
-          New-Item $key -Force | Out-Null
-          Set-ItemProperty $key -Name shellrunner.exe -Value '--remote-debugging-port=9333'
-      - run: pnpm ${{ needs.plan.outputs.extended == 'true' && 'e2e:full' || 'e2e' }}
-        if: runner.os == 'Windows'
