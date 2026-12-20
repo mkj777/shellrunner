@@ -50,6 +50,7 @@ export class App {
     writeFileSync(join(this.home, ".codex", "auth.json"), JSON.stringify({ tokens: { access_token: "test", account_id: "test" } }));
     writeFileSync(join(this.bin, "codex.ps1"), 'Write-Host "FAKE CODEX $args in $env:CODEX_HOME"\n');
     writeFileSync(join(this.bin, "codex.cmd"), "@echo the real codex must never run in tests\r\n");
+    writeFileSync(join(this.bin, "gh.cmd"), "@echo the real gh must never run in tests 1>&2\r\n@exit /b 1\r\n");
     const claude = { five_hour: { utilization: 41, resets_at: "2099-01-01T00:00:00Z" }, seven_day: { utilization: 0, resets_at: "2099-01-05T00:00:00Z" } };
     const codex = {
       rate_limit: {
@@ -90,6 +91,7 @@ export class App {
     Object.assign(env, {
       SHELLRUNNER_DATA: join(this.root, "data"),
       SHELLRUNNER_HOME: this.home,
+      SHELLRUNNER_GH: join(this.bin, "gh.cmd"),
       SHELLRUNNER_NO_PROFILE: "1",
       NO_COLOR: "1",
       SHELLRUNNER_REMOTE_BIND: HOME,
@@ -220,6 +222,7 @@ export class Computer {
       SHELLRUNNER_REMOTE_BIND: PEER,
       SHELLRUNNER_PEERS: HOME,
       SHELLRUNNER_USAGE_URL: "http://127.0.0.1:9/usage",
+      SHELLRUNNER_TRUST_WINDOW: "1",
     });
     const endpoint = execFileSync(EXE, ["endpoint"], { env }).toString().trim();
     this.process = spawn(EXE, ["host"], { env, stdio: "ignore" });
