@@ -519,7 +519,7 @@ delete the release or turn it back into a draft; the previous one then counts as
 
 How a release runs: the version is raised in the release PR itself (`release/<version>`, in
 `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`), with no separate version PR.
-That PR runs the full CI (branch name `release/*`). After it is merged nothing runs on `main`; tag the
+That PR runs the full CI (branch name `release/*`). After it is merged CI runs once more on `main`; tag the
 merge commit `v<version>`. The tag only builds and publishes, no tests again; the publish job
 checks that the full CI was green for the tagged commit or the release PR's head (the second parent of the merge commit). The
 `testflight` job follows the published desktop release, so all three go out together; it is skipped
@@ -531,9 +531,8 @@ when the iPhone app did not change (see above).
 labels: a change of only `*.md` or `docs/` runs nothing heavy. Every push to a PR runs one fast job,
 `check (windows-latest)`: typecheck, `cargo fmt --check`, clippy and
 `cargo test --lib --bins`, with caches, and the script tests of `scripts/`. On every PR (also one of only docs) its step `Decisions are kept` runs `scripts/decisions.mjs` against the merge result GitHub builds: it fails and names the lines when a line of `docs/decisions.md` of the base branch is missing, apart from `[superseded YYYY-MM-DD] ` put after `- `, and it warns when `src` or `src-tauri` changed and `docs/decisions.md` did not; a new push cancels the older run. If a file in `src-tauri` (other than `*.md`) or `ci.yml` itself changed, the job `rust` runs all core `cargo test` on Windows and macOS next to it (and clippy on macOS), unless the full run does so anyway. If a file of the window, the host or the e2e tests changed (`src`, `src-tauri`, `e2e`, the package and build files, `ci.yml`), the job `e2e` runs `pnpm e2e` on Windows next to them (`pnpm e2e:full` with the extended tier). The full run (job `full`
-on Windows and macOS: all core `cargo test`, the frontend `pnpm build`, clippy on macOS only, since `check (windows-latest)` of the same run already covers typecheck, fmt and clippy there; no `tauri build`, the tag builds the release apps; plus the iOS checks in `ios.yml`) starts only for
-a branch `release/*`, with the label `release` or `full-ci`, or by `workflow_dispatch`. The full run covers the core tier only; the extended tier joins it only with the label `full-ci` or by `workflow_dispatch`. Nothing
-runs after a merge to `main`. Two checks are required: `check (windows-latest)` and `check (macos-latest)`, which follows `rust` on both systems, `e2e` and the full run (green at once when neither was needed, red when one of them or `plan` fails, so a release PR cannot merge on a failed full run). Tests that fail without a code change do not belong in the fast job.
+on Windows and macOS: all core `cargo test`, the frontend `pnpm build`, clippy on macOS only, since `check (windows-latest)` of the same run already covers typecheck, fmt and clippy there; no `tauri build`, the tag builds the release apps) starts only for
+a branch `release/*`, with the label `release` or `full-ci`, or by `workflow_dispatch`. The full run covers the core tier only; the extended tier joins it only with the label `full-ci` or by `workflow_dispatch`. After a merge to `main` the same jobs as on a PR with code changes run once more; only these runs save the Rust caches of `ci.yml`, which the PRs then restore (`save-if`), and `rust` and `full` share one (`shared-key: tests`). `rust` and `full` run the Rust tests with `cargo nextest`, so the test files run in parallel. The iOS checks in `ios.yml` run on a PR that changes `ios/` or `ios.yml`, and by `workflow_dispatch`. Two checks are required: `check (windows-latest)` and `check (macos-latest)`, which follows `rust` on both systems, `e2e` and the full run (green at once when neither was needed, red when one of them or `plan` fails, so a release PR cannot merge on a failed full run). Tests that fail without a code change do not belong in the fast job.
 
 ## Permissions
 

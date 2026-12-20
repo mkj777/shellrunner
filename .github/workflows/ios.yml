@@ -2,7 +2,10 @@ name: iOS
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
   workflow_dispatch:
 
 permissions:
@@ -14,11 +17,6 @@ concurrency:
 
 jobs:
   check:
-    if: >-
-      github.event_name == 'workflow_dispatch'
-      || startsWith(github.head_ref, 'release/')
-      || contains(github.event.pull_request.labels.*.name, 'release')
-      || contains(github.event.pull_request.labels.*.name, 'full-ci')
     runs-on: xcode-27
     timeout-minutes: 40
     steps:
