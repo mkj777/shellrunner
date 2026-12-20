@@ -119,7 +119,7 @@ fn of_config(config: &str) -> Option<String> {
     first
 }
 
-fn of_url(url: &str) -> Option<String> {
+pub(crate) fn of_url(url: &str) -> Option<String> {
     let (host, path) = match url.split_once("://") {
         Some((_, rest)) => rest.split_once('/')?,
         None => url.split_once(':')?,
