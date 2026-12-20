@@ -4,7 +4,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::time::{Duration, Instant};
 
-use super::approvals::{same, text, Approval, BLOCKED, PROMPT};
+use super::approvals::{command_text, same, text, Approval, BLOCKED, PROMPT};
 use super::Core;
 use crate::{bus, levels};
 
@@ -347,7 +347,7 @@ impl Core {
         let cwd = p["cwd"].as_str().unwrap_or("");
         let session = p["session"].as_str();
         let steered = self.steered(&tab);
-        if steered && command.is_some_and(|c| levels::gated_in(c, cwd, None).is_some()) {
+        if steered && command.is_some_and(|c| levels::gated_in(c, cwd, None, tool).is_some()) {
             return none;
         }
         let call = call_of(tool, input, cwd);
@@ -383,15 +383,16 @@ impl Core {
         let Some(command) = command.filter(|_| !steered && besides(tool, input).is_none()) else {
             return none;
         };
+        let command = command_text(&json!(command));
         let asked = self.approvals.list.iter_mut().find(|a| {
             a.agent == tab
                 && a.kind.is_empty()
                 && a.state == "approved"
-                && a.commands.iter().any(|c| same(c, command))
-                && !a.used.iter().any(|c| same(c, command))
+                && a.commands.iter().any(|c| same(c, &command))
+                && !a.used.iter().any(|c| same(c, &command))
         });
         if let Some(a) = asked {
-            a.used.push(command.into());
+            a.used.push(command);
             a.seen.push(ran);
             if a.commands.iter().all(|c| a.used.iter().any(|u| same(u, c))) {
                 a.state = "done".into();
