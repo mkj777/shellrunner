@@ -233,8 +233,7 @@ fn branches(dir: &Path) -> (Option<String>, Option<String>) {
 
 /// The settings that let a push write something else than the branch it names, lowercase.
 fn push_settings(dir: &Path) -> Vec<(String, String)> {
-    const KEYS: &str =
-        r"^(push\.(default|followtags)|remote\..*\.(push|mirror)|branch\..*\.merge)$";
+    const KEYS: &str = r"^(push\.(default|followtags|recursesubmodules)|submodule\.recurse|remote\..*\.(push|mirror)|branch\..*\.merge)$";
     crate::agent_cli::git(&dir.to_string_lossy(), &["config", "--get-regexp", KEYS])
         .unwrap_or_default()
         .to_ascii_lowercase()
@@ -272,6 +271,8 @@ struct Push<'a> {
     does: Vec<Does>,
     /// An option git push does not have, or a short one nobody knows.
     unknown: bool,
+    /// It says that no submodule is pushed along, whatever the settings say.
+    alone: bool,
     /// The remote and then the branches.
     named: Vec<&'a str>,
 }
@@ -304,7 +305,8 @@ impl<'a> Push<'a> {
                 value = given.is_none() && found.iter().any(takes);
                 if found.contains(&Does::Submodules) {
                     let given = given.or_else(|| words.clone().next().copied());
-                    push.unknown |= !matches!(given, Some("check" | "no"));
+                    push.alone = matches!(given, Some("check" | "no"));
+                    push.unknown |= !push.alone;
                 }
                 push.does.extend(found);
             } else if let Some(letters) = w.strip_prefix('-').filter(|l| !l.is_empty()) {
@@ -379,6 +381,16 @@ fn gated_target(
         .any(|(k, v)| (k.ends_with(".mirror") || k == "push.followtags") && is(v))
     {
         return elsewhere();
+    }
+    let along = |(k, v): &(String, String)| match k.as_str() {
+        "push.recursesubmodules" => v != "check" && is(v),
+        k => k == "submodule.recurse" && is(v),
+    };
+    if !push.alone && settings.iter().any(along) {
+        return Some(
+            "git push that the git settings let push submodules too (--recurse-submodules=no does not)"
+                .into(),
+        );
     }
     let mode = settings.iter().rev().find(|(k, _)| k == "push.default");
     let upstream = mode.is_some_and(|(_, v)| matches!(v.as_str(), "upstream" | "tracking"));
@@ -1325,9 +1337,16 @@ impl Scan<'_> {
             let found = match program(&words[0]) {
                 "git" => {
                     let sets = |w: &String| {
-                        ["push.", "remote.", "branch.", "url.", "include"]
-                            .iter()
-                            .any(|s| w.starts_with(s))
+                        [
+                            "push.",
+                            "remote.",
+                            "branch.",
+                            "url.",
+                            "include",
+                            "submodule.",
+                        ]
+                        .iter()
+                        .any(|s| w.starts_with(s))
                     };
                     let found = here.git(words, exact, &mut switched, starts);
                     redirected |= words.iter().any(|w| w == "config") && words.iter().any(sets);
@@ -2652,6 +2671,22 @@ mod tests {
         f.git(&["config", "push.followTags", "true"]);
         f.holds(&["git push", "git push origin feat/x"]);
         f.git(&["config", "push.followTags", "false"]);
+        for (key, value) in [
+            ("push.recurseSubmodules", "on-demand"),
+            ("push.recurseSubmodules", "only"),
+            ("submodule.recurse", "true"),
+        ] {
+            f.git(&["config", key, value]);
+            f.holds(&["git push", "git push origin feat/x"]);
+            f.passes(&[
+                "git push --recurse-submodules=no",
+                "git push --recurse-submodules check origin feat/x",
+            ]);
+            f.git(&["config", "--unset", key]);
+        }
+        f.git(&["config", "push.recurseSubmodules", "check"]);
+        f.passes(&["git push"]);
+        f.holds(&["git config submodule.recurse true; git push"]);
         f.git(&["config", "remote.origin.push", "HEAD:main"]);
         f.holds(&["git push", "git push origin feat/x"]);
         f.git(&["config", "--unset", "remote.origin.push"]);
