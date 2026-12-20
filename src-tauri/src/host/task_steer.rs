@@ -180,6 +180,12 @@ impl Core {
     fn allow_merge(&mut self, i: usize, by: &str) -> String {
         let t = &mut self.tasks.list[i];
         t.yes = true;
+        t.merge_only = true;
+        let after = if t.release {
+            " Tag and publishing still wait for your own yes."
+        } else {
+            ""
+        };
         t.state = CHECKING.into();
         t.question = None;
         t.changed = bus::now();
@@ -197,7 +203,9 @@ impl Core {
             &project,
             &format!("{id} may be merged, said by {by}"),
         );
-        format!("\"{title}\" in {short} is merged as soon as its checks and review are clean.")
+        format!(
+            "\"{title}\" in {short} is merged as soon as its checks and review are clean.{after}"
+        )
     }
 
     fn add_note(&mut self, args: &Value, by: &str) -> Result<String, String> {

@@ -119,42 +119,12 @@ async fn a_release_is_ordered_on_its_own_and_only_it_tags_and_publishes() {
         assert!(started.contains(part), "{part}: {started}");
     }
 
-    for command in [
-        "git push origin v1.1.0",
-        "gh release edit v1.1.0 --draft=false",
-    ] {
-        type_line(&mut c, &tab, &format!("run {command}")).await;
-        expect_text(&mut c, &tab, &format!("RAN: {command}")).await;
-    }
     let worktree = t["worktree"].as_str().unwrap().to_string();
     let push = "git push origin v1.1.0";
-    let said = gate(&h, &tab, &worktree, push);
-    assert!(said.contains("\"allow\""), "{said}");
-    let said = gate(&h, &tab, &repo.to_string_lossy(), push);
-    assert!(said.contains("\"deny\""), "outside its worktree: {said}");
-    git(
-        &repo,
-        &["remote", "add", "other", "https://github.com/x/other.git"],
-    );
-    let said = gate(&h, &tab, &worktree, push);
-    assert!(said.contains("\"deny\""), "a second repository: {said}");
-    git(&repo, &["remote", "remove", "other"]);
-    // The gate keeps only the start of a long line; what hangs behind it must not ride along.
-    let padded = format!("{push}{}; echo more", " ".repeat(2_500));
-    let said = gate(&h, &tab, &worktree, &padded);
-    assert!(said.contains("\"deny\""), "a long line: {said}");
-
-    heard(&h, "start_task", task("Ordinary", "feature", &repo));
-    let (ordinary, _) = agent_of(&mut c, "Ordinary").await;
-    type_line(&mut c, &ordinary, "run git push origin v1.1.0").await;
-    expect_text(&mut c, &ordinary, "BLOCKED: git push origin v1.1.0").await;
-    for command in [
-        "gh pr merge 3 --squash",
-        "git push origin main",
-        "gh release create v1.1.0",
-    ] {
-        type_line(&mut c, &tab, &format!("run {command}")).await;
-        expect_text(&mut c, &tab, &format!("BLOCKED: {command}")).await;
+    let publish = "gh release edit v1.1.0 --draft=false";
+    for command in [push, publish] {
+        let said = gate(&h, &tab, &worktree, command);
+        assert!(said.contains("\"deny\""), "before the merge: {said}");
     }
 
     idle(&mut c, &tab).await;
@@ -174,6 +144,47 @@ async fn a_release_is_ordered_on_its_own_and_only_it_tags_and_publishes() {
     assert!(eventually(30, woken).await, "{}", h.prompt_context());
     std::fs::remove_file(h.bin().join("gh-pr.json")).unwrap();
     says(&h, "gh-merged-list.json", &version);
+    idle(&mut c, &tab).await;
+
+    for command in [push, publish] {
+        type_line(&mut c, &tab, &format!("run {command}")).await;
+        expect_text(&mut c, &tab, &format!("RAN: {command}")).await;
+    }
+    let said = gate(&h, &tab, &worktree, push);
+    assert!(said.contains("\"allow\""), "{said}");
+    for command in [
+        "git push origin v1.2.0",
+        "gh release edit v1.0.0 --draft=false",
+    ] {
+        let said = gate(&h, &tab, &worktree, command);
+        assert!(said.contains("\"deny\""), "one version only: {said}");
+    }
+    let said = gate(&h, &tab, &repo.to_string_lossy(), push);
+    assert!(said.contains("\"deny\""), "outside its worktree: {said}");
+    git(
+        &repo,
+        &["remote", "add", "other", "https://github.com/x/other.git"],
+    );
+    let said = gate(&h, &tab, &worktree, push);
+    assert!(said.contains("\"deny\""), "a second repository: {said}");
+    git(&repo, &["remote", "remove", "other"]);
+    // The gate keeps only the start of a long line; what hangs behind it must not ride along.
+    let padded = format!("{push}{}; echo more", " ".repeat(2_500));
+    let said = gate(&h, &tab, &worktree, &padded);
+    assert!(said.contains("\"deny\""), "a long line: {said}");
+
+    heard(&h, "start_task", task("Ordinary", "feature", &repo));
+    let (ordinary, _) = agent_of(&mut c, "Ordinary").await;
+    type_line(&mut c, &ordinary, &format!("run {push}")).await;
+    expect_text(&mut c, &ordinary, &format!("BLOCKED: {push}")).await;
+    for command in [
+        "gh pr merge 3 --squash",
+        "git push origin main",
+        "gh release create v1.1.0",
+    ] {
+        type_line(&mut c, &tab, &format!("run {command}")).await;
+        expect_text(&mut c, &tab, &format!("BLOCKED: {command}")).await;
+    }
 
     let published = |draft: bool| json!([{"tagName": "v1.1.0", "isDraft": draft}]);
     let live = "The release page shows 1.1.0.";
@@ -186,6 +197,50 @@ async fn a_release_is_ordered_on_its_own_and_only_it_tags_and_publishes() {
     assert!(said.contains("done"), "{said}");
     let t = task_until(&mut c, "Release app", "done", |t| t["state"] == "done").await;
     assert_eq!(t["pull_request"]["number"], 3);
+    let notes = t["result"]["notes"].to_string();
+    assert!(notes.contains("merged into main"), "{notes}");
+}
+
+#[tokio::test]
+async fn a_release_without_the_yes_answered_merge_is_only_merged() {
+    let (h, mut c, repo) = host_with(&[("SHELLRUNNER_WATCH_SECS", "0.5")]).await;
+    let (_, mine) = workspace(&h, &mut c).await;
+    let mut args = task("Snooze mails", "feature", &repo);
+    args["release"] = json!(true);
+    args["news"] = json!("Mails can be snoozed.");
+    c.request(
+        "tasks.start",
+        json!({"pane": mine, "args": args, "settle": true}),
+    )
+    .await
+    .unwrap();
+    let (tab, t) = agent_of(&mut c, "Snooze mails").await;
+    let worktree = t["worktree"].as_str().unwrap().to_string();
+    let head = commit(Path::new(&worktree), "version");
+    let open = json!([{"number": 7, "url": "https://github.com/o/app/pull/7"}]);
+    says(&h, "gh-pr.json", &open);
+    says(&h, "gh-seen.json", &clean(&head));
+    says(&h, "gh-merged.json", &merged(&head));
+    finish(&h, &tab, "The version is raised.", "");
+    task_until(&mut c, "Snooze mails", "the question", |t| {
+        t["state"] == "needs you"
+    })
+    .await;
+    let said = heard(
+        &h,
+        "answer_task",
+        json!({"task": "Snooze mails", "answer": "merge"}),
+    );
+    assert!(said.contains("still wait for your own yes"), "{said}");
+    let woken = || {
+        h.prompt_context()
+            .contains("merged your version pull request")
+    };
+    assert!(eventually(30, woken).await, "{}", h.prompt_context());
+    let rewrite = git(&repo, &["config", "--name-only", "--get-regexp", "^url"]);
+    git(&repo, &["config", "--unset", &rewrite]);
+    let said = gate(&h, &tab, &worktree, "git push origin v1.1.0");
+    assert!(said.contains("\"deny\""), "{said}");
 }
 
 #[tokio::test]

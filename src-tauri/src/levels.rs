@@ -238,23 +238,22 @@ fn version_tag(w: &str) -> bool {
             .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// Whether the line is exactly one step of a release: pushing one version tag, or publishing the
-/// drafted release of one.
-pub fn release_step(command: &str) -> bool {
+/// The version tag of a line that is exactly one step of a release: pushing one version tag, or
+/// publishing the drafted release of one.
+pub fn release_step(command: &str) -> Option<&str> {
     // The line as the shell gets it: short, printable ASCII, nothing that joins or rewrites it.
     let plain = command.len() <= 200 && command.bytes().all(|b| (b' '..=b'~').contains(&b));
     if !plain || has_variables(command) || command.contains([';', '&', '|', '\'', '"', '#', '^']) {
-        return false;
+        return None;
     }
     let words: Vec<&str> = command.split(' ').filter(|w| !w.is_empty()).collect();
-    match words.as_slice() {
-        ["git", "push", "origin", tag] => {
-            version_tag(tag.strip_prefix("refs/tags/").unwrap_or(tag))
-        }
+    let tag = match words.as_slice() {
+        ["git", "push", "origin", tag] => tag.strip_prefix("refs/tags/").unwrap_or(tag),
         ["gh", "release", "edit", tag, "--draft=false"]
-        | ["gh", "release", "edit", tag, "--draft=false", "--latest"] => version_tag(tag),
-        _ => false,
-    }
+        | ["gh", "release", "edit", tag, "--draft=false", "--latest"] => tag,
+        _ => return None,
+    };
+    version_tag(tag).then_some(tag)
 }
 
 /// Whether a `git push` publishes a tag, deletes a remote branch or writes to the main branch.
@@ -793,7 +792,7 @@ mod tests {
             "gh release edit v0.7.0 --draft=false",
             "gh release edit v0.7.0 --draft=false --latest",
         ] {
-            assert!(release_step(cmd), "{cmd}");
+            assert!(release_step(cmd).is_some(), "{cmd}");
         }
         for cmd in [
             "gh pr merge 7",
@@ -819,10 +818,10 @@ mod tests {
             "git push origin v1.0.0\rmore",
             "git push origin v1.0.0\u{a0}more",
         ] {
-            assert!(!release_step(cmd), "{cmd}");
+            assert!(release_step(cmd).is_none(), "{cmd}");
         }
         let long = format!("git push origin v1.0.0{}", " ".repeat(200));
-        assert!(!release_step(&long));
+        assert!(release_step(&long).is_none());
     }
 
     #[test]

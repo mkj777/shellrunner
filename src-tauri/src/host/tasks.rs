@@ -166,6 +166,12 @@ pub struct Task {
     pub keep_worktree: bool,
     /// The Claude desktop app heard that it is over.
     pub told: bool,
+    /// Whether the version pull request of a release is in.
+    pub version_merged: bool,
+    /// The one version tag a release was let push and publish.
+    pub version: Option<String>,
+    /// The user allowed the merge afterwards, which is no yes to tag or publish.
+    pub merge_only: bool,
     pub watch: Watch,
     /// A stronger model took the task over after two reviews in a row with a blocker.
     pub took_over: bool,
@@ -178,6 +184,11 @@ pub struct Task {
 impl Task {
     pub(super) fn open(&self) -> bool {
         !matches!(self.state.as_str(), DONE | STOPPED)
+    }
+
+    /// Whether the user ordered this release, so that tag and publishing need no other yes.
+    pub(super) fn may_publish(&self) -> bool {
+        self.release && self.yes && !self.merge_only
     }
 
     pub(super) fn note_takeover(&mut self) {
@@ -245,10 +256,10 @@ fn rules(t: &Task, level: u8) -> String {
 }
 
 fn release_rules(t: &Task) -> String {
-    let yes = if t.yes {
+    let yes = if t.may_publish() {
         "The task is the user's yes to this release. shellrunner merges that pull request itself and \
-         lets exactly these lines pass without another yes; run each on its own in this folder with \
-         nothing added: `git push origin <version tag>` and \
+         then lets exactly these lines pass without another yes, for one version tag; run each on \
+         its own in this folder with nothing added: `git push origin <version tag>` and \
          `gh release edit <version tag> --draft=false`."
     } else {
         "This task carries no yes of the user: ask with request_approval before the version tag and \

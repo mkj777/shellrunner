@@ -280,6 +280,7 @@ impl Core {
         // A release goes on after its merge, unless the user stopped it meanwhile.
         let publishes = t.release && t.state != STOPPED;
         t.state = if publishes { WORKING } else { DONE }.into();
+        t.version_merged |= publishes;
         t.question = None;
         t.changed = bus::now();
         let mut result = t.result.take().unwrap_or_default();

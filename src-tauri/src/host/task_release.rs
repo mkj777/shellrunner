@@ -181,15 +181,16 @@ impl Core {
         });
     }
 
-    /// A release task that carries the user's yes merges, tags and publishes in its repository
-    /// without another one; only those exact lines, in its own worktree.
+    /// A release task that carries the user's yes may, once its version pull request is in, push
+    /// one version tag and publish its release without another yes; only those exact lines, in its
+    /// own worktree.
     pub(super) fn release_allows(&mut self, tab: &str, command: &str, cwd: &str) -> Option<Value> {
-        if !levels::release_step(command) {
-            return None;
-        }
+        let tag = levels::release_step(command)?;
         let task = self.task_of(tab)?;
-        let ordered = task.release && task.yes;
-        if !ordered || !matches!(task.state.as_str(), WORKING | NEEDS_YOU) {
+        let due = task.may_publish()
+            && task.version_merged
+            && task.version.as_deref().is_none_or(|v| v == tag);
+        if !due || !matches!(task.state.as_str(), WORKING | NEEDS_YOU) {
             return None;
         }
         let grant = self.layout.tabs.get(tab)?.grant.as_ref()?;
@@ -202,6 +203,8 @@ impl Core {
             return None;
         }
         let (id, project) = (task.id.clone(), task.project.clone());
+        self.task_mut(&id)?.version = Some(tag.to_string());
+        self.save_tasks();
         self.record(
             "user",
             tab,
@@ -250,6 +253,11 @@ impl Core {
         let done = self.hand_in(&task.id, outcome, None, None)?;
         if let Some(t) = self.task_mut(&task.id) {
             t.pull_request = merged.or_else(|| task.pull_request.clone());
+            // What was noted at the merge of the version pull request stays in the result.
+            if let (Some(result), Some(before)) = (t.result.as_mut(), task.result.as_ref()) {
+                result.minor = before.minor.clone();
+                result.notes = before.notes.clone();
+            }
             self.save_tasks();
         }
         Ok(done)
