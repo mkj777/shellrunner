@@ -5,10 +5,12 @@ mod brief;
 mod chats;
 mod chef;
 mod desktop;
+mod github;
 mod group;
 mod handoff;
 mod hold;
 mod inbox;
+mod merges;
 mod others;
 mod peers;
 pub(crate) use peers::system_name;
@@ -1005,6 +1007,8 @@ impl Core {
             Some("terminals are running")
         } else if !self.asleep.is_empty() {
             Some("agents are asleep and can be messaged")
+        } else if self.watches_pull_requests() {
+            Some("a task waits for its pull request")
         } else if self.settings.remote {
             Some("remote control is on")
         } else if !self.devices.group.me.is_empty() {
@@ -1047,6 +1051,9 @@ impl Core {
         self.deliver_held();
         if self.ticks.is_multiple_of(10) {
             self.expire_prompts();
+        }
+        if self.ticks.is_multiple_of(10) {
+            self.watch_pull_requests();
         }
         if self.ticks.is_multiple_of(50) {
             self.start_waiting_tasks();
