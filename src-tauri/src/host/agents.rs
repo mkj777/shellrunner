@@ -278,12 +278,10 @@ impl Core {
         self.state_dirty = true;
         let kind = pane.kind.as_deref().unwrap_or("claude");
         let (codex, claude) = (kind == "codex", kind == "claude");
-        let asks = pane.asks.clone();
         if pane.status == "ended" {
             if self.layout.tabs.get(tab).is_some_and(|t| t.agent.is_some()) {
                 term.agent_ends_at = Some(now + 3.0);
             }
-            self.notify_subs(tab, &before, "ended", None);
             return;
         }
         term.agent_ends_at = None;
@@ -316,7 +314,6 @@ impl Core {
             t.agent = Some(agent);
             self.changed();
         }
-        self.notify_subs(tab, &before, &pane.status, asks.as_deref());
         self.task_turn(tab, &before, &pane.status);
         let name = agent_name(kind);
         if before == "working" && pane.status == "asking" {

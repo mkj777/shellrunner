@@ -165,18 +165,19 @@ function RemoveSetup() {
   );
 }
 
-/** What waits for the user, the Claude desktop app, the steered agents and what was decided. */
+/** What waits for the user, the Claude desktop app, the agents started for the user and what was decided. */
 export function AgentSettings() {
   const { host } = useApp();
   const [setup, setSetup] = useState<SetupStatus | null>(null);
   useEffect(() => {
     call<SetupStatus>("setup.status").then(setSetup, () => {});
   }, [host?.settings.consented]);
-  if (!host?.chef) return null;
-  const chef = host.chef;
-  const open = chef.approvals.filter((a) => a.state === "open");
+  if (!host) return null;
+  const approvals = host.approvals ?? [];
+  const record = host.record ?? [];
+  const open = approvals.filter((a) => a.state === "open");
   const atOnce = open.filter((a) => a.kind !== "blocked");
-  const decided = chef.approvals.filter((a) => a.state !== "open").slice(0, 8);
+  const decided = approvals.filter((a) => a.state !== "open").slice(0, 8);
   const steered = Object.entries(host.tabs).filter(([, t]) => t.level && !t.peer);
   return (
     <>
@@ -205,12 +206,12 @@ export function AgentSettings() {
       <DesktopRow />
 
       {steered.length > 0 && (
-        <section data-steered className="mt-5">
-          <SectionLabel className="mb-1">Steered agents</SectionLabel>
+        <section data-started className="mt-5">
+          <SectionLabel className="mb-1">Started agents</SectionLabel>
           <div className="divide-y divide-line border-t border-line">
             {steered.map(([id, t]) => (
               <SettingRow key={id} title={t.label} hint={t.task ?? undefined}>
-                <Select label={`Level of ${t.label}`} value={t.level ?? 2} options={LEVELS} onChange={(level) => call("chef.level", { tab: id, level }).catch(failed)} />
+                <Select label={`Level of ${t.label}`} value={t.level ?? 2} options={LEVELS} onChange={(level) => call("agents.level", { tab: id, level }).catch(failed)} />
               </SettingRow>
             ))}
           </div>
@@ -219,7 +220,7 @@ export function AgentSettings() {
 
       <McpSettings />
 
-      {(decided.length > 0 || chef.record.length > 0) && (
+      {(decided.length > 0 || record.length > 0) && (
         <section data-record className="mt-5">
           <SectionLabel className="mb-1">Record</SectionLabel>
           <ul className="m-0 list-none divide-y divide-line border-t border-line p-0 text-sm">
@@ -230,7 +231,7 @@ export function AgentSettings() {
                 <span className="shrink-0 text-ink-muted">{DECIDED[a.state]}</span>
               </li>
             ))}
-            {[...chef.record]
+            {[...record]
               .reverse()
               .slice(0, 20)
               .map((e, i) => (

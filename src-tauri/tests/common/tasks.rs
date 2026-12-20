@@ -87,14 +87,7 @@ pub fn prepared(h: &Host) -> PathBuf {
         remote.to_string_lossy().replace('\\', "/")
     );
     git(&repo, &["config", &here, ON_GITHUB]);
-    // The temporary folder may come as a short name (`RUNNER~1`), which a terminal spells out.
-    let long = h.work().canonicalize().unwrap();
-    let [key, long] = [h.work(), long].map(|p| {
-        let p = p.to_string_lossy().replace('\\', "/");
-        p.trim_start_matches("//?/").to_string()
-    });
-    let yes = json!({"hasTrustDialogAccepted": true});
-    let trusted = json!({"projects": {key: yes, long: yes}});
+    let trusted = json!({ "projects": trusted_work(h) });
     std::fs::write(h.home().join(".claude/.claude.json"), trusted.to_string()).unwrap();
     std::fs::write(h.home().join(".claude.json"), trusted.to_string()).unwrap();
     std::fs::write(h.bin().join("gh.cmd"), GH.replace('\n', "\r\n")).unwrap();
@@ -185,27 +178,6 @@ pub async fn handed_out(h: &Host, c: &mut Client, title: &str, kind: &str, repo:
     let tab = t["agent"].as_str().unwrap().to_string();
     idle(c, &tab).await;
     tab
-}
-
-/// The turn in which an agent verifies on high effort; it goes on until this is dropped.
-pub struct Verifying(PathBuf);
-
-impl Drop for Verifying {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
-/// Ends the turn of an agent whose first hand-in was refused and waits until it verifies.
-pub async fn verifies(h: &Host, c: &mut Client, tab: &str, refused: &str) -> Verifying {
-    assert!(refused.contains("Not handed in yet"), "{refused}");
-    let holds = h.home().join("fake-claude-verifies");
-    std::fs::write(&holds, "").unwrap();
-    let turn = Verifying(holds);
-    type_line(c, tab, "work a").await;
-    expect_text(c, tab, "GOT: /effort high").await;
-    expect_text(c, tab, "VERIFYING").await;
-    turn
 }
 
 pub fn args_of(h: &Host, tab: &str) -> Vec<String> {

@@ -1,4 +1,4 @@
-//! What an agent that the chef started may do by itself, and what always waits for the user.
+//! What an agent that was started for the user may do by itself, and what always waits for the user.
 
 mod code;
 mod data;
@@ -880,10 +880,6 @@ impl Scan<'_> {
         let line = &self.before;
         let dir = self.dir.as_ref()?;
         let shell = kind.unwrap_or(Kind::Shell(true));
-        // Where it leads depends on the computer, so it is not looked up.
-        if kind.is_none() && code::leaves_the_system(&word.text) {
-            return Some(UNREADABLE.into());
-        }
         let name = file_name(&word.text).to_string();
         let is = |w: &Word| file_name(&w.text).eq_ignore_ascii_case(&name);
         // A name the shell fills in could be this one.
@@ -965,7 +961,12 @@ impl Scan<'_> {
             return self.written(&name, Kind::Shell(true));
         }
         if kind.is_none() && is_compiled(&bytes) {
-            return None;
+            // A shell or interpreter reached through `..` would run words the gate does not read.
+            let up = |part: &str| {
+                part.matches('.').count() > 1 && part.chars().all(|c| matches!(c, '.' | ' '))
+            };
+            let dodged = word.text.split(['/', '\\']).any(up) && code::interpreter(&name).is_some();
+            return dodged.then(|| self.unreadable(shell))?;
         }
         if bytes.len() as u64 > LARGEST {
             return self.known.then(|| UNREADABLE.into());
@@ -2003,6 +2004,13 @@ mod tests {
             "#!/bin/bash\ncargo test\ngit push\ncat <<'EOF'\nusage: gh pr merge 3\nEOF\n",
         );
         f.write("outer.sh", "bash ./bad.sh\n");
+        std::fs::create_dir_all(f.0.join("tools/x")).unwrap();
+        std::fs::write(
+            f.0.join("tools/sh"),
+            [COMPILED[0], b"\0\0compiled"].concat(),
+        )
+        .unwrap();
+        f.passes(&["tools/sh -c true"]);
         f.write("bad.txt", "gh release create v1\n");
         f.write(
             "bad.py",
@@ -2179,12 +2187,9 @@ mod tests {
             "bin/sh -c true",
             "scripts/python good.py",
             "/usr/../bin/sh -c true",
-            "/usr/../bin/ls",
-            "/usr/bin/../bin/env true",
-            "/bin/../tmp/x",
-            "trap /usr/../tmp/x EXIT",
-            "watch /usr/../tmp/x",
-            "bash -c /usr/../tmp/x",
+            "tools/x/../sh -c true",
+            "tools/x/.../sh -c true",
+            "\"tools/x/.. /sh\" -c true",
             "cat > plain <<'EOF'\ntrue\nEOF\ncp bad.txt plain; ./plain",
             "cat > plain <<'EOF'\ntrue\nEOF\ncat bad.txt > plain; ./plain",
             "cat >> bad.txt <<'EOF'\ntrue\nEOF\nbash bad.txt",

@@ -61,10 +61,12 @@ export interface Tab {
   /** Until when a prompt waits for the limit to end, in seconds. */
   held?: number | null;
   closeAsked?: number | null;
+  /** Other tabs the same caller asked to close at about the same time: one question for all. */
+  closeWith?: string[];
   sleepAsked?: number | null;
   /** The workspace of the agent that started it. */
   startedBy?: string | null;
-  /** For an agent the chef steers: 1 read, 2 build. */
+  /** For an agent another agent or a task started: 1 read, 2 build. */
   level?: number | null;
   task?: string | null;
   size: [number, number] | null;
@@ -95,8 +97,6 @@ export interface Workspace {
   peer?: string;
   /** The task whose agent runs in it; such a workspace is not listed with the others. */
   task?: string | null;
-  /** The chef runs in it. */
-  chef?: boolean;
 }
 
 export interface TaskRow {
@@ -195,21 +195,13 @@ export interface Approval {
   note: string | null;
 }
 
-export interface ChefEntry {
+export interface RecordEntry {
   at: number;
-  by: "user" | "chef" | "rule";
+  /** `chef` only in records of earlier versions. */
+  by: "user" | "rule" | "chef";
   agent: string;
   project: string;
   what: string;
-}
-
-export interface Chef {
-  on: boolean;
-  tab: string | null;
-  /** On, and an agent runs in the chosen terminal. */
-  active: boolean;
-  record: ChefEntry[];
-  approvals: Approval[];
 }
 
 export interface State {
@@ -221,7 +213,8 @@ export interface State {
   forecast: Forecast | null;
   remote: { enabled: boolean; address: string | null; error: string | null };
   settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; leanMcp: boolean; sharedMcp: string[]; mainAccount: string; reserve: number };
-  chef?: Chef;
+  approvals?: Approval[];
+  record?: RecordEntry[];
   tasks: TaskRow[];
   home: string;
   /** The name of this computer. */

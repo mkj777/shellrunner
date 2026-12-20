@@ -7,8 +7,6 @@ public struct Workspace: Decodable, Equatable, Sendable, Identifiable {
     public var waiting: Int
     public var busy: Bool
     public var repos: [String]?
-    /// Whether the computer's chef session runs in it.
-    public var chef: Bool?
     /// When it was last worked in, in seconds.
     public var used: Double?
     var root: Node
@@ -89,8 +87,30 @@ public struct Snapshot: Decodable, Equatable, Sendable {
     public var tabs: [String: Tab]
     public var accounts: [Account]
     public var usage: [String: Usage]
-    /// Absent on computers that do not know the chef mode.
-    public var chef: Chef?
+    /// What agents of the computer asked the user, open and decided.
+    public var approvals: [Approval]
+
+    private enum Keys: String, CodingKey { case workspaces, tabs, accounts, usage, approvals, chef }
+
+    /// Computers with shellrunner 0.6 send their approvals inside `chef`.
+    private struct Former: Decodable {
+        var approvals: [Lossy<Approval>]?
+    }
+
+    public init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: Keys.self)
+        workspaces = try box.decode([Workspace].self, forKey: .workspaces)
+        tabs = try box.decode([String: Tab].self, forKey: .tabs)
+        accounts = try box.decode([Account].self, forKey: .accounts)
+        usage = try box.decode([String: Usage].self, forKey: .usage)
+        let listed = (try? box.decode([Lossy<Approval>].self, forKey: .approvals))
+            ?? (try? box.decode(Former.self, forKey: .chef))?.approvals
+            ?? []
+        approvals = listed.compactMap(\.value)
+    }
+
+    /// The approvals that wait for a decision.
+    public var open: [Approval] { approvals.filter { $0.state == Approval.open } }
 
     public func workspace(of tab: String) -> Workspace? {
         workspaces.first { $0.tabIds.contains(tab) }
@@ -102,28 +122,6 @@ public struct Snapshot: Decodable, Equatable, Sendable {
 
     /// The folders its terminals are in, to open a new workspace in one.
     public var folders: [String] { Set(tabs.values.map(\.cwd).filter { !$0.isEmpty }).sorted() }
-}
-
-/// What the chef mode of a computer shows the phone: the approvals that wait for the user.
-public struct Chef: Decodable, Equatable, Sendable {
-    public var on: Bool
-    public var approvals: [Approval]
-
-    public init(on: Bool = false, approvals: [Approval] = []) {
-        self.on = on
-        self.approvals = approvals
-    }
-
-    private enum Keys: String, CodingKey { case on, approvals }
-
-    public init(from decoder: Decoder) throws {
-        let box = try decoder.container(keyedBy: Keys.self)
-        on = (try? box.decode(Bool.self, forKey: .on)) ?? false
-        approvals = (try? box.decode([Lossy<Approval>].self, forKey: .approvals))?.compactMap(\.value) ?? []
-    }
-
-    /// The approvals that wait for a decision.
-    public var open: [Approval] { approvals.filter { $0.state == Approval.open } }
 }
 
 /// An element that is skipped when it does not decode.

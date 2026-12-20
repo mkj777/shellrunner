@@ -511,12 +511,11 @@ impl Core {
         }
     }
 
-    /// Agents of tasks work alone: they send, start, subscribe and steer nothing.
+    /// Agents of tasks work alone: they send, start and steer nothing.
     pub(super) fn refuse_task_agent(&self, request: &Value) -> Result<(), String> {
         let p = &request["params"];
         let asker = match request["method"].as_str() {
             Some("agents.send" | "agents.start") => &p["message"]["from"],
-            Some("agents.subscribe") => &p["watcher"],
             Some("agents.control") => &p["caller"],
             _ => return Ok(()),
         };
@@ -576,7 +575,7 @@ impl Core {
             let (root, _) = crate::repo::project(Path::new(&folder))
                 .ok_or("That folder is not in a git repository.")?;
             let root = root.to_string_lossy().into_owned();
-            let project = super::chef::project_of(&root);
+            let project = super::rights::project_of(&root);
             return Ok((root, project));
         }
         let known: Vec<&crate::recent::Entry> =
@@ -634,7 +633,7 @@ impl Core {
                 if !Path::new(&main.path).is_dir() {
                     return Err(format!("The folder of {asked} is gone."));
                 }
-                Ok((main.path.clone(), super::chef::project_of(&main.path)))
+                Ok((main.path.clone(), super::rights::project_of(&main.path)))
             }
             many => {
                 let names: Vec<&str> = many.iter().map(String::as_str).collect();

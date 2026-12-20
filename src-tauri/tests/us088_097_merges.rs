@@ -20,7 +20,7 @@ struct Pull {
 impl Pull {
     async fn start() -> Pull {
         let (h, mut c, repo) = host_with(&[("SHELLRUNNER_WATCH_SECS", "0.5")]).await;
-        handed_out(&h, &mut c, TITLE, "feature", &repo).await;
+        handed_out(&h, &mut c, TITLE, "bug", &repo).await;
         Pull::of(h, c).await
     }
 
@@ -73,16 +73,12 @@ impl Pull {
     }
 
     async fn hand_in(&mut self) {
-        let t = self.task("an agent", |t| t["agent"].is_string()).await;
-        let agent = t["agent"].as_str().unwrap();
-        let args =
-            json!({"summary": "Mails can be snoozed.", "decided": "", "verified": "Ran it."});
-        let mut said = self.h.tool(agent, "finish_task", args.clone());
-        if t["effort"] != "high" {
-            idle(&mut self.c, agent).await;
-            let _turn = verifies(&self.h, &mut self.c, agent, &said).await;
-            said = self.h.tool(agent, "finish_task", args);
-        }
+        let agent = self.task("an agent", |t| t["agent"].is_string()).await["agent"].clone();
+        let said = self.h.tool(
+            agent.as_str().unwrap(),
+            "finish_task",
+            json!({"summary": "Mails can be snoozed.", "decided": "", "verified": "Ran it."}),
+        );
         assert!(said.contains("Handed in"), "{said}");
     }
 
@@ -133,7 +129,7 @@ async fn a_clean_pull_request_is_merged_at_the_commit_that_was_checked() {
     );
     assert_eq!(p.h.claude_calls().len(), before, "watching starts no agent");
     assert_eq!(p.h.prompt_context(), "", "watching wakes no agent");
-    let record = state(&mut p.c).await["chef"]["record"].to_string();
+    let record = state(&mut p.c).await["record"].to_string();
     assert!(
         record.contains("T1 allowed the merge of pull request 7"),
         "{record}"
@@ -346,7 +342,7 @@ async fn the_user_is_asked_where_nothing_was_checked_or_gh_is_signed_out() {
 async fn a_task_without_the_users_yes_is_not_merged() {
     let (h, mut c, repo) = host_with(&[("SHELLRUNNER_WATCH_SECS", "0.5")]).await;
     let (_, mine) = workspace(&h, &mut c).await;
-    let args = json!({"title": TITLE, "task": "Do it.", "kind": "feature", "project": repo});
+    let args = json!({"title": TITLE, "task": "Do it.", "kind": "bug", "project": repo});
     let said = h.tool(&mine, "start_task", args);
     assert!(said.contains("wait for your own yes"), "{said}");
     let mut p = Pull::of(h, c).await;

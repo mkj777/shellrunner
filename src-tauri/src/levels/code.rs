@@ -58,11 +58,6 @@ pub fn of_the_system(path: &str) -> bool {
     SYSTEM.iter().any(|s| path.starts_with(s)) && !path.contains("..")
 }
 
-/// Whether a path starts in a folder of the system and may lead out of it again.
-pub fn leaves_the_system(path: &str) -> bool {
-    SYSTEM.iter().any(|s| path.starts_with(s)) && path.contains("..")
-}
-
 /// A path names a file of its own, except in the folders of the system.
 pub fn runner(word: &str) -> bool {
     RUNNERS.contains(&program(word)) && (!word.contains(['/', '\\']) || of_the_system(word))

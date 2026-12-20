@@ -195,6 +195,13 @@ impl Core {
             Ok(found) => found,
             Err(e) => return self.answer(client, request, Err(e)),
         };
+        if self.peer_runs_older(&peer) {
+            let older = format!(
+                "{} runs an older shellrunner: update shellrunner there.",
+                self.member_name(&peer)
+            );
+            return self.answer(client, request, Err(older));
+        }
         let mut args = p["args"].clone();
         args["computer"] = json!("");
         if let Ok((_, project)) = self.find_project(args["project"].as_str().unwrap_or("")) {

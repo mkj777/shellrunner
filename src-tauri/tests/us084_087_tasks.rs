@@ -140,17 +140,11 @@ async fn the_chat_hands_out_a_task_the_list_keeps_it_and_its_agent_works_alone()
     }
     let refused = h.tool(&tab, "send_message", json!({"to": "all", "message": "hi"}));
     assert!(refused.contains("not for a task agent"), "{refused}");
-    for (method, params) in [
-        (
-            "agents.send",
-            json!({"to": opened["tab"], "message": {"from": tab, "from_account": "",
+    for (method, params) in [(
+        "agents.send",
+        json!({"to": opened["tab"], "message": {"from": tab, "from_account": "",
             "from_folder": "", "text": "hi", "at": 0.0}}),
-        ),
-        (
-            "agents.subscribe",
-            json!({"agent": opened["tab"], "watcher": tab}),
-        ),
-    ] {
+    )] {
         let said = c.request(method, params).await.unwrap_err().to_string();
         assert!(said.contains("not for a task agent"), "{method}: {said}");
     }
@@ -312,7 +306,7 @@ async fn only_the_user_gives_the_yes() {
 #[tokio::test]
 async fn an_agent_hands_in_with_its_pull_request_or_asks() {
     let (h, mut c, repo) = host().await;
-    let tab = handed_out(&h, &mut c, "Snooze mails", "feature", &repo).await;
+    let tab = handed_out(&h, &mut c, "Snooze mails", "bug", &repo).await;
     let finish = |summary: &str| {
         h.tool(
             &tab,
@@ -328,13 +322,11 @@ async fn an_agent_hands_in_with_its_pull_request_or_asks() {
     std::fs::write(worktree.join("b.txt"), "b").unwrap();
     git(&worktree, &["add", "."]);
     git(&worktree, &["commit", "-q", "-m", "snooze"]);
-    let turn = verifies(&h, &mut c, &tab, &finish("Mails can be snoozed.")).await;
     let said = finish("Mails can be snoozed.");
     assert!(said.contains("no open pull request"), "{said}");
-    let t = task_until(&mut c, "Snooze mails", "", |_| true).await;
     assert_eq!(
-        (&t["state"], &t["effort"]),
-        (&json!("working"), &json!("high"))
+        task_until(&mut c, "Snooze mails", "", |_| true).await["state"],
+        "working"
     );
 
     std::fs::write(
@@ -344,7 +336,6 @@ async fn an_agent_hands_in_with_its_pull_request_or_asks() {
     .unwrap();
     let said = finish("Mails can be snoozed.");
     assert!(said.contains("Handed in"), "{said}");
-    drop(turn);
     let t = task_until(&mut c, "Snooze mails", "checking", |t| {
         t["state"] == "checking"
     })

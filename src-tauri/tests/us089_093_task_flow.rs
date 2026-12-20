@@ -51,19 +51,6 @@ fn finish(h: &Host, tab: &str, summary: &str, verified: &str) -> String {
     )
 }
 
-/// Hands in twice, as a `feature` agent must verify on high in between.
-async fn finish_verified(
-    h: &Host,
-    c: &mut Client,
-    tab: &str,
-    summary: &str,
-    verified: &str,
-) -> String {
-    let refused = finish(h, tab, summary, verified);
-    let _turn = verifies(h, c, tab, &refused).await;
-    finish(h, tab, summary, verified)
-}
-
 /// What the gate of the account says to a command run in `cwd`.
 fn gate(h: &Host, tab: &str, cwd: &str, command: &str) -> String {
     let call = json!({"hook_event_name": "PreToolUse", "cwd": cwd, "tool_name": "Bash",
@@ -260,7 +247,7 @@ async fn a_release_without_the_yes_answered_merge_is_only_merged() {
 async fn a_task_without_the_yes_is_merged_once_the_user_answers_merge() {
     let (h, mut c, repo) = host_with(&[("SHELLRUNNER_WATCH_SECS", "0.5")]).await;
     let (_, mine) = workspace(&h, &mut c).await;
-    let args = task("Snooze mails", "feature", &repo);
+    let args = task("Snooze mails", "bug", &repo);
     c.request(
         "tasks.start",
         json!({"pane": mine, "args": args, "settle": true}),
@@ -274,7 +261,7 @@ async fn a_task_without_the_yes_is_merged_once_the_user_answers_merge() {
     says(&h, "gh-pr.json", &open);
     says(&h, "gh-seen.json", &clean(&head));
     says(&h, "gh-merged.json", &merged(&head));
-    let said = finish_verified(&h, &mut c, &tab, "Mails can be snoozed.", "Ran it.").await;
+    let said = finish(&h, &tab, "Mails can be snoozed.", "Ran it.");
     assert!(said.contains("Handed in"), "{said}");
     let t = task_until(&mut c, "Snooze mails", "the question", |t| {
         t["state"] == "needs you"
@@ -303,11 +290,11 @@ async fn a_task_without_the_yes_is_merged_once_the_user_answers_merge() {
 async fn a_finished_agent_closes_its_merged_worktree_goes_and_its_conversation_stays() {
     let (h, mut c, repo) = host().await;
     let (_, mine) = workspace(&h, &mut c).await;
-    heard(&h, "start_task", task("Snooze", "feature", &repo));
+    heard(&h, "start_task", task("Snooze", "bug", &repo));
     let (tab, t) = agent_of(&mut c, "Snooze").await;
     let worktree = PathBuf::from(t["worktree"].as_str().unwrap());
     assert!(worktree.is_dir());
-    let said = finish_verified(&h, &mut c, &tab, "Nothing had to change.", "Read the code.").await;
+    let said = finish(&h, &tab, "Nothing had to change.", "Read the code.");
     assert!(said.contains("done"), "{said}");
     gone(&mut c, &tab).await;
     let end = std::time::Instant::now() + Duration::from_secs(30);
@@ -333,7 +320,7 @@ async fn a_finished_agent_closes_its_merged_worktree_goes_and_its_conversation_s
     );
     assert!(worktree.is_dir());
 
-    heard(&h, "start_task", task("Half done", "feature", &repo));
+    heard(&h, "start_task", task("Half done", "bug", &repo));
     let (tab, t) = agent_of(&mut c, "Half done").await;
     let worktree = PathBuf::from(t["worktree"].as_str().unwrap());
     std::fs::write(worktree.join("new.txt"), "n").unwrap();

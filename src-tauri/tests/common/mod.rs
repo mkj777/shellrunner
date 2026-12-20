@@ -1,8 +1,6 @@
 #![allow(dead_code)]
 
 #[cfg(windows)]
-pub mod phone;
-#[cfg(windows)]
 pub mod tasks;
 
 use serde_json::{json, Value};
@@ -377,7 +375,6 @@ while ($true) {
     box
     continue
   }
-  if ($line -like '/effort *') { Write-Host "GOT: $line"; box; continue }
   if ($line -eq 'limit') { hook 'StopFailure' @{ error = 'rate_limit' } | Out-Null; Write-Host 'LIMIT HIT'; continue }
   $ctx = hook 'UserPromptSubmit' @{ prompt = $line }
   if ($ctx) { Add-Content ($log + '.prompts') $ctx }
@@ -388,10 +385,6 @@ while ($true) {
     continue
   }
   if ($line -like 'work*') { Start-Sleep -Milliseconds 1500 }
-  if ($line -like '*You are on high effort now*') {
-    Write-Host 'VERIFYING'
-    while (Test-Path (Join-Path $env:SHELLRUNNER_HOME 'fake-claude-verifies')) { Start-Sleep -Milliseconds 100 }
-  }
   Write-Host "GOT: $line"
   if ((hook 'Stop' @{}) -like '*block*') { hook 'Stop' @{ stop_hook_active = $true } | Out-Null }
   box
@@ -533,6 +526,21 @@ pub async fn workspace(h: &Host, c: &mut Client) -> (String, String) {
     let tab = made["tab"].as_str().unwrap().to_string();
     expect_text(c, &tab, "> ").await;
     (ws, tab)
+}
+
+/// The `projects` of a Claude config that trusts the work folder, under its short and its long path.
+pub fn trusted_work(h: &Host) -> Value {
+    let long = std::fs::canonicalize(h.work()).unwrap_or_else(|_| h.work());
+    let long = long
+        .to_string_lossy()
+        .trim_start_matches(r"\\?\")
+        .to_string();
+    let mut projects = serde_json::Map::new();
+    for folder in [h.work().to_string_lossy().to_string(), long] {
+        let key = folder.replace('\\', "/");
+        projects.insert(key, json!({"hasTrustDialogAccepted": true}));
+    }
+    Value::Object(projects)
 }
 
 pub fn ws<'a>(s: &'a Value, id: &str) -> &'a Value {

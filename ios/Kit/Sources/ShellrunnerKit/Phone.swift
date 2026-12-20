@@ -19,7 +19,7 @@ public struct Computer: Identifiable, Equatable, Sendable {
     public var snapshot: Snapshot?
 
     /// What waits for the user's yes or no on this computer.
-    public var openApprovals: [Approval] { snapshot?.chef?.open ?? [] }
+    public var openApprovals: [Approval] { snapshot?.open ?? [] }
 }
 
 public struct Invite: Sendable {
@@ -316,11 +316,11 @@ public final class Phone {
         params["note"] = note
         try await request(computer, "approvals.decide", params)
         update(computer) { entry in
-            guard var chef = entry.snapshot?.chef else { return }
-            for index in chef.approvals.indices where ids.contains(chef.approvals[index].id) {
-                chef.approvals[index].state = approve ? "approved" : "denied"
+            guard var snapshot = entry.snapshot else { return }
+            for index in snapshot.approvals.indices where ids.contains(snapshot.approvals[index].id) {
+                snapshot.approvals[index].state = approve ? "approved" : "denied"
             }
-            entry.snapshot?.chef = chef
+            entry.snapshot = snapshot
         }
     }
 

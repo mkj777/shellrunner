@@ -50,10 +50,7 @@ fn args_of(h: &Host, tab: &str) -> Vec<String> {
 }
 
 fn approvals(s: &Value) -> Vec<Value> {
-    s["chef"]["approvals"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
+    s["approvals"].as_array().cloned().unwrap_or_default()
 }
 
 fn state_of(s: &Value, id: &str) -> String {
@@ -65,7 +62,7 @@ fn state_of(s: &Value, id: &str) -> String {
 }
 
 #[tokio::test]
-async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
+async fn started_agents_ask_the_user_before_anything_leaves_the_computer() {
     let mut h = Host::dirs();
     h.claude_account(".claude");
     h.fake_claude();
@@ -75,14 +72,11 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
     c.request("setup.consent", json!({"allowTools": false}))
         .await
         .unwrap();
-    let chef = claude(&h, &mut c).await;
+    let own = claude(&h, &mut c).await;
 
-    c.request("chef.set", json!({"tab": chef, "on": true}))
-        .await
-        .unwrap();
     let worker = start(
         &h,
-        &chef,
+        &own,
         json!({"task": "build it", "folder": repo, "name": "worker"}),
     );
     until(&mut c, "the worker", |s| {
@@ -116,11 +110,11 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
         approvals(&s)[0]["commands"],
         json!(["git push origin main"])
     );
-    assert!(h
-        .tool(&chef, "read_messages", json!({}))
+    assert!(!h
+        .tool(&own, "read_messages", json!({}))
         .contains("approval"));
 
-    let listed = h.tool(&chef, "approvals", json!({}));
+    let listed = h.tool(&own, "approvals", json!({}));
     assert!(
         listed.contains("A1") && listed.contains("git push origin main"),
         "{listed}"
@@ -132,12 +126,12 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
         json!({"approvals": {"A1": ["git push origin main"]}}),
     );
     assert!(forged.contains("Only"), "{forged}");
-    let by_chef = h.tool(
-        &chef,
+    let unproven = h.tool(
+        &own,
         "approve",
         json!({"approvals": {"A1": ["git push origin main"]}}),
     );
-    assert!(by_chef.contains("Nothing was approved"), "{by_chef}");
+    assert!(unproven.contains("Nothing was approved"), "{unproven}");
     let say = |name: &str, args: Value| -> String {
         let reply = h.desktop(&[json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
             "params": {"name": name, "arguments": args}})]);
@@ -153,12 +147,12 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
         .await
         .unwrap();
     assert!(say("approvals", json!({})).contains("A1"));
-    let transcript = h.work().join("chef.jsonl");
-    let hook = json!({"hook_event_name": "Notification", "session_id": "chef",
+    let transcript = h.work().join("own.jsonl");
+    let hook = json!({"hook_event_name": "Notification", "session_id": "own",
         "transcript_path": transcript});
-    h.helper(&["hook"], &chef, &hook.to_string());
-    let yes_of_chef = |from: &str| -> String {
-        let listed: Value = serde_json::from_str(&h.tool(&chef, "approvals", json!({}))).unwrap();
+    h.helper(&["hook"], &own, &hook.to_string());
+    let yes_of_own = |from: &str| -> String {
+        let listed: Value = serde_json::from_str(&h.tool(&own, "approvals", json!({}))).unwrap();
         let given = json!({"A1": listed["open"][0]["check"]});
         let lines = [
             json!({"type": "user", "origin": {"kind": from}, "message": {"content": "approve A1"}}),
@@ -166,9 +160,9 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
                 "name": "mcp__shellrunner__approve", "input": {"approvals": given}}]}}),
         ];
         std::fs::write(&transcript, lines.map(|l| l.to_string()).join("\n")).unwrap();
-        h.tool(&chef, "approve", json!({"approvals": given}))
+        h.tool(&own, "approve", json!({"approvals": given}))
     };
-    let by_agent = yes_of_chef("peer");
+    let by_agent = yes_of_own("peer");
     assert!(by_agent.contains("not started by"), "{by_agent}");
     assert_eq!(state_of(&state(&mut c).await, "A1"), "open");
 
@@ -200,23 +194,23 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
         json!({"action": "Tag it", "commands": ["git tag v9.0.0"], "reason": "done"}),
     );
     assert!(asked.contains("A2"), "{asked}");
-    let listed: Value = serde_json::from_str(&h.tool(&chef, "approvals", json!({}))).unwrap();
+    let listed: Value = serde_json::from_str(&h.tool(&own, "approvals", json!({}))).unwrap();
     let given = json!({"A2": listed["open"][0]["check"]});
-    h.tool(&chef, "read_messages", json!({}));
+    h.tool(&own, "read_messages", json!({}));
     let words =
         json!({"type": "user", "origin": {"kind": "human"}, "message": {"content": "approve A2"}});
     let call = json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t2",
         "name": "mcp__shellrunner__approve", "input": {"approvals": given}}]}});
-    // The woken chef's own hooks name its transcript again, so ours is named until it holds.
+    // The session's own hooks name its transcript again, so ours is named until it holds.
     let approve = || -> String {
         std::fs::write(&transcript, format!("{words}\n")).unwrap();
-        h.helper(&["hook"], &chef, &hook.to_string());
+        h.helper(&["hook"], &own, &hook.to_string());
         let (file, late) = (transcript.clone(), format!("{words}\n{call}\n"));
         let writer = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(1200));
             std::fs::write(file, late).unwrap();
         });
-        let said = h.tool(&chef, "approve", json!({"approvals": given}));
+        let said = h.tool(&own, "approve", json!({"approvals": given}));
         writer.join().unwrap();
         said
     };
@@ -231,8 +225,8 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
     assert_eq!(state_of(&state(&mut c).await, "A2"), "open");
     let mut typed = String::new();
     for _ in 0..5 {
-        type_line(&mut c, &chef, "approve A2").await;
-        expect_text(&mut c, &chef, "GOT: approve A2").await;
+        type_line(&mut c, &own, "approve A2").await;
+        expect_text(&mut c, &own, "GOT: approve A2").await;
         tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
         typed = approve();
         if !typed.contains("Nothing was approved") {
@@ -240,13 +234,13 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
         }
     }
     assert!(typed.contains("A2"), "{typed}");
-    let s = until(&mut c, "the chef passed it on", |s| {
+    let s = until(&mut c, "the session passed it on", |s| {
         state_of(s, "A2") == "approved"
     })
     .await;
     assert!(approvals(&s)
         .iter()
-        .any(|a| a["by"] == "user through the chef session"));
+        .any(|a| a["by"].as_str().unwrap_or("").starts_with("user in ")));
     assert!(h
         .tool(&worker, "read_messages", json!({}))
         .contains("granted by the user"));
@@ -318,18 +312,18 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
         json!({"action": "Merge and release", "commands": ["gh pr merge 1 --squash", "gh release create v1"], "reason": "done", "ci": "green"}),
     );
     assert!(asked.contains("A8"), "{asked}");
-    let own = h.tool(
-        &chef,
+    let asked_own = h.tool(
+        &own,
         "request_approval",
         json!({"action": "Merge the pull request", "commands": ["gh pr merge 2 --squash"], "reason": "done"}),
     );
-    assert!(own.contains("A9"), "{own}");
+    assert!(asked_own.contains("A9"), "{asked_own}");
     let mine = || -> Value {
-        let listed: Value = serde_json::from_str(&h.tool(&chef, "approvals", json!({}))).unwrap();
+        let listed: Value = serde_json::from_str(&h.tool(&own, "approvals", json!({}))).unwrap();
         listed["own"][0].clone()
     };
     assert_eq!(mine()["state"], "open");
-    let by_itself = h.tool(&chef, "approve", json!({"approvals": {"A9": "000000"}}));
+    let by_itself = h.tool(&own, "approve", json!({"approvals": {"A9": "000000"}}));
     assert!(by_itself.contains("Nothing was approved"), "{by_itself}");
     c.request("approvals.decide", json!({"ids": ["A9"], "approve": true}))
         .await
@@ -339,19 +333,19 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
     assert!(mine()["decided_minutes_ago"].is_u64());
     let ask = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}});
     let told = h.helper(&["mcp"], &worker, &format!("{ask}\n"));
-    assert!(told.contains("CHEF SESSION"), "{told}");
-    let to_chef = h.helper(&["mcp"], &chef, &format!("{ask}\n"));
-    assert!(!to_chef.contains("CHEF SESSION"), "{to_chef}");
+    assert!(!told.to_lowercase().contains("chef"), "{told}");
+    let to_own = h.helper(&["mcp"], &own, &format!("{ask}\n"));
+    assert!(!to_own.to_lowercase().contains("chef"), "{to_own}");
     h.tool(
-        &chef,
+        &own,
         "send_message",
         json!({"to": worker, "message": "hello"}),
     );
     let got = h.tool(&worker, "read_messages", json!({}));
-    assert!(got.contains("CHEF SESSION"), "{got}");
+    assert!(!got.contains("CHEF SESSION"), "{got}");
     let reader = start(
         &h,
-        &chef,
+        &own,
         json!({"task": "read", "folder": repo, "level": 1}),
     );
     until(&mut c, "the reader", |s| {
@@ -367,11 +361,11 @@ async fn the_chefs_agents_ask_the_user_before_anything_leaves_the_computer() {
     let mut c = h.connect().await;
     let s = until(&mut c, "approvals kept", |s| state_of(s, "A8") == "open").await;
     assert_eq!(state_of(&s, "A7"), "denied");
-    assert!(s["chef"]["record"].as_array().unwrap().len() > 5);
+    assert!(s["record"].as_array().unwrap().len() > 5);
 }
 
 #[tokio::test]
-async fn an_agent_started_while_the_chefs_own_agent_restarts_is_still_steered() {
+async fn an_agent_started_while_the_users_own_agent_restarts_is_still_gated() {
     let mut h = Host::dirs();
     h.claude_account(".claude");
     h.fake_claude();
@@ -381,16 +375,13 @@ async fn an_agent_started_while_the_chefs_own_agent_restarts_is_still_steered() 
     c.request("setup.consent", json!({"allowTools": false}))
         .await
         .unwrap();
-    let chef = claude(&h, &mut c).await;
-    c.request("chef.set", json!({"tab": chef, "on": true}))
-        .await
-        .unwrap();
-    type_line(&mut c, &chef, "/exit").await;
-    until(&mut c, "the chef's agent gone", |s| {
-        s["tabs"][&chef]["agent"].is_null()
+    let own = claude(&h, &mut c).await;
+    type_line(&mut c, &own, "/exit").await;
+    until(&mut c, "its agent gone", |s| {
+        s["tabs"][&own]["agent"].is_null()
     })
     .await;
-    let worker = start(&h, &chef, json!({"task": "build it", "folder": repo}));
+    let worker = start(&h, &own, json!({"task": "build it", "folder": repo}));
     until(&mut c, "the worker", |s| {
         s["tabs"][&worker]["agent"] == "claude"
     })
@@ -400,7 +391,7 @@ async fn an_agent_started_while_the_chefs_own_agent_restarts_is_still_steered() 
 }
 
 #[tokio::test]
-async fn a_steered_agent_that_ended_comes_back_with_the_level_it_had() {
+async fn a_gated_agent_that_ended_comes_back_with_the_level_it_had() {
     let mut h = Host::dirs();
     h.claude_account(".claude");
     h.fake_claude();
@@ -411,16 +402,13 @@ async fn a_steered_agent_that_ended_comes_back_with_the_level_it_had() {
         c.request("setup.consent", json!({"allowTools": false}))
             .await
             .unwrap();
-        let chef = claude(&h, &mut c).await;
-        c.request("chef.set", json!({"tab": chef, "on": true}))
-            .await
-            .unwrap();
+        let own = claude(&h, &mut c).await;
         let reader = start(
             &h,
-            &chef,
+            &own,
             json!({"task": "read it", "folder": repo, "level": 1}),
         );
-        let builder = start(&h, &chef, json!({"task": "build it", "folder": repo}));
+        let builder = start(&h, &own, json!({"task": "build it", "folder": repo}));
         until(&mut c, "the builder", |s| {
             s["tabs"][&builder]["agent"] == "claude"
         })

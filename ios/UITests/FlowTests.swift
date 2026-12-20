@@ -80,7 +80,7 @@ final class FlowTests: XCTestCase {
         see(text("online"))
         see(text("api"))
 
-        // An approval of the chef mode waits: the banner opens it, its commands are shown, a tap decides it.
+        // An approval waits: the banner opens it, its commands are shown, a tap decides it.
         see(app.buttons["approvals-banner"])
         keep("approvals-banner")
         app.buttons["approvals-banner"].tap()

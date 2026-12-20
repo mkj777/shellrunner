@@ -12,22 +12,22 @@ const stored = (key: string) => page().evaluate((k) => localStorage.getItem(k), 
 async function release(install?: string) {
   const calls: string[] = [];
   const { keeper } = await app.call("background.status");
-  await page().unroute("http://ipc.localhost/**").catch(() => {});
-  await page().route("http://ipc.localhost/**", (route) => {
-    const command = decodeURIComponent(new URL(route.request().url()).pathname.slice(1));
-    if (route.request().method() !== "POST" || !command.startsWith("plugin:updater|")) return route.fallback();
-    const name = command.split("|")[1];
+  const updater = "http://ipc.localhost/plugin%3Aupdater%7C*";
+  await page().unroute(updater).catch(() => {});
+  await page().route(updater, (route) => {
+    const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-expose-headers": "*" };
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const name = decodeURIComponent(new URL(route.request().url()).pathname).split("|")[1];
     calls.push(name);
     const answer = { check: { rid: 9001, currentVersion: "0.0.1", version: "9.9.9", rawJson: { keeper_protocol: keeper.protocol } }, download: 9002 }[name] ?? null;
     const failed = name === "install" && install;
-    const headers = { "access-control-allow-origin": "*", "access-control-expose-headers": "*", "tauri-response": failed ? "error" : "ok" };
-    return route.fulfill({ status: 200, headers, contentType: "application/json", body: JSON.stringify(failed || answer) });
+    return route.fulfill({ status: 200, headers: { ...headers, "tauri-response": failed ? "error" : "ok" }, contentType: "application/json", body: JSON.stringify(failed || answer) });
   });
   return calls;
 }
 
 /** What the window does at its start in a release build. */
-const start = () => page().evaluate(() => void import("/src/app/updates.ts" as string).then((m) => m.returnToUpdate(Promise.resolve())));
+const start = () => page().evaluate(async () => void (await import("/src/app/updates.ts" as string)).returnToUpdate(Promise.resolve()));
 
 const terminal = async () => Object.keys((await app.state()).tabs)[0];
 const keeperTerminal = async () => (await app.call("background.status")).keeper.terminals[0];
@@ -47,7 +47,8 @@ test("the question put off waits for the setup dialog, and no question answers a
   const calls = await release();
   await page().evaluate(() => localStorage.setItem("shellrunner.update.later", "9.9.9"));
   await start();
-  await expect.poll(() => calls).toEqual(["check", "download"]);
+  await expect(page().getByText("shellrunner 9.9.9 is ready")).toBeVisible();
+  await expect(dialog()).toContainText("What shellrunner changes");
   await expect.poll(terminal).toBeTruthy();
   for (let i = 0; i < 2; i++) await page().evaluate(() => (window as any).__TAURI_INTERNALS__.invoke("plugin:event|emit", { event: "quit" }));
   await expect(dialog()).toContainText("Quit shellrunner?");

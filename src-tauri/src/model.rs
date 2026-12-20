@@ -43,8 +43,9 @@ pub struct Tab {
     pub used: Option<f64>,
     /// The workspace of the agent that started this one with `start_agent`.
     pub started_by: Option<String>,
-    /// Whether a chef session started the agent here.
-    pub by_chef: bool,
+    /// Whether an agent started the one here, from layouts that did not note which.
+    #[serde(alias = "by_chef")]
+    pub started: bool,
     /// The level of the agent here, if another agent or a task started it.
     pub grant: Option<Grant>,
     /// The level of an agent that ended here, for when it comes back.
@@ -70,7 +71,7 @@ impl Tab {
     /// opened. Any trace of the start counts, and without a noted level it is Build.
     pub fn held_level(&self) -> Option<u8> {
         let noted = self.grant.as_ref().map(|g| g.level).or(self.last_level);
-        let started = self.by_chef || self.started_by.is_some();
+        let started = self.started || self.started_by.is_some();
         noted.or(started.then_some(crate::levels::BUILD))
     }
 
@@ -596,14 +597,16 @@ mod tests {
             }),
             Some(1)
         );
-        let by_chef = true;
+        let started = true;
         assert_eq!(
             level(Tab {
-                by_chef,
+                started,
                 ..Tab::default()
             }),
             Some(2)
         );
+        let former: Tab = serde_json::from_str(r#"{"by_chef": true}"#).unwrap();
+        assert_eq!(level(former), Some(2));
     }
 
     #[test]

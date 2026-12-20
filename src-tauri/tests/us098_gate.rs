@@ -89,7 +89,7 @@ fn edit_noted(h: &Host, tab: &str, edit: impl Fn(&mut serde_json::Map<String, Va
 }
 
 #[tokio::test]
-async fn every_agent_another_one_started_is_gated_without_a_chef() {
+async fn every_agent_another_one_started_is_gated() {
     let (h, mut c) = host().await;
     let mine = own(&h, &mut c).await;
     let builder = start(&h, &mut c, &mine, Value::Null).await;
@@ -102,7 +102,7 @@ async fn every_agent_another_one_started_is_gated_without_a_chef() {
     idle(&mut c, &of_chat).await;
 
     let s = state(&mut c).await;
-    assert!(s["chef"]["active"] == false, "{}", s["chef"]);
+    assert!(s.get("chef").is_none(), "{}", s["chef"]);
     for (nth, (tab, level)) in [
         (&builder, 2),
         (&helper, 2),
@@ -141,7 +141,7 @@ async fn the_host_judges_the_whole_command_and_the_tool_it_came_from() {
     assert!(reason.contains("Never get it done another way"), "{reason}");
     assert_eq!(ask("gh\tpr\tmerge 5", "Bash").await["decision"], "deny");
     let s = state(&mut c).await;
-    let id = s["chef"]["approvals"].as_array().unwrap()[0]["id"].clone();
+    let id = s["approvals"].as_array().unwrap()[0]["id"].clone();
     c.request("approvals.decide", json!({"ids": [id], "approve": true}))
         .await
         .unwrap();
@@ -195,7 +195,7 @@ async fn a_yes_holds_once_although_two_hooks_ask_about_the_call() {
     let mine = own(&h, &mut c).await;
     let agent = start(&h, &mut c, &mine, Value::Null).await;
     blocked(&mut c, &agent, 7).await;
-    let list = |s: &Value| s["chef"]["approvals"].as_array().cloned().unwrap();
+    let list = |s: &Value| s["approvals"].as_array().cloned().unwrap();
     assert_eq!(list(&state(&mut c).await).len(), 1);
     c.request("approvals.decide", json!({"ids": ["A1"], "approve": true}))
         .await
@@ -394,16 +394,16 @@ async fn a_worktree_starts_at_the_commit_of_the_remote() {
     commit("first");
     git(&h.work(), &["clone", "-q", "remote.git", "app"]);
     let newest = commit("second");
-    let key = h.work().to_string_lossy().replace('\\', "/");
+    let trusted = trusted_work(&h);
     for dir in [".claude", ".claude2"] {
         let file = h.home().join(dir).join(".claude.json");
         let mut config: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-        config["projects"] = json!({key.as_str(): {"hasTrustDialogAccepted": true}});
+        config["projects"] = trusted.clone();
         std::fs::write(file, config.to_string()).unwrap();
     }
     std::fs::write(
         h.home().join(".claude.json"),
-        json!({"projects": {key.as_str(): {"hasTrustDialogAccepted": true}}}).to_string(),
+        json!({ "projects": trusted }).to_string(),
     )
     .unwrap();
 
