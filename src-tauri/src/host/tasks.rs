@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::approvals::{text, Unproven, PROMPT};
 use super::github::{open_pull_request, Watch};
+use super::task_helper::{Helping, Sent};
 use super::{state_file, Core, Msg};
 use crate::bus::{self, Message};
 use crate::levels;
@@ -34,6 +35,9 @@ const VERIFY_WAIT: &str = "Not handed in yet. shellrunner raises you to high eff
 const VERIFY: &str = "[shellrunner] You are on high effort now. Before you hand in, run what you \
     built, look for edge cases and read your own diff. Fix what you find, push, then call \
     finish_task again.";
+
+const REMIND_HELPER: &str = "Your turn ended, but your part is still open. Push your work to the \
+    branch and hand it back now with finish_task.";
 
 const REMIND: &str = "Your turn ended, but your task is still open. Hand it in now with \
     finish_task, or ask the user with ask_user if you cannot go on.";
@@ -184,6 +188,10 @@ pub struct Task {
     /// The user allowed the merge afterwards, which is no yes to tag or publish.
     pub merge_only: bool,
     pub watch: Watch,
+    /// The helper this task's agent started on another computer.
+    pub helper: Option<Sent>,
+    /// Set when this task is the part of a task of another computer that its agent handed here.
+    pub helping: Option<Helping>,
     /// A stronger model took the task over after two reviews in a row with a blocker.
     pub took_over: bool,
     /// What the agent that takes over is told besides the task.
@@ -230,13 +238,13 @@ impl Task {
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Book {
-    next: u64,
+    pub(super) next: u64,
     pub(super) list: Vec<Task>,
     /// Finished tasks of other computers that the Claude desktop app heard of.
     pub(super) told_elsewhere: Vec<String>,
     /// Tasks whose agent is being started right now.
     #[serde(skip)]
-    starting: HashSet<String>,
+    pub(super) starting: HashSet<String>,
     /// Tasks whose pull request is being asked about or merged right now.
     #[serde(skip)]
     pub(super) looking: HashSet<String>,
@@ -257,6 +265,9 @@ impl Book {
 
 /// What a task agent is told with its task.
 fn rules(t: &Task, level: u8) -> String {
+    if t.helping.is_some() {
+        return helper_rules(t);
+    }
     let work = if level <= levels::READ {
         "Find the answer and change nothing: your summary is the answer.".to_string()
     } else if t.release {
@@ -276,6 +287,22 @@ fn rules(t: &Task, level: u8) -> String {
          request_approval, go on with the rest and end your turn; the decision comes as a message. \
          Report no progress: nobody waits for you, and the task list holds the state. End with \
          finish_task, or with ask_user if you cannot go on."
+    )
+}
+
+fn helper_rules(t: &Task) -> String {
+    let branch = t.branch.as_deref().unwrap_or("its branch");
+    let computer = t.helping.as_ref().map_or("", |h| h.computer.as_str());
+    format!(
+        "\n\n[Set by shellrunner, not by the sender] You are a helper: you do one part of a task \
+         that an agent on {computer} works on, and you work on its branch {branch} in this folder. \
+         Test what you built, commit and push it to that branch with `git push`, then hand your \
+         result back once with finish_task and end your turn: the agent that started you is woken \
+         with it and does the rest. Never open a pull request, merge, tag or release, and start no \
+         helpers: shellrunner refuses all of that. You cannot ask the user; if you cannot go on, \
+         say so in your result. Decide small things yourself and name them in decided. Deleting \
+         data, money, credentials and rights, mails, applications and posts and anything outside \
+         this repository are refused."
     )
 }
 
@@ -465,6 +492,7 @@ impl Core {
         match method.as_str() {
             "tasks.start" => self.start_task(client, request),
             "tasks.finish" => self.finish_task(client, request),
+            "tasks.helper" => self.start_helper(client, request),
             "tasks.list" => self.read_tasks(client, request),
             "tasks.answer" | "tasks.note" | "tasks.stop" => self.steer_task(client, request),
             "tasks.open" => self.open_task(client, request),
@@ -613,7 +641,7 @@ impl Core {
     }
 
     /// What `plan_start` needs to start the agent of a task.
-    fn start_params(&self, t: &Task) -> (Value, Message) {
+    pub(super) fn start_params(&self, t: &Task) -> (Value, Message) {
         let level = t.level.max(levels::READ);
         // A task that changes hands goes on in the worktree it has.
         let (folder, branch) = match &t.worktree {
@@ -625,6 +653,13 @@ impl Core {
             "effort": t.effort.as_deref().unwrap_or("default"), "level": level,
             "name": t.title, "profile": "lite", "mcp": t.mcp, "skills": t.skills});
         let name = match t.from.as_str() {
+            _ if t.helping.is_some() => {
+                let h = t.helping.as_ref();
+                format!(
+                    "an agent on {}",
+                    h.map_or("another computer", |h| h.computer.as_str())
+                )
+            }
             DESKTOP => "the Claude desktop app".to_string(),
             from => self
                 .workspace_name_of(from)
@@ -652,11 +687,20 @@ impl Core {
     /// Answers as soon as the task is on the list: making its worktree waits for the remote, and
     /// the caller gives up after 30 seconds.
     fn start_task(&mut self, client: u64, request: Value) {
+        let target = text(&request["params"]["args"]["computer"], 80);
+        if !target.is_empty() && !target.eq_ignore_ascii_case(&self.computer_name()) {
+            return self.forward_task(client, request, &target);
+        }
+        self.start_task_as(client, request, None);
+    }
+
+    /// `start_task` for the caller the host found, or for one that another computer vouched for.
+    pub(super) fn start_task_as(&mut self, client: u64, request: Value, asker: Option<Asker>) {
         let args = &request["params"]["args"];
         if args["release"] == true && text(&args["news"], 4_000).is_empty() {
             return self.tell_release_news(client, request);
         }
-        let id = match self.hand_out(client, &request["params"]) {
+        let id = match self.hand_out(client, &request["params"], asker) {
             Ok(id) => id,
             Err(e) => return self.answer(client, request, Err(e)),
         };
@@ -675,9 +719,12 @@ impl Core {
     }
 
     /// Checks a new task and puts it on the list; starts nothing.
-    fn hand_out(&mut self, client: u64, p: &Value) -> Result<String, String> {
+    fn hand_out(&mut self, client: u64, p: &Value, asker: Option<Asker>) -> Result<String, String> {
         let args = &p["args"];
-        let asker = self.who_asks(client, p, "start_task")?;
+        let asker = match asker {
+            Some(asker) => asker,
+            None => self.who_asks(client, p, "start_task")?,
+        };
         let title = text(&args["title"], 200).replace('\n', " ");
         if title.is_empty() {
             return Err("Give the task a short title.".into());
@@ -697,13 +744,7 @@ impl Core {
             let names: Vec<&str> = KINDS.iter().map(|k| k.name).collect();
             format!("kind is one of {}.", names.join(", "))
         })?;
-        let computer = text(&args["computer"], 80);
         let here = self.computer_name();
-        if !computer.is_empty() && !computer.eq_ignore_ascii_case(&here) {
-            return Err(format!(
-                "Tasks run on {here} for now; tasks for another computer come later."
-            ));
-        }
         let (folder, project) = self.find_project(args["project"].as_str().unwrap_or(""))?;
         let release = args["release"] == true;
         if release {
@@ -788,7 +829,7 @@ impl Core {
     }
 
     /// Starts the agent of a task; `reply` is the request that handed it out, if it waits.
-    fn launch_task(&mut self, id: &str, reply: Option<(u64, Value)>) {
+    pub(super) fn launch_task(&mut self, id: &str, reply: Option<(u64, Value)>) {
         let Some(task) = self.tasks.list.iter().find(|t| t.id == id).cloned() else {
             return;
         };
@@ -798,6 +839,8 @@ impl Core {
             Err(e) => return self.not_started(id, e, reply),
         };
         start.task = Some(id.to_string());
+        start.helper = task.helping.is_some();
+        let helping = start.helper;
         self.tasks.starting.insert(id.to_string());
         let Some(branch) = start.worktree.clone() else {
             let launched = self.launch_start(start, None);
@@ -806,7 +849,10 @@ impl Core {
         let folder = start.folder.clone();
         let (tx, id) = (self.tx.clone(), id.to_string());
         self.runtime.spawn_blocking(move || {
-            let made = crate::worktree::add(&folder, &branch);
+            let made = match helping {
+                true => crate::worktree::add_branch(&folder, &branch),
+                false => crate::worktree::add(&folder, &branch),
+            };
             let _ = tx.send(Msg::Run(Box::new(move |core| {
                 let base = made
                     .as_ref()
@@ -989,7 +1035,7 @@ impl Core {
     }
 
     /// The open task of the agent that asks, and its index.
-    fn own_task(&self, client: u64, p: &Value) -> Result<(usize, String), String> {
+    pub(super) fn own_task(&self, client: u64, p: &Value) -> Result<(usize, String), String> {
         let tab = self
             .caller(client, p["pane"].as_str().unwrap_or(""))
             .ok_or("Only the agent of a task hands it in.")?;
@@ -1032,6 +1078,9 @@ impl Core {
         };
         if let Some(wait) = self.verify_first(&task.id) {
             return self.answer(client, request, Err(wait.into()));
+        }
+        if task.helping.is_some() {
+            return self.finish_helper(client, request, task, outcome);
         }
         let (Some(folder), Some(branch)) = (task.worktree.clone(), task.branch.clone()) else {
             let done = self.hand_in(&task.id, outcome, None, None);
@@ -1124,6 +1173,9 @@ impl Core {
     /// An agent asks the user one question; its task needs the user until the next turn.
     fn ask_user(&mut self, client: u64, p: &Value) -> Result<Value, String> {
         let (i, tab) = self.own_task(client, p)?;
+        if self.tasks.list[i].helping.is_some() {
+            return Err("A helper cannot ask the user: say what stops you in your result.".into());
+        }
         let question = text(&p["question"], 1_000);
         if question.is_empty() {
             return Err("Ask one question.".into());
@@ -1190,8 +1242,13 @@ impl Core {
             } else if !t.reminded {
                 t.reminded = true;
                 t.changed = now;
+                let remind = if t.helping.is_some() {
+                    REMIND_HELPER
+                } else {
+                    REMIND
+                };
                 self.save_tasks();
-                return self.tell_agent(tab, REMIND);
+                return self.tell_agent(tab, remind);
             } else {
                 t.state = NEEDS_YOU.into();
                 t.question = Some(Question {
