@@ -125,6 +125,27 @@ async fn every_agent_another_one_started_is_gated_without_a_chef() {
 }
 
 #[tokio::test]
+async fn the_host_judges_the_whole_command_and_the_tool_it_came_from() {
+    let (h, mut c) = host().await;
+    let mine = own(&h, &mut c).await;
+    let agent = start(&h, &mut c, &mine, Value::Null).await;
+    let work = h.work();
+    let mut ask = async |command: &str, tool: &str| {
+        let asked = json!({"pane": agent, "command": command, "cwd": work, "tool": tool});
+        c.request("approvals.gate", asked).await.unwrap()
+    };
+    let long = format!("echo {}; gh pr merge 5", "a".repeat(5000));
+    let said = ask(&long, "Bash").await;
+    assert_eq!(said["decision"], "deny", "{said}");
+    let reason = said["reason"].as_str().unwrap();
+    assert!(reason.contains("Never get it done another way"), "{reason}");
+    assert_eq!(ask("gh\tpr\tmerge 5", "Bash").await["decision"], "deny");
+    let text = "cat > a.md <<'EOF'\nthe user\ngh pr merge 5\nEOF";
+    assert_eq!(ask(text, "Bash").await["decision"], "none");
+    assert_eq!(ask(text, "PowerShell").await["decision"], "deny");
+}
+
+#[tokio::test]
 async fn a_yes_holds_once_although_two_hooks_ask_about_the_call() {
     let (h, mut c) = host().await;
     let mine = own(&h, &mut c).await;

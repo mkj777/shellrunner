@@ -68,12 +68,13 @@ fn gate() {
 fn ask_gate(data: &Value, pane: &str) -> bool {
     let command = data["tool_input"]["command"].as_str().unwrap_or("");
     let cwd = data["cwd"].as_str().unwrap_or("").to_string();
-    if crate::levels::gated_in(command, &cwd, None).is_none() {
+    let tool = data["tool_name"].as_str().unwrap_or("");
+    if crate::levels::gated_in(command, &cwd, None, tool).is_none() {
         return false;
     }
     let answer = ask_host(
         "approvals.gate",
-        json!({"pane": pane, "command": command, "cwd": cwd, "toolUse": data["tool_use_id"],
+        json!({"pane": pane, "command": command, "cwd": cwd, "tool": tool, "toolUse": data["tool_use_id"],
             "description": data["tool_input"]["description"]}),
     );
     let (decision, reason) = match answer {
@@ -82,7 +83,7 @@ fn ask_gate(data: &Value, pane: &str) -> bool {
             if a["decision"] == "allow" { "allow" } else { "deny" },
             a["reason"].as_str().unwrap_or("").to_string(),
         ),
-        Err(e) => ("deny", format!("shellrunner could not check this ({e}); it needs the user's approval. Nothing was queued.")),
+        Err(e) => ("deny", format!("shellrunner could not check this ({e}); it needs the user's approval. Nothing was queued. Do not get it done another way, as with a script, an edited file or another tool: go on with what works without it and report it.")),
     };
     println!(
         "{}",

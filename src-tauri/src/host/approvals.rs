@@ -80,6 +80,32 @@ pub(super) fn text(v: &Value, longest: usize) -> String {
         .collect()
 }
 
+/// A command as the list keeps and compares it. One that is too long to show loses its middle and
+/// carries a hash of the whole, so a yes never covers another command with the same ends.
+fn command_text(v: &Value) -> String {
+    const END: usize = 600;
+    let whole = v.as_str().unwrap_or("").trim().replace("\r\n", "\n");
+    let shown: Vec<char> = whole
+        .chars()
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .collect();
+    let hidden = shown.len() != whole.chars().count();
+    if shown.len() <= LONGEST && !hidden {
+        return whole;
+    }
+    let hash: String = Sha256::digest(whole.as_bytes())
+        .iter()
+        .take(8)
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let left_out = shown.len().saturating_sub(LONGEST);
+    let start: String = shown.iter().take(LONGEST - END).collect();
+    let end: String = shown[shown.len().min(LONGEST - END + left_out)..]
+        .iter()
+        .collect();
+    format!("{start}\n[{left_out} characters not shown, whole command {hash}]\n{end}")
+}
+
 pub(super) fn same(a: &str, b: &str) -> bool {
     a.split_whitespace().eq(b.split_whitespace())
 }
@@ -215,8 +241,12 @@ pub(super) fn asked_by_user(
     Ok(())
 }
 
-const AFTER: &str = "Go on with what works without it, then end your turn. You get a message \
-    with the decision; do not wait, poll, retry it or get it done another way.";
+const AFTER: &str =
+    "Never get it done another way: not with a script or a file you write and run, \
+    not with the Edit or Write tool, not with other words, another tool or another agent. Go on \
+    with what works without it, then end your turn. You get a message with the decision; do not \
+    wait for it in this turn, poll or retry. If you think this was held by mistake, say so in your \
+    report and leave it waiting.";
 
 impl Core {
     pub(super) fn save_book(&mut self) {
@@ -320,7 +350,7 @@ impl Core {
     /// about gets one answer, so that a yes is not used up twice.
     pub(super) fn gate(&mut self, p: &Value) -> Result<Value, String> {
         let tab = p["pane"].as_str().unwrap_or("").to_string();
-        let command = text(&p["command"], LONGEST);
+        let command = command_text(&p["command"]);
         let call = p["toolUse"].as_str().unwrap_or("").to_string();
         let known = self
             .gated
@@ -345,7 +375,12 @@ impl Core {
             .tabs
             .get(&tab)
             .and_then(|t| Some(t.grant.as_ref()?.project.clone()));
-        let Some(kind) = levels::gated_in(&command, cwd, own.as_deref()) else {
+        let Some(kind) = levels::gated_in(
+            p["command"].as_str().unwrap_or(""),
+            cwd,
+            own.as_deref(),
+            p["tool"].as_str().unwrap_or(""),
+        ) else {
             return Ok(json!({"decision": "none"}));
         };
         if !self.layout.tabs.contains_key(&tab) {
@@ -405,7 +440,7 @@ impl Core {
             .as_array()
             .map(|c| {
                 c.iter()
-                    .map(|c| text(c, LONGEST))
+                    .map(command_text)
                     .filter(|c| !c.is_empty())
                     .collect()
             })
@@ -600,6 +635,31 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_too_long_to_show_keeps_its_ends_and_a_hash_of_the_whole() {
+        let kept = |c: &str| command_text(&json!(c));
+        assert_eq!(kept("git push\r\n\tx "), "git push\n\tx");
+        let long = |n: usize, end: &str| format!("echo {}; {end}", "a".repeat(n));
+        let merge = kept(&long(5000, "gh pr merge 3"));
+        assert!(merge.ends_with("; gh pr merge 3") && merge.len() < LONGEST + 100);
+        assert_eq!(merge, kept(&long(5000, "gh pr merge 3")));
+        assert!(!same(&merge, &kept(&long(5001, "gh pr merge 3"))));
+        assert!(!same(&kept("gh pr merge 3"), &kept("gh pr\u{7} merge 3")));
+    }
+
+    #[test]
+    fn a_held_command_is_not_to_be_done_another_way() {
+        for word in [
+            "Never",
+            "script",
+            "Edit or Write tool",
+            "another agent",
+            "end your turn",
+        ] {
+            assert!(AFTER.contains(word), "{word}");
+        }
+    }
 
     #[test]
     fn the_chef_approves_only_its_own_call_in_a_turn_the_user_typed() {
