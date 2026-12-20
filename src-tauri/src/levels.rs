@@ -795,6 +795,12 @@ fn is_compiled(bytes: &[u8]) -> bool {
     COMPILED.iter().any(|s| bytes.starts_with(s)) && line.copied().any(|b| b == 0)
 }
 
+/// The top folder of the worktree, where git runs the commands it is given.
+fn top(dir: &Path) -> PathBuf {
+    crate::agent_cli::git(&dir.to_string_lossy(), &["rev-parse", "--show-toplevel"])
+        .map_or_else(|| dir.to_path_buf(), PathBuf::from)
+}
+
 impl Scan<'_> {
     /// A bash line or script, without the text nothing runs.
     fn bash(&self, text: &str, whole: bool) -> Option<String> {
@@ -850,6 +856,13 @@ impl Scan<'_> {
             .then(|| format!("{UNREADABLE} ({name} may be written in the same line)"))
     }
 
+    fn within(&self, dir: Option<PathBuf>) -> Self {
+        Scan {
+            dir,
+            ..self.clone()
+        }
+    }
+
     /// Program text inside the line, as far down as it is followed.
     fn inside(&self, kind: Kind, text: &str) -> Option<String> {
         match self.deeper() {
@@ -881,13 +894,28 @@ impl Scan<'_> {
             matches!(c.words.as_slice(), [only] if only.text == "cat")
                 && c.redirects.iter().any(|(o, _)| o == "<<")
         };
-        let mut shown = false;
+        let (mut shown, mut added) = (false, false);
+        // Each text is read by itself, but the shell runs them joined.
+        if line.iter().filter(writes).count() > 1 {
+            return self.written(&name, Kind::Shell(true));
+        }
         for writer in line.iter().filter(writes) {
             if !copies(writer) || !writer.redirects.iter().any(|(_, w)| is(w)) {
                 return self.written(&name, shell);
             }
-            let adds = |(o, w): &(String, Word)| o.contains(">>") && is(w);
-            shown |= !writer.redirects.iter().any(adds);
+            added |= writer
+                .redirects
+                .iter()
+                .any(|(o, w)| o.contains(">>") && is(w));
+            // A file of the same name in another folder says nothing about this one.
+            let same = |w: &Word| {
+                let there = writer.dir.as_ref();
+                w.text == word.text && there == Some(dir)
+                    || there
+                        .and_then(|d| path_of(w, d, self.posix, true))
+                        .is_some_and(|p| path_of(word, dir, self.posix, true) == Some(p))
+            };
+            shown = writer.redirects.iter().any(|(_, w)| is(w) && same(w));
         }
         if line
             .iter()
@@ -895,10 +923,9 @@ impl Scan<'_> {
         {
             return self.written(&name, Kind::Shell(true));
         }
-        if shown {
+        if shown && !added {
             return None;
         }
-        let added = line.iter().any(|c| writes(&c));
         let Some(path) = path_of(word, dir, self.posix, true) else {
             return kind.and_then(|k| self.unreadable(k));
         };
@@ -922,7 +949,7 @@ impl Scan<'_> {
                 || kind.is_none()
                     && code::interpreter(&name).is_some()
                     && line.iter().any(code::makes_environment)
-                || added
+                || shown
                 || name.to_ascii_lowercase().starts_with("activate");
             return (!expected).then(|| self.unreadable(shell))?;
         };
@@ -1064,7 +1091,7 @@ impl Scan<'_> {
         // A folder changed inside parentheses is the old one again after them.
         let mut dirs = HashMap::from([(0, self.dir.clone())]);
         let mut switched: HashMap<PathBuf, String> = HashMap::new();
-        let commands = &parsed.commands;
+        let mut commands = parsed.commands.clone();
         let again = !self.posix || parsed.doubt || parsed.later;
         for (nth, command) in parsed.commands.iter().enumerate() {
             let mut known = command.frame;
@@ -1072,6 +1099,7 @@ impl Scan<'_> {
                 known = parsed.parents[known];
             }
             let dir = dirs[&known].clone();
+            commands[nth].dir = dir.clone();
             let mut frame = command.frame;
             while frame != known {
                 dirs.insert(frame, dir.clone());
@@ -1223,7 +1251,9 @@ impl Scan<'_> {
         }
         let sub = words.get(at).map(String::as_str).unwrap_or("");
         let rest = exact.get(at + 1..).unwrap_or_default();
-        if starts && !sub.is_empty() && !lists(GIT_KNOWN, sub) {
+        // Git knows its own commands only in lower case, any other spelling is an alias.
+        let exactly = exact.get(at).map(|w| w.text.as_str()).unwrap_or("");
+        if starts && !sub.is_empty() && !lists(GIT_KNOWN, exactly) {
             return self.git_alias(&exact[at].text, rest, dir.as_deref());
         }
         let runs = match sub {
@@ -1241,17 +1271,20 @@ impl Scan<'_> {
                 .map(|i| joined(&rest[i + 1..], true)),
             _ => None,
         };
-        if let Some(found) = runs.and_then(|text| self.inside(Kind::Shell(true), &text)) {
-            return Some(found);
+        if let Some(text) = runs {
+            let place = match sub {
+                "submodule" => dir.as_ref().map(|d| d.join("?")),
+                _ => dir.as_deref().map(top),
+            };
+            let found = self.within(place).inside(Kind::Shell(true), &text);
+            if found.is_some() {
+                return found;
+            }
         }
-        let place = |dir: &PathBuf| {
-            crate::agent_cli::git(&dir.to_string_lossy(), &["rev-parse", "--show-toplevel"])
-                .map_or_else(|| dir.clone(), PathBuf::from)
-        };
         if matches!(sub, "checkout" | "switch") {
             let dir = dir?;
             if let Some(branch) = switched_to(&args, &dir) {
-                switched.insert(place(&dir), branch);
+                switched.insert(top(&dir), branch);
             }
             return None;
         }
@@ -1269,7 +1302,7 @@ impl Scan<'_> {
         let current = if switched.is_empty() {
             current
         } else {
-            switched.get(&place(&dir)).cloned().or(current)
+            switched.get(&top(&dir)).cloned().or(current)
         };
         gated_target(
             &args,
@@ -1290,11 +1323,12 @@ impl Scan<'_> {
         let Some(set) = set.filter(|s| !s.is_empty()) else {
             return Some("git with a command that cannot be told".into());
         };
-        let line = match set.strip_prefix('!') {
-            Some(run) => format!("{run} {}", joined(rest, false)),
-            None => format!("git {set} {}", joined(rest, false)),
+        let rest = joined(rest, false);
+        let (place, line) = match set.strip_prefix('!') {
+            Some(run) => (dir.map(top), format!("{run} {rest}")),
+            None => (dir.map(PathBuf::from), format!("git {set} {rest}")),
         };
-        self.inside(Kind::Shell(true), &line)
+        self.within(place).inside(Kind::Shell(true), &line)
     }
 
     fn gh(
@@ -1341,7 +1375,9 @@ impl Scan<'_> {
             "ext" | "extensions" => "extension",
             group => group,
         };
-        if starts && !lists(GH_KNOWN, group) && !GH.iter().any(|(name, _)| *name == group) {
+        let spelled = exact.iter().any(|w| w.text == *args[0]);
+        let known = lists(GH_KNOWN, group) || GH.iter().any(|(name, _)| *name == group);
+        if starts && !(known && spelled) {
             return Some(format!("gh {group}, an alias or extension"));
         }
         GH.iter()
@@ -2100,6 +2136,11 @@ mod tests {
             "parallel ./bad.txt ::: 1",
             "./joined.ps1",
             "cat >> good.sh <<'E'\ntrue\nE\nbash good.sh",
+            "cat > s.sh <<'A'\necho 'x\nA\ncat >> s.sh <<'B'\n'\ngh pr merge 3\n'\nB\nbash s.sh",
+            "cat >> s.sh <<'A'\necho 'x\nA\ncat >> s.sh <<'B'\n'\ngh pr merge 3\n'\nB\nbash s.sh",
+            "cat > sub/bad.sh <<'A'\ntrue\nA\nbash bad.sh",
+            "cat > bad.sh <<'A'\ntrue\nA\ncd ../*/ ; bash bad.sh",
+            "cat >> s.py <<'A'\nprint(1)\nA\ncat >> s.py <<'B'\nprint(2)\nB\npython s.py",
             "cat >> good.py <<'E'\nprint(1)\nE\npython good.py",
             "python -c \"import subprocess,sys; subprocess.run(sys.argv[1:])\" a b",
             "python -c \"import os; os.system('bash bad.txt')\"",
@@ -2218,8 +2259,21 @@ mod tests {
         f.git(&["config", "alias.done", "!gh pr merge"]);
         f.git(&["config", "alias.both", "!git st && git ship"]);
         f.git(&["config", "alias.loop", "loop"]);
+        f.git(&["config", "alias.push", "push origin HEAD:main"]);
+        f.git(&["config", "alias.deploy", "!./deploy.sh"]);
+        std::fs::create_dir(Path::new(&f.path()).join("sub")).unwrap();
+        f.write("deploy.sh", "gh pr merge 3\n");
+        f.write("sub/deploy.sh", "true\n");
+        f.write("sub/only.sh", "gh pr merge 3\n");
         f.holds(&[
             "git ship",
+            "git PUSH",
+            "git Status",
+            "gh RUN list",
+            "cd sub && git deploy",
+            "cd sub && git rebase -x ./deploy.sh HEAD~1",
+            "git -C sub deploy",
+            "cd .. && git -C \"$OLDPWD\" ship",
             "git done 3",
             "git both",
             "git loop",

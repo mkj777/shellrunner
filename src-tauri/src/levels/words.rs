@@ -1,6 +1,7 @@
 //! Takes a shell line apart into its simple commands.
 
 use std::ops::Range;
+use std::path::PathBuf;
 
 /// Words in front of a command that do not change which program runs.
 const SKIPPED: [&str; 18] = [
@@ -40,6 +41,8 @@ pub struct Command {
     pub tail: bool,
     /// The parentheses or substitution it stands in; 0 is the line itself.
     pub frame: usize,
+    /// The folder it runs in, once that is known.
+    pub dir: Option<PathBuf>,
 }
 
 #[derive(Debug)]
