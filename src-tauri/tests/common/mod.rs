@@ -377,7 +377,7 @@ while ($true) {
     box
     continue
   }
-  if ($line -like '/effort *') { Write-Host "SET: $line"; box; continue }
+  if ($line -like '/effort *') { Write-Host "GOT: $line"; box; continue }
   if ($line -eq 'limit') { hook 'StopFailure' @{ error = 'rate_limit' } | Out-Null; Write-Host 'LIMIT HIT'; continue }
   $ctx = hook 'UserPromptSubmit' @{ prompt = $line }
   if ($ctx) { Add-Content ($log + '.prompts') $ctx }
