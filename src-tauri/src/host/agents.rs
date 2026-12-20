@@ -839,6 +839,7 @@ impl Core {
                         }
                         2 => {
                             term.write("\r");
+                            term.said.entered();
                             next(attempt, 3, 6.0)
                         }
                         _ if attempt < 2 => next(attempt + 1, 0, 0.0),

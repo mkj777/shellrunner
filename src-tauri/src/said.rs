@@ -121,6 +121,11 @@ impl Said {
         self.lost |= into_line;
     }
 
+    /// shellrunner pressed Enter itself: whatever stood in the line was sent, the next one starts empty.
+    pub fn entered(&mut self) {
+        self.clear();
+    }
+
     /// Whether `text` is the line the user sent last, sent at most `FRESH` seconds ago.
     pub fn sent(&self, text: &str, now: f64) -> bool {
         self.last
@@ -211,5 +216,14 @@ mod tests {
         s.delivered(true);
         s.keys(" more\r", 14.0);
         assert!(!s.sent("draft more", 14.0));
+    }
+
+    #[test]
+    fn after_a_line_shellrunner_typed_and_sent_the_next_line_counts() {
+        let mut s = Said::default();
+        s.delivered(true);
+        s.entered();
+        s.keys("approve A1\r", 20.0);
+        assert!(s.sent("approve A1", 20.0));
     }
 }

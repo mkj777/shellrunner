@@ -981,6 +981,7 @@ impl Core {
             .enter_due(now, term.screen.input_empty().is_some())
         {
             term.write("\r");
+            term.said.entered();
         }
         let mut gap = 0.0;
         let ready: Vec<String> = term
@@ -1000,6 +1001,7 @@ impl Core {
         term.enters.retain(|at| *at > now);
         for _ in 0..due {
             term.write("\r");
+            term.said.entered();
         }
     }
 
