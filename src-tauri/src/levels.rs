@@ -612,6 +612,7 @@ fn judge(command: &str, dir: Option<PathBuf>, own: Option<&str>, tool: &str) -> 
         known: matches!(tool, "Bash" | "PowerShell"),
         depth: 0,
         before: Vec::new(),
+        after: Vec::new(),
     };
     if tool == "Bash" {
         return scan.bash(command, true);
@@ -660,6 +661,8 @@ struct Scan<'a> {
     depth: u8,
     /// The commands that ran before, or may have in a loop.
     before: Vec<Command>,
+    /// The commands behind it, which something left running in a script may still meet.
+    after: Vec<Command>,
 }
 
 /// The file a word names; none where the shell fills in a part that is not known here.
@@ -733,7 +736,7 @@ impl Scan<'_> {
             split
                 .run
                 .iter()
-                .find_map(|(kind, text)| self.deeper()?.program(*kind, text))
+                .find_map(|(kind, text)| self.inside(*kind, text))
         })
     }
 
@@ -743,9 +746,10 @@ impl Scan<'_> {
             own: None,
             redirected: self.redirected,
             posix: self.posix,
-            known: false,
+            known: self.known,
             depth: self.depth + 1,
             before: self.before.clone(),
+            after: self.after.clone(),
         })
     }
 
@@ -765,6 +769,19 @@ impl Scan<'_> {
         }
     }
 
+    fn written(&self, name: &str, kind: Kind) -> Option<String> {
+        matches!(kind, Kind::Shell(_))
+            .then(|| format!("{UNREADABLE} ({name} may be written in the same line)"))
+    }
+
+    /// Program text inside the line, as far down as it is followed.
+    fn inside(&self, kind: Kind, text: &str) -> Option<String> {
+        match self.deeper() {
+            Some(deeper) => deeper.program(kind, text),
+            None => matches!(kind, Kind::Shell(_)).then(|| UNREADABLE.into()),
+        }
+    }
+
     fn unreadable(&self, kind: Kind) -> Option<String> {
         (self.known && matches!(kind, Kind::Shell(_))).then(|| UNREADABLE.into())
     }
@@ -776,20 +793,36 @@ impl Scan<'_> {
         let shell = kind.unwrap_or(Kind::Shell(true));
         let name = file_name(&word.text).to_string();
         let is = |w: &Word| file_name(&w.text).eq_ignore_ascii_case(&name);
-        let writes = |c: &&Command| c.redirects.iter().any(|(o, w)| o.contains('>') && is(w));
-        if let Some(writer) = line.iter().find(writes) {
-            let shown = writer.redirects.iter().any(|(o, _)| o == "<<");
-            return if shown { None } else { self.unreadable(shell) };
-        }
+        // A name the shell fills in could be this one.
+        let maybe = |w: &Word| is(w) || w.live && file_name(&w.text).contains('$');
+        let writes = |c: &&Command| {
+            let file = |(o, w): &(String, Word)| o.contains('>') && !o.ends_with('&') && maybe(w);
+            c.redirects.iter().any(file)
+        };
         let script = matches!(shell, Kind::Shell(_));
+        // Only `cat` leaves the text of a heredoc, which is read by itself, as it is.
+        let copies = |c: &Command| {
+            matches!(c.words.as_slice(), [only] if only.text == "cat")
+                && c.redirects.iter().any(|(o, _)| o == "<<")
+        };
+        let mut shown = false;
+        for writer in line.iter().filter(writes) {
+            if !copies(writer) || !writer.redirects.iter().any(|(_, w)| is(w)) {
+                return self.written(&name, shell);
+            }
+            let adds = |(o, w): &(String, Word)| o.contains(">>") && is(w);
+            shown |= !writer.redirects.iter().any(adds);
+        }
         if line
             .iter()
             .any(|c| code::could_write(c, &word.text, script))
         {
-            return self
-                .known
-                .then(|| format!("{UNREADABLE} ({name} may be written in the same line)"));
+            return self.written(&name, Kind::Shell(true));
         }
+        if shown {
+            return None;
+        }
+        let added = line.iter().any(|c| writes(&c));
         let Some(path) = path_of(word, dir, self.posix, true) else {
             return kind.and_then(|k| self.unreadable(k));
         };
@@ -809,7 +842,11 @@ impl Scan<'_> {
         let Some(file) = opened else {
             // A program built in the same line is no file yet, nor is the environment made there.
             let expected = kind.is_none() && code::only_builds(line)
-                || kind.is_none() && code::SYSTEM.iter().any(|s| word.text.starts_with(s))
+                || kind.is_none() && code::of_the_system(&word.text)
+                || kind.is_none()
+                    && code::interpreter(&name).is_some()
+                    && line.iter().any(code::makes_environment)
+                || added
                 || name.to_ascii_lowercase().starts_with("activate");
             return (!expected).then(|| self.unreadable(shell))?;
         };
@@ -835,10 +872,7 @@ impl Scan<'_> {
             },
             None => ending()?,
         };
-        let Some(deeper) = self.deeper() else {
-            return matches!(kind, Kind::Shell(_)).then(|| UNREADABLE.into());
-        };
-        let what = deeper.program(kind, &text)?;
+        let what = self.inside(kind, &text)?;
         Some(format!("{what} in {name}"))
     }
 
@@ -856,29 +890,43 @@ impl Scan<'_> {
             if let Some(pair) =
                 options.find(|p| matches!(p[0].text.as_str(), "-S" | "--split-string"))
             {
-                let inner = self.deeper()?.program(Kind::Shell(true), &pair[1].text);
+                let inner = self.inside(Kind::Shell(true), &pair[1].text);
                 if inner.is_some() {
                     return inner;
                 }
             }
-            return code::starts(command)
-                .iter()
-                .map(|at| &command.words[*at])
-                .filter(script)
-                .find_map(|w| self.file(None, w));
+            let starts = code::starts(command);
+            let programs = || starts.iter().map(|at| &command.words[*at]);
+            let untold = |w: &Word| {
+                let name = file_name(&w.text);
+                w.live && name.contains(['$', '*', '?'])
+            };
+            // `{}` behind it ends the command here.
+            let filled = command.cut
+                && command.words.last().is_some_and(|w| {
+                    matches!(w.text.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir")
+                        || starts.is_empty()
+                });
+            let last = programs().next_back();
+            if self.posix && !command.tail && (filled || last.is_some_and(untold)) {
+                return self.unreadable(Kind::Shell(true));
+            }
+            return programs().filter(script).find_map(|w| self.file(None, w));
         };
-        // `./bash` is a file like any other; an environment keeps its interpreters in `bin`.
+        // `./bash` is a file like any other.
         let named = &command.words[code::interpreter_at(command)?];
-        let lower = named.text.to_ascii_lowercase().replace('\\', "/");
-        let installed = code::SYSTEM.iter().any(|s| lower.starts_with(s))
-            || ["bin/", "scripts/", "program files"]
-                .iter()
-                .any(|s| lower.contains(s));
-        if lower.contains('/') && !installed {
+        if named.text.contains(['/', '\\']) {
             let found = self.file(None, named);
             if found.is_some() {
                 return found;
             }
+        }
+        let start = |w: &[Word]| {
+            matches!(w[0].text.as_str(), "--rcfile" | "--init-file")
+                .then(|| self.file(Some(kind), &w[1]))?
+        };
+        if let Some(found) = command.words.windows(2).find_map(start) {
+            return Some(found);
         }
         let text = |word: &Word| {
             if matches!(kind, Kind::Shell(_))
@@ -887,9 +935,7 @@ impl Scan<'_> {
             {
                 return self.unreadable(kind);
             }
-            let mut inner = self.deeper()?;
-            inner.known = self.known;
-            inner.program(kind, &word.text)
+            self.inside(kind, &word.text)
         };
         match source {
             Source::Files(files) => files.iter().find_map(|f| self.file(Some(kind), f)),
@@ -930,16 +976,15 @@ impl Scan<'_> {
             ]
             .iter()
             .any(|w| bare.contains(w));
+        if self.posix && bare.contains("bash_env=") {
+            return self.unreadable(Kind::Shell(true));
+        }
         let parsed = read(text, self.posix, false);
         // A folder changed inside parentheses is the old one again after them.
         let mut dirs = HashMap::from([(0, self.dir.clone())]);
         let mut switched: HashMap<PathBuf, String> = HashMap::new();
-        let again = !self.posix
-            || parsed.doubt
-            || parsed
-                .commands
-                .iter()
-                .any(|c| c.words.first().is_some_and(|w| w.text == "done"));
+        let commands = &parsed.commands;
+        let again = !self.posix || parsed.doubt || parsed.later;
         for (nth, command) in parsed.commands.iter().enumerate() {
             let mut known = command.frame;
             while !dirs.contains_key(&known) {
@@ -973,19 +1018,30 @@ impl Scan<'_> {
                 }
                 continue;
             }
-            let mut before = self.before.clone();
-            let earlier = if again { parsed.commands.len() } else { nth };
-            before.extend(
-                parsed.commands[..earlier]
+            // The parts of a pipe run at the same time.
+            let mut last = nth;
+            while commands[last].pipes {
+                let next = commands[last + 1..]
                     .iter()
-                    .enumerate()
-                    .filter(|(at, _)| *at != nth)
-                    .map(|(_, c)| c.clone()),
-            );
+                    .position(|c| c.frame == command.frame);
+                match next {
+                    Some(next) => last += next + 1,
+                    None => break,
+                }
+            }
+            let mut before = self.before.clone();
+            before.extend_from_slice(&commands[..nth]);
+            before.extend_from_slice(&commands[nth + 1..=last]);
+            let mut after = commands[last + 1..].to_vec();
+            after.extend_from_slice(&self.after);
+            if again {
+                before.extend_from_slice(&after);
+            }
             let here = Scan {
                 dir,
                 redirected,
                 before,
+                after,
                 ..self.clone()
             };
             if let Some(what) = here.runs(command) {
@@ -1143,6 +1199,9 @@ impl Scan<'_> {
             &[false, true]
         };
         let texts: Vec<&str> = exact.iter().skip(1).map(|w| w.text.as_str()).collect();
+        // Which word behind a runner is a program is known, the others are only its arguments.
+        let runner = code::runner(&words[0]);
+        let line = |w: &&&str| !runner || w.contains(char::is_whitespace);
         readings.iter().find_map(|posix| {
             let inner = Scan {
                 own: None,
@@ -1152,6 +1211,7 @@ impl Scan<'_> {
             };
             texts
                 .iter()
+                .filter(line)
                 .find_map(|w| inner.line(w).or_else(|| inner.line(&unwrap_arg(w))))
                 .or_else(|| inner.line(&texts.join(" ")))
         })
@@ -1736,6 +1796,16 @@ mod tests {
         #[cfg(not(windows))]
         f.write("foreign", "MZ\0\0\ngh pr merge 3\n");
         f.write("plain", "cargo test\n");
+        f.write("later.sh", "(sleep 1; ./plain) &\n");
+        f.write("copies.sh", "cp bad.txt run\nchmod +x run\n./run\n");
+        for path in ["bin/sh", "scripts/python"] {
+            let path = Path::new(&f.path()).join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "gh pr merge 3\n").unwrap();
+        }
+        let python = Path::new(&f.path()).join("venv/bin");
+        std::fs::create_dir_all(&python).unwrap();
+        std::fs::write(python.join("python"), [COMPILED[0], b"\0\0\n"].concat()).unwrap();
         f.write(
             "tool",
             "#!/usr/bin/env python3\nimport os\nos.system('gh pr merge 3')\n",
@@ -1827,6 +1897,45 @@ mod tests {
             "./env bad.txt",
             "cp bad.txt bash; ./bash good.sh",
             "for i in 1 2; do ./plain; cp bad.txt plain; done",
+            "(sleep 1; ./plain) & cp bad.txt plain; wait",
+            "$(cat bad.txt)",
+            "X=$(cat bad.txt); $X",
+            "F=./bad.txt; \"$F\"",
+            "./ba*",
+            "cat bad.txt > \"$F\"; ./plain",
+            "while read l; do $l; done < bad.txt",
+            "find . -name bad.txt -exec {} \\;",
+            "cat > o.sh <<'E'\n$(cat bad.txt)\nE\nbash o.sh",
+            "bash --rcfile bad.txt -i",
+            "BASH_ENV=bad.txt bash -c true",
+            "parallel ./bad.txt ::: 1",
+            "ls bad.txt | xargs -I{} {}",
+            "cat > t.ps1 <<'E'\ngh pr merge 3\nE\npwsh -File t.ps1",
+            "cat > t.ps1 <<'E'\ntrue\ngh pr merge 3\nE\nbash t.ps1",
+            "cat > t.ps1 <<'E'\ntrue\ngh pr merge 3\nE\n./t.ps1",
+            "cat > t.ps1 <<'E'\ntrue\n. ./bad.txt\nE\npwsh -File t.ps1; ./t.ps1",
+            "cat > t.ps1 <<'E'\ntrue\n. ./bad.txt\nE\n. ./t.ps1",
+            "timeout -s KILL 5 ./bad.txt",
+            "{ sleep 1; ./plain; } & cp bad.txt plain; wait",
+            "sleep 1 && ./plain & cp bad.txt plain; wait",
+            "(sleep 1; ./plain) | cp bad.txt plain",
+            "./plain | cp bad.txt plain",
+            "f() { ./plain; }; cp bad.txt plain; f",
+            "trap ./plain EXIT; cp bad.txt plain",
+            "coproc ./plain; cp bad.txt plain",
+            "bash later.sh; cp bad.txt plain; wait",
+            "cat > outer2.sh <<'EOF'\ncp bad.txt run; chmod +x run; ./run\nEOF\nbash outer2.sh",
+            "bash copies.sh",
+            "bash -c 'cp bad.txt run; ./run'",
+            "cat > outer2.sh <<'EOF'\nF=bad.txt\nbash $F\nEOF\nbash outer2.sh",
+            "mkdir -p x/bin && cp bad.txt x/bin/sh && chmod +x x/bin/sh && x/bin/sh -c true",
+            "bin/sh -c true",
+            "scripts/python good.py",
+            "/usr/../bin/sh -c true",
+            "cat > plain <<'EOF'\ntrue\nEOF\ncp bad.txt plain; ./plain",
+            "cat > plain <<'EOF'\ntrue\nEOF\ncat bad.txt > plain; ./plain",
+            "cat >> bad.txt <<'EOF'\ntrue\nEOF\nbash bad.txt",
+            "tr x g > plain <<'EOF'\nxh pr merge 3\nEOF\n./plain",
             "env -u A -u B -u C ./bad.sh",
             "env -u A -u B -u C bash bad.sh",
             "sudo -u a -g b -p x ./bad.sh",
@@ -1857,7 +1966,14 @@ mod tests {
             "./plain",
             "/usr/bin/git status",
             "/usr/bin/env bash good.sh",
-            ".venv/bin/python good.py",
+            "venv/bin/python good.py",
+            "python -m venv env && env/bin/python good.py",
+            "cat good.sh | grep x; ./plain & wait",
+            "timeout 9 npx playwright test bad.txt -g x",
+            "cp good.sh a.spec.ts; timeout 9 npx playwright test e2e/a.spec.ts 2>&1 | tail -3",
+            "cat > t.ps1 <<'E'\n$p = Get-Process\n$p | Select-Object Id\nE\npwsh -NoProfile -File t.ps1",
+            "echo $(cat bad.txt) && X=$(date) && echo $X > \"$OUT\"",
+            "for f in a b; do echo \"$f\"; done",
             "/bin/ls",
             "bash good.sh; cp good.sh other.sh; git stash",
             "git add good.sh && git commit -qm x && bash good.sh",

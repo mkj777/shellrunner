@@ -25,9 +25,10 @@ pub enum Source {
 }
 
 /// Programs that run what follows them.
-const RUNNERS: [&str; 20] = [
+const RUNNERS: [&str; 21] = [
     "xargs",
     "busybox",
+    "parallel",
     "timeout",
     "nice",
     "ionice",
@@ -49,12 +50,15 @@ const RUNNERS: [&str; 20] = [
 ];
 
 /// Where the system keeps its programs.
-pub const SYSTEM: [&str; 5] = ["/usr/", "/bin/", "/sbin/", "/opt/homebrew/", "/mingw64/"];
+const SYSTEM: [&str; 5] = ["/usr/", "/bin/", "/sbin/", "/opt/homebrew/", "/mingw64/"];
+
+pub fn of_the_system(path: &str) -> bool {
+    SYSTEM.iter().any(|s| path.starts_with(s)) && !path.contains("..")
+}
 
 /// A path names a file of its own, except in the folders of the system.
-fn runner(word: &str) -> bool {
-    RUNNERS.contains(&program(word))
-        && (!word.contains(['/', '\\']) || SYSTEM.iter().any(|s| word.starts_with(s)))
+pub fn runner(word: &str) -> bool {
+    RUNNERS.contains(&program(word)) && (!word.contains(['/', '\\']) || of_the_system(word))
 }
 
 pub fn interpreter(word: &str) -> Option<Kind> {
@@ -103,7 +107,7 @@ pub fn kind_of_text(text: &str) -> Option<Kind> {
 }
 
 /// Where the program of a command could stand: its first word, or behind a runner the first one
-/// that is no option. Each option may have a value, so for each one more word counts.
+/// that can be no value of an option.
 pub fn starts(command: &Command) -> Vec<usize> {
     let words = &command.words;
     let mut found = Vec::new();
@@ -118,23 +122,23 @@ pub fn starts(command: &Command) -> Vec<usize> {
         found.retain(|at| *at < words.len());
         return found;
     }
-    let mut allowed = 1;
+    let mut value = false;
     for (at, word) in words.iter().enumerate() {
         let text = word.text.to_ascii_lowercase();
         if text.starts_with('-') {
-            allowed += 1;
-        } else if !(runner(&text)
+            value = true;
+            continue;
+        }
+        let other = runner(&text)
             || text.starts_with(|c: char| c.is_ascii_digit())
-            || text.contains('=') && !text.contains(['/', '\\']))
-        {
+            || text.contains('=') && !text.contains(['/', '\\']);
+        if !other {
             found.push(at);
-            if text.starts_with('$') {
-                allowed += 2;
-            }
-            if found.len() >= allowed {
+            if !value && !text.starts_with('$') {
                 break;
             }
         }
+        value = false;
     }
     found
 }
@@ -679,6 +683,16 @@ fn git_leaves(command: &Command) -> bool {
     sub.is_none_or(|s| GIT_LEAVING.contains(&s))
 }
 
+/// Making a Python environment writes only what comes with it.
+pub fn makes_environment(command: &Command) -> bool {
+    let name = name_of(command);
+    (interpreter(&name).is_some() || name == "uv" || name == "virtualenv")
+        && command
+            .words
+            .iter()
+            .any(|w| matches!(w.text.as_str(), "venv" | "virtualenv"))
+}
+
 /// Whether a command could write the file at `path`, whose content is then not what is read now.
 /// For a shell script any program counts that is not known to leave it alone; for other programs
 /// only one that names the file to put it there.
@@ -728,13 +742,9 @@ pub fn could_write(command: &Command, path: &str, shell: bool) -> bool {
             .words
             .iter()
             .any(|w| MOVING.contains(&program(&w.text)) || interpreter(&w.text).is_some());
-    // Making an environment writes only what comes with it.
-    let environment = interpreter(name).is_some()
-        && command
-            .words
-            .iter()
-            .any(|w| matches!(w.text.as_str(), "venv" | "virtualenv"));
-    shell && !environment && (names || folders || hands_on || CHANGING.contains(&name))
+    shell
+        && !makes_environment(command)
+        && (names || folders || hands_on || CHANGING.contains(&name))
 }
 
 /// Whether a line so far only builds: a compiler in it, and nothing that could write text.

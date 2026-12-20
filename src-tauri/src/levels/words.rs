@@ -58,6 +58,8 @@ pub struct Line {
     pub parents: Vec<usize>,
     /// Something in it could end a quote or a heredoc elsewhere than found here.
     pub doubt: bool,
+    /// A part of it may still run while what stands behind it does.
+    pub later: bool,
 }
 
 #[derive(Default)]
@@ -229,7 +231,9 @@ impl Reader {
                 self.operator("&>");
             }
             '&' => {
-                self.at += usize::from(self.peek(0) == Some('&'));
+                let both = self.peek(0) == Some('&');
+                self.line.later |= !both;
+                self.at += usize::from(both);
                 self.end_command();
             }
             '|' if self.peek(0) == Some('|') => {
@@ -239,6 +243,11 @@ impl Reader {
             '|' => {
                 self.at += usize::from(self.peek(0) == Some('&'));
                 self.end_word();
+                let words = &self.top().command.words;
+                let group = words
+                    .first()
+                    .is_none_or(|w| matches!(w.text.as_str(), "done" | "fi" | "esac"));
+                self.line.later |= group;
                 self.top().command.pipes = true;
                 self.end_command();
                 self.top().command.piped = true;
@@ -555,6 +564,8 @@ impl Reader {
                 Some(words)
             })
             .unwrap_or_default();
+        let waits = |w: &Word| matches!(w.text.as_str(), "coproc" | "trap" | "done");
+        self.line.later |= command.words.iter().any(waits);
         command.without_assignments();
         let first = command.words.first().map(|w| w.text.as_str());
         self.line.doubt |= first.is_some_and(|f| REDEFINES.contains(&f));

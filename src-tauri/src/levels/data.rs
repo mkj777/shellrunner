@@ -312,7 +312,26 @@ pub fn split(line: &str) -> Split {
             if programs {
                 run.push((Kind::Other, body.clone()));
             }
-            run.push((Kind::Shell(true), body));
+            let to: Vec<&Word> = command
+                .redirects
+                .iter()
+                .filter(|(o, _)| o.contains('>'))
+                .map(|(_, w)| w)
+                .collect();
+            let windows = matches!(command.words.as_slice(), [only] if only.text == "cat")
+                && matches!(to.as_slice(), [only] if only.text.ends_with(".ps1"))
+                && !command.pipes
+                && !parsed.commands.iter().any(|c| {
+                    let by_powershell = matches!(
+                        code::run_by(c),
+                        Some((Kind::Shell(false), Source::Files(_)))
+                    );
+                    grouped(c) || !by_powershell && could_run(c, &written)
+                });
+            if windows && !expands {
+                kept.push(heredoc.body.clone());
+            }
+            run.push((Kind::Shell(!(windows && !expands)), body));
         }
     }
     let left = chars
