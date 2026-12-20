@@ -116,7 +116,7 @@ const GIT_HARMLESS: &str = " user.name user.email user.useconfigonly author.name
     merge.renamelimit merge.renames merge.stat merge.verbosity pull.ff pull.rebase fetch.parallel \
     fetch.prune fetch.prunetags init.defaultbranch gc.auto gc.autodetach maintenance.auto \
     http.lowspeedlimit http.lowspeedtime http.postbuffer http.version protocol.version \
-    submodule.fetchjobs submodule.recurse apply.whitespace credential.interactive ";
+    submodule.fetchjobs apply.whitespace credential.interactive ";
 
 /// The long options of `git push` and what they do.
 const PUSH_OPTIONS: [(&str, Does); 29] = [
@@ -144,7 +144,7 @@ const PUSH_OPTIONS: [(&str, Does); 29] = [
     ("signed", Does::Nothing),
     ("quiet", Does::Nothing),
     ("verbose", Does::Nothing),
-    ("recurse-submodules", Does::Nothing),
+    ("recurse-submodules", Does::Submodules),
     ("ipv4", Does::Nothing),
     ("ipv6", Does::Nothing),
     ("help", Does::Nothing),
@@ -161,6 +161,8 @@ enum Does {
     Runs,
     /// The next word is its value.
     Value,
+    /// The same; only `check` and `no` push nothing more.
+    Submodules,
 }
 
 /// Programs that give another program a new name.
@@ -285,9 +287,10 @@ impl<'a> Push<'a> {
             }
             let mut value = false;
             if let Some(long) = w.strip_prefix("--") {
-                let (name, given) = long
-                    .split_once('=')
-                    .map_or((long, false), |(n, _)| (n, true));
+                let (name, given) = match long.split_once('=') {
+                    Some((name, given)) => (name, Some(given)),
+                    None => (long, None),
+                };
                 // git takes an option also by its first letters.
                 let exact = PUSH_OPTIONS.iter().any(|(o, _)| *o == name);
                 let fits = |o: &str| match exact {
@@ -297,7 +300,12 @@ impl<'a> Push<'a> {
                 let found = PUSH_OPTIONS.iter().filter(|(o, _)| fits(o));
                 let found: Vec<Does> = found.map(|(_, does)| *does).collect();
                 push.unknown |= found.is_empty();
-                value = !given && found.iter().any(|d| matches!(d, Does::Value | Does::Runs));
+                let takes = |d: &Does| matches!(d, Does::Value | Does::Runs | Does::Submodules);
+                value = given.is_none() && found.iter().any(takes);
+                if found.contains(&Does::Submodules) {
+                    let given = given.or_else(|| words.clone().next().copied());
+                    push.unknown |= !matches!(given, Some("check" | "no"));
+                }
                 push.does.extend(found);
             } else if let Some(letters) = w.strip_prefix('-').filter(|l| !l.is_empty()) {
                 for (at, letter) in letters.char_indices() {
@@ -1887,6 +1895,8 @@ mod tests {
             "git push --no-verify origin feat/x",
             "git push -uo ci.skip origin feat/x",
             "git push -oci.skip origin feat/x",
+            "git push --recurse-submodules check origin feat/x",
+            "git push --recurse-submodules=no origin feat/x",
             "git push --push-option=ci.skip origin feat/x",
             "git push --dry-run -v -- origin feat/x",
         ] {
@@ -1934,6 +1944,14 @@ mod tests {
             ("git push --rec ./x origin feat/x", "feat/x"),
             ("git push -uo ci.skip origin", "main"),
             ("git push --push-opt ci.skip origin", "main"),
+            ("git push --recurse-submodules check origin", "main"),
+            ("git push --recu no origin", "main"),
+            ("git push --repo origin", "main"),
+            (
+                "git push --recurse-submodules=on-demand origin feat/x",
+                "feat/x",
+            ),
+            ("git push --recurse-submodules only origin feat/x", "feat/x"),
             ("git push --unheard origin feat/x", "feat/x"),
             ("git push -x origin feat/x", "feat/x"),
             ("git push -- origin main", "feat/x"),
