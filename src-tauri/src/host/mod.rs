@@ -78,6 +78,8 @@ struct Client {
     attached: HashSet<String>,
     focus: Option<String>,
     chat: Option<Watched>,
+    /// Whether a local connection is shellrunner's own window, once asked.
+    app: Option<bool>,
 }
 
 /// The conversation a client reads and what it last got of it.
@@ -97,6 +99,7 @@ struct Term {
     /// The end of the output the screen has seen.
     tail: Vec<u8>,
     input: Input,
+    said: crate::said::Said,
     ready: bool,
     spinner: bool,
     claude_title: bool,
@@ -131,6 +134,7 @@ impl Term {
             screen: Screen::local(COLS, ROWS),
             tail: Vec::new(),
             input: Input::default(),
+            said: Default::default(),
             ready: false,
             spinner: false,
             claude_title: false,
@@ -967,6 +971,7 @@ impl Core {
                 if free && term.input.ready(now, empty).is_some() {
                     if let Some(line) = term.input.take(now, boxed) {
                         term.write(&line);
+                        term.said.delivered(false);
                     }
                 }
             }
@@ -987,6 +992,7 @@ impl Core {
         term.typed.retain(|(at, _)| *at > now);
         for text in ready {
             term.write(&text);
+            term.said.delivered(true);
             gap += 0.5;
             term.enters.push(now + gap);
         }
@@ -1131,6 +1137,7 @@ impl Core {
                         attached: HashSet::new(),
                         focus: None,
                         chat: None,
+                        app: None,
                     },
                 );
             }

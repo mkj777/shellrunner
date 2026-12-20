@@ -112,6 +112,7 @@ impl Core {
             return;
         }
         term.input.typed("\r", bus::now());
+        term.said.keys("\r", bus::now());
         term.write("\r");
         if announce {
             self.notify(

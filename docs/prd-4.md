@@ -521,7 +521,8 @@ milestone 17, because every task needs them.
   `gate` in `approvals.rs`); only `pass_on` asks for the chef. `chef.rs` keeps the proof of the
   desktop app (`is_desktop`), levels and the record, and loses the rest; it gets a new name.
 - **Who is the user:** `is_desktop` for the Claude desktop app, `asked_by_user` for a session the user
-  opened. Both exist. Known gap, accepted before: text that such a chat reads can talk it into handing
+  opened, together with the line the host saw the user send in that terminal (`user_asked`), as any
+  program of the user can write a transcript. Both exist. Known gap, accepted before: text that such a chat reads can talk it into handing
   out a task. Releases and R5 stay apart from it, and a merge can be undone, also where it goes live.
 - **Merging** is done by the host through `gh pr merge --match-head-commit`, so neither the gate nor
   auto mode stands in the way, and GitHub's auto-merge, which none of the seven repositories has

@@ -539,6 +539,7 @@ impl Core {
                 self.cancel_held(tab);
                 if let Some(term) = self.terms.get_mut(tab) {
                     term.write("\x1b");
+                    term.said.delivered(false);
                 }
                 Ok(
                     json!({"note": "Escape was pressed in the agent. If it still works, it was not interruptible right now."}),
@@ -928,6 +929,7 @@ impl Core {
             .get_mut(&tab)
             .ok_or("The terminal did not start")?;
         term.write(&line);
+        term.said.delivered(true);
         term.enters.push(bus::now() + 0.2);
         let mut started = json!({"id": tab, "computer": here, "level": level});
         let mut notes = Vec::new();
