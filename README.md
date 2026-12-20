@@ -1,6 +1,6 @@
 # shellrunner
 
-From anywhere, you talk to Claude and hand out tasks. shellrunner starts one agent per task on your computer, and the agent brings it all the way to a reviewed, merged result. When you ask later, Claude knows what is done, what is running and where you are needed.
+From anywhere, you talk to Claude and hand out tasks: shellrunner starts one agent per task on your computer, the agent brings it all the way to a reviewed, merged result, and when you ask later, Claude knows what is done, what is running and where you are needed.
 
 ```mermaid
 flowchart LR

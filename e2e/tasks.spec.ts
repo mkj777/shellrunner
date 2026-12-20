@@ -52,7 +52,7 @@ test("the first start ends with one welcome screen that says what to say to Clau
   const welcome = dialog().filter({ hasText: "Hand out your first task" });
   await expect(welcome).toBeVisible();
   await expect(welcome.locator("[data-welcome-example]")).toContainText("I want");
-  await expect(welcome.locator("[data-welcome-desktop]")).toContainText("Not connected");
+  await expect(welcome.locator("[data-welcome-desktop]")).toContainText("Not found");
   await expect(welcome.locator("[data-welcome-session]")).toContainText("Without the Claude desktop app");
   await expect(welcome).toContainText("must be running");
   await welcome.getByRole("button", { name: "Got it" }).click();

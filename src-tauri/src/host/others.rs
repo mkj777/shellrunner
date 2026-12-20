@@ -780,7 +780,7 @@ impl Core {
         })?;
         let skills = list("skills", |v| {
             v.chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':'))
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
         })?;
         if !lite && (!mcp.is_empty() || !tools.is_empty() || !skills.is_empty()) {
             return Err("mcp, tools and skills only apply to the lite profile".into());

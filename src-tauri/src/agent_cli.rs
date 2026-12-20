@@ -547,7 +547,7 @@ fn task_tools() -> Value {
                     "project": {"type": "string", "description": "Name of the project, or its folder"},
                     "computer": {"type": "string", "description": "Tasks run on this computer for now"},
                     "follows": {"type": "string", "description": "Title of an earlier task this one continues. Its agent is given that task's result, decisions and pull request, not its conversation."},
-                    "skills": {"type": "array", "items": {"type": "string"}, "description": "Skills the task needs. They are noted with the task, not loaded yet."},
+                    "skills": {"type": "array", "items": {"type": "string"}, "description": "Names of skills in a skills folder that the task needs, e.g. tdd; the agent has only these. Letters, digits, dots, dashes and underscores."},
                     "mcp": {"type": "array", "items": {"type": "string"}, "description": "Further MCP servers from the account's own config that the task needs, e.g. firecrawl"},
                     "model": {"type": "string", "description": "Only if the user names a model"},
                     "release": {"type": "boolean", "description": "true for a release, which the user orders separately: version, merge, tag and publishing of that one repository. Call it first without news: nothing starts, and the answer lists what is new since the last release."},

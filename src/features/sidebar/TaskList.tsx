@@ -22,7 +22,7 @@ function Answer({ task }: { task: TaskRow }) {
   return (
     <div data-task-question className="flex flex-col gap-1.5 pt-1">
       <p className="m-0 text-xs [overflow-wrap:anywhere] select-text">{question.text}</p>
-      {question.kind === "question" && (
+      {!["approval", "gh", "pull request"].includes(question.kind) && (
         <>
           <div className="flex flex-wrap gap-1.5">
             {question.options.map((option) => (

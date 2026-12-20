@@ -202,6 +202,11 @@ impl Task {
         self.release && self.yes && !self.merge_only
     }
 
+    /// Whether it is over and its agent's terminal is still the task's to close.
+    pub(super) fn agent_to_close(&self) -> bool {
+        matches!(self.state.as_str(), DONE | STOPPED) && !self.closed && !self.made_workspace
+    }
+
     /// Whether it must first verify on high before its first hand-in.
     fn to_verify(&self) -> bool {
         self.kind == "feature"
@@ -1262,6 +1267,21 @@ mod tests {
         assert!(!task("bug", Some("high"), false, 0).to_verify());
         assert!(!task("lookup", None, false, 0).to_verify());
         assert!(!task("hard", Some("high"), false, 0).to_verify());
+    }
+
+    #[test]
+    fn a_terminal_the_user_made_a_workspace_is_not_closed_with_its_task() {
+        let task = |state: &str, closed: bool, made_workspace: bool| Task {
+            state: state.into(),
+            closed,
+            made_workspace,
+            ..Task::default()
+        };
+        assert!(task(DONE, false, false).agent_to_close());
+        assert!(task(STOPPED, false, false).agent_to_close());
+        assert!(!task(DONE, false, true).agent_to_close());
+        assert!(!task(DONE, true, false).agent_to_close());
+        assert!(!task(WORKING, false, false).agent_to_close());
     }
 
     #[test]
