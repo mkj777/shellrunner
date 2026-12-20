@@ -205,6 +205,22 @@ async fn a_task_for_another_computer_runs_there_and_a_wrong_computer_says_so() {
     assert_eq!(capped["level"], 1, "{capped}");
     assert_eq!(capped["carries_yes"], false, "{capped}");
 
+    let said = ha.tool(
+        &reader,
+        "start_task",
+        json!({"title": "Read here", "task": "Change it.", "kind": "feature",
+            "project": "o/app"}),
+    );
+    assert!(!said.contains("not"), "{said}");
+    let mine = task_until(&mut a, "Read here", "its agent", |t| t["agent"].is_string()).await;
+    assert_eq!(mine["level"], 1, "{mine}");
+    let said = ha.tool(
+        mine["agent"].as_str().unwrap(),
+        "start_helper",
+        json!({"computer": name, "task": "Change it and push."}),
+    );
+    assert!(said.contains("may only read"), "{said}");
+
     let (said, error) = from_desktop(
         &ha,
         "start_task",
@@ -268,6 +284,7 @@ async fn a_task_agent_has_one_helper_on_another_computer_whose_result_wakes_it_o
     })
     .await;
     assert_eq!(helper["kind"], "helper");
+    assert_eq!(helper["level"], 2, "{helper}");
     assert_eq!(helper["branch"], branch.as_str());
     assert_eq!(helper["carries_yes"], false);
     let htab = helper["agent"].as_str().unwrap().to_string();

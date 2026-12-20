@@ -89,8 +89,8 @@ const GIT_KNOWN: &str = " add am annotate apply archive bisect blame branch bugr
     unpack-file unpack-objects update-git-for-windows update-index update-ref update-server-info \
     var verify-commit verify-pack verify-tag version whatchanged worktree write-tree ";
 
-/// Git settings whose value is a command.
-const GIT_RUNS: [&str; 10] = [
+/// Git settings whose value is a command, which is read like any other.
+const GIT_RUNS: [&str; 9] = [
     "core.pager",
     "core.editor",
     "core.sshcommand",
@@ -99,9 +99,69 @@ const GIT_RUNS: [&str; 10] = [
     "sequence.editor",
     "pager.",
     "diff.external",
-    "credential.helper",
     "gpg.program",
 ];
+
+/// Git settings a command may bring along: they start nothing and send nothing elsewhere. One
+/// that ends in a dot stands for all below it.
+const GIT_HARMLESS: &str = " user.name user.email user.useconfigonly author.name author.email \
+    committer.name committer.email color. advice. status. column. log. blame. grep. commit. \
+    rebase. rerere. stash. versionsort. i18n. index. tag.gpgsign tag.sort gpg.format \
+    core.abbrev core.autocrlf core.bigfilethreshold core.commentchar core.compression core.eol \
+    core.filemode core.ignorecase core.longpaths core.precomposeunicode core.preloadindex \
+    core.quotepath core.safecrlf core.symlinks core.untrackedcache core.whitespace \
+    diff.algorithm diff.colormoved diff.context diff.indentheuristic diff.interhunkcontext \
+    diff.mnemonicprefix diff.noprefix diff.renamelimit diff.renames diff.submodule \
+    diff.wordregex merge.autostash merge.conflictstyle merge.directoryrenames merge.ff merge.log \
+    merge.renamelimit merge.renames merge.stat merge.verbosity pull.ff pull.rebase fetch.parallel \
+    fetch.prune fetch.prunetags init.defaultbranch gc.auto gc.autodetach maintenance.auto \
+    http.lowspeedlimit http.lowspeedtime http.postbuffer http.version protocol.version \
+    submodule.fetchjobs submodule.recurse apply.whitespace credential.interactive ";
+
+/// The long options of `git push` and what they do.
+const PUSH_OPTIONS: [(&str, Does); 29] = [
+    ("all", Does::Every),
+    ("branches", Does::Every),
+    ("mirror", Does::TagOrDelete),
+    ("tags", Does::TagOrDelete),
+    ("follow-tags", Does::TagOrDelete),
+    ("delete", Does::TagOrDelete),
+    ("prune", Does::TagOrDelete),
+    ("force", Does::Force),
+    ("force-with-lease", Does::Force),
+    ("force-if-includes", Does::Nothing),
+    ("receive-pack", Does::Runs),
+    ("exec", Does::Runs),
+    ("repo", Does::Value),
+    ("push-option", Does::Value),
+    ("dry-run", Does::Nothing),
+    ("porcelain", Does::Nothing),
+    ("thin", Does::Nothing),
+    ("atomic", Does::Nothing),
+    ("set-upstream", Does::Nothing),
+    ("progress", Does::Nothing),
+    ("verify", Does::Nothing),
+    ("signed", Does::Nothing),
+    ("quiet", Does::Nothing),
+    ("verbose", Does::Nothing),
+    ("recurse-submodules", Does::Nothing),
+    ("ipv4", Does::Nothing),
+    ("ipv6", Does::Nothing),
+    ("help", Does::Nothing),
+    ("no-", Does::Nothing),
+];
+
+#[derive(Clone, Copy, PartialEq)]
+enum Does {
+    Nothing,
+    Every,
+    TagOrDelete,
+    Force,
+    /// It names a program.
+    Runs,
+    /// The next word is its value.
+    Value,
+}
 
 /// Programs that give another program a new name.
 const RENAMING: [&str; 10] = [
@@ -204,35 +264,102 @@ fn switched_to(args: &[&str], dir: &Path) -> Option<String> {
     crate::agent_cli::git(&dir, &["rev-parse", "--verify", "-q", &full]).map(|_| branch.to_string())
 }
 
+/// The words behind `push`, as git takes them apart.
+#[derive(Default)]
+struct Push<'a> {
+    does: Vec<Does>,
+    /// An option git push does not have, or a short one nobody knows.
+    unknown: bool,
+    /// The remote and then the branches.
+    named: Vec<&'a str>,
+}
+
+impl<'a> Push<'a> {
+    fn of(args: &[&'a str]) -> Self {
+        let mut push = Push::default();
+        let mut words = args.iter();
+        while let Some(w) = words.next() {
+            if *w == "--" {
+                push.named.extend(words);
+                break;
+            }
+            let mut value = false;
+            if let Some(long) = w.strip_prefix("--") {
+                let (name, given) = long
+                    .split_once('=')
+                    .map_or((long, false), |(n, _)| (n, true));
+                // git takes an option also by its first letters.
+                let exact = PUSH_OPTIONS.iter().any(|(o, _)| *o == name);
+                let fits = |o: &str| match exact {
+                    true => o == name,
+                    false => o.starts_with(name) || o == "no-" && name.starts_with(o),
+                };
+                let found = PUSH_OPTIONS.iter().filter(|(o, _)| fits(o));
+                let found: Vec<Does> = found.map(|(_, does)| *does).collect();
+                push.unknown |= found.is_empty();
+                value = !given && found.iter().any(|d| matches!(d, Does::Value | Does::Runs));
+                push.does.extend(found);
+            } else if let Some(letters) = w.strip_prefix('-').filter(|l| !l.is_empty()) {
+                for (at, letter) in letters.char_indices() {
+                    match letter {
+                        'f' => push.does.push(Does::Force),
+                        'd' => push.does.push(Does::TagOrDelete),
+                        // The rest of the word, or else the next one, is its value.
+                        'o' => {
+                            value = at + 1 == letters.len();
+                            break;
+                        }
+                        'n' | 'v' | 'q' | 'u' | 'h' | '4' | '6' => {}
+                        _ => push.unknown = true,
+                    }
+                }
+            } else {
+                push.named.push(w);
+            }
+            if value {
+                words.next();
+            }
+        }
+        push
+    }
+
+    fn has(&self, does: Does) -> bool {
+        self.does.contains(&does)
+    }
+
+    /// The branches as written, without the `+` that forces them.
+    fn refspecs(&self) -> impl Iterator<Item = &'a str> + '_ {
+        self.named.iter().skip(1).map(|w| w.trim_start_matches('+'))
+    }
+}
+
+/// The branch a push writes to by this name; none if it is, or could be, anything else on the
+/// remote: git completes `heads/x` and `tags/x` by itself.
+fn branch_named(target: &str) -> Option<&str> {
+    let name = match target.strip_prefix("refs/heads/") {
+        Some(name) => name,
+        None if ["refs/", "heads/", "tags/", "remotes/"]
+            .iter()
+            .any(|s| target.starts_with(s)) =>
+        {
+            return None
+        }
+        None => target,
+    };
+    let odd = |c: char| c.is_whitespace() || "~^:?*[]\\{}$,".contains(c);
+    (!name.is_empty() && !name.contains(odd) && !name.contains("..")).then_some(name)
+}
+
 /// What a push does that the words alone do not show: it writes the default branch without
 /// naming it, or forces a branch other than the checked out one.
 fn gated_target(
-    args: &[&str],
+    push: &Push,
     current: Option<&str>,
     default: Option<&str>,
     settings: &[(String, String)],
 ) -> Option<String> {
-    let after = args.iter().position(|w| *w == "push")? + 1;
-    let mut force = false;
-    let mut named: Vec<&str> = Vec::new();
-    let mut value = false;
-    for w in &args[after..] {
-        if std::mem::take(&mut value) {
-            continue;
-        }
-        if matches!(
-            *w,
-            "-o" | "--push-option" | "--repo" | "--receive-pack" | "--exec"
-        ) {
-            value = true;
-        } else if w.starts_with("--") {
-            force |= *w == "--force" || w.starts_with("--force-with-lease");
-        } else if w.starts_with('-') {
-            force |= w.contains('f');
-        } else {
-            named.push(w);
-        }
-    }
+    let mut force = push.has(Does::Force);
+    let named = &push.named;
     let untold = || Some("git push of a branch that cannot be told".to_string());
     if named.iter().any(|w| w.contains(['$', '*', ','])) {
         return untold();
@@ -248,29 +375,26 @@ fn gated_target(
     let mode = settings.iter().rev().find(|(k, _)| k == "push.default");
     let upstream = mode.is_some_and(|(_, v)| matches!(v.as_str(), "upstream" | "tracking"));
     // Without a colon the settings may map the branch to another one.
-    let mapped = |branch: &str| -> Option<String> {
+    let mapped = |branch: String| -> Option<String> {
         let key = format!("branch.{branch}.merge");
-        let merge = settings.iter().rev().find(|(k, _)| *k == key)?;
-        Some(
-            merge
-                .1
-                .strip_prefix("refs/heads/")
-                .unwrap_or(&merge.1)
-                .to_string(),
-        )
+        match settings.iter().rev().find(|(k, _)| upstream && *k == key) {
+            Some((_, merge)) => branch_named(merge).map(str::to_owned),
+            None => Some(branch),
+        }
     };
     let mut targets: Vec<Option<String>> = Vec::new();
     for w in named.iter().skip(1) {
         force |= w.starts_with('+');
         let w = w.trim_start_matches('+');
         let last = w.rsplit(':').next().unwrap_or(w);
-        let target = match last.strip_prefix("refs/heads/").unwrap_or(last) {
+        let target = match last {
             "head" | "@" => current.map(str::to_owned),
-            "" => None,
-            w => Some(w.to_owned()),
+            w => branch_named(w).map(str::to_owned),
         };
-        let maps = upstream && !w.contains(':');
-        targets.push(target.map(|t| maps.then(|| mapped(&t)).flatten().unwrap_or(t)));
+        targets.push(match w.contains(':') {
+            true => target,
+            false => target.and_then(mapped),
+        });
     }
     let bare = targets.is_empty();
     if (bare || named.iter().skip(1).any(|w| !w.contains(':')))
@@ -282,8 +406,7 @@ fn gated_target(
         return elsewhere();
     }
     if bare {
-        let branch = current.map(|c| upstream.then(|| mapped(c)).flatten().unwrap_or(c.into()));
-        targets.push(branch);
+        targets.push(current.map(String::from).and_then(mapped));
     }
     for target in targets {
         let Some(target) = target else {
@@ -327,34 +450,43 @@ pub fn release_step(command: &str) -> Option<&str> {
     version_tag(tag).then_some(tag)
 }
 
-/// Whether a `git push` publishes a tag, deletes a remote branch or writes to the main branch.
-fn gated_push(args: &[&str]) -> Option<String> {
-    // git takes a long flag also by its first letters.
-    let flag = |w: &str, names: &[&str]| w.len() > 3 && names.iter().any(|n| n.starts_with(w));
-    for w in args {
-        let target = w.trim_start_matches('+');
-        let target = target.rsplit(':').next().unwrap_or(target);
-        let target = target.strip_prefix("refs/heads/").unwrap_or(target);
-        if flag(w, &["--all", "--branches"]) {
-            return Some("git push of every branch".into());
-        }
-        if flag(w, &["--tags", "--follow-tags", "--mirror", "--delete"])
-            || *w == "-d"
-            || w.contains("refs/tags/")
-            || version_tag(w)
-        {
+/// Whether a `git push` publishes a tag, deletes a remote branch, writes to the main branch or
+/// cannot be told.
+fn gated_push(push: &Push) -> Option<String> {
+    if push.has(Does::Every) {
+        return Some("git push of every branch".into());
+    }
+    if push.has(Does::TagOrDelete) {
+        return Some("git push of a tag or a deletion".into());
+    }
+    if push.has(Does::Runs) {
+        return Some("git push that names a program to run".into());
+    }
+    // A single name could still be a branch, as options of other commands shift the remote.
+    for w in &push.named {
+        let w = w.trim_start_matches('+');
+        if w.contains("refs/tags/") || w.split(':').any(version_tag) {
             return Some("git push of a tag or a deletion".into());
         }
         if w.starts_with(':') && w.len() > 1 {
             return Some("git push that deletes a remote branch".into());
         }
-        if !w.starts_with('-') && matches!(target, "main" | "master") {
+        let target = w.rsplit(':').next().unwrap_or(w);
+        let target = target.strip_prefix("refs/heads/").unwrap_or(target);
+        if matches!(target, "main" | "master") {
             return Some("git push to the main branch".into());
         }
-        // PowerShell makes a list of it.
-        if !w.starts_with('-') && w.contains(',') {
-            return Some("git push of a branch that cannot be told".into());
-        }
+    }
+    let told = |w: &str| {
+        let last = w.rsplit(':').next().unwrap_or(w);
+        matches!(last, "head" | "@") || branch_named(last).is_some()
+    };
+    // `tag <name>` stands for a tag; a comma PowerShell makes a list of.
+    if push.refspecs().any(|w| w == "tag") {
+        return Some("git push of a tag or a deletion".into());
+    }
+    if push.unknown || push.named.iter().any(|w| w.contains(',')) || !push.refspecs().all(told) {
+        return Some("git push of a branch that cannot be told".into());
     }
     None
 }
@@ -1222,22 +1354,27 @@ impl Scan<'_> {
                     at += 1;
                 }
                 "-c" | "--config-env" => {
-                    let set = value
-                        .map(|w| w.text.to_ascii_lowercase())
-                        .unwrap_or_default();
-                    let own = [
-                        "push.", "remote.", "branch.", "url.", "include", "alias.", "$",
-                    ];
-                    if flag.text != "-c" || own.iter().any(|s| set.starts_with(s)) {
-                        return Some("git with settings of its own".into());
-                    }
-                    let runs = GIT_RUNS.iter().any(|s| set.starts_with(s));
-                    let run = value.and_then(|w| w.text.split_once('=')).filter(|_| runs);
-                    if let Some((_, run)) = run {
-                        let found = self.inside(Kind::Shell(true), run.trim_start_matches('!'));
+                    let own = || Some("git with settings of its own".to_string());
+                    let Some(set) = value.filter(|w| flag.text == "-c" && !w.splits) else {
+                        return own();
+                    };
+                    let (key, given) = set.text.split_once('=').unwrap_or((&set.text, "true"));
+                    let key = key.to_ascii_lowercase();
+                    let among = |k: &str| k == key || k.ends_with('.') && key.starts_with(k);
+                    let off = given.is_empty()
+                        && (key == "credential.helper" || key.starts_with("filter."));
+                    if GIT_RUNS.iter().any(|k| among(k)) {
+                        // The folder it starts in depends on the setting.
+                        let places = [dir.clone(), dir.as_deref().map(top)];
+                        let run = given.trim_start_matches('!');
+                        let found = places
+                            .into_iter()
+                            .find_map(|place| self.within(place).inside(Kind::Shell(true), run));
                         if found.is_some() {
                             return found;
                         }
+                    } else if !off && !GIT_HARMLESS.split_whitespace().any(among) {
+                        return own();
                     }
                     at += 1;
                 }
@@ -1291,7 +1428,14 @@ impl Scan<'_> {
         if !args.contains(&"push") || matches!(sub, "stash" | "commit" | "log" | "grep" | "show") {
             return None;
         }
-        if let Some(what) = gated_push(&args) {
+        // Another command of git with that word in it has options of its own.
+        let after = match sub {
+            "push" => at,
+            _ => args.iter().position(|w| *w == "push")? + 1,
+        };
+        let mut push = Push::of(&args[after..]);
+        push.unknown &= sub == "push";
+        if let Some(what) = gated_push(&push) {
             return Some(what);
         }
         let dir = dir?;
@@ -1305,7 +1449,7 @@ impl Scan<'_> {
             switched.get(&top(&dir)).cloned().or(current)
         };
         gated_target(
-            &args,
+            &push,
             current.as_deref(),
             default.as_deref(),
             &push_settings(&dir),
@@ -1722,8 +1866,9 @@ mod tests {
     #[test]
     fn a_push_is_judged_by_the_branch_it_moves() {
         let judged = |cmd: &str, current: &str| {
-            let args: Vec<&str> = cmd.split(' ').skip(1).collect();
-            gated_push(&args).or_else(|| gated_target(&args, Some(current), Some("trunk"), &[]))
+            let args: Vec<&str> = cmd.split(' ').skip(2).collect();
+            let push = Push::of(&args);
+            gated_push(&push).or_else(|| gated_target(&push, Some(current), Some("trunk"), &[]))
         };
         for cmd in [
             "git push",
@@ -1733,6 +1878,17 @@ mod tests {
             "git push -f origin feat/x",
             "git push --force-with-lease origin head",
             "git push origin +feat/x",
+            "git push origin refs/heads/feat/x",
+            "git push -u origin head:refs/heads/feat/x",
+            "git push -fu origin feat/x",
+            "git push --set-up origin feat/x",
+            "git push --force-w origin feat/x",
+            "git push --force-with-lease=feat/x:abc origin feat/x",
+            "git push --no-verify origin feat/x",
+            "git push -uo ci.skip origin feat/x",
+            "git push -oci.skip origin feat/x",
+            "git push --push-option=ci.skip origin feat/x",
+            "git push --dry-run -v -- origin feat/x",
         ] {
             assert_eq!(judged(cmd, "feat/x"), None, "{cmd}");
         }
@@ -1746,6 +1902,41 @@ mod tests {
             ("git push --force-with-lease origin feat/x:theirs", "feat/x"),
             ("git push --all origin", "feat/x"),
             ("git push origin +main", "feat/x"),
+            ("git push origin heads/main", "feat/x"),
+            ("git push origin head:heads/main", "feat/x"),
+            ("git push origin heads/trunk", "feat/x"),
+            ("git push origin refs/heads/trunk", "feat/x"),
+            ("git push origin head:refs/remotes/origin/main", "feat/x"),
+            ("git push origin remotes/origin/feat/x", "feat/x"),
+            ("git push origin head:refs/pull/3/head", "feat/x"),
+            ("git push origin feat/x:tags/next", "feat/x"),
+            ("git push origin tag next", "feat/x"),
+            ("git push origin v1.0.0:v1.0.1", "feat/x"),
+            ("git push origin +v1.0.0", "feat/x"),
+            ("git push origin @{-1}", "feat/x"),
+            ("git push origin feat/x:", "feat/x"),
+            ("git push origin feat/y feat/x:heads/main", "feat/x"),
+            ("git push -fd origin feat/x", "feat/x"),
+            ("git push -df origin feat/x", "feat/x"),
+            ("git push -qd origin feat/x", "feat/x"),
+            ("git push --de origin feat/x", "feat/x"),
+            ("git push --d origin feat/x", "feat/x"),
+            ("git push --prune origin feat/x", "feat/x"),
+            ("git push --pru origin feat/x", "feat/x"),
+            ("git push --ta origin", "feat/x"),
+            ("git push --al origin", "feat/x"),
+            ("git push --mi origin", "feat/x"),
+            ("git push --fo origin theirs", "feat/x"),
+            ("git push --force-w origin theirs", "feat/x"),
+            ("git push --force-with-lease=theirs origin theirs", "feat/x"),
+            ("git push -vf origin theirs", "feat/x"),
+            ("git push --exec=./x origin feat/x", "feat/x"),
+            ("git push --rec ./x origin feat/x", "feat/x"),
+            ("git push -uo ci.skip origin", "main"),
+            ("git push --push-opt ci.skip origin", "main"),
+            ("git push --unheard origin feat/x", "feat/x"),
+            ("git push -x origin feat/x", "feat/x"),
+            ("git push -- origin main", "feat/x"),
         ] {
             assert!(judged(cmd, current).is_some(), "{cmd} on {current}");
         }
@@ -2291,6 +2482,28 @@ mod tests {
             "git --config-env=alias.x=X x",
             "git --exec-path=. status",
             "git -c core.pager='gh pr merge 3' log",
+            "git -c core.pager=./deploy.sh log",
+            "git -C sub -c core.editor=./only.sh commit",
+            "git -C sub -c core.editor=./deploy.sh commit",
+            "git -c core.hooksPath=sub commit -m x",
+            "git -c diff.a.textconv=./deploy.sh diff",
+            "git -c diff.a.command=./deploy.sh diff",
+            "git -c merge.a.driver=./deploy.sh merge x",
+            "git -c mergetool.a.cmd=./deploy.sh mergetool",
+            "git -c filter.a.clean=./deploy.sh add .",
+            "git -c gpg.ssh.program=./deploy.sh commit -S",
+            "git -c gpg.program=./deploy.sh commit -S",
+            "git -c credential.helper='!./deploy.sh' fetch",
+            "git -c credential.helper=store fetch",
+            "git -c protocol.ext.allow=always fetch",
+            "git -c interactive.diffFilter=./deploy.sh add -p",
+            "git -c init.templateDir=sub init x",
+            "git -c trailer.a.command=./deploy.sh commit",
+            "git -c http.extraHeader=x fetch",
+            "git -c something.new=x status",
+            "git -c $X status",
+            "git -c user.name=$X status",
+            "git -c user.name=x -c core.hooksPath=sub commit",
             "git rebase -x 'gh pr merge 3' HEAD~1",
             "git submodule foreach 'git push origin main'",
             "git bisect run gh pr merge 3",
@@ -2310,6 +2523,14 @@ mod tests {
             "git -C . st",
             "git log --oneline -3",
             "git -c core.pager=cat log",
+            "git -c user.name='A B' -c user.email=a@b commit -m x",
+            "git -c user.name=\"$NAME\" commit -m x",
+            "git -c core.autocrlf=false -c core.quotePath=off status",
+            "git -c color.ui=always -c advice.detachedHead=false log",
+            "git -c commit.gpgSign=false rebase main",
+            "git -c core.fsmonitor=false -c gc.auto=0 status",
+            "git -c credential.helper= -c filter.lfs.smudge= fetch",
+            "git -c pager.log=false log",
             "git -c core.editor=true rebase --continue",
             "git rebase -x 'cargo test' HEAD~1",
             "git submodule update --init",

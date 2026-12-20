@@ -10,6 +10,7 @@ use super::approvals::text;
 use super::tasks::{Asker, Outcome, Task, DONE, NEEDS_YOU, STOPPED, WORKING};
 use super::{Core, Msg};
 use crate::bus;
+use crate::levels::{BUILD, READ};
 
 pub(super) const HELPER: &str = "helper";
 pub(super) const HELPER_MODEL: &str = "sonnet";
@@ -80,9 +81,21 @@ struct Plan {
     folder: String,
     branch: String,
     work: String,
+    level: u8,
     name: String,
     peer: String,
     link: crate::peers::Handle,
+}
+
+/// The level a helper gets: never more than the task it helps, as its computer says it; one that
+/// says none gives none.
+fn helper_level(p: &Value) -> u8 {
+    let build = p["level"].as_u64() == Some(BUILD.into());
+    if build {
+        BUILD
+    } else {
+        READ
+    }
 }
 
 fn valid_branch(branch: &str) -> bool {
@@ -267,6 +280,7 @@ impl Core {
             folder,
             branch,
             work,
+            level,
             name,
             peer,
             link,
@@ -284,7 +298,7 @@ impl Core {
         self.save_tasks();
         let (tx, here) = (self.tx.clone(), self.computer_name());
         let params = json!({"task": id, "title": title, "project": project, "branch": branch,
-            "work": work, "from": here});
+            "work": work, "from": here, "level": level});
         self.runtime.spawn(async move {
             let (dir, name_of) = (folder.clone(), branch.clone());
             let pushed =
@@ -316,6 +330,13 @@ impl Core {
         if t.helping.is_some() {
             return Err("A helper cannot start helpers.".into());
         }
+        if t.level < BUILD {
+            return Err(
+                "Your task may only read, and a helper changes its branch, so no helper is \
+                        started."
+                    .into(),
+            );
+        }
         if t.state != WORKING {
             return Err("Your task is not working, so no helper is started.".into());
         }
@@ -344,6 +365,7 @@ impl Core {
             folder,
             branch,
             work,
+            level: t.level,
             name: self.member_name(&peer),
             peer,
             link,
@@ -445,7 +467,7 @@ impl Core {
             folder,
             computer: self.computer_name(),
             state: WORKING.into(),
-            level: crate::levels::BUILD,
+            level: helper_level(p),
             branch: Some(branch),
             by: format!("agent of task {origin} on {name}"),
             from: format!("@{peer}/{origin}"),
@@ -463,7 +485,7 @@ impl Core {
         };
         let (params, message) = self.start_params(&task);
         match self.plan_start(&params, message, Some(&task.from)) {
-            Ok(start) => task.level = start.level,
+            Ok(start) => task.level = start.level.min(task.level),
             Err(e) => {
                 self.tasks.next -= 1;
                 return Err(e);
@@ -744,6 +766,19 @@ mod tests {
             assert!(!valid_branch(bad), "{bad}");
         }
         assert!(!valid_branch(&"a".repeat(201)));
+    }
+
+    #[test]
+    fn a_helper_gets_the_level_of_its_task_at_most() {
+        for (said, level) in [
+            (json!({"level": 2}), BUILD),
+            (json!({"level": 1}), READ),
+            (json!({"level": 3}), READ),
+            (json!({"level": "2"}), READ),
+            (json!({}), READ),
+        ] {
+            assert_eq!(helper_level(&said), level, "{said}");
+        }
     }
 
     #[test]
