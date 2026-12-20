@@ -21,6 +21,7 @@ mod server;
 mod subs;
 mod sync;
 mod task_close;
+mod task_helper;
 mod task_release;
 mod task_say;
 mod task_steer;
@@ -1073,6 +1074,8 @@ impl Core {
         }
         if self.ticks.is_multiple_of(50) {
             self.start_waiting_tasks();
+            self.deliver_helper_results();
+            self.watch_helpers();
         }
         if self.ticks.is_multiple_of(600) {
             self.sleep_idle(now);

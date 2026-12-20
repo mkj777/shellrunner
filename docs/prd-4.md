@@ -360,10 +360,10 @@ PRD 3 that stay are in milestone 20.
 **Needs:** US-087.
 
 **Acceptance Criteria:**
-- [ ] A task for `computer` "MacBook" runs there like any other and is in the same list
-- [ ] A task agent can start **one** helper at a time on another computer for a part of its task, with the branch to work on; the helper's result wakes the agent once
-- [ ] A helper cannot merge, release or start helpers
-- [ ] An unreachable computer gives a clear reason; the task goes on without it or becomes `needs you`
+- [x] A task for `computer` "MacBook" runs there like any other and is in the same list
+- [x] A task agent can start **one** helper at a time on another computer for a part of its task, with the branch to work on; the helper's result wakes the agent once
+- [x] A helper cannot merge, release or start helpers
+- [x] An unreachable computer gives a clear reason; the task goes on without it or becomes `needs you`
 - [ ] Checks pass
 - [ ] Verified between a Windows PC and a Mac
 

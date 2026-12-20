@@ -409,6 +409,12 @@ impl Core {
         if !self.layout.tabs.contains_key(&tab) {
             return Err("it is not known which agent asks".into());
         }
+        if self.is_helper(&tab) {
+            return Ok(json!({"decision": "deny", "reason": format!(
+                "A helper never does this ({kind}): it cannot merge, release, tag or delete anything. \
+                 Push your work to your branch, hand it back with finish_task and say in the result what is left."
+            )}));
+        }
         if let Some(allowed) = self.release_allows(&tab, p["command"].as_str().unwrap_or(""), cwd) {
             return Ok(allowed);
         }
@@ -461,6 +467,11 @@ impl Core {
         let tab = p["pane"].as_str().unwrap_or("").to_string();
         if !self.layout.tabs.contains_key(&tab) {
             return Err("Only an agent in a shellrunner terminal can ask for an approval.".into());
+        }
+        if self.is_helper(&tab) {
+            return Err(
+                "A helper cannot ask for approvals: say what stops you in your result.".into(),
+            );
         }
         let commands: Vec<String> = p["commands"]
             .as_array()
