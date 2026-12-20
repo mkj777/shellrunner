@@ -1,13 +1,15 @@
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { Copy } from "lucide";
 import { useRef } from "react";
-import { closeDialog, finishDialog, showError } from "../../app/store";
+import { closeDialog, finishDialog, openDialog, showError } from "../../app/store";
 import { desktopPending } from "../../domain/desktop";
 import type { SetupStatus } from "../../domain/types";
 import { call } from "../../infra/host";
 import { Button, IconButton } from "../../ui/Button";
 import { Dialog, DialogActions, DialogBody } from "../../ui/Dialog";
 import { Kbd, SectionLabel } from "../../ui/Parts";
+
+const WELCOMED = "shellrunner.welcomed";
 
 /** What is missing and what shellrunner changes in the account folders, with one consent for all of it. */
 export function SetupDialog({ status }: { status: SetupStatus }) {
@@ -18,7 +20,13 @@ export function SetupDialog({ status }: { status: SetupStatus }) {
   const fail = (e: unknown) => showError(String(e));
   const apply = () => {
     finishDialog();
-    call("setup.consent", { desktop: status.desktop.found }).catch(fail);
+    call("setup.consent", { desktop: status.desktop.found })
+      .then(() => {
+        if (localStorage.getItem(WELCOMED)) return;
+        localStorage.setItem(WELCOMED, "1");
+        openDialog({ kind: "welcome" });
+      })
+      .catch(fail);
   };
   const allow = () => {
     finishDialog();

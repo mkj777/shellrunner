@@ -306,7 +306,7 @@ async fn only_the_user_gives_the_yes() {
 #[tokio::test]
 async fn an_agent_hands_in_with_its_pull_request_or_asks() {
     let (h, mut c, repo) = host().await;
-    let tab = handed_out(&h, &mut c, "Snooze mails", "feature", &repo).await;
+    let tab = handed_out(&h, &mut c, "Snooze mails", "bug", &repo).await;
     let finish = |summary: &str| {
         h.tool(
             &tab,

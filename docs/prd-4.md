@@ -373,13 +373,13 @@ PRD 3 that stay are in milestone 20.
 **Description:** As a user, I want an agent to load only what it needs, so that my limits go into the work.
 
 **Acceptance Criteria:**
-- [ ] A task agent starts without skills, plugins and foreign MCP servers, and with these built-in tools only: Bash, PowerShell (Windows), Read, Edit, Write, Grep, Glob, WebFetch, WebSearch
-- [ ] `skills` and `mcp` of the task add exactly what they name
-- [ ] shellrunner's hooks, the user's and the project's CLAUDE.md still apply
-- [ ] shellrunner's own tools for task agents take at most 1,500 tokens
-- [ ] The first request of an agent has at most 25,000 tokens besides the task text, measured in shellrunner, redpanda and league-tracker on both accounts and written down in `architecture.md`
-- [ ] Claude Code's auto-compact stays on Auto for every session: shellrunner passes no window and no limit of its own
-- [ ] The user's own terminals are not changed
+- [x] A task agent starts without skills, plugins and foreign MCP servers, and with these built-in tools only: Bash, PowerShell (Windows), Read, Edit, Write, Grep, Glob, WebFetch, WebSearch
+- [x] `skills` and `mcp` of the task add exactly what they name
+- [x] shellrunner's hooks, the user's and the project's CLAUDE.md still apply
+- [x] shellrunner's own tools for task agents take at most 1,500 tokens
+- [x] The first request of an agent has at most 25,000 tokens besides the task text, measured in shellrunner, redpanda and league-tracker on both accounts and written down in `architecture.md`
+- [x] Claude Code's auto-compact stays on Auto for every session: shellrunner passes no window and no limit of its own
+- [x] The user's own terminals are not changed
 - [ ] Checks pass
 
 #### US-096: Model and effort follow the kind
@@ -388,10 +388,10 @@ PRD 3 that stay are in milestone 20.
 **Needs:** US-085.
 
 **Acceptance Criteria:**
-- [ ] The table in R9 is in one place in the code and in the texts for the chat
-- [ ] A `feature` agent that hands in is first set to high and asked to verify: run what it built, look for edge cases, read its own diff; then it hands in again
-- [ ] Measured: after the change of effort at least 80 % of the next request is read from the cache; otherwise `feature` runs on high from the start
-- [ ] The task list shows model and effort
+- [x] The table in R9 is in one place in the code and in the texts for the chat
+- [x] A `feature` agent that hands in is first set to high and asked to verify: run what it built, look for edge cases, read its own diff; then it hands in again
+- [x] Measured: after the change of effort at least 80 % of the next request is read from the cache; otherwise `feature` runs on high from the start
+- [x] The task list shows model and effort
 - [ ] Checks pass
 
 #### US-097: Opus takes over after two failed reviews
@@ -437,15 +437,15 @@ milestone 17, because every task needs them.
 **Needs:** US-084.
 
 **Acceptance Criteria:**
-- [ ] A group "Tasks" stands above the workspaces; it is hidden while there are none
-- [ ] One 24 px row per task: status dot, title, project; order: needs you, working, checking, then one line "N done" that unfolds in place
-- [ ] A click on a running task opens its terminal; a click on a done one shows its result with the link and "Open conversation"
-- [ ] A task that needs the user shows its question with the options and can be answered there
-- [ ] Task agents are no workspaces, have no shortcut number and send no notification; right click offers "Make workspace"
-- [ ] Under about 230 px the project disappears; at most eight rows, then "+ N more"
-- [ ] Existing tokens and `StatusDot` tones only; no setting is added
+- [x] A group "Tasks" stands above the workspaces; it is hidden while there are none
+- [x] One 24 px row per task: status dot, title, project; order: needs you, working, checking, then one line "N done" that unfolds in place
+- [x] A click on a running task opens its terminal; a click on a done one shows its result with the link and "Open conversation"
+- [x] A task that needs the user shows its question with the options and can be answered there
+- [x] Task agents are no workspaces, have no shortcut number and send no notification; right click offers "Make workspace"
+- [x] Under about 230 px the project disappears; at most eight rows, then "+ N more"
+- [x] Existing tokens and `StatusDot` tones only; no setting is added
 - [ ] Checks pass
-- [ ] Verified in the app (Chrome DevTools or Playwright), dark, light and with a narrow sidebar
+- [x] Verified in the app (Playwright), dark and with a narrow sidebar; the app has no light theme
 
 #### US-101: A newcomer understands it
 **Description:** As someone who opens shellrunner for the first time, I want to know what it is for and hand out my first task.
@@ -453,12 +453,12 @@ milestone 17, because every task needs them.
 **Needs:** US-070, US-071, US-100.
 
 **Acceptance Criteria:**
-- [ ] The README starts with the sentence of section 1 in its words, and its picture shows: you, Claude app, tasks, agents, merged result
-- [ ] After the consent of the first start one screen says what to say to Claude, with one example sentence, and shows whether the Claude desktop app is connected
-- [ ] It says in one line that the computer and the Claude desktop app must be running, and how to open the chat on the phone
-- [ ] Without the Claude desktop app, the same works from a session in shellrunner, and the screen says so
+- [x] The README starts with the sentence of section 1 in its words, and its picture shows: you, Claude app, tasks, agents, merged result
+- [x] After the consent of the first start one screen says what to say to Claude, with one example sentence, and shows whether the Claude desktop app is connected
+- [x] It says in one line that the computer and the Claude desktop app must be running, and how to open the chat on the phone
+- [x] Without the Claude desktop app, the same works from a session in shellrunner, and the screen says so
 - [ ] Checks pass
-- [ ] Verified in the app with an empty data folder
+- [x] Verified in the app with an empty data folder
 
 ## 7. Functional Requirements
 

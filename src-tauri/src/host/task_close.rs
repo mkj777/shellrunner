@@ -8,7 +8,6 @@ use std::time::Duration;
 use super::approvals::PROMPT;
 use super::github;
 use super::task_release::normal_path;
-use super::tasks::{DONE, STOPPED};
 use super::{Core, Msg};
 use crate::bus;
 
@@ -69,7 +68,7 @@ impl Core {
             .tasks
             .list
             .iter()
-            .filter(|t| matches!(t.state.as_str(), DONE | STOPPED) && !t.closed)
+            .filter(|t| t.agent_to_close())
             .filter_map(|t| Some((t.id.clone(), t.agent.clone()?)))
             .collect();
         for (id, tab) in over {

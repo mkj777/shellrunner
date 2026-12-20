@@ -20,7 +20,7 @@ struct Pull {
 impl Pull {
     async fn start() -> Pull {
         let (h, mut c, repo) = host_with(&[("SHELLRUNNER_WATCH_SECS", "0.5")]).await;
-        handed_out(&h, &mut c, TITLE, "feature", &repo).await;
+        handed_out(&h, &mut c, TITLE, "bug", &repo).await;
         Pull::of(h, c).await
     }
 
@@ -342,7 +342,7 @@ async fn the_user_is_asked_where_nothing_was_checked_or_gh_is_signed_out() {
 async fn a_task_without_the_users_yes_is_not_merged() {
     let (h, mut c, repo) = host_with(&[("SHELLRUNNER_WATCH_SECS", "0.5")]).await;
     let (_, mine) = workspace(&h, &mut c).await;
-    let args = json!({"title": TITLE, "task": "Do it.", "kind": "feature", "project": repo});
+    let args = json!({"title": TITLE, "task": "Do it.", "kind": "bug", "project": repo});
     let said = h.tool(&mine, "start_task", args);
     assert!(said.contains("wait for your own yes"), "{said}");
     let mut p = Pull::of(h, c).await;

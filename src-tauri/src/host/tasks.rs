@@ -28,6 +28,13 @@ pub(crate) const UNPROVEN: &str = "shellrunner does not see this call in your co
 const NOT_FOR_TASKS: &str = "This is not for a task agent: work on your task alone and end it \
     with finish_task, or with ask_user if you cannot go on.";
 
+const VERIFY_WAIT: &str = "Not handed in yet. shellrunner raises you to high effort when your \
+    turn ends and then asks you to verify. End your turn now.";
+
+const VERIFY: &str = "[shellrunner] You are on high effort now. Before you hand in, run what you \
+    built, look for edge cases and read your own diff. Fix what you find, push, then call \
+    finish_task again.";
+
 const REMIND: &str = "Your turn ended, but your task is still open. Hand it in now with \
     finish_task, or ask the user with ask_user if you cannot go on.";
 
@@ -149,6 +156,10 @@ pub struct Task {
     /// Why it could not start, as the system said it.
     pub error: Option<String>,
     pub reminded: bool,
+    /// The user turned its agent's terminal into a workspace of their own.
+    pub made_workspace: bool,
+    /// 0 before its first hand-in, 1 once it was told to verify on high, 2 after that turn.
+    pub verify: u8,
     /// Whether it releases its repository.
     pub release: bool,
     /// What is new in the release, as the user was told when they ordered it.
@@ -189,6 +200,19 @@ impl Task {
     /// Whether the user ordered this release, so that tag and publishing need no other yes.
     pub(super) fn may_publish(&self) -> bool {
         self.release && self.yes && !self.merge_only
+    }
+
+    /// Whether it is over and its agent's terminal is still the task's to close.
+    pub(super) fn agent_to_close(&self) -> bool {
+        matches!(self.state.as_str(), DONE | STOPPED) && !self.closed && !self.made_workspace
+    }
+
+    /// Whether it must first verify on high before its first hand-in.
+    fn to_verify(&self) -> bool {
+        self.kind == "feature"
+            && !self.release
+            && self.effort.as_deref() != Some("high")
+            && self.verify < 2
     }
 
     pub(super) fn note_takeover(&mut self) {
@@ -366,6 +390,64 @@ impl Core {
             .find(|t| t.open() && t.agent.as_deref() == Some(tab))
     }
 
+    /// The task whose agent runs in `tab` as long as that terminal is no workspace of the user's.
+    pub(super) fn task_tab(&self, tab: &str) -> Option<&Task> {
+        self.tasks
+            .list
+            .iter()
+            .rev()
+            .find(|t| t.agent.as_deref() == Some(tab) && !t.made_workspace)
+    }
+
+    /// The tasks as the window shows them in its sidebar, the newest changes first.
+    pub(super) fn tasks_state(&self) -> Value {
+        let mut shown: Vec<&Task> = self.tasks.list.iter().collect();
+        shown.sort_by(|a, b| b.changed.total_cmp(&a.changed));
+        shown.truncate(40);
+        let rows: Vec<Value> = shown
+            .into_iter()
+            .map(|t| {
+                let tab = t
+                    .agent
+                    .as_ref()
+                    .filter(|a| !t.closed && self.layout.tabs.contains_key(*a));
+                let result = t.result.as_ref().map(|r| {
+                    json!({"summary": r.summary, "decided": r.decided, "verified": r.verified,
+                        "minor": r.minor, "notes": r.notes})
+                });
+                let url = t.pull_request.as_ref().and_then(|p| p["url"].as_str());
+                json!({"id": t.id, "title": t.title, "kind": t.kind, "project": t.short_project(),
+                    "state": t.state, "model": t.model, "effort": t.effort,
+                    "question": t.question.as_ref().map(|q| json!({"text": q.text, "options": q.options, "kind": q.kind})),
+                    "result": result, "link": url, "tab": tab,
+                    "conversation": t.conversation.is_some(), "note": t.note, "error": t.error,
+                    "tookOver": t.took_over, "release": t.release, "changed": t.changed})
+            })
+            .collect();
+        json!(rows)
+    }
+
+    /// The window turns the terminal of a task's agent into an ordinary workspace.
+    fn make_workspace(&mut self, client: u64, request: Value) {
+        let done = if self.is_app(client) {
+            let named = request["params"]["task"].as_str().unwrap_or("");
+            self.find_task(named, "", |_| true).and_then(|(i, _)| {
+                let t = &mut self.tasks.list[i];
+                match t.agent.is_some() && !t.closed {
+                    true => {
+                        t.made_workspace = true;
+                        self.save_tasks();
+                        Ok(json!({}))
+                    }
+                    false => Err("This task has no terminal any more.".to_string()),
+                }
+            })
+        } else {
+            Err("Only shellrunner's own window does this.".to_string())
+        };
+        self.answer(client, request, done);
+    }
+
     /// Whether the agent in `tab` was started for a task, open or not.
     pub(super) fn works_on_task(&self, tab: &str) -> bool {
         !tab.is_empty()
@@ -386,6 +468,7 @@ impl Core {
             "tasks.list" => self.read_tasks(client, request),
             "tasks.answer" | "tasks.note" | "tasks.stop" => self.steer_task(client, request),
             "tasks.open" => self.open_task(client, request),
+            "tasks.workspace" => self.make_workspace(client, request),
             "tasks.ask" => {
                 let asked = self.ask_user(client, &p);
                 self.answer(client, request, asked);
@@ -549,7 +632,7 @@ impl Core {
         let brief = t.brief.as_deref().map(|b| format!("\n\n{b}"));
         let params = json!({"folder": folder, "worktree": branch, "model": t.model,
             "effort": t.effort.as_deref().unwrap_or("default"), "level": level,
-            "name": t.title, "profile": "lite", "mcp": t.mcp});
+            "name": t.title, "profile": "lite", "mcp": t.mcp, "skills": t.skills});
         let name = match t.from.as_str() {
             DESKTOP => "the Claude desktop app".to_string(),
             from => self
@@ -961,6 +1044,9 @@ impl Core {
             Ok(found) => found,
             Err(e) => return self.answer(client, request, Err(e)),
         };
+        if let Some(wait) = self.verify_first(&task.id) {
+            return self.answer(client, request, Err(wait.into()));
+        }
         let (Some(folder), Some(branch)) = (task.worktree.clone(), task.branch.clone()) else {
             let done = self.hand_in(&task.id, outcome, None, None);
             return self.answer(client, request, done);
@@ -988,6 +1074,28 @@ impl Core {
                 core.answer(client, request, done);
             })));
         });
+    }
+
+    /// A `feature` agent that hands in for the first time is asked to verify on high first.
+    fn verify_first(&mut self, id: &str) -> Option<&'static str> {
+        let t = self.task_mut(id).filter(|t| t.to_verify())?;
+        t.verify = 1;
+        t.changed = bus::now();
+        self.save_tasks();
+        Some(VERIFY_WAIT)
+    }
+
+    /// The turn of a `feature` agent ended after it tried to hand in: it goes to high effort and
+    /// is asked to verify.
+    fn raise_effort(&mut self, tab: &str) {
+        if let Some(mut pane) = self.bus.pane(tab) {
+            pane.effort = Some("high".into());
+            let _ = self.bus.save_pane(&pane);
+        }
+        if let Some(term) = self.terms.get_mut(tab) {
+            term.later
+                .extend(["/effort high".to_string(), VERIFY.to_string()]);
+        }
     }
 
     pub(super) fn hand_in(
@@ -1087,6 +1195,12 @@ impl Core {
                     kind: "approval".into(),
                     ..Question::default()
                 });
+            } else if t.verify == 1 {
+                t.verify = 2;
+                t.effort = Some("high".into());
+                t.changed = now;
+                self.save_tasks();
+                return self.raise_effort(tab);
             } else if !t.reminded {
                 t.reminded = true;
                 t.changed = now;
@@ -1148,6 +1262,40 @@ mod tests {
         assert_eq!(sentences("It works in 0.7.0 now"), 1);
         assert_eq!(sentences("A. B. C. D. E. F."), 6);
         assert_eq!(sentences("Wait..."), 1);
+    }
+
+    #[test]
+    fn only_a_feature_on_medium_verifies_before_its_first_hand_in() {
+        let task = |kind: &str, effort: Option<&str>, release: bool, verify: u8| Task {
+            kind: kind.into(),
+            effort: effort.map(str::to_owned),
+            release,
+            verify,
+            ..Task::default()
+        };
+        assert!(task("feature", Some("medium"), false, 0).to_verify());
+        assert!(task("feature", Some("medium"), false, 1).to_verify());
+        assert!(!task("feature", Some("medium"), false, 2).to_verify());
+        assert!(!task("feature", Some("high"), false, 0).to_verify());
+        assert!(!task("feature", Some("medium"), true, 0).to_verify());
+        assert!(!task("bug", Some("high"), false, 0).to_verify());
+        assert!(!task("lookup", None, false, 0).to_verify());
+        assert!(!task("hard", Some("high"), false, 0).to_verify());
+    }
+
+    #[test]
+    fn a_terminal_the_user_made_a_workspace_is_not_closed_with_its_task() {
+        let task = |state: &str, closed: bool, made_workspace: bool| Task {
+            state: state.into(),
+            closed,
+            made_workspace,
+            ..Task::default()
+        };
+        assert!(task(DONE, false, false).agent_to_close());
+        assert!(task(STOPPED, false, false).agent_to_close());
+        assert!(!task(DONE, false, true).agent_to_close());
+        assert!(!task(DONE, true, false).agent_to_close());
+        assert!(!task(WORKING, false, false).agent_to_close());
     }
 
     #[test]

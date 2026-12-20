@@ -189,7 +189,28 @@ pub(super) fn chosen_flags(pane: &PaneState) -> Vec<String> {
     if let Some(tools) = pane.tools.as_deref().filter(|t| !t.is_empty()) {
         flags.extend(["--tools".into(), tools.into()]);
     }
+    if pane.profile.as_deref() == Some("lite") && pane.skills.is_empty() {
+        flags.push("--disable-slash-commands".into());
+    }
     flags
+}
+
+/// The built-in tools of an agent that starts light: those for working in a repository.
+pub(crate) fn working_tools() -> Vec<String> {
+    let mut tools = vec!["Bash"];
+    if cfg!(windows) {
+        tools.push("PowerShell");
+    }
+    tools.extend([
+        "Read",
+        "Edit",
+        "Write",
+        "Grep",
+        "Glob",
+        "WebFetch",
+        "WebSearch",
+    ]);
+    tools.into_iter().map(String::from).collect()
 }
 
 const NOT_ON_CODEX: &str = "An agent that another agent started stays on Claude, as Codex has no approval gate in shellrunner yet.";
@@ -1048,6 +1069,34 @@ fn codex_home(agent: &Agent) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_light_agent_has_the_working_tools_and_no_slash_commands() {
+        let tools = super::working_tools();
+        assert!(tools.iter().all(|t| !t.contains(',')));
+        for t in [
+            "Bash",
+            "Read",
+            "Edit",
+            "Write",
+            "Grep",
+            "Glob",
+            "WebFetch",
+            "WebSearch",
+        ] {
+            assert!(tools.contains(&t.to_string()), "{t}");
+        }
+        assert_eq!(tools.contains(&"PowerShell".to_string()), cfg!(windows));
+        let mut pane = crate::bus::PaneState {
+            profile: Some("lite".into()),
+            ..Default::default()
+        };
+        assert!(super::chosen_flags(&pane).contains(&"--disable-slash-commands".to_string()));
+        pane.skills = vec!["tdd".into()];
+        assert!(!super::chosen_flags(&pane).contains(&"--disable-slash-commands".to_string()));
+        let full = crate::bus::PaneState::default();
+        assert!(!super::chosen_flags(&full).contains(&"--disable-slash-commands".to_string()));
+    }
+
     use super::*;
     use serde_json::json;
 

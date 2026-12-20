@@ -34,7 +34,7 @@ function adopt(next: State) {
   terminals.prune();
   const list = app.host.workspaces;
   if (!list.some((w) => w.id === app.place.active)) {
-    app.place.active = list[0]?.id ?? "";
+    app.place.active = (list.find((w) => !w.task) ?? list[0])?.id ?? "";
     focus.shown = "";
   }
   applyWanted();

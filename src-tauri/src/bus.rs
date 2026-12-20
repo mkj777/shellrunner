@@ -56,6 +56,8 @@ pub struct PaneState {
     /// The MCP config file of a lean agent, and its `--tools`, kept for a resume or takeover.
     pub mcp_config: Option<String>,
     pub tools: Option<String>,
+    /// The skills a light agent keeps on; every other one is off.
+    pub skills: Vec<String>,
     /// The task this agent was started for.
     pub task: Option<String>,
 }

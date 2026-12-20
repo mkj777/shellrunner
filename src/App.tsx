@@ -6,6 +6,7 @@ import { setOccluder, suppressBrowsers, syncBrowsers } from "./features/browser/
 import { PairDialog } from "./features/devices/PairDialog";
 import { SettingsDialog } from "./features/settings/SettingsDialog";
 import { SetupDialog } from "./features/setup/SetupDialog";
+import { WelcomeDialog } from "./features/setup/WelcomeDialog";
 import { CompareDialog } from "./features/sync/CompareDialog";
 import { Sidebar } from "./features/sidebar/Sidebar";
 import { ResizeEdges, TitleBar } from "./features/window/WindowFrame";
@@ -50,6 +51,8 @@ function DialogHost() {
       return <CompareDialog key={dialog.peer} first={dialog.peer} connected={dialog.connected} />;
     case "setup":
       return <SetupDialog status={dialog.status} />;
+    case "welcome":
+      return <WelcomeDialog />;
     case "pair":
       return <PairDialog {...dialog} />;
     case "error":

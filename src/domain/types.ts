@@ -95,6 +95,29 @@ export interface Workspace {
   /** The workspace of the agent that started it, if an agent did. */
   startedBy?: string | null;
   peer?: string;
+  /** The task whose agent runs in it; such a workspace is not listed with the others. */
+  task?: string | null;
+}
+
+export interface TaskRow {
+  id: string;
+  title: string;
+  kind: string;
+  project: string;
+  state: "working" | "checking" | "needs you" | "done" | "stopped";
+  model: string;
+  effort: string | null;
+  question: { text: string; options: string[]; kind: string } | null;
+  result: { summary: string; decided: string; verified: string; minor: string[]; notes: string[] } | null;
+  link: string | null;
+  /** The terminal of its agent while there is one. */
+  tab: string | null;
+  conversation: boolean;
+  note: string | null;
+  error: string | null;
+  tookOver: boolean;
+  release: boolean;
+  changed: number;
 }
 
 export interface Peer {
@@ -192,6 +215,7 @@ export interface State {
   settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; leanMcp: boolean; sharedMcp: string[]; mainAccount: string; reserve: number };
   approvals?: Approval[];
   record?: RecordEntry[];
+  tasks: TaskRow[];
   home: string;
   /** The name of this computer. */
   computer?: string;
