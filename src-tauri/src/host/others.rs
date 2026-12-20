@@ -867,7 +867,7 @@ impl Core {
         }
         self.save();
         let rules = match &task {
-            Some(_) => super::tasks::rules(level),
+            Some(id) => self.task_rules(id, level),
             None => format!(
                 "\n\n[Set by shellrunner, not by the sender] You work at level {level} ({}): you may {}.{} \
                  Merges, pushes to the default branch, force pushes of the default or someone else's branch, tags, deleting remote branches and releases wait for the user: ask with request_approval, \

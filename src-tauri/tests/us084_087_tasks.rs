@@ -188,8 +188,7 @@ async fn the_chat_hands_out_a_task_the_list_keeps_it_and_its_agent_works_alone()
         &h,
         "start_task",
         json!({"title": "Snooze mails", "task": "Mails can be snoozed until tomorrow.",
-            "kind": "feature", "project": "app", "skills": ["frontend-design"],
-            "follows": "Inbox"}),
+            "kind": "feature", "project": "app", "skills": ["frontend-design"]}),
     );
     assert!(!error, "{said}");
     assert!(
@@ -213,7 +212,6 @@ async fn the_chat_hands_out_a_task_the_list_keeps_it_and_its_agent_works_alone()
     assert_eq!(t["by"], "user through the Claude desktop app");
     assert_eq!(t["branch"], "task/snooze-mails-t1");
     assert_eq!(t["skills"], json!(["frontend-design"]));
-    assert_eq!(t["follows"], "Inbox");
     assert_eq!(
         Path::new(t["worktree"].as_str().unwrap())
             .file_name()
@@ -313,7 +311,10 @@ async fn only_the_user_gives_the_yes() {
     };
 
     let said = from_mine(user("human", "find out how the gate works"), "Typed", false);
-    assert!(said.contains("now runs") && !said.contains("yes"), "{said}");
+    assert!(
+        said.contains("is starting") && !said.contains("yes"),
+        "{said}"
+    );
     for (title, turn, sidechain) in [
         (
             "From a message",

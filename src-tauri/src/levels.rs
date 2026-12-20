@@ -231,14 +231,32 @@ fn gated_target(args: &[&str], current: Option<&str>, default: Option<&str>) -> 
     None
 }
 
+fn version_tag(w: &str) -> bool {
+    let v = w.strip_prefix('v').unwrap_or(w);
+    v.split('.').count() >= 2
+        && v.split('.')
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Whether the line is exactly one step of a release: pushing one version tag, or publishing the
+/// drafted release of one.
+pub fn release_step(command: &str) -> bool {
+    if has_variables(command) || command.contains([';', '&', '|', '\n', '\r', '\'', '"', '#', '^']) {
+        return false;
+    }
+    let words: Vec<&str> = command.split(' ').filter(|w| !w.is_empty()).collect();
+    match words.as_slice() {
+        ["git", "push", "origin", tag] => {
+            version_tag(tag.strip_prefix("refs/tags/").unwrap_or(tag))
+        }
+        ["gh", "release", "edit", tag, "--draft=false"]
+        | ["gh", "release", "edit", tag, "--draft=false", "--latest"] => version_tag(tag),
+        _ => false,
+    }
+}
+
 /// Whether a `git push` publishes a tag, deletes a remote branch or writes to the main branch.
 fn gated_push(args: Vec<&str>) -> Option<String> {
-    let tag = |w: &str| {
-        let v = w.strip_prefix('v').unwrap_or(w);
-        v.split('.').count() >= 2
-            && v.split('.')
-                .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
-    };
     for w in &args {
         let target = w.trim_start_matches('+');
         let target = target.rsplit(':').next().unwrap_or(target);
@@ -250,7 +268,7 @@ fn gated_push(args: Vec<&str>) -> Option<String> {
             *w,
             "--tags" | "--follow-tags" | "--mirror" | "--delete" | "-d"
         ) || w.contains("refs/tags/")
-            || tag(w)
+            || version_tag(w)
         {
             return Some("git push of a tag or a deletion".into());
         }
@@ -762,6 +780,42 @@ mod tests {
         }
         assert!(gated_in(&format!("gh api {TO} -f body=ok"), &repo, None).is_some());
         assert!(gated_in(&format!("gh api {TO} -f body=ok"), &repo, Some("o/other")).is_some());
+    }
+
+    #[test]
+    fn a_release_step_is_exactly_a_tag_or_publishing_a_draft() {
+        for cmd in [
+            "git push origin v0.7.0",
+            "git push origin 1.2",
+            "git push origin refs/tags/v0.7.0",
+            "gh release edit v0.7.0 --draft=false",
+            "gh release edit v0.7.0 --draft=false --latest",
+        ] {
+            assert!(release_step(cmd), "{cmd}");
+        }
+        for cmd in [
+            "gh pr merge 7",
+            "gh pr merge 7 --squash",
+            "cd ../other && git push origin v1.0.0",
+            "git -C ../other push origin v1.0.0",
+            "GH_REPO=o/other gh release edit v1.0.0 --draft=false",
+            "git push origin v$N",
+            "git push origin main",
+            "git push fork v1.0.0",
+            "git push origin v1.0.0 main",
+            "git push -f origin v1.0.0",
+            "git push origin --delete v1.0.0",
+            "git push origin :refs/tags/v1.0.0",
+            "git push --tags",
+            "git push origin v1.0.0\ngit push origin main",
+            "gh release edit v1.0.0 --draft=false -R o/other",
+            "gh release create v1.0.0",
+            "gh release delete v1.0.0",
+            "gh release edit v1.0.0 --draft=false --notes x",
+            "gh release upload v1.0.0 a.exe",
+        ] {
+            assert!(!release_step(cmd), "{cmd}");
+        }
     }
 
     #[test]

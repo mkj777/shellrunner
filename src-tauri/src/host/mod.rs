@@ -17,6 +17,10 @@ mod requests;
 mod server;
 mod subs;
 mod sync;
+mod task_close;
+mod task_release;
+mod task_say;
+mod task_steer;
 pub(crate) mod tasks;
 mod usage;
 
@@ -647,6 +651,7 @@ impl Core {
 
     /// Takes a tab out of the layout and ends its shell.
     fn drop_tab(&mut self, id: &str) {
+        self.keep_conversation(id);
         self.forget_level(id);
         self.drop_approvals_of(id);
         self.task_agent_gone(id);
@@ -1041,6 +1046,9 @@ impl Core {
         self.deliver_held();
         if self.ticks.is_multiple_of(10) {
             self.expire_prompts();
+        }
+        if self.ticks.is_multiple_of(5) {
+            self.close_finished_tasks();
         }
         if self.ticks.is_multiple_of(50) {
             self.start_waiting_tasks();
