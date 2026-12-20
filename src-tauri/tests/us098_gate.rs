@@ -125,6 +125,71 @@ async fn every_agent_another_one_started_is_gated_without_a_chef() {
 }
 
 #[tokio::test]
+async fn the_host_judges_the_whole_command_and_the_tool_it_came_from() {
+    let (h, mut c) = host().await;
+    let mine = own(&h, &mut c).await;
+    let agent = start(&h, &mut c, &mine, Value::Null).await;
+    let work = h.work();
+    let mut ask = async |command: &str, tool: &str| {
+        let asked = json!({"pane": agent, "command": command, "cwd": work, "tool": tool});
+        c.request("approvals.gate", asked).await.unwrap()
+    };
+    let long = format!("echo {}; gh pr merge 5", "a".repeat(5000));
+    let said = ask(&long, "Bash").await;
+    assert_eq!(said["decision"], "deny", "{said}");
+    let reason = said["reason"].as_str().unwrap();
+    assert!(reason.contains("Never get it done another way"), "{reason}");
+    assert_eq!(ask("gh\tpr\tmerge 5", "Bash").await["decision"], "deny");
+    let s = state(&mut c).await;
+    let id = s["chef"]["approvals"].as_array().unwrap()[0]["id"].clone();
+    c.request("approvals.decide", json!({"ids": [id], "approve": true}))
+        .await
+        .unwrap();
+    let mut ask = async |command: &str, tool: &str| {
+        let asked = json!({"pane": agent, "command": command, "cwd": work, "tool": tool});
+        c.request("approvals.gate", asked).await.unwrap()
+    };
+    let other = long.replace("merge 5", "merge 6");
+    assert_eq!(ask(&other, "Bash").await["decision"], "deny");
+    let other = long.replacen("aaa", "aab", 1);
+    assert_eq!(ask(&other, "Bash").await["decision"], "deny");
+    assert_eq!(ask(&long, "Bash").await["decision"], "allow");
+    assert_eq!(ask(&long, "Bash").await["decision"], "deny");
+    let text = "cat > a.md <<'EOF'\nthe user\ngh pr merge 5\nEOF";
+    assert_eq!(ask(text, "Bash").await["decision"], "none");
+    assert_eq!(ask(text, "PowerShell").await["decision"], "deny");
+}
+
+#[tokio::test]
+async fn an_agent_that_builds_answers_review_comments_and_one_that_reads_does_not() {
+    let (h, mut c) = host().await;
+    let mine = own(&h, &mut c).await;
+    for args in [
+        &["init", "-q"][..],
+        &["remote", "add", "origin", "https://github.com/o/r.git"],
+    ] {
+        let done = std::process::Command::new("git")
+            .args(args)
+            .current_dir(h.work())
+            .status()
+            .unwrap();
+        assert!(done.success(), "{args:?}");
+    }
+    let builder = start(&h, &mut c, &mine, Value::Null).await;
+    let reader = start(&h, &mut c, &mine, json!(1)).await;
+    let reply = "gh api repos/o/r/pulls/7/comments/9/replies -f body=\"Fixed before the merge, the tag waits\"";
+    for (tab, command, decision) in [
+        (&builder, reply.to_string(), "none"),
+        (&builder, reply.replace("/o/r/", "/o/other/"), "deny"),
+        (&reader, reply.to_string(), "deny"),
+    ] {
+        let asked = json!({"pane": tab, "command": command, "cwd": h.work(), "tool": "Bash"});
+        let said = c.request("approvals.gate", asked).await.unwrap();
+        assert_eq!(said["decision"], decision, "{command}: {said}");
+    }
+}
+
+#[tokio::test]
 async fn a_yes_holds_once_although_two_hooks_ask_about_the_call() {
     let (h, mut c) = host().await;
     let mine = own(&h, &mut c).await;

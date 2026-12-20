@@ -289,7 +289,8 @@ fn rules(t: &Task, level: u8) -> String {
          to clearly different results that are expensive to undo. Deleting data, money, credentials \
          and rights, mails, applications and posts, force pushes to branches of others, deleting \
          remote branches and anything outside this repository always wait for the user: ask with \
-         request_approval, go on with the rest and end your turn; the decision comes as a message. \
+         request_approval, go on now with every part of your work that does not need it, and end \
+         your turn only when nothing of that is left; the decision comes as a message. \
          Report no progress: nobody waits for you, and the task list holds the state. End with \
          finish_task, or with ask_user if you cannot go on."
     )

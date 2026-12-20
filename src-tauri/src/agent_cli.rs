@@ -68,12 +68,13 @@ fn gate() {
 fn ask_gate(data: &Value, pane: &str) -> bool {
     let command = data["tool_input"]["command"].as_str().unwrap_or("");
     let cwd = data["cwd"].as_str().unwrap_or("").to_string();
-    if crate::levels::gated_in(command, &cwd, None).is_none() {
+    let tool = data["tool_name"].as_str().unwrap_or("");
+    if crate::levels::gated_in(command, &cwd, None, tool).is_none() {
         return false;
     }
     let answer = ask_host(
         "approvals.gate",
-        json!({"pane": pane, "command": command, "cwd": cwd, "toolUse": data["tool_use_id"],
+        json!({"pane": pane, "command": command, "cwd": cwd, "tool": tool, "toolUse": data["tool_use_id"],
             "description": data["tool_input"]["description"]}),
     );
     let (decision, reason) = match answer {
@@ -82,7 +83,7 @@ fn ask_gate(data: &Value, pane: &str) -> bool {
             if a["decision"] == "allow" { "allow" } else { "deny" },
             a["reason"].as_str().unwrap_or("").to_string(),
         ),
-        Err(e) => ("deny", format!("shellrunner could not check this ({e}); it needs the user's approval. Nothing was queued.")),
+        Err(e) => ("deny", format!("shellrunner could not check this ({e}); it needs the user's approval. Nothing was queued. Do not get it done another way, as with a script, an edited file or another tool: go on with what works without it and report it.")),
     };
     println!(
         "{}",
@@ -718,7 +719,7 @@ fn agent_tools() -> Value {
         },
         {
             "name": "request_approval",
-            "description": "Ask the user, through shellrunner, to approve what you may not do yourself: merging a pull request, pushing to the default branch, force-pushing the default or someone else's branch, tags, releases, deleting remote branches or data, money, credentials and rights, mails, applications and posts, or anything the safety checks block. Pushing your own feature branch and opening its pull request need no approval: when your work is finished and green locally, open the pull request yourself and report the link. One request for related steps. Then go on with the rest and end your turn: a message brings the decision. Run approved commands exactly as written here.",
+            "description": "Ask the user, through shellrunner, to approve what you may not do yourself: merging a pull request, pushing to the default branch, force-pushing the default or someone else's branch, tags, releases, deleting remote branches or data, money, credentials and rights, mails, applications and posts, or anything the safety checks block. Pushing your own feature branch and opening its pull request need no approval: when your work is finished and green locally, open the pull request yourself and report the link. One request for related steps. Then go on now with every part of your work that does not need it, and end your turn only when nothing of that is left: a message brings the decision. Run approved commands exactly as written here.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
