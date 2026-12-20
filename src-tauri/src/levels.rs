@@ -1421,6 +1421,23 @@ pub fn settings(level: u8, gate: &str) -> Value {
     })
 }
 
+/// Adds to the `--settings` of a light agent what switches every plugin off, and every skill
+/// except those it names.
+pub fn light(
+    mut settings: Value,
+    plugins: &[String],
+    skills: &[String],
+    named: &[String],
+) -> Value {
+    settings["enabledPlugins"] = plugins.iter().map(|p| (p.clone(), json!(false))).collect();
+    settings["skillOverrides"] = skills
+        .iter()
+        .filter(|s| !named.contains(s))
+        .map(|s| (s.clone(), json!("off")))
+        .collect();
+    settings
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2385,6 +2402,22 @@ mod tests {
             "gh api graphql -f query='query{viewer{login}}' -F x=@secret.txt",
             "gh api https://api.github.com/graphql --method GET -f query='mutation{x}'",
         ]);
+    }
+
+    #[test]
+    fn a_light_agent_switches_off_all_plugins_and_all_skills_but_its_own() {
+        let base = settings(BUILD, "gate");
+        let plugins = vec!["a@market".to_string(), "b@market".to_string()];
+        let skills = vec!["tdd".to_string(), "draw".to_string()];
+        let none = light(base.clone(), &plugins, &skills, &[]);
+        assert_eq!(
+            none["enabledPlugins"],
+            json!({"a@market": false, "b@market": false})
+        );
+        assert_eq!(none["skillOverrides"], json!({"tdd": "off", "draw": "off"}));
+        assert_eq!(none["hooks"], base["hooks"]);
+        let named = light(base, &plugins, &skills, &["draw".to_string()]);
+        assert_eq!(named["skillOverrides"], json!({"tdd": "off"}));
     }
 
     #[test]

@@ -3,7 +3,7 @@ import { open as pickPath } from "@tauri-apps/plugin-dialog";
 import { Copy, FolderOpen } from "lucide";
 import { useEffect, useState } from "react";
 import { setPreferences } from "../../app/commands";
-import { openDialog, showError, useApp } from "../../app/store";
+import { showError, useApp } from "../../app/store";
 import { checkNow, installNow } from "../../app/updates";
 import type { SetupStatus } from "../../domain/types";
 import { call } from "../../infra/host";
@@ -38,47 +38,10 @@ function PowerShellHint() {
   );
 }
 
-interface DesktopStatus {
-  found: boolean;
-  added: boolean;
-}
-
-/** Only where the Claude desktop app is installed: adds shellrunner's tools to it. */
-function DesktopRow() {
-  const [status, setStatus] = useState<DesktopStatus | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    call<DesktopStatus>("desktop.status")
-      .then(setStatus)
-      .catch(() => {});
-  }, []);
-  if (!status?.found) return null;
-  const change = (add: boolean) => {
-    setBusy(true);
-    call<DesktopStatus>(add ? "desktop.add" : "desktop.remove")
-      .then(setStatus)
-      .catch((e) => showError(String(e)))
-      .finally(() => setBusy(false));
-  };
-  return (
-    <SettingRow title="Claude desktop app" hint={status.added ? "Added. Restart Claude to load it" : "Lets it see and message your agents"}>
-      {status.added ? (
-        <Button disabled={busy} onClick={() => change(false)}>
-          Remove
-        </Button>
-      ) : (
-        <Button variant="primary" disabled={busy} onClick={() => change(true)}>
-          Add
-        </Button>
-      )}
-    </SettingRow>
-  );
-}
-
 export function GeneralSettings() {
   const { host, preferences, update } = useApp();
   if (!host) return null;
-  const { startDir, autostart, consented } = host.settings;
+  const { startDir, autostart } = host.settings;
 
   const pickStartDir = async () => {
     const dir = await pickPath({ directory: true, multiple: false, title: "Start folder for new workspaces" });
@@ -111,16 +74,6 @@ export function GeneralSettings() {
       <SettingRow title="Notifications" hint="When a terminal is done or asks">
         <Switch label="Notifications" checked={preferences.notifications} onChange={(notifications) => setPreferences({ notifications })} />
       </SettingRow>
-      <SettingRow title="Agent tools" hint={consented ? "Hooks and tools are set up" : "Agents cannot report yet"}>
-        {consented ? (
-          <Button onClick={() => call("setup.remove").catch((e) => showError(String(e)))}>Remove</Button>
-        ) : (
-          <Button variant="primary" onClick={() => call<SetupStatus>("setup.status").then((status) => openDialog({ kind: "setup", status, onSkip: () => {} }))}>
-            Set up
-          </Button>
-        )}
-      </SettingRow>
-      <DesktopRow />
       <SettingRow title="Version" hint={update.status ?? (update.current ? `shellrunner ${update.current}` : "shellrunner")}>
         {update.version ? (
           <Button variant="primary" disabled={update.installing} onClick={installNow}>

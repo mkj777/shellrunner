@@ -40,21 +40,26 @@ test("a first start says what changes and touches nothing before consent", async
   await dialog().getByRole("button", { name: "Not now" }).click();
   expect(app.read(".claude", "settings.json")).toBe("");
   await page().getByRole("button", { name: "Settings" }).click();
-  await expect(dialog()).toContainText("Agent tools");
-  await expect(dialog()).not.toContainText("Claude desktop app");
+  await expect(dialog()).not.toContainText("Agent tools");
+  await settingsTab("Agents");
+  await expect(dialog()).toContainText("Agents cannot report yet");
   await dialog().getByRole("button", { name: "Set up" }).click();
   await dialog().getByRole("button", { name: "Apply changes" }).click();
   await expect.poll(() => app.read(".claude", "settings.json"), { timeout: 30_000 }).toContain("agent hook");
 });
 
-test("the Claude desktop app is offered shellrunner and loses it again", async () => {
+test("the Claude desktop app is connected by itself and stays disconnected until Connect", async () => {
   mkdirSync(join(app.home, "Claude desktop"), { recursive: true });
+  await expect.poll(() => app.read("Claude desktop", "claude_desktop_config.json"), { timeout: 40_000 }).toContain("SHELLRUNNER_DESKTOP");
   await page().getByRole("button", { name: "Settings" }).click();
-  await dialog().getByRole("button", { name: "Add", exact: true }).click();
-  await expect.poll(() => app.read("Claude desktop", "claude_desktop_config.json"), { timeout: 30_000 }).toContain("SHELLRUNNER_DESKTOP");
-  await expect(dialog()).toContainText("Restart Claude");
-  await dialog().getByRole("button", { name: "Remove" }).last().click();
+  await settingsTab("Agents");
+  const row = dialog().locator("[data-desktop]");
+  await expect(row).toContainText("Waiting for Claude");
+  await row.getByRole("button", { name: "Disconnect" }).click();
   await expect.poll(() => app.read("Claude desktop", "claude_desktop_config.json")).not.toContain("SHELLRUNNER_DESKTOP");
+  await expect(row).toContainText("Disconnected");
+  await row.getByRole("button", { name: "Connect" }).click();
+  await expect.poll(() => app.read("Claude desktop", "claude_desktop_config.json"), { timeout: 30_000 }).toContain("SHELLRUNNER_DESKTOP");
   await page().keyboard.press("Escape");
 });
 
@@ -477,27 +482,15 @@ test("another Codex account is added and logs in with its own folder", async () 
   await expect(accounts()).toHaveCount(shown + 1, { timeout: 30_000 });
 });
 
-test("the chef settings enter the Claude desktop app as the chat session and show what waits", async () => {
+test("the settings have five tabs and the agents tab shows what waits", async () => {
   await page().getByRole("button", { name: "Settings" }).click();
-  await settingsTab("Chef");
-  const chat = dialog().getByRole("switch", { name: "Chat session" });
-  await expect(chat).not.toBeChecked();
-  await chat.click();
-  await expect(chat).toBeChecked();
+  for (const gone of ["Chef", "Workflow"]) await expect(dialog().getByRole("tab", { name: gone })).toHaveCount(0);
+  await expect(dialog().getByRole("tab")).toHaveCount(5);
+  await settingsTab("Agents");
   await expect(dialog().locator("[data-approvals]")).toContainText("Nothing waits");
-  await expect(dialog().locator("[data-record]")).toContainText("chat session");
-  await chat.click();
-  await expect(chat).not.toBeChecked();
-  await page().keyboard.press("Escape");
-});
-
-test("the settings show the recommended workflow with a sentence per step", async () => {
-  await page().getByRole("button", { name: "Settings" }).click();
-  await settingsTab("Workflow");
-  await expect(dialog().locator("[data-workflow-chain]")).toContainText("Chef session");
-  await expect(dialog().locator("[data-workflow-link]")).toContainText("report back");
-  await expect(dialog().locator("[data-workflow-agents]")).toContainText("message each other");
-  await expect(dialog().locator("[data-workflow-steps] li")).toHaveCount(5);
+  await expect(dialog().locator("[data-mcp]")).toContainText("Lean terminals");
+  await settingsTab("General");
+  await expect(dialog()).toContainText("Advanced");
   await page().keyboard.press("Escape");
 });
 

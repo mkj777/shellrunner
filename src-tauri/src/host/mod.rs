@@ -4,6 +4,7 @@ mod asleep;
 mod brief;
 mod chats;
 mod chef;
+mod desktop;
 mod github;
 mod group;
 mod handoff;
@@ -117,7 +118,6 @@ struct Term {
     later: Vec<String>,
     /// Until when a prompt waits for the limit to end.
     held: Option<f64>,
-    close_asked: Option<f64>,
     sleep_asked: Option<f64>,
     handover: Option<agents::Handover>,
     /// The client that gave the terminal its size.
@@ -149,7 +149,6 @@ impl Term {
             typed: Vec::new(),
             later: Vec::new(),
             held: None,
-            close_asked: None,
             sleep_asked: None,
             handover: None,
             driver: None,
@@ -235,6 +234,8 @@ pub struct Core {
     asleep: HashSet<String>,
     /// Messages for woken agents that wait until the agent is up: tab, event, give up at.
     held_events: Vec<(String, Value, f64)>,
+    /// When another agent asked to close a tab, by tab; kept while the tab sleeps.
+    close_asked: HashMap<String, f64>,
 }
 
 fn state_file(name: &str) -> PathBuf {
@@ -257,7 +258,9 @@ impl Core {
             tx,
             runtime,
             layout,
-            settings: bus::read_json(&state_file("settings.json")).unwrap_or_default(),
+            settings: bus::read_json::<Settings>(&state_file("settings.json"))
+                .unwrap_or_default()
+                .migrated(),
             recent: bus::read_json(&state_file("recent.json")).unwrap_or_default(),
             #[cfg(windows)]
             awake: None,
@@ -301,6 +304,7 @@ impl Core {
             screens: handoff::take(),
             asleep: HashSet::new(),
             held_events: Vec::new(),
+            close_asked: HashMap::new(),
         }
     }
 
@@ -342,6 +346,7 @@ impl Core {
                 }
             });
         }
+        self.keep_desktop();
         self.apply_autostart();
         self.apply_awake();
         if self.settings.remote {
@@ -657,6 +662,7 @@ impl Core {
 
     /// Takes a tab out of the layout and ends its shell.
     fn drop_tab(&mut self, id: &str) {
+        self.close_asked.remove(id);
         self.keep_conversation(id);
         self.forget_level(id);
         self.drop_approvals_of(id);
@@ -754,7 +760,7 @@ impl Core {
 
     /// Marks a terminal as waiting for the user, unless it is being looked at.
     fn mark(&mut self, tab: &str, title: Option<&str>, body: &str) {
-        if self.watched(tab) {
+        if self.watched(tab) || self.task_tab(tab).is_some() {
             return;
         }
         let Some(term) = self.terms.get_mut(tab) else {
@@ -1098,6 +1104,9 @@ impl Core {
         }
         if self.ticks.is_multiple_of(sync::EVERY) {
             self.sync_now(None);
+        }
+        if self.ticks % 150 == 2 {
+            self.keep_desktop();
         }
         if self.ticks % 150 == 1 {
             self.refresh_limits();

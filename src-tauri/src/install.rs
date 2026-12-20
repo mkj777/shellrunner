@@ -599,6 +599,29 @@ pub fn signature() -> Vec<(String, bool)> {
         .collect()
 }
 
+/// The accounts where shellrunner's hooks or MCP server are not (all) there, though the user agreed to them.
+pub fn missing() -> Vec<String> {
+    let command = hook_command(&helper_path());
+    accounts()
+        .into_iter()
+        .filter(|(name, dir)| {
+            let settings = read_obj(&dir.join("settings.json"))
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| json!({}));
+            let hooks_missing = merge_hooks(&mut settings.clone(), &command);
+            let has_mcp = claude_jsons(name, dir).iter().any(|f| {
+                read_obj(f)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|v| v["mcpServers"].get("shellrunner").is_some())
+            });
+            hooks_missing || !has_mcp
+        })
+        .map(|(name, _)| name)
+        .collect()
+}
+
 /// Adds the hooks to one account.
 fn add_hooks(name: &str, dir: &Path, hook: &str, allow_tools: bool, log: &mut Vec<String>) {
     let settings = dir.join("settings.json");
@@ -955,8 +978,23 @@ pub fn desktop_status() -> (bool, bool) {
     (active.is_some(), added)
 }
 
-/// Adds shellrunner's MCP server to the Claude desktop app, or takes it out.
-pub fn desktop_set(add: bool) -> Result<(), String> {
+/// Why shellrunner's entry cannot work in the Claude desktop app right now, in words; `None` when nothing is wrong.
+pub fn desktop_problem() -> Option<String> {
+    let (active, _) = desktop_folders();
+    let file = config_file(&active?);
+    if file.is_file() && read_obj(&file).is_err() {
+        return Some("The app's settings file is not valid JSON, so shellrunner left it alone. Fix or delete claude_desktop_config.json.".into());
+    }
+    if has_entry(&file) && !helper_path().is_file() {
+        return Some(
+            "The helper program that the app starts is missing. Press Connect again.".into(),
+        );
+    }
+    None
+}
+
+/// Adds shellrunner's MCP server to the Claude desktop app, or takes it out; true if the app's file changed.
+pub fn desktop_set(add: bool) -> Result<bool, String> {
     if crate::paths::is_dev_on_real_accounts() {
         return Err(DEV.into());
     }
@@ -991,7 +1029,7 @@ fn apply_desktop(
     others: &[PathBuf],
     add: bool,
     want: &Value,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     if active.is_none() && add {
         return Err("The Claude desktop app is not installed".into());
     }
@@ -1003,7 +1041,7 @@ fn apply_desktop(
         }
     }
     let Some(active_file) = active_file else {
-        return Ok(());
+        return Ok(false);
     };
     update_obj(&active_file, add, |v| {
         if add {
@@ -1012,7 +1050,6 @@ fn apply_desktop(
             remove_entry(v)
         }
     })
-    .map(|_| ())
 }
 
 fn remove_entry(v: &mut Value) -> bool {
@@ -1130,6 +1167,15 @@ pub fn changes() -> Vec<String> {
         out.push(format!(
             "{}: add shellrunner's OpenCode plugin",
             config.join("plugins").display()
+        ));
+    }
+    if !accounts.is_empty() {
+        out.push("Allow the shellrunner tools in every Claude account, so agents use them without asking each time".into());
+    }
+    if let (Some(dir), _) = desktop_folders() {
+        out.push(format!(
+            "{}: connect the Claude desktop app to shellrunner. The app then sees your agents and may pass on your yes to approvals; you can disconnect it at any time",
+            config_file(&dir).display()
         ));
     }
     out

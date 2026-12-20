@@ -76,7 +76,15 @@ impl Core {
             "tasks.note" => "add_note",
             _ => "stop_task",
         };
-        let done = self.who_asks(client, &p, tool).and_then(|asker| {
+        let asked = match self.is_app(client) {
+            true => Ok(super::tasks::Asker {
+                from: "window".into(),
+                by: "user in the shellrunner window".into(),
+                user: true,
+            }),
+            false => self.who_asks(client, &p, tool),
+        };
+        let done = asked.and_then(|asker| {
             if !asker.user {
                 return Err(USER_ONLY.into());
             }

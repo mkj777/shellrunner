@@ -121,7 +121,7 @@ impl Core {
 
     /// Whether the Claude desktop app, entered as the chat session, is the caller.
     fn is_chat(&self, client: u64, claimed: &str) -> bool {
-        self.settings.chef.chat && self.is_desktop(client, claimed)
+        self.chat_allowed() && self.is_desktop(client, claimed)
     }
 
     /// The chef's terminal, while the mode is on and an agent runs there.
@@ -248,7 +248,16 @@ impl Core {
         let gate = crate::install::hook_command(&crate::install::helper_path())
             .replace(" agent hook", " agent gate");
         let file = settings_file(tab);
-        bus::write_json(&file, &levels::settings(level, &gate))
+        let mut settings = levels::settings(level, &gate);
+        let pane = self.bus.pane(tab).unwrap_or_default();
+        if pane.profile.as_deref() == Some("lite") {
+            let home = crate::paths::home().unwrap_or_default();
+            let folder = self.layout.tabs.get(tab).map(|t| t.cwd.clone());
+            let (plugins, skills) =
+                crate::inventory::loaded_by_default(&home, folder.as_deref().map(Path::new));
+            settings = levels::light(settings, &plugins, &skills, &pane.skills);
+        }
+        bus::write_json(&file, &settings)
             .map_err(|e| format!("The rules of its level could not be written: {e}"))?;
         self.runs_at(tab, level);
         Ok(vec![
@@ -368,21 +377,6 @@ impl Core {
                     }
                     chef.tab = Some(tab.into());
                 }
-                if let Some(chat) = p["chat"].as_bool() {
-                    if chat != chef.chat {
-                        self.record(
-                            "user",
-                            "",
-                            "",
-                            if chat {
-                                "Claude desktop app entered as the chat session"
-                            } else {
-                                "Claude desktop app is no chat session"
-                            },
-                        );
-                    }
-                    chef.chat = chat;
-                }
                 if let Some(on) = p["on"].as_bool() {
                     if on != chef.on {
                         self.record(
@@ -454,6 +448,7 @@ impl Core {
     ) -> Result<Value, String> {
         let claimed = p["pane"].as_str().unwrap_or("");
         let chat = self.is_chat(client, claimed);
+        let desktop = self.is_desktop(client, claimed);
         let by = self.caller(client, claimed).unwrap_or_default();
         let mut p = p.clone();
         p["pane"] = json!(by);
@@ -465,15 +460,15 @@ impl Core {
             "approvals.wait" => self.permission_wait(p),
             "approvals.blocked" => self.permission_blocked(p),
             "approvals.pass" => self.permission_pass(p),
-            "approvals.list" => self.list_approvals(&by, chat),
+            "approvals.list" => self.list_approvals(&by, chat, desktop),
             "approvals.confirm" | "approvals.deny" => {
                 let chef = !by.is_empty() && self.chef() == Some(by.as_str());
                 if method == "approvals.confirm" && !chat {
                     if !chef {
-                        return Err(
-                            "Only the user says yes: in shellrunner's window, on their phone, or by telling the Claude desktop app entered as the chat session or the chef session. No other agent approves."
-                                .into(),
-                        );
+                        return Err(format!(
+                            "Only the user says yes: in shellrunner's window, on their phone, or by telling the Claude desktop app or the chef session. No other agent approves. {}",
+                            self.refusal(&by, desktop, "pass on the user's yes")
+                        ));
                     }
                     let given = &p["checks"];
                     let asked = self.user_asked(&by, super::approvals::APPROVE, |input| {
@@ -495,9 +490,7 @@ impl Core {
                     }
                 }
                 if !chat && !chef {
-                    return Err(
-                        "Only the chef or the chat session passes on the user's decisions.".into(),
-                    );
+                    return Err(self.refusal(&by, desktop, "pass on the user's decisions"));
                 }
                 let ids: Vec<String> = p["ids"]
                     .as_array()

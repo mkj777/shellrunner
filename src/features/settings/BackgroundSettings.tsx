@@ -29,7 +29,7 @@ export function BackgroundSettings() {
   };
   return (
     <>
-      <SectionLabel className="mt-6 mb-2">Background processes</SectionLabel>
+      <SectionLabel className="mt-6 mb-2">Advanced</SectionLabel>
       <div className="divide-y divide-line" data-background>
         <SettingRow title="Session host" hint={`Version ${host.version} \u00b7 pid ${host.pid} \u00b7 since ${when(host.since)}${host.stays ? ` \u00b7 stays because ${host.stays}` : ""}`}>
           <Button disabled={busy} onClick={restart}>

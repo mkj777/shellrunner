@@ -58,6 +58,7 @@ pub(super) struct Start {
     project: String,
     account: String,
     tools: Vec<String>,
+    skills: Vec<String>,
     /// The MCP servers of a lean agent.
     servers: Option<Value>,
     /// The task it is started for.
@@ -523,9 +524,6 @@ impl Core {
                         "It is asleep: send it a message to wake it, then try again.".into(),
                     )
                 }
-                Some("close") if other_computer || !self.may_close_at_once(tab, params) => {
-                    return Err("It is asleep: wake it with a message first, then ask to close it, or close it in shellrunner.".into())
-                }
                 _ => {}
             }
         } else if !has_agent || !self.terms.contains_key(tab) {
@@ -579,8 +577,7 @@ impl Core {
                 }))
             }
             Some("close") => {
-                let term = self.terms.get_mut(tab).ok_or("There is no such tab")?;
-                term.close_asked = Some(bus::now());
+                self.close_asked.insert(tab.to_string(), bus::now());
                 self.state_dirty = true;
                 let here = self.workspace_name_of(tab).unwrap_or_default();
                 let by = if other_computer {
@@ -777,12 +774,19 @@ impl Core {
             v.chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
         })?;
-        let tools = list("tools", |v| {
+        let mut tools = list("tools", |v| {
             v.chars()
                 .all(|c| c.is_ascii_alphanumeric() || "_-:*().@/".contains(c))
         })?;
-        if !lite && (!mcp.is_empty() || !tools.is_empty()) {
-            return Err("mcp and tools only apply to the lite profile".into());
+        let skills = list("skills", |v| {
+            v.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        })?;
+        if !lite && (!mcp.is_empty() || !tools.is_empty() || !skills.is_empty()) {
+            return Err("mcp, tools and skills only apply to the lite profile".into());
+        }
+        if lite && tools.is_empty() {
+            tools = super::agents::working_tools();
         }
         let servers = if lite {
             Some(crate::install::lean_mcp_servers(
@@ -816,6 +820,7 @@ impl Core {
             project,
             account,
             tools,
+            skills,
             servers,
             task: None,
         })
@@ -840,6 +845,7 @@ impl Core {
             project,
             account,
             tools,
+            skills,
             servers,
             task,
             ..
@@ -884,6 +890,11 @@ impl Core {
             ),
         };
         message.text.push_str(&rules);
+        let mut pane = self.bus.pane(&tab).unwrap_or_default();
+        pane.pane = tab.clone();
+        pane.profile = Some(if servers.is_some() { "lite" } else { "full" }.into());
+        pane.skills = skills;
+        let _ = self.bus.save_pane(&pane);
         let held = self.level_args(&tab)?;
         self.bus.send(&tab, &message).map_err(|e| e.to_string())?;
         let mut pane = self.bus.pane(&tab).unwrap_or_default();

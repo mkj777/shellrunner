@@ -21,6 +21,7 @@ export type Dialog =
   | { kind: "compare"; peer?: string; connected?: string }
   | { kind: "account" }
   | { kind: "setup"; status: SetupStatus; onSkip: () => void }
+  | { kind: "welcome" }
   | { kind: "pair"; address: string; code: string; qr: string; connected?: string };
 
 export const app = {

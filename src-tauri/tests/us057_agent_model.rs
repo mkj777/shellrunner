@@ -192,6 +192,41 @@ async fn an_agent_is_closed_only_at_once_when_the_user_said_so() {
     assert!(!renamed.contains("No such agent"), "{renamed}");
     let stopped = h.tool(&a, "control_agent", json!({"agent": b, "action": "stop"}));
     assert!(stopped.contains("asleep"), "{stopped}");
+
+    let still = h.tool(&a, "control_agent", json!({"agent": b, "action": "sleep"}));
+    assert!(still.contains("asleep already"), "{still}");
+    let asked = h.tool(&a, "control_agent", json!({"agent": b, "action": "close"}));
+    assert!(
+        asked.contains("asked") && !asked.contains("wake it"),
+        "{asked}"
+    );
+    until(&mut c, "the close question", |s| {
+        s["tabs"][&b]["closeAsked"].is_number()
+    })
+    .await;
+    let calls = h.claude_calls().len();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(listed(&h, &a, &b)["status"], "asleep");
+    assert_eq!(h.claude_calls().len(), calls, "the question woke it");
+    c.request("term.closeask", json!({"tab": b})).await.unwrap();
+    until(&mut c, "the question is gone", |s| {
+        s["tabs"][&b]["closeAsked"].is_null()
+    })
+    .await;
+    assert_eq!(listed(&h, &a, &b)["status"], "asleep");
+    h.tool(&a, "control_agent", json!({"agent": b, "action": "close"}));
+    until(&mut c, "asked again", |s| {
+        s["tabs"][&b]["closeAsked"].is_number()
+    })
+    .await;
+    c.request("term.closeask", json!({"tab": b, "close": true}))
+        .await
+        .unwrap();
+    until(&mut c, "closed without waking", |s| {
+        s["tabs"].get(&b).is_none()
+    })
+    .await;
+    assert_eq!(h.claude_calls().len(), calls, "closing woke it");
 }
 
 fn started_with(h: &Host, before: usize) -> Vec<String> {

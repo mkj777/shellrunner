@@ -36,7 +36,7 @@ export class App {
   private server: Server | null = null;
   private limits = "";
 
-  async setup() {
+  async setup(before?: (state: string) => void) {
     for (const dir of [this.home, this.work, this.bin, join(this.root, "data")]) mkdirSync(dir, { recursive: true });
     for (const id of [".claude", ".claude2"]) {
       const dir = join(this.home, id);
@@ -62,6 +62,9 @@ export class App {
         ? ["text/html", `<title>Test page</title><h1>Hello from ${url}</h1>`]
         : ["application/json", JSON.stringify(url.startsWith("/codex") ? codex : claude)],
     );
+    const state = join(this.root, "data", "state-dev");
+    mkdirSync(state, { recursive: true });
+    before?.(state);
     await this.open();
   }
 
