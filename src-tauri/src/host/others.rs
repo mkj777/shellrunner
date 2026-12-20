@@ -70,6 +70,8 @@ pub(super) struct Start {
     servers: Option<Value>,
     /// The task it is started for.
     pub(super) task: Option<String>,
+    /// Whether that task is a helper's part of a task of another computer.
+    pub(super) helper: bool,
 }
 
 impl Core {
@@ -713,6 +715,7 @@ impl Core {
             skills,
             servers,
             task: None,
+            helper: false,
         })
     }
 
@@ -736,6 +739,7 @@ impl Core {
             skills,
             servers,
             task,
+            helper,
             ..
         } = start;
         let folder = made.as_ref().map_or(folder, |m| m.path.clone());
@@ -788,6 +792,7 @@ impl Core {
         pane.model = Some(model.clone());
         pane.effort = Some(effort.clone()).filter(|e| !e.is_empty());
         pane.task = task;
+        pane.helper = helper;
         pane.started_by = Some(from.clone());
         pane.profile = Some(if servers.is_some() { "lite" } else { "full" }.into());
         if let Some(servers) = &servers {
@@ -941,7 +946,7 @@ impl Core {
     }
 
     /// Whether agents of the computer behind `client` may act here.
-    fn lets_in(&self, client: u64) -> Result<(), String> {
+    pub(super) fn lets_in(&self, client: u64) -> Result<(), String> {
         if !self.is_computer(client) {
             return Err("Only computers of the group may ask".into());
         }

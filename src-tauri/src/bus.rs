@@ -60,6 +60,8 @@ pub struct PaneState {
     pub skills: Vec<String>,
     /// The task this agent was started for.
     pub task: Option<String>,
+    /// Whether that task is a helper's part of a task of another computer.
+    pub helper: bool,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]

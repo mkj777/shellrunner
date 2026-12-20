@@ -110,11 +110,13 @@ impl Core {
             return;
         };
         let (repo, id, tx) = (t.folder.clone(), id.to_string(), self.tx.clone());
+        let helping = t.helping.is_some();
         self.runtime.spawn_blocking(move || {
             // The processes of the closed terminal may still sit in the folder.
             std::thread::sleep(Duration::from_secs(1));
-            let kept = crate::worktree::retire(&repo, &path, &branch, |branch| {
-                merged_heads(&repo, branch)
+            let kept = crate::worktree::retire(&repo, &path, &branch, |branch| match helping {
+                true => crate::worktree::pushed_commits(&repo, branch),
+                false => merged_heads(&repo, branch),
             });
             let _ = tx.send(Msg::Run(Box::new(move |core| {
                 let Err(why) = kept else { return };
