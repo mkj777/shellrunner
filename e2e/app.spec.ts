@@ -83,7 +83,9 @@ test("limits of every account show with a weekly forecast", async () => {
     // The open limits lie over the list.
     await page().mouse.move(600, 300);
     await items().first().click({ button: "right", timeout: 2_000 });
+    await expect(page().getByRole("menu")).toBeVisible();
     await page().keyboard.press("Escape");
+    await expect(page().getByRole("menu")).toHaveCount(0);
     await page().locator("[data-limits]").hover();
     await expect(accounts().first()).toContainText("20 min ago", { timeout: 1_000 });
   }).toPass();

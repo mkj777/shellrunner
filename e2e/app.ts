@@ -33,6 +33,7 @@ export class App {
   private bin = join(this.root, "bin");
   private process: ChildProcess | null = null;
   private browser: Browser | null = null;
+  private socket: string | undefined;
   private server: Server | null = null;
   private limits = "";
 
@@ -117,19 +118,28 @@ export class App {
   async restarted() {
     await expect.poll(() => this.page.isClosed() || !this.browser!.isConnected(), { timeout: 30_000 }).toBe(true);
     await this.browser!.close().catch(() => {});
-    await expect.poll(() => this.debugPort(), { timeout: 30_000 }).toBe(true);
+    const old = this.socket;
+    await expect.poll(async () => ((await this.browserSocket()) ?? old) !== old, { timeout: 30_000 }).toBe(true);
     await this.attach();
   }
 
   private async attach() {
-    this.browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`);
+    this.socket = await this.browserSocket();
+    this.browser = await chromium.connectOverCDP(this.socket!);
     await expect.poll(() => this.find() !== undefined, { timeout: 30_000 }).toBe(true);
     this.page = this.find()!;
     await this.page.waitForFunction(() => !!(window as any).__shellrunnerTest?.state());
   }
 
+  /** The address of the browser behind the debug port, which a new window process changes. */
+  private async browserSocket(): Promise<string | undefined> {
+    const answer = await fetch(`http://127.0.0.1:${PORT}/json/version`).catch(() => null);
+    if (!answer?.ok) return undefined;
+    return ((await answer.json().catch(() => ({}))) as { webSocketDebuggerUrl?: string }).webSocketDebuggerUrl;
+  }
+
   private async debugPort(): Promise<boolean> {
-    return (await fetch(`http://127.0.0.1:${PORT}/json/version`).catch(() => null))?.ok ?? false;
+    return (await this.browserSocket()) !== undefined;
   }
 
   /** The embedded browser showing this address. */
