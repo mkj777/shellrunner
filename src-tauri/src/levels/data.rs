@@ -272,6 +272,11 @@ pub fn split(line: &str) -> Split {
                 files: Vec::new(),
                 kept: false,
             };
+            // An interpreter's own text is no shell text, whatever the rest of the line does.
+            let program = match code::run_by(command) {
+                Some((kind, Source::Stdin)) if !matches!(kind, Kind::Shell(_)) => Some(kind),
+                _ => None,
+            };
             let data = match code::run_by(command) {
                 Some((kind, Source::Stdin)) => {
                     text.kinds.push(kind);
@@ -291,11 +296,19 @@ pub fn split(line: &str) -> Split {
                 .copied()
                 .filter(|k| code::runs_commands(*k, &body))
                 .collect();
-            if data && !expands && runs.is_empty() && !(loose && text.kept) {
+            if data && !expands && !(loose && text.kept) {
+                run.extend(runs.into_iter().map(|k| (k, body.clone())));
                 kept.push(heredoc.body.clone());
                 continue;
             }
             run.extend(runs.into_iter().map(|k| (k, body.clone())));
+            if program.is_some() && !expands {
+                if loose {
+                    run.push((Kind::Other, body));
+                }
+                kept.push(heredoc.body.clone());
+                continue;
+            }
             if programs {
                 run.push((Kind::Other, body.clone()));
             }

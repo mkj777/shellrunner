@@ -164,7 +164,7 @@ fn gated_target(
         }
     }
     let untold = || Some("git push of a branch that cannot be told".to_string());
-    if named.iter().any(|w| w.contains(['$', '*'])) {
+    if named.iter().any(|w| w.contains(['$', '*', ','])) {
         return untold();
     }
     let is = |v: &str| !matches!(v, "false" | "no" | "off" | "0");
@@ -280,6 +280,10 @@ fn gated_push(args: &[&str]) -> Option<String> {
         }
         if !w.starts_with('-') && matches!(target, "main" | "master") {
             return Some("git push to the main branch".into());
+        }
+        // PowerShell makes a list of it.
+        if !w.starts_with('-') && w.contains(',') {
+            return Some("git push of a branch that cannot be told".into());
         }
     }
     None
@@ -423,6 +427,8 @@ fn api_call(words: &[String]) -> Option<ApiCall<'_>> {
                     }
                     call.fields.push(w)
                 }
+                // It only picks from the answer.
+                "-q" | "--jq" => {}
                 _ => call.others.push(flag),
             }
         } else if let Some(m) = w
@@ -430,11 +436,19 @@ fn api_call(words: &[String]) -> Option<ApiCall<'_>> {
             .or_else(|| w.strip_prefix("-x").filter(|m| !m.is_empty()))
         {
             call.method = Some(m);
-        } else if matches!(w, "--input" | "--jq" | "-q" | "--template" | "-t") {
+        } else if matches!(w, "--input" | "--template" | "-t") {
             return None;
         } else if matches!(
             w,
-            "-x" | "--method" | "-f" | "--field" | "--raw-field" | "-h" | "--header" | "--hostname"
+            "-x" | "--method"
+                | "-f"
+                | "--field"
+                | "--raw-field"
+                | "-h"
+                | "--header"
+                | "--hostname"
+                | "-q"
+                | "--jq"
         ) {
             value_of = Some(w);
         } else if w.starts_with('-') {
@@ -542,7 +556,8 @@ fn ambiguous(command: &str, bash: bool) -> bool {
         }
         last = c;
     }
-    (brace && (comma || range)) || (comma && (lower.contains("push") || lower.contains("api")))
+    (brace && (comma || range))
+        || (!bash && comma && (lower.contains("push") || lower.contains("api")))
 }
 
 /// Resolving a review thread, which asks nobody: a GraphQL call with no other mutation in it.
@@ -596,6 +611,7 @@ fn judge(command: &str, dir: Option<PathBuf>, own: Option<&str>, tool: &str) -> 
         posix: true,
         known: matches!(tool, "Bash" | "PowerShell"),
         depth: 0,
+        before: Vec::new(),
     };
     if tool == "Bash" {
         return scan.bash(command, true);
@@ -642,6 +658,8 @@ struct Scan<'a> {
     /// It is the agent's own line, read by the shell that runs it: what cannot be read waits.
     known: bool,
     depth: u8,
+    /// The commands that ran before, or may have in a loop.
+    before: Vec<Command>,
 }
 
 /// The file a word names; none where the shell fills in a part that is not known here.
@@ -685,23 +703,23 @@ fn path_of(word: &Word, dir: &Path, posix: bool, home: bool) -> Option<PathBuf> 
     Some(dir.join(text))
 }
 
-/// Whether the system would load a file as a program, or a shell refuse it: a known start, or a
-/// zero byte in its first line.
-fn is_binary(bytes: &[u8]) -> bool {
-    let magic: [&[u8]; 6] = [
-        b"\x7fELF",
-        b"MZ",
-        b"\xcf\xfa\xed\xfe",
-        b"\xca\xfe\xba\xbe",
-        b"\xfe\xed\xfa\xcf",
-        b"\xce\xfa\xed\xfe",
-    ];
-    (magic.iter().any(|m| bytes.starts_with(m)) && bytes.iter().take(1000).any(|b| *b == 0))
-        || bytes
-            .iter()
-            .take(80)
-            .take_while(|b| **b != b'\n')
-            .any(|b| *b == 0)
+/// How the programs of this system start.
+#[cfg(windows)]
+const COMPILED: &[&[u8]] = &[b"MZ"];
+#[cfg(target_os = "macos")]
+const COMPILED: &[&[u8]] = &[
+    b"\xcf\xfa\xed\xfe",
+    b"\xce\xfa\xed\xfe",
+    b"\xca\xfe\xba\xbe",
+];
+#[cfg(not(any(windows, target_os = "macos")))]
+const COMPILED: &[&[u8]] = &[b"\x7fELF"];
+
+/// Whether a file started directly is a compiled program of this system: its start, with a zero
+/// byte in the first line, at which a shell refuses a file the system does not load.
+fn is_compiled(bytes: &[u8]) -> bool {
+    let line = bytes.iter().take(80).take_while(|b| **b != b'\n');
+    COMPILED.iter().any(|s| bytes.starts_with(s)) && line.copied().any(|b| b == 0)
 }
 
 impl Scan<'_> {
@@ -727,6 +745,7 @@ impl Scan<'_> {
             posix: self.posix,
             known: false,
             depth: self.depth + 1,
+            before: self.before.clone(),
         })
     }
 
@@ -750,26 +769,9 @@ impl Scan<'_> {
         (self.known && matches!(kind, Kind::Shell(_))).then(|| UNREADABLE.into())
     }
 
-    /// A file a command runs. `line` holds the commands around it, which may write it first.
-    fn file(&self, kind: Option<Kind>, word: &Word, line: &[Command]) -> Option<String> {
-        const LEAVING: [&str; 13] = [
-            "chmod",
-            "ls",
-            "cat",
-            "test",
-            "[",
-            "git",
-            "head",
-            "tail",
-            "wc",
-            "stat",
-            "grep",
-            "rm",
-            "shellcheck",
-        ];
-        const COPYING: [&str; 10] = [
-            "cp", "mv", "ln", "install", "rsync", "curl", "wget", "sed", "tee", "dd",
-        ];
+    /// A file a command runs. What the line did before may have written it.
+    fn file(&self, kind: Option<Kind>, word: &Word) -> Option<String> {
+        let line = &self.before;
         let dir = self.dir.as_ref()?;
         let shell = kind.unwrap_or(Kind::Shell(true));
         let name = file_name(&word.text).to_string();
@@ -779,43 +781,49 @@ impl Scan<'_> {
             let shown = writer.redirects.iter().any(|(o, _)| o == "<<");
             return if shown { None } else { self.unreadable(shell) };
         }
-        // What is started directly is often built in the same line, so only a copy counts there.
-        let touched = line.iter().any(|c| {
-            let lower = c.lower();
-            let first = lower.first().map(|w| program(w)).unwrap_or("");
-            let changes = match kind {
-                Some(_) => code::run_by(c).is_none() && !LEAVING.contains(&first),
-                None => COPYING.contains(&first),
-            };
-            changes && c.words.iter().skip(1).any(is)
-        });
-        if touched {
-            return self.unreadable(shell);
+        let script = matches!(shell, Kind::Shell(_));
+        if line
+            .iter()
+            .any(|c| code::could_write(c, &word.text, script))
+        {
+            return self
+                .known
+                .then(|| format!("{UNREADABLE} ({name} may be written in the same line)"));
         }
         let Some(path) = path_of(word, dir, self.posix, true) else {
             return kind.and_then(|k| self.unreadable(k));
         };
         use std::io::Read;
         let mut bytes = Vec::new();
-        let opened = std::fs::metadata(&path)
-            .ok()
-            .filter(|m| m.is_file())
-            .and_then(|_| std::fs::File::open(&path).ok());
+        let open = |path: &Path| {
+            let file = std::fs::metadata(path).ok()?.is_file();
+            file.then(|| std::fs::File::open(path).ok())?
+        };
+        // Windows adds the ending of a program by itself.
+        let with_ending = || {
+            let mut named = path.clone().into_os_string();
+            named.push(".exe");
+            (cfg!(windows) && kind.is_none()).then(|| open(Path::new(&named)))?
+        };
+        let opened = open(&path).or_else(with_ending);
         let Some(file) = opened else {
             // A program built in the same line is no file yet, nor is the environment made there.
-            let expected = kind.is_none() && code::kind_of_file(&name).is_none()
+            let expected = kind.is_none() && code::only_builds(line)
+                || kind.is_none() && code::SYSTEM.iter().any(|s| word.text.starts_with(s))
                 || name.to_ascii_lowercase().starts_with("activate");
             return (!expected).then(|| self.unreadable(shell))?;
         };
         if file.take(LARGEST + 1).read_to_end(&mut bytes).is_err() {
             return self.unreadable(shell);
         }
-        if is_binary(&bytes) {
+        if kind.is_none() && is_compiled(&bytes) {
             return None;
         }
         if bytes.len() as u64 > LARGEST {
             return self.known.then(|| UNREADABLE.into());
         }
+        // Some shells leave zero bytes out.
+        bytes.retain(|b| *b != 0);
         let text = String::from_utf8_lossy(&bytes);
         // A file without a first line that names its program is run by the shell, whatever its ending.
         let ending = || code::kind_of_file(&name);
@@ -835,18 +843,43 @@ impl Scan<'_> {
     }
 
     /// The program text a command runs besides the words the gate reads anyway.
-    fn runs(&self, command: &Command, line: &[Command]) -> Option<String> {
+    fn runs(&self, command: &Command) -> Option<String> {
         let Some((kind, source)) = code::run_by(command) else {
+            // In bash a backslash is part of a path only in one that starts with a drive.
+            let drive = |t: &str| t.get(1..3) == Some(":\\");
             let script = |w: &&Word| {
-                w.text.contains(['/', '\\'])
+                w.text.contains('/')
+                    || w.text.contains('\\') && (!self.posix || drive(&w.text))
                     || matches!(code::kind_of_file(&w.text), Some(Kind::Shell(_)))
             };
+            let mut options = command.words.windows(2);
+            if let Some(pair) =
+                options.find(|p| matches!(p[0].text.as_str(), "-S" | "--split-string"))
+            {
+                let inner = self.deeper()?.program(Kind::Shell(true), &pair[1].text);
+                if inner.is_some() {
+                    return inner;
+                }
+            }
             return code::starts(command)
                 .iter()
                 .map(|at| &command.words[*at])
                 .filter(script)
-                .find_map(|w| self.file(None, w, line));
+                .find_map(|w| self.file(None, w));
         };
+        // `./bash` is a file like any other; an environment keeps its interpreters in `bin`.
+        let named = &command.words[code::interpreter_at(command)?];
+        let lower = named.text.to_ascii_lowercase().replace('\\', "/");
+        let installed = code::SYSTEM.iter().any(|s| lower.starts_with(s))
+            || ["bin/", "scripts/", "program files"]
+                .iter()
+                .any(|s| lower.contains(s));
+        if lower.contains('/') && !installed {
+            let found = self.file(None, named);
+            if found.is_some() {
+                return found;
+            }
+        }
         let text = |word: &Word| {
             if matches!(kind, Kind::Shell(_))
                 && word.live
@@ -859,7 +892,7 @@ impl Scan<'_> {
             inner.program(kind, &word.text)
         };
         match source {
-            Source::Files(files) => files.iter().find_map(|f| self.file(Some(kind), f, line)),
+            Source::Files(files) => files.iter().find_map(|f| self.file(Some(kind), f)),
             Source::Text(word) => text(&word),
             Source::Hidden => self.unreadable(kind),
             Source::Stdin => {
@@ -869,7 +902,7 @@ impl Scan<'_> {
                     .rev()
                     .find(|(o, _)| o.starts_with('<'));
                 match from {
-                    Some((o, word)) if o == "<" => self.file(Some(kind), word, line),
+                    Some((o, word)) if o == "<" => self.file(Some(kind), word),
                     Some((o, word)) if o == "<<<" => text(word),
                     Some(_) => None,
                     None if command.piped || command.cut => self.unreadable(kind),
@@ -901,7 +934,13 @@ impl Scan<'_> {
         // A folder changed inside parentheses is the old one again after them.
         let mut dirs = HashMap::from([(0, self.dir.clone())]);
         let mut switched: HashMap<PathBuf, String> = HashMap::new();
-        for command in &parsed.commands {
+        let again = !self.posix
+            || parsed.doubt
+            || parsed
+                .commands
+                .iter()
+                .any(|c| c.words.first().is_some_and(|w| w.text == "done"));
+        for (nth, command) in parsed.commands.iter().enumerate() {
             let mut known = command.frame;
             while !dirs.contains_key(&known) {
                 known = parsed.parents[known];
@@ -934,12 +973,22 @@ impl Scan<'_> {
                 }
                 continue;
             }
+            let mut before = self.before.clone();
+            let earlier = if again { parsed.commands.len() } else { nth };
+            before.extend(
+                parsed.commands[..earlier]
+                    .iter()
+                    .enumerate()
+                    .filter(|(at, _)| *at != nth)
+                    .map(|(_, c)| c.clone()),
+            );
             let here = Scan {
                 dir,
                 redirected,
+                before,
                 ..self.clone()
             };
-            if let Some(what) = here.runs(command, &parsed.commands) {
+            if let Some(what) = here.runs(command) {
                 return Some(what);
             }
             let at = lower.iter().position(|w| looked_at(w)).unwrap_or(0);
@@ -1207,7 +1256,6 @@ mod tests {
             "git push origin ma`in",
             "git push origin \u{201c}main\u{201d}",
             "git push origin feat,main",
-            "gh api repos/o/r/pulls/3/merge,-X,PUT",
             "git commit -m \"fix `x`\" && git push origin main",
             "gh api repos/o/r/pulls -f title=t > /dev/null; gh api repos/o/r/pulls/3/merge -X PUT",
             "gh api graphql -i -f query='mutation { resolveReviewThread(input:{}) { thread { id } } }'",
@@ -1250,6 +1298,19 @@ mod tests {
         let repo = std::env::temp_dir().to_string_lossy().into_owned();
         let own = Some("O/r");
         const TO: &str = "repos/o/r/pulls/3/comments/9/replies";
+        assert_eq!(
+            gated_in(
+                &format!("gh api {TO} -f body=\"merge it\" --jq .id"),
+                &repo,
+                own,
+                "Bash"
+            ),
+            None
+        );
+        for tool in ["", "PowerShell"] {
+            let call = "gh api repos/o/r/pulls/3/merge,-X,PUT";
+            assert!(gated_in(call, &repo, own, tool).is_some(), "{tool}");
+        }
         for text in [
             "\"Fixed in 6394ce5. Nothing passes before the merge and only that one tag and its release after it.\"",
             "\"Fixed in 6394ce5. Answering merge is now a yes to the merge only. Tag and publishing keep asking.\"",
@@ -1531,6 +1592,9 @@ mod tests {
             "BODY=$(cat <<'EOF'\ngh pr merge 3\nEOF\n)\ngh pr edit 3 --body \"$BODY\"",
             "tee a.md > /dev/null <<EOF\ngh pr merge 3 for $USER and ${USER}\nEOF",
             "cat <<'EOF' | grep merge\ngh pr merge 3\nEOF",
+            "python - <<'EOF'\nimport os, glob\nprint(os.path.join('a', `x`, 'it\\'s gh pr checks {a,b}'))\nEOF\ngit status",
+            "cat > a.py <<'EOF'\nimport os, sys\nprint(`x`, 'git a, {b,c}', os.sep)\nEOF\npython a.py && git status",
+            "cat > a.tsx <<'EOF'\nimport { x } from './x';\n/** gh {a,b} */\nconst y = `${x}`;\nEOF\npnpm typecheck",
             "cat > a.md <<'A'; cat > b.md <<'B'\ngh pr merge 3\nA\ngit push --tags\nB\ngit status",
             "cat > .github/workflows/release.yml <<-'EOF'\n\tgh release create v1\n\tEOF",
             "python -c 'print(\"gh pr merge 3\")' > a.txt",
@@ -1661,8 +1725,16 @@ mod tests {
             &format!("{}\ngh pr merge 3\n", "#".repeat(5_000_000)),
         );
         f.write("zero.sh", "true\ngh pr merge 3\n\0");
+        f.write("bash", "gh pr merge 3\n");
+        f.write("magic", "MZ\ngh pr merge 3\n#\0\n");
+        f.write("zero-first", "#\0\ngh pr merge 3\n");
         f.write("other", "#!/usr/bin/expect\nspawn gh pr merge 3\n");
-        f.write("app.exe", "MZ\0\0gh pr merge 3\n");
+        let compiled = [COMPILED[0], b"\0\0\ngh pr merge 3\n".as_slice()].concat();
+        std::fs::write(Path::new(&f.path()).join("app.exe"), compiled).unwrap();
+        #[cfg(windows)]
+        f.write("foreign", "\x7fELF\0\0\ngh pr merge 3\n");
+        #[cfg(not(windows))]
+        f.write("foreign", "MZ\0\0\ngh pr merge 3\n");
         f.write("plain", "cargo test\n");
         f.write(
             "tool",
@@ -1723,6 +1795,42 @@ mod tests {
             "./padded",
             "bash zero.sh",
             "./other",
+            "./magic",
+            "./foreign",
+            "./zero-first",
+            "sh zero-first",
+            "source zero-first",
+            "source magic",
+            "git mv bad.txt run && ./run",
+            "git mv -f bad.txt plain && ./plain",
+            "git mv -f bad.txt good.sh && bash good.sh",
+            "awk '{print > \"run\"}' bad.txt && chmod +x run && ./run",
+            "awk '{print > \"plain\"}' bad.txt; ./plain",
+            "tar xf a.tar && ./run",
+            "tar xf a.tar && bash good.sh",
+            "unzip a.zip; ./plain",
+            "python -c \"import shutil; shutil.copy('bad.txt', 'run')\" && ./run",
+            "python - <<'EOF'\nopen('plain', 'w').write(open('bad.txt').read())\nEOF\n./plain",
+            "cp bad.txt plain; bash -c ./plain",
+            "cp -r notes/. . && bash good.sh",
+            "sed -i s/a/b/ good.sh; bash good.sh",
+            "curl -so good.sh localhost; bash good.sh",
+            "ls | xargs cp -t . ; bash good.sh",
+            "cp bad.txt good.py && python good.py",
+            "git mv -f bad.txt good.mjs && node good.mjs",
+            "curl -o good.py localhost && python good.py",
+            "mv notes scripts && bash scripts/good.sh",
+            "cargo --version; git mv bad.txt run; ./run",
+            "cargo --version; cat bad.txt > run; ./run",
+            "./run",
+            "./bash",
+            "./env bad.txt",
+            "cp bad.txt bash; ./bash good.sh",
+            "for i in 1 2; do ./plain; cp bad.txt plain; done",
+            "env -u A -u B -u C ./bad.sh",
+            "env -u A -u B -u C bash bad.sh",
+            "sudo -u a -g b -p x ./bad.sh",
+            "env -S 'bash bad.sh'",
         ]);
         let powershell = |cmd: &str| gated_in(cmd, &f.path(), None, "PowerShell");
         assert!(powershell(".\\bad.ps1").is_some() && powershell("& ./bad.ps1").is_some());
@@ -1744,7 +1852,25 @@ mod tests {
             "cargo build && ./target/debug/app",
             "go build -o ./app.bin && ./app.bin",
             "./app.exe",
+            #[cfg(windows)]
+            "./app",
             "./plain",
+            "/usr/bin/git status",
+            "/usr/bin/env bash good.sh",
+            ".venv/bin/python good.py",
+            "/bin/ls",
+            "bash good.sh; cp good.sh other.sh; git stash",
+            "git add good.sh && git commit -qm x && bash good.sh",
+            "cp a.env b.env && ./good.sh",
+            "cargo build 2>&1 && ./target/debug/app --help",
+            "pnpm install && bash good.sh",
+            "sed -n 1,5p a.md; curl -s localhost; awk 1 a.md; bash good.sh",
+            "ls | xargs grep x; bash good.sh",
+            "python - <<'EOF'\nopen('a.md', 'w').write('x')\nEOF\nnode good.mjs && python good.py",
+            "npx prettier --write good.mjs && node good.mjs",
+            "git stash; python good.py",
+            "sed -i 's/a/b/' good.mjs; node good.mjs",
+            "echo good.sh; bash good.sh a; bash good.sh b",
             "env A=1 ./good.sh",
             "timeout 60 cargo test",
             "find . -name '*.rs' -exec grep -l x {} +",
@@ -1831,6 +1957,7 @@ mod tests {
             "gh api \\\n  --method GET \\\n  repos/o/r/commits",
             "gh api --method GET -H 'Accept: application/vnd.github+json' repos/o/r/commits",
             "gh api graphql -f query='query{viewer{login}}'",
+            "gh pr view 3 --json state,title,url; gh api repos/o/r/pulls/3/comments --jq '.[]|[.id,.body]'",
             "gh api graphql -f query='{ viewer { login } }' --jq .data",
             "gh api graphql -f query='query($o:String!,$n:Int!){repository(owner:$o,name:\"r\"){pullRequest(number:$n){state}}}' -F o=me -F n=3",
             "gh api --method GET repos/o/r/commits && gh api graphql -f query='query{viewer{login}}'",

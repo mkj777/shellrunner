@@ -48,6 +48,15 @@ const RUNNERS: [&str; 20] = [
     "dlx",
 ];
 
+/// Where the system keeps its programs.
+pub const SYSTEM: [&str; 5] = ["/usr/", "/bin/", "/sbin/", "/opt/homebrew/", "/mingw64/"];
+
+/// A path names a file of its own, except in the folders of the system.
+fn runner(word: &str) -> bool {
+    RUNNERS.contains(&program(word))
+        && (!word.contains(['/', '\\']) || SYSTEM.iter().any(|s| word.starts_with(s)))
+}
+
 pub fn interpreter(word: &str) -> Option<Kind> {
     let name = word.to_ascii_lowercase();
     let name = program(&name);
@@ -94,7 +103,7 @@ pub fn kind_of_text(text: &str) -> Option<Kind> {
 }
 
 /// Where the program of a command could stand: its first word, or behind a runner the first one
-/// that is no option. An option may have a value, so after one the next words count too.
+/// that is no option. Each option may have a value, so for each one more word counts.
 pub fn starts(command: &Command) -> Vec<usize> {
     let words = &command.words;
     let mut found = Vec::new();
@@ -102,7 +111,7 @@ pub fn starts(command: &Command) -> Vec<usize> {
         return found;
     };
     let lower = first.text.to_ascii_lowercase();
-    if !RUNNERS.contains(&program(&lower)) && !lower.starts_with('-') {
+    if !runner(&lower) && !lower.starts_with('-') {
         found.push(0);
         let runs = |w: &Word| matches!(w.text.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir");
         found.extend(words.iter().position(runs).map(|at| at + 1));
@@ -113,14 +122,14 @@ pub fn starts(command: &Command) -> Vec<usize> {
     for (at, word) in words.iter().enumerate() {
         let text = word.text.to_ascii_lowercase();
         if text.starts_with('-') {
-            allowed = 3;
-        } else if !(RUNNERS.contains(&program(&text))
+            allowed += 1;
+        } else if !(runner(&text)
             || text.starts_with(|c: char| c.is_ascii_digit())
             || text.contains('=') && !text.contains(['/', '\\']))
         {
             found.push(at);
             if text.starts_with('$') {
-                allowed = 3;
+                allowed += 2;
             }
             if found.len() >= allowed {
                 break;
@@ -130,12 +139,15 @@ pub fn starts(command: &Command) -> Vec<usize> {
     found
 }
 
+pub fn interpreter_at(command: &Command) -> Option<usize> {
+    let named = |at: &usize| interpreter(&command.words[*at].text).is_some();
+    starts(command).into_iter().find(named)
+}
+
 /// What an interpreter at the start of a command runs; none if the command starts no interpreter.
 pub fn run_by(command: &Command) -> Option<(Kind, Source)> {
     let words = &command.words;
-    let start = starts(command)
-        .into_iter()
-        .find(|at| interpreter(&words[*at].text).is_some())?;
+    let start = interpreter_at(command)?;
     let kind = interpreter(&words[start].text)?;
     let name = words[start].text.to_ascii_lowercase();
     let args = &words[start + 1..];
@@ -595,4 +607,149 @@ fn gh_inside(args: &[&str]) -> Option<String> {
             || matches!(*w, "post" | "put" | "patch" | "delete" | "mutation")
     };
     (args.iter().take(4).any(|w| *w == "api") && args.iter().any(writes)).then(|| "gh api".into())
+}
+
+/// Programs that build a file nobody wrote as text.
+const BUILDING: [&str; 13] = [
+    "cargo", "go", "gcc", "g++", "cc", "c++", "clang", "clang++", "rustc", "swiftc", "swift",
+    "dotnet", "zig",
+];
+
+/// Programs that write no file unless their output is sent there.
+const LEAVING: [&str; 20] = [
+    "chmod",
+    "ls",
+    "cat",
+    "test",
+    "[",
+    "[[",
+    "head",
+    "tail",
+    "wc",
+    "stat",
+    "grep",
+    "rm",
+    "mkdir",
+    "shellcheck",
+    "echo",
+    "printf",
+    "cd",
+    "export",
+    "set",
+    "true",
+];
+
+/// What git commands leave the files of the folder as they are.
+const GIT_LEAVING: [&str; 14] = [
+    "add",
+    "status",
+    "diff",
+    "log",
+    "commit",
+    "rm",
+    "blame",
+    "ls-files",
+    "rev-parse",
+    "branch",
+    "fetch",
+    "push",
+    "remote",
+    "config",
+];
+
+/// Programs that can write any file without naming it.
+const CHANGING: [&str; 7] = ["tar", "unzip", "7z", "bsdtar", "cpio", "patch", "rsync"];
+
+/// Programs whose work is to put a file somewhere.
+const MOVING: [&str; 9] = [
+    "cp", "mv", "ln", "install", "tee", "curl", "wget", "dd", "sed",
+];
+
+fn name_of(command: &Command) -> String {
+    let first = command.words.first().map(|w| w.text.to_ascii_lowercase());
+    program(&first.unwrap_or_default()).to_string()
+}
+
+fn git_leaves(command: &Command) -> bool {
+    let mut words = command.words.iter().skip(1).map(|w| w.text.as_str());
+    let mut sub = words.next();
+    while matches!(sub, Some("-C" | "-c")) {
+        sub = words.nth(1);
+    }
+    sub.is_none_or(|s| GIT_LEAVING.contains(&s))
+}
+
+/// Whether a command could write the file at `path`, whose content is then not what is read now.
+/// For a shell script any program counts that is not known to leave it alone; for other programs
+/// only one that names the file to put it there.
+pub fn could_write(command: &Command, path: &str, shell: bool) -> bool {
+    let name = name_of(command);
+    let name = name.as_str();
+    if name.is_empty() || LEAVING.contains(&name) || BUILDING.contains(&name) {
+        return false;
+    }
+    let path = path.to_ascii_lowercase();
+    let parts: Vec<&str> = path
+        .split(['/', '\\'])
+        .filter(|p| !matches!(*p, "" | "." | ".."))
+        .collect();
+    let file = parts.last().copied().unwrap_or("");
+    let runs: Vec<Word> = match run_by(command) {
+        Some((_, Source::Files(files))) => files,
+        Some(_) if shell => return true,
+        Some(_) => return false,
+        None => starts(command)
+            .into_iter()
+            .map(|at| command.words[at].clone())
+            .collect(),
+    };
+    let names = command.words.iter().skip(1).any(|w| {
+        let text = w.text.to_ascii_lowercase();
+        let last = text
+            .trim_end_matches(['/', '\\'])
+            .rsplit(['/', '\\'])
+            .next();
+        !runs.contains(w)
+            && (!file.is_empty() && text.contains(file) || last.is_some_and(|l| parts.contains(&l)))
+    });
+    if name == "git" {
+        return !git_leaves(command) && (shell || names);
+    }
+    // Changing a line of a program is the same as an edit, which nobody asks about either.
+    if MOVING.contains(&name) && names && (shell || name != "sed") {
+        return true;
+    }
+    let flags = || command.words.iter().filter(|w| w.text.starts_with('-'));
+    let folders = matches!(name, "cp" | "mv" | "ln" | "install")
+        && (flags().any(|w| w.text.to_ascii_lowercase().contains(['r', 'a', 't']))
+            || command.words.iter().any(|w| w.live));
+    let hands_on = name == "xargs"
+        && command
+            .words
+            .iter()
+            .any(|w| MOVING.contains(&program(&w.text)) || interpreter(&w.text).is_some());
+    // Making an environment writes only what comes with it.
+    let environment = interpreter(name).is_some()
+        && command
+            .words
+            .iter()
+            .any(|w| matches!(w.text.as_str(), "venv" | "virtualenv"));
+    shell && !environment && (names || folders || hands_on || CHANGING.contains(&name))
+}
+
+/// Whether a line so far only builds: a compiler in it, and nothing that could write text.
+pub fn only_builds(line: &[Command]) -> bool {
+    line.iter().any(|c| BUILDING.contains(&name_of(c).as_str()))
+        && line.iter().all(|c| {
+            let name = name_of(c);
+            name.is_empty()
+                || BUILDING.contains(&name.as_str())
+                || LEAVING.contains(&name.as_str())
+                || name == "git" && git_leaves(c)
+        })
+        && line.iter().all(|c| {
+            c.redirects.iter().all(|(o, w)| {
+                !o.contains('>') || o.ends_with('&') || w.text == "/dev/null" || o.starts_with('2')
+            })
+        })
 }

@@ -22,7 +22,7 @@ pub struct Word {
     pub splits: bool,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Command {
     /// Without leading variable assignments.
     pub words: Vec<Word>,
