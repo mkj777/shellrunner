@@ -241,7 +241,9 @@ fn version_tag(w: &str) -> bool {
 /// Whether the line is exactly one step of a release: pushing one version tag, or publishing the
 /// drafted release of one.
 pub fn release_step(command: &str) -> bool {
-    if has_variables(command) || command.contains([';', '&', '|', '\n', '\r', '\'', '"', '#', '^']) {
+    // The line as the shell gets it: short, printable ASCII, nothing that joins or rewrites it.
+    let plain = command.len() <= 200 && command.bytes().all(|b| (b' '..=b'~').contains(&b));
+    if !plain || has_variables(command) || command.contains([';', '&', '|', '\'', '"', '#', '^']) {
         return false;
     }
     let words: Vec<&str> = command.split(' ').filter(|w| !w.is_empty()).collect();
@@ -813,9 +815,14 @@ mod tests {
             "gh release delete v1.0.0",
             "gh release edit v1.0.0 --draft=false --notes x",
             "gh release upload v1.0.0 a.exe",
+            "git push origin\tv1.0.0",
+            "git push origin v1.0.0\rmore",
+            "git push origin v1.0.0\u{a0}more",
         ] {
             assert!(!release_step(cmd), "{cmd}");
         }
+        let long = format!("git push origin v1.0.0{}", " ".repeat(200));
+        assert!(!release_step(&long));
     }
 
     #[test]

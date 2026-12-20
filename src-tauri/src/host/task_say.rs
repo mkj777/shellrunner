@@ -123,6 +123,16 @@ fn model(t: &Value) -> String {
         .unwrap_or_default()
 }
 
+fn listed(list: &Value) -> String {
+    let words: Vec<&str> = list
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    words.join(" ")
+}
+
 /// One task in one or two sentences.
 fn line(t: &Value) -> String {
     let what = place(t);
@@ -131,7 +141,11 @@ fn line(t: &Value) -> String {
         NEEDS_YOU => format!("{what} needs you: {}", asked(t, 160)),
         DONE => {
             let summary = t["result"]["summary"].as_str().unwrap_or("");
-            format!("{what} is done. {} {note}", ended(clip(summary, 220)))
+            let notes = ended(clip(&listed(&t["result"]["notes"]), 110));
+            format!(
+                "{what} is done. {} {notes} {note}",
+                ended(clip(summary, 220))
+            )
         }
         STOPPED => format!("{what} was stopped. {note}"),
         CHECKING => format!("{what} waits for its checks and review."),
@@ -165,6 +179,8 @@ fn whole(t: &Value) -> String {
         "It was checked like this: ",
         &word(&t["result"]["verified"]),
     );
+    add("", &listed(&t["result"]["notes"]));
+    add("The review also noted: ", &listed(&t["result"]["minor"]));
     add("It follows ", &word(&t["follows"]));
     add("", &word(&t["note"]));
     if let Some(link) = t["link"].as_str() {
@@ -376,7 +392,8 @@ mod tests {
             "project": "some-rather-long-project-name", "state": state, "model": "sonnet",
             "started": true, "minutes": 12, "changed": n, "note": long,
             "question": {"text": long, "options": [long, long, long], "kind": "question"},
-            "result": {"summary": long, "decided": long, "verified": long}})
+            "result": {"summary": long, "decided": long, "verified": long, "notes": [long],
+                "minor": [long]}})
     }
 
     #[test]

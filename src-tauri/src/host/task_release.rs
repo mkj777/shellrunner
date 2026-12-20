@@ -5,9 +5,11 @@ use std::process::Command;
 use std::time::Duration;
 
 use super::approvals::text;
-use super::tasks::{self, Outcome, Task, NEEDS_YOU, WORKING};
+use super::github::{self, open_pull_request};
+use super::tasks::{Outcome, Task, NEEDS_YOU, STOPPED, WORKING};
 use super::{Core, Msg};
 use crate::agent_cli::git;
+use crate::bus;
 use crate::levels;
 
 /// A path as two sources may write it.
@@ -48,9 +50,9 @@ fn only_remote(folder: &str, project: &str) -> bool {
 }
 
 fn gh(folder: &str, args: &[&str]) -> Result<Value, String> {
-    let mut cmd: Command = tasks::gh();
+    let mut cmd: Command = github::gh();
     cmd.current_dir(folder).args(args);
-    let out = tasks::output(cmd, Duration::from_secs(30))?;
+    let out = github::output(cmd, Duration::from_secs(30)).map_err(|e| e.said)?;
     serde_json::from_str(&out).map_err(|_| "gh gave no list".to_string())
 }
 
@@ -62,7 +64,7 @@ enum Release {
     Out(Option<Value>),
 }
 
-fn released(folder: &str, branch: Option<&str>) -> Result<Release, String> {
+fn released(project: &str, folder: &str, branch: Option<&str>) -> Result<Release, String> {
     let on_github = crate::repo::project(std::path::Path::new(folder)).and_then(|(_, repo)| repo);
     if on_github.is_none() {
         return Ok(Release::Out(None));
@@ -70,23 +72,25 @@ fn released(folder: &str, branch: Option<&str>) -> Result<Release, String> {
     let current = git(folder, &["symbolic-ref", "--short", "-q", "HEAD"]);
     let mut branches: Vec<&str> = current.iter().map(String::as_str).chain(branch).collect();
     branches.dedup();
-    let of = |branch: &str, state: &str| {
+    let merged = |branch: &str| {
         let args = [
             "pr",
             "list",
             "--head",
             branch,
             "--state",
-            state,
+            "merged",
             "--json",
             "number,url",
             "--limit",
             "1",
+            "--repo",
+            project,
         ];
         gh(folder, &args).map(|list| list.get(0).cloned())
     };
     for branch in &branches {
-        if let Some(pr) = of(branch, "open")? {
+        if let Some(pr) = open_pull_request(project, folder, branch).map_err(|e| e.said)? {
             return Ok(Release::Waits(pr));
         }
     }
@@ -99,6 +103,8 @@ fn released(folder: &str, branch: Option<&str>) -> Result<Release, String> {
             "1",
             "--json",
             "tagName,isDraft",
+            "--repo",
+            project,
         ],
     )?;
     if latest[0]["isDraft"] == true {
@@ -108,7 +114,7 @@ fn released(folder: &str, branch: Option<&str>) -> Result<Release, String> {
         ));
     }
     for branch in &branches {
-        if let Some(pr) = of(branch, "merged")? {
+        if let Some(pr) = merged(branch)? {
             return Ok(Release::Out(Some(pr)));
         }
     }
@@ -219,11 +225,12 @@ impl Core {
         let folder = task.worktree.clone().unwrap_or_default();
         let tx = self.tx.clone();
         self.runtime.spawn_blocking(move || {
-            let seen = released(&folder, task.branch.as_deref());
+            let seen = released(&task.project, &folder, task.branch.as_deref());
+            let commit = git(&folder, &["rev-parse", "HEAD"]);
             let _ = tx.send(Msg::Run(Box::new(move |core| {
                 let done = match seen {
                     Err(e) => Err(format!("{e}. Nothing was handed in.")),
-                    Ok(Release::Waits(pr)) => core.hand_in(&task.id, outcome, Some(pr)),
+                    Ok(Release::Waits(pr)) => core.hand_in(&task.id, outcome, Some(pr), commit),
                     Ok(Release::Out(_)) if outcome.verified.is_empty() => {
                         Err("Say in verified where you saw the new version live.".into())
                     }
@@ -240,11 +247,45 @@ impl Core {
         outcome: Outcome,
         merged: Option<Value>,
     ) -> Result<Value, String> {
-        let done = self.hand_in(&task.id, outcome, None)?;
+        let done = self.hand_in(&task.id, outcome, None, None)?;
         if let Some(t) = self.task_mut(&task.id) {
             t.pull_request = merged.or_else(|| task.pull_request.clone());
             self.save_tasks();
         }
         Ok(done)
+    }
+
+    /// The version pull request of a release is in: its agent goes on to tag and publish.
+    pub(super) fn wake_to_publish(&mut self, id: &str, base: &str) {
+        let agent = self.task_mut(id).and_then(|t| t.agent.clone());
+        let there = agent.filter(|tab| {
+            let tab = self.layout.tabs.get(tab);
+            tab.is_some_and(|t| t.agent.is_some())
+        });
+        let Some(t) = self.task_mut(id) else { return };
+        t.question = None;
+        t.reminded = false;
+        t.changed = bus::now();
+        match &there {
+            Some(_) => t.state = WORKING.into(),
+            None => {
+                t.state = STOPPED.into();
+                t.note = Some(
+                    "Its version pull request is merged, but its agent was closed before publishing."
+                        .into(),
+                );
+            }
+        }
+        self.save_tasks();
+        if let Some(tab) = there {
+            self.tell_agent(
+                &tab,
+                &format!(
+                    "shellrunner merged your version pull request into {base}. Go on with your \
+                     task: tag the merged commit and publish. Call finish_task again once the new \
+                     version is seen live."
+                ),
+            );
+        }
     }
 }

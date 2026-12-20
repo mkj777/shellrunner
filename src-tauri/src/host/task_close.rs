@@ -6,8 +6,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::approvals::PROMPT;
+use super::github;
 use super::task_release::normal_path;
-use super::tasks::{self, DONE, STOPPED};
+use super::tasks::{DONE, STOPPED};
 use super::{Core, Msg};
 use crate::bus;
 
@@ -16,7 +17,7 @@ const LAST_TURN: f64 = 600.0;
 
 /// The heads of the merged pull requests of `branch`.
 fn merged_heads(repo: &str, branch: &str) -> Vec<String> {
-    let mut cmd = tasks::gh();
+    let mut cmd = github::gh();
     cmd.current_dir(repo).args([
         "pr",
         "list",
@@ -29,7 +30,7 @@ fn merged_heads(repo: &str, branch: &str) -> Vec<String> {
         "--limit",
         "20",
     ]);
-    tasks::output(cmd, Duration::from_secs(30))
+    github::output(cmd, Duration::from_secs(30))
         .ok()
         .and_then(|out| serde_json::from_str::<Vec<Value>>(&out).ok())
         .unwrap_or_default()

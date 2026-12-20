@@ -1,5 +1,8 @@
 #![allow(dead_code)]
 
+#[cfg(windows)]
+pub mod tasks;
+
 use serde_json::{json, Value};
 use shellrunner_lib::identity;
 use shellrunner_lib::proto::{Client, VERSION};

@@ -351,7 +351,7 @@ impl Core {
         if !self.layout.tabs.contains_key(&tab) {
             return Err("it is not known which agent asks".into());
         }
-        if let Some(allowed) = self.release_allows(&tab, &command, cwd) {
+        if let Some(allowed) = self.release_allows(&tab, p["command"].as_str().unwrap_or(""), cwd) {
             return Ok(allowed);
         }
         let found = self.approvals.list.iter().position(|a| {

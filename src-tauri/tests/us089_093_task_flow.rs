@@ -2,82 +2,12 @@
 
 mod common;
 
+use common::tasks::*;
 use common::*;
 use serde_json::{json, Value};
 use shellrunner_lib::proto::Client;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-
-fn git(dir: &Path, args: &[&str]) -> String {
-    let out = std::process::Command::new("git")
-        .args(["-c", "user.name=t", "-c", "user.email=t@t", "-C"])
-        .arg(dir)
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
-}
-
-/// A trusted repository with a release tag, and a stand-in for gh that lists what the test put
-/// into `gh-pr.json`, `gh-merged.json` and `gh-release.json`.
-async fn host() -> (Host, Client, PathBuf) {
-    let h = Host::dirs()
-        .env("SHELLRUNNER_USAGE_URL", "http://127.0.0.1:9/usage")
-        .env("GIT_ALLOW_PROTOCOL", "file");
-    h.claude_account(".claude");
-    h.fake_claude();
-    let repo = h.work().join("app");
-    std::fs::create_dir_all(&repo).unwrap();
-    git(&repo, &["init", "-q", "-b", "main"]);
-    for (file, message) in [("a.txt", "first"), ("b.txt", "snooze mails")] {
-        std::fs::write(repo.join(file), "x").unwrap();
-        git(&repo, &["add", "."]);
-        git(&repo, &["commit", "-q", "-m", message]);
-        if message == "first" {
-            git(&repo, &["tag", "v1.0.0"]);
-        }
-    }
-    let key = h.work().to_string_lossy().replace('\\', "/");
-    let trusted = json!({"projects": {key.as_str(): {"hasTrustDialogAccepted": true}}});
-    std::fs::write(h.home().join(".claude/.claude.json"), trusted.to_string()).unwrap();
-    std::fs::write(h.home().join(".claude.json"), trusted.to_string()).unwrap();
-    let listed =
-        |file: &str| format!("if exist \"%~dp0{file}\" (type \"%~dp0{file}\") else (echo [])");
-    let gh = h.bin().join("gh.cmd");
-    std::fs::write(
-        &gh,
-        format!(
-            "@echo off\r\nif \"%1\"==\"release\" (\r\n{}\r\n) else if \"%~6\"==\"merged\" (\r\n{}\r\n) else (\r\n{}\r\n)\r\n",
-            listed("gh-release.json"),
-            listed("gh-merged.json"),
-            listed("gh-pr.json")
-        ),
-    )
-    .unwrap();
-    let mut h = h.env("SHELLRUNNER_GH", &gh.to_string_lossy());
-    h.run();
-    let mut c = h.connect().await;
-    c.request("setup.consent", json!({"allowTools": false}))
-        .await
-        .unwrap();
-    (h, c, repo)
-}
-
-fn from_desktop(h: &Host, name: &str, args: Value) -> (String, bool) {
-    let reply = h.desktop(&[json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-        "params": {"name": name, "arguments": args}})]);
-    let result = &reply[0]["result"];
-    let said = result["content"][0]["text"]
-        .as_str()
-        .unwrap_or("")
-        .to_string();
-    (said, result["isError"] == true)
-}
 
 /// What the desktop app hears from a call that must work.
 fn heard(h: &Host, name: &str, args: Value) -> String {
@@ -91,38 +21,6 @@ fn refused(h: &Host, name: &str, args: Value) -> String {
     let (said, error) = from_desktop(h, name, args);
     assert!(error, "{name}: {said}");
     said
-}
-
-async fn tasks(c: &mut Client) -> Vec<Value> {
-    let listed = c.request("tasks.list", json!({})).await.unwrap();
-    listed["tasks"].as_array().cloned().unwrap_or_default()
-}
-
-async fn task_until(
-    c: &mut Client,
-    title: &str,
-    what: &str,
-    check: impl Fn(&Value) -> bool,
-) -> Value {
-    let end = std::time::Instant::now() + Duration::from_secs(40);
-    loop {
-        let all = tasks(c).await;
-        if let Some(t) = all.iter().find(|t| t["title"] == title && check(t)) {
-            return t.clone();
-        }
-        assert!(
-            std::time::Instant::now() < end,
-            "never happened: {what}\n{all:#?}"
-        );
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
-}
-
-async fn idle(c: &mut Client, tab: &str) {
-    until(c, "the agent is idle", |s| {
-        s["tabs"][tab]["agent"] == "claude" && s["tabs"][tab]["status"] == "idle"
-    })
-    .await;
 }
 
 async fn gone(c: &mut Client, tab: &str) {
@@ -160,13 +58,31 @@ fn gate(h: &Host, tab: &str, cwd: &str, command: &str) -> String {
     h.helper(&["gate"], tab, &call.to_string())
 }
 
+fn commit(worktree: &Path, file: &str) -> String {
+    std::fs::write(worktree.join(file), file).unwrap();
+    git(worktree, &["add", "."]);
+    git(worktree, &["commit", "-q", "-m", file]);
+    git(worktree, &["rev-parse", "HEAD"])
+}
+
+/// Writes one answer of the stand-in for gh.
+fn says(h: &Host, file: &str, answer: &Value) {
+    std::fs::write(h.bin().join(file), answer.to_string()).unwrap();
+}
+
 #[tokio::test]
 async fn a_release_is_ordered_on_its_own_and_only_it_tags_and_publishes() {
-    let (h, mut c, repo) = host().await;
-    git(
-        &repo,
-        &["remote", "add", "origin", "https://github.com/o/app.git"],
-    );
+    let (h, mut c, repo) = host_with(&[
+        ("SHELLRUNNER_WATCH_SECS", "0.5"),
+        ("GIT_ALLOW_PROTOCOL", "file"),
+    ])
+    .await;
+    git(&repo, &["tag", "v1.0.0"]);
+    commit(&repo, "snooze mails");
+    git(&repo, &["push", "-q", "origin", "main", "v1.0.0"]);
+    // From here on the remote is GitHub's own address, which the gate reads.
+    let rewrite = git(&repo, &["config", "--name-only", "--get-regexp", "^url"]);
+    git(&repo, &["config", "--unset", &rewrite]);
     let mut release = task("Release app", "feature", &repo);
     release["release"] = json!(true);
 
@@ -223,6 +139,10 @@ async fn a_release_is_ordered_on_its_own_and_only_it_tags_and_publishes() {
     let said = gate(&h, &tab, &worktree, push);
     assert!(said.contains("\"deny\""), "a second repository: {said}");
     git(&repo, &["remote", "remove", "other"]);
+    // The gate keeps only the start of a long line; what hangs behind it must not ride along.
+    let padded = format!("{push}{}; echo more", " ".repeat(2_500));
+    let said = gate(&h, &tab, &worktree, &padded);
+    assert!(said.contains("\"deny\""), "a long line: {said}");
 
     heard(&h, "start_task", task("Ordinary", "feature", &repo));
     let (ordinary, _) = agent_of(&mut c, "Ordinary").await;
@@ -240,30 +160,75 @@ async fn a_release_is_ordered_on_its_own_and_only_it_tags_and_publishes() {
     idle(&mut c, &tab).await;
     let said = finish(&h, &tab, "Snoozing is out.", "");
     assert!(said.contains("saw the new version live"), "{said}");
-    let published = |draft: bool| json!([{"tagName": "v1.1.0", "isDraft": draft}]).to_string();
-    std::fs::write(h.bin().join("gh-release.json"), published(true)).unwrap();
-    let said = finish(
-        &h,
-        &tab,
-        "Snoozing is out.",
-        "The release page shows 1.1.0.",
-    );
+
+    let head = commit(Path::new(&worktree), "version");
+    let version = json!([{"number": 3, "url": "https://github.com/o/app/pull/3"}]);
+    says(&h, "gh-pr.json", &version);
+    says(&h, "gh-seen.json", &merged(&head));
+    let said = finish(&h, &tab, "The version is raised.", "");
+    assert!(said.contains("Handed in with your pull request"), "{said}");
+    let woken = || {
+        h.prompt_context()
+            .contains("merged your version pull request")
+    };
+    assert!(eventually(30, woken).await, "{}", h.prompt_context());
+    std::fs::remove_file(h.bin().join("gh-pr.json")).unwrap();
+    says(&h, "gh-merged-list.json", &version);
+
+    let published = |draft: bool| json!([{"tagName": "v1.1.0", "isDraft": draft}]);
+    let live = "The release page shows 1.1.0.";
+    says(&h, "gh-release.json", &published(true));
+    idle(&mut c, &tab).await;
+    let said = finish(&h, &tab, "Snoozing is out.", live);
     assert!(said.contains("still a draft"), "{said}");
-    std::fs::write(h.bin().join("gh-release.json"), published(false)).unwrap();
-    std::fs::write(
-        h.bin().join("gh-merged.json"),
-        json!([{"number": 3, "url": "https://github.com/o/app/pull/3"}]).to_string(),
-    )
-    .unwrap();
-    let said = finish(
-        &h,
-        &tab,
-        "Snoozing is out.",
-        "The release page shows 1.1.0.",
-    );
+    says(&h, "gh-release.json", &published(false));
+    let said = finish(&h, &tab, "Snoozing is out.", live);
     assert!(said.contains("done"), "{said}");
     let t = task_until(&mut c, "Release app", "done", |t| t["state"] == "done").await;
     assert_eq!(t["pull_request"]["number"], 3);
+}
+
+#[tokio::test]
+async fn a_task_without_the_yes_is_merged_once_the_user_answers_merge() {
+    let (h, mut c, repo) = host_with(&[("SHELLRUNNER_WATCH_SECS", "0.5")]).await;
+    let (_, mine) = workspace(&h, &mut c).await;
+    let args = task("Snooze mails", "feature", &repo);
+    c.request(
+        "tasks.start",
+        json!({"pane": mine, "args": args, "settle": true}),
+    )
+    .await
+    .unwrap();
+    let (tab, t) = agent_of(&mut c, "Snooze mails").await;
+    assert_eq!(t["carries_yes"], false);
+    let head = commit(Path::new(t["worktree"].as_str().unwrap()), "b.txt");
+    let open = json!([{"number": 7, "url": "https://github.com/o/app/pull/7"}]);
+    says(&h, "gh-pr.json", &open);
+    says(&h, "gh-seen.json", &clean(&head));
+    says(&h, "gh-merged.json", &merged(&head));
+    let said = finish(&h, &tab, "Mails can be snoozed.", "Ran it.");
+    assert!(said.contains("Handed in"), "{said}");
+    let t = task_until(&mut c, "Snooze mails", "the question", |t| {
+        t["state"] == "needs you"
+    })
+    .await;
+    assert!(
+        t["question"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("answer merge"),
+        "{t}"
+    );
+
+    let merge = json!({"task": "Snooze mails", "answer": "Merge it."});
+    let said = h.tool(&mine, "answer_task", merge.clone());
+    assert!(said.contains("Only the user does this"), "{said}");
+    let said = heard(&h, "answer_task", merge);
+    assert!(said.contains("merged as soon as"), "{said}");
+    let t = task_until(&mut c, "Snooze mails", "done", |t| t["state"] == "done").await;
+    assert_eq!(t["pull_request"]["number"], 7);
+    let calls = std::fs::read_to_string(h.bin().join("gh-calls.log")).unwrap();
+    assert!(calls.contains("pr merge 7"), "{calls}");
 }
 
 #[tokio::test]

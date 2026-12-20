@@ -4,12 +4,18 @@ use serde_json::{json, Value};
 
 use super::approvals::text;
 use super::task_say::Narrow;
-use super::tasks::{Task, NEEDS_YOU, STOPPED, WORKING};
+use super::tasks::{Task, CHECKING, NEEDS_YOU, STOPPED, WORKING};
 use super::Core;
 use crate::bus;
 
 const USER_ONLY: &str = "Only the user does this: from the Claude desktop app, or in a turn they \
     typed in a session they opened. Nothing was changed.";
+
+/// Whether an answer says to merge and nothing else.
+fn allows_merge(answer: &str) -> bool {
+    let said = answer.trim().trim_end_matches(['.', '!']).to_lowercase();
+    ["merge", "merge it", "yes", "yes, merge", "yes, merge it"].contains(&said.as_str())
+}
 
 /// What a follow-up is told about the earlier task: what came of it, not its conversation.
 fn came_of(t: &Task) -> String {
@@ -132,6 +138,15 @@ impl Core {
         if answer.is_empty() {
             return Err("Say the user's answer in answer.".into());
         }
+        if question.kind == "gh" {
+            return Err(format!(
+                "\"{title}\" waits for the GitHub CLI, not for an answer: shellrunner looks again \
+                 by itself. Nothing was changed."
+            ));
+        }
+        if question.kind == "pull request" && allows_merge(&answer) {
+            return Ok(self.allow_merge(i, by));
+        }
         let Some(tab) = self.has_agent(t) else {
             return Err(format!(
                 "The agent of \"{title}\" has ended. Hand out a follow-up with follows instead."
@@ -159,6 +174,30 @@ impl Core {
         Ok(format!(
             "\"{title}\" in {short} has your answer and goes on."
         ))
+    }
+
+    /// The user's yes to a task they had not ordered themselves: shellrunner merges it once clean.
+    fn allow_merge(&mut self, i: usize, by: &str) -> String {
+        let t = &mut self.tasks.list[i];
+        t.yes = true;
+        t.state = CHECKING.into();
+        t.question = None;
+        t.changed = bus::now();
+        let (id, project, short) = (
+            t.id.clone(),
+            t.project.clone(),
+            t.short_project().to_string(),
+        );
+        let (title, tab) = (t.title.clone(), t.agent.clone().unwrap_or_default());
+        self.tasks.looked.remove(&id);
+        self.save_tasks();
+        self.record(
+            "user",
+            &tab,
+            &project,
+            &format!("{id} may be merged, said by {by}"),
+        );
+        format!("\"{title}\" in {short} is merged as soon as its checks and review are clean.")
     }
 
     fn add_note(&mut self, args: &Value, by: &str) -> Result<String, String> {
@@ -218,5 +257,25 @@ impl Core {
         Ok(format!(
             "\"{title}\" in {short} is stopped. Its branch and files stay."
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_bare_yes_says_to_merge() {
+        for said in ["merge", "Merge it.", "yes", "Yes, merge it!"] {
+            assert!(allows_merge(said), "{said}");
+        }
+        for said in [
+            "no",
+            "do not merge",
+            "yes, but rename it first",
+            "merge later",
+        ] {
+            assert!(!allows_merge(said), "{said}");
+        }
     }
 }
