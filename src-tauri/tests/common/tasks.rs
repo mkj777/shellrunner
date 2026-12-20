@@ -203,7 +203,7 @@ pub async fn verifies(h: &Host, c: &mut Client, tab: &str, refused: &str) -> Ver
     std::fs::write(&holds, "").unwrap();
     let turn = Verifying(holds);
     type_line(c, tab, "work a").await;
-    expect_text(c, tab, "SET: /effort high").await;
+    expect_text(c, tab, "GOT: /effort high").await;
     expect_text(c, tab, "VERIFYING").await;
     turn
 }

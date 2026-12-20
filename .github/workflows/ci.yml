@@ -105,15 +105,19 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
         if: env.RUN == 'true'
         working-directory: src-tauri
-      - run: cargo test --lib --bins --test us084_087_tasks --test us088_097_merges --test us089_093_task_flow
+      - run: cargo test --lib --bins
         if: env.RUN == 'true'
         working-directory: src-tauri
 
-  mac:
-    name: rust (macos-latest)
+  rust:
     needs: plan
     if: needs.plan.outputs.rust == 'true' && needs.plan.outputs.full != 'true'
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    name: rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -123,25 +127,26 @@ jobs:
         with:
           workspaces: src-tauri
       - run: cargo clippy --all-targets -- -D warnings
+        if: runner.os == 'macOS'
         working-directory: src-tauri
-      - run: cargo test --lib --bins --test us094_mac_helper
+      - run: cargo test
         working-directory: src-tauri
 
   macos-gate:
     name: check (macos-latest)
-    needs: [plan, mac, full]
+    needs: [plan, rust, full]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Follows the macOS check and the full run, green at once when neither was needed
+      - name: Follows the host tests and the full run, green at once when neither was needed
         env:
           PLAN: ${{ needs.plan.result }}
-          MAC: ${{ needs.mac.result }}
+          RUST: ${{ needs.rust.result }}
           FULL: ${{ needs.full.result }}
         run: |
-          echo "plan: $PLAN, rust: $MAC, full: $FULL"
+          echo "plan: $PLAN, rust: $RUST, full: $FULL"
           [ "$PLAN" = success ]
-          [ "$MAC" = success ] || [ "$MAC" = skipped ]
+          [ "$RUST" = success ] || [ "$RUST" = skipped ]
           [ "$FULL" = success ] || [ "$FULL" = skipped ]
 
   full:
