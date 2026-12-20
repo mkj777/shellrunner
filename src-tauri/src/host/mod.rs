@@ -760,7 +760,7 @@ impl Core {
 
     /// Marks a terminal as waiting for the user, unless it is being looked at.
     fn mark(&mut self, tab: &str, title: Option<&str>, body: &str) {
-        if self.watched(tab) {
+        if self.watched(tab) || self.task_tab(tab).is_some() {
             return;
         }
         let Some(term) = self.terms.get_mut(tab) else {

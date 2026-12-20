@@ -77,6 +77,8 @@ cursor bar, keyboard focus is a lime outline (`focus-ring`), disabled is faded a
 - **Sidebar bar:** at the bottom, settings and the coffee switch left, the sidebar button right; `md` on every platform.
 - **Workspace row:** top right, how long ago it was worked in (`now`, `5m`, `3h`, `2d`); after a day the row dims to `opacity-45` and rises to `opacity-80` when pointed at or focused, unless it is selected, working or waiting.
 - **Working workspace:** a soft lime light running through the row with momentum, no hard edge or line; no dot; with reduced motion the light stands still.
+- **Tasks:** a group above the workspaces, hidden while there are no tasks: the label `Tasks`, then one 24 px row (`control-sm`, `xs` text) per open task with a `StatusDot` (`unread` needs you, `busy` working, `off` checking, `ok` done), the title and, from 230 px of sidebar on, the project in mono `micro`; order needs you, working, checking, then one line `N done` with a chevron that unfolds in place. At most eight rows, then `+ N more`. A task that needs the user and a finished one unfold under their row: model and effort in mono, then the question with its options and an answer field, or the summary, `Decided`, `Verified`, a `Pull request` button and `Open conversation`. Right click: `Make workspace`. No new token.
+- **Welcome:** one dialog after the first consent: the sentence for Claude in a field, a dot and one line for the Claude desktop app, and one line each for what must be running and for the phone.
 - **Computer line:** chevron, status dot, name and its plus; folded it carries the badge and the busy dot.
 - **Sidebar:** full-width sections (limits, workspaces, other computers, detached, update) separated
   by 1 px lines. No cards. Rows span the whole width.
