@@ -19,6 +19,9 @@ fn has_pwsh() -> bool {
     false
 }
 
+/// What only the user types, through the window or a paired phone.
+const TYPING: [&str; 3] = ["term.input", "term.send", "term.hold"];
+
 /// What a paired phone may do.
 const REMOTE: [&str; 36] = [
     "hello",
@@ -84,6 +87,10 @@ impl Core {
             return;
         };
         let (remote, greeted) = (c.remote, c.greeted);
+        if TYPING.contains(&method.as_str()) && !self.may_type(client) {
+            let refused = "Only shellrunner's window and the user's phone type into terminals.";
+            return self.answer(client, message, Err(refused.into()));
+        }
         if !remote {
             if method == "group.leave" {
                 return self.leave_group(client, message);
@@ -496,6 +503,7 @@ impl Core {
         };
         if let Some(term) = out["tab"].as_str().and_then(|t| self.terms.get_mut(t)) {
             term.write(&line);
+            term.said.delivered(true);
             term.enters.push(bus::now() + 0.2);
         }
         out["account"] = json!(id);
@@ -809,6 +817,9 @@ impl Core {
                 let term = self.terms.get_mut(tab).ok_or("There is no such terminal")?;
                 if user {
                     term.input.typed(data, now);
+                    if term.status != "asking" {
+                        term.said.keys(data, now);
+                    }
                     if data.ends_with('\x03') {
                         self.cancel_held(tab);
                     }
@@ -882,12 +893,14 @@ impl Core {
                     return ok;
                 };
                 term.write(&written);
+                term.said.keys(&written, now);
                 if held {
                     if let Some(term) = self.terms.get_mut(tab) {
                         term.input.typed(&written, now);
                     }
                 } else if let Some(term) = self.terms.get_mut(tab) {
                     term.input.typed("\r", now);
+                    term.said.keys("\r", now);
                     term.enters.push(now + 0.3);
                 }
                 self.answered(tab);

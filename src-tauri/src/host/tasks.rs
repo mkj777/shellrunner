@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use super::approvals::{asked_by_user, text, Unproven, PROMPT};
+use super::approvals::{text, Unproven, PROMPT};
 use super::github::{open_pull_request, Watch};
 use super::{state_file, Core, Msg};
 use crate::bus::{self, Message};
@@ -433,12 +433,9 @@ impl Core {
         if self.own_level(&pane).is_some() || self.works_on_task(&pane) {
             return asker(&pane, format!("agent {name}"), false);
         }
-        let transcript = self.bus.pane(&pane).and_then(|s| s.transcript);
-        let typed = asked_by_user(
-            Path::new(&transcript.unwrap_or_default()),
-            &format!("mcp__shellrunner__{tool}"),
-            |input| *input == p["args"],
-        );
+        let typed = self.user_asked(&pane, &format!("mcp__shellrunner__{tool}"), |input| {
+            *input == p["args"]
+        });
         match typed {
             Ok(()) => asker(&pane, format!("user in {name}"), true),
             Err(Unproven::NotItsCall) if p["settle"] != true => Err(UNPROVEN.into()),

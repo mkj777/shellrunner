@@ -27,6 +27,7 @@ mod proc;
 pub mod proto;
 mod recent;
 mod repo;
+mod said;
 mod screen;
 mod settings;
 mod shells;

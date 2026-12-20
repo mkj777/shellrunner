@@ -165,15 +165,18 @@ pub(super) enum Unproven {
     NotItsCall,
     /// The turn was not started by words the user typed.
     NotTyped,
+    /// shellrunner did not see the user send the words of the turn in that terminal lately.
+    Unseen,
 }
 
 /// Reads a session's transcript: its turn must come from words the user typed, and the pending
 /// call of `tool` whose input fits must be its own, as a subagent's call stands in another file.
+/// Gives the words of the turn, which only the keys shellrunner passed on can confirm.
 pub(super) fn asked_by_user(
     transcript: &Path,
     tool: &str,
     fits: impl Fn(&Value) -> bool,
-) -> Result<(), Unproven> {
+) -> Result<String, Unproven> {
     use std::io::{Read, Seek, SeekFrom};
     let mut tail = Vec::new();
     if let Ok(mut f) = std::fs::File::open(transcript) {
@@ -182,6 +185,7 @@ pub(super) fn asked_by_user(
         let _ = f.read_to_end(&mut tail);
     }
     let mut user = false;
+    let mut words = String::new();
     let mut pending: Vec<String> = Vec::new();
     for line in String::from_utf8_lossy(&tail).lines() {
         let Ok(e) = serde_json::from_str::<Value>(line) else {
@@ -231,6 +235,7 @@ pub(super) fn asked_by_user(
             continue;
         }
         user = origin == "human" && e["isMeta"] != true && crate::agent_cli::typed_by_user(&text);
+        words = text;
     }
     if pending.is_empty() {
         return Err(Unproven::NotItsCall);
@@ -238,7 +243,7 @@ pub(super) fn asked_by_user(
     if !user {
         return Err(Unproven::NotTyped);
     }
-    Ok(())
+    Ok(words)
 }
 
 const AFTER: &str =
@@ -249,6 +254,23 @@ const AFTER: &str =
     report and leave it waiting.";
 
 impl Core {
+    /// Whether the pending call of `tool` in a session is the user's: its transcript shows it in a
+    /// turn the user typed, and the words of that turn are the line the user last sent in this
+    /// terminal through shellrunner, with nothing delivered to it since.
+    pub(super) fn user_asked(
+        &self,
+        tab: &str,
+        tool: &str,
+        fits: impl Fn(&Value) -> bool,
+    ) -> Result<(), Unproven> {
+        let transcript = self.bus.pane(tab).and_then(|p| p.transcript);
+        let words = asked_by_user(Path::new(&transcript.unwrap_or_default()), tool, fits)?;
+        match self.terms.get(tab) {
+            Some(t) if t.said.sent(&words, bus::now()) => Ok(()),
+            _ => Err(Unproven::Unseen),
+        }
+    }
+
     pub(super) fn save_book(&mut self) {
         let over = self.approvals.list.len().saturating_sub(KEPT);
         if over > 0 {
