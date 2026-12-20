@@ -961,7 +961,10 @@ impl Scan<'_> {
             return self.written(&name, Kind::Shell(true));
         }
         if kind.is_none() && is_compiled(&bytes) {
-            return None;
+            // A shell or interpreter reached through `..` would run words the gate does not read.
+            let dodged = word.text.split(['/', '\\']).any(|part| part == "..")
+                && code::interpreter(&name).is_some();
+            return dodged.then(|| self.unreadable(shell))?;
         }
         if bytes.len() as u64 > LARGEST {
             return self.known.then(|| UNREADABLE.into());
@@ -1999,6 +2002,13 @@ mod tests {
             "#!/bin/bash\ncargo test\ngit push\ncat <<'EOF'\nusage: gh pr merge 3\nEOF\n",
         );
         f.write("outer.sh", "bash ./bad.sh\n");
+        std::fs::create_dir_all(f.0.join("tools/x")).unwrap();
+        std::fs::write(
+            f.0.join("tools/sh"),
+            [COMPILED[0], b"\0\0compiled"].concat(),
+        )
+        .unwrap();
+        f.passes(&["tools/sh -c true"]);
         f.write("bad.txt", "gh release create v1\n");
         f.write(
             "bad.py",
@@ -2175,6 +2185,7 @@ mod tests {
             "bin/sh -c true",
             "scripts/python good.py",
             "/usr/../bin/sh -c true",
+            "tools/x/../sh -c true",
             "cat > plain <<'EOF'\ntrue\nEOF\ncp bad.txt plain; ./plain",
             "cat > plain <<'EOF'\ntrue\nEOF\ncat bad.txt > plain; ./plain",
             "cat >> bad.txt <<'EOF'\ntrue\nEOF\nbash bad.txt",
