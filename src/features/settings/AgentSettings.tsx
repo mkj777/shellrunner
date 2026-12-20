@@ -116,7 +116,7 @@ function SetupNotice({ status }: { status: SetupStatus | null }) {
   if (status.missing.length === 0) return null;
   return (
     <SettingRow title="Something is missing" hint={`Hooks or tools are missing in ${status.missing.join(", ")}`}>
-      <Button variant="primary" onClick={() => call("setup.consent", { desktop: status.desktop.confirmed }).catch(failed)}>
+      <Button variant="primary" onClick={() => call("setup.consent").catch(failed)}>
         Set up again
       </Button>
     </SettingRow>

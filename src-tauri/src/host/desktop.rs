@@ -47,11 +47,21 @@ impl Core {
         if !self.settings.consented || self.settings.desktop.disconnected {
             return;
         }
-        std::thread::spawn(|| {
-            if crate::install::desktop_status().0 {
-                if let Err(e) = crate::install::desktop_set(true) {
-                    eprintln!("shellrunner: Claude desktop app: {e}");
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            if !crate::install::desktop_status().0 {
+                return;
+            }
+            match crate::install::desktop_set(true) {
+                Ok(true) => {
+                    let _ = tx.send(Msg::Run(Box::new(|core| {
+                        core.settings.desktop.seen = None;
+                        core.save_settings();
+                        core.state_dirty = true;
+                    })));
                 }
+                Ok(false) => {}
+                Err(e) => eprintln!("shellrunner: Claude desktop app: {e}"),
             }
         });
     }
@@ -106,7 +116,7 @@ impl Core {
         std::thread::spawn(move || {
             let done = crate::install::desktop_set(add);
             let _ = tx.send(Msg::Run(Box::new(move |core| {
-                let result = done.map(|()| core.desktop_report());
+                let result = done.map(|_| core.desktop_report());
                 core.answer(client, request, result);
             })));
         });

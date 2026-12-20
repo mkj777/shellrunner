@@ -151,6 +151,7 @@ impl Core {
     /// Sets up or removes the agent tools off the main thread; answers when done.
     pub(super) fn change_setup(&mut self, client: u64, request: Value) {
         let on = request["method"] == "setup.consent";
+        let was_consented = self.settings.consented;
         let desktop = on && request["params"]["desktop"].as_bool() == Some(true);
         if desktop && !self.is_app(client) {
             let error = "Only shellrunner's own window and the user's phone give this consent.";
@@ -164,7 +165,9 @@ impl Core {
         self.settings.allow_tools = allow;
         if desktop {
             self.settings.desktop.confirmed = true;
-            self.settings.desktop.disconnected = false;
+            if !was_consented {
+                self.settings.desktop.disconnected = false;
+            }
         }
         self.save_settings();
         if on {

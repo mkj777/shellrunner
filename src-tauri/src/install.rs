@@ -993,8 +993,8 @@ pub fn desktop_problem() -> Option<String> {
     None
 }
 
-/// Adds shellrunner's MCP server to the Claude desktop app, or takes it out.
-pub fn desktop_set(add: bool) -> Result<(), String> {
+/// Adds shellrunner's MCP server to the Claude desktop app, or takes it out; true if the app's file changed.
+pub fn desktop_set(add: bool) -> Result<bool, String> {
     if crate::paths::is_dev_on_real_accounts() {
         return Err(DEV.into());
     }
@@ -1029,7 +1029,7 @@ fn apply_desktop(
     others: &[PathBuf],
     add: bool,
     want: &Value,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     if active.is_none() && add {
         return Err("The Claude desktop app is not installed".into());
     }
@@ -1041,7 +1041,7 @@ fn apply_desktop(
         }
     }
     let Some(active_file) = active_file else {
-        return Ok(());
+        return Ok(false);
     };
     update_obj(&active_file, add, |v| {
         if add {
@@ -1050,7 +1050,6 @@ fn apply_desktop(
             remove_entry(v)
         }
     })
-    .map(|_| ())
 }
 
 fn remove_entry(v: &mut Value) -> bool {

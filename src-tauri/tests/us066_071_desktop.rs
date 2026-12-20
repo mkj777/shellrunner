@@ -76,9 +76,42 @@ async fn the_desktop_app_is_connected_by_itself_and_stays_disconnected_until_con
     let still = c.request("desktop.status", json!({})).await.unwrap();
     assert_eq!(still["state"], "disconnected");
 
+    c.request("setup.consent", json!({"desktop": true}))
+        .await
+        .unwrap();
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    assert!(entries(&dir).get("shellrunner").is_none());
+    let after_setup = c.request("desktop.status", json!({})).await.unwrap();
+    assert_eq!(after_setup["state"], "disconnected");
+
     let on = c.request("desktop.add", json!({})).await.unwrap();
     assert_eq!(on["state"], "waiting");
     assert!(entries(&dir).get("shellrunner").is_some());
+}
+
+#[tokio::test]
+async fn an_entry_that_is_written_anew_is_not_connected_before_the_app_loads_it() {
+    let mut h = Host::dirs();
+    let dir = desktop_dir(&h);
+    h.claude_account(".claude");
+    h.run();
+    let mut c = h.connect().await;
+    c.request("setup.consent", json!({"desktop": true}))
+        .await
+        .unwrap();
+    assert!(eventually(30, || entries(&dir).get("shellrunner").is_some()).await);
+    h.desktop(&[hello()]);
+    let connected = c.request("desktop.status", json!({})).await.unwrap();
+    assert_eq!(connected["state"], "connected");
+
+    std::fs::write(
+        dir.join("claude_desktop_config.json"),
+        json!({"mcpServers": {}}).to_string(),
+    )
+    .unwrap();
+    assert!(eventually(40, || entries(&dir).get("shellrunner").is_some()).await);
+    let again = c.request("desktop.status", json!({})).await.unwrap();
+    assert_eq!(again["state"], "waiting", "{again}");
 }
 
 #[tokio::test]
