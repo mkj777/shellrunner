@@ -15,6 +15,9 @@ pub(super) const HELPER: &str = "helper";
 pub(super) const HELPER_MODEL: &str = "sonnet";
 pub(super) const HELPER_EFFORT: &str = "medium";
 
+/// Starts the answer of a computer that knows no such helper, which no retry changes.
+const NO_HELPER: &str = "No helper";
+
 const STARTING: &str = "starting";
 const FAILED: &str = "failed";
 const LOST: &str = "lost";
@@ -23,6 +26,8 @@ const LOST: &str = "lost";
 const LOST_AFTER: f64 = 600.0;
 /// How long a helper's result is tried to be sent before it is given up.
 const SEND_FOR: f64 = 6.0 * 3600.0;
+/// How long a helper may work before its agent is told that no result is expected.
+const WORKS_FOR: f64 = 8.0 * 3600.0;
 /// How long the other computer may take to take a helper or a task.
 const ANSWER_WITHIN: Duration = Duration::from_secs(25);
 
@@ -40,6 +45,8 @@ pub struct Sent {
     pub state: String,
     pub branch: String,
     pub at: f64,
+    /// Since when its computer is out of reach, not kept across a restart.
+    #[serde(skip)]
     pub unreachable_since: Option<f64>,
 }
 
@@ -60,6 +67,8 @@ pub struct Helping {
     pub task: String,
     /// Whether the result reached that computer.
     pub delivered: bool,
+    /// When its result was last sent, not kept across a restart.
+    #[serde(skip)]
     pub last_try: f64,
 }
 
@@ -156,9 +165,11 @@ impl Core {
             })
     }
 
-    /// The device id of the computer behind `client`, if it is one of the group.
-    fn sender_of(&self, client: u64) -> Result<(String, String), String> {
-        self.lets_in(client)?;
+    /// The computer of the group behind `client`, by its id and the name the user gave it.
+    fn computer_behind(&self, client: u64) -> Result<(String, String), String> {
+        if !self.is_computer(client) {
+            return Err("Only computers of the group may ask".into());
+        }
         let id = self
             .clients
             .get(&client)
@@ -166,6 +177,12 @@ impl Core {
             .ok_or("Unknown computer")?;
         let name = self.member_name(&id);
         Ok((id, name))
+    }
+
+    /// The same for a computer whose agents may ask something of this one.
+    fn sender_of(&self, client: u64) -> Result<(String, String), String> {
+        self.lets_in(client)?;
+        self.computer_behind(client)
     }
 
     /// Hands a task to the other computer `target`, which hands it out there like any other.
@@ -185,9 +202,11 @@ impl Core {
         }
         let here = self.computer_name();
         let by = format!("{} on {here}", asker.by);
+        let level = self.own_level(&asker.from);
         let answer = link.request(
             "peer.task",
-            json!({"args": args, "from": asker.from, "by": by, "yes": asker.user}),
+            json!({"args": args, "from": asker.from, "by": by, "yes": asker.user,
+                "level": level}),
         );
         let (tx, name) = (self.tx.clone(), self.member_name(&peer));
         self.runtime.spawn(async move {
@@ -224,7 +243,11 @@ impl Core {
         let mut args = params["args"].clone();
         args["computer"] = json!("");
         request["params"] = json!({"args": args});
-        self.start_task_as(client, request, Some(asker));
+        let cap = params["level"]
+            .as_u64()
+            .filter(|n| (1..=2).contains(n))
+            .map(|n| n as u8);
+        self.start_task_as(client, request, Some(asker), cap);
     }
 
     /// The helper the agent of a task starts on another computer.
@@ -530,7 +553,6 @@ impl Core {
                 self.save_tasks();
                 continue;
             }
-            self.save_tasks();
             let Some((_, link)) = self
                 .online_links()
                 .into_iter()
@@ -549,8 +571,13 @@ impl Core {
                     .await
                     .ok()
                     .and_then(Result::ok);
+                let known = match &reached {
+                    Some(Ok(_)) => true,
+                    Some(Err(e)) => e.starts_with(NO_HELPER),
+                    None => false,
+                };
                 let _ = tx.send(Msg::Run(Box::new(move |core| {
-                    if reached.is_some() {
+                    if known {
                         core.helper_result_arrived(&id);
                     }
                 })));
@@ -572,7 +599,7 @@ impl Core {
         client: u64,
         p: &Value,
     ) -> Result<Value, String> {
-        let (peer, _) = self.sender_of(client)?;
+        let (peer, _) = self.computer_behind(client)?;
         let (id, helper) = (text(&p["task"], 40), text(&p["helper"], 40));
         let known = |t: &Task| {
             t.id == id
@@ -581,7 +608,7 @@ impl Core {
                     .is_some_and(|h| h.peer == peer && h.task == helper)
         };
         let Some(i) = self.tasks.list.iter().position(known) else {
-            return Err("No helper of that task is known here.".into());
+            return Err(format!("{NO_HELPER} of that task is known here."));
         };
         let sent = self.tasks.list[i].helper.clone().unwrap_or_default();
         if !sent.open() {
@@ -616,29 +643,49 @@ impl Core {
         let now = bus::now();
         let online: Vec<String> = self.online_links().into_iter().map(|(id, _)| id).collect();
         let mut wake = Vec::new();
+        let mut changed = false;
         for t in &mut self.tasks.list {
             let Some(h) = t.helper.as_mut().filter(|h| h.open()) else {
                 continue;
             };
-            if online.contains(&h.peer) {
-                h.unreachable_since = None;
-                continue;
-            }
-            let since = *h.unreachable_since.get_or_insert(now);
-            if now - since >= LOST_AFTER && h.state == WORKING {
-                h.state = LOST.into();
-                let said = format!(
-                    "[shellrunner] {} has not been reachable for {} minutes, so the result of \
-                     your helper there may not come. Go on without it, or ask the user with \
-                     ask_user. Anything it pushed to {} is on origin.",
-                    h.computer,
-                    LOST_AFTER as u64 / 60,
-                    h.branch
-                );
-                if t.open() && !t.closed {
-                    wake.extend(t.agent.clone().map(|tab| (tab, said)));
+            let gone = match online.contains(&h.peer) {
+                true => {
+                    h.unreachable_since = None;
+                    false
                 }
+                false => now - *h.unreachable_since.get_or_insert(now) >= LOST_AFTER,
+            };
+            let said = if h.state != WORKING {
+                continue;
+            } else if gone {
+                format!(
+                    "{} has not been reachable for {} minutes, so the result of your helper \
+                     there may not come.",
+                    h.computer,
+                    LOST_AFTER as u64 / 60
+                )
+            } else if now - h.at >= WORKS_FOR {
+                format!(
+                    "Your helper on {} has worked for {} hours without handing back.",
+                    h.computer,
+                    WORKS_FOR as u64 / 3600
+                )
+            } else {
+                continue;
+            };
+            h.state = LOST.into();
+            changed = true;
+            let said = format!(
+                "[shellrunner] {said} Go on without it, or ask the user with ask_user. Anything \
+                 it pushed to {} is on origin.",
+                h.branch
+            );
+            if t.open() && !t.closed {
+                wake.extend(t.agent.clone().map(|tab| (tab, said)));
             }
+        }
+        if !changed {
+            return;
         }
         self.save_tasks();
         for (tab, said) in wake {

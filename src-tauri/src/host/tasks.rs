@@ -215,6 +215,11 @@ impl Task {
         matches!(self.state.as_str(), DONE | STOPPED) && !self.closed && !self.made_workspace
     }
 
+    /// Whether its agent has handed a part to a helper whose result is yet to come.
+    pub(super) fn waits_for_helper(&self) -> bool {
+        self.helper.as_ref().is_some_and(|h| h.open())
+    }
+
     /// Whether it must first verify on high before its first hand-in.
     fn to_verify(&self) -> bool {
         self.kind == "feature"
@@ -691,16 +696,22 @@ impl Core {
         if !target.is_empty() && !target.eq_ignore_ascii_case(&self.computer_name()) {
             return self.forward_task(client, request, &target);
         }
-        self.start_task_as(client, request, None);
+        self.start_task_as(client, request, None, None);
     }
 
     /// `start_task` for the caller the host found, or for one that another computer vouched for.
-    pub(super) fn start_task_as(&mut self, client: u64, request: Value, asker: Option<Asker>) {
+    pub(super) fn start_task_as(
+        &mut self,
+        client: u64,
+        request: Value,
+        asker: Option<Asker>,
+        cap: Option<u8>,
+    ) {
         let args = &request["params"]["args"];
         if args["release"] == true && text(&args["news"], 4_000).is_empty() {
             return self.tell_release_news(client, request);
         }
-        let id = match self.hand_out(client, &request["params"], asker) {
+        let id = match self.hand_out(client, &request["params"], asker, cap) {
             Ok(id) => id,
             Err(e) => return self.answer(client, request, Err(e)),
         };
@@ -719,7 +730,13 @@ impl Core {
     }
 
     /// Checks a new task and puts it on the list; starts nothing.
-    fn hand_out(&mut self, client: u64, p: &Value, asker: Option<Asker>) -> Result<String, String> {
+    fn hand_out(
+        &mut self,
+        client: u64,
+        p: &Value,
+        asker: Option<Asker>,
+        cap: Option<u8>,
+    ) -> Result<String, String> {
         let args = &p["args"];
         let asker = match asker {
             Some(asker) => asker,
@@ -810,6 +827,7 @@ impl Core {
         };
         let (params, message) = self.start_params(&task);
         task.level = self.plan_start(&params, message, Some(&task.from))?.level;
+        task.level = cap.map_or(task.level, |cap| task.level.min(cap));
         let what = format!(
             "{id} handed out by {} ({}): {}; {}",
             task.by,
@@ -1233,6 +1251,8 @@ impl Core {
                     kind: "approval".into(),
                     ..Question::default()
                 });
+            } else if t.waits_for_helper() {
+                return;
             } else if t.verify == 1 {
                 t.verify = 2;
                 t.effort = Some("high".into());
@@ -1339,6 +1359,23 @@ mod tests {
         assert!(!task(DONE, false, true).agent_to_close());
         assert!(!task(DONE, true, false).agent_to_close());
         assert!(!task(WORKING, false, false).agent_to_close());
+    }
+
+    #[test]
+    fn a_task_waits_for_its_helper_until_it_has_answered() {
+        let task = |state: &str| Task {
+            helper: Some(Sent {
+                state: state.into(),
+                ..Sent::default()
+            }),
+            ..Task::default()
+        };
+        assert!(task("starting").waits_for_helper());
+        assert!(task("working").waits_for_helper());
+        for over in ["done", "failed", "lost"] {
+            assert!(!task(over).waits_for_helper(), "{over}");
+        }
+        assert!(!Task::default().waits_for_helper());
     }
 
     #[test]

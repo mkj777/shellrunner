@@ -175,6 +175,36 @@ async fn a_task_for_another_computer_runs_there_and_a_wrong_computer_says_so() {
     let heard = from_desktop(&ha, "tasks", json!({})).0;
     assert!(heard.contains("Look at the iOS build"), "{heard}");
 
+    let (_, tab) = {
+        let made = a
+            .request("workspace.create", json!({"cwd": ha.work().join("app")}))
+            .await
+            .unwrap();
+        (
+            made["workspace"].clone(),
+            made["tab"].as_str().unwrap().to_string(),
+        )
+    };
+    let reader = ha.tool(
+        &tab,
+        "start_agent",
+        json!({"task": "Only read.", "folder": ha.work().join("app"), "level": 1}),
+    );
+    let reader = serde_json::from_str::<Value>(&reader).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let said = ha.tool(
+        &reader,
+        "start_task",
+        json!({"title": "Read-only giver", "task": "Change it.", "kind": "feature",
+            "project": "o/app", "computer": name}),
+    );
+    assert!(!said.contains("not"), "{said}");
+    let capped = task_until(&mut b, "Read-only giver", "the capped task", |_| true).await;
+    assert_eq!(capped["level"], 1, "{capped}");
+    assert_eq!(capped["carries_yes"], false, "{capped}");
+
     let (said, error) = from_desktop(
         &ha,
         "start_task",
@@ -230,6 +260,9 @@ async fn a_task_agent_has_one_helper_on_another_computer_whose_result_wakes_it_o
     assert!(started.contains("Your helper works on"), "{started}");
     assert!(ask(&ha, &tab, wanted).contains("Only one helper at a time"));
 
+    a.request("agents.allow", json!({"on": false}))
+        .await
+        .unwrap();
     let helper = task_until(&mut b, "Helps: Port the build", "the helper's task", |t| {
         t["agent"].is_string()
     })
