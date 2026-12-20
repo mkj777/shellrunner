@@ -66,6 +66,12 @@ fn trusts_claims() -> bool {
     cfg!(debug_assertions) && std::env::var("SHELLRUNNER_TRUST_CLAIMED").as_deref() == Ok("1")
 }
 
+/// Test builds may take a client for the window without trusting what panes claim.
+fn trusts_window() -> bool {
+    trusts_claims()
+        || cfg!(debug_assertions) && std::env::var("SHELLRUNNER_TRUST_WINDOW").as_deref() == Ok("1")
+}
+
 impl Core {
     /// Whether a local connection comes from the Claude desktop app: no terminal of ours above it,
     /// and a program of the app's installation among its parent processes.
@@ -96,7 +102,7 @@ impl Core {
         if self.caller_pane(client).is_some() || self.is_desktop(client, "") {
             return false;
         }
-        if trusts_claims() {
+        if trusts_window() {
             return true;
         }
         let Some(theirs) = c.pid.and_then(bus::exe_path) else {
