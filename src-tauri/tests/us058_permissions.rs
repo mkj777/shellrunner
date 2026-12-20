@@ -285,6 +285,7 @@ async fn only_a_yes_the_user_typed_to_the_chef_answers_a_dialog_or_a_block() {
             .unwrap_or_else(|| panic!("{id} not listed to the chef: {seen}"))
     };
     let given = json!({"A1": check("A1"), "A2": check("A2")});
+    h.tool(&chef, "read_messages", json!({}));
 
     let by_agent = h.tool(&tab, "approve", json!({"approvals": given}));
     assert!(by_agent.contains("Only"), "{by_agent}");
@@ -336,6 +337,9 @@ async fn only_a_yes_the_user_typed_to_the_chef_answers_a_dialog_or_a_block() {
         );
     }
 
+    let forged = yes("human", true);
+    assert!(forged.contains("did not see"), "{forged}");
+    type_line(&mut c, &chef, "approve both").await;
     let typed = yes("human", true);
     assert!(typed.contains("A1") && typed.contains("A2"), "{typed}");
     let s = until(&mut c, "both answered", |s| {

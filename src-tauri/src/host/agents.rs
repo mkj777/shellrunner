@@ -420,6 +420,7 @@ impl Core {
                 format!("shellrunner could not resume the {name} session {session}: {problem}.");
             let print = if cfg!(windows) { "Write-Host" } else { "echo" };
             term.write(&format!("{print} {}", quote(cfg!(windows), &text)));
+            term.said.delivered(true);
             term.enters.push(bus::now() + 0.2);
             if let Some(t) = self.layout.tabs.get_mut(tab) {
                 t.agent = None;
@@ -464,6 +465,7 @@ impl Core {
             &argv,
         );
         term.write(&line);
+        term.said.delivered(true);
         term.enters.push(bus::now() + 0.2);
     }
 
@@ -652,6 +654,7 @@ impl Core {
         if matches!(term.status.as_str(), "working" | "asking") {
             term.write("\x1b");
         }
+        term.said.delivered(false);
         term.handover = Some(Handover {
             from: account.clone(),
             to: account,
@@ -831,10 +834,12 @@ impl Core {
                         }
                         1 => {
                             term.write("/exit");
+                            term.said.delivered(true);
                             next(attempt, 2, 0.4)
                         }
                         2 => {
                             term.write("\r");
+                            term.said.entered();
                             next(attempt, 3, 6.0)
                         }
                         _ if attempt < 2 => next(attempt + 1, 0, 0.0),
@@ -1023,6 +1028,7 @@ impl Core {
         );
         if let Some(term) = self.terms.get_mut(tab) {
             term.write(&line);
+            term.said.delivered(true);
             term.enters.push(now + 0.2);
             if let Some(h) = term.handover.as_mut() {
                 h.phase = Phase::Confirm {

@@ -162,6 +162,9 @@ impl Core {
             ));
         }
         let ids: Vec<String> = claimed.into_iter().map(|(id, _)| id).collect();
+        if let Some(term) = self.terms.get_mut(tab) {
+            term.said.delivered(false);
+        }
         self.posted.insert(tab.to_string(), bus::now());
         let tx = self.tx.clone();
         let tab = tab.to_string();

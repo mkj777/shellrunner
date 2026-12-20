@@ -21,9 +21,12 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
 /// A stand-in for gh that answers from files next to it: `gh-pr.json` lists the open pull request,
 /// `gh-seen.json` is how it stands. A merge takes `gh-merged.json` for that, or fails once while
 /// `gh-refuses.json` is there and takes that; a rerun takes `gh-rerun.json`. Both are noted in `gh-calls.log`.
+/// `gh-release.json` lists the releases and `gh-merged-list.json` the merged pull requests.
 const GH: &str = r#"@echo off
 cd /d "%~dp0"
+if "%~1"=="pr" if "%~2"=="list" if "%~6"=="merged" if exist gh-merged-list.json goto mergedlist
 if "%~1"=="pr" if "%~2"=="list" goto list
+if "%~1"=="release" goto release
 if "%~1"=="pr" if "%~2"=="merge" goto merge
 if "%~1"=="run" goto rerun
 if "%~2"=="graphql" goto seen
@@ -32,6 +35,12 @@ if exist gh-commits.json (type gh-commits.json) else (echo [])
 exit /b 0
 :deployments
 if exist gh-deployments.json (type gh-deployments.json) else (echo [])
+exit /b 0
+:mergedlist
+type gh-merged-list.json
+exit /b 0
+:release
+if exist gh-release.json (type gh-release.json) else (echo [])
 exit /b 0
 :list
 if exist gh-pr.json (type gh-pr.json) else (echo [])
@@ -176,4 +185,57 @@ pub fn args_of(h: &Host, tab: &str) -> Vec<String> {
     let calls = h.claude_calls();
     let last = calls.iter().rfind(|c| c["pane"] == tab).unwrap();
     serde_json::from_value(last["args"].clone()).unwrap()
+}
+
+/// What one review of `head` found, as the review workflow writes it.
+pub fn reviewed(id: &str, head: &str, blocker: Option<&str>) -> Value {
+    let mut findings = vec![
+        json!({"id": format!("{id}-2"), "severity": "minor", "path": "b.txt", "line": 1, "text": "An odd name."}),
+    ];
+    if let Some(text) = blocker {
+        findings.push(json!({"id": format!("{id}-1"), "severity": "blocker", "path": "a.txt", "line": 7, "text": text}));
+    }
+    let marker = json!({"v": 1, "commit": head, "state": if blocker.is_some() { "blocked" } else { "passed" },
+        "blockers": blocker.iter().map(|_| format!("{id}-1")).collect::<Vec<_>>(), "resolved": [], "findings": findings});
+    json!({"id": id, "author": {"login": "github-actions", "__typename": "Bot"}, "commit": {"oid": head},
+        "body": format!("Read it.\n\n<!-- claude-review:{marker} -->")})
+}
+
+pub fn job(name: &str, workflow: &str, status: &str, conclusion: Option<&str>) -> Value {
+    let run = json!({"databaseId": if workflow == "CI" { 11 } else { 22 }, "event": "pull_request", "workflow": {"name": workflow}});
+    json!({"__typename": "CheckRun", "name": name, "status": status, "conclusion": conclusion,
+        "detailsUrl": format!("https://github.com/o/app/runs/{name}"), "checkSuite": {"workflowRun": run},
+        "annotations": {"nodes": []}})
+}
+
+pub fn green(name: &str, workflow: &str) -> Value {
+    job(name, workflow, "COMPLETED", Some("SUCCESS"))
+}
+
+pub fn red(name: &str, workflow: &str) -> Value {
+    job(name, workflow, "COMPLETED", Some("FAILURE"))
+}
+
+pub fn pull(head: &str, jobs: Vec<Value>, reviews: Vec<Value>) -> Value {
+    json!({"data": {"repository": {"mergeCommitAllowed": true, "squashMergeAllowed": true,
+        "defaultBranchRef": {"name": "main"}, "pullRequest": {"state": "OPEN", "isDraft": false,
+        "isCrossRepository": false, "mergeable": "MERGEABLE", "headRefName": "task/snooze-mails-t1",
+        "headRefOid": head, "baseRefName": "main", "reviews": {"nodes": reviews},
+        "commits": {"nodes": [{"commit": {"oid": head,
+            "checkSuites": {"pageInfo": {"hasNextPage": false}, "nodes": []},
+            "statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": false}, "nodes": jobs}}}}]}}}}})
+}
+
+pub fn clean(head: &str) -> Value {
+    pull(
+        head,
+        vec![green("check", "CI"), green("review", "Claude Review")],
+        vec![reviewed("R1", head, None)],
+    )
+}
+
+pub fn merged(head: &str) -> Value {
+    let mut pr = clean(head);
+    pr["data"]["repository"]["pullRequest"]["state"] = json!("MERGED");
+    pr
 }

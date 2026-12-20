@@ -17,59 +17,6 @@ struct Pull {
     worktree: PathBuf,
 }
 
-/// What one review of `head` found, as the review workflow writes it.
-fn reviewed(id: &str, head: &str, blocker: Option<&str>) -> Value {
-    let mut findings = vec![
-        json!({"id": format!("{id}-2"), "severity": "minor", "path": "b.txt", "line": 1, "text": "An odd name."}),
-    ];
-    if let Some(text) = blocker {
-        findings.push(json!({"id": format!("{id}-1"), "severity": "blocker", "path": "a.txt", "line": 7, "text": text}));
-    }
-    let marker = json!({"v": 1, "commit": head, "state": if blocker.is_some() { "blocked" } else { "passed" },
-        "blockers": blocker.iter().map(|_| format!("{id}-1")).collect::<Vec<_>>(), "resolved": [], "findings": findings});
-    json!({"id": id, "author": {"login": "github-actions", "__typename": "Bot"}, "commit": {"oid": head},
-        "body": format!("Read it.\n\n<!-- claude-review:{marker} -->")})
-}
-
-fn job(name: &str, workflow: &str, status: &str, conclusion: Option<&str>) -> Value {
-    let run = json!({"databaseId": if workflow == "CI" { 11 } else { 22 }, "event": "pull_request", "workflow": {"name": workflow}});
-    json!({"__typename": "CheckRun", "name": name, "status": status, "conclusion": conclusion,
-        "detailsUrl": format!("https://github.com/o/app/runs/{name}"), "checkSuite": {"workflowRun": run},
-        "annotations": {"nodes": []}})
-}
-
-fn green(name: &str, workflow: &str) -> Value {
-    job(name, workflow, "COMPLETED", Some("SUCCESS"))
-}
-
-fn red(name: &str, workflow: &str) -> Value {
-    job(name, workflow, "COMPLETED", Some("FAILURE"))
-}
-
-fn pull(head: &str, jobs: Vec<Value>, reviews: Vec<Value>) -> Value {
-    json!({"data": {"repository": {"mergeCommitAllowed": true, "squashMergeAllowed": true,
-        "defaultBranchRef": {"name": "main"}, "pullRequest": {"state": "OPEN", "isDraft": false,
-        "isCrossRepository": false, "mergeable": "MERGEABLE", "headRefName": "task/snooze-mails-t1",
-        "headRefOid": head, "baseRefName": "main", "reviews": {"nodes": reviews},
-        "commits": {"nodes": [{"commit": {"oid": head,
-            "checkSuites": {"pageInfo": {"hasNextPage": false}, "nodes": []},
-            "statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": false}, "nodes": jobs}}}}]}}}}})
-}
-
-fn clean(head: &str) -> Value {
-    pull(
-        head,
-        vec![green("check", "CI"), green("review", "Claude Review")],
-        vec![reviewed("R1", head, None)],
-    )
-}
-
-fn merged(head: &str) -> Value {
-    let mut pr = clean(head);
-    pr["data"]["repository"]["pullRequest"]["state"] = json!("MERGED");
-    pr
-}
-
 impl Pull {
     async fn start() -> Pull {
         let (h, mut c, repo) = host_with(&[("SHELLRUNNER_WATCH_SECS", "0.5")]).await;

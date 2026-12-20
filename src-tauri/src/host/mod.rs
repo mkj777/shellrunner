@@ -20,6 +20,10 @@ mod requests;
 mod server;
 mod subs;
 mod sync;
+mod task_close;
+mod task_release;
+mod task_say;
+mod task_steer;
 pub(crate) mod tasks;
 mod usage;
 
@@ -75,6 +79,8 @@ struct Client {
     attached: HashSet<String>,
     focus: Option<String>,
     chat: Option<Watched>,
+    /// Whether a local connection is shellrunner's own window, once asked.
+    app: Option<bool>,
 }
 
 /// The conversation a client reads and what it last got of it.
@@ -94,6 +100,7 @@ struct Term {
     /// The end of the output the screen has seen.
     tail: Vec<u8>,
     input: Input,
+    said: crate::said::Said,
     ready: bool,
     spinner: bool,
     claude_title: bool,
@@ -127,6 +134,7 @@ impl Term {
             screen: Screen::local(COLS, ROWS),
             tail: Vec::new(),
             input: Input::default(),
+            said: Default::default(),
             ready: false,
             spinner: false,
             claude_title: false,
@@ -655,6 +663,7 @@ impl Core {
     /// Takes a tab out of the layout and ends its shell.
     fn drop_tab(&mut self, id: &str) {
         self.close_asked.remove(id);
+        self.keep_conversation(id);
         self.forget_level(id);
         self.drop_approvals_of(id);
         self.task_agent_gone(id);
@@ -968,6 +977,7 @@ impl Core {
                 if free && term.input.ready(now, empty).is_some() {
                     if let Some(line) = term.input.take(now, boxed) {
                         term.write(&line);
+                        term.said.delivered(false);
                     }
                 }
             }
@@ -977,6 +987,7 @@ impl Core {
             .enter_due(now, term.screen.input_empty().is_some())
         {
             term.write("\r");
+            term.said.entered();
         }
         let mut gap = 0.0;
         let ready: Vec<String> = term
@@ -988,6 +999,7 @@ impl Core {
         term.typed.retain(|(at, _)| *at > now);
         for text in ready {
             term.write(&text);
+            term.said.delivered(true);
             gap += 0.5;
             term.enters.push(now + gap);
         }
@@ -995,6 +1007,7 @@ impl Core {
         term.enters.retain(|at| *at > now);
         for _ in 0..due {
             term.write("\r");
+            term.said.entered();
         }
     }
 
@@ -1051,6 +1064,9 @@ impl Core {
         self.deliver_held();
         if self.ticks.is_multiple_of(10) {
             self.expire_prompts();
+        }
+        if self.ticks.is_multiple_of(5) {
+            self.close_finished_tasks();
         }
         if self.ticks.is_multiple_of(10) {
             self.watch_pull_requests();
@@ -1132,6 +1148,7 @@ impl Core {
                         attached: HashSet::new(),
                         focus: None,
                         chat: None,
+                        app: None,
                     },
                 );
             }

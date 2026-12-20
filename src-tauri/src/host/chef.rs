@@ -106,7 +106,20 @@ impl Core {
             && std::env::current_exe().is_ok_and(|mine| same_program(Path::new(&theirs), &mine))
     }
 
-    /// Whether the caller is the Claude desktop app while it is connected, agreed to and not disconnected.
+    /// Whether a connection may type into terminals: shellrunner's window or a paired phone.
+    pub(super) fn may_type(&mut self, client: u64) -> bool {
+        let local = self.clients.get(&client).is_some_and(|c| !c.remote);
+        if let Some(known) = self.clients.get(&client).and_then(|c| c.app) {
+            return known;
+        }
+        let app = self.is_app(client);
+        if let Some(c) = self.clients.get_mut(&client).filter(|_| local) {
+            c.app = Some(app);
+        }
+        app
+    }
+
+    /// Whether the Claude desktop app, entered as the chat session, is the caller.
     fn is_chat(&self, client: u64, claimed: &str) -> bool {
         self.chat_allowed() && self.is_desktop(client, claimed)
     }
@@ -448,14 +461,10 @@ impl Core {
                             self.refusal(&by, desktop, "pass on the user's yes")
                         ));
                     }
-                    let transcript = self.bus.pane(&by).and_then(|p| p.transcript);
-                    let transcript = transcript.unwrap_or_default();
                     let given = &p["checks"];
-                    let asked = super::approvals::asked_by_user(
-                        Path::new(&transcript),
-                        super::approvals::APPROVE,
-                        |input| input["approvals"] == *given,
-                    );
+                    let asked = self.user_asked(&by, super::approvals::APPROVE, |input| {
+                        input["approvals"] == *given
+                    });
                     match asked {
                         Ok(()) => {}
                         Err(super::approvals::Unproven::NotItsCall) => {
@@ -463,6 +472,10 @@ impl Core {
                         }
                         Err(super::approvals::Unproven::NotTyped) => return Err(
                             "Nothing was approved: your turn was not started by a message the user typed to you. Tell the user what waits and approve only after they say so in this session."
+                                .into(),
+                        ),
+                        Err(super::approvals::Unproven::Unseen) => return Err(
+                            "Nothing was approved: shellrunner did not see the user send the words of this turn in your terminal within the last 10 minutes, or something else reached you since. Tell the user what waits; they say yes again in this session or in shellrunner's window."
                                 .into(),
                         ),
                     }

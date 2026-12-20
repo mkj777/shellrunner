@@ -231,14 +231,33 @@ fn gated_target(args: &[&str], current: Option<&str>, default: Option<&str>) -> 
     None
 }
 
+fn version_tag(w: &str) -> bool {
+    let v = w.strip_prefix('v').unwrap_or(w);
+    v.split('.').count() >= 2
+        && v.split('.')
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The version tag of a line that is exactly one step of a release: pushing one version tag, or
+/// publishing the drafted release of one.
+pub fn release_step(command: &str) -> Option<&str> {
+    // The line as the shell gets it: short, printable ASCII, nothing that joins or rewrites it.
+    let plain = command.len() <= 200 && command.bytes().all(|b| (b' '..=b'~').contains(&b));
+    if !plain || has_variables(command) || command.contains([';', '&', '|', '\'', '"', '#', '^']) {
+        return None;
+    }
+    let words: Vec<&str> = command.split(' ').filter(|w| !w.is_empty()).collect();
+    let tag = match words.as_slice() {
+        ["git", "push", "origin", tag] => tag.strip_prefix("refs/tags/").unwrap_or(tag),
+        ["gh", "release", "edit", tag, "--draft=false"]
+        | ["gh", "release", "edit", tag, "--draft=false", "--latest"] => tag,
+        _ => return None,
+    };
+    version_tag(tag).then_some(tag)
+}
+
 /// Whether a `git push` publishes a tag, deletes a remote branch or writes to the main branch.
 fn gated_push(args: Vec<&str>) -> Option<String> {
-    let tag = |w: &str| {
-        let v = w.strip_prefix('v').unwrap_or(w);
-        v.split('.').count() >= 2
-            && v.split('.')
-                .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
-    };
     for w in &args {
         let target = w.trim_start_matches('+');
         let target = target.rsplit(':').next().unwrap_or(target);
@@ -250,7 +269,7 @@ fn gated_push(args: Vec<&str>) -> Option<String> {
             *w,
             "--tags" | "--follow-tags" | "--mirror" | "--delete" | "-d"
         ) || w.contains("refs/tags/")
-            || tag(w)
+            || version_tag(w)
         {
             return Some("git push of a tag or a deletion".into());
         }
@@ -762,6 +781,47 @@ mod tests {
         }
         assert!(gated_in(&format!("gh api {TO} -f body=ok"), &repo, None).is_some());
         assert!(gated_in(&format!("gh api {TO} -f body=ok"), &repo, Some("o/other")).is_some());
+    }
+
+    #[test]
+    fn a_release_step_is_exactly_a_tag_or_publishing_a_draft() {
+        for cmd in [
+            "git push origin v0.7.0",
+            "git push origin 1.2",
+            "git push origin refs/tags/v0.7.0",
+            "gh release edit v0.7.0 --draft=false",
+            "gh release edit v0.7.0 --draft=false --latest",
+        ] {
+            assert!(release_step(cmd).is_some(), "{cmd}");
+        }
+        for cmd in [
+            "gh pr merge 7",
+            "gh pr merge 7 --squash",
+            "cd ../other && git push origin v1.0.0",
+            "git -C ../other push origin v1.0.0",
+            "GH_REPO=o/other gh release edit v1.0.0 --draft=false",
+            "git push origin v$N",
+            "git push origin main",
+            "git push fork v1.0.0",
+            "git push origin v1.0.0 main",
+            "git push -f origin v1.0.0",
+            "git push origin --delete v1.0.0",
+            "git push origin :refs/tags/v1.0.0",
+            "git push --tags",
+            "git push origin v1.0.0\ngit push origin main",
+            "gh release edit v1.0.0 --draft=false -R o/other",
+            "gh release create v1.0.0",
+            "gh release delete v1.0.0",
+            "gh release edit v1.0.0 --draft=false --notes x",
+            "gh release upload v1.0.0 a.exe",
+            "git push origin\tv1.0.0",
+            "git push origin v1.0.0\rmore",
+            "git push origin v1.0.0\u{a0}more",
+        ] {
+            assert!(release_step(cmd).is_none(), "{cmd}");
+        }
+        let long = format!("git push origin v1.0.0{}", " ".repeat(200));
+        assert!(release_step(&long).is_none());
     }
 
     #[test]
