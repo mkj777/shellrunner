@@ -1,6 +1,7 @@
 //! What an agent that the chef started may do by itself, and what always waits for the user.
 
 mod code;
+mod copies;
 mod data;
 mod process;
 mod words;
@@ -953,6 +954,20 @@ fn top(dir: &Path) -> PathBuf {
         .map_or_else(|| dir.to_path_buf(), PathBuf::from)
 }
 
+/// The file at `path`, and where it was found: Windows adds the ending of a program by itself.
+fn opened(path: &Path, program: bool) -> Option<(PathBuf, std::fs::File)> {
+    let open = |path: PathBuf| {
+        let file = std::fs::metadata(&path).ok()?.is_file();
+        let file = file.then(|| std::fs::File::open(&path).ok())??;
+        Some((path, file))
+    };
+    open(path.to_path_buf()).or_else(|| {
+        let mut named = path.as_os_str().to_owned();
+        named.push(".exe");
+        (cfg!(windows) && program).then(|| open(named.into()))?
+    })
+}
+
 impl Scan<'_> {
     /// A bash line or script, without the text nothing runs.
     fn bash(&self, text: &str, whole: bool) -> Option<String> {
@@ -1087,18 +1102,7 @@ impl Scan<'_> {
         };
         use std::io::Read;
         let mut bytes = Vec::new();
-        let open = |path: &Path| {
-            let file = std::fs::metadata(path).ok()?.is_file();
-            file.then(|| std::fs::File::open(path).ok())?
-        };
-        // Windows adds the ending of a program by itself.
-        let with_ending = || {
-            let mut named = path.clone().into_os_string();
-            named.push(".exe");
-            (cfg!(windows) && kind.is_none()).then(|| open(Path::new(&named)))?
-        };
-        let opened = open(&path).or_else(with_ending);
-        let Some(file) = opened else {
+        let Some((found, file)) = opened(&path, kind.is_none()) else {
             // A program built in the same line is no file yet, nor is the environment made there.
             let expected = kind.is_none() && code::only_builds(line)
                 || kind.is_none() && code::of_the_system(&word.text)
@@ -1117,7 +1121,13 @@ impl Scan<'_> {
             return self.written(&name, Kind::Shell(true));
         }
         if kind.is_none() && is_compiled(&bytes) {
-            return None;
+            let is = copies::named(&name);
+            let behind = match code::of_the_system(&word.text) {
+                true => Vec::new(),
+                false => copies::behind(&found),
+            };
+            let other = !behind.is_empty() && !is.is_some_and(|is| behind.contains(&is));
+            return other.then(|| "a shell, an interpreter, git or gh under another name".into());
         }
         if bytes.len() as u64 > LARGEST {
             return self.known.then(|| UNREADABLE.into());
@@ -1138,6 +1148,34 @@ impl Scan<'_> {
         };
         let what = kinds.into_iter().find_map(|k| self.inside(k, &text))?;
         Some(format!("{what} in {name}"))
+    }
+
+    /// What a compiled program nobody knows is given: it could be a shell, so its words are read
+    /// as commands and the shell scripts among them as scripts.
+    fn given(&self, words: &[Word]) -> Option<String> {
+        use std::io::Read;
+        let called = &words[0];
+        if code::of_the_system(&called.text) || copies::named(&called.text).is_some() {
+            return None;
+        }
+        let path = path_of(called, self.dir.as_ref()?, self.posix, true)?;
+        let mut start = Vec::new();
+        let (_, file) = opened(&path, true)?;
+        file.take(80).read_to_end(&mut start).ok()?;
+        if !is_compiled(&start) {
+            return None;
+        }
+        let lower: Vec<String> = words.iter().map(|w| w.text.to_ascii_lowercase()).collect();
+        self.wrapper(&lower, words).or_else(|| {
+            let inner = Scan {
+                known: false,
+                ..self.clone()
+            };
+            words[1..].iter().find_map(|w| {
+                let kind = code::kind_of_file(&w.text)?;
+                matches!(kind, Kind::Shell(_)).then(|| inner.file(Some(kind), w))?
+            })
+        })
     }
 
     /// The program text a command runs besides the words the gate reads anyway.
@@ -1175,7 +1213,14 @@ impl Scan<'_> {
             if self.posix && !command.tail && (filled || last.is_some_and(untold)) {
                 return self.unreadable(Kind::Shell(true));
             }
-            return programs().filter(script).find_map(|w| self.file(None, w));
+            return starts
+                .iter()
+                .filter(|at| script(&&command.words[**at]))
+                .find_map(|at| {
+                    let words = &command.words[*at..];
+                    let found = self.file(None, &words[0]);
+                    found.or_else(|| self.given(words))
+                });
         };
         // `./bash` is a file like any other.
         let named = &command.words[code::interpreter_at(command)?];
@@ -2478,6 +2523,57 @@ mod tests {
             "timeout 60 cargo test",
             "find . -name '*.rs' -exec grep -l x {} +",
         ]);
+    }
+
+    #[test]
+    fn a_program_is_known_under_another_name() {
+        let f = Folder::new();
+        f.git(&["checkout", "-q", "-b", "feat/x"]);
+        std::fs::create_dir(f.0.join("own")).unwrap();
+        let (shell, own) = match cfg!(windows) {
+            true => {
+                let root = PathBuf::from(std::env::var_os("SystemRoot").unwrap());
+                (root.join("System32/cmd.exe"), "own/cmd")
+            }
+            false => (PathBuf::from("/bin/sh"), "own/sh"),
+        };
+        for name in ["x", "python", "git", own] {
+            let to = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+            std::fs::copy(&shell, f.0.join(to)).unwrap();
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("/bin/sh", f.0.join("linked")).unwrap();
+        #[cfg(unix)]
+        f.holds(&["./linked -c true", "cat good.sh | ./linked"]);
+        std::fs::write(f.0.join("app.exe"), [COMPILED[0], b"\0\0\n"].concat()).unwrap();
+        f.write("bad.sh", "gh pr merge 3\n");
+        f.write("good.sh", "cargo test\n");
+        f.holds(&[
+            "./x -c true",
+            "./x /c ver",
+            "./x",
+            "timeout 5 ./x -c true",
+            "env A=1 ./x good.sh",
+            "cat good.sh | ./x",
+            "./python -c 'print(1)'",
+            "./git status",
+            "./app.exe -c 'gh pr merge 3'",
+            "./app.exe -c 'cd . && git push origin main'",
+            "./app.exe git push origin main",
+            "./app.exe bad.sh",
+            "sudo ./app.exe -x bad.sh",
+        ]);
+        f.passes(&[
+            "./app.exe",
+            "./app.exe --help good.sh missing.sh",
+            "./app.exe 'git status' -c 'cargo test'",
+            "./app.exe serve --port 80 \"$DIR\"",
+        ]);
+        if cfg!(windows) {
+            f.passes(&["own/cmd /c ver", "./own/cmd.exe /c ver"]);
+        } else {
+            f.passes(&["own/sh -c true", "./own/sh good.sh"]);
+        }
     }
 
     #[test]
