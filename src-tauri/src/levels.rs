@@ -1020,6 +1020,10 @@ impl Scan<'_> {
         let line = &self.before;
         let dir = self.dir.as_ref()?;
         let shell = kind.unwrap_or(Kind::Shell(true));
+        // Where it leads depends on the computer, so it is not looked up.
+        if kind.is_none() && code::leaves_the_system(&word.text) {
+            return Some(UNREADABLE.into());
+        }
         let name = file_name(&word.text).to_string();
         let is = |w: &Word| file_name(&w.text).eq_ignore_ascii_case(&name);
         // A name the shell fills in could be this one.
@@ -2384,6 +2388,12 @@ mod tests {
             "bin/sh -c true",
             "scripts/python good.py",
             "/usr/../bin/sh -c true",
+            "/usr/../bin/ls",
+            "/usr/bin/../bin/env true",
+            "/bin/../tmp/x",
+            "trap /usr/../tmp/x EXIT",
+            "watch /usr/../tmp/x",
+            "bash -c /usr/../tmp/x",
             "cat > plain <<'EOF'\ntrue\nEOF\ncp bad.txt plain; ./plain",
             "cat > plain <<'EOF'\ntrue\nEOF\ncat bad.txt > plain; ./plain",
             "cat >> bad.txt <<'EOF'\ntrue\nEOF\nbash bad.txt",

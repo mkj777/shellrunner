@@ -328,11 +328,13 @@ async fn an_agent_hands_in_with_its_pull_request_or_asks() {
     std::fs::write(worktree.join("b.txt"), "b").unwrap();
     git(&worktree, &["add", "."]);
     git(&worktree, &["commit", "-q", "-m", "snooze"]);
+    let turn = verifies(&h, &mut c, &tab, &finish("Mails can be snoozed.")).await;
     let said = finish("Mails can be snoozed.");
     assert!(said.contains("no open pull request"), "{said}");
+    let t = task_until(&mut c, "Snooze mails", "", |_| true).await;
     assert_eq!(
-        task_until(&mut c, "Snooze mails", "", |_| true).await["state"],
-        "working"
+        (&t["state"], &t["effort"]),
+        (&json!("working"), &json!("high"))
     );
 
     std::fs::write(
@@ -342,6 +344,7 @@ async fn an_agent_hands_in_with_its_pull_request_or_asks() {
     .unwrap();
     let said = finish("Mails can be snoozed.");
     assert!(said.contains("Handed in"), "{said}");
+    drop(turn);
     let t = task_until(&mut c, "Snooze mails", "checking", |t| {
         t["state"] == "checking"
     })

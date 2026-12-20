@@ -22,6 +22,7 @@ jobs:
       code: ${{ steps.plan.outputs.code }}
       full: ${{ steps.plan.outputs.full }}
       extended: ${{ steps.plan.outputs.extended }}
+      rust: ${{ steps.plan.outputs.rust }}
     steps:
       - id: plan
         shell: bash
@@ -35,6 +36,7 @@ jobs:
           code=true
           full=false
           extended=false
+          rust=true
           if [ "$EVENT" = workflow_dispatch ]; then
             full=true
             extended=true
@@ -43,12 +45,14 @@ jobs:
             case " $LABELS " in *" full-ci "*) extended=true ;; esac
             case "$HEAD_REF" in release/*) full=true ;; esac
             files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename')
-            if ! echo "$files" | grep -vE '\.md$|^docs/' | grep -q .; then code=false; fi
+            if [ -z "$(echo "$files" | grep -vE '\.md$|^docs/')" ]; then code=false; fi
+            if [ -z "$(echo "$files" | grep -v '\.md$' | grep -E '^src-tauri/|^\.github/workflows/ci\.yml$')" ]; then rust=false; fi
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "full=$full" >> "$GITHUB_OUTPUT"
           echo "extended=$extended" >> "$GITHUB_OUTPUT"
-          echo "code=$code full=$full extended=$extended"
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+          echo "code=$code full=$full extended=$extended rust=$rust"
 
   check:
     needs: plan
@@ -101,21 +105,43 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
         if: env.RUN == 'true'
         working-directory: src-tauri
-      - run: cargo test --lib --bins
+      - run: cargo test --lib --bins --test us084_087_tasks --test us088_097_merges --test us089_093_task_flow
         if: env.RUN == 'true'
+        working-directory: src-tauri
+
+  mac:
+    name: rust (macos-latest)
+    needs: plan
+    if: needs.plan.outputs.rust == 'true' && needs.plan.outputs.full != 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+      - run: cargo clippy --all-targets -- -D warnings
+        working-directory: src-tauri
+      - run: cargo test --lib --bins --test us094_mac_helper
         working-directory: src-tauri
 
   macos-gate:
     name: check (macos-latest)
-    needs: full
+    needs: [plan, mac, full]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Follows the full run, green at once when it was not asked for
+      - name: Follows the macOS check and the full run, green at once when neither was needed
         env:
+          PLAN: ${{ needs.plan.result }}
+          MAC: ${{ needs.mac.result }}
           FULL: ${{ needs.full.result }}
         run: |
-          echo "full: $FULL"
+          echo "plan: $PLAN, rust: $MAC, full: $FULL"
+          [ "$PLAN" = success ]
+          [ "$MAC" = success ] || [ "$MAC" = skipped ]
           [ "$FULL" = success ] || [ "$FULL" = skipped ]
 
   full:

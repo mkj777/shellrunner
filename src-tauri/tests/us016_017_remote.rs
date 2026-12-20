@@ -2,6 +2,7 @@
 
 mod common;
 
+use common::phone::*;
 use common::*;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
@@ -10,80 +11,6 @@ use shellrunner_lib::proto::VERSION;
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
-
-struct Phone {
-    ws: tokio_tungstenite::WebSocketStream<
-        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
-    >,
-    next: u64,
-    output: Vec<u8>,
-}
-
-impl Phone {
-    async fn open(address: &str) -> Phone {
-        let (ws, _) = tokio_tungstenite::connect_async(format!("ws://{address}/"))
-            .await
-            .unwrap();
-        Phone {
-            ws,
-            next: 0,
-            output: Vec::new(),
-        }
-    }
-
-    /// The answer to a request, or `None` once the connection is gone.
-    async fn try_request(&mut self, method: &str, params: Value) -> Option<Value> {
-        self.next += 1;
-        let msg = json!({"id": self.next, "method": method, "params": params});
-        self.ws.send(Message::text(msg.to_string())).await.ok()?;
-        loop {
-            let frame = tokio::time::timeout(Duration::from_secs(10), self.ws.next())
-                .await
-                .ok()??
-                .ok()?;
-            match frame {
-                Message::Text(t) => {
-                    let v: Value = serde_json::from_str(t.as_str()).unwrap();
-                    if v["id"] == self.next {
-                        return Some(v);
-                    }
-                }
-                Message::Binary(b) => self.output.extend_from_slice(&b),
-                Message::Close(_) => return None,
-                _ => {}
-            }
-        }
-    }
-
-    /// The next chat the computer sends by itself that holds the text.
-    async fn pushed_chat(&mut self, text: &str) -> Option<Value> {
-        let end = std::time::Instant::now() + Duration::from_secs(15);
-        while std::time::Instant::now() < end {
-            let frame = tokio::time::timeout(Duration::from_secs(15), self.ws.next())
-                .await
-                .ok()??
-                .ok()?;
-            if let Message::Text(t) = frame {
-                let v: Value = serde_json::from_str(t.as_str()).unwrap();
-                if v["event"] == "chat" && v["data"]["items"].to_string().contains(text) {
-                    return Some(v["data"].clone());
-                }
-            }
-        }
-        None
-    }
-
-    async fn request(&mut self, method: &str, params: Value) -> Value {
-        let v = self.try_request(method, params).await.expect("connected");
-        assert!(v.get("error").is_none(), "{method}: {v}");
-        v["ok"].clone()
-    }
-
-    async fn error(&mut self, method: &str, params: Value) -> String {
-        let v = self.try_request(method, params).await.expect("connected");
-        v["error"].as_str().unwrap_or_default().to_string()
-    }
-}
 
 fn remote_host() -> Host {
     let mut h = Host::dirs().env("SHELLRUNNER_REMOTE_BIND", "127.0.0.1");
@@ -140,14 +67,6 @@ async fn pairing(c: &mut shellrunner_lib::proto::Client) -> (String, String) {
     )
 }
 
-fn phone_device() -> Device {
-    device('a', "iPhone", "phone")
-}
-
-fn joining(code: &str) -> Value {
-    json!({"protocol": VERSION, "code": code, "member": phone_device().member})
-}
-
 impl Phone {
     /// Says who it is and signs what `server` asks it to with `secret`.
     async fn log_in(&mut self, server: &str, id: &str, secret: &str) -> Value {
@@ -167,12 +86,6 @@ fn server_id(h: &Host) -> String {
     let stored = std::fs::read_to_string(h.data().join("state-dev/group.json")).unwrap();
     let group: Value = serde_json::from_str(&stored).unwrap();
     group["me"].as_str().unwrap().to_string()
-}
-
-async fn paired(address: &str, code: &str) -> Phone {
-    let mut p = Phone::open(address).await;
-    p.request("hello", joining(code)).await;
-    p
 }
 
 #[tokio::test]

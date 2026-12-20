@@ -83,13 +83,15 @@ async fn the_chef_role_goes_on_with_its_conversation_in_another_terminal() {
         .unwrap();
 
     let (_, next) = workspace(&h, &mut c).await;
-    assert!(h.tool(&next, "approvals", json!({})).contains("Only"));
+    let refused = h.tool(&next, "approvals", json!({}));
+    assert!(refused.contains("No chef session exists"), "{refused}");
     type_line(&mut c, &next, &format!("claude --resume {session}")).await;
     until(&mut c, "the role followed", |s| {
         s["chef"]["tab"] == next.as_str() && s["chef"]["active"] == true
     })
     .await;
     let listed = h.tool(&next, "approvals", json!({}));
+    assert!(!listed.contains("may not"), "{listed}");
     assert!(!listed.contains("Only"), "{listed}");
     let given = json!({"approvals": {"A1": "000000"}});
     let by_new = h.tool(&next, "approve", given.clone());

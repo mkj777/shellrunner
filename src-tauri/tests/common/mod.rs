@@ -1,6 +1,8 @@
 #![allow(dead_code)]
 
 #[cfg(windows)]
+pub mod phone;
+#[cfg(windows)]
 pub mod tasks;
 
 use serde_json::{json, Value};
@@ -375,6 +377,7 @@ while ($true) {
     box
     continue
   }
+  if ($line -like '/effort *') { Write-Host "SET: $line"; box; continue }
   if ($line -eq 'limit') { hook 'StopFailure' @{ error = 'rate_limit' } | Out-Null; Write-Host 'LIMIT HIT'; continue }
   $ctx = hook 'UserPromptSubmit' @{ prompt = $line }
   if ($ctx) { Add-Content ($log + '.prompts') $ctx }
@@ -385,6 +388,10 @@ while ($true) {
     continue
   }
   if ($line -like 'work*') { Start-Sleep -Milliseconds 1500 }
+  if ($line -like '*You are on high effort now*') {
+    Write-Host 'VERIFYING'
+    while (Test-Path (Join-Path $env:SHELLRUNNER_HOME 'fake-claude-verifies')) { Start-Sleep -Milliseconds 100 }
+  }
   Write-Host "GOT: $line"
   if ((hook 'Stop' @{}) -like '*block*') { hook 'Stop' @{ stop_hook_active = $true } | Out-Null }
   box
