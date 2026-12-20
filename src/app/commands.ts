@@ -14,7 +14,9 @@ export const focus = { shown: "", reported: undefined as string | null | undefin
 export const activeWs = (): Workspace | undefined => app.host?.workspaces.find((w) => w.id === app.place.active);
 export const findWs = (id?: string) => app.host?.workspaces.find((w) => w.id === id);
 export const peerOf = (id?: string) => app.host?.peers.find((p) => p.id === id);
-export const ownWorkspaces = () => app.host?.workspaces.filter((w) => !w.peer) ?? [];
+/** The workspaces the sidebar lists and the shortcuts number: no other computer's, no task agent's. */
+export const listedWorkspaces = () => app.host?.workspaces.filter((w) => !w.task) ?? [];
+export const ownWorkspaces = () => listedWorkspaces().filter((w) => !w.peer);
 export const claudeAccounts = () => app.host?.accounts.filter((a) => a.kind === "claude" && !a.hidden) ?? [];
 
 export function focusedTab(): string | null {
@@ -197,9 +199,10 @@ export function finishRename(keep: boolean) {
 }
 
 export function cycleWorkspace(d: number) {
-  const list = app.host?.workspaces ?? [];
+  const list = listedWorkspaces();
   const i = list.findIndex((w) => w.id === app.place.active);
   if (i >= 0 && list.length > 1) activate(list[(i + d + list.length) % list.length].id);
+  else if (i < 0 && list.length) activate(list[d > 0 ? 0 : list.length - 1].id);
 }
 
 export function cycleTab(d: number) {

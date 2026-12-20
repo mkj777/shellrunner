@@ -1626,6 +1626,15 @@ mod tests {
     }
 
     #[test]
+    fn the_tools_of_a_task_agent_stay_small() {
+        let size = tools(Role::Task).to_string().len();
+        assert!(
+            size <= 5_000,
+            "{size} characters are more than about 1,500 tokens"
+        );
+    }
+
+    #[test]
     fn transcript_tail_keeps_text_only() {
         let path = std::env::temp_dir().join(format!("shellrunner-tail-{}.jsonl", bus::unique()));
         std::fs::write(

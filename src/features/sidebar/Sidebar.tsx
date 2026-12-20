@@ -32,6 +32,7 @@ import { SleepSwitch } from "./SleepSwitch";
 import { syncBrowsers } from "../browser/BrowserView";
 import { listMenu, workspaceMenu } from "../workspaces/menus";
 import { AccountLimits } from "./AccountLimits";
+import { TaskList } from "./TaskList";
 
 const ROW = "group flex min-h-9 w-full items-center gap-2 pr-2 pl-3";
 
@@ -230,7 +231,7 @@ function PeerHeader({ peer, workspaces }: { peer: Peer; workspaces: Workspace[] 
 function WorkspaceList() {
   const { host, place } = useApp();
   const [drop, setDrop] = useState<string | null>(null);
-  const own = host?.workspaces.filter((w) => !w.peer) ?? [];
+  const own = host?.workspaces.filter((w) => !w.peer && !w.task) ?? [];
   const [, setMinute] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => setMinute((m) => m + 1), 60_000);
@@ -264,7 +265,7 @@ function WorkspaceList() {
         </div>
       )}
       {host?.peers.map((peer) => {
-        const theirs = host.workspaces.filter((w) => w.peer === peer.id);
+        const theirs = host.workspaces.filter((w) => w.peer === peer.id && !w.task);
         return (
           <Fragment key={peer.id}>
             <PeerHeader peer={peer} workspaces={theirs} />
@@ -372,6 +373,7 @@ export function Sidebar() {
     <aside className="relative flex min-w-0 shrink-0 flex-col border-r border-line bg-chrome" style={{ width: place.sidebarWidth }}>
       {isMac && <div data-tauri-drag-region className="h-titlebar shrink-0 border-b border-line" />}
       <AccountLimits />
+      <TaskList />
       <WorkspaceList />
       <Detached />
       <ApprovalsBar />

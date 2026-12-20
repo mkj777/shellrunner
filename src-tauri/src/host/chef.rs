@@ -248,7 +248,16 @@ impl Core {
         let gate = crate::install::hook_command(&crate::install::helper_path())
             .replace(" agent hook", " agent gate");
         let file = settings_file(tab);
-        bus::write_json(&file, &levels::settings(level, &gate))
+        let mut settings = levels::settings(level, &gate);
+        let pane = self.bus.pane(tab).unwrap_or_default();
+        if pane.profile.as_deref() == Some("lite") {
+            let home = crate::paths::home().unwrap_or_default();
+            let folder = self.layout.tabs.get(tab).map(|t| t.cwd.clone());
+            let (plugins, skills) =
+                crate::inventory::loaded_by_default(&home, folder.as_deref().map(Path::new));
+            settings = levels::light(settings, &plugins, &skills, &pane.skills);
+        }
+        bus::write_json(&file, &settings)
             .map_err(|e| format!("The rules of its level could not be written: {e}"))?;
         self.runs_at(tab, level);
         Ok(vec![

@@ -301,6 +301,7 @@ impl Core {
                     "level": t.grant.as_ref().map(|g| g.level),
                     "running": t.grant.as_ref().map(|g| g.running),
                     "task": t.grant.as_ref().map(|g| g.task.as_str()),
+                    "taskId": self.task_tab(id).map(|t| t.id.as_str()),
                     "switching": term.and_then(|x| x.handover.as_ref()?.switching_to()).map(|a| self.settings.name_of(a)),
                     "held": term.and_then(|x| x.held),
                     "closeAsked": self.close_asked.get(id),
@@ -336,6 +337,9 @@ impl Core {
                         .iter()
                         .find_map(|t| self.layout.tabs.get(t)?.started_by.clone()));
                 v["chef"] = json!(mine.iter().any(|t| self.chef() == Some(t.as_str())));
+                v["task"] = json!(mine
+                    .iter()
+                    .find_map(|t| self.task_tab(t).map(|t| t.id.clone())));
                 v["used"] = json!(mine
                     .iter()
                     .filter_map(|t| self.layout.tabs.get(t)?.used)
@@ -384,6 +388,7 @@ impl Core {
                 "reserve": self.settings.reserve,
             },
             "chef": self.chef_state(),
+            "tasks": self.tasks_state(),
             "home": self.home,
         })
     }

@@ -1,6 +1,5 @@
 import { isMac } from "../infra/platform";
-import { activate, activeWs, closeTab, cycleTab, cycleWorkspace, focusedTab, newTabHere, newWorkspace, openSettings, pickFolder, split, startRename, toggleSidebar } from "./commands";
-import { app } from "./store";
+import { activate, activeWs, closeTab, cycleTab, cycleWorkspace, focusedTab, listedWorkspaces, newTabHere, newWorkspace, openSettings, pickFolder, split, startRename, toggleSidebar } from "./commands";
 
 const MOD = isMac ? "⌘" : "Ctrl";
 
@@ -52,7 +51,7 @@ export function shortcutFor(e: KeyboardEvent): (() => void) | null {
   }
   if (k === ",") return () => openSettings();
   if (/^[1-9]$/.test(e.key)) {
-    const ws = app.host?.workspaces[Number(e.key) - 1];
+    const ws = listedWorkspaces()[Number(e.key) - 1];
     return ws ? () => activate(ws.id) : null;
   }
   return null;
