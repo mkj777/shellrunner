@@ -150,6 +150,8 @@ pub struct Workspace {
     pub pinned: bool,
     pub account: String,
     pub root: Node,
+    /// The terminal of the agent that opened it with `start_agent`.
+    pub starter: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -158,6 +160,7 @@ pub struct Layout {
     pub workspaces: Vec<Workspace>,
     pub detached: Vec<String>,
     pub tabs: BTreeMap<String, Tab>,
+    starters_recalled: bool,
     next: u64,
     run: String,
 }
@@ -310,6 +313,7 @@ impl Layout {
             pinned: false,
             account: account.into(),
             root: Node::leaf(pane, tab.clone()),
+            starter: None,
         });
         (id, tab)
     }
@@ -432,7 +436,35 @@ impl Layout {
         }
     }
 
+    /// Fills in who opened the workspaces of a layout from before `starter`, once: later a `None`
+    /// means the user's own workspace, whichever tab is first in it. Says whether it did.
+    pub fn recall_starters(&mut self, starter_of: impl Fn(&str) -> Option<String>) -> bool {
+        if self.starters_recalled {
+            return false;
+        }
+        self.starters_recalled = true;
+        for w in &mut self.workspaces {
+            if w.starter.is_none() {
+                let first = w.root.panes().first().and_then(|p| p.1.first().cloned());
+                w.starter = first.and_then(|t| starter_of(&t));
+            }
+        }
+        true
+    }
+
+    /// Removes a tab; what its agent opened goes to the agent that opened it, if there is one.
     pub fn remove_tab(&mut self, tab: &str, home: &str) -> Option<Tab> {
+        let above = self
+            .place_of(tab)
+            .and_then(|(ws, _)| self.workspace(&ws)?.starter.clone())
+            .filter(|s| s != tab);
+        if above.is_some() {
+            for w in &mut self.workspaces {
+                if w.starter.as_deref() == Some(tab) {
+                    w.starter = above.clone();
+                }
+            }
+        }
         self.unplace(tab, home);
         self.tabs.remove(tab)
     }
@@ -488,21 +520,79 @@ impl Layout {
 
     pub fn pin(&mut self, ws: &str, pinned: bool) -> Result<(), String> {
         self.workspace_mut(ws)?.pinned = pinned;
-        self.workspaces.sort_by_key(|w| !w.pinned);
+        self.gather();
         Ok(())
     }
 
-    /// Moves a workspace to a position, keeping pinned ones on top.
-    pub fn move_workspace(&mut self, ws: &str, to: usize) -> Result<(), String> {
-        let from = self
+    /// Moves a workspace, with all that its agents opened, in front of another one or to the end. It
+    /// stays with the session that opened it, and pinned ones stay on top.
+    pub fn move_workspace(&mut self, ws: &str, before: Option<&str>) -> Result<(), String> {
+        let place = |id: &str| {
+            self.workspaces
+                .iter()
+                .position(|w| w.id == id)
+                .ok_or("There is no such workspace")
+        };
+        let from = place(ws)?;
+        let mut to = match before {
+            Some(id) => place(id)?,
+            None => self.workspaces.len(),
+        };
+        if from < to {
+            to -= 1;
+        }
+        let w = self.workspaces.remove(from);
+        self.workspaces.insert(to, w);
+        self.gather();
+        Ok(())
+    }
+
+    /// The workspace whose agent opened each workspace, where that agent is still in one. Moved
+    /// tabs can close a circle; the workspaces in it belong to none.
+    pub fn parents(&self) -> BTreeMap<String, String> {
+        let direct: BTreeMap<String, String> = self
             .workspaces
             .iter()
-            .position(|w| w.id == ws)
-            .ok_or("There is no such workspace")?;
-        let w = self.workspaces.remove(from);
-        self.workspaces.insert(to.min(self.workspaces.len()), w);
+            .filter_map(|w| Some((w.id.clone(), self.place_of(w.starter.as_deref()?)?.0)))
+            .collect();
+        let circles = |ws: &String| {
+            let mut at = ws;
+            for _ in 0..direct.len() {
+                match direct.get(at) {
+                    Some(up) if up == ws => return true,
+                    Some(up) => at = up,
+                    None => return false,
+                }
+            }
+            false
+        };
+        direct
+            .iter()
+            .filter(|(ws, _)| !circles(ws))
+            .map(|(ws, up)| (ws.clone(), up.clone()))
+            .collect()
+    }
+
+    /// Puts every workspace behind the one that opened it, and the pinned ones first among those
+    /// that stand together.
+    pub fn gather(&mut self) {
+        let parents = self.parents();
         self.workspaces.sort_by_key(|w| !w.pinned);
-        Ok(())
+        let mut left = std::mem::take(&mut self.workspaces);
+        let mut open: Vec<Option<String>> = vec![None];
+        while let Some(up) = open.last() {
+            match left.iter().position(|w| parents.get(&w.id) == up.as_ref()) {
+                Some(i) => {
+                    let w = left.remove(i);
+                    open.push(Some(w.id.clone()));
+                    self.workspaces.push(w);
+                }
+                None => {
+                    open.pop();
+                }
+            }
+        }
+        self.workspaces.append(&mut left);
     }
 
     pub fn tabs_of(&self, ws: &str) -> Vec<String> {
@@ -572,14 +662,133 @@ mod tests {
                 .map(|w| w.id.clone())
                 .collect::<Vec<_>>()
         };
-        l.move_workspace(&c, 0).unwrap();
+        l.move_workspace(&c, Some(&a)).unwrap();
         assert_eq!(order(&l), [c.clone(), a.clone(), b.clone()]);
-        l.move_workspace(&c, 9).unwrap();
+        l.move_workspace(&c, Some(&b)).unwrap();
+        assert_eq!(order(&l), [a.clone(), c.clone(), b.clone()]);
+        l.move_workspace(&c, None).unwrap();
         assert_eq!(order(&l), [a.clone(), b.clone(), c.clone()]);
         l.pin(&b, true).unwrap();
-        l.move_workspace(&c, 0).unwrap();
+        l.move_workspace(&c, Some(&b)).unwrap();
         assert_eq!(order(&l), [b, c, a]);
-        assert!(l.move_workspace("none", 0).is_err());
+        assert!(l.move_workspace("none", None).is_err());
+    }
+
+    /// `lead` opened `one` and `two`, `one` opened `deep`; `own` and `last` are the user's.
+    fn family() -> (Layout, BTreeMap<&'static str, (String, String)>) {
+        let mut l = Layout::default();
+        let mut made = BTreeMap::new();
+        for (name, by) in [
+            ("own", None),
+            ("lead", None),
+            ("last", None),
+            ("one", Some("lead")),
+            ("two", Some("lead")),
+            ("deep", Some("one")),
+        ] {
+            let (ws, tab) = l.create_workspace(term(HOME), "");
+            let w = l.workspace_mut(&ws).unwrap();
+            w.custom_name = Some(name.into());
+            w.starter = by.map(|b: &str| {
+                let (_, tab): &(String, String) = &made[b];
+                tab.clone()
+            });
+            made.insert(name, (ws, tab));
+        }
+        l.gather();
+        (l, made)
+    }
+
+    fn names(l: &Layout) -> Vec<String> {
+        let name = |w| l.workspace_name(w, HOME);
+        l.workspaces.iter().map(name).collect()
+    }
+
+    #[test]
+    fn opened_agents_stand_under_their_session_and_move_with_it() {
+        let (mut l, made) = family();
+        let id = |name: &str| made[name].0.as_str();
+        assert_eq!(names(&l), ["own", "lead", "one", "deep", "two", "last"]);
+        l.move_workspace(id("lead"), Some(id("own"))).unwrap();
+        assert_eq!(names(&l), ["lead", "one", "deep", "two", "own", "last"]);
+        l.move_workspace(id("lead"), None).unwrap();
+        assert_eq!(names(&l), ["own", "last", "lead", "one", "deep", "two"]);
+        l.move_workspace(id("two"), Some(id("one"))).unwrap();
+        assert_eq!(names(&l), ["own", "last", "lead", "two", "one", "deep"]);
+        l.pin(id("one"), true).unwrap();
+        assert_eq!(names(&l), ["own", "last", "lead", "one", "deep", "two"]);
+        l.pin(id("lead"), true).unwrap();
+        assert_eq!(names(&l), ["lead", "one", "deep", "two", "own", "last"]);
+    }
+
+    #[test]
+    fn who_opened_an_agent_outlives_names_and_a_restart() {
+        let (mut l, made) = family();
+        for w in &mut l.workspaces {
+            w.custom_name = Some("same".into());
+        }
+        let l: Layout = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
+        let parents = l.parents();
+        assert_eq!(parents.len(), 3);
+        assert_eq!(parents[&made["one"].0], made["lead"].0);
+        assert_eq!(parents[&made["deep"].0], made["one"].0);
+    }
+
+    #[test]
+    fn agents_of_a_closed_session_stay() {
+        let (mut l, made) = family();
+        l.remove_tab(&made["one"].1, HOME);
+        l.gather();
+        assert_eq!(l.parents()[&made["deep"].0], made["lead"].0);
+        assert_eq!(names(&l), ["own", "lead", "deep", "two", "last"]);
+        l.remove_tab(&made["lead"].1, HOME);
+        l.gather();
+        assert!(l.parents().is_empty());
+        assert_eq!(names(&l), ["own", "deep", "two", "last"]);
+    }
+
+    #[test]
+    fn a_circle_of_moved_tabs_loses_no_workspace() {
+        let (mut l, made) = family();
+        l.workspace_mut(&made["lead"].0).unwrap().starter = Some(made["deep"].1.clone());
+        l.workspace_mut(&made["own"].0).unwrap().starter = Some(made["own"].1.clone());
+        l.gather();
+        assert_eq!(l.workspaces.len(), 6);
+        assert_eq!(l.parents().len(), 1, "only `two` hangs on the circle");
+    }
+
+    #[test]
+    fn starters_are_recalled_only_once() {
+        let (l, made) = family();
+        let mut old = serde_json::to_value(&l).unwrap();
+        old.as_object_mut().unwrap().remove("starters_recalled");
+        for w in old["workspaces"].as_array_mut().unwrap() {
+            w.as_object_mut().unwrap().remove("starter");
+        }
+        let mut l: Layout = serde_json::from_value(old).unwrap();
+        let lead = made["lead"].1.clone();
+        let starter_of = |tab: &str| (tab == made["one"].1).then(|| lead.clone());
+        assert!(l.recall_starters(starter_of));
+        assert_eq!(l.parents()[&made["one"].0], made["lead"].0);
+
+        l.workspace_mut(&made["one"].0).unwrap().starter = None;
+        let mut l: Layout = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
+        assert!(!l.recall_starters(starter_of));
+        assert!(l.parents().is_empty());
+    }
+
+    #[test]
+    fn a_layout_of_an_earlier_version_loads() {
+        let (l, _) = family();
+        let mut old = serde_json::to_value(&l).unwrap();
+        for w in old["workspaces"].as_array_mut().unwrap() {
+            w.as_object_mut().unwrap().remove("starter");
+        }
+        let mut l: Layout = serde_json::from_value(old).unwrap();
+        let before = names(&l);
+        l.gather();
+        assert!(l.parents().is_empty());
+        assert_eq!(names(&l), before);
     }
 
     #[test]

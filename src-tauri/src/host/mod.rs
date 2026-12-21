@@ -40,6 +40,7 @@ use crate::proto::Frame;
 use crate::screen::{Screen, Signal};
 use crate::settings::Settings;
 use crate::term::{PtyEvent, Spawn};
+use usage::Asked;
 
 const COLS: u16 = 80;
 const ROWS: u16 = 24;
@@ -539,10 +540,16 @@ impl Core {
     fn refresh_accounts(&mut self) {
         let found = crate::accounts::list();
         let changed = found.len() != self.accounts.len()
-            || found
-                .iter()
-                .zip(&self.accounts)
-                .any(|(a, b)| a.id != b.id || a.subscription != b.subscription);
+            || found.iter().zip(&self.accounts).any(|(a, b)| {
+                a.id != b.id || a.subscription != b.subscription || a.owner != b.owner
+            });
+        let logged_in = found.iter().any(|a| {
+            a.owner.is_some()
+                && !self
+                    .accounts
+                    .iter()
+                    .any(|b| b.id == a.id && b.owner == a.owner)
+        });
         if changed {
             let new: Vec<String> = found
                 .iter()
@@ -552,8 +559,12 @@ impl Core {
             self.accounts = found;
             self.state_dirty = true;
             for id in new {
-                self.fetch(&id, true);
+                self.fetch(&id, Asked::ByUser);
             }
+        }
+        self.forget_other_logins();
+        if logged_in {
+            self.sync_limits(self.online_links());
         }
     }
 
@@ -620,6 +631,7 @@ impl Core {
     }
 
     fn changed(&mut self) {
+        self.layout.gather();
         self.state_dirty = true;
         self.save_at
             .get_or_insert_with(|| Instant::now() + Duration::from_millis(300));
@@ -1070,7 +1082,7 @@ impl Core {
         if self.ticks % 150 == 2 {
             self.keep_desktop();
         }
-        if self.ticks % 150 == 1 {
+        if self.ticks % usage::every() == 1 {
             self.refresh_limits();
         }
         self.notice_resets(now);

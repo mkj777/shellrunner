@@ -738,6 +738,10 @@ impl Core {
                     at: crate::bus::now(),
                 });
         }
+        if let Some(ws) = created["workspace"].as_str() {
+            self.layout.workspace_mut(ws)?.starter = Some(message.from.clone());
+        }
+        self.changed();
         self.save();
         if let Some(id) = &task {
             message.text.push_str(&self.task_rules(id));
