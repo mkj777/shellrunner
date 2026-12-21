@@ -315,7 +315,9 @@ mod system {
         let procs = crate::bus::processes();
         members(&procs, shells, belongs, |_, _| true)
             .into_iter()
-            .fold(false, |changed, pid| lower(pid) || changed)
+            .filter(|pid| lower(*pid))
+            .count()
+            > 0
     }
 }
 
