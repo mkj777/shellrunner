@@ -171,6 +171,21 @@ export interface Sync {
   skipped: SyncNote[];
 }
 
+/** A tool call Claude Code holds until the user answers. */
+export interface HeldCall {
+  id: string;
+  tab: string;
+  workspace: string;
+  kind: "prompt" | "blocked";
+  tool: string;
+  call: string;
+  cut: boolean;
+  cwd: string;
+  about: string;
+  reason: string;
+  at: number;
+}
+
 export interface State {
   workspaces: Workspace[];
   tabs: Record<string, Tab>;
@@ -181,6 +196,7 @@ export interface State {
   remote: { enabled: boolean; address: string | null; error: string | null };
   settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; leanMcp: boolean; sharedMcp: string[]; mainAccount: string; reserve: number };
   tasks: TaskRow[];
+  calls?: HeldCall[];
   home: string;
   /** The name of this computer. */
   computer?: string;

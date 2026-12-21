@@ -3,6 +3,7 @@ import { focus, focusedTab, reportFocus } from "./app/commands";
 import { app, closeDialog, closeMenu, finishDialog, useApp } from "./app/store";
 import { AddAccountDialog } from "./features/accounts/AddAccountDialog";
 import { setOccluder, suppressBrowsers, syncBrowsers } from "./features/browser/BrowserView";
+import { CallsDialog } from "./features/calls/CallsDialog";
 import { PairDialog } from "./features/devices/PairDialog";
 import { SettingsDialog } from "./features/settings/SettingsDialog";
 import { SetupDialog } from "./features/setup/SetupDialog";
@@ -26,6 +27,8 @@ function DialogHost() {
   switch (dialog.kind) {
     case "settings":
       return <SettingsDialog />;
+    case "calls":
+      return <CallsDialog />;
     case "choice": {
       const pick = (n: 1 | 2) => {
         dialog.answer(n);

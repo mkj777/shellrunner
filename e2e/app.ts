@@ -6,7 +6,7 @@ import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 
-const EXE = resolve("src-tauri/target/debug/shellrunner.exe");
+export const EXE = resolve("src-tauri/target/debug/shellrunner.exe");
 const PORT = 9333;
 const PEER = "127.0.0.1:47931";
 const HOME = "127.0.0.1:47932";

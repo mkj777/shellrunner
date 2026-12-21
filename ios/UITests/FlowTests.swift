@@ -91,6 +91,24 @@ final class FlowTests: XCTestCase {
         start()
         try join()
 
+        // A blocked call waits: the banner opens it, it is shown in full, a tap answers it.
+        see(app.buttons["calls-banner"])
+        app.buttons["calls-banner"].tap()
+        see(text("git push --force origin main"))
+        see(text("Git Destructive"))
+        see(app.buttons["deny"])
+        keep("calls")
+        let approve = app.buttons["approve"]
+        var scrolled = 0
+        while !approve.isHittable && scrolled < 4 {
+            app.swipeUp()
+            scrolled += 1
+        }
+        approve.tap()
+        see(app.staticTexts["calls-empty"])
+        app.buttons["calls-done"].tap()
+        XCTAssertTrue(app.buttons["calls-banner"].waitForNonExistence(timeout: 20))
+
         // Closed, the limits show only what is nearly used up.
         see(app.buttons["limits"])
         XCTAssertFalse(text("62%").exists)

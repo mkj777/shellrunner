@@ -1,7 +1,7 @@
 import { readdirSync, mkdirSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { join } from "node:path";
-import { App, Computer } from "./app";
+import { App, Computer, EXE } from "./app";
 
 const app = new App();
 const page = () => app.page;
@@ -480,6 +480,28 @@ test("the settings are one page without approvals", async () => {
   await expect(dialog().locator("[data-mcp]")).toContainText("Lean terminals");
   await expect(dialog()).toContainText("Advanced");
   await page().keyboard.press("Escape");
+});
+
+test("a call Claude Code blocked is shown in full and denied in the window", async () => {
+  const made = await app.call<{ workspace: string; tab: string }>("workspace.create", { cwd: app.root });
+  const input = join(app.root, "blocked.json");
+  writeFileSync(
+    input,
+    JSON.stringify({ hook_event_name: "PermissionDenied", session_id: "s1", tool_name: "Bash", tool_input: { command: "git push --force origin main" }, cwd: app.root, reason: "[Git Destructive]" }),
+  );
+  await app.call("term.input", { tab: made.tab, data: `Get-Content '${input}' | & '${EXE}' agent hook\r`, user: true });
+  await page().locator("[data-calls-bar]").click();
+  const entry = dialog().locator('[data-call="blocked"]');
+  await expect(entry).toContainText("Blocked by auto mode: Bash");
+  await expect(entry).toContainText("git push --force origin main");
+  await expect(entry).toContainText("[Git Destructive]");
+  await expect(entry.getByRole("button", { name: "Approve once" })).toBeEnabled();
+  await entry.getByRole("button", { name: "Deny" }).click();
+  await expect(dialog()).toHaveCount(0);
+  await expect(page().locator("[data-calls-bar]")).toHaveCount(0);
+  const said = async () => (await app.call<{ text: string }>("term.text", { tab: made.tab, lines: 200 })).text;
+  await expect.poll(said, { message: "the hook tells the agent" }).toContain("The user said no in shellrunner");
+  await app.call("workspace.close", { workspace: made.workspace });
 });
 
 test("remote control is switched on in the settings and shows a QR code", async () => {

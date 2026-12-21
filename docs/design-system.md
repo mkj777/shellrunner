@@ -77,9 +77,10 @@ cursor bar, keyboard focus is a lime outline (`focus-ring`), disabled is faded a
 - **Workspace row:** top right, how long ago it was worked in (`now`, `5m`, `3h`, `2d`); after a day the row dims to `opacity-45` and rises to `opacity-80` when pointed at or focused, unless it is selected, working or waiting.
 - **Working workspace:** a soft lime light running through the row with momentum, no hard edge or line; no dot; with reduced motion the light stands still.
 - **Tasks:** a group above the workspaces, hidden while there are no tasks: the label `Tasks`, then one 24 px row (`control-sm`, `xs` text) per open task with a `StatusDot` (`unread` needs you, `busy` working, `off` checking, `ok` done), the title and, from 230 px of sidebar on, the project in mono `micro`; order needs you, working, checking, then one line `N done` with a chevron that unfolds in place. At most eight rows, then `+ N more`. A task that needs the user and a finished one unfold under their row: model and effort in mono, then the question with its options and an answer field, or the summary, `Decided`, `Verified`, a `Pull request` button and `Open conversation`. Right click: `Make workspace`. No new token.
+- **Held calls:** while calls wait, a line above the update line with an `unread` dot, `2 calls wait for you` and the `Badge`; it opens a dialog (`w-150`) with one entry per call, separated by lines: `Permission prompt: Bash` or `Blocked by auto mode: Bash` with the workspace, the folder in mono, the reason, what the agent says, the whole call in a `field` block, then `Approve once` and `Deny`. No answer for all at once; the dialog closes with the last one. Focus starts on the dialog, not on a button.
 - **Welcome:** one dialog after the first consent: the sentence for Claude in a field, a dot and one line for the Claude desktop app, and one line each for what must be running and for the phone.
 - **Computer line:** chevron, status dot, name and its plus; folded it carries the badge and the busy dot.
-- **Sidebar:** full-width sections (limits, workspaces, other computers, detached, update) separated
+- **Sidebar:** full-width sections (limits, workspaces, other computers, detached, held calls, update) separated
   by 1 px lines. No cards. Rows span the whole width.
   Every workspace and detached row has a second, muted line with its repository or "No repository".
   Dragging a workspace shows a 2 px accent line where it lands.
@@ -113,6 +114,9 @@ OpenAI and only name their accounts and terminals.
 The iPhone app is the same console on a smaller screen: graphite, thin lines, one lime signal, mono
 for everything that is a name, a state or a number. It uses no system list, form or tab bar look;
 only alerts, confirmation dialogs, the keyboard and the camera are the system's. Dark only.
+
+Held calls: a `warn` banner under the header opens a sheet with one card per call, the same content and
+words as in the window, and `Approve once` above `Deny` over the whole width.
 Tokens are `ios/App/Theme.swift` (the semantic layer of `tokens.css`), the marks `Brand.swift`,
 the parts `Components.swift`.
 

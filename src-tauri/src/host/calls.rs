@@ -132,11 +132,13 @@ fn invisible(c: char) -> bool {
         | '\u{fff0}'..='\u{fff8}' | '\u{e0000}'..='\u{e0fff}')
 }
 
-/// Writes out the characters that do not show or that reorder what follows.
+/// Writes out the characters that do not show, that look like a space or that reorder what follows.
 fn visible(s: &str) -> String {
     let mut out = String::new();
     for c in s.replace("\r\n", "\n").chars() {
-        if (c.is_control() && c != '\n' && c != '\t') || invisible(c) {
+        let plain = matches!(c, ' ' | '\n' | '\t');
+        let blank = c.is_whitespace() || c == '\u{2800}';
+        if !plain && (c.is_control() || blank || invisible(c)) {
             out.extend(c.escape_unicode());
         } else {
             out.push(c);
@@ -527,6 +529,9 @@ mod tests {
             '\u{fe0f}',
             '\u{fff0}',
             '\u{e0100}',
+            '\u{a0}',
+            '\u{3000}',
+            '\u{2800}',
         ] {
             let shown = visible(&format!("a{c}b"));
             assert!(shown.starts_with('a') && shown.ends_with('b'), "{c:?}");

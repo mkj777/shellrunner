@@ -327,6 +327,33 @@ final class PhoneTests: XCTestCase {
         }
     }
 
+    func testAHeldCallIsSeenAndAnsweredOnThePhone() async throws {
+        let host = try host()
+        let phone = try await joined(to: host)
+        let (computer, tab) = try await newShell(phone)
+        XCTAssertTrue(phone.heldCalls.isEmpty)
+        let blocked = { (command: String) -> [String: Any] in
+            ["pane": tab, "session": "s1", "cwd": "/tmp", "tool": "Bash", "input": ["command": command],
+             "reason": "[Git Destructive]"]
+        }
+        for command in ["git push -f", "git reset --hard"] {
+            _ = try host.local("calls.blocked", blocked(command))
+        }
+        try await eventually("both calls") { phone.heldCalls.count == 2 }
+        let first = phone.heldCalls[0].call
+        XCTAssertEqual(first.call, "git push -f")
+        XCTAssertEqual(first.reason, "[Git Destructive]")
+        XCTAssertFalse(first.isPrompt)
+
+        try await phone.decide(computer, first.id, yes: true)
+        XCTAssertEqual(phone.heldCalls.map(\.call.call), ["git reset --hard"])
+        try await phone.decide(computer, phone.heldCalls[0].call.id, yes: false)
+        XCTAssertTrue(phone.heldCalls.isEmpty)
+        for (command, passes) in [("git reset --hard", false), ("git push -f", true), ("git push -f", false)] {
+            XCTAssertEqual(try host.local("calls.pass", blocked(command))["allow"] as? Bool, passes, command)
+        }
+    }
+
     func testAnOlderAppSaysSo() async throws {
         let host = try host()
         let phone = phone()

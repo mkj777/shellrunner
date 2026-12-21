@@ -215,18 +215,46 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
 
 ## Who decides
 
-shellrunner decides no tool call. Every agent it starts runs with `--permission-mode auto`, also
+shellrunner decides no tool call and has no rules of its own: Claude Code decides, and when it holds
+a call the user can answer from shellrunner (below). Every agent it starts runs with `--permission-mode auto`, also
 after a resume or takeover (`chosen_flags`, for a pane with `starter` or `task`); what
 it may do comes from Claude Code's auto mode and the `settings.json` of its account, how it works
 from the CLAUDE.md of its repository, and the user merges every pull request. The account hooks
-(`install.rs`) are `SessionStart`, `UserPromptSubmit`, `Notification`, `Stop`, `StopFailure` and
-`SessionEnd`, and they only report state. An update takes shellrunner's `PreToolUse`,
-`PermissionRequest` and `PermissionDenied` hooks of earlier versions out of every account's
-`settings.json` (`merge_hooks`); a session that still calls one gets no answer, and `agent gate`
-ends at once. There is no approvals list, no level, no gate and no record: `approvals.json` and
+(`install.rs`) `SessionStart`, `UserPromptSubmit`, `Notification`, `Stop`, `StopFailure` and
+`SessionEnd` only report state; `PreToolUse`, `PermissionRequest` and `PermissionDenied` pass on the
+user's answer to a held call and say nothing without one. There is no level, no gate and no record,
+`agent gate` ends at once, and no agent can ask for an approval: `approvals.json` and
 `chef-record.json` of earlier versions stay on disk unread. There is no chef session (prd-4.md
 US-099).
 
+- **Held calls** (`host/calls.rs`, `held_call` in `agent_cli.rs`): a call that waits for the user is
+  an entry in the state under `calls`, with tool, whole input, folder, the reason of the block and
+  what the agent says it is for. The host keeps them in memory only, so nothing on disk says yes; a
+  hook that a restarted host does not know reports its call again. `calls.decide` takes one id and a
+  yes or no, from the window or a paired phone that has proven itself (`decides`), never from a
+  terminal, the helper, the desktop app or another computer of the group. `group.invite` and
+  `group.join` are bound the same way, as whoever pairs a device could say yes with it. The window
+  shows the calls of its own computer, the phone those of all computers that are online.
+  - **A permission prompt** (`PermissionRequest`): Claude Code runs the hook beside its dialog and the
+    agent waits. The hook asks the host every second (`calls.wait`) and prints `allow` or `deny`; the
+    call then runs on without another step of the model. Whoever answers first decides: the entry goes
+    when the hook has not asked for 10 seconds or two looks in a row find the input box instead of a
+    question. `AskUserQuestion` and `ExitPlanMode` need the answers themselves and are left out.
+  - **A block by auto mode** (`PermissionDenied`, `asyncRewake`): the agent gets the denial at once and
+    works on; the hook waits beside it. After a yes it ends with code 2, which wakes the agent with the
+    tool, input and folder to repeat. `PreToolUse` then lets exactly that call through once: the same
+    tool, input (keys sorted; for a shell without `description` and `timeout`) and folder in the same
+    session. Any other call is Claude Code's to check. That hook runs before every tool, so it only asks
+    the host while `bus/pass/<terminal>` exists; the file grants nothing. After a no the same call is not
+    listed again in that session. If the hook is gone (a resume, a takeover), the answer goes as a
+    message. Not offered: denials without a verdict and data exfiltration, which auto mode holds even
+    when the user asks.
+  - **Limits:** a call over 20,000 characters is cut and can only be allowed in the terminal; characters
+    that do not show are written out, and the answer buttons stand below the whole call. An agent that
+    runs the helper itself can report a block with a made-up reason; the yes still covers only the call
+    shown. Claude Code can still ask in the terminal after a yes to a
+    dangerous `rm`, and runs no hook for the sandbox's network prompt. A session started before the
+    hooks were added has to be started anew. Codex and OpenCode have no such list.
 - **Who a caller is** (`host/rights.rs`): the host decides it from the processes at the other end
   of its pipe, never from its parameters. A terminal is the one whose shell is a parent; the window
   is a connection outside any terminal whose program file equals the host's own and is not the
@@ -392,7 +420,9 @@ connects with Network.framework: App Transport Security refuses `URLSession` a p
 to a Tailscale address. It opens one chat per computer, as a host follows one per client, and drops
 a link that was silent for 8 seconds.
 
-The state of a computer may still carry `approvals`, `record` or `chef` from an earlier version; the app ignores them.
+While a computer that is online has held calls (`calls` in its state, see "Who decides"), a banner under
+the header opens them; an entry that does not carry everything the app shows is left out. The state may
+still carry `approvals`, `record` or `chef` from an earlier version; the app ignores them.
 
 Not there yet: the computers have no method that takes a phone's push address and notification key,
 so no notification is sent and the app does not ask for permission; it comes with the relay.
