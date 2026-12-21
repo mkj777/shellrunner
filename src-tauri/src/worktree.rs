@@ -194,36 +194,8 @@ impl Git<'_> {
     }
 }
 
-/// How long `origin` may take when the answer is waited for by a chat.
-const NEWS_WITHIN: Duration = Duration::from_secs(12);
 /// How many times a worktree that is still in use is tried again.
 const REMOVE_TRIES: usize = 10;
-
-/// What is new on the default branch since its last release tag.
-pub struct News {
-    pub since: Option<String>,
-    pub subjects: Vec<String>,
-}
-
-/// Fetches `origin` with its tags if it answers in time, and lists what came since the last tag.
-pub fn news(folder: &str) -> News {
-    let git = Git { folder };
-    let until = Instant::now() + NEWS_WITHIN;
-    git.ask_until(&["fetch", "--quiet", "--tags", "origin"], until);
-    let default = git.default_ref().unwrap_or_else(|| "HEAD".into());
-    let since = git.ask(&["describe", "--tags", "--abbrev=0", &default]);
-    let range = match &since {
-        Some(tag) => format!("{tag}..{default}"),
-        None => default,
-    };
-    let subjects = git
-        .ask(&["log", "--no-merges", "--format=%s", "-n", "30", &range])
-        .unwrap_or_default()
-        .lines()
-        .map(str::to_owned)
-        .collect();
-    News { since, subjects }
-}
 
 /// Removes the worktree at `path` if everything in it is committed and `branch` and the checked
 /// out commit are merged: into the default branch, or as the head `merged` gives for a branch.
@@ -638,19 +610,6 @@ mod tests {
             retire(&folder, &made.path, "task/x", |_| Vec::new()),
             Err("its branch is not merged")
         );
-    }
-
-    #[test]
-    fn what_is_new_starts_at_the_last_tag() {
-        let r = repos();
-        let folder = r.local.to_string_lossy().into_owned();
-        git(&r.other, &["tag", "v1.0.0"]);
-        git(&r.other, &["push", "-q", "origin", "v1.0.0"]);
-        commit(&r.other, "snooze mails");
-        git(&r.other, &["push", "-q", "origin", "main"]);
-        let new = news(&folder);
-        assert_eq!(new.since.as_deref(), Some("v1.0.0"));
-        assert_eq!(new.subjects, ["snooze mails"]);
     }
 
     #[test]

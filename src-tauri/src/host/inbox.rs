@@ -128,10 +128,7 @@ impl Core {
             && pane.status != "ended"
             && socket.session.is_some()
             && socket.session == pane.session_id
-            && self
-                .terms
-                .get(tab)
-                .is_some_and(|t| t.handover.is_none() && t.held.is_none());
+            && self.terms.get(tab).is_some_and(|t| t.handover.is_none());
         if !usable {
             return false;
         }
@@ -162,9 +159,6 @@ impl Core {
             ));
         }
         let ids: Vec<String> = claimed.into_iter().map(|(id, _)| id).collect();
-        if let Some(term) = self.terms.get_mut(tab) {
-            term.said.delivered(false);
-        }
         self.posted.insert(tab.to_string(), bus::now());
         let tx = self.tx.clone();
         let tab = tab.to_string();

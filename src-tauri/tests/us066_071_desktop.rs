@@ -18,15 +18,6 @@ fn hello() -> Value {
     json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
 }
 
-fn say(h: &Host, name: &str, args: Value) -> String {
-    let reply = h.desktop(&[json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-        "params": {"name": name, "arguments": args}})]);
-    reply[0]["result"]["content"][0]["text"]
-        .as_str()
-        .unwrap_or("")
-        .to_string()
-}
-
 #[tokio::test]
 async fn the_desktop_app_is_connected_by_itself_and_stays_disconnected_until_connect() {
     let mut h = Host::dirs();
@@ -139,35 +130,6 @@ async fn a_broken_settings_file_is_left_alone_and_the_state_says_why() {
 }
 
 #[tokio::test]
-async fn the_desktop_app_lists_approvals_only_after_the_consent_and_loses_the_right_on_disconnect()
-{
-    let mut h = Host::dirs();
-    desktop_dir(&h);
-    h.claude_account(".claude");
-    h.run();
-    let mut c = h.connect().await;
-    c.request("setup.consent", json!({"allowTools": false}))
-        .await
-        .unwrap();
-    let status = c.request("desktop.status", json!({})).await.unwrap();
-    assert_eq!(status["confirmed"], false);
-    let refused = say(&h, "approvals", json!({}));
-    assert!(refused.contains("may not"), "{refused}");
-    assert!(refused.contains("Settings, Agents"), "{refused}");
-    let no_yes = say(&h, "approve", json!({"approvals": {"A1": "000000"}}));
-    assert!(no_yes.contains("Only the user says yes"), "{no_yes}");
-
-    c.request("desktop.allow", json!({})).await.unwrap();
-    assert!(say(&h, "approvals", json!({})).contains("open"));
-
-    c.request("desktop.remove", json!({})).await.unwrap();
-    let after = say(&h, "approvals", json!({}));
-    assert!(after.contains("may not"), "{after}");
-    c.request("desktop.add", json!({})).await.unwrap();
-    assert!(say(&h, "approvals", json!({})).contains("open"));
-}
-
-#[tokio::test]
 async fn the_switch_of_earlier_versions_becomes_the_consent_and_is_told_once() {
     let mut h = Host::dirs();
     desktop_dir(&h);
@@ -184,7 +146,6 @@ async fn the_switch_of_earlier_versions_becomes_the_consent_and_is_told_once() {
     let status = c.request("desktop.status", json!({})).await.unwrap();
     assert_eq!(status["confirmed"], true);
     assert_eq!(status["switchGone"], true);
-    assert!(say(&h, "approvals", json!({})).contains("open"));
     let told = c.request("desktop.told", json!({})).await.unwrap();
     assert_eq!(told["switchGone"], false);
     assert_eq!(told["confirmed"], true);

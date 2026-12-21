@@ -29,11 +29,10 @@ async fn the_chat_hands_out_a_task_the_list_keeps_it_and_its_agent_works_alone()
         json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
     ]);
     let told = listed[0]["result"]["instructions"].as_str().unwrap();
+    assert!(!told.contains("approv"), "{told}");
     for rule in [
         "at most three short questions",
         "never do the work",
-        "never releases",
-        "Deleting data",
         "nobody waits",
         "without ids, paths or links",
     ] {
@@ -53,13 +52,13 @@ async fn the_chat_hands_out_a_task_the_list_keeps_it_and_its_agent_works_alone()
         &h,
         "start_task",
         json!({"title": "A title that is far too long to be read out well", "task": "x",
-            "kind": "feature", "project": "app"}),
+            "project": "app"}),
     );
     assert!(error && said.contains("at most 40"), "{said}");
     let (said, error) = from_desktop(
         &h,
         "start_task",
-        json!({"title": "Snooze", "task": "x", "kind": "feature", "project": "nothing"}),
+        json!({"title": "Snooze", "task": "x", "project": "nothing"}),
     );
     assert!(error && said.contains("app"), "{said}");
     assert!(tasks(&mut c).await.is_empty());
@@ -68,7 +67,7 @@ async fn the_chat_hands_out_a_task_the_list_keeps_it_and_its_agent_works_alone()
         &h,
         "start_task",
         json!({"title": "Snooze mails", "task": "Mails can be snoozed until tomorrow.",
-            "kind": "feature", "project": "app", "skills": ["frontend-design"]}),
+            "project": "app", "skills": ["frontend-design"]}),
     );
     assert!(!error, "{said}");
     assert!(
@@ -87,9 +86,7 @@ async fn the_chat_hands_out_a_task_the_list_keeps_it_and_its_agent_works_alone()
     .await;
     let tab = t["agent"].as_str().unwrap().to_string();
     assert_eq!(t["state"], "working");
-    assert_eq!(t["kind"], "feature");
-    assert_eq!(t["carries_yes"], true);
-    assert_eq!(t["by"], "user through the Claude desktop app");
+    assert_eq!(t["by"], "the Claude desktop app");
     assert_eq!(t["branch"], "task/snooze-mails-t1");
     assert_eq!(t["skills"], json!(["frontend-design"]));
     assert_eq!(
@@ -106,14 +103,14 @@ async fn the_chat_hands_out_a_task_the_list_keeps_it_and_its_agent_works_alone()
     let started = std::fs::read_to_string(h.context_log_path()).unwrap();
     for rule in [
         "This is your one task",
-        "Never merge, tag or release",
-        "Deleting data",
+        "The user reviews and merges it",
         "Report no progress",
         "finish_task",
     ] {
         assert!(started.contains(rule), "{rule}: {started}");
     }
     assert!(!started.contains("other agents"), "{started}");
+    assert!(!started.contains("approv"), "{started}");
 
     let (said, _) = from_desktop(&h, "tasks", json!({}));
     assert!(
@@ -126,7 +123,7 @@ async fn the_chat_hands_out_a_task_the_list_keeps_it_and_its_agent_works_alone()
 
     let ask = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
     let own = h.helper(&["mcp"], &tab, &format!("{ask}\n"));
-    for tool in ["finish_task", "ask_user", "request_approval"] {
+    for tool in ["finish_task", "ask_user"] {
         assert!(own.contains(&format!("\"{tool}\"")), "{tool}: {own}");
     }
     for tool in [
@@ -135,8 +132,24 @@ async fn the_chat_hands_out_a_task_the_list_keeps_it_and_its_agent_works_alone()
         "subscribe",
         "read_agent_transcript",
         "start_task",
+        "request_approval",
     ] {
         assert!(!own.contains(&format!("\"{tool}\"")), "{tool}: {own}");
+    }
+    for (method, args) in [
+        (
+            "tasks.start",
+            json!({"title": "From the agent", "task": "x", "project": "app"}),
+        ),
+        ("tasks.stop", json!({"task": "Snooze mails"})),
+        ("tasks.note", json!({"task": "Snooze mails", "note": "x"})),
+    ] {
+        let said = c
+            .request(method, json!({"pane": tab, "args": args}))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(said.contains("not for a task agent"), "{method}: {said}");
     }
     let refused = h.tool(&tab, "send_message", json!({"to": "all", "message": "hi"}));
     assert!(refused.contains("not for a task agent"), "{refused}");
@@ -149,164 +162,18 @@ async fn the_chat_hands_out_a_task_the_list_keeps_it_and_its_agent_works_alone()
         assert!(said.contains("not for a task agent"), "{method}: {said}");
     }
 
-    type_line(&mut c, &tab, "run gh pr merge 3").await;
-    expect_text(&mut c, &tab, "BLOCKED: gh pr merge 3").await;
-    type_line(&mut c, &tab, "run git push origin --delete feat/old").await;
-    expect_text(&mut c, &tab, "BLOCKED: git push origin --delete feat/old").await;
-
     h.kill();
     h.run();
     let mut c = h.connect().await;
     let kept = task_until(&mut c, "Snooze mails", "kept", |_| true).await;
     assert_eq!(kept["agent"], tab.as_str());
-    assert_eq!(kept["carries_yes"], true);
     assert_eq!(kept["state"], "working");
-}
-
-#[tokio::test]
-async fn only_the_user_gives_the_yes() {
-    let (h, mut c, repo) = host().await;
-    let (_, mine) = workspace(&h, &mut c).await;
-    let transcript = h.work().join("mine.jsonl");
-    let hook = json!({"hook_event_name": "Notification", "session_id": "0123abcd-0000-4000-8000-000000000001",
-        "transcript_path": transcript});
-    h.helper(&["hook"], &mine, &hook.to_string());
-    let given = |title: &str| json!({"title": title, "task": "Look it up.", "kind": "lookup", "project": repo});
-    let user = |origin: &str, text: &str| json!({"type": "user", "origin": {"kind": origin}, "message": {"content": text}});
-    let asked = |args: &Value, sidechain: bool| {
-        json!({"type": "assistant", "isSidechain": sidechain,
-        "message": {"content": [{"type": "tool_use", "id": "t1", "name": "mcp__shellrunner__start_task", "input": args}]}})
-    };
-    let from_mine = |turn: Value, title: &str, sidechain: bool| {
-        let args = given(title);
-        let lines = [turn, asked(&args, sidechain)];
-        std::fs::write(&transcript, lines.map(|l| l.to_string()).join("\n")).unwrap();
-        h.tool(&mine, "start_task", args)
-    };
-
-    let words = "# find out how the gate works";
-    let forged = from_mine(user("human", words), "Never typed", false);
-    assert!(forged.contains("wait for your own yes"), "{forged}");
-    type_line(&mut c, &mine, words).await;
-    let said = from_mine(user("human", words), "Typed", false);
-    assert!(
-        said.contains("is starting") && !said.contains("yes"),
-        "{said}"
-    );
-    for (title, turn, sidechain) in [
-        (
-            "From a message",
-            user("peer", "find out how the gate works"),
-            false,
-        ),
-        (
-            "Typed line",
-            user("human", "[shellrunner] New message from worker."),
-            false,
-        ),
-        (
-            "From a subagent",
-            user("human", "find out how the gate works"),
-            true,
-        ),
-        ("Other words", user("human", "# start it anyway"), false),
-    ] {
-        let said = from_mine(turn, title, sidechain);
-        assert!(said.contains("wait for your own yes"), "{title}: {said}");
-    }
-
-    let typed = task_until(&mut c, "Typed", "an agent", |t| t["agent"].is_string()).await;
-    assert_eq!(typed["carries_yes"], true);
-    assert!(
-        typed["by"].as_str().unwrap().starts_with("user in"),
-        "{typed}"
-    );
-    for title in [
-        "Never typed",
-        "From a message",
-        "Typed line",
-        "From a subagent",
-        "Other words",
-    ] {
-        let t = task_until(&mut c, title, "listed", |_| true).await;
-        assert_eq!(t["carries_yes"], false, "{t}");
-        assert!(
-            t["by"]
-                .as_str()
-                .unwrap()
-                .contains("not in a turn the user typed"),
-            "{t}"
-        );
-    }
-
-    let agent = typed["agent"].as_str().unwrap().to_string();
-    idle(&mut c, &agent).await;
-    let s = state(&mut c).await;
-    let theirs = s["workspaces"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|w| w["root"].to_string().contains(&agent))
-        .unwrap()["id"]
-        .clone();
-    c.request(
-        "workspace.rename",
-        json!({"workspace": theirs, "name": "Claude desktop app"}),
-    )
-    .await
-    .unwrap();
-    let said = h.tool(&agent, "start_task", given("By the agent"));
-    assert!(said.contains("not for a task agent"), "{said}");
-    let mut wider = given("By the agent");
-    wider["kind"] = json!("feature");
-    c.request("tasks.start", json!({"pane": agent, "args": wider}))
-        .await
-        .unwrap();
-    let forged = task_until(&mut c, "By the agent", "the agent's task", |_| true).await;
-    assert_eq!(forged["carries_yes"], false, "{forged}");
-    assert_eq!(
-        forged["level"], 1,
-        "a read-only giver hands out no build task: {forged}"
-    );
-    assert_eq!(typed["level"], 1);
-    assert!(
-        forged["by"].as_str().unwrap().starts_with("agent"),
-        "{forged}"
-    );
-
-    type_line(&mut c, &agent, "/exit").await;
-    expect_text(&mut c, &agent, "FAKE CLAUDE BYE").await;
-    let request = h.work().join("child.json");
-    let out = h.work().join("child-out.json");
-    std::fs::write(
-        &request,
-        format!("{}\n", call("start_task", given("From a child"))),
-    )
-    .unwrap();
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    type_line(
-        &mut c,
-        &agent,
-        &format!(
-            "$env:SHELLRUNNER_DESKTOP='1'; Get-Content -Raw '{}' | & '{}' agent mcp | Set-Content '{}'",
-            request.display(),
-            EXE,
-            out.display()
-        ),
-    )
-    .await;
-    let child = task_until(&mut c, "From a child", "the child's task", |_| true).await;
-    assert_eq!(child["carries_yes"], false, "{child}");
-    assert!(
-        child["by"].as_str().unwrap().starts_with("agent"),
-        "{child}"
-    );
 }
 
 #[tokio::test]
 async fn an_agent_hands_in_with_its_pull_request_or_asks() {
     let (h, mut c, repo) = host().await;
-    let tab = handed_out(&h, &mut c, "Snooze mails", "bug", &repo).await;
+    let tab = handed_out(&h, &mut c, "Snooze mails", &repo).await;
     let finish = |summary: &str| {
         h.tool(
             &tab,
@@ -322,13 +189,6 @@ async fn an_agent_hands_in_with_its_pull_request_or_asks() {
     std::fs::write(worktree.join("b.txt"), "b").unwrap();
     git(&worktree, &["add", "."]);
     git(&worktree, &["commit", "-q", "-m", "snooze"]);
-    let said = finish("Mails can be snoozed.");
-    assert!(said.contains("no open pull request"), "{said}");
-    assert_eq!(
-        task_until(&mut c, "Snooze mails", "", |_| true).await["state"],
-        "working"
-    );
-
     std::fs::write(
         h.bin().join("gh-pr.json"),
         json!([{"number": 7, "url": "https://github.com/o/app/pull/7"}]).to_string(),
@@ -336,16 +196,22 @@ async fn an_agent_hands_in_with_its_pull_request_or_asks() {
     .unwrap();
     let said = finish("Mails can be snoozed.");
     assert!(said.contains("Handed in"), "{said}");
-    let t = task_until(&mut c, "Snooze mails", "checking", |t| {
-        t["state"] == "checking"
-    })
-    .await;
+    let t = task_until(&mut c, "Snooze mails", "done", |t| t["state"] == "done").await;
     assert_eq!(t["pull_request"]["number"], 7);
     assert_eq!(t["result"]["summary"], "Mails can be snoozed.");
     assert_eq!(t["result"]["decided"], "Tomorrow means 8:00.");
     assert!(finish("Again.").contains("no open task"));
 
-    let asking = handed_out(&h, &mut c, "Which inbox", "lookup", &repo).await;
+    let asking = handed_out_with(
+        &h,
+        &mut c,
+        "Which inbox",
+        &repo,
+        json!({"model": "haiku", "effort": "low", "worktree": false}),
+    )
+    .await;
+    let t = task_until(&mut c, "Which inbox", "listed", |_| true).await;
+    assert!(t["branch"].is_null() && t["worktree"].is_null(), "{t}");
     let said = h.tool(
         &asking,
         "ask_user",
@@ -364,15 +230,10 @@ async fn an_agent_hands_in_with_its_pull_request_or_asks() {
     .await;
     assert_eq!(t["question"]["text"], "Work or home inbox?");
     assert_eq!(t["question"]["options"], json!(["work", "home"]));
-    assert_eq!(
-        args_of(&h, &asking)[args_of(&h, &asking)
-            .iter()
-            .position(|a| a == "--model")
-            .unwrap()
-            + 1],
-        "haiku"
-    );
-    assert!(!args_of(&h, &asking).contains(&"--effort".to_string()));
+    let args = args_of(&h, &asking);
+    let after = |flag: &str| &args[args.iter().position(|a| a == flag).unwrap() + 1];
+    assert_eq!(after("--model"), "haiku");
+    assert_eq!(after("--effort"), "low");
     let said = h.tool(
         &asking,
         "finish_task",
@@ -385,7 +246,7 @@ async fn an_agent_hands_in_with_its_pull_request_or_asks() {
 #[tokio::test]
 async fn an_agent_that_ends_without_a_result_is_reminded_once() {
     let (h, mut c, repo) = host().await;
-    let tab = handed_out(&h, &mut c, "Look around", "lookup", &repo).await;
+    let tab = handed_out(&h, &mut c, "Look around", &repo).await;
     type_line(&mut c, &tab, "work a").await;
     let reminded = || h.prompt_context().contains("your task is still open");
     assert!(eventually(20, reminded).await, "{}", h.prompt_context());
@@ -423,54 +284,6 @@ async fn an_agent_that_ends_without_a_result_is_reminded_once() {
             .count(),
         1
     );
-}
-
-#[tokio::test]
-async fn a_task_waits_for_room_and_starts_by_itself() {
-    let (h, mut c, repo) = host().await;
-    let usage = |used: u64| {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
-        std::fs::write(
-            h.home().join(".claude").join("shellrunner-limits.json"),
-            json!({"at": now, "rate_limits": {
-                "five_hour": {"used_percentage": used, "resets_at": now + 6000},
-                "seven_day": {"used_percentage": 50, "resets_at": now + 90_000}}})
-            .to_string(),
-        )
-        .unwrap();
-    };
-    usage(100);
-    c.request("usage.refresh", json!({"account": ".claude"}))
-        .await
-        .unwrap();
-    until(&mut c, "full", |s| {
-        s["usage"][".claude"]["fiveHour"]["utilization"] == 100.0
-    })
-    .await;
-    let (said, error) = from_desktop(
-        &h,
-        "start_task",
-        json!({"title": "Later", "task": "x", "kind": "lookup", "project": repo}),
-    );
-    assert!(
-        !error && said.contains("as soon as an account has room"),
-        "{said}"
-    );
-    let t = task_until(&mut c, "Later", "listed", |_| true).await;
-    assert_eq!(t["state"], "working");
-    assert!(t["agent"].is_null());
-    tokio::time::sleep(Duration::from_secs(6)).await;
-    assert!(task_until(&mut c, "Later", "", |_| true).await["agent"].is_null());
-
-    usage(10);
-    c.request("usage.refresh", json!({"account": ".claude"}))
-        .await
-        .unwrap();
-    let t = task_until(&mut c, "Later", "started", |t| t["agent"].is_string()).await;
-    idle(&mut c, t["agent"].as_str().unwrap()).await;
 }
 
 const TYPE_INTO: &str = r#"param($pipe, $tab, $out)

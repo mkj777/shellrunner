@@ -2,7 +2,6 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { Copy } from "lucide";
 import { useRef } from "react";
 import { closeDialog, finishDialog, openDialog, showError } from "../../app/store";
-import { desktopPending } from "../../domain/desktop";
 import type { SetupStatus } from "../../domain/types";
 import { call } from "../../infra/host";
 import { Button, IconButton } from "../../ui/Button";
@@ -15,8 +14,6 @@ const WELCOMED = "shellrunner.welcomed";
 export function SetupDialog({ status }: { status: SetupStatus }) {
   const dismiss = useRef<HTMLButtonElement>(null);
   const missing = status.requirements.filter((r) => !r.found);
-  const asksDesktop = desktopPending(status);
-  const told = status.consented && status.desktop.switchGone;
   const fail = (e: unknown) => showError(String(e));
   const apply = () => {
     finishDialog();
@@ -27,14 +24,6 @@ export function SetupDialog({ status }: { status: SetupStatus }) {
         openDialog({ kind: "welcome" });
       })
       .catch(fail);
-  };
-  const allow = () => {
-    finishDialog();
-    call("desktop.allow").catch(fail);
-  };
-  const understood = () => {
-    finishDialog();
-    call("desktop.told").catch(fail);
   };
   return (
     <Dialog title="Set up shellrunner" onClose={closeDialog} initialFocus={dismiss} className="w-140">
@@ -65,36 +54,14 @@ export function SetupDialog({ status }: { status: SetupStatus }) {
             <p className="mt-0 text-sm text-ink-muted">Other computers and the iPhone connect only over Tailscale, signed in to the same Tailscale account.</p>
           </section>
         )}
-        {asksDesktop && (
-          <section data-desktop-consent>
-            <SectionLabel className="mb-1">Claude desktop app</SectionLabel>
-            <p className="mt-0 mb-0 text-sm">The Claude desktop app is connected to shellrunner. It sees your agents and may pass on your yes to approvals. You can disconnect it at any time in Settings, Agents. Until you allow it, it cannot list or answer approvals.</p>
-          </section>
-        )}
-        {told && !asksDesktop && (
-          <section data-desktop-told>
-            <SectionLabel className="mb-1">Claude desktop app</SectionLabel>
-            <p className="mt-0 mb-0 text-sm">The "Chat session" switch is gone. The Claude desktop app keeps what you allowed: while it is connected it may pass on your yes. You can disconnect it at any time in Settings, Agents.</p>
-          </section>
-        )}
       </DialogBody>
       <DialogActions>
         <Button ref={dismiss} onClick={closeDialog}>
-          {status.consented && !asksDesktop && !told ? "Done" : told && !asksDesktop ? "Close" : "Not now"}
+          {status.consented ? "Done" : "Not now"}
         </Button>
         {!status.consented && (
           <Button variant="primary" onClick={apply}>
             Apply changes
-          </Button>
-        )}
-        {asksDesktop && (
-          <Button variant="primary" onClick={allow}>
-            Allow
-          </Button>
-        )}
-        {told && !asksDesktop && (
-          <Button variant="primary" onClick={understood}>
-            Got it
           </Button>
         )}
       </DialogActions>

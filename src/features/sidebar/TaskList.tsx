@@ -22,36 +22,25 @@ function Answer({ task }: { task: TaskRow }) {
   return (
     <div data-task-question className="flex flex-col gap-1.5 pt-1">
       <p className="m-0 text-xs [overflow-wrap:anywhere] select-text">{question.text}</p>
-      {!["approval", "gh", "pull request"].includes(question.kind) && (
-        <>
-          <div className="flex flex-wrap gap-1.5">
-            {question.options.map((option) => (
-              <Button key={option} size="sm" onClick={() => send(option)}>
-                {option}
-              </Button>
-            ))}
-          </div>
-          <TextField
-            className="h-control-sm"
-            placeholder="Answer"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                send(text);
-                setText("");
-              }
-            }}
-          />
-        </>
-      )}
-      {question.kind === "pull request" && (
-        <div className="flex flex-wrap gap-1.5">
-          <Button size="sm" variant="primary" onClick={() => send("merge")}>
-            Merge
+      <div className="flex flex-wrap gap-1.5">
+        {question.options.map((option) => (
+          <Button key={option} size="sm" onClick={() => send(option)}>
+            {option}
           </Button>
-        </div>
-      )}
+        ))}
+      </div>
+      <TextField
+        className="h-control-sm"
+        placeholder="Answer"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            send(text);
+            setText("");
+          }
+        }}
+      />
     </div>
   );
 }
@@ -67,7 +56,6 @@ function Result({ task }: { task: TaskRow }) {
     );
   return (
     <div data-task-result className="flex flex-col gap-1 pt-1">
-      {task.tookOver && <p className="m-0 text-xs text-ink-muted">Opus took over after two reviews with a blocker.</p>}
       {r ? (
         <>
           {line("", r.summary)}

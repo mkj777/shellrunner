@@ -6,13 +6,6 @@ use super::{Core, Msg};
 use crate::bus;
 
 impl Core {
-    /// Whether the Claude desktop app may list approvals and pass on the user's yes: the user agreed
-    /// in the consent and has not disconnected it.
-    pub(super) fn chat_allowed(&self) -> bool {
-        let d = &self.settings.desktop;
-        self.settings.consented && d.confirmed && !d.disconnected
-    }
-
     /// What the settings show about the app: whether it is found, and in which state its connection is.
     pub(super) fn desktop_report(&self) -> Value {
         let (found, added) = crate::install::desktop_status();

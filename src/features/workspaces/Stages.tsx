@@ -4,7 +4,6 @@ import { createPortal } from "react-dom";
 import { closeTab, finishRename, focusPane, newTab, request, selectTab, split, startRename } from "../../app/commands";
 import { app, changed, useApp } from "../../app/store";
 import { focusedPane, panes } from "../../domain/layout";
-import { when } from "../../domain/limits";
 import type { Node, Pane, Workspace } from "../../domain/types";
 import { BrandMark } from "../../ui/brand/BrandMark";
 import { Button, IconButton } from "../../ui/Button";
@@ -133,29 +132,10 @@ function PaneGroup({ ws, pane }: { ws: Workspace; pane: Pane }) {
       <div className="relative flex min-h-0 min-w-0 flex-1">
         <div ref={body} className="flex min-h-0 min-w-0 flex-1" />
         <Switching to={app.host?.tabs[pane.active]?.switching} />
-        <Held tab={pane.active} until={app.host?.tabs[pane.active]?.held} />
         <CloseAsked tab={pane.active} asked={app.host?.tabs[pane.active]?.closeAsked} with={(app.host?.tabs[pane.active]?.closeWith ?? []).map((t) => app.host?.tabs[t]?.label ?? t)} />
         <SleepAsked tab={pane.active} asked={app.host?.tabs[pane.active]?.sleepAsked} />
       </div>
     </section>
-  );
-}
-
-/** Says that a prompt waits for the limit to end, and lets the user send it now or leave it. */
-function Held({ tab, until }: { tab: string; until?: number | null }) {
-  if (!until) return null;
-  const time = new Date(until * 1000);
-  const today = time.toDateString() === new Date().toDateString();
-  return (
-    <div data-held role="status" className="absolute top-2 right-3 layer-raised flex items-center gap-3 rounded-sm border border-line-strong bg-chrome py-1.5 pr-1.5 pl-3 text-sm shadow-lg motion-safe:animate-cover-in">
-      <span>Prompt sent when the limit resets, {today ? time.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : when(until)}</span>
-      <Button size="sm" onClick={() => request("term.hold", { tab, send: true })}>
-        Send now
-      </Button>
-      <Button size="sm" variant="quiet" onClick={() => request("term.hold", { tab })}>
-        Cancel
-      </Button>
-    </div>
   );
 }
 

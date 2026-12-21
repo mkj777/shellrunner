@@ -1,51 +1,19 @@
 import { useEffect, useState } from "react";
 import { ask, openDialog, showError, useApp } from "../../app/store";
-import { when } from "../../domain/limits";
-import type { Approval, DesktopStatus, SetupStatus } from "../../domain/types";
+import type { DesktopStatus, SetupStatus } from "../../domain/types";
 import { call } from "../../infra/host";
 import { Button } from "../../ui/Button";
 import { SectionLabel, SettingRow } from "../../ui/Parts";
-import { Select } from "../../ui/Select";
 import { Switch } from "../../ui/Switch";
 
 const failed = (e: unknown) => showError(String(e));
-const LEVELS = [
-  { value: 1, text: "Read" },
-  { value: 2, text: "Build" },
-];
-const DECIDED: Record<string, string> = { approved: "approved", denied: "denied", done: "done", expired: "expired" };
-
-const decide = (ids: string[], approve: boolean) => call("approvals.decide", { ids, approve }).catch(failed);
-
-function OpenApproval({ a }: { a: Approval }) {
-  return (
-    <li data-approval={a.id} className="py-2">
-      <div className="flex items-baseline gap-2">
-        <span className="font-mono text-xs text-ink-muted">{a.id}</span>
-        <span className="min-w-0 flex-1 truncate font-medium">{a.action}</span>
-        <span className="shrink-0 text-sm text-ink-muted">{a.workspace}</span>
-      </div>
-      <pre className="my-1 max-h-48 overflow-auto rounded-xs bg-field px-2 py-1 font-mono text-xs whitespace-pre-wrap select-text">{a.commands.join("\n")}</pre>
-      {(a.reason || a.ci) && <div className="text-sm text-ink-muted">{[a.reason, a.ci && `Checks: ${a.ci}`].filter(Boolean).join(" · ")}</div>}
-      <div className="mt-1.5 flex gap-2">
-        <Button size="sm" variant="primary" onClick={() => decide([a.id], true)}>
-          Approve
-        </Button>
-        <Button size="sm" onClick={() => decide([a.id], false)}>
-          Deny
-        </Button>
-      </div>
-    </li>
-  );
-}
-
 const DESKTOP_HINT: Record<DesktopStatus["state"], string> = {
   absent: "",
   off: "Set up shellrunner first",
   disconnected: "Disconnected. It stays so until you press Connect",
   failing: "Not working",
   waiting: "Waiting for Claude to load it. Restart the Claude app if it is open",
-  connected: "Connected. It sees your agents and may pass on your yes",
+  connected: "Connected. It sees your agents and hands out tasks",
 };
 
 /** The Claude desktop app: connected by itself, with a way to disconnect for good. */
@@ -69,20 +37,13 @@ function DesktopRow() {
   const hint =
     status.state === "failing"
       ? `Not working: ${status.reason}`
-      : status.state === "connected" && !status.confirmed
-        ? "Connected, but it may not list or answer approvals until you allow it"
-        : status.state === "off"
-          ? (status.reason ?? DESKTOP_HINT.off)
-          : DESKTOP_HINT[status.state];
+      : status.state === "off"
+        ? (status.reason ?? DESKTOP_HINT.off)
+        : DESKTOP_HINT[status.state];
   return (
     <section data-desktop className="mt-5">
       <div className="divide-y divide-line border-t border-line">
         <SettingRow title="Claude desktop app" hint={hint}>
-          {status.state === "connected" && !status.confirmed && (
-            <Button variant="primary" disabled={busy} onClick={() => change("desktop.allow")}>
-              Allow
-            </Button>
-          )}
           {status.disconnected || status.state === "failing" ? (
             <Button variant="primary" disabled={busy || status.state === "off"} onClick={() => change("desktop.add")}>
               Connect
@@ -165,7 +126,7 @@ function RemoveSetup() {
   );
 }
 
-/** What waits for the user, the Claude desktop app, the agents started for the user and what was decided. */
+/** The setup of the agent accounts, the Claude desktop app and the MCP servers. */
 export function AgentSettings() {
   const { host } = useApp();
   const [setup, setSetup] = useState<SetupStatus | null>(null);
@@ -173,80 +134,11 @@ export function AgentSettings() {
     call<SetupStatus>("setup.status").then(setSetup, () => {});
   }, [host?.settings.consented]);
   if (!host) return null;
-  const approvals = host.approvals ?? [];
-  const record = host.record ?? [];
-  const open = approvals.filter((a) => a.state === "open");
-  const atOnce = open.filter((a) => a.kind !== "blocked");
-  const decided = approvals.filter((a) => a.state !== "open").slice(0, 8);
-  const steered = Object.entries(host.tabs).filter(([, t]) => t.level && !t.peer);
   return (
     <>
       <SetupNotice status={setup} />
-
-      <section data-approvals className="mt-5">
-        <div className="mb-1 flex items-center justify-between">
-          <SectionLabel>Waiting for you · {open.length}</SectionLabel>
-          {atOnce.length > 1 && (
-            <Button size="sm" onClick={() => decide(atOnce.map((a) => a.id), true)}>
-              Approve all
-            </Button>
-          )}
-        </div>
-        {open.length ? (
-          <ul className="m-0 list-none divide-y divide-line border-t border-line p-0">
-            {open.map((a) => (
-              <OpenApproval key={a.id} a={a} />
-            ))}
-          </ul>
-        ) : (
-          <p className="m-0 border-t border-line py-2 text-sm text-ink-muted">Nothing waits.</p>
-        )}
-      </section>
-
       <DesktopRow />
-
-      {steered.length > 0 && (
-        <section data-started className="mt-5">
-          <SectionLabel className="mb-1">Started agents</SectionLabel>
-          <div className="divide-y divide-line border-t border-line">
-            {steered.map(([id, t]) => (
-              <SettingRow key={id} title={t.label} hint={t.task ?? undefined}>
-                <Select label={`Level of ${t.label}`} value={t.level ?? 2} options={LEVELS} onChange={(level) => call("agents.level", { tab: id, level }).catch(failed)} />
-              </SettingRow>
-            ))}
-          </div>
-        </section>
-      )}
-
       <McpSettings />
-
-      {(decided.length > 0 || record.length > 0) && (
-        <section data-record className="mt-5">
-          <SectionLabel className="mb-1">Record</SectionLabel>
-          <ul className="m-0 list-none divide-y divide-line border-t border-line p-0 text-sm">
-            {decided.map((a) => (
-              <li key={a.id} className="flex gap-2 py-1.5">
-                <span className="font-mono text-xs text-ink-muted">{a.id}</span>
-                <span className="min-w-0 flex-1 truncate">{a.action}</span>
-                <span className="shrink-0 text-ink-muted">{DECIDED[a.state]}</span>
-              </li>
-            ))}
-            {[...record]
-              .reverse()
-              .slice(0, 20)
-              .map((e, i) => (
-                <li key={i} className="flex gap-2 py-1.5">
-                  <span className="shrink-0 font-mono text-xs text-ink-faint">{when(e.at)}</span>
-                  <span className="min-w-0 flex-1 truncate">
-                    {e.agent && <span className="text-ink-muted">{e.agent}: </span>}
-                    {e.what}
-                  </span>
-                  <span className="shrink-0 font-mono text-xs text-ink-muted">{e.by}</span>
-                </li>
-              ))}
-          </ul>
-        </section>
-      )}
       {host.settings.consented && <RemoveSetup />}
     </>
   );

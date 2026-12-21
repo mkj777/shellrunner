@@ -17,7 +17,7 @@ export type Dialog =
   | { kind: "confirm"; title: string; text: string; ok: string; cancel: string; answer: (yes: boolean) => void }
   | { kind: "error"; text: string }
   | { kind: "choice"; title: string; text: string; first: string; second: string; answer: (pick: 1 | 2 | null) => void }
-  | { kind: "settings"; section?: string }
+  | { kind: "settings" }
   | { kind: "compare"; peer?: string; connected?: string }
   | { kind: "account" }
   | { kind: "setup"; status: SetupStatus; onSkip: () => void }

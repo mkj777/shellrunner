@@ -85,15 +85,6 @@ pub fn keeper_dir() -> PathBuf {
     data_dir().join(format!("keeper{SUFFIX}"))
 }
 
-/// Seconds after a limit's reset until a held prompt is sent.
-pub fn hold_margin() -> f64 {
-    std::env::var("SHELLRUNNER_HOLD_MARGIN")
-        .ok()
-        .filter(|_| cfg!(debug_assertions))
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(15.0)
-}
-
 /// Seconds without anything to do after which a background process ends itself.
 pub fn idle_secs() -> u64 {
     std::env::var("SHELLRUNNER_IDLE_SECS")

@@ -11,7 +11,8 @@ const visible = () => page().locator("[data-stage][data-visible]");
 const tabs = () => visible().getByRole("tab");
 const dialog = () => page().locator("[data-dialog]");
 const accounts = () => page().locator("[data-account]");
-const settingsTab = async (name: string) => dialog().getByRole("tab", { name }).click();
+/** Scrolls the one settings page to a section. */
+const settingsTab = async (name: string) => dialog().locator(`[data-settings=${name.toLowerCase()}]`).scrollIntoViewIfNeeded();
 
 /** Opens a workspace and returns its terminal once it has the focus. */
 async function newWorkspace(): Promise<string> {
@@ -245,21 +246,6 @@ test("a workspace says when it was worked in, and an old one steps back @extende
   await expect(items()).toHaveCount(count);
 });
 
-test("a prompt held for a limit says when it is sent", async () => {
-  const tab = await app.focused();
-  await expect(page().locator("[data-held]")).toHaveCount(0);
-  await expect(async () => {
-    await page().evaluate((t) => {
-      (window as any).__shellrunnerTest.state().tabs[t].held = Date.now() / 1000 + 3600;
-    }, tab);
-    await items().last().click({ button: "right" });
-    await page().keyboard.press("Escape");
-    await expect(page().locator("[data-held]")).toContainText("Prompt sent when the limit resets", { timeout: 1_000 });
-  }).toPass();
-  await expect(page().locator("[data-held]").getByRole("button", { name: "Send now" })).toBeVisible();
-  await expect(page().locator("[data-held]").getByRole("button", { name: "Cancel" })).toBeVisible();
-});
-
 test("another agent asking to close a terminal needs the user's answer", async () => {
   const tab = await app.focused();
   await expect(page().locator("[data-close-asked]")).toHaveCount(0);
@@ -486,14 +472,12 @@ test("another Codex account is added and logs in with its own folder", async () 
   await expect(accounts()).toHaveCount(shown + 1, { timeout: 30_000 });
 });
 
-test("the settings have five tabs and the agents tab shows what waits", async () => {
+test("the settings are one page without approvals", async () => {
   await page().getByRole("button", { name: "Settings" }).click();
-  for (const gone of ["Chef", "Workflow"]) await expect(dialog().getByRole("tab", { name: gone })).toHaveCount(0);
-  await expect(dialog().getByRole("tab")).toHaveCount(5);
-  await settingsTab("Agents");
-  await expect(dialog().locator("[data-approvals]")).toContainText("Nothing waits");
+  await expect(dialog().getByRole("tab")).toHaveCount(0);
+  for (const name of ["general", "accounts", "agents", "devices", "shortcuts"]) await expect(dialog().locator(`[data-settings=${name}]`)).toBeVisible();
+  await expect(dialog().locator("[data-approvals]")).toHaveCount(0);
   await expect(dialog().locator("[data-mcp]")).toContainText("Lean terminals");
-  await settingsTab("General");
   await expect(dialog()).toContainText("Advanced");
   await page().keyboard.press("Escape");
 });

@@ -20,10 +20,10 @@ fn has_pwsh() -> bool {
 }
 
 /// What only the user types, through the window or a paired phone.
-const TYPING: [&str; 3] = ["term.input", "term.send", "term.hold"];
+const TYPING: [&str; 2] = ["term.input", "term.send"];
 
 /// What a paired phone may do.
-const REMOTE: [&str; 39] = [
+const REMOTE: [&str; 38] = [
     "hello",
     "state",
     "term.attach",
@@ -62,7 +62,6 @@ const REMOTE: [&str; 39] = [
     "peer.task",
     "peer.helper",
     "peer.helper_result",
-    "approvals.decide",
 ];
 
 fn text<'a>(p: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -306,12 +305,8 @@ impl Core {
                     "busy": term.is_some_and(|x| x.busy()),
                     "waiting": term.is_some_and(|x| x.waiting),
                     "account": t.account,
-                    "level": t.grant.as_ref().map(|g| g.level),
-                    "running": t.grant.as_ref().map(|g| g.running),
-                    "task": t.grant.as_ref().map(|g| g.task.as_str()),
                     "taskId": self.task_tab(id).map(|t| t.id.as_str()),
                     "switching": term.and_then(|x| x.handover.as_ref()?.switching_to()).map(|a| self.settings.name_of(a)),
-                    "held": term.and_then(|x| x.held),
                     "closeAsked": self.close_asked.get(id).map(|(at, _)| at),
                     "closeWith": self.close_batch(id),
                     "sleepAsked": term.and_then(|x| x.sleep_asked),
@@ -395,8 +390,6 @@ impl Core {
                 "mainAccount": self.settings.main_account,
                 "reserve": self.settings.reserve,
             },
-            "approvals": self.approvals_state(),
-            "record": self.record_state(),
             "tasks": self.tasks_state(),
             "home": self.home,
         })
@@ -525,7 +518,6 @@ impl Core {
         };
         if let Some(term) = out["tab"].as_str().and_then(|t| self.terms.get_mut(t)) {
             term.write(&line);
-            term.said.delivered(true);
             term.enters.push(bus::now() + 0.2);
         }
         out["account"] = json!(id);
@@ -835,18 +827,9 @@ impl Core {
                     return ok;
                 }
                 let now = bus::now();
-                if user && data == "\r" && self.hold_enter(tab, now, false) {
-                    return ok;
-                }
                 let term = self.terms.get_mut(tab).ok_or("There is no such terminal")?;
                 if user {
                     term.input.typed(data, now);
-                    if term.status != "asking" {
-                        term.said.keys(data, now);
-                    }
-                    if data.ends_with('\x03') {
-                        self.cancel_held(tab);
-                    }
                     if data == "\r"
                         || data == "\x1b"
                         || data.starts_with(|c: char| c.is_ascii_digit())
@@ -901,15 +884,6 @@ impl Core {
                 }
                 ok
             }
-            "term.hold" => {
-                let tab = text(p, "tab")?;
-                if p["send"].as_bool() == Some(true) {
-                    self.send_held(tab, false);
-                } else {
-                    self.cancel_held(tab);
-                }
-                ok
-            }
             "term.send" => {
                 let tab = text(p, "tab")?;
                 let line = text(p, "text")?;
@@ -919,21 +893,9 @@ impl Core {
                 }
                 let now = bus::now();
                 let written = line.replace("\r\n", "\n").replace('\n', "\x1b\r");
-                let held = self.hold_enter(tab, now, true);
-                let Some(term) = self.terms.get_mut(tab) else {
-                    return ok;
-                };
                 term.write(&written);
-                term.said.keys(&written, now);
-                if held {
-                    if let Some(term) = self.terms.get_mut(tab) {
-                        term.input.typed(&written, now);
-                    }
-                } else if let Some(term) = self.terms.get_mut(tab) {
-                    term.input.typed("\r", now);
-                    term.said.keys("\r", now);
-                    term.enters.push(now + 0.3);
-                }
+                term.input.typed("\r", now);
+                term.enters.push(now + 0.3);
                 self.answered(tab);
                 self.seen(tab);
                 self.worked(tab, now);
@@ -962,13 +924,7 @@ impl Core {
                 self.peers_dirty = true;
                 ok
             }
-            "agents.level" | "approvals.decide" => {
-                self.window_request(client, method, p)
-            }
             "agents.subscribe" => Err("Subscriptions are gone: nobody waits for another agent. The state of a task is in the task list.".into()),
-            "approvals.gate" | "approvals.request" | "approvals.list" | "approvals.confirm"
-            | "approvals.deny" | "approvals.prompt" | "approvals.wait" | "approvals.blocked"
-            | "approvals.pass" => self.agent_approvals(client, method, p),
             "mcp.lean" => {
                 self.settings.lean_mcp = flag(p, "on");
                 self.save_settings();

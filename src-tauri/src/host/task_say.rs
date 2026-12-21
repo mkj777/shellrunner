@@ -54,7 +54,7 @@ impl Narrow {
 /// One task as the sentences need it, without ids or folders but its own key.
 fn brief(t: &Task, now: f64) -> Value {
     json!({"key": t.id, "title": t.title, "project": t.short_project(), "state": t.state,
-        "release": t.release, "model": t.model, "question": t.question, "result": t.result,
+        "model": t.model, "question": t.question, "result": t.result,
         "link": t.pull_request.as_ref().and_then(|pr| pr["url"].as_str()), "note": t.note,
         "follows": t.follows, "started": t.agent.is_some(), "changed": t.changed,
         "minutes": ((now - t.at) / 60.0).max(0.0) as u64, "heard": t.told})
@@ -107,7 +107,6 @@ fn asked(t: &Value, max: usize) -> String {
         .filter_map(|o| o.as_str().map(|o| clip(o, 40)))
         .collect();
     match (q["kind"].as_str(), options.as_slice()) {
-        (Some("approval"), _) => format!("{said} Read it with approvals."),
         (_, []) => said,
         (_, [one]) => format!("{said} The option is {one}."),
         (_, [first @ .., last]) => {
@@ -123,16 +122,6 @@ fn model(t: &Value) -> String {
         .unwrap_or_default()
 }
 
-fn listed(list: &Value) -> String {
-    let words: Vec<&str> = list
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .collect();
-    words.join(" ")
-}
-
 /// One task in one or two sentences.
 fn line(t: &Value) -> String {
     let what = place(t);
@@ -141,15 +130,11 @@ fn line(t: &Value) -> String {
         NEEDS_YOU => format!("{what} needs you: {}", asked(t, 160)),
         DONE => {
             let summary = t["result"]["summary"].as_str().unwrap_or("");
-            let notes = ended(clip(&listed(&t["result"]["notes"]), 110));
-            format!(
-                "{what} is done. {} {notes} {note}",
-                ended(clip(summary, 220))
-            )
+            format!("{what} is done. {} {note}", ended(clip(summary, 220)))
         }
         STOPPED => format!("{what} was stopped. {note}"),
         CHECKING => format!("{what} waits for its checks and review."),
-        _ if t["started"] != true => format!("{what} waits for room in an account."),
+        _ if t["started"] != true => format!("{what} is starting."),
         _ => format!(
             "{what} is being worked on by {}, handed out {} minutes ago.",
             model(t),
@@ -179,8 +164,6 @@ fn whole(t: &Value) -> String {
         "It was checked like this: ",
         &word(&t["result"]["verified"]),
     );
-    add("", &listed(&t["result"]["notes"]));
-    add("The review also noted: ", &listed(&t["result"]["minor"]));
     add("It follows ", &word(&t["follows"]));
     add("", &word(&t["note"]));
     if let Some(link) = t["link"].as_str() {
@@ -190,7 +173,7 @@ fn whole(t: &Value) -> String {
 }
 
 /// The sentences, and the finished tasks among them that count as heard now.
-fn say(tasks: &[Value], narrow: &Narrow, approvals: usize) -> (String, Vec<String>) {
+fn say(tasks: &[Value], narrow: &Narrow) -> (String, Vec<String>) {
     if narrow.task.is_some() {
         let said: Vec<String> = tasks.iter().take(3).map(whole).collect();
         return match said.is_empty() {
@@ -271,11 +254,6 @@ fn say(tasks: &[Value], narrow: &Narrow, approvals: usize) -> (String, Vec<Strin
     if left > 0 {
         said.push(format!("And {left} more; ask about one project or task."));
     }
-    if approvals > 0 {
-        said.push(format!(
-            "Approvals waiting for your yes: {approvals}. Read them with approvals."
-        ));
-    }
     (said.join("\n"), heard)
 }
 
@@ -343,8 +321,7 @@ impl Core {
         if narrow.task.is_some() {
             all.reverse();
         }
-        let approvals = self.open_approvals().count();
-        let (said, heard) = say(&all, &narrow, approvals);
+        let (said, heard) = say(&all, &narrow);
         for key in &heard {
             if key.starts_with('@') {
                 self.tasks.told_elsewhere.push(key.clone());
@@ -392,15 +369,14 @@ mod tests {
             "project": "some-rather-long-project-name", "state": state, "model": "sonnet",
             "started": true, "minutes": 12, "changed": n, "note": long,
             "question": {"text": long, "options": [long, long, long], "kind": "question"},
-            "result": {"summary": long, "decided": long, "verified": long, "notes": [long],
-                "minor": [long]}})
+            "result": {"summary": long, "decided": long, "verified": long}})
     }
 
     #[test]
     fn ten_tasks_are_said_in_full_and_stay_small() {
         let states = [NEEDS_YOU, DONE, STOPPED, WORKING, CHECKING];
         let tasks: Vec<Value> = (0..10).map(|n| task(n, states[n % 5])).collect();
-        let (said, heard) = say(&tasks, &Narrow::default(), 2);
+        let (said, heard) = say(&tasks, &Narrow::default());
         for n in 0..10 {
             assert!(said.contains(&format!("title {n:02}")), "{n}: {said}");
         }
@@ -417,15 +393,15 @@ mod tests {
     fn what_was_heard_is_not_new_and_what_does_not_fit_stays_new() {
         let mut done = task(1, DONE);
         done["heard"] = json!(true);
-        let (said, heard) = say(&[done.clone()], &Narrow::default(), 0);
+        let (said, heard) = say(&[done.clone()], &Narrow::default());
         assert_eq!(said, "Nothing needs you, nothing is new and nothing runs.");
         assert!(heard.is_empty());
         let narrow = Narrow::of(&json!({"project": "some-rather-long-project-name"}));
-        let (said, heard) = say(&[done], &narrow, 0);
+        let (said, heard) = say(&[done], &narrow);
         assert!(said.contains("Finished:") && heard.is_empty(), "{said}");
 
         let many: Vec<Value> = (0..40).map(|n| task(n, DONE)).collect();
-        let (said, heard) = say(&many, &Narrow::default(), 0);
+        let (said, heard) = say(&many, &Narrow::default());
         assert!(said.contains("more; ask about"), "{said}");
         assert!(heard.len() < 40 && heard.contains(&"T39".to_string()));
     }
@@ -435,7 +411,7 @@ mod tests {
         let mut t = task(3, DONE);
         t["link"] = json!("https://github.com/o/r/pull/3");
         let narrow = Narrow::of(&json!({"task": "T3"}));
-        let (said, _) = say(&[t], &narrow, 0);
+        let (said, _) = say(&[t], &narrow);
         for part in ["decided", "checked", "https://github.com/o/r/pull/3"] {
             assert!(said.contains(part), "{part}: {said}");
         }

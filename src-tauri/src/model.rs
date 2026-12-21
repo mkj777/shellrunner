@@ -43,38 +43,9 @@ pub struct Tab {
     pub used: Option<f64>,
     /// The workspace of the agent that started this one with `start_agent`.
     pub started_by: Option<String>,
-    /// Whether an agent started the one here, from layouts that did not note which.
-    #[serde(alias = "by_chef")]
-    pub started: bool,
-    /// The level of the agent here, if another agent or a task started it.
-    pub grant: Option<Grant>,
-    /// The level of an agent that ended here, for when it comes back.
-    pub last_level: Option<u8>,
-}
-
-/// The level of an agent that another agent or a task started.
-#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
-#[serde(default)]
-pub struct Grant {
-    /// 1 read or 2 build.
-    pub level: u8,
-    /// What the running session was started with.
-    pub running: u8,
-    /// `owner/repo`, or the folder of a project that is not on GitHub.
-    pub project: String,
-    pub task: String,
-    pub at: f64,
 }
 
 impl Tab {
-    /// The level of an agent that another agent or a task started; none for a session the user
-    /// opened. Any trace of the start counts, and without a noted level it is Build.
-    pub fn held_level(&self) -> Option<u8> {
-        let noted = self.grant.as_ref().map(|g| g.level).or(self.last_level);
-        let started = self.started || self.started_by.is_some();
-        noted.or(started.then_some(crate::levels::BUILD))
-    }
-
     /// Notes work at `now`, to the minute; says whether that moved the time.
     pub fn touch(&mut self, now: f64) -> bool {
         let moved = self.used.is_none_or(|used| now - used >= 60.0);
@@ -565,48 +536,6 @@ mod tests {
             cwd: cwd.into(),
             ..Default::default()
         }
-    }
-
-    #[test]
-    fn an_agent_that_was_started_has_a_level_and_a_session_of_the_user_has_none() {
-        let level = |t: Tab| t.held_level();
-        let by = || Some("chat".to_string());
-        assert_eq!(level(Tab::default()), None);
-        let started = || Tab {
-            started_by: by(),
-            ..Tab::default()
-        };
-        assert_eq!(level(started()), Some(2));
-        let last_level = Some(1);
-        assert_eq!(
-            level(Tab {
-                last_level,
-                ..started()
-            }),
-            Some(1)
-        );
-        let grant = Some(Grant {
-            level: 1,
-            ..Grant::default()
-        });
-        assert_eq!(
-            level(Tab {
-                grant,
-                last_level: Some(2),
-                ..started()
-            }),
-            Some(1)
-        );
-        let started = true;
-        assert_eq!(
-            level(Tab {
-                started,
-                ..Tab::default()
-            }),
-            Some(2)
-        );
-        let former: Tab = serde_json::from_str(r#"{"by_chef": true}"#).unwrap();
-        assert_eq!(level(former), Some(2));
     }
 
     #[test]

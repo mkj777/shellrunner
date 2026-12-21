@@ -1,5 +1,4 @@
 mod agents;
-mod approvals;
 mod asleep;
 mod brief;
 mod chats;
@@ -7,13 +6,10 @@ mod desktop;
 mod github;
 mod group;
 mod handoff;
-mod hold;
 mod inbox;
-mod merges;
 mod others;
 mod peers;
 pub(crate) use peers::system_name;
-mod permissions;
 mod remote;
 mod requests;
 mod rights;
@@ -21,7 +17,6 @@ mod server;
 mod sync;
 mod task_close;
 mod task_helper;
-mod task_release;
 mod task_say;
 mod task_steer;
 pub(crate) mod tasks;
@@ -102,7 +97,6 @@ struct Term {
     /// The end of the output the screen has seen.
     tail: Vec<u8>,
     input: Input,
-    said: crate::said::Said,
     ready: bool,
     spinner: bool,
     claude_title: bool,
@@ -118,8 +112,6 @@ struct Term {
     typed: Vec<(f64, String)>,
     /// Slash commands to type once the running turn has ended.
     later: Vec<String>,
-    /// Until when a prompt waits for the limit to end.
-    held: Option<f64>,
     sleep_asked: Option<f64>,
     handover: Option<agents::Handover>,
     /// The client that gave the terminal its size.
@@ -136,7 +128,6 @@ impl Term {
             screen: Screen::local(COLS, ROWS),
             tail: Vec::new(),
             input: Input::default(),
-            said: Default::default(),
             ready: false,
             spinner: false,
             claude_title: false,
@@ -150,7 +141,6 @@ impl Term {
             enters: Vec::new(),
             typed: Vec::new(),
             later: Vec::new(),
-            held: None,
             sleep_asked: None,
             handover: None,
             driver: None,
@@ -211,13 +201,7 @@ pub struct Core {
     quit_all: bool,
     since: f64,
     idle_since: Option<Instant>,
-    /// Recent answers of the gate: agent, tool call, command, answer.
-    gated: Vec<(String, String, String, Value)>,
-    record_book: Vec<rights::Entry>,
-    approvals: approvals::Book,
     tasks: tasks::Book,
-    /// The hooks that wait at permission dialogs, by approval.
-    waiting: std::collections::HashMap<String, permissions::Waiting>,
     /// When messages were last handed to a Claude's inbox socket, by terminal.
     posted: HashMap<String, f64>,
     /// When agents wrote to each other, by sender and receiver.
@@ -286,11 +270,7 @@ impl Core {
             quit_all: false,
             since: bus::now(),
             idle_since: None,
-            gated: Vec::new(),
-            record_book: Core::read_record(),
-            approvals: approvals::Book::load(),
             tasks: tasks::Book::load(),
-            waiting: Default::default(),
             posted: HashMap::new(),
             sent: HashMap::new(),
             held: HashMap::new(),
@@ -609,11 +589,6 @@ impl Core {
     }
 
     fn sync_names(&self) {
-        for (tab, t) in &self.layout.tabs {
-            if t.held_level().is_some() {
-                let _ = self.bus.set_gate(tab, true);
-            }
-        }
         let mut names = HashMap::new();
         for w in &self.layout.workspaces {
             let workspace = self.layout.workspace_name(w, &self.home);
@@ -627,7 +602,6 @@ impl Core {
                         workspace: workspace.clone(),
                         tab: self.layout.label(&tab, &self.home),
                         cwd: t.cwd.clone(),
-                        level: t.grant.as_ref().map(|g| g.running).or(t.held_level()),
                     },
                 );
             }
@@ -658,11 +632,8 @@ impl Core {
     fn drop_tab(&mut self, id: &str) {
         self.close_asked.remove(id);
         self.keep_conversation(id);
-        self.forget_level(id);
-        self.drop_approvals_of(id);
         self.task_agent_gone(id);
         self.layout.remove_tab(id, &self.home);
-        let _ = self.bus.set_gate(id, false);
         self.forget_term(id);
         self.changed();
     }
@@ -965,7 +936,6 @@ impl Core {
                 if free && term.input.ready(now, empty).is_some() {
                     if let Some(line) = term.input.take(now, boxed) {
                         term.write(&line);
-                        term.said.delivered(false);
                     }
                 }
             }
@@ -975,7 +945,6 @@ impl Core {
             .enter_due(now, term.screen.input_empty().is_some())
         {
             term.write("\r");
-            term.said.entered();
         }
         let mut gap = 0.0;
         let ready: Vec<String> = term
@@ -987,7 +956,6 @@ impl Core {
         term.typed.retain(|(at, _)| *at > now);
         for text in ready {
             term.write(&text);
-            term.said.delivered(true);
             gap += 0.5;
             term.enters.push(now + gap);
         }
@@ -995,7 +963,6 @@ impl Core {
         term.enters.retain(|at| *at > now);
         for _ in 0..due {
             term.write("\r");
-            term.said.entered();
         }
     }
 
@@ -1008,8 +975,6 @@ impl Core {
             Some("terminals are running")
         } else if !self.asleep.is_empty() {
             Some("agents are asleep and can be messaged")
-        } else if self.watches_pull_requests() {
-            Some("a task waits for its pull request")
         } else if self.settings.remote {
             Some("remote control is on")
         } else if !self.devices.group.me.is_empty() {
@@ -1038,7 +1003,6 @@ impl Core {
         let tabs: Vec<String> = self.terms.keys().cloned().collect();
         for tab in &tabs {
             self.type_queued(tab, now);
-            self.release_held(tab, now);
             self.step_handover(tab, now);
             if self
                 .terms
@@ -1050,17 +1014,10 @@ impl Core {
         }
         self.bus_events();
         self.deliver_held();
-        if self.ticks.is_multiple_of(10) {
-            self.expire_prompts();
-        }
         if self.ticks.is_multiple_of(5) {
             self.close_finished_tasks();
         }
-        if self.ticks.is_multiple_of(10) {
-            self.watch_pull_requests();
-        }
         if self.ticks.is_multiple_of(50) {
-            self.start_waiting_tasks();
             self.deliver_helper_results();
             self.watch_helpers();
         }
