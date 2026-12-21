@@ -215,18 +215,46 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
 
 ## Who decides
 
-shellrunner decides no tool call. Every agent it starts runs with `--permission-mode auto`, also
+shellrunner decides no tool call and has no rules of its own: Claude Code decides, and when it holds
+a call the user can answer from shellrunner (below). Every agent it starts runs with `--permission-mode auto`, also
 after a resume or takeover (`chosen_flags`, for a pane with `starter` or `task`); what
 it may do comes from Claude Code's auto mode and the `settings.json` of its account, how it works
 from the CLAUDE.md of its repository, and the user merges every pull request. The account hooks
-(`install.rs`) are `SessionStart`, `UserPromptSubmit`, `Notification`, `Stop`, `StopFailure` and
-`SessionEnd`, and they only report state. An update takes shellrunner's `PreToolUse`,
-`PermissionRequest` and `PermissionDenied` hooks of earlier versions out of every account's
-`settings.json` (`merge_hooks`); a session that still calls one gets no answer, and `agent gate`
-ends at once. There is no approvals list, no level, no gate and no record: `approvals.json` and
+(`install.rs`) `SessionStart`, `UserPromptSubmit`, `Notification`, `Stop`, `StopFailure` and
+`SessionEnd` only report state; `PreToolUse`, `PermissionRequest` and `PermissionDenied` pass on the
+user's answer to a held call and say nothing without one. There is no level, no gate and no record,
+`agent gate` ends at once, and no agent can ask for an approval: `approvals.json` and
 `chef-record.json` of earlier versions stay on disk unread. There is no chef session (prd-4.md
 US-099).
 
+- **Held calls** (`host/calls.rs`, `held_call` in `agent_cli.rs`): a call that waits for the user is
+  an entry in the state under `calls`, with tool, whole input, folder, the reason of the block and
+  what the agent says it is for. The host keeps them in memory only, so nothing on disk says yes; a
+  hook that a restarted host does not know reports its call again. `calls.decide` takes one id and a
+  yes or no, from the window or a paired phone that has proven itself (`decides`), never from a
+  terminal, the helper, the desktop app or another computer of the group. `group.invite` and
+  `group.join` are bound the same way, as whoever pairs a device could say yes with it. The window
+  shows the calls of its own computer, the phone those of all computers that are online.
+  - **A permission prompt** (`PermissionRequest`): Claude Code runs the hook beside its dialog and the
+    agent waits. The hook asks the host every second (`calls.wait`) and prints `allow` or `deny`; the
+    call then runs on without another step of the model. Whoever answers first decides: the entry goes
+    when the hook has not asked for 10 seconds or two looks in a row find the input box instead of a
+    question. `AskUserQuestion` and `ExitPlanMode` need the answers themselves and are left out.
+  - **A block by auto mode** (`PermissionDenied`, `asyncRewake`): the agent gets the denial at once and
+    works on; the hook waits beside it. After a yes it ends with code 2, which wakes the agent with the
+    tool, input and folder to repeat. `PreToolUse` then lets exactly that call through once: the same
+    tool, input (keys sorted; for a shell without `description` and `timeout`) and folder in the same
+    session. Any other call is Claude Code's to check. That hook runs before every tool, so it only asks
+    the host while `bus/pass/<terminal>` exists; the file grants nothing. After a no the same call is not
+    listed again in that session. If the hook is gone (a resume, a takeover), the answer goes as a
+    message. Not offered: denials without a verdict and data exfiltration, which auto mode holds even
+    when the user asks.
+  - **Limits:** a call over 20,000 characters is cut and can only be allowed in the terminal; characters
+    that do not show are written out, and the answer buttons stand below the whole call. An agent that
+    runs the helper itself can report a block with a made-up reason; the yes still covers only the call
+    shown. Claude Code can still ask in the terminal after a yes to a
+    dangerous `rm`, and runs no hook for the sandbox's network prompt. A session started before the
+    hooks were added has to be started anew. Codex and OpenCode have no such list.
 - **Who a caller is** (`host/rights.rs`): the host decides it from the processes at the other end
   of its pipe, never from its parameters. A terminal is the one whose shell is a parent; the window
   is a connection outside any terminal whose program file equals the host's own and is not the
@@ -392,7 +420,9 @@ connects with Network.framework: App Transport Security refuses `URLSession` a p
 to a Tailscale address. It opens one chat per computer, as a host follows one per client, and drops
 a link that was silent for 8 seconds.
 
-The state of a computer may still carry `approvals`, `record` or `chef` from an earlier version; the app ignores them.
+While a computer that is online has held calls (`calls` in its state, see "Who decides"), a banner under
+the header opens them; an entry that does not carry everything the app shows is left out. The state may
+still carry `approvals`, `record` or `chef` from an earlier version; the app ignores them.
 
 Not there yet: the computers have no method that takes a phone's push address and notification key,
 so no notification is sent and the app does not ask for permission; it comes with the relay.
@@ -430,7 +460,8 @@ Debug builds take these variables for tests: `SHELLRUNNER_DATA`, `SHELLRUNNER_HO
 `.github/workflows/claude-review.yml` reviews a pull request once, with the official
 `anthropics/claude-code-action` (pinned by SHA). It needs nothing else of this repository and can be
 copied to another one as it is. Agents open their pull request as a draft; marking it ready for
-review starts the job `review` (`claude-opus-5-6`, effort `medium`). It is skipped when a review of
+review starts the job `review` (`claude-opus-5-6`, effort `medium`), and so does opening a pull
+request directly as ready. It is skipped for a draft, when a review of
 the bot with the marker `<!-- claude-review -->` exists already, for pull requests from forks and of
 bots, and without the secret `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`). The model reads the
 repository and runs `git diff`, `git log` and `git show`; a fixed step publishes its findings as
@@ -462,7 +493,8 @@ summary of the job `review` shows the findings, that of `push` the same text as 
 for this repository only with `Contents: read and write` and nothing else; as no token can be
 kept off the default branch by its own rights, the default branch needs a rule that requires pull
 requests and does not let the token's owner bypass it. Its push runs the required checks of
-`ci.yml` but no review, as the review starts only on `ready_for_review`. There is no further review, no
+`ci.yml` but no review, as the review starts only on `opened` and
+`ready_for_review`, never on a push. There is no further review, no
 round limit and nothing merges: the user merges. `.github/scripts/fixer.test.sh` tests the scripts
 against a local remote and runs in the job `review-scripts` of `ci.yml`.
 
@@ -518,8 +550,8 @@ when the iPhone app did not change (see above).
 
 `.github/workflows/ci.yml` starts with a `plan` job. On a PR it reads the changed files and the
 labels: a change of only `*.md` or `docs/` runs nothing heavy. Every push to a PR runs one fast job,
-`check (windows-latest)`: typecheck, `cargo fmt --check`, clippy and
-`cargo test --lib --bins`, with caches, and the script tests of `scripts/`. On every PR (also one of only docs) its step `Decisions are kept` runs `scripts/decisions.mjs` against the merge result GitHub builds: it fails and names the lines when a line of `docs/decisions.md` of the base branch is missing, apart from `[superseded YYYY-MM-DD] ` put after `- `, and it warns when `src` or `src-tauri` changed and `docs/decisions.md` did not; a new push cancels the older run. If a file in `src-tauri` (other than `*.md`) or `ci.yml` itself changed, the job `rust` runs all core `cargo test` on Windows and macOS next to it (and clippy on macOS), unless the full run does so anyway. If a file of the window, the host or the e2e tests changed (`src`, `src-tauri`, `e2e`, the package and build files, `ci.yml`), the job `e2e` runs `pnpm e2e` on Windows next to them (`pnpm e2e:full` with the extended tier). The full run (job `full`
+`check (windows-latest)`, which calls `scripts/check.sh`, the same command as locally: typecheck, `cargo fmt --check`, clippy,
+`cargo test --lib --bins`, the script tests of `scripts/`, and actionlint with shellcheck over the workflows. The script downloads both linters in a pinned version with a pinned checksum into `~/.cache/shellrunner-check`, runs its parts side by side and stops with exit status 2 when a tool is missing. On every PR (also one of only docs, then alone with `--decisions`) it runs `scripts/decisions.mjs` against the merge result GitHub builds (locally against the commit where the branch left `origin/main`): it fails and names the lines when a line of `docs/decisions.md` of the base branch is missing, apart from `[superseded YYYY-MM-DD] ` put after `- `, and it warns when `src` or `src-tauri` changed and `docs/decisions.md` did not; a new push cancels the older run. If a file in `src-tauri` (other than `*.md`) or `ci.yml` itself changed, the job `rust` runs all core `cargo test` on Windows and macOS next to it (and clippy on macOS), unless the full run does so anyway. If a file of the window, the host or the e2e tests changed (`src`, `src-tauri`, `e2e`, the package and build files, `ci.yml`), the job `e2e` runs `pnpm e2e` on Windows next to them (`pnpm e2e:full` with the extended tier). The full run (job `full`
 on Windows and macOS: all core `cargo test`, the frontend `pnpm build`, clippy on macOS only, since `check (windows-latest)` of the same run already covers typecheck, fmt and clippy there; no `tauri build`, the tag builds the release apps) starts only for
 a branch `release/*`, with the label `release` or `full-ci`, or by `workflow_dispatch`. The full run covers the core tier only; the extended tier joins it only with the label `full-ci` or by `workflow_dispatch`. After a merge to `main` the same jobs as on a PR with code changes run once more; only these runs save the Rust caches of `ci.yml`, which the PRs then restore (`save-if`), and `rust` and `full` share one (`shared-key: tests`). `rust` and `full` run the Rust tests with `cargo nextest`, so the test files run in parallel. The iOS checks in `ios.yml` run on a PR that changes `ios/` or `ios.yml`, and by `workflow_dispatch`. Two checks are required: `check (windows-latest)` and `check (macos-latest)`, which follows `rust` on both systems, `e2e` and the full run (green at once when neither was needed, red when one of them or `plan` fails, so a release PR cannot merge on a failed full run). Tests that fail without a code change do not belong in the fast job.
 

@@ -101,6 +101,80 @@ fn notification_asks(data: &Value) -> Option<&'static str> {
     (kind == "permission_prompt").then_some("unknown")
 }
 
+/// The seconds Claude Code gives a hook that waits for the user.
+pub const ANSWER_TIMEOUT: u64 = 7 * 86_400;
+/// The seconds such a hook goes on without an answer of the host.
+const SILENCE: u32 = 300;
+
+/// Puts a call before the user with `method` and waits; none once nothing is left to wait for.
+fn users_answer(method: &str, call: &Value) -> Option<Value> {
+    let mut id = ask_host(method, call.clone()).ok()?["id"].clone();
+    let started = std::time::Instant::now();
+    let mut silent = 0;
+    while started.elapsed().as_secs() < ANSWER_TIMEOUT - 60 && silent < SILENCE && id.is_string() {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let Ok(answer) = ask_host("calls.wait", json!({"pane": call["pane"], "id": id})) else {
+            silent += 1;
+            continue;
+        };
+        silent = 0;
+        match answer["decision"].as_str() {
+            Some("waiting") => {}
+            Some("allow" | "deny") => return Some(answer),
+            // A host that was started since then does not know the call yet.
+            Some("unknown") => match ask_host(method, call.clone()) {
+                Ok(again) => id = again["id"].clone(),
+                Err(_) => silent += 1,
+            },
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// The hooks around a call Claude Code holds. Without the user's answer they say nothing, and
+/// Claude Code decides as if they were not there.
+fn held_call(event: &str, data: &Value, pane: &str) -> i32 {
+    let call = json!({"pane": pane, "session": data["session_id"], "cwd": data["cwd"],
+        "tool": data["tool_name"], "input": data["tool_input"], "reason": data["reason"]});
+    let out = match event {
+        "PreToolUse" => ask_host("calls.pass", call)
+            .ok()
+            .filter(|a| a["allow"] == true)
+            .map(|_| {
+                json!({"hookEventName": event, "permissionDecision": "allow",
+                    "permissionDecisionReason": "The user said yes to this call in shellrunner."})
+            }),
+        "PermissionDenied" => {
+            let Some(answer) = users_answer("calls.blocked", &call) else {
+                return 0;
+            };
+            eprintln!("{}", answer["text"].as_str().unwrap_or(""));
+            return 2;
+        }
+        // These two need the answers themselves, not a yes.
+        _ if matches!(
+            data["tool_name"].as_str(),
+            Some("AskUserQuestion" | "ExitPlanMode")
+        ) =>
+        {
+            None
+        }
+        _ => users_answer("calls.prompt", &call).map(|answer| {
+            let decision = if answer["decision"] == "allow" {
+                json!({"behavior": "allow"})
+            } else {
+                json!({"behavior": "deny", "message": answer["text"]})
+            };
+            json!({"hookEventName": event, "decision": decision})
+        }),
+    };
+    if let Some(out) = out {
+        println!("{}", json!({"hookSpecificOutput": out}));
+    }
+    0
+}
+
 fn hook() -> i32 {
     let mut input = String::new();
     if std::io::stdin().read_to_string(&mut input).is_err() {
@@ -111,14 +185,18 @@ fn hook() -> i32 {
     };
     let Some((bus, pane)) = here() else { return 0 };
     let event = data["hook_event_name"].as_str().unwrap_or("");
-    if matches!(
-        event,
-        "PreToolUse" | "PermissionRequest" | "PermissionDenied"
-    ) {
+    // This one runs before every tool, so it ends at once unless the user let a call through.
+    if event == "PreToolUse" && !bus.pass_path(&pane).exists() {
         return 0;
     }
     if bus.nested_claude(&pane, &bus::ancestors()) == Some(true) {
         return 0;
+    }
+    if matches!(
+        event,
+        "PreToolUse" | "PermissionRequest" | "PermissionDenied"
+    ) {
+        return held_call(event, &data, &pane);
     }
     let mut st = bus.pane(&pane).unwrap_or_default();
     let before_status = st.status.clone();
@@ -247,7 +325,9 @@ codex_start you can give a task to a Codex agent (OpenAI), for example to genera
 its result. The user's computers can form a group: list_agents then also names the other computers \
 and their agents with computer and operating system, and you can message them and read their \
 transcripts like the ones here. A Mac can build and test macOS and iOS apps: if your work needs \
-that and an agent runs on a Mac, you are free to ask it to build and test for you.";
+that and an agent runs on a Mac, you are free to ask it to build and test for you. \
+What auto mode blocks is shown to the user in shellrunner by itself: do not work around it, you are \
+told when the user said yes to make that call again.";
 
 const START_AGENT: &str = " With start_agent you open a new Claude session yourself, here or on \
 another computer, and give it its task.";
@@ -264,7 +344,9 @@ Work on its branch and hand your result back once with finish_task. When your ac
 usage limit, shellrunner resumes this session on another account by itself.";
 
 const TASK_INSTRUCTIONS: &str = "You work on one task for the user in shellrunner. When your \
-account reaches its usage limit, shellrunner resumes this session on another account by itself.";
+account reaches its usage limit, shellrunner resumes this session on another account by itself. \
+What auto mode blocks is shown to the user in shellrunner by itself: do not work around it, you are \
+told when the user said yes to make that call again.";
 
 const DESKTOP: &str = "claude-desktop";
 

@@ -30,6 +30,7 @@ import { Tip } from "../../ui/Tooltip";
 import { isMac } from "../../infra/platform";
 import { SleepSwitch } from "./SleepSwitch";
 import { syncBrowsers } from "../browser/BrowserView";
+import { CallsBar } from "../calls/CallsDialog";
 import { listMenu, workspaceMenu } from "../workspaces/menus";
 import { AccountLimits } from "./AccountLimits";
 import { TaskList } from "./TaskList";
@@ -357,6 +358,7 @@ export function Sidebar() {
       <TaskList />
       <WorkspaceList />
       <Detached />
+      <CallsBar />
       <UpdateBar />
       <div data-sidebar-bar className="flex h-titlebar shrink-0 items-center gap-1 border-t border-line px-2">
         <IconButton label="Settings" icon={Settings} tipSide="top" onClick={() => openSettings()} />

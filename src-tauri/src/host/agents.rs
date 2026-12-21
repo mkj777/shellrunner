@@ -268,6 +268,7 @@ impl Core {
                 if let Some(t) = self.layout.tabs.get_mut(&tab) {
                     t.agent = None;
                 }
+                self.drop_calls(&tab);
                 self.changed();
             }
             let Some(mut pane) = pane else { continue };
@@ -443,6 +444,7 @@ impl Core {
                 }
             }
         }
+        self.unhook_calls(tab);
         let held = match agent.kind.as_str() {
             "claude" => self.light_args(tab),
             _ => Ok(Vec::new()),
@@ -1017,6 +1019,7 @@ impl Core {
             let prompt = format!(
                 "[shellrunner] This session continues on {to_name}: {reason}.{note} Pick up the task where it stopped."
             );
+            self.unhook_calls(tab);
             let mut argv = vec!["claude".to_string(), "--resume".into(), session];
             argv.extend(chosen_flags(&pane));
             match self.light_args(tab) {

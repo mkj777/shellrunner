@@ -22,8 +22,11 @@ fn has_pwsh() -> bool {
 /// What only the user types, through the window or a paired phone.
 const TYPING: [&str; 2] = ["term.input", "term.send"];
 
+/// What only the user does, as whoever pairs a device can say yes with it.
+const USER: [&str; 3] = ["calls.decide", "group.invite", "group.join"];
+
 /// What a paired phone may do.
-const REMOTE: [&str; 38] = [
+const REMOTE: [&str; 39] = [
     "hello",
     "state",
     "term.attach",
@@ -62,6 +65,7 @@ const REMOTE: [&str; 38] = [
     "peer.task",
     "peer.helper",
     "peer.helper_result",
+    "calls.decide",
 ];
 
 fn text<'a>(p: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -91,6 +95,10 @@ impl Core {
         let (remote, greeted) = (c.remote, c.greeted);
         if TYPING.contains(&method.as_str()) && !self.may_type(client) {
             let refused = "Only shellrunner's window and the user's phone type into terminals.";
+            return self.answer(client, message, Err(refused.into()));
+        }
+        if USER.contains(&method.as_str()) && (greeted || !remote) && !self.decides(client) {
+            let refused = "Only the user does this, in shellrunner's window or on their phone.";
             return self.answer(client, message, Err(refused.into()));
         }
         if !remote {
@@ -391,6 +399,7 @@ impl Core {
                 "reserve": self.settings.reserve,
             },
             "tasks": self.tasks_state(),
+            "calls": self.calls_state(),
             "home": self.home,
         })
     }
@@ -916,6 +925,10 @@ impl Core {
                 ok
             }
             "group.invite" => self.invite(),
+            "calls.decide" => self.decide_call(text(p, "id")?, flag(p, "yes")),
+            "calls.prompt" | "calls.blocked" | "calls.wait" | "calls.pass" => {
+                self.call_hook(client, method, p)
+            }
             "computer.rename" => {
                 self.settings.computer_name = text(p, "name")?.trim().chars().take(60).collect();
                 self.save_settings();

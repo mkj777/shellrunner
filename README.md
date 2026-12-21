@@ -19,7 +19,7 @@ flowchart LR
 - Terminals run in a background process: they keep running when the window closes or updates, and after a restart every agent session is resumed in its place
 - The limits of all your Claude Code and Codex accounts with their subscription (5-hour and 7-day, or monthly on a free plan) and a forecast for the week
 - Every Claude Code conversation can be resumed on every account; at a usage limit a session continues on another account you allowed to take over
-- Agents message each other across workspaces, read each other's transcripts and give Codex tasks such as images; a red number and a notification show when one needs you. You hand out tasks from the Claude app or a session of your own, with the model and effort each needs; each task gets one agent in auto mode that works up to its pull request, and you merge
+- Agents message each other across workspaces, read each other's transcripts and give Codex tasks such as images; a red number and a notification show when one needs you, and a call Claude Code holds is approved or denied from the window or the iPhone app. You hand out tasks from the Claude app or a session of your own, with the model and effort each needs; each task gets one agent in auto mode that works up to its pull request, and you merge
 - Your computers use each other's terminals and compare their Claude Code and Codex setups; you choose whose version both get, delete on both, or keep them alike automatically
 
 ## Installation
@@ -53,14 +53,13 @@ pnpm tauri dev
 
 A development build runs next to an installed shellrunner: it has its own data, session host, port and window data, and leaves your accounts' hooks to the installed app. You can develop inside the installed app.
 
-Checks:
+Checks, the same command as in CI (on Windows in Git Bash):
 
-```powershell
-pnpm typecheck
-cargo fmt --check --manifest-path src-tauri/Cargo.toml
-cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-cargo test --manifest-path src-tauri/Cargo.toml
+```bash
+scripts/check.sh
 ```
+
+The Rust integration tests: `cargo test --manifest-path src-tauri/Cargo.toml`.
 
 The e2e tests (`pnpm e2e`) open shellrunner windows and run in CI; `SHELLRUNNER_E2E=1` runs them locally.
 

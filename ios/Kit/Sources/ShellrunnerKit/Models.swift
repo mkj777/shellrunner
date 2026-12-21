@@ -81,12 +81,51 @@ public struct Forecast: Decodable, Equatable, Sendable {
     public var level: String?
 }
 
+/// A tool call Claude Code holds: an open permission prompt or a block by auto mode.
+public struct HeldCall: Decodable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var workspace: String
+    public var kind: String
+    public var tool: String
+    /// The whole call, as it runs.
+    public var call: String
+    /// Too long to be shown in full; it can only be denied here.
+    public var cut: Bool
+    public var cwd: String
+    /// What the agent says it is for.
+    public var about: String
+    /// Why auto mode blocked it.
+    public var reason: String
+
+    public var isPrompt: Bool { kind == "prompt" }
+}
+
+/// The calls of a computer without the ones this app cannot show in full.
+struct HeldCalls: Decodable, Equatable, Sendable {
+    var list: [HeldCall]
+
+    private struct Entry: Decodable {
+        var call: HeldCall?
+        init(from decoder: Decoder) throws { call = try? HeldCall(from: decoder) }
+    }
+
+    init(from decoder: Decoder) throws {
+        list = ((try? [Entry](from: decoder)) ?? []).compactMap(\.call)
+    }
+
+    mutating func drop(_ id: String) { list.removeAll { $0.id == id } }
+}
+
 /// Everything a computer shows.
 public struct Snapshot: Decodable, Equatable, Sendable {
     public var workspaces: [Workspace]
     public var tabs: [String: Tab]
     public var accounts: [Account]
     public var usage: [String: Usage]
+    var calls: HeldCalls?
+
+    /// The tool calls that wait for the user's yes or no.
+    public var held: [HeldCall] { calls?.list ?? [] }
 
     public func workspace(of tab: String) -> Workspace? {
         workspaces.first { $0.tabIds.contains(tab) }

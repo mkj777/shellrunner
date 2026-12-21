@@ -1,6 +1,7 @@
 mod agents;
 mod asleep;
 mod brief;
+mod calls;
 mod chats;
 mod desktop;
 mod github;
@@ -217,6 +218,8 @@ pub struct Core {
     held_events: Vec<(String, Value, f64)>,
     /// When another agent asked to close a tab and who asked, by tab; kept while the tab sleeps.
     close_asked: HashMap<String, (f64, String)>,
+    /// Tool calls Claude Code holds until the user answers.
+    calls: Vec<calls::Call>,
 }
 
 fn state_file(name: &str) -> PathBuf {
@@ -279,6 +282,7 @@ impl Core {
             asleep: HashSet::new(),
             held_events: Vec::new(),
             close_asked: HashMap::new(),
+            calls: Vec::new(),
         }
     }
 
@@ -286,6 +290,7 @@ impl Core {
         self.recall_starters();
         self.forget_chef();
         self.bus.clean(Duration::from_secs(3 * 86_400));
+        self.bus.clear_passes();
         match crate::keeper::connect(&self.runtime) {
             Ok(_) => self.held = crate::keeper::held().into_iter().collect(),
             Err(e) => self.keeper_error = Some(e),
@@ -632,6 +637,7 @@ impl Core {
     fn drop_tab(&mut self, id: &str) {
         self.close_asked.remove(id);
         self.keep_conversation(id);
+        self.drop_calls(id);
         self.task_agent_gone(id);
         self.layout.remove_tab(id, &self.home);
         self.forget_term(id);
@@ -1014,6 +1020,9 @@ impl Core {
         }
         self.bus_events();
         self.deliver_held();
+        if self.ticks.is_multiple_of(10) {
+            self.watch_calls();
+        }
         if self.ticks.is_multiple_of(5) {
             self.close_finished_tasks();
         }

@@ -303,6 +303,16 @@ public final class Phone {
         }
     }
 
+    /// The calls that wait on the computers that are online.
+    public var heldCalls: [(computer: Computer, call: HeldCall)] {
+        computers.filter(\.online).flatMap { computer in (computer.snapshot?.held ?? []).map { (computer, $0) } }
+    }
+
+    public func decide(_ computer: String, _ id: String, yes: Bool) async throws {
+        try await request(computer, "calls.decide", ["id": id, "yes": yes])
+        update(computer) { $0.snapshot?.calls?.drop(id) }
+    }
+
     public func refreshLimits(_ computer: String, _ account: String) async throws {
         try await request(computer, "usage.refresh", ["account": account])
     }

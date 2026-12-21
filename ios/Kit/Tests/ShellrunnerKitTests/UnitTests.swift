@@ -189,5 +189,18 @@ final class FormerStateDecodingTests: XCTestCase {
             """#
         let snapshot = try JSONDecoder().decode(Snapshot.self, from: Data(sent.utf8))
         XCTAssertTrue(snapshot.workspaces.isEmpty)
+        XCTAssertTrue(snapshot.held.isEmpty)
+    }
+
+    func testACallThatCannotBeShownInFullIsLeftOut() throws {
+        let sent = #"""
+            {"workspaces": [], "tabs": {}, "accounts": [], "usage": {}, "calls": [
+              {"id": "a", "tab": "p-1", "workspace": "api", "kind": "prompt", "tool": "Bash", "call": "git push",
+               "cut": false, "cwd": "/w", "about": "", "reason": "", "at": 1.5, "future": 5},
+              {"id": "b", "kind": "blocked", "tool": "Bash"}, "junk"]}
+            """#
+        let snapshot = try JSONDecoder().decode(Snapshot.self, from: Data(sent.utf8))
+        XCTAssertEqual(snapshot.held.map(\.id), ["a"])
+        XCTAssertTrue(snapshot.held[0].isPrompt)
     }
 }

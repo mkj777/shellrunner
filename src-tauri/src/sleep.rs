@@ -119,6 +119,7 @@ fn write(on: bool) -> Result<(), String> {
 }
 
 /// Holds system and screen awake until dropped: Windows ends a hold together with its thread.
+/// `hold` returns once Windows has taken it.
 #[cfg(windows)]
 pub struct Hold {
     _stop: std::sync::mpsc::Sender<()>,
@@ -130,12 +131,17 @@ pub fn hold() -> Hold {
         SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED,
     };
     let (stop, stopped) = std::sync::mpsc::channel::<()>();
+    let (holds, held) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let flags = ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED;
-        unsafe { SetThreadExecutionState(flags) };
+        let before = unsafe { SetThreadExecutionState(flags) };
+        let _ = holds.send(before != 0);
         let _ = stopped.recv();
         unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
     });
+    if held.recv() != Ok(true) {
+        eprintln!("shellrunner: Windows does not keep the computer awake");
+    }
     Hold { _stop: stop }
 }
 
