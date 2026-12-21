@@ -143,13 +143,10 @@ async fn an_account_that_may_not_take_over_is_left_out() {
     let (_, tab) = claude_in(&h, &mut c).await;
     type_line(&mut c, &tab, "limit").await;
     assert!(
-        c.wait(common::PATIENCE, |c| c
-            .events
-            .iter()
-            .any(
-                |e| e["event"] == "notify" && e["data"]["title"] == "No account left"
-            ))
-        .await
+        c.wait(common::PATIENCE, |c| c.events.iter().any(|e| e["event"]
+            == "notify"
+            && e["data"]["title"] == "No account left"))
+            .await
     );
     assert_eq!(h.claude_calls().len(), 1);
 }
