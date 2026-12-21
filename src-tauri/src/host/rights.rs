@@ -100,6 +100,20 @@ impl Core {
         app
     }
 
+    /// Whether the user is at the other end: shellrunner's window or a paired phone, and not another
+    /// computer of the group, whose agents could speak for it. A device that has not proven itself as
+    /// a member yet counts as nobody.
+    pub(super) fn decides(&mut self, client: u64) -> bool {
+        let paired = self.clients.get(&client).is_some_and(|c| {
+            let member = c
+                .device
+                .as_deref()
+                .and_then(|id| self.devices.group.member(id));
+            !c.remote || member.is_some_and(|m| !m.computer())
+        });
+        paired && self.may_type(client)
+    }
+
     /// Removes the chef entry of earlier versions from the settings; its session goes on as one the
     /// user opened.
     pub(super) fn forget_chef(&mut self) {

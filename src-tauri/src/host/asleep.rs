@@ -142,6 +142,7 @@ impl Core {
                     && now - pane.at > SLEEP_AFTER
                     && now - t.status_at > SLEEP_AFTER
                     && !watched.contains(tab)
+                    && !self.holds_call(tab)
                     && Self::may_sleep(t)
                     && !self.bus.has_messages(tab)
             })

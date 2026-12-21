@@ -318,6 +318,55 @@ async fn a_phone_cannot_change_the_computers_setup() {
 }
 
 #[tokio::test]
+async fn a_phone_answers_a_held_call_and_another_computer_does_not() {
+    let h = remote_host();
+    let mut c = h.connect().await;
+    let (_, tab) = workspace(&h, &mut c).await;
+    let blocked = |command: &str| {
+        json!({"pane": tab, "session": "s1", "cwd": "C:/", "tool": "Bash",
+            "input": {"command": command}, "reason": "[Git Destructive]"})
+    };
+    c.request("calls.blocked", blocked("git push -f"))
+        .await
+        .unwrap();
+
+    let (address, code) = pairing(&mut c).await;
+    let other = device('b', "studio", "computer");
+    let mut computer = Phone::open(&address).await;
+    computer
+        .request(
+            "hello",
+            json!({"protocol": VERSION, "code": code, "member": other.member}),
+        )
+        .await;
+    let seen = computer.request("state", json!({})).await;
+    let id = seen["calls"][0]["id"].clone();
+    let refused = computer
+        .error("calls.decide", json!({"id": id, "yes": true}))
+        .await;
+    assert!(refused.contains("Only the user"), "{refused}");
+
+    let (address, code) = pairing(&mut c).await;
+    let mut phone = paired(&address, &code).await;
+    let seen = phone.request("state", json!({})).await;
+    let call = &seen["calls"][0];
+    assert_eq!(call["call"], "git push -f");
+    assert_eq!(call["reason"], "[Git Destructive]");
+    phone
+        .request("calls.decide", json!({"id": id, "yes": true}))
+        .await;
+    assert_eq!(state(&mut c).await["calls"], json!([]));
+    for (command, passes) in [
+        ("git push -f origin", false),
+        ("git push -f", true),
+        ("git push -f", false),
+    ] {
+        let answer = c.request("calls.pass", blocked(command)).await.unwrap();
+        assert_eq!(answer["allow"], passes, "{command}");
+    }
+}
+
+#[tokio::test]
 async fn a_phone_works_with_terminals_but_never_resizes_them() {
     let h = remote_host();
     let (address, code) = {

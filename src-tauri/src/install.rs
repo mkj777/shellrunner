@@ -13,16 +13,19 @@ static REMOVED: Mutex<bool> = Mutex::new(false);
 const PERMISSION: &str = "mcp__shellrunner";
 
 /// The events shellrunner hooks into, with the seconds Claude Code gives the hook.
-const HOOK_EVENTS: [(&str, u64); 6] = [
+const HOOK_EVENTS: [(&str, u64); 9] = [
     ("SessionStart", 10),
     ("UserPromptSubmit", 10),
     ("Stop", 10),
     ("StopFailure", 10),
     ("Notification", 10),
     ("SessionEnd", 10),
+    ("PreToolUse", 10),
+    ("PermissionRequest", crate::agent_cli::ANSWER_TIMEOUT),
+    ("PermissionDenied", crate::agent_cli::ANSWER_TIMEOUT),
 ];
-/// Events whose hooks of earlier versions decided about tool calls; an update takes them out.
-const DROPPED: [&str; 3] = ["PreToolUse", "PermissionRequest", "PermissionDenied"];
+/// The event whose hook runs on beside the agent and wakes it with the user's answer.
+const WAKES: &str = "PermissionDenied";
 
 const HELPER: &str = if cfg!(windows) {
     "shellrunner-agent.exe"
@@ -187,33 +190,18 @@ pub fn merge_hooks(settings: &mut Value, command: &str) -> bool {
                 hook["timeout"] = json!(timeout);
                 changed = true;
             }
+            if hook["command"] == command && ev == WAKES && hook["asyncRewake"] != true {
+                hook["asyncRewake"] = json!(true);
+                changed = true;
+            }
         }
         if !found {
-            groups.push(
-                json!({"hooks": [{"type": "command", "command": command, "timeout": timeout}]}),
-            );
+            let mut hook = json!({"type": "command", "command": command, "timeout": timeout});
+            if ev == WAKES {
+                hook["asyncRewake"] = json!(true);
+            }
+            groups.push(json!({"hooks": [hook]}));
             changed = true;
-        }
-    }
-    for ev in DROPPED {
-        let Some(groups) = hooks.get_mut(ev).and_then(Value::as_array_mut) else {
-            continue;
-        };
-        for list in groups
-            .iter_mut()
-            .filter_map(|g| g.get_mut("hooks").and_then(Value::as_array_mut))
-        {
-            let before = list.len();
-            list.retain(|h| !is_ours(h["command"].as_str().unwrap_or("")));
-            changed |= list.len() != before;
-        }
-        groups.retain(|g| {
-            g.get("hooks")
-                .and_then(Value::as_array)
-                .is_none_or(|l| !l.is_empty())
-        });
-        if groups.is_empty() {
-            hooks.remove(ev);
         }
     }
     changed
@@ -1152,7 +1140,7 @@ pub fn changes() -> Vec<String> {
     let mut out = Vec::new();
     for (_, dir) in &accounts {
         out.push(format!(
-            "{}: add shellrunner's hooks and MCP server",
+            "{}: add shellrunner's MCP server and its hooks, which report what an agent does and pass on your answer when Claude Code holds a call",
             dir.display()
         ));
     }
@@ -1180,7 +1168,7 @@ pub fn changes() -> Vec<String> {
     }
     if let (Some(dir), _) = desktop_folders() {
         out.push(format!(
-            "{}: connect the Claude desktop app to shellrunner. The app then sees your agents and may pass on your yes to approvals; you can disconnect it at any time",
+            "{}: connect the Claude desktop app to shellrunner. The app then sees your agents and hands out tasks for you; you can disconnect it at any time",
             config_file(&dir).display()
         ));
     }
@@ -1381,22 +1369,26 @@ mod tests {
     }
 
     #[test]
-    fn hooks_that_decided_about_tool_calls_are_taken_out() {
+    fn the_hooks_that_wait_for_the_user_have_the_time_and_only_a_block_wakes_its_agent() {
         let ours = "'C:/x/shellrunner-agent.exe' agent hook";
         let mut s = json!({"hooks": {
             "PreToolUse": [
-                {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo mine"}]},
-                {"hooks": [{"type": "command", "command": ours}]}
+                {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo mine"}]}
             ],
-            "PermissionRequest": [{"hooks": [{"type": "command", "command": ours}]}],
-            "PermissionDenied": [{"hooks": [{"type": "command", "command": ours, "asyncRewake": true}]}]
+            "PermissionDenied": [{"hooks": [{"type": "command", "command": ours, "timeout": 10}]}]
         }});
         assert!(merge_hooks(&mut s, ours));
-        let pre = s["hooks"]["PreToolUse"].as_array().unwrap();
-        assert_eq!(pre.len(), 1);
-        assert_eq!(pre[0]["hooks"][0]["command"], "echo mine");
-        assert!(s["hooks"]["PermissionRequest"].is_null());
-        assert!(s["hooks"]["PermissionDenied"].is_null());
+        assert_eq!(
+            s["hooks"]["PreToolUse"][0]["hooks"][0]["command"],
+            "echo mine"
+        );
+        let hook = |ev: &str, at: usize| s["hooks"][ev][at]["hooks"][0].clone();
+        assert_eq!(hook("PreToolUse", 1)["timeout"], 10);
+        for ev in ["PermissionRequest", WAKES] {
+            assert_eq!(hook(ev, 0)["timeout"], crate::agent_cli::ANSWER_TIMEOUT);
+        }
+        assert_eq!(hook(WAKES, 0)["asyncRewake"], true);
+        assert!(hook("PermissionRequest", 0)["asyncRewake"].is_null());
         assert!(!merge_hooks(&mut s, ours));
     }
 
