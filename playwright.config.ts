@@ -7,7 +7,9 @@ if (!process.env.CI && process.env.SHELLRUNNER_E2E !== "1") {
 export default defineConfig({
   testDir: "e2e",
   workers: 1,
-  timeout: 60_000,
+  timeout: 45_000,
+  expect: { timeout: 10_000 },
+  use: { actionTimeout: 10_000 },
   reporter: "list",
   webServer: { command: "pnpm dev", url: "http://localhost:1430", reuseExistingServer: false },
 });

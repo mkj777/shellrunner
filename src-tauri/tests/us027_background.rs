@@ -103,7 +103,7 @@ async fn a_full_screen_program_is_redrawn_after_the_host_restarts() {
     let mut c = h.connect().await;
     c.request("term.attach", json!({"tab": tab})).await.unwrap();
     assert!(
-        c.wait(Duration::from_secs(10), |c| {
+        c.wait(common::PATIENCE, |c| {
             c.output
                 .get(&tab)
                 .is_some_and(|o| String::from_utf8_lossy(o).contains("FULL-SCREEN-UI"))

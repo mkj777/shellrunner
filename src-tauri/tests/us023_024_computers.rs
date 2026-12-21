@@ -254,7 +254,7 @@ async fn the_terminals_of_another_computer_can_be_used() {
             .map(|o| String::from_utf8_lossy(o).into_owned())
             .is_some_and(|o| o.contains("earlier 2") && o.contains("typed 42"))
     };
-    assert!(a.wait(std::time::Duration::from_secs(20), shown).await);
+    assert!(a.wait(common::PATIENCE, shown).await);
     expect_text(&mut b, &theirs, "typed 42").await;
 
     let resized = |c: &Client, tab: &str, cols: u64| {
@@ -268,7 +268,7 @@ async fn the_terminals_of_another_computer_can_be_used() {
     a.request("term.resize", json!({"tab": tab, "cols": 40, "rows": 10}))
         .await
         .unwrap();
-    let wait = std::time::Duration::from_secs(10);
+    let wait = common::PATIENCE;
     assert!(a.wait(wait, |c| resized(c, &tab, 40)).await);
     assert!(b.wait(wait, |c| resized(c, &theirs, 40)).await);
     type_line(&mut b, &theirs, "'width ' + [Console]::WindowWidth").await;
@@ -352,7 +352,7 @@ async fn closing_a_running_agent_on_another_computer_asks_and_its_marks_show_her
             .iter()
             .any(|e| e["event"] == "notify" && e["data"]["tab"] == tab.as_str())
     };
-    assert!(a.wait(std::time::Duration::from_secs(10), told).await);
+    assert!(a.wait(common::PATIENCE, told).await);
     a.request("term.seen", json!({"tab": tab})).await.unwrap();
     until(&mut b, "seen there", |s| {
         s["tabs"][&theirs]["waiting"] == false

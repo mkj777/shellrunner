@@ -73,7 +73,7 @@ async fn terminals_outlive_the_window_with_their_scrollback() {
     let mut c = h.connect().await;
     c.request("term.attach", json!({"tab": tab})).await.unwrap();
     assert!(
-        c.wait(Duration::from_secs(10), |c| {
+        c.wait(common::PATIENCE, |c| {
             c.output
                 .get(&tab)
                 .is_some_and(|o| String::from_utf8_lossy(o).contains("line-80"))
@@ -109,7 +109,7 @@ async fn a_full_screen_program_is_redrawn_on_attach() {
         .await
         .unwrap();
     other
-        .wait(Duration::from_secs(10), |c| c.output.contains_key(&tab))
+        .wait(common::PATIENCE, |c| c.output.contains_key(&tab))
         .await;
     let mut screen = vt100::Parser::new(
         std::num::NonZeroU16::new(24).unwrap(),

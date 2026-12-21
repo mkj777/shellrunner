@@ -61,7 +61,7 @@ async fn a_finished_agent_closes_its_merged_worktree_goes_and_its_conversation_s
     let said = finish(&h, &tab, "Nothing had to change.", "Read the code.");
     assert!(said.contains("done"), "{said}");
     gone(&mut c, &tab).await;
-    let end = std::time::Instant::now() + Duration::from_secs(30);
+    let end = std::time::Instant::now() + common::PATIENCE;
     while worktree.exists() {
         assert!(std::time::Instant::now() < end, "the worktree stayed");
         tokio::time::sleep(Duration::from_millis(200)).await;
@@ -136,7 +136,7 @@ async fn the_chat_hears_what_happened_answers_adds_follows_and_stops() {
     c.request("term.sleepask", json!({"tab": tab, "sleep": true}))
         .await
         .unwrap();
-    let end = std::time::Instant::now() + Duration::from_secs(30);
+    let end = std::time::Instant::now() + common::PATIENCE;
     loop {
         let list = h.tool(&mine, "list_agents", json!({}));
         if list.contains("\"asleep\"") {
@@ -184,12 +184,13 @@ async fn the_chat_hears_what_happened_answers_adds_follows_and_stops() {
     heard(&h, "start_task", next);
     let (tab, t) = agent_of(&mut c, "Answer the mails").await;
     assert_eq!(t["follows"], "Which inbox");
-    let started = std::fs::read_to_string(h.context_log_path()).unwrap();
-    for part in [
+    let parts = [
         "This follows the earlier task",
         "Its result: It is the work inbox.",
         "Tomorrow means 8:00.",
-    ] {
+    ];
+    let started = context_with(&h, &parts).await;
+    for part in parts {
         assert!(started.contains(part), "{part}: {started}");
     }
 

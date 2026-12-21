@@ -343,7 +343,7 @@ async fn resumes(h: &Host, c: &mut Client, account: &str, session: &str) {
 }
 
 async fn eventually(what: &str, mut done: impl FnMut() -> bool) {
-    let end = std::time::Instant::now() + Duration::from_secs(40);
+    let end = std::time::Instant::now() + common::PATIENCE;
     while !done() {
         assert!(std::time::Instant::now() < end, "{what}");
         tokio::time::sleep(Duration::from_millis(200)).await;
@@ -486,7 +486,7 @@ async fn a_limit_that_has_reset_shows_nothing_used_before_the_next_fetch() {
     .await;
 
     let told = c
-        .wait(std::time::Duration::from_secs(45), |c| {
+        .wait(common::PATIENCE, |c| {
             c.events.iter().any(|e| {
                 let five = &e["data"]["usage"][".claude"]["fiveHour"];
                 e["event"] == "state" && five["utilization"] == 0.0 && five["resetsAt"].is_null()
