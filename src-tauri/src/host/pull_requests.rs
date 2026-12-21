@@ -31,10 +31,13 @@ struct Waiting {
     repo: String,
     worktree: String,
     branch: String,
+    /// When an agent without a task started.
+    since: f64,
 }
 
 impl Waiting {
-    fn ask(&self) -> Result<Stand, github::Trouble> {
+    /// What became of the pull request, leaving in `branch` the one that was asked about.
+    fn ask(&mut self) -> Result<Stand, github::Trouble> {
         let here = Path::new(&self.worktree).is_dir();
         let folder = if here { &self.worktree } else { &self.repo };
         // Without a task nothing holds an agent to the branch it started on.
@@ -42,8 +45,25 @@ impl Waiting {
             (None, true) => crate::worktree::current_branch(&self.worktree),
             _ => None,
         };
-        let branch = current.as_ref().unwrap_or(&self.branch);
-        github::stand(&super::rights::project_of(&self.repo), folder, branch)
+        if let Some(current) = current {
+            self.branch = current;
+        }
+        let project = super::rights::project_of(&self.repo);
+        github::stand(&project, folder, &self.branch, |pr| {
+            self.task.is_some() || self.is_of_this_work(pr)
+        })
+    }
+
+    /// Whether a pull request that is over was still open when the agent started and has all of
+    /// its work: a branch name can be used again, and an agent can go on after a merge.
+    fn is_of_this_work(&self, pr: &Value) -> bool {
+        let closed = pr["closedAt"].as_str().and_then(crate::limits::unix_time);
+        if closed.is_some_and(|at| at < self.since.floor()) {
+            return false;
+        }
+        pr["headRefOid"].as_str().is_some_and(|head| {
+            crate::worktree::is_covered(&self.repo, &self.worktree, &self.branch, head)
+        })
     }
 }
 
@@ -65,7 +85,7 @@ impl Core {
         self.runtime.spawn_blocking(move || {
             let answers: Vec<(Waiting, Stand)> = waiting
                 .into_iter()
-                .filter_map(|w| w.ask().ok().map(|stand| (w, stand)))
+                .filter_map(|mut w| w.ask().ok().map(|stand| (w, stand)))
                 .collect();
             let _ = tx.send(Msg::Run(Box::new(move |core| {
                 core.watch.asking = false;
@@ -91,6 +111,7 @@ impl Core {
                 repo: t.folder.clone(),
                 worktree: t.worktree.clone()?,
                 branch: t.branch.clone()?,
+                since: 0.0,
             })
         });
         let agents = self.layout.tabs.iter().filter_map(|(tab, t)| {
@@ -101,6 +122,7 @@ impl Core {
                 repo: own.repo.clone(),
                 worktree: own.path.clone(),
                 branch: own.branch.clone(),
+                since: own.at,
             })
         });
         tasks.chain(agents).collect()

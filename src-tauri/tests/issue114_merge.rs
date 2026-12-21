@@ -191,6 +191,30 @@ async fn an_agent_of_start_agent_closes_with_its_merge_but_never_while_it_is_nee
 }
 
 #[tokio::test]
+async fn only_a_pull_request_of_this_work_closes_an_agent_of_start_agent() {
+    let (h, mut c, repo) = quick().await;
+    let (_, mine) = workspace(&h, &mut c).await;
+    let (tab, worktree) = started(&h, &mut c, &mine, &repo, "again").await;
+    let head = work_in(&worktree);
+    let old = json!([{"number": 7, "url": URL, "state": "MERGED", "isDraft": false,
+        "headRefOid": head, "isCrossRepository": false, "closedAt": "2000-01-01T00:00:00Z"}]);
+    std::fs::write(h.bin().join("gh-pr.json"), old.to_string()).unwrap();
+    tokio::time::sleep(Duration::from_secs(15)).await;
+    assert!(state(&mut c).await["tabs"].get(&tab).is_some());
+
+    git(&worktree, &["commit", "-q", "--allow-empty", "-m", "more"]);
+    on_github(&h, "MERGED", &head);
+    tokio::time::sleep(Duration::from_secs(15)).await;
+    assert!(state(&mut c).await["tabs"].get(&tab).is_some());
+
+    git(&worktree, &["branch", "-m", "feat/renamed"]);
+    on_github(&h, "MERGED", &git(&worktree, &["rev-parse", "HEAD"]));
+    closed(&mut c, &tab).await;
+    let t = task_until(&mut c, "again", "on the list", |t| t["closed"] == true).await;
+    assert_eq!(t["branch"], "feat/renamed");
+}
+
+#[tokio::test]
 async fn work_that_is_in_no_merge_keeps_the_worktree_and_the_task_says_why() {
     let (h, mut c, repo) = quick().await;
     let (_, mine) = workspace(&h, &mut c).await;
@@ -204,9 +228,8 @@ async fn work_that_is_in_no_merge_keeps_the_worktree_and_the_task_says_why() {
     assert!(t["note"].as_str().unwrap().contains("uncommitted"), "{t}");
     assert!(worktree.join("new.txt").is_file());
 
-    on_github(&h, "CLOSED", &head);
     let (tab, worktree) = started(&h, &mut c, &mine, &repo, "refused").await;
-    work_in(&worktree);
+    on_github(&h, "CLOSED", &work_in(&worktree));
     closed(&mut c, &tab).await;
     let t = task_until(&mut c, "refused", "kept", why).await;
     assert!(t["note"].as_str().unwrap().contains("not merged"), "{t}");

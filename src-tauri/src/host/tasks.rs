@@ -884,7 +884,7 @@ impl Core {
         };
         let tx = self.tx.clone();
         self.runtime.spawn_blocking(move || {
-            let (pr, waits) = match github::stand(&task.project, &folder, &branch) {
+            let (pr, waits) = match github::stand(&task.project, &folder, &branch, |_| true) {
                 Ok(Stand::Open { pr, .. }) => (Some(pr), true),
                 Ok(Stand::Over { pr, .. }) => (Some(pr), false),
                 Ok(Stand::Missing) => (None, false),

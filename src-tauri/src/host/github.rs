@@ -127,7 +127,7 @@ fn pull_requests(project: &str, folder: &str, branch: &str) -> Result<Vec<Value>
     cmd.current_dir(folder)
         .args(["pr", "list", "--head", branch, "--state", "all"])
         .args(["--limit", "20", "--json"])
-        .arg("number,url,state,isDraft,headRefOid,isCrossRepository");
+        .arg("number,url,state,isDraft,headRefOid,isCrossRepository,closedAt");
     if repository(project).is_some() {
         cmd.args(["--repo", project]);
     }
@@ -156,9 +156,16 @@ fn stand_of(list: &[Value]) -> Stand {
     }
 }
 
-/// What became of the pull requests of `branch`.
-pub(super) fn stand(project: &str, folder: &str, branch: &str) -> Result<Stand, Trouble> {
-    pull_requests(project, folder, branch).map(|list| stand_of(&list))
+/// What became of the pull requests of `branch`. One that is over is left out unless `counts`.
+pub(super) fn stand(
+    project: &str,
+    folder: &str,
+    branch: &str,
+    counts: impl Fn(&Value) -> bool,
+) -> Result<Stand, Trouble> {
+    let mut list = pull_requests(project, folder, branch)?;
+    list.retain(|pr| pr["state"] == "OPEN" || counts(pr));
+    Ok(stand_of(&list))
 }
 
 /// The heads of the merged pull requests of `branch`; none if GitHub could not be asked.

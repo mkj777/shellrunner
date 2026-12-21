@@ -38,6 +38,8 @@ pub struct OwnTree {
     pub path: String,
     /// The branch it started on.
     pub branch: String,
+    /// When the agent started, in seconds.
+    pub at: f64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]

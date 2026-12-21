@@ -735,6 +735,7 @@ impl Core {
                     repo: m.repo.clone(),
                     path: m.path.clone(),
                     branch: worktree.unwrap_or_default(),
+                    at: crate::bus::now(),
                 });
         }
         self.save();

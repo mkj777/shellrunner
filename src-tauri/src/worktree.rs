@@ -258,6 +258,24 @@ pub fn current_branch(path: &str) -> Option<String> {
     Git { folder: path }.ask(&["symbolic-ref", "--short", "-q", "HEAD"])
 }
 
+/// Whether `head`, the head of a pull request, has the work of an agent: what its worktree at
+/// `path` has checked out, or `branch` in `repo` once that folder is gone. May ask `origin`.
+pub fn is_covered(repo: &str, path: &str, branch: &str, head: &str) -> bool {
+    let here = std::path::Path::new(path).is_dir();
+    let git = Git {
+        folder: if here { path } else { repo },
+    };
+    let tip = if here {
+        "HEAD".to_string()
+    } else {
+        format!("refs/heads/{branch}")
+    };
+    match git.commit(&tip) {
+        Some(commit) => git.was_merged_with(&commit, head),
+        None => !here,
+    }
+}
+
 /// Removes the worktree at `path` if everything in it is committed and `branch` and the checked
 /// out commit are merged: into the default branch, or with a head `merged` gives for a branch,
 /// which is none if it could not be asked. Says why it stays otherwise. Deletes no branch.
