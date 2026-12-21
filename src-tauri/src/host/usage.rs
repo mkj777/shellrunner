@@ -217,20 +217,25 @@ impl Core {
             .collect();
         let tx = self.tx.clone();
         self.runtime.spawn(async move {
-            let until = tokio::time::Instant::now() + PATIENCE;
-            let mut answers = Vec::new();
-            for (id, answer) in asked {
-                if let Ok(Ok(Ok(theirs))) = tokio::time::timeout_at(until, answer).await {
-                    answers.push((id, theirs));
+            let answers = asked.into_iter().map(|(id, answer)| {
+                let tx = tx.clone();
+                async move {
+                    let Ok(Ok(Ok(theirs))) = tokio::time::timeout(PATIENCE, answer).await else {
+                        return false;
+                    };
+                    let busy = theirs["busy"] == true;
+                    // Taken in at once, as its times are relative to its arrival.
+                    let _ = tx.send(Msg::Run(Box::new(move |core| {
+                        if core.devices.group.member(&id).is_some() {
+                            core.take_limits(&id, &theirs);
+                        }
+                    })));
+                    busy
                 }
-            }
-            let _ = tx.send(Msg::Run(Box::new(move |core| {
-                for (id, theirs) in &answers {
-                    core.take_limits(id, theirs);
-                }
-                let busy = answers.iter().any(|(_, theirs)| theirs["busy"] == true);
-                then(core, busy);
-            })));
+            });
+            let answers = futures_util::future::join_all(answers).await;
+            let busy = answers.contains(&true);
+            let _ = tx.send(Msg::Run(Box::new(move |core| then(core, busy))));
         });
     }
 

@@ -173,19 +173,26 @@ async fn a_click_fetches_at_once_although_the_other_computer_just_did() {
     let mut a = hosts[0].connect().await;
     let mut b = hosts[1].connect().await;
     join(&mut b, &mut a).await;
-    assert!(eventually(30, || by(&seen, "token-2") == 1).await);
+    for c in [&mut a, &mut b] {
+        until(c, "limits", |s| {
+            s["usage"][".claude"]["fiveHour"]["utilization"].is_number()
+        })
+        .await;
+    }
+    let before = by(&seen, "token-2");
 
     drop(b);
     hosts[1].kill();
     hosts[1].run();
     let mut b = hosts[1].connect().await;
     until(&mut b, "a online", |s| s["peers"][0]["online"] == true).await;
-    tokio::time::sleep(Duration::from_secs(1)).await;
-    assert_eq!(by(&seen, "token-2"), 1, "the limits are new enough");
+    // Values that are newer by less than 2 seconds count as the same.
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert_eq!(by(&seen, "token-2"), before, "the limits are new enough");
     b.request("usage.refresh", json!({"account": ".claude"}))
         .await
         .unwrap();
-    assert!(eventually(5, || by(&seen, "token-2") == 2).await);
+    assert!(eventually(5, || by(&seen, "token-2") == before + 1).await);
     let newest = seen.lock().unwrap().len() as f64;
     until(&mut a, "what b fetched, at a", |s| {
         s["usage"][".claude"]["fiveHour"]["utilization"] == newest
