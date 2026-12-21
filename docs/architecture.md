@@ -441,8 +441,9 @@ With findings, the job `fix` runs once (`claude-sonnet-5-5`, effort `medium`) on
 commit, without `FIXER_TOKEN` and without stored credentials, lets the model edit files and hands
 on only its changes as a patch (data, at most about 500 KB). Only if the fixer finished, the step
 `Patch` runs `.github/scripts/fixer-patch.sh` (checked against a hash taken before the model ran):
-it replaces `.git/config` by a bare one, so that nothing the model wrote there or into
-`.gitattributes` can run as a filter, and leaves out `.github/`, `.claude/` and every `CLAUDE.md`
+it runs in a clean shell and in a fresh repository that takes only the objects of the model's `.git`,
+so that nothing the model wrote into `.git/config`, `.gitattributes` or the environment files can
+run as a filter or a command, and leaves out `.github/`, `.claude/` and every `CLAUDE.md`
 (`claude-code-action` restores the latter from the base branch before it starts, which showed up as a
 change). The job `push` then runs `.github/scripts/fixer-push.sh` from a copy on a fresh runner
 without the model, with hooks off and no global or system git config. It does nothing unless the

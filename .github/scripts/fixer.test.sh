@@ -159,7 +159,7 @@ CFG
     echo x > .github/w.yml
     echo x > CLAUDE.md
     echo x > sub/claude.MD
-    OUTCOME="$1" bash "$here/fixer-patch.sh"
+    OUTCOME="$1" HEAD_SHA=$(git rev-parse HEAD) bash "$here/fixer-patch.sh"
   )
 }
 
