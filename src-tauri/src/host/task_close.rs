@@ -14,7 +14,7 @@ use crate::worktree::Stays;
 /// How often a worktree that something is in the way of is tried again, two minutes apart.
 pub(super) const TIDY_TRIES: u32 = 30;
 
-pub(super) fn normal_path(path: &str) -> String {
+fn normal_path(path: &str) -> String {
     let path = path.replace('\\', "/");
     let path = path.trim_end_matches('/');
     if cfg!(windows) {
@@ -22,6 +22,13 @@ pub(super) fn normal_path(path: &str) -> String {
     } else {
         path.to_string()
     }
+}
+
+/// Whether `path` is `folder` or in it.
+pub(super) fn is_in(path: &str, folder: &str) -> bool {
+    normal_path(path)
+        .strip_prefix(&normal_path(folder))
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 impl Core {
@@ -173,18 +180,19 @@ impl Core {
         };
         let tx = self.tx.clone();
         self.runtime.spawn_blocking(move || {
-            let there = if Path::new(&cwd).is_dir() {
-                Ok(())
-            } else {
-                match (&task.worktree, &task.branch) {
-                    (Some(tree), Some(branch)) if normal_path(tree) == normal_path(&cwd) => {
-                        crate::worktree::restore(&task.folder, &cwd, branch)
-                    }
-                    _ => Err("Its folder is gone.".into()),
-                }
-            };
+            // The session belongs to its worktree, wherever the agent went from there.
+            let tree = task.worktree.as_deref().zip(task.branch.as_deref());
+            let made = tree.map_or(Ok(()), |(tree, branch)| {
+                crate::worktree::restore(&task.folder, tree, branch)
+            });
+            let there = [Some(cwd.as_str()), tree.map(|(tree, _)| tree)]
+                .into_iter()
+                .flatten()
+                .find(|dir| Path::new(dir).is_dir())
+                .map(str::to_owned)
+                .ok_or_else(|| made.err().unwrap_or("Its folder is gone.".into()));
             let _ = tx.send(Msg::Run(Box::new(move |core| {
-                let opened = there.and_then(|()| {
+                let opened = there.and_then(|cwd| {
                     let mut params = json!({"cwd": cwd, "name": task.title});
                     if !task.account.is_empty() {
                         params["account"] = json!(task.account);
@@ -203,5 +211,19 @@ impl Core {
                 core.answer(client, request, opened);
             })));
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_is_in_itself_and_in_those_above_it_only() {
+        assert!(is_in(r"/w/app.worktrees/x/", "/w/app.worktrees/x"));
+        assert!(is_in("/w/app.worktrees/x/src", "/w/app.worktrees/x"));
+        assert!(!is_in("/w/app.worktrees/x-2", "/w/app.worktrees/x"));
+        assert!(!is_in("/w/app.worktrees", "/w/app.worktrees/x"));
+        assert!(!is_in("", "/w"));
     }
 }

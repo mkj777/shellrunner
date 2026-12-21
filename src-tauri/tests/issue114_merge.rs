@@ -25,6 +25,8 @@ fn on_github(h: &Host, state: &str, head: &str) {
 /// Commits a file in the worktree and returns the commit.
 fn work_in(worktree: &Path) -> String {
     std::fs::write(worktree.join("b.txt"), "b").unwrap();
+    std::fs::create_dir_all(worktree.join("sub")).unwrap();
+    std::fs::write(worktree.join("sub").join("c.txt"), "c").unwrap();
     git(worktree, &["add", "."]);
     git(worktree, &["commit", "-q", "-m", "work"]);
     git(worktree, &["rev-parse", "HEAD"])
@@ -157,7 +159,14 @@ async fn an_agent_of_start_agent_closes_with_its_merge_but_never_while_it_is_nee
     type_line(&mut c, &tab, "work on").await;
     let draft = json!({"tab": tab, "data": "not sent yet", "user": true});
     c.request("term.input", draft).await.unwrap();
+    expect_text(&mut c, &tab, "GOT: work on").await;
     idle(&mut c, &tab).await;
+    let seen = text(&mut c, &tab).await;
+    let session = seen.split("READY ").nth(1).unwrap();
+    let session: String = session.chars().take(36).collect();
+    let below = json!({"hook_event_name": "Stop", "session_id": session,
+        "cwd": worktree.join("sub")});
+    h.helper(&["hook"], &tab, &below.to_string());
     tokio::time::sleep(Duration::from_secs(14)).await;
     assert!(state(&mut c).await["tabs"].get(&tab).is_some());
 
@@ -175,7 +184,10 @@ async fn an_agent_of_start_agent_closes_with_its_merge_but_never_while_it_is_nee
     let opened = c.request("tasks.open", json!({"task": "apart"})).await;
     let again = opened.unwrap()["tab"].as_str().unwrap().to_string();
     idle(&mut c, &again).await;
-    assert!(worktree.is_dir());
+    let calls = h.claude_calls();
+    let resumed = calls.iter().rfind(|c| c["pane"] == again.as_str()).unwrap();
+    assert!(resumed["args"].to_string().contains(&session), "{resumed}");
+    assert_eq!(Path::new(resumed["cwd"].as_str().unwrap()), worktree);
 }
 
 #[tokio::test]

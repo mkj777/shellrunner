@@ -227,14 +227,8 @@ impl Core {
 
     /// Whether a terminal other than `tab` is in `folder`.
     pub(super) fn others_in(&self, folder: &str, tab: &str) -> bool {
-        let root = super::task_close::normal_path(folder);
-        self.layout.tabs.iter().any(|(id, t)| {
-            let cwd = super::task_close::normal_path(&t.cwd);
-            id != tab
-                && cwd
-                    .strip_prefix(&root)
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-        })
+        let mut others = self.layout.tabs.iter().filter(|(id, _)| *id != tab);
+        others.any(|(_, t)| super::task_close::is_in(&t.cwd, folder))
     }
 
     /// Whether the agent in `tab` has been idle for `long` seconds and no message was handed to it
