@@ -353,9 +353,12 @@ impl Core {
                 v["startedBy"] = json!(parent
                     .and_then(|p| self.layout.workspace(p))
                     .map(|p| self.layout.workspace_name(p, &self.home))
-                    .or_else(|| mine
-                        .iter()
-                        .find_map(|t| self.layout.tabs.get(t)?.started_by.clone())));
+                    .or_else(|| mine.iter().find_map(|t| self
+                        .layout
+                        .tabs
+                        .get(t)?
+                        .started_by
+                        .clone())));
                 v["task"] = json!(mine
                     .iter()
                     .find_map(|t| self.task_tab(t).map(|t| t.id.clone())));
