@@ -452,11 +452,14 @@ repository and runs `git diff`, `git log` and `git show`; a fixed step publishes
 inline comments and one short summary (in the review body when GitHub rejects a line), without
 signature. Findings never make the job red; only a review that could not run does.
 
-With findings, the job `fix` runs once (`claude-sonnet-5-5`, effort `medium`): it checks out the
-branch with the repository secret `FIXER_TOKEN` (a fine-grained token of the user for this
-repository only), lets the model edit files, then a fixed step drops every change under `.github/`,
-`.claude/` and to any `CLAUDE.md`, commits `fix: address review findings`, pushes and comments what
-changed and what is still open. Its push runs the required checks of `ci.yml` but no review, as the
+With findings, the job `fix` runs once (`claude-sonnet-5-5`, effort `medium`) on the reviewed
+commit, without `FIXER_TOKEN` and without stored credentials, lets the model edit files and hands
+on only its changes as a patch (data, at most about 500 KB). The job `push` then runs on a fresh
+runner without the model: it applies the patch to the reviewed commit with hooks off and no global
+or system git config, drops every change under `.github/`, `.claude/` and to any `CLAUDE.md`,
+commits `fix: address review findings` and pushes with the repository secret `FIXER_TOKEN` (a
+fine-grained token of the user for this repository only), only if the branch has not moved, and
+comments what changed and what is still open. Its push runs the required checks of `ci.yml` but no review, as the
 review starts only on `ready_for_review`. There is no further review, no round limit and nothing
 merges: the user merges.
 
