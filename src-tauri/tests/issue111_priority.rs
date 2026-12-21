@@ -73,3 +73,27 @@ async fn terminals_run_with_a_lower_priority_and_the_host_does_not() {
         .unwrap();
     lowered(own, &[shell, child]).await;
 }
+
+#[test]
+fn diagnosis() {
+    let mut child = Command::new("/bin/sleep").arg("60").spawn().unwrap();
+    let pid = child.id();
+    let mut said = Vec::new();
+    unsafe {
+        let before = libc::getpriority(libc::PRIO_PROCESS as _, pid as _);
+        let code = libc::setpriority(libc::PRIO_PROCESS as _, pid as _, 10);
+        let error = std::io::Error::last_os_error();
+        let after = libc::getpriority(libc::PRIO_PROCESS as _, pid as _);
+        said.push(format!("libc {before} {code} {error} {after} ps {}", nice(pid.into())));
+    }
+    for line in [
+        format!("renice 10 -p {pid}; ps -o pid,ppid,uid,ruid,nice,pri,comm -p {pid}"),
+        "nice -n 20 /bin/sh -c 'ps -o nice= -p $$'".to_string(),
+        "id; ps -axo pid,ppid,uid,nice,comm | grep -v ' 0 0 ' | grep -iE 'runner|bash|zsh|cargo' | head -20".to_string(),
+    ] {
+        let out = Command::new("/bin/sh").args(["-c", &line]).output().unwrap();
+        said.push(format!("{line}: {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)));
+    }
+    let _ = child.kill();
+    panic!("DIAG\n{}\nENDDIAG", said.join("\n"));
+}
