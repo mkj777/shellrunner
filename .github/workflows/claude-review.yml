@@ -99,7 +99,7 @@ jobs:
           ' <<< "$RESULT" > "$RUNNER_TEMP/publish.json"
           post() { jq -c "$1" "$RUNNER_TEMP/publish.json" | gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" --input - --jq .html_url; }
           # The inline review is rejected when a line is not in the diff.
-          url=$(post .inline || post .plain)
+          url=$(post .inline 2> /dev/null) || url=$(post .plain)
           count=$(jq '.findings | length' <<< "$RESULT")
           echo "count=$count" >> "$GITHUB_OUTPUT"
           {
