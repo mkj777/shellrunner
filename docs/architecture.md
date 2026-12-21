@@ -430,7 +430,8 @@ Debug builds take these variables for tests: `SHELLRUNNER_DATA`, `SHELLRUNNER_HO
 `.github/workflows/claude-review.yml` reviews a pull request once, with the official
 `anthropics/claude-code-action` (pinned by SHA). It needs nothing else of this repository and can be
 copied to another one as it is. Agents open their pull request as a draft; marking it ready for
-review starts the job `review` (`claude-opus-5-6`, effort `medium`). It is skipped when a review of
+review starts the job `review` (`claude-opus-5-6`, effort `medium`), and so does opening a pull
+request directly as ready. It is skipped for a draft, when a review of
 the bot with the marker `<!-- claude-review -->` exists already, for pull requests from forks and of
 bots, and without the secret `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`). The model reads the
 repository and runs `git diff`, `git log` and `git show`; a fixed step publishes its findings as
@@ -457,7 +458,8 @@ findings and the fixer's result, cleaned like the comments. `FIXER_TOKEN` is a f
 for this repository only with `Contents: read and write` and nothing else; as no token can be
 kept off the default branch by its own rights, the default branch needs a rule that requires pull
 requests and does not let the token's owner bypass it. Its push runs the required checks of
-`ci.yml` but no review, as the review starts only on `ready_for_review`. There is no further review, no
+`ci.yml` but no review, as the review starts only on `opened` and
+`ready_for_review`, never on a push. There is no further review, no
 round limit and nothing merges: the user merges. `.github/scripts/fixer.test.sh` tests the scripts
 against a local remote and runs in the job `review-scripts` of `ci.yml`.
 
