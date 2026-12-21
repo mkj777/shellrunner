@@ -50,6 +50,12 @@ fresh() {
   remote_before=$(git -C "$T/remote.git" rev-parse feature)
 }
 
+none_left='{"too_large":false,"paths":[],"more":0}'
+one_change='{"changed":[{"text":"one thing","files":["docs/a.txt"]}],"open":[]}'
+
+# section TITLE: the lines of the last comment under a title.
+section() { awk -v t="$1" 'index($0, t) == 1 { on = 1; next } /^$/ { on = 0 } on' "$T/comments"; }
+
 make_patch() {
   rm -rf "$T/fixer"
   git clone -q "$T/remote.git" "$T/fixer" 2> /dev/null
@@ -59,7 +65,7 @@ make_patch() {
 run_push() {
   (
     cd "$T/work"
-    export PATCH="$1" RESULT='{"changed":["one thing"],"open":[]}' OUTCOME="${OUTCOME:-success}"
+    export PATCH="$1" LEFT="${LEFT-$none_left}" RESULT="${RESULT-$one_change}" OUTCOME="${OUTCOME:-success}"
     export BRANCH="${BRANCH:-feature}" DEFAULT_BRANCH=main PR=1 GITHUB_REPOSITORY=o/r REMOTE_URL="$T/remote.git" GITHUB_STEP_SUMMARY="$T/summary"
     rm -rf "$T/scripts-copy"
     cp -r "$here" "$T/scripts-copy"
@@ -132,6 +138,10 @@ patch=$(make_patch 'echo changed > docs/a.txt')
 remote_before=$(git -C "$T/remote.git" rev-parse feature)
 git -C "$T/work" fetch -q origin 2> /dev/null
 check "a branch that moved is left alone" 'run_push "$patch"; unchanged && grep -q "branch moved" "$T/comments"'
+check "a commit that was not pushed is not reported as changed" '[ -z "$(section Changed:)" ] && section "Not pushed" | grep -q "one thing"'
+
+patch_of() { sed -n 's/^patch=//p' <<< "$1" | base64 -d; }
+left_of() { sed -n 's/^left=//p' <<< "$1"; }
 
 patch_run() {
   rm -rf "$T/evil"
@@ -167,13 +177,81 @@ CFG
 rm -f "$T"/PWNED_*
 out=$(patch_run success)
 check "git config written by the fixer runs nothing" '[ -z "$(ls "$T" | grep PWNED_ || true)" ]'
-check "the patch holds the change" 'base64 -d <<< "$out" | grep -q "^+changed"'
-check "the patch leaves out .github and CLAUDE.md" '! base64 -d <<< "$out" | grep -q -i -e "^diff --git a/.github" -e "claude.md"'
+check "the patch holds the change" 'patch_of "$out" | grep -q "^+changed"'
+check "the patch leaves out .github and CLAUDE.md" '! patch_of "$out" | grep -q -i -e "^diff --git a/.github" -e "claude.md"'
 (cd "$T/evil" && git add -A) > /dev/null 2>&1
 check "control: a plain git add in the same checkout runs the filter" '[ -e "$T/PWNED_CLEAN" ]'
 rm -f "$T"/PWNED_*
 out=$(patch_run failure)
 check "no patch from an unfinished fixer" '[ -z "$out" ]'
+
+# handover SETUP FIXER_EDITS: a pull request changes AGENTS.md, adds .mcp.json and SETUP; claude-code-action restores the base
+# version and keeps copies in .claude-pr; then the fixer edits. Leaves the outputs in $out.
+handover() {
+  fresh
+  (
+    cd "$T/seed"
+    git checkout -q main
+    echo base > AGENTS.md
+    git add -A && git commit -qm agents && git push -q origin main
+    git checkout -q feature && git merge -q main
+    echo from-pr > AGENTS.md
+    echo '{}' > .mcp.json
+    eval "$1"
+    git add -A && git commit -qm pr && git push -q origin feature
+  ) > /dev/null 2>&1
+  git -C "$T/work" pull -q origin feature 2> /dev/null
+  remote_before=$(git -C "$T/remote.git" rev-parse feature)
+  rm -rf "$T/model"
+  git clone -q "$T/remote.git" "$T/model" 2> /dev/null
+  out=$(
+    cd "$T/model" && git checkout -q feature || exit 1
+    git fetch -q origin +refs/heads/main:refs/remotes/origin/main
+    mkdir .claude-pr && cp AGENTS.md .mcp.json .claude-pr/
+    echo /.claude-pr/ >> .git/info/exclude
+    rm AGENTS.md .mcp.json
+    git checkout -q origin/main -- AGENTS.md && git reset -q -- AGENTS.md
+    eval "$2"
+    OUTCOME=success HEAD_SHA=$(git rev-parse HEAD) BASE_REF="${BASE_REF-main}" bash "$here/fixer-patch.sh" 2> /dev/null
+  )
+}
+push_handover() { rm -f "$T/comments" "$T/summary"; LEFT=$(left_of "$out") run_push "$(sed -n 's/^patch=//p' <<< "$out")"; }
+pushed_files() { git -C "$T/remote.git" diff --name-only "$remote_before" feature | tr '\n' ' '; }
+
+handover : 'echo changed > docs/a.txt'
+check "restored files and .claude-pr are not reported as left out" '[ "$(left_of "$out")" = "$none_left" ]'
+check "the handover is pushed" push_handover
+check "the commit holds only the file the fixer changed" '[ "$(pushed_files)" = "docs/a.txt " ]'
+check "the pull request keeps its AGENTS.md and .mcp.json" '[ "$(git -C "$T/remote.git" show feature:AGENTS.md)" = from-pr ] && git -C "$T/remote.git" cat-file -e feature:.mcp.json'
+check "a pushed change is reported as changed" 'section Changed: | grep -q "one thing" && section "Still open:" | grep -q "^- nothing"'
+
+BASE_REF=missing handover : 'echo changed > docs/a.txt'
+check "without the base branch the restored files are reported, not committed" 'push_handover && [ "$(pushed_files)" = "docs/a.txt " ] && section "Left out" | grep -q AGENTS.md'
+
+handover : 'echo changed > docs/a.txt; echo x > .github/w.yml; echo y >> AGENTS.md; echo z >> .claude-pr/.mcp.json; echo x > docs/CLAUDE.md'
+check "edits on blocked paths are handed over as left out" '[ "$(left_of "$out" | jq -c ".paths | sort")" = "[\".claude-pr/.mcp.json\",\".github/w.yml\",\"AGENTS.md\",\"docs/CLAUDE.md\"]" ]'
+two='{"changed":[{"text":"good one","files":["./docs/a.txt"]},{"text":"lost one","files":[".github/w.yml"]},{"text":"half one","files":["docs/a.txt","AGENTS.md"]},{"text":"vague one","files":[]}],"open":[]}'
+check "the rest is pushed" 'RESULT="$two" push_handover && [ "$(pushed_files)" = "docs/a.txt " ]'
+check "only the pushed change is listed as changed" '[ "$(section Changed:)" = "- good one" ]'
+check "the others are listed as not pushed, with the reason" '[ "$(section "Not pushed" | wc -l)" -eq 3 ] && section "Not pushed" | grep -q "lost one (not pushed: .github/w.yml, protected path)"'
+check "the left out paths are named and their findings open" 'section "Left out" | grep -q "^- .github/w.yml" && section "Still open:" | grep -q "not pushed" && ! section "Still open:" | grep -q "^- nothing"'
+check "the summary of the run says the same" 'grep -q "^Left out" "$T/summary" && grep -q "lost one (not pushed" "$T/summary"'
+
+handover : 'echo x > .github/w.yml'
+check "only blocked paths: nothing is pushed and the comment says so" 'push_handover && unchanged && grep -q "Nothing was pushed" "$T/comments" && ! grep -q "changed nothing" "$T/comments"'
+
+handover : 'head -c 60000 /dev/urandom > docs/a.txt'
+check "a patch just under the limit is pushed" '[ "$(sed -n "s/^patch=//p" <<< "$out" | wc -c)" -gt 90000 ] && push_handover && [ "$(pushed_files)" = "docs/a.txt " ]'
+
+handover : 'head -c 100000 /dev/urandom > docs/a.txt'
+check "a patch over 128 KiB is not handed over" '[ -z "$(sed -n "s/^patch=//p" <<< "$out")" ] && left_of "$out" | jq -e .too_large > /dev/null'
+check "a patch that is too large is refused with a comment" 'push_handover; unchanged && grep -q "too large" "$T/comments" && [ -z "$(section Changed:)" ] && section "Not pushed" | grep -q "one thing"'
+check "the summary of the run says too large" 'grep -q "too large" "$T/summary"'
+
+fresh
+patch=$(make_patch 'echo changed > docs/a.txt')
+if LEFT="" run_push "$patch"; then bad "a handover without left is refused"; else ok "a handover without left is refused"; fi
+check "nothing pushed without left" 'unchanged && grep -q "did not say what it left out" "$T/comments"'
 
 echo
 if [ "$fails" -eq 0 ]; then echo "all fixer tests passed"; else echo "$fails fixer tests failed"; exit 1; fi
