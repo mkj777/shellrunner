@@ -95,5 +95,6 @@ fn diagnosis() {
         said.push(format!("{line}: {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)));
     }
     let _ = child.kill();
+    let _ = child.wait();
     panic!("DIAG\n{}\nENDDIAG", said.join("\n"));
 }
