@@ -204,6 +204,20 @@ async fn a_call_waits_on_without_its_hook_and_over_a_restart_of_the_host() {
     assert_eq!(output(&printed(waits))["decision"]["behavior"], "allow");
 }
 
+#[tokio::test]
+async fn a_hook_of_a_conversation_that_is_over_ends_and_holds_nothing() {
+    let (h, mut c, tab, _) = setup().await;
+    let hooks = Hooks {
+        h: &h,
+        tab: &tab,
+        session: "00000000-0000-4000-8000-000000000000",
+    };
+    for event in ["PermissionDenied", "PermissionRequest"] {
+        assert_eq!(printed(hooks.waits(event, "git push -f")), "", "{event}");
+    }
+    assert_eq!(state(&mut c).await["calls"], json!([]));
+}
+
 const ASK: &str = r#"param($pipe, $request, $out)
 $p = [System.IO.Pipes.NamedPipeClientStream]::new('.', $pipe.Replace('\\.\pipe\', ''), [System.IO.Pipes.PipeDirection]::InOut)
 $p.Connect(10000)

@@ -95,6 +95,12 @@ fn sorted(v: &Value) -> Value {
     }
 }
 
+/// Whether the terminal has moved on to another conversation than the one of this session.
+fn past(bus: &bus::Bus, tab: &str, session: &str) -> bool {
+    let now = bus.pane(tab).and_then(|p| p.session_id);
+    !session.is_empty() && now.is_some_and(|s| s != session)
+}
+
 fn shell(tool: &str) -> bool {
     matches!(tool, "Bash" | "PowerShell")
 }
@@ -205,7 +211,9 @@ impl Core {
             .caller(client, p["pane"].as_str().unwrap_or(""))
             .filter(|tab| self.layout.tabs.contains_key(tab))
             .ok_or("Only an agent in a shellrunner terminal asks here.")?;
+        let session = p["session"].as_str().unwrap_or("");
         Ok(match method {
+            "calls.prompt" | "calls.blocked" if past(&self.bus, &tab, session) => json!({}),
             "calls.prompt" => json!({"id": self.hold_call(&tab, Kind::Prompt, p)}),
             "calls.blocked" => self.call_blocked(&tab, p),
             "calls.wait" => self.call_wait(&tab, p["id"].as_str().unwrap_or("")),
@@ -372,10 +380,7 @@ impl Core {
         let mut untold = Vec::new();
         let before = self.calls.len();
         let bus = &self.bus;
-        self.calls.retain(|c| {
-            let now = bus.pane(&c.tab).and_then(|p| p.session_id);
-            c.session.is_empty() || now.is_none_or(|s| s == c.session)
-        });
+        self.calls.retain(|c| !past(bus, &c.tab, &c.session));
         let mut changed = self.calls.len() != before;
         for c in self.calls.iter_mut().filter(|c| !c.hook_waits()) {
             match (c.kind, c.state) {
