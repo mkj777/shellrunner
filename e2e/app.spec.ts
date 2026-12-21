@@ -68,9 +68,10 @@ test("the Claude desktop app is connected by itself and stays disconnected until
 
 test("limits of every account show with a weekly forecast", async () => {
   await expect(accounts()).toHaveCount(3);
-  await expect(accounts().first()).toBeHidden();
+  await page().mouse.move(600, 300);
+  for (const account of await accounts().all()) await expect(account).toBeVisible();
+  await expect(accounts().first().locator("[data-detail]")).toBeHidden();
   await page().locator("[data-limits]").hover();
-  await expect(accounts().first()).toBeVisible();
   await expect(accounts().first()).toContainText("41%");
   await expect(page().locator('[data-account=".codex"]')).toContainText("17%");
   await expect(accounts().first().locator("[data-detail]")).toBeVisible();
@@ -119,13 +120,13 @@ test("every corner resizes the window, and the maximized one closes in its corne
 });
 
 test("a limit that is nearly reached shows while the limits are closed", async () => {
-  const limits = page().locator("[data-limits]");
+  const peak = accounts().first().locator("[data-peak]");
   const used = (pct: number) =>
     writeFileSync(join(app.home, ".claude", "shellrunner-limits.json"), JSON.stringify({ at: Date.now() / 1000, rate_limits: { five_hour: { used_percentage: pct, resets_at: 4070908800 }, seven_day: { used_percentage: 0, resets_at: 4071254400 } } }));
   await page().mouse.move(600, 300);
-  await expect(limits.locator("[data-near]")).toHaveCount(0);
+  await expect(peak).not.toContainText("92%");
   used(92);
-  await expect(limits.locator("[data-near]")).toContainText("5h 92%", { timeout: 30_000 });
+  await expect(peak).toHaveText("5h 92%", { timeout: 30_000 });
   await expect(accounts().first().locator("[data-detail]")).toBeHidden();
 });
 
