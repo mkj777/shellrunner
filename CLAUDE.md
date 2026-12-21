@@ -1,7 +1,7 @@
 ## Way of working
 
 - Docs live only in /docs.
-- Record decisions as one dated line in decisions.md. An outdated decision is never deleted or reworded: put `[superseded YYYY-MM-DD]` after "- " and say in the new line what replaced it.
+- Record a decision as its own short file `docs/decisions/<issue number>-<short-name>.md` that starts with `# YYYY-MM-DD <title>` and says what was decided, why and what it replaces. Only what the user decided or what the code does not show goes in; how something is built belongs in `docs/architecture.md`. A decision is never deleted or reworded: put `[superseded YYYY-MM-DD]` after "# ", or after "- " in the archive `docs/decisions.md`, which takes no new lines.
 - No code comments, except short explanations of complex functions; no justifications or decisions in code comments.
 - Commit messages in Conventional Commits format (feat:, fix:, refactor:, style:, chore:, docs:, ...).
 - New features reach main only through a pull request, never by a direct push, and are released only by a version tag.
