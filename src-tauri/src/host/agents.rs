@@ -167,7 +167,6 @@ fn locate(agent: &mut Agent, config_dirs: &[PathBuf], default: Option<&Path>) {
     }
 }
 
-/// `--model` and `--effort` for the model and effort a session was started or set with.
 /// What switches every plugin off, and every skill except those named.
 fn light(plugins: &[String], skills: &[String], named: &[String]) -> serde_json::Value {
     let plugins: serde_json::Map<String, serde_json::Value> = plugins
@@ -182,6 +181,7 @@ fn light(plugins: &[String], skills: &[String], named: &[String]) -> serde_json:
     serde_json::json!({"enabledPlugins": plugins, "skillOverrides": skills})
 }
 
+/// `--model` and `--effort` for the model and effort a session was started or set with.
 pub(super) fn chosen_flags(pane: &PaneState) -> Vec<String> {
     let mut flags = Vec::new();
     for (flag, value) in [("--model", &pane.model), ("--effort", &pane.effort)] {
@@ -231,7 +231,6 @@ pub(crate) fn working_tools() -> Vec<String> {
 }
 
 impl Core {
-    /// Takes over what the hooks and helpers report about each terminal.
     /// The `--settings` of a lite agent, which switch every plugin off and every skill except
     /// those it names; none for any other agent.
     pub(super) fn light_args(&mut self, tab: &str) -> Result<Vec<String>, String> {
@@ -256,6 +255,7 @@ impl Core {
         ])
     }
 
+    /// Takes over what the hooks and helpers report about each terminal.
     pub(super) fn watch_agents(&mut self, now: f64) {
         let tabs: Vec<String> = self.terms.keys().cloned().collect();
         for tab in tabs {
