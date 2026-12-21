@@ -18,16 +18,13 @@ export const Badge = ({ children }: { children: ReactNode }) => (
 export const Kbd = ({ children }: { children: ReactNode }) => <kbd className="rounded-xs border border-line-strong bg-field px-1.5 py-0.5 font-mono text-micro whitespace-nowrap select-text">{children}</kbd>;
 
 const FILL: Record<Level, string> = { ok: "bg-ok", warn: "bg-warn", danger: "bg-danger" };
-const SEGMENTS = 20;
 
-/** The runway: how much of a limit is used, in twenty steps. */
+/** The runway: how much of a limit is used, in segments of one size; a wider bar has more of them. */
 export function Runway({ label, value, level }: { label: string; value: number; level: Level }) {
-  const filled = Math.round((Math.min(100, Math.max(0, value)) / 100) * SEGMENTS);
+  const used = Math.min(100, Math.max(0, value));
   return (
-    <Meter.Root value={value} aria-label={label} className="flex gap-0.5">
-      {Array.from({ length: SEGMENTS }, (_, i) => (
-        <i key={i} className={cn("h-1 flex-1", i < filled ? FILL[level] : "bg-track")} />
-      ))}
+    <Meter.Root value={used} aria-label={label} className="runway bg-track">
+      <div className={cn("h-full", FILL[level])} style={{ width: `calc(round(nearest, ${used}%, var(--spacing-segment)) - var(--spacing-segment-gap) / 2)` }} />
     </Meter.Root>
   );
 }

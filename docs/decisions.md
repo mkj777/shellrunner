@@ -37,7 +37,7 @@ This file is the archive of the decisions up to 2026-12-21 and takes no new line
 - 2026-12-06 A workspace's name no longer follows the active tab: it follows the first tab until a second tab opens, then stays fixed unless renamed.
 - 2026-12-07 The PTY size is tracked and synced after every fit: a fit while the shell was starting never reached it, so Claude drew for another width and garbled.
 - 2026-12-07 Sidebar width and the last known accounts and limits are applied before anything asynchronous, so nothing shifts on start.
-- 2026-12-07 Weekly estimate is its own "This week" card above the accounts; no error text under the cards (tooltip only); every account refreshes every 5 minutes.
+- [superseded 2026-12-21] 2026-12-07 Weekly estimate is its own "This week" card above the accounts; no error text under the cards (tooltip only); every account refreshes every 5 minutes.
 - 2026-12-07 Shell for new terminals is a setting (auto, WSL2, Git Bash, PowerShell 7 or 5, cmd); PowerShell 5 and cmd are marked not recommended. Saved per pane.
 - 2026-12-07 Shell setting without an "automatic" entry; PowerShell 7 and 5 are separate choices. Select fields highlight the current value instead of a check mark. The "This week" card became a frame around the account cards with one sentence on whether the weekly limit lasts.
 - 2026-12-07 Shells are marked with a green check or an orange warning sign (PowerShell 5, cmd) instead of "(not recommended)" in the name; the reason shows on hover. Menus can show tooltips on their own items.

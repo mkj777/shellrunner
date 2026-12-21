@@ -1,4 +1,3 @@
-import type { Forecast } from "./types";
 export type Level = "ok" | "warn" | "danger";
 
 export function level(pct: number): Level {
@@ -40,11 +39,9 @@ export function resetIn(iso: string | null): string {
 /** A moment given in seconds, as day and time. */
 export const when = (at: number) => new Date(at * 1000).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 
-/** An account's weekly forecast, short enough to stand beside its name. */
-export function forecastText({ level, at }: Forecast): string {
-  if (!at) return level === "green" ? "lasts to reset" : "limit hit";
+/** When the 7-day limit will be used up, short enough to stand beside a name. */
+export function hitAt(at: number): string {
   const d = new Date(at * 1000);
   const sameDay = d.toDateString() === new Date().toDateString();
-  const time = d.toLocaleString("en-GB", sameDay ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", hour: "2-digit", minute: "2-digit" });
-  return `limit ${sameDay ? "at " : ""}${time.replace(",", "")}`;
+  return d.toLocaleString("en-GB", { weekday: sameDay ? undefined : "short", hour: "2-digit", minute: "2-digit" }).replace(",", "");
 }
