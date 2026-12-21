@@ -215,7 +215,8 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
 
 ## Who decides
 
-shellrunner decides no tool call. Every agent it starts runs with `--permission-mode auto`; what
+shellrunner decides no tool call. Every agent it starts runs with `--permission-mode auto`, also
+after a resume or takeover (`chosen_flags`, for a pane with `starter` or `task`); what
 it may do comes from Claude Code's auto mode and the `settings.json` of its account, how it works
 from the CLAUDE.md of its repository, and the user merges every pull request. The account hooks
 (`install.rs`) are `SessionStart`, `UserPromptSubmit`, `Notification`, `Stop`, `StopFailure` and

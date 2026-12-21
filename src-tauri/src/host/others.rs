@@ -765,7 +765,6 @@ impl Core {
         ];
         argv.extend(super::agents::chosen_flags(&pane));
         argv.extend(light);
-        argv.extend(["--permission-mode".into(), "auto".into()]);
         let line = crate::term::command_line(
             cfg!(windows),
             None,

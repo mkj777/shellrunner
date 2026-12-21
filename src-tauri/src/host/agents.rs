@@ -206,6 +206,9 @@ pub(super) fn chosen_flags(pane: &PaneState) -> Vec<String> {
     if pane.profile.as_deref() == Some("lite") && pane.skills.is_empty() {
         flags.push("--disable-slash-commands".into());
     }
+    if pane.starter.is_some() || pane.task.is_some() {
+        flags.extend(["--permission-mode".into(), "auto".into()]);
+    }
     flags
 }
 
@@ -1087,6 +1090,11 @@ mod tests {
         assert!(!super::chosen_flags(&pane).contains(&"--disable-slash-commands".to_string()));
         let full = crate::bus::PaneState::default();
         assert!(!super::chosen_flags(&full).contains(&"--disable-slash-commands".to_string()));
+        assert!(!super::chosen_flags(&full).contains(&"--permission-mode".to_string()));
+        pane.task = Some("T1".into());
+        let flags = super::chosen_flags(&pane);
+        let at = flags.iter().position(|f| f == "--permission-mode").unwrap();
+        assert_eq!(flags[at + 1], "auto");
     }
 
     use super::*;
