@@ -251,21 +251,6 @@ pub fn retire(
     Err("it is still in use")
 }
 
-/// Puts a removed worktree back where it was, on its branch; an empty folder if git cannot.
-pub fn restore(folder: &str, path: &str, branch: &str) -> Result<(), String> {
-    if std::path::Path::new(path).is_dir() {
-        return Ok(());
-    }
-    let git = Git { folder };
-    let added = git
-        .run(&["worktree", "add", path, branch])
-        .is_ok_and(|o| o.status.success());
-    if added {
-        return Ok(());
-    }
-    std::fs::create_dir_all(path).map_err(|e| format!("Its folder could not be made again: {e}"))
-}
-
 /// Adds a git worktree on a new branch next to the repository of `folder`; never touches an
 /// existing one. Waits for `origin`, so it does not belong on the host's loop.
 pub fn add(folder: &str, branch: &str) -> Result<Made, String> {
@@ -590,7 +575,7 @@ mod tests {
         assert!(!path.exists());
         assert!(!git(&r.local, &["branch", "--list", "task/x"]).is_empty());
 
-        restore(&folder, &made.path, "task/x").unwrap();
+        git(&r.local, &["worktree", "add", "-q", &made.path, "task/x"]);
         assert_eq!(git(path, &["rev-parse", "HEAD"]), head);
         git(path, &["push", "-q", "origin", "task/x:main"]);
         assert_eq!(retire(&folder, &made.path, "task/x", none), Ok(()));

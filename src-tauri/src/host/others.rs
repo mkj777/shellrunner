@@ -7,7 +7,7 @@ use std::time::Duration;
 use super::{Core, Msg};
 use crate::bus::{self, Message, SYSTEM};
 
-const DESKTOP: &str = "claude-desktop";
+use crate::model::DESKTOP;
 
 /// The longest message another computer can put into a terminal here.
 const LONGEST: usize = 20_000;

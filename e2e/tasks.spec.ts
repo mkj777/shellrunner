@@ -6,38 +6,33 @@ import { App } from "./app";
 const app = new App();
 const page = (): Page => app.page;
 const dialog = () => page().locator("[data-dialog]");
-const list = () => page().locator("[data-task-list]");
+const row = (id: string) => page().locator(`[data-ws="${id}"]`);
+const desktop = () => page().locator("[data-desktop-session]");
 
-const task = (id: number, state: string, extra: object = {}) => ({
-  id: `T${id}`,
-  title: `Task number ${id}`,
-  text: "Do the thing",
-  project: "owner/redpanda",
-  state,
-  model: "sonnet",
-  effort: "medium",
-  changed: 1000 - id,
-  ...extra,
+const agent = (id: string, starter: string | null) => ({
+  id,
+  customName: `Agent ${id}`,
+  fixedName: null,
+  pinned: false,
+  account: "",
+  root: { type: "pane", id: `n${id}`, tabs: [`p${id}`], active: `p${id}` },
+  starter,
 });
 
-const book = {
-  next: 20,
-  list: [
-    task(1, "needs you", { question: { text: "Which colour should the button be?", options: ["Red", "Blue"], kind: "question" } }),
-    task(2, "working", { pullRequest: { number: 7, url: "https://github.com/owner/redpanda/pull/7" } }),
-    task(3, "done", {
-      changed: 5000,
-      pullRequest: { number: 5, url: "https://github.com/owner/redpanda/pull/5" },
-      result: { summary: "Snoozing mails works.", decided: "Used a daily timer.", verified: "Ran the tests." },
-    }),
-    task(4, "stopped"),
-    ...[5, 6, 7, 8, 9, 10, 11, 12].map((n) => task(n, "working")),
-  ],
+/** `lead` started `one`; the Claude desktop app started `two`, whose task has a question. */
+const layout = () => {
+  const workspaces = [agent("two", "claude-desktop"), agent("lead", null), agent("one", "plead")];
+  const tabs = Object.fromEntries(workspaces.map((w) => [`p${w.id}`, { kind: "term", cwd: app.work }]));
+  return { workspaces, detached: [], tabs, starters_recalled: true, next: 9, run: "e2e" };
 };
+
+const question = { text: "Which colour should the button be?", options: ["Red", "Blue"], kind: "question" };
+const book = { next: 1, list: [{ id: "T1", title: "Agent two", text: "Do it", project: "owner/redpanda", state: "needs you", agent: "ptwo", from: "claude-desktop", question }] };
 
 test.beforeAll(async () => {
   await app.setup((state) => {
     mkdirSync(state, { recursive: true });
+    writeFileSync(join(state, "layout.json"), JSON.stringify(layout()));
     writeFileSync(join(state, "tasks.json"), JSON.stringify(book));
   });
 });
@@ -58,57 +53,31 @@ test("the first start ends with one welcome screen that says what to say to Clau
   await expect(dialog()).toHaveCount(0);
 });
 
-test("tasks stand above the workspaces, open ones first, the finished ones in one line", async () => {
-  await expect(list()).toBeVisible();
-  const above = await list().evaluate((el) => el.getBoundingClientRect().bottom <= document.querySelector("[data-ws-list]")!.getBoundingClientRect().top + 1);
-  expect(above).toBe(true);
-  const rows = list().locator("[data-task]");
-  await expect(rows.first()).toHaveAttribute("data-state", "needs you");
-  await expect(rows).toHaveCount(8);
-  await expect(list().locator("[data-more]")).toHaveText("+ 2 more");
-  const height = await rows.nth(1).locator("button").first().evaluate((el) => el.getBoundingClientRect().height);
-  expect(height).toBe(24);
-  await expect(list().locator("[data-done-line]")).toHaveText("2 done");
-  await expect(list().locator("[data-task][data-state=done]")).toHaveCount(0);
-  await list().locator("[data-done-line]").click();
-  await expect(list().locator("[data-task][data-state=done]")).toHaveCount(1);
-  await expect(list().locator("[data-task][data-state=stopped]")).toHaveCount(1);
+test("agents stand under the session or the desktop app that started them, and there is no task list", async () => {
+  await expect(page().locator("[data-task-list]")).toHaveCount(0);
+  await expect(page().getByRole("group", { name: "Started by Agent lead" }).locator("[data-ws]")).toHaveText(/Agent one/);
+  await expect(desktop()).toContainText("Desktop Session");
+  await expect(desktop().locator("[data-ws]")).toHaveCount(1);
+  await expect(desktop().locator("[data-ws]")).toHaveAttribute("data-ws", "two");
+  await expect(row("two")).toContainText("1");
+  const below = await desktop().evaluate((el) => el.getBoundingClientRect().top >= document.querySelector('[data-ws="one"]')!.getBoundingClientRect().bottom);
+  expect(below).toBe(true);
 });
 
-test("a task that needs the user shows its question with the options", async () => {
-  const first = list().locator("[data-task]").first();
-  await expect(first.locator("[data-task-question]")).toContainText("Which colour should the button be?");
-  await expect(first.getByRole("button", { name: "Red", exact: true })).toBeVisible();
-  await expect(first.getByRole("button", { name: "Blue", exact: true })).toBeVisible();
-  await expect(first).toContainText("Sonnet, medium effort");
+test("a click on the desktop session folds its agents and keeps the number of open questions", async () => {
+  const head = desktop().getByRole("button", { name: /Desktop Session/ });
+  await head.click();
+  await expect(head).toHaveAttribute("aria-expanded", "false");
+  await expect(row("two")).toHaveCount(0);
+  await expect(head).toContainText("1");
+  await head.click();
+  await expect(row("two")).toBeVisible();
 });
 
-test("a finished task shows its result with the link and no workspace row", async () => {
-  const line = list().locator("[data-done-line]");
-  if ((await line.getAttribute("aria-expanded")) !== "true") await line.click();
-  const done = list().locator("[data-task][data-state=done]");
-  await done.locator("button").first().click();
-  await expect(done.locator("[data-task-result]")).toContainText("Snoozing mails works.");
-  await expect(done.locator("[data-task-result]")).toContainText("Used a daily timer.");
-  await expect(done.getByRole("button", { name: "Pull request" })).toBeVisible();
-  const shown = await page().locator("[data-ws-list] [data-ws]").count();
-  expect(shown).toBeLessThanOrEqual(1);
-});
-
-test("a narrow sidebar hides the project, and the tasks look right in dark and light", async () => {
-  await expect(list().locator("[data-task]").first().locator("button").first()).toContainText("redpanda");
-  await page().evaluate(() => {
-    const key = "shellrunner.ui.v1";
-    const saved = JSON.parse(localStorage.getItem(key) ?? "{}");
-    localStorage.setItem(key, JSON.stringify({ ...saved, sidebarWidth: 210 }));
-  });
-  await page().reload();
-  await expect(list()).toBeVisible();
-  await expect(list().locator("[data-task]").first().locator("button").first()).not.toContainText("redpanda");
-  for (const scheme of ["dark", "light"] as const) {
-    await page().emulateMedia({ colorScheme: scheme });
-    await expect(list()).toBeVisible();
-    await list().screenshot({ path: join(app.root, `tasks-${scheme}.png`) });
-  }
-  console.log(`screenshots in ${app.root}`);
+test("the desktop session goes with its last agent", async () => {
+  await row("two").click();
+  await expect(row("two")).toHaveAttribute("data-active", "true");
+  await app.call("workspace.close", { workspace: "two", force: true });
+  await expect(desktop()).toHaveCount(0);
+  await expect(row("lead")).toBeVisible();
 });

@@ -317,7 +317,6 @@ impl Core {
                     "busy": term.is_some_and(|x| x.busy()),
                     "waiting": term.is_some_and(|x| x.waiting),
                     "account": t.account,
-                    "taskId": self.task_tab(id).map(|t| t.id.as_str()),
                     "switching": term.and_then(|x| x.handover.as_ref()?.switching_to()).map(|a| self.settings.name_of(a)),
                     "closeAsked": self.close_asked.get(id).map(|(at, _)| at),
                     "closeWith": self.close_batch(id),
@@ -336,9 +335,12 @@ impl Core {
             .map(|w| {
                 let mine = self.layout.tabs_of(&w.id);
                 let terms = || mine.iter().filter_map(|t| self.terms.get(t));
+                let waits = |t: &&String| {
+                    self.terms.get(*t).is_some_and(|t| t.waiting) || self.asks_user(t)
+                };
                 let mut v = serde_json::to_value(w).unwrap_or_default();
                 v["name"] = json!(self.layout.workspace_name(w, &self.home));
-                v["waiting"] = json!(terms().filter(|t| t.waiting).count());
+                v["waiting"] = json!(mine.iter().filter(waits).count());
                 v["busy"] = json!(terms().any(|t| t.busy()));
                 let mut repos: Vec<String> = Vec::new();
                 for tab in mine.iter().filter_map(|t| self.layout.tabs.get(t)) {
@@ -363,9 +365,7 @@ impl Core {
                         .get(t)?
                         .started_by
                         .clone())));
-                v["task"] = json!(mine
-                    .iter()
-                    .find_map(|t| self.task_tab(t).map(|t| t.id.clone())));
+                v["desktop"] = json!(w.from_desktop());
                 v["used"] = json!(mine
                     .iter()
                     .filter_map(|t| self.layout.tabs.get(t)?.used)
@@ -413,7 +413,6 @@ impl Core {
                 "mainAccount": self.settings.main_account,
                 "reserve": self.settings.reserve,
             },
-            "tasks": self.tasks_state(),
             "calls": self.calls_state(),
             "home": self.home,
         })

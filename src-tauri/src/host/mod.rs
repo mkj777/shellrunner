@@ -648,7 +648,6 @@ impl Core {
     /// Takes a tab out of the layout and ends its shell.
     fn drop_tab(&mut self, id: &str) {
         self.close_asked.remove(id);
-        self.keep_conversation(id);
         self.drop_calls(id);
         self.task_agent_gone(id);
         self.layout.remove_tab(id, &self.home);
@@ -737,7 +736,7 @@ impl Core {
 
     /// Marks a terminal as waiting for the user, unless it is being looked at.
     fn mark(&mut self, tab: &str, title: Option<&str>, body: &str) {
-        if self.watched(tab) || self.task_tab(tab).is_some() {
+        if self.watched(tab) {
             return;
         }
         let Some(term) = self.terms.get_mut(tab) else {

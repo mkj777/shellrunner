@@ -59,7 +59,7 @@ Measured from all Claude Code transcripts on the PC between 2026-12-18 15:01 and
 | Model and effort | Sonnet, medium, unless told otherwise | Same | By the kind of task, see R9 |
 | Review in CI | None | Sonnet first, Haiku after changes | Opus on high, every time |
 | A Mac | Any agent may start or message agents there | Only chef to chef | A helper for macOS work of a task |
-| Sidebar | Workspaces | Subagents under the chef session | Tasks in their own group |
+| Sidebar | Workspaces | Subagents under the chef session | Agents under the session that started them |
 | Settings, closing, updating | As they grew | Planned clean-up | The same clean-up, minus everything about chefs |
 
 ### What becomes of the open stories of PRD 3
@@ -81,7 +81,7 @@ PRD 3's clean-up ships together with this PRD in 0.7.0.
 | US-075 A worktree starts from the current main | Built as written, it is how every task starts |
 | US-076 Decisions cannot get lost in a merge | Built as written |
 | US-077 Agents have a name and a title | Replaced by the title of the task (US-084) |
-| US-078 to US-080 Subagents under their starter | Replaced by the group "Tasks" (US-100) |
+| US-078 to US-080 Subagents under their starter | Replaced by the group "Tasks" (US-100), which #123 took out again: agents stand under their starter |
 
 ## 4. The rules
 
@@ -428,6 +428,8 @@ milestone 17, because every task needs them.
 ### Milestone 21: What you see
 
 #### US-100: Tasks have their own place in the sidebar
+**Withdrawn on 2026-12-22 (#123):** the group is gone. The agent of a task stands under the session that started it, or under "Desktop Session" if the Claude desktop app did, and a question is answered in its terminal. What follows describes 0.7.0 up to then.
+
 **Description:** As a user at the desk, I want to see my tasks at a glance, apart from the terminals I opened.
 
 **Needs:** US-084.
@@ -477,7 +479,7 @@ milestone 17, because every task needs them.
 | FR-96 | Kind decides model and effort; after two reviews with a blocker Opus takes over with a fresh conversation |
 | FR-97 | Every agent that another one or a task started has the gate, also when its record is missing |
 | FR-98 | There is no chef session, no chef setting and no rule between chefs |
-| FR-99 | The sidebar shows tasks in their own group, apart from workspaces |
+| FR-99 | The sidebar shows the agent of a task under the session that started it, or under "Desktop Session" (#123) |
 
 ## 8. Non-Goals
 

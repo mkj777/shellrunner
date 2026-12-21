@@ -1,5 +1,4 @@
-//! What happens to the agent of a task that is over: its terminal closes, its merged worktree goes,
-//! and its conversation stays to be opened again.
+//! What happens to the agent of a task that is over: its terminal closes, and its merged worktree goes.
 
 use serde_json::{json, Value};
 use std::path::Path;
@@ -47,28 +46,6 @@ fn merged_heads(repo: &str, branch: &str) -> Vec<String> {
 }
 
 impl Core {
-    /// Keeps what it takes to resume the agent of a task once its terminal is gone.
-    pub(super) fn keep_conversation(&mut self, tab: &str) {
-        let Some(t) = self.layout.tabs.get(tab) else {
-            return;
-        };
-        let Some(agent) = t.agent.clone().filter(|a| a.session.is_some()) else {
-            return;
-        };
-        let account = t.account.clone();
-        let mut changed = false;
-        for task in &mut self.tasks.list {
-            if task.agent.as_deref() == Some(tab) && task.conversation.as_ref() != Some(&agent) {
-                task.conversation = Some(agent.clone());
-                task.account = account.clone();
-                changed = true;
-            }
-        }
-        if changed {
-            self.save_tasks();
-        }
-    }
-
     /// Closes the agents of tasks that are done or stopped, once their turn has ended.
     pub(super) fn close_finished_tasks(&mut self) {
         let now = bus::now();
@@ -131,65 +108,6 @@ impl Core {
                     });
                     core.save_tasks();
                 }
-            })));
-        });
-    }
-
-    /// Opens the conversation of a task in a session of the user's own.
-    pub(super) fn open_task(&mut self, client: u64, request: Value) {
-        if !self.is_app(client) {
-            let e = "Only shellrunner's own window opens the conversation of a task.";
-            return self.answer(client, request, Err(e.into()));
-        }
-        let named = request["params"]["task"].as_str().unwrap_or("");
-        let task = match self.find_task(named, "", |_| true) {
-            Ok((i, _)) => self.tasks.list[i].clone(),
-            Err(e) => return self.answer(client, request, Err(e)),
-        };
-        if let Some(tab) = task.agent.as_ref().filter(|_| !task.closed) {
-            if self.layout.select(tab).is_ok() {
-                self.changed();
-                return self.answer(client, request, Ok(json!({"tab": tab})));
-            }
-        }
-        let kept = task
-            .conversation
-            .clone()
-            .and_then(|c| Some((c.cwd.clone()?, c)));
-        let Some((cwd, conversation)) = kept else {
-            let e = "Its conversation was not kept.";
-            return self.answer(client, request, Err(e.into()));
-        };
-        let tx = self.tx.clone();
-        self.runtime.spawn_blocking(move || {
-            let there = if Path::new(&cwd).is_dir() {
-                Ok(())
-            } else {
-                match (&task.worktree, &task.branch) {
-                    (Some(tree), Some(branch)) if normal_path(tree) == normal_path(&cwd) => {
-                        crate::worktree::restore(&task.folder, &cwd, branch)
-                    }
-                    _ => Err("Its folder is gone.".into()),
-                }
-            };
-            let _ = tx.send(Msg::Run(Box::new(move |core| {
-                let opened = there.and_then(|()| {
-                    let mut params = json!({"cwd": cwd, "name": task.title});
-                    if !task.account.is_empty() {
-                        params["account"] = json!(task.account);
-                    }
-                    let made = core.create_workspace(&params)?;
-                    let tab = made["tab"].as_str().unwrap_or("").to_string();
-                    if let Some(t) = core.layout.tabs.get_mut(&tab) {
-                        t.agent = Some(conversation);
-                    }
-                    if let Some(term) = core.terms.get_mut(&tab) {
-                        term.resume = true;
-                    }
-                    core.changed();
-                    Ok(json!({"tab": tab}))
-                });
-                core.answer(client, request, opened);
             })));
         });
     }
