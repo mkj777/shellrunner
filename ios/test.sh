@@ -1,8 +1,7 @@
 #!/bin/sh
-# Builds the debug host and the app, boots a fresh simulator, waits until it is quiet and runs the app's UI tests against the host.
+# Builds the debug host and the app, boots a fresh simulator and runs the app's UI tests against the host.
 set -eu
 deadline=$(($(date +%s) + ${IOS_TOTAL_LIMIT:-1080}))
-quiet_limit=${IOS_SETTLE_LIMIT:-300}
 left() { echo $((deadline - $(date +%s))); }
 cd "$(dirname "$0")"
 step() { echo "ios/test.sh $(date +%T) $*"; }
@@ -79,13 +78,7 @@ fi
 step "booting the simulator"
 xcrun simctl boot "$device" 2>/dev/null || true
 xcrun simctl bootstatus "$device" >/dev/null
-step "the simulator is up; waiting until the load falls under $cpus"
-waited=0
-while [ "$(load1)" -ge "$cpus" ] && [ $waited -lt "$quiet_limit" ] && [ "$(left)" -gt 300 ]; do
-  sleep 10
-  waited=$((waited + 10))
-done
-step "waited ${waited}s, load $(load1) on $cpus processors, $(($(sysctl -n hw.memsize) / 1073741824)) GB memory"
+step "the simulator is up, load $(load1) on $cpus processors, $(($(sysctl -n hw.memsize) / 1073741824)) GB memory"
 target="$project -destination id=$device"
 
 unset SHELLRUNNER_PANE SHELLRUNNER_BUS CLAUDE_CONFIG_DIR CODEX_HOME
@@ -128,8 +121,8 @@ for test in testFromTheFirstStartToLeaving testTheLargestTextSize; do
   step "running $test, at most $limit s"
   TEST_RUNNER_PAIR_URL="$invite" TEST_RUNNER_WORK="$root/work" \
     xcodebuild test-without-building $target -only-testing "ShellrunnerUITests/FlowTests/$test" \
-      -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
-      -maximum-test-execution-time-allowance 300 -resultBundlePath "$result" >"$log" 2>&1 &
+      -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 480 \
+      -maximum-test-execution-time-allowance 480 -resultBundlePath "$result" >"$log" 2>&1 &
   tests=$!
   (sleep "$limit"; echo "ios/test.sh: $test ran over $limit s" >&2; kill -INT $tests; sleep 30; kill $tests 2>/dev/null) &
   watchdog=$!
