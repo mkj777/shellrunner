@@ -106,7 +106,7 @@ fresh
 patch=$(make_patch 'echo changed > docs/a.txt')
 check "a clean patch is pushed" 'run_push "$patch" && ! unchanged && grep -q "pushed" "$T/comments"'
 check "the pushed commit holds the change" '[ "$(git -C "$T/remote.git" show feature:docs/a.txt)" = changed ]'
-check "the summary of the run holds the report" 'grep -q "Changed:" "$T/summary"'
+check "the summary of the run holds the report" 'grep -q "Changed:" "$T/summary" || { cat "$T/summary" "$T/comments" "$T/out"; false; }'
 
 fresh
 patch=$(make_patch 'echo changed > docs/a.txt')
