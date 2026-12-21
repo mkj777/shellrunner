@@ -19,4 +19,5 @@
 ## Notes
 
 - `scripts/check.sh` is the command that checks the work (on Windows in Git Bash); run it before a PR is ready, the job `check` of the CI runs the same. Beyond it, write tests for what was built and run only those locally; CI covers the rest. E2E tests run only in CI, never locally: they open shellrunner windows on the user's desktop.
+- `pnpm shots` takes the pictures of the whole window for a pull request, before and after, with made-up data and without opening a window (`docs/screenshots.md`).
 - A dev build restarts the session: edit `src-tauri` in a worktree if running inside `tauri dev`.

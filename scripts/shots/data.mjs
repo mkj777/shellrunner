@@ -4,8 +4,8 @@ const inHours = (h) => new Date(Date.now() + h * 3_600_000).toISOString();
 const APP = "example/example-app";
 const SITE = "example/website";
 
-/** A workspace with one terminal; `more` names further tabs. Its tab ids are p<id>, p<id>-1, … */
-function ws(id, name, { by, tabs: more = [], agent = "claude", ...extra } = {}) {
+/** A workspace with one terminal; `tabs` names further ones. Its tab ids are p<id>, p<id>-1, … */
+export function ws(id, name, { by, tabs: more = [], agent = "claude", ...extra } = {}) {
   const at = id.startsWith("@") ? id.split("/") : null;
   const tab = at ? `${at[0]}/p${at[1]}` : `p${id}`;
   const ids = [tab, ...more.map((_, i) => `${tab}-${i + 1}`)];
@@ -35,8 +35,10 @@ const workspaces = [
 const build = ws("@mac/w1", "Build the app");
 const theirs = [build, ws("@mac/w2", "Check the build", { by: build, busy: true })];
 
-const account = (id, name, extra = {}) => ({ id, name, kind: "claude", isDefault: false, subscription: "max", hidden: false, takesOver: true, forecast: null, ...extra });
-const usage = (five, seven) => ({ fiveHour: { utilization: five, resetsAt: inHours(2.4) }, sevenDay: { utilization: seven, resetsAt: inHours(70) }, monthly: null, plan: null, fetchedAt: now - 30, error: null, loading: false });
+export const account = (id, name, extra = {}) => ({ id, name, kind: "claude", isDefault: false, subscription: "max", hidden: false, takesOver: true, forecast: null, ...extra });
+export const usage = (five, seven) => ({ fiveHour: { utilization: five, resetsAt: inHours(2.4) }, sevenDay: { utilization: seven, resetsAt: inHours(70) }, monthly: null, plan: null, fetchedAt: now - 30, error: null, loading: false });
+
+export const task = (id, title, state, extra = {}) => ({ id, title, project: "example-app", state, model: "opus", effort: "medium", question: null, result: null, link: null, tab: null, conversation: false, note: null, error: null, changed: now, ...extra });
 
 export const state = {
   workspaces,
@@ -46,8 +48,7 @@ export const state = {
   usage: { personal: usage(34, 21), work: usage(12, 48) },
   forecast: null,
   remote: { enabled: false, address: null, error: null },
-  settings: { startDir: "C:\\code", autostart: true, consented: true, agentsFromOthers: true, awake: false, leanMcp: false, sharedMcp: [], mainAccount: "personal", reserve: 25 },
-  // One entry shows the task list, for example: { id: "t1", title: "Translate the menu", project: "example-app", state: "working", model: "opus", effort: "medium", question: null, result: null, link: null, tab: null, conversation: false, note: null, error: null, changed: now }
+  settings: { startDir: "C:\\code", autostart: true, consented: true, agentsFromOthers: true, awake: false, leanMcp: false, sharedMcp: [], mainAccount: "personal", reserve: 25, cpuLimit: 12, cpuAll: 16 },
   tasks: [],
   calls: [],
   home: "C:\\Users\\example",
@@ -103,12 +104,13 @@ export const screens = {
   "*": dim("C:\\code\\example-app>") + " ",
 };
 
-/** Answers of the host by method, where `null` is not enough. */
 const setup = { consented: true, allowTools: true, missing: [], desktop: { found: false, added: false, state: "absent", reason: null, confirmed: false, disconnected: false, switchGone: false }, changes: [], requirements: [] };
+const here = Object.keys(tabs).filter((tab) => !tab.startsWith("@"));
+/** Answers of the host by method, where `null` is not enough. */
 export const answers = {
   "setup.status": setup,
   "desktop.status": setup.desktop,
-  "background.status": { error: null, host: { version: "0.0.0", pid: 1200, since: now - 7200, terminals: 12, agents: 4, stays: null }, keeper: { version: "0.0.0", pid: 1100, since: now - 7200, terminals: [] } },
+  "background.status": { error: null, host: { version: "0.0.0", pid: 1200, since: now - 7200, terminals: here.length, agents: 4, stays: null }, keeper: { version: "0.0.0", pid: 1100, since: now - 7200, terminals: here } },
   "host.info": { agents: [], terminals: 0 },
   "tailscale.status": { state: "ready", install: "" },
   "mcp.servers": [],
@@ -130,15 +132,11 @@ export const shots = {
     await page.getByRole("dialog").waitFor();
   },
   tasks: async (page) => {
-    await page.evaluate(() => {
-      const task = (id, title, state, extra) => ({ id, title, project: "example-app", state, model: "opus", effort: "medium", question: null, result: null, link: null, tab: null, conversation: false, note: null, error: null, changed: Date.now() / 1000, ...extra });
-      window.__state({
-        tasks: [
-          task("t1", "Smaller icons", "needs you", { question: { text: "Keep the old icons for printed pages?", options: ["Keep", "Replace"], kind: "choice" } }),
-          task("t2", "Translate the menu", "working"),
-          task("t3", "Sort the imports", "done", { result: { summary: "All imports are sorted.", decided: "", verified: "Build and tests pass." } }),
-        ],
-      });
-    });
+    const tasks = [
+      task("t1", "Smaller icons", "needs you", { question: { text: "Keep the old icons for printed pages?", options: ["Keep", "Replace"], kind: "choice" } }),
+      task("t2", "Translate the menu", "working"),
+      task("t3", "Sort the imports", "done", { result: { summary: "All imports are sorted.", decided: "", verified: "Build and tests pass." } }),
+    ];
+    await page.evaluate((tasks) => window.__state({ tasks }), tasks);
   },
 };

@@ -26,6 +26,7 @@ jobs:
       extended: ${{ steps.plan.outputs.extended }}
       rust: ${{ steps.plan.outputs.rust }}
       e2e: ${{ steps.plan.outputs.e2e }}
+      shots: ${{ steps.plan.outputs.shots }}
     steps:
       - id: plan
         shell: bash
@@ -41,6 +42,7 @@ jobs:
           extended=false
           rust=true
           e2e=true
+          shots=true
           if [ "$EVENT" = workflow_dispatch ]; then
             full=true
             extended=true
@@ -57,6 +59,8 @@ jobs:
             if [ -z "$(echo "$files" | grep -v '\.md$' | grep -E '^src-tauri/|^\.github/workflows/ci\.yml$')" ]; then rust=false; fi
             # shellcheck disable=SC2143
             if [ -z "$(echo "$files" | grep -v '\.md$' | grep -E '^(src|src-tauri|e2e)/|^(package\.json|pnpm-lock\.yaml|playwright\.config\.ts|vite\.config\.ts|index\.html)$|^\.github/workflows/ci\.yml$')" ]; then e2e=false; fi
+            # shellcheck disable=SC2143
+            if [ -z "$(echo "$files" | grep -v '\.md$' | grep -E '^(src|scripts/shots)/|^(package\.json|pnpm-lock\.yaml|vite\.config\.ts|index\.html)$|^\.github/workflows/ci\.yml$')" ]; then shots=false; fi
           fi
           {
             echo "code=$code"
@@ -64,8 +68,9 @@ jobs:
             echo "extended=$extended"
             echo "rust=$rust"
             echo "e2e=$e2e"
+            echo "shots=$shots"
           } >> "$GITHUB_OUTPUT"
-          echo "code=$code full=$full extended=$extended rust=$rust e2e=$e2e"
+          echo "code=$code full=$full extended=$extended rust=$rust e2e=$e2e shots=$shots"
 
   review-scripts:
     needs: plan
@@ -178,24 +183,56 @@ jobs:
           Set-ItemProperty $key -Name shellrunner.exe -Value '--remote-debugging-port=9333'
       - run: pnpm ${{ needs.plan.outputs.extended == 'true' && 'e2e:full' || 'e2e' }}
 
+  shots:
+    needs: plan
+    if: needs.plan.outputs.shots == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    name: shots (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install chromium-headless-shell
+      - run: pnpm shots
+      - name: Another commit with changed sample data
+        run: pnpm shots --ref HEAD --data scripts/shots/example.mjs --only limits --prefix ref-
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shots-${{ matrix.os }}
+          path: test-results/shots
+          retention-days: 7
+
   macos-gate:
     name: check (macos-latest)
-    needs: [plan, rust, full, e2e]
+    needs: [plan, rust, full, e2e, shots]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Follows the host tests, the e2e tests and the full run, green at once when none was needed
+      - name: Follows the host tests, the e2e tests, the pictures and the full run, green at once when none was needed
         env:
           PLAN: ${{ needs.plan.result }}
           RUST: ${{ needs.rust.result }}
           FULL: ${{ needs.full.result }}
           E2E: ${{ needs.e2e.result }}
+          SHOTS: ${{ needs.shots.result }}
         run: |
-          echo "plan: $PLAN, rust: $RUST, full: $FULL, e2e: $E2E"
+          echo "plan: $PLAN, rust: $RUST, full: $FULL, e2e: $E2E, shots: $SHOTS"
           [ "$PLAN" = success ]
           [ "$RUST" = success ] || [ "$RUST" = skipped ]
           [ "$FULL" = success ] || [ "$FULL" = skipped ]
           [ "$E2E" = success ] || [ "$E2E" = skipped ]
+          [ "$SHOTS" = success ] || [ "$SHOTS" = skipped ]
 
   full:
     needs: plan
