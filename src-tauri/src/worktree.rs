@@ -685,7 +685,8 @@ mod tests {
         let r = repos();
         let folder = r.local.to_string_lossy().into_owned();
         let made = added(&r, "task/x");
-        assert_eq!(Path::new(&made.repo), r.local);
+        let real = |p: &Path| std::fs::canonicalize(p).unwrap();
+        assert_eq!(real(Path::new(&made.repo)), real(&r.local));
         let path = Path::new(&made.path);
         commit(path, "work");
         git(path, &["push", "-q", "origin", "task/x"]);
