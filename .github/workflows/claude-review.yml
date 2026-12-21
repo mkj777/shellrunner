@@ -239,6 +239,7 @@ jobs:
           RESULT: ${{ needs.fix.outputs.result }}
           OUTCOME: ${{ needs.fix.outputs.outcome }}
         run: |
-          export GH_CONFIG_DIR="$(mktemp -d)"
+          GH_CONFIG_DIR=$(mktemp -d)
+          export GH_CONFIG_DIR
           cp -r .github/scripts "$RUNNER_TEMP/scripts"
           bash "$RUNNER_TEMP/scripts/fixer-push.sh"

@@ -36,6 +36,7 @@ jobs:
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ' ') }}
           HEAD_REF: ${{ github.head_ref }}
         run: |
+          # shellcheck disable=SC2143
           code=true
           full=false
           extended=false
@@ -55,11 +56,13 @@ jobs:
             if [ -z "$(echo "$files" | grep -v '\.md$' | grep -E '^src-tauri/|^\.github/workflows/ci\.yml$')" ]; then rust=false; fi
             if [ -z "$(echo "$files" | grep -v '\.md$' | grep -E '^(src|src-tauri|e2e)/|^(package\.json|pnpm-lock\.yaml|playwright\.config\.ts|vite\.config\.ts|index\.html)$|^\.github/workflows/ci\.yml$')" ]; then e2e=false; fi
           fi
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-          echo "full=$full" >> "$GITHUB_OUTPUT"
-          echo "extended=$extended" >> "$GITHUB_OUTPUT"
-          echo "rust=$rust" >> "$GITHUB_OUTPUT"
-          echo "e2e=$e2e" >> "$GITHUB_OUTPUT"
+          {
+            echo "code=$code"
+            echo "full=$full"
+            echo "extended=$extended"
+            echo "rust=$rust"
+            echo "e2e=$e2e"
+          } >> "$GITHUB_OUTPUT"
           echo "code=$code full=$full extended=$extended rust=$rust e2e=$e2e"
 
   review-scripts:
