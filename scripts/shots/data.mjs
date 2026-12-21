@@ -36,7 +36,7 @@ const build = ws("@mac/w1", "Build the app");
 const theirs = [build, ws("@mac/w2", "Check the build", { by: build, busy: true })];
 
 export const account = (id, name, extra = {}) => ({ id, name, kind: "claude", isDefault: false, subscription: "max", hidden: false, takesOver: true, forecast: null, ...extra });
-export const usage = (five, seven) => ({ fiveHour: { utilization: five, resetsAt: inHours(2.4) }, sevenDay: { utilization: seven, resetsAt: inHours(70) }, monthly: null, plan: null, fetchedAt: now - 30, error: null, loading: false });
+export const usage = (five, seven) => ({ fiveHour: { utilization: five, resetsAt: inHours(2.4) }, sevenDay: { utilization: seven, resetsAt: inHours(70) }, monthly: null, plan: null, fetchedAt: Date.now() - 30_000, error: null, loading: false });
 
 export const task = (id, title, state, extra = {}) => ({ id, title, project: "example-app", state, model: "opus", effort: "medium", question: null, result: null, link: null, tab: null, conversation: false, note: null, error: null, changed: now, ...extra });
 

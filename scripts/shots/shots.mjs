@@ -112,8 +112,10 @@ async function shoot(browser, url, name) {
   try {
     await page.addInitScript(fakeTauri, { state: data.state, screens: data.screens, answers: data.answers });
     await page.addInitScript((place) => localStorage.setItem("shellrunner.ui.v1", JSON.stringify(place)), data.place);
+    const broken = page.waitForEvent("pageerror", { timeout: 0 }).then(() => Promise.reject(new Error("the app did not start")));
+    broken.catch(() => {});
     await page.goto(url);
-    await page.locator("[data-ws]").first().waitFor({ timeout: 60_000 });
+    await Promise.race([page.locator("[data-ws]").first().waitFor({ timeout: 60_000 }), broken]);
     await page.locator(".term.visible .xterm-screen").waitFor();
     await page.waitForTimeout(600);
     await data.shots[name]?.(page);
