@@ -147,6 +147,11 @@ fn visible(s: &str) -> String {
     out
 }
 
+/// A name or a folder as one line that hides nothing.
+fn line(s: &str) -> String {
+    visible(s).replace('\n', "\\n").replace('\t', "\\t")
+}
+
 /// The call as the user reads it, and whether it is too long to be shown in full.
 fn shown(tool: &str, input: &Value) -> (String, bool) {
     let mut rest = bare(tool, input);
@@ -445,12 +450,12 @@ impl Core {
                 json!({
                     "id": c.id,
                     "tab": c.tab,
-                    "workspace": self.workspace_name_of(&c.tab).unwrap_or_default(),
+                    "workspace": line(&self.workspace_name_of(&c.tab).unwrap_or_default()),
                     "kind": if c.kind == Kind::Prompt { "prompt" } else { "blocked" },
-                    "tool": c.tool,
+                    "tool": line(&c.tool),
                     "call": c.shown,
                     "cut": c.cut,
-                    "cwd": c.cwd,
+                    "cwd": line(&c.cwd),
                     "about": c.about,
                     "reason": c.reason,
                     "at": c.at,
@@ -537,6 +542,7 @@ mod tests {
             assert!(shown.starts_with('a') && shown.ends_with('b'), "{c:?}");
             assert!(shown.contains("\\u{"), "{c:?} shown as {shown:?}");
         }
+        assert_eq!(line("C:/a\n\tb\u{202e}"), "C:/a\\n\\tb\\u{202e}");
         assert_eq!(visible("Grüße 👍\n\tok"), "Grüße 👍\n\tok");
     }
 

@@ -17,12 +17,12 @@ function Entry({ held }: { held: HeldCall }) {
   return (
     <li data-call={held.kind} className="py-4 first:pt-0 last:pb-0">
       <div className="flex items-baseline gap-2">
-        <span className="min-w-0 flex-1 truncate font-medium">
+        <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">
           {held.kind === "prompt" ? "Permission prompt" : "Blocked by auto mode"}: {held.tool}
         </span>
         <span className="shrink-0 text-sm text-ink-muted">{held.workspace}</span>
       </div>
-      <div className="truncate font-mono text-xs text-ink-muted select-text" title={held.cwd}>
+      <div className="font-mono text-xs [overflow-wrap:anywhere] text-ink-muted select-text">
         {held.cwd}
       </div>
       {held.reason && <p className="mt-2 mb-0 text-sm [overflow-wrap:anywhere] select-text">Reason: {held.reason}</p>}
