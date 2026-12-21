@@ -442,40 +442,26 @@ Debug builds take these variables for tests: `SHELLRUNNER_DATA`, `SHELLRUNNER_HO
 
 ## Code review
 
-`.github/workflows/claude-review.yml` reviews pull requests with the official
-`anthropics/claude-code-action` (pinned by SHA). It is one file that needs nothing else of this
-repository and can be copied to another one as it is. Every review runs with `claude-opus-5-5` on high effort: the whole PR when it is opened, reopened or
-marked ready, and on every further push the diff since the last published review, or the whole PR
-after a force push. A run on a commit that was reviewed already (a re-run) has no diff to read: it
-only judges the open blockers against the answers in their threads.
-It posts inline comments and one short summary, without signature and without "Fix this" links,
-and skips drafts, bot PRs and PRs from forks. Needs the repository secret `CLAUDE_CODE_OAUTH_TOKEN`
-(`claude setup-token`).
+`.github/workflows/claude-review.yml` reviews a pull request once, with the official
+`anthropics/claude-code-action` (pinned by SHA). It needs nothing else of this repository and can be
+copied to another one as it is. Agents open their pull request as a draft; marking it ready for
+review starts the job `review` (`claude-opus-5-5`, effort `medium`). It is skipped when a review of
+the bot with the marker `<!-- claude-review -->` exists already, for pull requests from forks and of
+bots, and without the secret `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`). The model reads the
+repository and runs `git diff`, `git log` and `git show`; a fixed step publishes its findings as
+inline comments and one short summary (in the review body when GitHub rejects a line), without
+signature. Findings never make the job red; only a review that could not run does.
 
-The model reads and searches the repository and runs `git diff`, `git log` and `git show`; it has
-no tool that writes. It reads only the comments of the repository owner and of `github-actions[bot]`.
-A fixed step publishes its result: `@` is defused, markers the model typed are cut out, the run
-stops when the result holds the token, and the token is never printed.
-
-**Result.** Every finding has `severity`: `blocker` (wrong behavior, crash, data loss, security, a
-decision of `/docs` that the change loses) or `minor`. The model also returns `resolved`: the
-earlier blockers it sees fixed (`fixed`) or whose written answer in the thread it agrees with
-(`answered`). A blocker stays open until a later review lists it there. The job `review` is red
-while a blocker of this or an earlier review is open, green otherwise; minor findings never change it.
-
-**Machine-readable state.** Each published review ends with the comment
-`<!-- claude-review:{...} -->`: `v` 1, `commit`, `state` (`passed` or `blocked`), `blockers` (ids
-open after this review), `resolved` (ids it closed) and `findings` (`id`, `severity`, `path`, `line`,
-`text`). The latest such review of the head commit by `github-actions[bot]` is the state of the
-pull request. Every inline comment carries `<!-- claude-review-finding:<id> -->`; the replies in
-its thread are the answers. The last step of the job (`Verdict`) writes the same result as an
-annotation titled `claude-review`: `state=passed`, `state=blocked blockers=<ids>` or
-`state=not-run reason=<reason>`, and a line in the job summary. A review that could not run is
-red with `not-run` and publishes nothing, so it is never read as a finding. Reasons: `no-token`,
-`limit`, `timeout` (the review step has 25 minutes), `turns` (turn limit), `error` (the review step
-failed otherwise), `no-result`, `invalid-result`, `token-in-result`, `publish-failed`, `setup`
-(checkout, range or reading the earlier findings failed). A job that was cancelled or timed out as a
-whole has no annotation and counts as not run.
+With findings, the job `fix` runs once (`claude-sonnet-5-5`, effort `medium`) on the reviewed
+commit, without `FIXER_TOKEN` and without stored credentials, lets the model edit files and hands
+on only its changes as a patch (data, at most about 500 KB). The job `push` then runs on a fresh
+runner without the model: it applies the patch to the reviewed commit with hooks off and no global
+or system git config, drops every change under `.github/`, `.claude/` and to any `CLAUDE.md`,
+commits `fix: address review findings` and pushes with the repository secret `FIXER_TOKEN` (a
+fine-grained token of the user for this repository only), only if the branch has not moved, and
+comments what changed and what is still open. Its push runs the required checks of `ci.yml` but no review, as the
+review starts only on `ready_for_review`. There is no further review, no round limit and nothing
+merges: the user merges.
 
 ## Closing, quitting, updating
 
