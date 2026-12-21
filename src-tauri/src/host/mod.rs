@@ -39,6 +39,7 @@ use crate::proto::Frame;
 use crate::screen::{Screen, Signal};
 use crate::settings::Settings;
 use crate::term::{PtyEvent, Spawn};
+use usage::Asked;
 
 const COLS: u16 = 80;
 const ROWS: u16 = 24;
@@ -536,10 +537,9 @@ impl Core {
     fn refresh_accounts(&mut self) {
         let found = crate::accounts::list();
         let changed = found.len() != self.accounts.len()
-            || found
-                .iter()
-                .zip(&self.accounts)
-                .any(|(a, b)| a.id != b.id || a.subscription != b.subscription);
+            || found.iter().zip(&self.accounts).any(|(a, b)| {
+                a.id != b.id || a.subscription != b.subscription || a.owner != b.owner
+            });
         if changed {
             let new: Vec<String> = found
                 .iter()
@@ -549,9 +549,10 @@ impl Core {
             self.accounts = found;
             self.state_dirty = true;
             for id in new {
-                self.fetch(&id, true);
+                self.fetch(&id, Asked::ByUser);
             }
         }
+        self.forget_other_logins();
     }
 
     /// Sets up accounts that appeared since the start and retries folders that were in use.
@@ -1063,7 +1064,7 @@ impl Core {
         if self.ticks % 150 == 2 {
             self.keep_desktop();
         }
-        if self.ticks % 150 == 1 {
+        if self.ticks % usage::every() == 1 {
             self.refresh_limits();
         }
         self.notice_resets(now);

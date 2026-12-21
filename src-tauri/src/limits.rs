@@ -1,10 +1,24 @@
 use serde::{Deserialize, Serialize};
 
 const DEMAND: f64 = 60.0;
-const BACKGROUND: f64 = 300.0;
 const PAUSE: f64 = 600.0;
 const WEEK: f64 = 7.0 * 86_400.0;
 const MIN_ELAPSED: f64 = 6.0 * 3600.0;
+/// Milliseconds by which another computer's values must be newer to replace the ones here: more
+/// than a message takes, so the same values never come back as newer ones.
+const NEWER: f64 = 2000.0;
+
+/// Seconds between two requests in the background for one account.
+pub fn interval() -> f64 {
+    static EVERY: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| {
+        std::env::var("SHELLRUNNER_LIMITS_EVERY")
+            .ok()
+            .filter(|_| cfg!(debug_assertions))
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(300.0)
+    });
+    *EVERY
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -24,6 +38,21 @@ pub struct Usage {
     pub fetched_at: Option<f64>,
     pub error: Option<String>,
     pub loading: bool,
+    /// The login the values were fetched with, if that is certain.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+}
+
+/// The limits of one login as the computers of a group give them to each other.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Reading {
+    pub account: String,
+    pub fetched_at: f64,
+    pub five_hour: Option<Window>,
+    pub seven_day: Option<Window>,
+    pub monthly: Option<Window>,
+    pub plan: Option<String>,
 }
 
 impl Window {
@@ -47,6 +76,7 @@ impl Usage {
     /// The limits at a moment: a window whose reset has passed is unused, its next reset unknown.
     pub fn as_of(&self, now: f64) -> Usage {
         let mut usage = self.clone();
+        usage.owner = None;
         for window in [
             &mut usage.five_hour,
             &mut usage.seven_day,
@@ -63,6 +93,38 @@ impl Usage {
         usage
     }
 
+    /// The values for the other computers, if they were fetched with this login.
+    pub fn reading(&self, owner: &str) -> Option<Reading> {
+        if self.owner.as_deref() != Some(owner) {
+            return None;
+        }
+        Some(Reading {
+            account: owner.into(),
+            fetched_at: self.fetched_at?,
+            five_hour: self.five_hour.clone(),
+            seven_day: self.seven_day.clone(),
+            monthly: self.monthly.clone(),
+            plan: self.plan.clone(),
+        })
+    }
+
+    /// Takes the values of another computer, fetched at `at` by this computer's clock, if they
+    /// are newer.
+    pub fn take(&mut self, reading: &Reading, at: f64) -> bool {
+        let same = self.owner.as_ref().is_none_or(|o| *o == reading.account);
+        if same && self.fetched_at.is_some_and(|have| at <= have + NEWER) {
+            return false;
+        }
+        self.five_hour = reading.five_hour.clone();
+        self.seven_day = reading.seven_day.clone();
+        self.monthly = reading.monthly.clone();
+        self.plan = reading.plan.clone();
+        self.fetched_at = Some(at);
+        self.owner = Some(reading.account.clone());
+        self.error = None;
+        true
+    }
+
     /// Whether a window reset after `from` and by `to`.
     pub fn reset_between(&self, from: f64, to: f64) -> bool {
         self.windows()
@@ -75,12 +137,19 @@ impl Usage {
 #[derive(Default, Clone, Debug)]
 pub struct Budget {
     last: Option<f64>,
+    /// When a computer of the group last fetched the limits of the same login.
+    shared: Option<f64>,
     blocked_until: f64,
 }
 
 impl Budget {
     pub fn due(&self, now: f64) -> bool {
-        self.allows(now, BACKGROUND)
+        self.allows(now, interval()) && self.shared_before(now, interval())
+    }
+
+    /// After a turn: as on demand, but another computer's request counts too.
+    pub fn after_turn(&self, now: f64) -> bool {
+        self.allows(now, DEMAND) && self.shared_before(now, DEMAND)
     }
 
     pub fn on_demand(&self, now: f64) -> bool {
@@ -89,6 +158,14 @@ impl Budget {
 
     fn allows(&self, now: f64, gap: f64) -> bool {
         now >= self.blocked_until && self.last.is_none_or(|l| now - l >= gap)
+    }
+
+    fn shared_before(&self, now: f64, gap: f64) -> bool {
+        self.shared.is_none_or(|at| now - at >= gap)
+    }
+
+    pub fn shared(&mut self, at: f64) {
+        self.shared = Some(self.shared.map_or(at, |have| have.max(at)));
     }
 
     pub fn used(&mut self, now: f64) {
@@ -222,6 +299,52 @@ mod tests {
         b.too_many(1300.0);
         assert!(!b.on_demand(1899.0));
         assert!(b.on_demand(1900.0));
+    }
+
+    #[test]
+    fn a_request_of_another_computer_counts_in_the_same_interval() {
+        let mut b = Budget::default();
+        b.shared(1000.0);
+        b.shared(900.0);
+        assert!(!b.due(1299.0));
+        assert!(b.due(1300.0));
+        assert!(!b.after_turn(1059.0));
+        assert!(b.after_turn(1060.0));
+        assert!(b.on_demand(1001.0), "a click fetches at once");
+    }
+
+    #[test]
+    fn only_newer_values_of_the_same_login_are_taken() {
+        let reading = |account: &str, used: f64| Reading {
+            account: account.into(),
+            seven_day: week(used, "2026-01-08T00:00:00Z").seven_day,
+            ..Default::default()
+        };
+        let mut u = Usage {
+            fetched_at: Some(100_000.0),
+            owner: Some("a".into()),
+            error: Some("Token expired".into()),
+            ..week(10.0, "2026-01-08T00:00:00Z")
+        };
+        let used = |u: &Usage| u.seven_day.as_ref().unwrap().utilization;
+        assert!(!u.take(&reading("a", 5.0), 50_000.0), "older");
+        assert!(
+            !u.take(&reading("a", 5.0), 100_100.0),
+            "the same, sent back"
+        );
+        assert_eq!(used(&u), Some(10.0));
+        assert!(u.error.is_some());
+        assert!(u.take(&reading("a", 20.0), 160_000.0));
+        assert_eq!(used(&u), Some(20.0));
+        assert_eq!((u.fetched_at, &u.error), (Some(160_000.0), &None));
+        assert!(u.reading("a").is_some());
+        assert!(u.reading("b").is_none(), "values of another login");
+        assert!(u.as_of(0.0).owner.is_none(), "never shown");
+        let unknown = Usage {
+            owner: None,
+            ..u.clone()
+        };
+        assert!(unknown.reading("a").is_none());
     }
 
     #[test]

@@ -26,7 +26,7 @@ const TYPING: [&str; 2] = ["term.input", "term.send"];
 const USER: [&str; 3] = ["calls.decide", "group.invite", "group.join"];
 
 /// What a paired phone may do.
-const REMOTE: [&str; 39] = [
+const REMOTE: [&str; 40] = [
     "hello",
     "state",
     "term.attach",
@@ -53,6 +53,7 @@ const REMOTE: [&str; 39] = [
     "sync.get",
     "sync.put",
     "group.sync",
+    "limits.sync",
     "group.invite",
     "group.leave",
     "peer.agents",
@@ -125,6 +126,9 @@ impl Core {
         }
         if remote && greeted && method == "group.sync" {
             return self.group_sync(client, message);
+        }
+        if remote && greeted && method == "limits.sync" {
+            return self.offer_limits(client, message);
         }
         if remote && greeted && ["sync.list", "sync.get", "sync.put"].contains(&method.as_str()) {
             if let Err(error) = self.offer_sync(client, message.clone()) {
@@ -1001,7 +1005,7 @@ impl Core {
             "account.add" => self.add_account(p),
             "account.set" => self.set_account(p),
             "usage.refresh" => {
-                self.after_turn(text(p, "account")?);
+                self.refresh_usage(text(p, "account")?);
                 ok
             }
             "settings.set" => {

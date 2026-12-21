@@ -322,6 +322,8 @@ pub struct Limits {
     /// 5-hour, weekly and monthly window.
     pub windows: [Used; 3],
     pub plan: Option<String>,
+    /// Whose login they were fetched with.
+    pub owner: Option<String>,
 }
 
 pub fn parse_usage(v: &Value, now_secs: i64) -> Limits {
@@ -341,7 +343,27 @@ pub fn parse_usage(v: &Value, now_secs: i64) -> Limits {
     Limits {
         windows: out,
         plan: v["plan_type"].as_str().map(str::to_owned),
+        owner: None,
     }
+}
+
+/// Whose login an `auth.json` is. A workspace has one account id for all its users, so the user in
+/// the id token counts too.
+fn owner_of(auth: &Value) -> Option<String> {
+    use base64::Engine;
+    let tokens = &auth["tokens"];
+    let claims = tokens["id_token"].as_str()?.split('.').nth(1)?;
+    let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(claims)
+        .ok()?;
+    let claims: Value = serde_json::from_slice(&claims).ok()?;
+    let user = claims["https://api.openai.com/auth"]["chatgpt_user_id"].as_str()?;
+    crate::accounts::owner("codex", user, tokens["account_id"].as_str()?)
+}
+
+pub fn owner(codex_home: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(codex_home.join("auth.json")).ok()?;
+    owner_of(&serde_json::from_str(&text).ok()?)
 }
 
 fn usage_url() -> String {
@@ -378,7 +400,10 @@ pub async fn fetch_usage(codex_home: &Path) -> Result<Limits, String> {
         .duration_since(SystemTime::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
-    Ok(parse_usage(&v, now_secs))
+    Ok(Limits {
+        owner: owner_of(&auth),
+        ..parse_usage(&v, now_secs)
+    })
 }
 
 /// Id of the newest Codex session that ran in `cwd` since `since` and no terminal has yet.
@@ -490,6 +515,25 @@ mod tests {
         assert_eq!(five, Some((12.0, Some("2025-12-07T00:00:00Z".into()))));
         assert_eq!(week, Some((40.0, Some(iso(1060)))));
         assert_eq!(parse_usage(&json!({}), 0).windows, [None, None, None]);
+    }
+
+    #[test]
+    fn users_of_one_workspace_are_told_apart() {
+        use base64::Engine;
+        let of = |user: &str, account: &str| {
+            let claims = json!({"https://api.openai.com/auth": {"chatgpt_user_id": user}});
+            let claims =
+                base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims.to_string());
+            owner_of(
+                &json!({"tokens": {"id_token": format!("h.{claims}.s"), "account_id": account}}),
+            )
+        };
+        assert!(of("u1", "w1").is_some());
+        assert_eq!(of("u1", "w1"), of("u1", "w1"));
+        assert_ne!(of("u1", "w1"), of("u2", "w1"));
+        assert_ne!(of("u1", "w1"), of("u1", "w2"));
+        assert_eq!(owner_of(&json!({"tokens": {"account_id": "w1"}})), None);
+        assert_eq!(owner_of(&json!({"OPENAI_API_KEY": "k"})), None);
     }
 
     #[test]
