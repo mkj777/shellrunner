@@ -16,7 +16,7 @@ async fn recent(c: &mut Client) -> Vec<Value> {
 
 /// Waits until the list, newest first, names these folders in this order.
 async fn listed(c: &mut Client, names: &[&str]) -> Vec<Value> {
-    let end = Instant::now() + Duration::from_secs(30);
+    let end = Instant::now() + common::PATIENCE;
     loop {
         let entries = recent(c).await;
         let got: Vec<&str> = entries.iter().filter_map(|e| e["name"].as_str()).collect();

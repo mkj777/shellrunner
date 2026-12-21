@@ -419,7 +419,7 @@ expire the build in TestFlight; testers can install the previous one.
   isolation. It opens shellrunner windows, so it runs in CI and locally only with `SHELLRUNNER_E2E=1`. Tests titled `@extended` (redraw and pixel checks, display variants) and Rust tests with `#[ignore = "extended"]` (the full-screen redraw on attach) are the extended tier: `cargo test -- --include-ignored` and `pnpm e2e:full` run it, the plain commands do not.
 
 - `swift test` in `ios/Kit`: the phone's core against real debug hosts over loopback.
-- `ios/test.sh`: the iOS app in the simulator against a real debug host.
+- `ios/test.sh`: the iOS app in the simulator against a real debug host. It runs on the Mac, not in CI; CI only builds the app and its UI tests.
 
 Debug builds take these variables for tests: `SHELLRUNNER_DATA`, `SHELLRUNNER_HOME`,
 `SHELLRUNNER_NO_PROFILE`, `SHELLRUNNER_REMOTE_BIND`, `SHELLRUNNER_USAGE_URL`,

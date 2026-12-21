@@ -106,7 +106,7 @@ export class App {
     let output = "";
     for (const stream of [this.process.stdout, this.process.stderr]) stream!.on("data", (d) => (output += d));
     await expect
-      .poll(() => this.debugPort(), { timeout: 30_000 })
+      .poll(() => this.debugPort(), { timeout: 30_000, message: "waiting for the debug port to open" })
       .toBe(true)
       .catch((e) => {
         throw new Error(`${e.message}\nexit code: ${this.process!.exitCode}\noutput: ${output}\n${diagnosis()}`);
@@ -116,17 +116,17 @@ export class App {
 
   /** Waits until the window has started itself again, then uses the new one. */
   async restarted() {
-    await expect.poll(() => this.page.isClosed() || !this.browser!.isConnected(), { timeout: 30_000 }).toBe(true);
+    await expect.poll(() => this.page.isClosed() || !this.browser!.isConnected(), { timeout: 30_000, message: "waiting for the window to close" }).toBe(true);
     await this.browser!.close().catch(() => {});
     const old = this.socket;
-    await expect.poll(async () => ((await this.browserSocket()) ?? old) !== old, { timeout: 30_000 }).toBe(true);
+    await expect.poll(async () => ((await this.browserSocket()) ?? old) !== old, { timeout: 30_000, message: "waiting for the new window to open" }).toBe(true);
     await this.attach();
   }
 
   private async attach() {
     this.socket = await this.browserSocket();
     this.browser = await chromium.connectOverCDP(this.socket!);
-    await expect.poll(() => this.find() !== undefined, { timeout: 30_000 }).toBe(true);
+    await expect.poll(() => this.find() !== undefined, { timeout: 30_000, message: "waiting for the app page" }).toBe(true);
     this.page = this.find()!;
     await this.page.waitForFunction(() => !!(window as any).__shellrunnerTest?.state());
   }
@@ -190,12 +190,12 @@ export class App {
   }
 
   async expectScreen(tab: string, text: string) {
-    await expect.poll(() => this.screen(tab), { timeout: 20_000 }).toContain(text);
+    await expect.poll(() => this.screen(tab), { timeout: 20_000, message: `waiting for ${tab} to show ${JSON.stringify(text)}` }).toContain(text);
   }
 
   /** Waits for a number to be printed and returns it. */
   async number(tab: string, pattern: RegExp): Promise<number> {
-    await expect.poll(() => this.screen(tab), { timeout: 20_000 }).toMatch(pattern);
+    await expect.poll(() => this.screen(tab), { timeout: 20_000, message: `waiting for ${tab} to show ${pattern}` }).toMatch(pattern);
     return Number((await this.screen(tab)).match(pattern)![1]);
   }
 

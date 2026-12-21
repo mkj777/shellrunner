@@ -1,16 +1,34 @@
 import XCTest
 
 /// The app in the simulator against the real session host that `test.sh` starts.
+@MainActor
 final class FlowTests: XCTestCase {
     private var app: XCUIApplication!
 
-    override func setUpWithError() throws {
+    private func start(textSize: String? = nil) {
         continueAfterFailure = false
         app = XCUIApplication()
-        if let size = ProcessInfo.processInfo.environment["TEXT_SIZE"], !size.isEmpty {
-            app.launchArguments += ["-UIPreferredContentSizeCategoryName", size]
-        }
+        if let textSize { app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize] }
         app.launch()
+    }
+
+    /// Joins the group through the invitation link that `test.sh` made.
+    private func join() throws {
+        see(text("Tailscale"))
+        keep("join")
+        XCTAssertEqual(app.textFields.count, 0, "nothing is typed to join")
+        app.open(try XCTUnwrap(URL(string: environment("PAIR_URL"))))
+        see(app.buttons["Join"])
+        app.buttons["Join"].tap()
+        see(text("online"))
+        see(text("api"))
+    }
+
+    private func leave() {
+        reach(app.buttons["Leave group"])
+        app.buttons["Leave group"].tap()
+        app.buttons["Leave"].tap()
+        see(text("Tailscale"))
     }
 
     private func environment(_ name: String) throws -> String {
@@ -70,15 +88,8 @@ final class FlowTests: XCTestCase {
     }
 
     func testFromTheFirstStartToLeaving() throws {
-        see(text("Tailscale"))
-        keep("join")
-        XCTAssertEqual(app.textFields.count, 0, "nothing is typed to join")
-        app.open(try XCTUnwrap(URL(string: environment("PAIR_URL"))))
-        see(app.buttons["Join"])
-        app.buttons["Join"].tap()
-
-        see(text("online"))
-        see(text("api"))
+        start()
+        try join()
 
         // Closed, the limits show only what is nearly used up.
         see(app.buttons["limits"])
@@ -183,9 +194,36 @@ final class FlowTests: XCTestCase {
         app.buttons["Invite a device"].tap()
         reach(app.staticTexts["invite-code"])
         XCTAssertEqual(app.staticTexts["invite-code"].label.filter(\.isNumber).count, 6)
-        reach(app.buttons["Leave group"])
-        app.buttons["Leave group"].tap()
-        app.buttons["Leave"].tap()
-        see(text("Tailscale"))
+        leave()
+    }
+
+    /// Every screen at the largest text size: its controls can still be reached and tapped.
+    func testTheLargestTextSize() throws {
+        start(textSize: "UICTContentSizeCategoryAccessibilityXXXL")
+        try join()
+
+        see(app.buttons["limits"])
+        app.buttons["limits"].tap()
+        see(text("62%"))
+        keep("limits")
+        app.buttons["limits"].tap()
+        for bar in ["workspaces", "new", "settings"] { XCTAssertTrue(app.buttons["bar-\(bar)"].isHittable, "bar-\(bar)") }
+        keep("computers")
+
+        reach(app.buttons["tab-api"])
+        app.buttons["tab-api"].tap()
+        send("echo sum-$((40+2))")
+        see(text("sum-42"))
+        for key in ["Esc", "Shift+Tab", "Ctrl+C"] { see(app.buttons[key]) }
+        XCTAssertTrue(app.buttons["Send"].isHittable, "Send")
+        keep("chat")
+        app.buttons["Back"].tap()
+
+        app.buttons["bar-settings"].tap()
+        keep("settings")
+        reach(app.buttons["Invite a device"])
+        app.buttons["Invite a device"].tap()
+        reach(app.staticTexts["invite-code"])
+        leave()
     }
 }

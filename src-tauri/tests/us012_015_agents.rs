@@ -143,13 +143,10 @@ async fn an_account_that_may_not_take_over_is_left_out() {
     let (_, tab) = claude_in(&h, &mut c).await;
     type_line(&mut c, &tab, "limit").await;
     assert!(
-        c.wait(Duration::from_secs(20), |c| c
-            .events
-            .iter()
-            .any(
-                |e| e["event"] == "notify" && e["data"]["title"] == "No account left"
-            ))
-        .await
+        c.wait(common::PATIENCE, |c| c.events.iter().any(|e| e["event"]
+            == "notify"
+            && e["data"]["title"] == "No account left"))
+            .await
     );
     assert_eq!(h.claude_calls().len(), 1);
 }
@@ -232,7 +229,7 @@ async fn the_host_names_the_sender_and_an_agent_cannot_pose_as_another() {
     .await;
     expect_text(&mut c, &shell, "Sent to").await;
     expect_text(&mut c, &b, "New message from sender").await;
-    let end = std::time::Instant::now() + Duration::from_secs(20);
+    let end = std::time::Instant::now() + common::PATIENCE;
     while !h.prompt_context().contains("forged-77") {
         assert!(std::time::Instant::now() < end, "never delivered");
         tokio::time::sleep(Duration::from_millis(200)).await;
@@ -354,12 +351,12 @@ async fn a_claude_gets_messages_on_its_inbox_socket_and_typed_only_if_they_never
     posted(&mut rx).await;
     tokio::time::sleep(Duration::from_secs(5)).await;
     assert!(!text(&mut c, &b).await.contains("New message"));
-    let end = std::time::Instant::now() + Duration::from_secs(30);
+    let end = std::time::Instant::now() + common::PATIENCE;
     while !text(&mut c, &b).await.contains("New message from api") {
         assert!(std::time::Instant::now() < end, "never typed");
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
-    let end = std::time::Instant::now() + Duration::from_secs(10);
+    let end = std::time::Instant::now() + common::PATIENCE;
     while !h.prompt_context().contains("ping-unseen") {
         assert!(std::time::Instant::now() < end, "never brought by the hook");
         tokio::time::sleep(Duration::from_millis(200)).await;

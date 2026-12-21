@@ -100,13 +100,14 @@ async fn the_chat_hands_out_a_task_the_list_keeps_it_and_its_agent_works_alone()
     for wanted in ["--model", "sonnet", "--effort", "medium", "--settings"] {
         assert!(args.contains(&wanted.to_string()), "{wanted} {args:?}");
     }
-    let started = std::fs::read_to_string(h.context_log_path()).unwrap();
-    for rule in [
+    let rules = [
         "This is your one task",
         "The user reviews and merges it",
         "Report no progress",
         "finish_task",
-    ] {
+    ];
+    let started = context_with(&h, &rules).await;
+    for rule in rules {
         assert!(started.contains(rule), "{rule}: {started}");
     }
     assert!(!started.contains("other agents"), "{started}");
@@ -200,7 +201,8 @@ async fn an_agent_hands_in_with_its_pull_request_or_asks() {
     assert_eq!(t["pull_request"]["number"], 7);
     assert_eq!(t["result"]["summary"], "Mails can be snoozed.");
     assert_eq!(t["result"]["decided"], "Tomorrow means 8:00.");
-    assert!(finish("Again.").contains("no open task"));
+    let again = finish("Again.");
+    assert!(again.contains("no open task"), "{again}");
 
     let asking = handed_out_with(
         &h,
