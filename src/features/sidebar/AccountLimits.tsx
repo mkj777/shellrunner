@@ -119,7 +119,7 @@ export function AccountLimits() {
   const closed = shown.filter((a) => nearLimit(host.usage[a.id]).length > 0 || (a.forecast && a.forecast.level !== "green")).length;
   return (
     <div className="relative shrink-0" style={{ height: HEADER + (closed ? closed * ROW - OVERLAP : 0) + 1 }}>
-      <section data-limits className="group absolute inset-x-0 top-0 layer-popup max-h-[80vh] overflow-y-auto scroll-thin border-b border-line-strong bg-canvas">
+      <section data-limits className="group absolute inset-x-0 top-0 layer-notice max-h-[80vh] overflow-y-auto scroll-thin border-b border-line-strong bg-canvas">
         <div tabIndex={0} className="flex h-titlebar items-center gap-2 px-3 focus-ring">
           <Icon node={Gauge} size={13} className="shrink-0 text-ink-muted" />
           <span className="flex-1 label-mono">Limits</span>

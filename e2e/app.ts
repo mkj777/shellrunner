@@ -157,6 +157,49 @@ export class App {
       .find((p) => p.url().includes("localhost:1430"));
   }
 
+  /**
+   * Drags each corner of the window 60 pixels inwards with the real mouse and returns how much
+   * smaller the window became, as "width,height" per corner.
+   */
+  dragCorners(): Record<string, string> {
+    const script = `
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class W {
+  public struct R { public int l, t, r, b; }
+  [DllImport("user32")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32")] public static extern bool GetWindowRect(IntPtr h, out R r);
+  [DllImport("user32")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint flags);
+  [DllImport("user32")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32")] public static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
+}
+'@
+[void][W]::SetProcessDPIAware()
+$h = (Get-Process -Id ${this.process!.pid}).MainWindowHandle
+$sizes = @{}
+foreach ($corner in @('NorthWest', 1, 1), @('NorthEast', -1, 1), @('SouthEast', -1, -1), @('SouthWest', 1, -1)) {
+  $name, $dx, $dy = $corner
+  [void][W]::SetWindowPos($h, [IntPtr]::Zero, 20, 20, 900, 620, 0)
+  [void][W]::SetForegroundWindow($h)
+  Start-Sleep -Milliseconds 700
+  $a = New-Object W+R; [void][W]::GetWindowRect($h, [ref]$a)
+  $x = if ($dx -gt 0) { $a.l + 6 } else { $a.r - 7 }
+  $y = if ($dy -gt 0) { $a.t + 6 } else { $a.b - 7 }
+  [void][W]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 300
+  [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 500
+  foreach ($i in 1..6) { [void][W]::SetCursorPos($x + $dx * 10 * $i, $y + $dy * 10 * $i); Start-Sleep -Milliseconds 50 }
+  [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 500
+  $b = New-Object W+R; [void][W]::GetWindowRect($h, [ref]$b)
+  $sizes[$name] = "$(($a.r - $a.l) - ($b.r - $b.l)),$(($a.b - $a.t) - ($b.b - $b.t))"
+}
+$sizes | ConvertTo-Json -Compress`;
+    return JSON.parse(execFileSync("powershell", ["-NoProfile", "-Command", "-"], { input: `& {${script}
+}
+
+` }).toString());
+  }
+
   /** Ends the window process, as closing or killing it would. */
   async closeWindow() {
     const ended = !this.process || this.process.exitCode !== null || this.process.signalCode !== null;

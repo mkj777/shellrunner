@@ -26,6 +26,7 @@ export function ResizeEdges() {
   return EDGES.map(([direction, place]) => (
     <div
       key={direction}
+      data-resize={direction}
       className={cn("absolute layer-edge", place)}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
