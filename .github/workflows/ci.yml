@@ -74,16 +74,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Scripts of the review workflow
         run: bash .github/scripts/fixer.test.sh
-      - name: actionlint with shellcheck over the workflows
-        env:
-          VERSION: 1.7.12
-          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/actionlint.tgz" "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/actionlint_${VERSION}_linux_amd64.tar.gz"
-          echo "$SHA256  $RUNNER_TEMP/actionlint.tgz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/actionlint.tgz" -C "$RUNNER_TEMP" actionlint
-          shellcheck --version
-          "$RUNNER_TEMP/actionlint" -no-color -shellcheck="$(command -v shellcheck)" .github/workflows/*.yml
 
   check:
     needs: plan
@@ -103,9 +93,8 @@ jobs:
         with:
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
       - name: Decisions are kept
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: node scripts/decisions.mjs HEAD^1
+        if: env.RUN != 'true' && github.event_name == 'pull_request'
+        run: bash scripts/check.sh --decisions HEAD^1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: env.RUN == 'true'
         with:
@@ -127,19 +116,11 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
         if: env.RUN == 'true'
-      - run: pnpm typecheck
+      - run: bash scripts/check.sh "$BASE"
         if: env.RUN == 'true'
-      - run: node --test scripts/testflight.test.mjs scripts/decisions.test.mjs scripts/lifecycle.test.mjs scripts/tasks.test.mjs scripts/desktop.test.mjs
-        if: env.RUN == 'true'
-      - run: cargo fmt --check
-        if: env.RUN == 'true'
-        working-directory: src-tauri
-      - run: cargo clippy --all-targets -- -D warnings
-        if: env.RUN == 'true'
-        working-directory: src-tauri
-      - run: cargo test --lib --bins
-        if: env.RUN == 'true'
-        working-directory: src-tauri
+        shell: bash
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'HEAD' }}
 
   rust:
     needs: plan

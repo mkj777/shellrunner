@@ -460,7 +460,8 @@ Debug builds take these variables for tests: `SHELLRUNNER_DATA`, `SHELLRUNNER_HO
 `.github/workflows/claude-review.yml` reviews a pull request once, with the official
 `anthropics/claude-code-action` (pinned by SHA). It needs nothing else of this repository and can be
 copied to another one as it is. Agents open their pull request as a draft; marking it ready for
-review starts the job `review` (`claude-opus-5-6`, effort `medium`). It is skipped when a review of
+review starts the job `review` (`claude-opus-5-6`, effort `medium`), and so does opening a pull
+request directly as ready. It is skipped for a draft, when a review of
 the bot with the marker `<!-- claude-review -->` exists already, for pull requests from forks and of
 bots, and without the secret `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`). The model reads the
 repository and runs `git diff`, `git log` and `git show`; a fixed step publishes its findings as
@@ -469,25 +470,31 @@ signature. Findings never make the job red; only a review that could not run doe
 
 With findings, the job `fix` runs once (`claude-sonnet-5-6`, effort `medium`) on the reviewed
 commit, without `FIXER_TOKEN` and without stored credentials, lets the model edit files and hands
-on only its changes as a patch (data, at most about 500 KB). Only if the fixer finished, the step
+on only its changes as a patch (data, at most 120000 characters in base64, about 90 KB, as Linux allows
+128 KiB for one environment variable; a larger one is not handed over). Only if the fixer finished, the step
 `Patch` runs `.github/scripts/fixer-patch.sh` (checked against a hash taken before the model ran):
 it runs in a clean shell and in a fresh repository that takes only the objects of the model's `.git`,
 so that nothing the model wrote into `.git/config`, `.gitattributes` or the environment files can
-run as a filter or a command, and leaves out `.github/`, `.claude/` and every `CLAUDE.md`
-(`claude-code-action` restores the latter from the base branch before it starts, which showed up as a
-change). The job `push` then runs `.github/scripts/fixer-push.sh` from a copy on a fresh runner
+run as a filter or a command. It leaves out the blocked paths of `lib.sh`: `.github/`, every
+`CLAUDE.md`, and in the root what `claude-code-action` restores from the base branch before the model
+starts (`.claude/`, `.mcp.json`, `.claude.json`, `.gitmodules`, `.ripgreprc`, `CLAUDE.local.md`,
+`AGENTS.md`, `.husky/`; the list follows `SENSITIVE_PATHS` of the pinned action) with its copies in
+`.claude-pr/`. Its second output, `left`, names the blocked files the fixer itself changed (a restored
+file only if it also differs from the base branch) and says whether the patch was too large. The job `push` then runs `.github/scripts/fixer-push.sh` from a copy on a fresh runner
 without the model, with hooks off and no global or system git config. It does nothing unless the
 fixer finished, refuses the default branch and protected branches, applies the patch to the reviewed
-commit, and refuses it as a whole, pushing nothing, if it touches `.github/`, `.claude/` or a
-`CLAUDE.md` (names read NUL-separated, renames and deletions included), if the patch or any changed
+commit, and refuses it as a whole, pushing nothing, if it touches a
+blocked path (names read NUL-separated, renames and deletions included), if the patch or any changed
 file contains a token, or if grep fails. Otherwise it commits `fix: address review findings`, pushes
 with the repository secret `FIXER_TOKEN`, only if the branch has not moved, and comments what
-changed and what is still open. The summary of every job in the run page shows the review, the
-findings and the fixer's result, cleaned like the comments. `FIXER_TOKEN` is a fine-grained token
+was pushed, what was not and why, and what is still open. The fixer names the files of each change;
+one counts as pushed only if all of them are in the commit, otherwise its findings are open. The
+summary of the job `review` shows the findings, that of `push` the same text as the comment. `FIXER_TOKEN` is a fine-grained token
 for this repository only with `Contents: read and write` and nothing else; as no token can be
 kept off the default branch by its own rights, the default branch needs a rule that requires pull
 requests and does not let the token's owner bypass it. Its push runs the required checks of
-`ci.yml` but no review, as the review starts only on `ready_for_review`. There is no further review, no
+`ci.yml` but no review, as the review starts only on `opened` and
+`ready_for_review`, never on a push. There is no further review, no
 round limit and nothing merges: the user merges. `.github/scripts/fixer.test.sh` tests the scripts
 against a local remote and runs in the job `review-scripts` of `ci.yml`.
 
@@ -543,8 +550,8 @@ when the iPhone app did not change (see above).
 
 `.github/workflows/ci.yml` starts with a `plan` job. On a PR it reads the changed files and the
 labels: a change of only `*.md` or `docs/` runs nothing heavy. Every push to a PR runs one fast job,
-`check (windows-latest)`: typecheck, `cargo fmt --check`, clippy and
-`cargo test --lib --bins`, with caches, and the script tests of `scripts/`. On every PR (also one of only docs) its step `Decisions are kept` runs `scripts/decisions.mjs` against the merge result GitHub builds: it fails and names the lines when a line of `docs/decisions.md` of the base branch is missing, apart from `[superseded YYYY-MM-DD] ` put after `- `, and it warns when `src` or `src-tauri` changed and `docs/decisions.md` did not; a new push cancels the older run. If a file in `src-tauri` (other than `*.md`) or `ci.yml` itself changed, the job `rust` runs all core `cargo test` on Windows and macOS next to it (and clippy on macOS), unless the full run does so anyway. If a file of the window, the host or the e2e tests changed (`src`, `src-tauri`, `e2e`, the package and build files, `ci.yml`), the job `e2e` runs `pnpm e2e` on Windows next to them (`pnpm e2e:full` with the extended tier). The full run (job `full`
+`check (windows-latest)`, which calls `scripts/check.sh`, the same command as locally: typecheck, `cargo fmt --check`, clippy,
+`cargo test --lib --bins`, the script tests of `scripts/`, and actionlint with shellcheck over the workflows. The script downloads both linters in a pinned version with a pinned checksum into `~/.cache/shellrunner-check`, runs its parts side by side and stops with exit status 2 when a tool is missing. On every PR (also one of only docs, then alone with `--decisions`) it runs `scripts/decisions.mjs` against the merge result GitHub builds (locally against the commit where the branch left `origin/main`): it fails and names the lines when a line of `docs/decisions.md` of the base branch is missing, apart from `[superseded YYYY-MM-DD] ` put after `- `, and it warns when `src` or `src-tauri` changed and `docs/decisions.md` did not; a new push cancels the older run. If a file in `src-tauri` (other than `*.md`) or `ci.yml` itself changed, the job `rust` runs all core `cargo test` on Windows and macOS next to it (and clippy on macOS), unless the full run does so anyway. If a file of the window, the host or the e2e tests changed (`src`, `src-tauri`, `e2e`, the package and build files, `ci.yml`), the job `e2e` runs `pnpm e2e` on Windows next to them (`pnpm e2e:full` with the extended tier). The full run (job `full`
 on Windows and macOS: all core `cargo test`, the frontend `pnpm build`, clippy on macOS only, since `check (windows-latest)` of the same run already covers typecheck, fmt and clippy there; no `tauri build`, the tag builds the release apps) starts only for
 a branch `release/*`, with the label `release` or `full-ci`, or by `workflow_dispatch`. The full run covers the core tier only; the extended tier joins it only with the label `full-ci` or by `workflow_dispatch`. After a merge to `main` the same jobs as on a PR with code changes run once more; only these runs save the Rust caches of `ci.yml`, which the PRs then restore (`save-if`), and `rust` and `full` share one (`shared-key: tests`). `rust` and `full` run the Rust tests with `cargo nextest`, so the test files run in parallel. The iOS checks in `ios.yml` run on a PR that changes `ios/` or `ios.yml`, and by `workflow_dispatch`. Two checks are required: `check (windows-latest)` and `check (macos-latest)`, which follows `rust` on both systems, `e2e` and the full run (green at once when neither was needed, red when one of them or `plan` fails, so a release PR cannot merge on a failed full run). Tests that fail without a code change do not belong in the fast job.
 
