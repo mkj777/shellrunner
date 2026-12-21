@@ -50,4 +50,4 @@ In the page, `window.__state({ accounts: [...] })` sends a changed part of `stat
 `window.__sent` holds what the app sent to the host.
 
 Animations stand still, browser tabs stay empty (they are native windows of Tauri), and the window looks like
-the system it runs on: fonts and window buttons differ between Windows and macOS.
+the system it runs on. On macOS the three window buttons are missing, because the system draws them.
