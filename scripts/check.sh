@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks everything that can run without opening a window: scripts/check.sh [--decisions] [base]
-#   base         commit whose docs/decisions.md must be kept (default: origin/main)
+#   base         commit whose decisions (docs/decisions.md, docs/decisions/) must be kept (default: origin/main)
 #   --decisions  only that check; needs nothing but git and node
 # The parts run side by side; the exit status is 1 when one of them fails and 2 when a tool is missing.
 set -uo pipefail

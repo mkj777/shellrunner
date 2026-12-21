@@ -1,52 +1,84 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decisionsWarning, lostLines } from "./decisions.mjs";
+import { archiveChanges, folderProblems } from "./decisions.mjs";
 
 const a = "- 2026-12-01 A decision about holding prompts.";
 const b = "- 2026-12-02 A decision about reviews.";
 const c = "- 2026-12-03 A decision about merging.";
-const base = [a, b, c].join("\n");
+const file = (...entries) => ["# Decisions", "", ...entries, ""].join("\n");
+const base = file(a, b, c);
+const kept = { lost: [], added: [] };
 
-test("a kept line and an added line pass", () => {
-  assert.deepEqual(lostLines(base, [a, b, c, "- 2026-12-04 New."].join("\n")), []);
-  assert.deepEqual(lostLines(base, [a, "- 2026-12-04 New.", b, c].join("\r\n")), []);
+test("archive: the same entries pass, also with other line ends and a new introduction", () => {
+  assert.deepEqual(archiveChanges(base, base.replaceAll("\n", "\r\n")), kept);
+  assert.deepEqual(archiveChanges(base, base.replace("# Decisions\n", "# Decisions\n\nThis is the archive.\n")), kept);
 });
 
-test("a reworded line is missing", () => {
-  assert.deepEqual(lostLines(base, [a, b.replace("reviews", "checks"), c].join("\n")), [b]);
+test("archive: a new line is rejected, wherever it stands", () => {
+  const added = "- 2026-12-04 New.";
+  assert.deepEqual(archiveChanges(base, file(a, b, c, added)), { lost: [], added: [added] });
+  assert.deepEqual(archiveChanges(base, file(added, a, b, c)), { lost: [], added: [added] });
+  assert.deepEqual(archiveChanges(base, file(a, b, c, "More text.")), { lost: [], added: ["More text."] });
+  assert.deepEqual(archiveChanges(base, file(a, b, c, c)), { lost: [], added: [c] });
 });
 
-test("a deleted line is missing, also after a hand-resolved conflict", () => {
-  assert.deepEqual(lostLines(base, [a, c].join("\n")), [b]);
-  assert.deepEqual(lostLines(base, [a].join("\n")), [b, c]);
+test("archive: a deleted line is rejected", () => {
+  assert.deepEqual(archiveChanges(base, file(a, c)), { lost: [b], added: [] });
+  assert.deepEqual(archiveChanges(base, ""), { lost: [a, b, c], added: [] });
+  assert.deepEqual(archiveChanges(file(a, a), file(a)), { lost: [a], added: [] });
 });
 
-test("a superseded line is kept when only the prefix was added", () => {
-  const retired = b.replace("- ", "- [superseded 2026-12-19] ");
-  assert.deepEqual(lostLines(base, [a, retired, c, "- 2026-12-19 Replaces the one on reviews."].join("\n")), []);
+test("archive: a reworded line is rejected, also when it is marked", () => {
+  const reworded = b.replace("reviews", "checks");
+  const marked = reworded.replace("- ", "- [superseded 2026-12-19] ");
+  assert.deepEqual(archiveChanges(base, file(a, reworded, c)), { lost: [b], added: [reworded] });
+  assert.deepEqual(archiveChanges(base, file(a, marked, c)), { lost: [b], added: [marked] });
 });
 
-test("a superseded line is not kept when the text changed or the prefix is not after the dash", () => {
-  const reworded = "- [superseded 2026-12-19] 2026-12-02 A decision about checks.";
-  assert.deepEqual(lostLines(base, [a, reworded, c].join("\n")), [b]);
-  assert.deepEqual(lostLines(base, [a, `[superseded 2026-12-19] ${b}`, c].join("\n")), [b]);
+test("archive: a line may gain the mark, but not lose or change it", () => {
+  const marked = b.replace("- ", "- [superseded 2026-12-19] ");
+  const later = b.replace("- ", "- [superseded 2026-12-20] ");
+  assert.deepEqual(archiveChanges(base, file(a, marked, c)), kept);
+  assert.deepEqual(archiveChanges(file(a, marked, c), base), { lost: [marked], added: [b] });
+  assert.deepEqual(archiveChanges(file(a, marked, c), file(a, later, c)), { lost: [marked], added: [later] });
+  assert.deepEqual(archiveChanges(file(b, marked), file(marked, marked)), kept);
 });
 
-test("a line already superseded in the base stays as it is", () => {
-  const retired = b.replace("- ", "- [superseded 2026-12-10] ");
-  const before = [a, retired, c].join("\n");
-  assert.deepEqual(lostLines(before, before), []);
-  assert.deepEqual(lostLines(before, [a, b, c].join("\n")), [retired]);
+const one = "# 2026-12-21 One file per decision\n\nBecause of conflicts.\n";
+const two = "# 2026-12-22 Another decision\n\nFor a reason.\n";
+const before = { "112-one-file.md": one };
+
+test("folder: a new file passes", () => {
+  assert.deepEqual(folderProblems({}, before), []);
+  assert.deepEqual(folderProblems(before, { ...before, "113-another.md": two }), []);
 });
 
-test("a line that stood twice must still stand twice", () => {
-  assert.deepEqual(lostLines([a, a].join("\n"), a), [a]);
-  assert.deepEqual(lostLines([a, a].join("\n"), [a, a].join("\n")), []);
+test("folder: a deleted or renamed file is rejected", () => {
+  assert.deepEqual(folderProblems(before, {}), ["112-one-file.md is missing"]);
+  assert.deepEqual(folderProblems(before, { "112-renamed.md": one }), ["112-one-file.md is missing"]);
 });
 
-test("warns when code changed and decisions did not", () => {
-  assert.equal(decisionsWarning(["src/App.tsx"]), true);
-  assert.equal(decisionsWarning(["src-tauri/src/lib.rs", "docs/prd-4.md"]), true);
-  assert.equal(decisionsWarning(["src/App.tsx", "docs/decisions.md"]), false);
-  assert.equal(decisionsWarning(["docs/prd-4.md", ".github/workflows/ci.yml"]), false);
+test("folder: a reworded or extended file is rejected, also when it is marked", () => {
+  const rejected = ["112-one-file.md was reworded"];
+  const marked = one.replace("# ", "# [superseded 2026-12-30] ");
+  assert.deepEqual(folderProblems(before, { "112-one-file.md": one.replace("conflicts", "size") }), rejected);
+  assert.deepEqual(folderProblems(before, { "112-one-file.md": `${one}\nMore.\n` }), rejected);
+  assert.deepEqual(folderProblems(before, { "112-one-file.md": marked.replace("conflicts", "size") }), rejected);
+  assert.deepEqual(folderProblems(before, { "112-one-file.md": "" }), rejected);
+});
+
+test("folder: a file may gain the mark, but not lose or change it", () => {
+  const marked = { "112-one-file.md": one.replace("# ", "# [superseded 2026-12-30] ") };
+  const later = { "112-one-file.md": one.replace("# ", "# [superseded 2026-12-31] ") };
+  assert.deepEqual(folderProblems(before, marked), []);
+  assert.deepEqual(folderProblems(marked, marked), []);
+  assert.deepEqual(folderProblems(marked, before), ["112-one-file.md was reworded"]);
+  assert.deepEqual(folderProblems(marked, later), ["112-one-file.md was reworded"]);
+});
+
+test("folder: a new file needs the name and the heading the mark goes into", () => {
+  assert.equal(folderProblems({}, { "one-file.md": one }).length, 1);
+  assert.equal(folderProblems({}, { "sub/112-one-file.md": one }).length, 1);
+  assert.equal(folderProblems({}, { "112-one-file.md": "One file per decision\n" }).length, 1);
+  assert.equal(folderProblems({}, { "112-one-file.md": "" }).length, 1);
 });
