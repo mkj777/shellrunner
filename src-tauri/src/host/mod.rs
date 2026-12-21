@@ -360,6 +360,15 @@ impl Core {
         }
     }
 
+    /// Sets the CPU limit again on a terminal whose shell now surely runs.
+    fn limit_started(&self, tab: &str) {
+        let term = self.terms.get(tab);
+        if let Some(shell) = term.and_then(|t| t.pty.as_ref()?.pid) {
+            let limit = self.cpu_limit();
+            crate::cpu::change(None, &[shell], limit, limit);
+        }
+    }
+
     fn apply_autostart(&self) {
         let program = crate::spawn::host_path();
         if let Err(e) = crate::autostart::set(&program, self.settings.autostart) {
@@ -893,6 +902,9 @@ impl Core {
                     self.changed();
                 }
                 if first {
+                    if cfg!(unix) {
+                        self.limit_started(tab);
+                    }
                     self.resume(tab);
                 }
             }

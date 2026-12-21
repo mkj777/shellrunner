@@ -107,7 +107,8 @@ A process with fewer threads or an idle priority of its own keeps them. Window a
 themselves at start, as they inherit the limit when they are started in a terminal; shellrunner's own processes
 there are left out. On a computer with more than 64 threads the limit counts within one processor group.
 On macOS only the priority is lowered (`nice` 10): macOS has no call that keeps another process off a core, so there is
-no number of threads and the settings offer only a switch. Only an administrator can raise a priority again
+no number of threads and the settings offer only a switch. A priority set while a shell still starts can get lost there, so
+the host sets it again when the shell first reports its folder. Only an administrator can raise a priority again
 there, so switching off applies to new terminals, and a host that is started with
 `shellrunner restart-host` in a limited terminal stays lowered until it is started from elsewhere. A process that left
 both its shell's process tree and its session is not found there when the switch is turned on.

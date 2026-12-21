@@ -74,26 +74,19 @@ async fn terminals_run_with_a_lower_priority_and_the_host_does_not() {
     lowered(own, &[shell, child]).await;
 }
 
+/// The system can drop a priority that is set while a shell still starts.
 #[tokio::test]
-async fn diagnosis() {
-    let mut said = vec![format!("own {}", nice(u64::from(std::process::id())))];
-    for round in 0..4 {
-        let h = Host::start();
-        let mut c = h.connect().await;
-        for _ in 0..3 {
-            let made = c
-                .request("workspace.create", json!({"cwd": h.work()}))
-                .await
-                .unwrap();
-            let shell = shell_pid(&mut c, made["tab"].as_str().unwrap()).await;
-            let first = nice(shell);
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-            said.push(format!(
-                "{round}: shell {shell} first {first} later {}",
-                nice(shell)
-            ));
-        }
-        said.push(h.log());
+async fn no_terminal_is_missed() {
+    let own = nice(u64::from(std::process::id()));
+    let h = Host::start();
+    let mut c = h.connect().await;
+    for _ in 0..15 {
+        let made = c
+            .request("workspace.create", json!({"cwd": h.work()}))
+            .await
+            .unwrap();
+        let shell = shell_pid(&mut c, made["tab"].as_str().unwrap()).await;
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        lowered(own, &[shell]).await;
     }
-    panic!("DIAG\n{}\nENDDIAG", said.join("\n"));
 }
