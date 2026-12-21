@@ -89,7 +89,7 @@ jobs:
           jq -e '(.summary | type == "string") and (.findings | all(.[]; (.path | type == "string") and (.body | type == "string")))' \
             <<< "$RESULT" > /dev/null || { echo "::error title=claude-review::The result is not valid."; exit 1; }
           jq --arg sha "$HEAD" '
-            def clean: gsub("<!--|-->"; "") | gsub("@"; "@\u200b") | .[0:2000];
+            def clean: until(test("<!--|-->") | not; gsub("<!--|-->"; "")) | gsub("@"; "@\u200b") | .[0:2000];
             {inline: {commit_id: $sha, event: "COMMENT",
                body: "\(.summary | clean)\n\n<!-- claude-review -->",
                comments: [.findings[] | {path, line, side: "RIGHT", body: (.body | clean)}]},
@@ -97,9 +97,9 @@ jobs:
                body: ([(.summary | clean)] + [.findings[] | "- `\(.path):\(.line)` \(.body | clean)"]
                  + ["<!-- claude-review -->"] | join("\n\n"))}}
           ' <<< "$RESULT" > "$RUNNER_TEMP/publish.json"
-          post() { jq -c "$1" "$RUNNER_TEMP/publish.json" | gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" --input - > /dev/null; }
+          post() { jq -c "$1" "$RUNNER_TEMP/publish.json" | gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" --input - --jq .html_url; }
           # The inline review is rejected when a line is not in the diff.
-          post .inline || post .plain
+          url=$(post .inline || post .plain)
           count=$(jq '.findings | length' <<< "$RESULT")
           echo "count=$count" >> "$GITHUB_OUTPUT"
           {
@@ -107,7 +107,14 @@ jobs:
             jq -c '.findings' <<< "$RESULT"
             echo "FINDINGS_EOF"
           } >> "$GITHUB_OUTPUT"
-          echo "claude-review: $count finding(s)" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Review: $count finding(s)"
+            echo
+            echo "[The review on the pull request]($url)"
+            echo
+            jq -r 'def clean: until(test("<!--|-->") | not; gsub("<!--|-->"; "")) | gsub("@"; "@\u200b") | gsub("\n"; " ") | .[0:500];
+              (.summary | clean), "", (.findings[] | "- `\(.path | clean):\(.line)` \(.body | clean)")' <<< "$RESULT"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   fix:
     needs: review
@@ -138,6 +145,14 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+
+      # The model can write anywhere on this runner, so the scripts are checked against the hash taken before it ran.
+      - name: Stage scripts
+        id: stage
+        if: steps.token.outputs.skip != 'true'
+        run: |
+          cp -r .github/scripts "$RUNNER_TEMP/scripts"
+          echo "sum=$(cat "$RUNNER_TEMP"/scripts/*.sh | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Findings
         if: steps.token.outputs.skip != 'true'
@@ -178,17 +193,21 @@ jobs:
         id: patch
         if: steps.token.outputs.skip != 'true'
         env:
-          GIT_CONFIG_GLOBAL: /dev/null
-          GIT_CONFIG_NOSYSTEM: "1"
+          SUM: ${{ steps.stage.outputs.sum }}
+          OUTCOME: ${{ steps.fix.outcome }}
+          RESULT: ${{ steps.fix.outputs.structured_output }}
+          SECRET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
-          g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
-          g add -A
-          patch=$(g diff --cached --binary --no-ext-diff --no-textconv HEAD | base64 -w0)
-          if [ "${#patch}" -gt 700000 ]; then
-            echo "::warning::The fixer's patch is too large to hand over."
-            patch=""
-          fi
+          [ "$(cat "$RUNNER_TEMP"/scripts/*.sh | sha256sum | cut -d' ' -f1)" = "$SUM" ] || { echo "::error::The staged scripts changed while the fixer ran."; exit 1; }
+          patch=$(bash "$RUNNER_TEMP/scripts/fixer-patch.sh")
           echo "patch=$patch" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Fixer"
+            echo
+            bash "$RUNNER_TEMP/scripts/fixer-report.sh"
+            echo
+            echo "The patch is handed to the job push; nothing is pushed from here."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   push:
     needs: [review, fix]
@@ -199,17 +218,18 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       PR: ${{ github.event.pull_request.number }}
       BRANCH: ${{ github.event.pull_request.head.ref }}
-      HEAD: ${{ github.event.pull_request.head.sha }}
-      GIT_CONFIG_GLOBAL: /dev/null
-      GIT_CONFIG_NOSYSTEM: "1"
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
 
+      # The patch may change files of the checkout, scripts included, so the script runs from a copy.
       - name: Push and report
         env:
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_NOSYSTEM: "1"
           SECRET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           FIXER: ${{ secrets.FIXER_TOKEN }}
           PATCH: ${{ needs.fix.outputs.patch }}
@@ -217,39 +237,5 @@ jobs:
           OUTCOME: ${{ needs.fix.outputs.outcome }}
         run: |
           export GH_CONFIG_DIR="$(mktemp -d)"
-          g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
-          clean() { sed -e 's/<!--//g' -e 's/-->//g' -e 's/@/@\xe2\x80\x8b/g' | cut -c1-500; }
-          if [ -n "$PATCH" ]; then
-            base64 -d <<< "$PATCH" > "$RUNNER_TEMP/fix.patch"
-            g apply --index --binary "$RUNNER_TEMP/fix.patch"
-          fi
-          # The fixer never changes workflows, agent settings or CLAUDE.md.
-          blocked=$(g diff --cached --name-only | grep -E '^\.github/|^\.claude/|(^|/)CLAUDE\.md$' || true)
-          [ -z "$blocked" ] || g reset -q -- $blocked
-          files=$(g diff --cached --name-only)
-          if [ -n "$files" ] && grep -qF -e "$SECRET" -e "$FIXER" -- $files 2>/dev/null; then
-            echo "::error::A changed file contains a token; nothing was pushed."
-            gh pr comment "$PR" -R "$GITHUB_REPOSITORY" --body "The fixer's changes were not pushed. The review findings are open."
-            exit 1
-          fi
-          if [ -z "$files" ]; then
-            body="The fixer changed nothing."
-          else
-            g -c user.name=claude-fixer -c user.email=noreply@anthropic.com commit -q -m "fix: address review findings"
-            # Pushed onto the reviewed commit only; a branch that moved since then is left alone.
-            if g push "https://x-access-token:${FIXER}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH" 2>/dev/null; then
-              body="The fixer pushed $(g rev-parse --short HEAD)."
-            else
-              body="The fixer's commit could not be pushed (the branch moved). Nothing changed on the pull request."
-            fi
-          fi
-          if [ "$OUTCOME" != "success" ] || [ -z "$RESULT" ]; then
-            body="$body"$'\n\n'"The fixer did not finish; treat every finding as open."
-          else
-            changed=$(jq -r '.changed[] | "- " + .' <<< "$RESULT" | clean)
-            open=$(jq -r '.open[] | "- " + .' <<< "$RESULT" | clean)
-            [ -z "$changed" ] || body="$body"$'\n\n'"Changed:"$'\n'"$changed"
-            body="$body"$'\n\n'"Still open:"$'\n'"${open:-- nothing}"
-          fi
-          [ -z "$blocked" ] || body="$body"$'\n\n'"Left out, as the fixer may not change them: $(echo $blocked)"
-          gh pr comment "$PR" -R "$GITHUB_REPOSITORY" --body "$body"
+          cp -r .github/scripts "$RUNNER_TEMP/scripts"
+          bash "$RUNNER_TEMP/scripts/fixer-push.sh"
