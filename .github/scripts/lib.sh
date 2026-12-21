@@ -16,11 +16,25 @@ unsafe() {
   [ "$rc" -ne 1 ]
 }
 
+# What claude-code-action puts back to the base branch before the model runs (SENSITIVE_PATHS in its restore-config.ts).
+restored=(.claude .mcp.json .claude.json .gitmodules .ripgreprc CLAUDE.md CLAUDE.local.md AGENTS.md .husky)
+
+restored_path() {
+  local r
+  for r in "${restored[@]}"; do
+    case "$1" in "$r" | "$r"/*) return 0 ;; esac
+  done
+  return 1
+}
+
 # Paths the fixer never changes. Case-insensitive, one path per call, no globbing of the name.
 blocked_path() {
-  local p=${1,,}
+  local p=${1,,} r
   case "$p" in
-    .github | .github/* | .claude | .claude/* | claude.md | */claude.md) return 0 ;;
+    .github | .github/* | .claude-pr | .claude-pr/* | */claude.md) return 0 ;;
   esac
+  for r in "${restored[@],,}"; do
+    case "$p" in "$r" | "$r"/*) return 0 ;; esac
+  done
   return 1
 }
