@@ -194,10 +194,8 @@ foreach ($corner in @('NorthWest', 1, 1), @('NorthEast', -1, 1), @('SouthEast', 
   $sizes[$name] = "$(($a.r - $a.l) - ($b.r - $b.l)),$(($a.b - $a.t) - ($b.b - $b.t))"
 }
 $sizes | ConvertTo-Json -Compress`;
-    return JSON.parse(execFileSync("powershell", ["-NoProfile", "-Command", "-"], { input: `& {${script}
-}
-
-` }).toString());
+    const encoded = Buffer.from(script, "utf16le").toString("base64");
+    return JSON.parse(execFileSync("powershell", ["-NoProfile", "-EncodedCommand", encoded], { stdio: ["ignore", "pipe", "inherit"] }).toString());
   }
 
   /** Ends the window process, as closing or killing it would. */
