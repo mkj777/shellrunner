@@ -235,7 +235,10 @@ async fn a_task_agent_has_one_helper_on_another_computer_whose_result_wakes_it_o
         t["agent"].is_string()
     })
     .await;
-    assert!(helper["helping"].is_object(), "{helper}");
+    assert!(
+        helper["by"].as_str().unwrap().starts_with("agent of task"),
+        "{helper}"
+    );
     assert_eq!(helper["branch"], branch.as_str());
     let htab = helper["agent"].as_str().unwrap().to_string();
 
