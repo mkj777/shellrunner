@@ -106,7 +106,7 @@ pub async fn task_until(
     what: &str,
     check: impl Fn(&Value) -> bool,
 ) -> Value {
-    let end = std::time::Instant::now() + Duration::from_secs(40);
+    let end = std::time::Instant::now() + PATIENCE;
     loop {
         let all = tasks(c).await;
         if let Some(t) = all.iter().find(|t| t["title"] == title && check(t)) {

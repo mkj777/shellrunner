@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the debug host, starts it with its own folders and runs the app's UI tests against it.
 set -eu
-deadline=$(( $(date +%s) + ${IOS_TEST_LIMIT:-1500} ))
+limit=${IOS_TEST_LIMIT:-800}
 cd "$(dirname "$0")"
 cargo build --manifest-path ../src-tauri/Cargo.toml
 host="$PWD/../src-tauri/target/debug/shellrunner"
@@ -70,21 +70,23 @@ for size in "" UICTContentSizeCategoryAccessibilityXXXL; do
   invite=$(python3 -I invite.py "$("$host" endpoint)" "$(studio endpoint)" "$root/work")
   rm -rf "$out/result.xcresult"
   xcrun simctl uninstall "$device" dev.shellrunner.ios >/dev/null 2>&1 || true
+  log="$out/xcodebuild-${size:-normal}.log"
   TEST_RUNNER_PAIR_URL="$invite" TEST_RUNNER_WORK="$root/work" TEST_RUNNER_TEXT_SIZE="$size" \
-    xcodebuild test-without-building $target -quiet \
-      -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
-      -maximum-test-execution-time-allowance 900 \
-      -resultBundlePath "$out/result.xcresult" &
+    xcodebuild test-without-building $target \
+      -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
+      -maximum-test-execution-time-allowance 300 \
+      -resultBundlePath "$out/result.xcresult" >"$log" 2>&1 &
   tests=$!
-  left=$(( deadline - $(date +%s) ))
-  (sleep "$(( left > 1 ? left : 1 ))"; echo "ios/test.sh: the tests ran over the time limit" >&2; kill $tests) &
+  (sleep "$limit"; echo "ios/test.sh: the tests of text size '${size:-normal}' ran over $limit s" >&2; kill -INT $tests; sleep 30; kill $tests 2>/dev/null) &
   watchdog=$!
   status=0
   wait $tests || status=$?
   pkill -P $watchdog 2>/dev/null || true
   kill $watchdog 2>/dev/null || true
   if [ "$status" != 0 ]; then
-    xcrun xcresulttool get test-results summary --path "$out/result.xcresult" || true
+    echo "ios/test.sh: text size '${size:-normal}' failed; the last test cases that began:" >&2
+    grep -E "Test Case .* started|Test case .* (passed|failed)|failed|error:" "$log" | tail -n 15 >&2 || true
+    xcrun xcresulttool get test-results summary --path "$out/result.xcresult" || tail -n 40 "$log"
     tail -n 30 "$out/host.log" "$out/studio.log"
     exit 1
   fi

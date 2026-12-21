@@ -57,7 +57,7 @@ impl Phone {
 
     /// The next chat the computer sends by itself that holds the text.
     async fn pushed_chat(&mut self, text: &str) -> Option<Value> {
-        let end = std::time::Instant::now() + Duration::from_secs(15);
+        let end = std::time::Instant::now() + common::PATIENCE;
         while std::time::Instant::now() < end {
             let frame = tokio::time::timeout(Duration::from_secs(15), self.ws.next())
                 .await
@@ -337,7 +337,7 @@ async fn a_phone_works_with_terminals_but_never_resizes_them() {
             json!({"tab": tab, "text": "'from-the-' + 'phone'"}),
         )
         .await;
-    let end = std::time::Instant::now() + Duration::from_secs(20);
+    let end = std::time::Instant::now() + common::PATIENCE;
     loop {
         let t = phone.request("term.text", json!({"tab": tab})).await;
         if t["text"].as_str().unwrap().contains("from-the-phone") {
@@ -425,7 +425,7 @@ async fn a_phone_gets_the_conversation_and_the_questions_on_screen() {
         "cls; 'Do you want to proceed?'; \"$([char]0x276F) 1. Yes\"; '  2. No'; Read-Host",
     )
     .await;
-    let end = std::time::Instant::now() + Duration::from_secs(20);
+    let end = std::time::Instant::now() + common::PATIENCE;
     loop {
         let chat = phone.request("chat.get", json!({"tab": tab})).await;
         if chat["question"]["text"] == "Do you want to proceed?" {

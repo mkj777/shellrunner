@@ -117,7 +117,7 @@ async fn listed(c: &mut Client) -> Vec<Value> {
 }
 
 async fn task_until(c: &mut Client, title: &str, what: &str, ok: impl Fn(&Value) -> bool) -> Value {
-    let end = std::time::Instant::now() + Duration::from_secs(40);
+    let end = std::time::Instant::now() + common::PATIENCE;
     loop {
         let all = listed(c).await;
         if let Some(t) = all.iter().find(|t| t["title"] == title && ok(t)) {

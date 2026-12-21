@@ -437,9 +437,12 @@ pub async fn state(c: &mut Client) -> Value {
     c.request("state", json!({})).await.unwrap()
 }
 
+/// How long a test waits for a state before it fails and names it; slow runners need the room.
+pub const PATIENCE: Duration = Duration::from_secs(60);
+
 /// Waits until the state passes the check.
 pub async fn until(c: &mut Client, what: &str, check: impl Fn(&Value) -> bool) -> Value {
-    let end = Instant::now() + Duration::from_secs(30);
+    let end = Instant::now() + PATIENCE;
     loop {
         let s = state(c).await;
         if check(&s) {
@@ -462,7 +465,7 @@ pub async fn text(c: &mut Client, tab: &str) -> String {
 /// Waits until the fake Claude has drawn its whole input box again below the given line,
 /// down to the rule under the prompt: only then does the host see a box to type into.
 pub async fn expect_box_after(c: &mut Client, tab: &str, needle: &str) {
-    let end = Instant::now() + Duration::from_secs(30);
+    let end = Instant::now() + PATIENCE;
     loop {
         let t = text(c, tab).await;
         if let Some(at) = t.rfind(needle) {
@@ -480,7 +483,7 @@ pub async fn expect_box_after(c: &mut Client, tab: &str, needle: &str) {
 }
 
 pub async fn expect_text(c: &mut Client, tab: &str, needle: &str) -> String {
-    let end = Instant::now() + Duration::from_secs(30);
+    let end = Instant::now() + PATIENCE;
     loop {
         let t = text(c, tab).await;
         if t.contains(needle) {
@@ -650,6 +653,18 @@ pub async fn eventually(seconds: u64, check: impl Fn() -> bool) -> bool {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     check()
+}
+
+/// What the fake got as context at its start, once it holds all the parts.
+pub async fn context_with(h: &Host, parts: &[&str]) -> String {
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let t = std::fs::read_to_string(h.context_log_path()).unwrap_or_default();
+        if parts.iter().all(|p| t.contains(p)) || Instant::now() >= end {
+            return t;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }
 
 /// A line that prints `mark-2` without containing that text itself.

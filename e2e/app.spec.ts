@@ -83,12 +83,12 @@ test("limits of every account show with a weekly forecast", async () => {
     });
     // The open limits lie over the list.
     await page().mouse.move(600, 300);
-    await items().first().click({ button: "right", timeout: 2_000 });
+    await items().first().click({ button: "right" });
     await expect(page().getByRole("menu")).toBeVisible();
     await page().keyboard.press("Escape");
     await expect(page().getByRole("menu")).toHaveCount(0);
     await page().locator("[data-limits]").hover();
-    await expect(accounts().first()).toContainText("20 min ago", { timeout: 1_000 });
+    await expect(accounts().first()).toContainText("20 min ago");
   }).toPass();
 });
 
@@ -139,7 +139,7 @@ test("workspaces are renamed, pinned and closed", async () => {
   // The button shows only while hovered, which a pointer moving on this computer can end.
   await expect(async () => {
     await items().last().hover();
-    await items().last().getByRole("button", { name: "Close" }).click({ timeout: 2_000 });
+    await items().last().getByRole("button", { name: "Close" }).click();
   }).toPass();
   await expect(items()).toHaveCount(count);
 });
@@ -210,7 +210,7 @@ test("a computer's workspaces fold away, and plus offers a browser", async () =>
   await expect.poll(async () => (await app.state()).tabs[await app.focused()]?.kind).toBe("browser");
   await expect(async () => {
     await items().last().hover();
-    await items().last().getByRole("button", { name: "Close" }).click({ timeout: 2_000 });
+    await items().last().getByRole("button", { name: "Close" }).click();
   }).toPass();
   await expect(items()).toHaveCount(count);
 });
@@ -226,8 +226,8 @@ test("a workspace says when it was worked in, and an old one steps back @extende
     });
     await items().last().click({ button: "right" });
     await page().keyboard.press("Escape");
-    await expect(items().first().locator("[data-used]")).toHaveText("3d", { timeout: 1_000 });
-    await expect(items().first()).toHaveAttribute("data-stale", "true", { timeout: 1_000 });
+    await expect(items().first().locator("[data-used]")).toHaveText("3d");
+    await expect(items().first()).toHaveAttribute("data-stale", "true");
   }).toPass();
   await expect(items().last()).not.toHaveAttribute("data-stale", "true");
   await expect(items().first().locator("[data-sweep]")).toHaveCount(0);
@@ -237,11 +237,11 @@ test("a workspace says when it was worked in, and an old one steps back @extende
     });
     await items().last().click({ button: "right" });
     await page().keyboard.press("Escape");
-    await expect(items().first().locator("[data-sweep]")).toHaveCount(1, { timeout: 1_000 });
+    await expect(items().first().locator("[data-sweep]")).toHaveCount(1);
   }).toPass();
   await expect(async () => {
     await items().last().hover();
-    await items().last().getByRole("button", { name: "Close" }).click({ timeout: 2_000 });
+    await items().last().getByRole("button", { name: "Close" }).click();
   }).toPass();
   await expect(items()).toHaveCount(count);
 });
@@ -255,9 +255,9 @@ test("another agent asking to close a terminal needs the user's answer", async (
     }, tab);
     await items().last().click({ button: "right" });
     await page().keyboard.press("Escape");
-    await expect(page().locator("[data-close-asked]")).toContainText("Another agent asks to close this one", { timeout: 1_000 });
-    await expect(page().locator("[data-close-asked]").getByRole("button", { name: "Close" })).toBeVisible({ timeout: 1_000 });
-    await expect(page().locator("[data-close-asked]").getByRole("button", { name: "Keep" })).toBeVisible({ timeout: 1_000 });
+    await expect(page().locator("[data-close-asked]")).toContainText("Another agent asks to close this one");
+    await expect(page().locator("[data-close-asked]").getByRole("button", { name: "Close" })).toBeVisible();
+    await expect(page().locator("[data-close-asked]").getByRole("button", { name: "Keep" })).toBeVisible();
   }).toPass();
 });
 
@@ -270,9 +270,9 @@ test("another agent asking to put a terminal to sleep needs the user's answer", 
     }, tab);
     await items().last().click({ button: "right" });
     await page().keyboard.press("Escape");
-    await expect(page().locator("[data-sleep-asked]")).toContainText("Another agent asks to put this one to sleep", { timeout: 1_000 });
-    await expect(page().locator("[data-sleep-asked]").getByRole("button", { name: "Sleep" })).toBeVisible({ timeout: 1_000 });
-    await expect(page().locator("[data-sleep-asked]").getByRole("button", { name: "Keep awake" })).toBeVisible({ timeout: 1_000 });
+    await expect(page().locator("[data-sleep-asked]")).toContainText("Another agent asks to put this one to sleep");
+    await expect(page().locator("[data-sleep-asked]").getByRole("button", { name: "Sleep" })).toBeVisible();
+    await expect(page().locator("[data-sleep-asked]").getByRole("button", { name: "Keep awake" })).toBeVisible();
   }).toPass();
 });
 
