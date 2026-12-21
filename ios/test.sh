@@ -1,8 +1,9 @@
 #!/bin/sh
 # Builds the debug host and the app, boots a fresh simulator, waits until it is quiet and runs the app's UI tests against the host.
 set -eu
-limit=${IOS_TEST_LIMIT:-600}
-quiet_limit=${IOS_SETTLE_LIMIT:-900}
+deadline=$(($(date +%s) + ${IOS_TOTAL_LIMIT:-1080}))
+quiet_limit=${IOS_SETTLE_LIMIT:-300}
+left() { echo $((deadline - $(date +%s))); }
 cd "$(dirname "$0")"
 step() { echo "ios/test.sh $(date +%T) $*"; }
 step "building the host"
@@ -80,11 +81,11 @@ xcrun simctl boot "$device" 2>/dev/null || true
 xcrun simctl bootstatus "$device" >/dev/null
 step "the simulator is up; waiting until the load falls under $cpus"
 waited=0
-while [ "$(load1)" -ge "$cpus" ] && [ $waited -lt "$quiet_limit" ]; do
+while [ "$(load1)" -ge "$cpus" ] && [ $waited -lt "$quiet_limit" ] && [ "$(left)" -gt 300 ]; do
   sleep 10
   waited=$((waited + 10))
 done
-step "waited ${waited}s, load $(load1) on $cpus processors"
+step "waited ${waited}s, load $(load1) on $cpus processors, $(($(sysctl -n hw.memsize) / 1073741824)) GB memory"
 target="$project -destination id=$device"
 
 unset SHELLRUNNER_PANE SHELLRUNNER_BUS CLAUDE_CONFIG_DIR CODEX_HOME
@@ -122,7 +123,9 @@ for test in testFromTheFirstStartToLeaving testTheLargestTextSize; do
   result="$out/$test.xcresult"
   rm -rf "$result"
   log="$out/$test.log"
-  step "running $test"
+  limit=$(($(left) - 30))
+  [ $limit -gt 60 ] || { echo "ios/test.sh: no time left for $test" >&2; exit 1; }
+  step "running $test, at most $limit s"
   TEST_RUNNER_PAIR_URL="$invite" TEST_RUNNER_WORK="$root/work" \
     xcodebuild test-without-building $target -only-testing "ShellrunnerUITests/FlowTests/$test" \
       -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
