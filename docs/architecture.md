@@ -436,7 +436,7 @@ the bot with the marker `<!-- claude-review -->` exists already, for pull reques
 bots, and without the secret `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`). The model reads the
 repository and runs `git diff`, `git log` and `git show`; a fixed step publishes its findings as
 inline comments and one short summary (in the review body when GitHub rejects a line), without
-signature. Findings never make the job red; only a review that could not run does.
+signature. Findings never make the job red, only a review that could not run does.
 
 With findings, the job `fix` runs once (`claude-sonnet-5-6`, effort `medium`) on the reviewed
 commit, without `FIXER_TOKEN` and without stored credentials, lets the model edit files and hands
