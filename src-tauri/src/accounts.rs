@@ -2,7 +2,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::limits::Window;
 
@@ -16,6 +16,30 @@ pub struct Account {
     pub config_dir: PathBuf,
     pub is_default: bool,
     pub subscription: Option<String>,
+    /// The same on every computer with this login; `None` if the login does not say whose it is.
+    pub owner: Option<String>,
+}
+
+/// A name for a login that tells nothing about it.
+pub(crate) fn owner(kind: &str, account: &str, organization: &str) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    if account.is_empty() || organization.is_empty() {
+        return None;
+    }
+    let hash = Sha256::digest(format!(
+        "shellrunner-limits\n{kind}\n{account}\n{organization}"
+    ));
+    Some(hash.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Whose login the credentials are; they name it next to the token.
+fn owner_of(credentials: &Value) -> Option<String> {
+    let oauth = &credentials["claudeAiOauth"];
+    owner(
+        "claude",
+        oauth["accountUuid"].as_str()?,
+        oauth["organizationUuid"].as_str()?,
+    )
 }
 
 fn read_credentials(config_dir: &Path) -> Result<Value, String> {
@@ -79,20 +103,60 @@ fn keychain(_: &Path, _: bool) -> Option<String> {
     None
 }
 
-/// The plan stored with the login, read again every 5 minutes.
-fn subscription(config_dir: &Path) -> Option<String> {
-    type Known = HashMap<PathBuf, (String, Instant)>;
-    static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Mutex::default);
-    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
-    let last = known.get(config_dir);
-    if let Some((found, _)) = last.filter(|(_, at)| at.elapsed() < Duration::from_secs(300)) {
-        return Some(found.clone());
+/// What an account's login says besides the token.
+#[derive(Clone, Default)]
+struct Login {
+    subscription: Option<String>,
+    owner: Option<String>,
+}
+
+struct Known {
+    login: Login,
+    at: Instant,
+    changed: Option<SystemTime>,
+}
+
+static KNOWN: LazyLock<Mutex<HashMap<PathBuf, Known>>> = LazyLock::new(Mutex::default);
+
+/// When the file with the login last changed; `None` for one in the Keychain.
+fn changed(config_dir: &Path) -> Option<SystemTime> {
+    let file = std::fs::metadata(config_dir.join(".credentials.json")).ok()?;
+    file.modified().ok()
+}
+
+/// Reads the credentials and remembers whose they are.
+fn read_login(config_dir: &Path) -> Result<(Value, Login), String> {
+    let changed = changed(config_dir);
+    let credentials = read_credentials(config_dir)?;
+    let login = Login {
+        subscription: credentials["claudeAiOauth"]["subscriptionType"]
+            .as_str()
+            .map(str::to_owned),
+        owner: owner_of(&credentials),
+    };
+    let known = Known {
+        login: login.clone(),
+        at: Instant::now(),
+        changed,
+    };
+    let mut all = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    all.insert(config_dir.to_path_buf(), known);
+    Ok((credentials, login))
+}
+
+/// The login of an account, read again when its file changed and every 5 minutes.
+fn login(config_dir: &Path) -> Login {
+    let changed = changed(config_dir);
+    {
+        let all = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+        let last = all.get(config_dir);
+        if let Some(known) =
+            last.filter(|k| k.changed == changed && k.at.elapsed() < Duration::from_secs(300))
+        {
+            return known.login.clone();
+        }
     }
-    let found = read_credentials(config_dir).ok()?["claudeAiOauth"]["subscriptionType"]
-        .as_str()?
-        .to_owned();
-    known.insert(config_dir.to_path_buf(), (found.clone(), Instant::now()));
-    Some(found)
+    read_login(config_dir).map(|l| l.1).unwrap_or_default()
 }
 
 pub(crate) fn is_config_dir(name: &str) -> bool {
@@ -138,12 +202,16 @@ pub fn list() -> Vec<Account> {
     let Some(home) = crate::paths::home() else {
         return Vec::new();
     };
-    let claude = scan(&home).into_iter().map(|(id, config_dir)| Account {
-        subscription: subscription(&config_dir),
-        kind: "claude",
-        is_default: id == ".claude",
-        id,
-        config_dir,
+    let claude = scan(&home).into_iter().map(|(id, config_dir)| {
+        let login = login(&config_dir);
+        Account {
+            subscription: login.subscription,
+            owner: login.owner,
+            kind: "claude",
+            is_default: id == ".claude",
+            id,
+            config_dir,
+        }
     });
     let codex = crate::codex::homes()
         .into_iter()
@@ -151,6 +219,7 @@ pub fn list() -> Vec<Account> {
             kind: "codex",
             is_default: false,
             subscription: None,
+            owner: crate::codex::owner(&config_dir),
             id,
             config_dir,
         });
@@ -171,9 +240,11 @@ fn window(v: &Value) -> Option<Window> {
     })
 }
 
-/// 5-hour and weekly window of a Claude account.
-pub async fn fetch_usage(config_dir: &Path) -> Result<[Option<Window>; 2], String> {
-    let creds = read_credentials(config_dir)?;
+/// 5-hour and weekly window of a Claude account, and whose login they were fetched with.
+pub async fn fetch_usage(
+    config_dir: &Path,
+) -> Result<([Option<Window>; 2], Option<String>), String> {
+    let (creds, login) = read_login(config_dir)?;
     let oauth = &creds["claudeAiOauth"];
     let token = oauth["accessToken"].as_str().ok_or("Not logged in")?;
 
@@ -203,7 +274,10 @@ pub async fn fetch_usage(config_dir: &Path) -> Result<[Option<Window>; 2], Strin
     }
 
     let v: Value = resp.json().await.map_err(|e| e.to_string())?;
-    Ok([window(&v["five_hour"]), window(&v["seven_day"])])
+    Ok((
+        [window(&v["five_hour"]), window(&v["seven_day"])],
+        login.owner,
+    ))
 }
 
 /// Limits a statusline wrote into the account folder, with their time.
@@ -265,6 +339,21 @@ pub fn create(name: &str, codex: bool) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_login_is_known_by_its_account_and_organization_only() {
+        let of = |account: &str, organization: &str, token: &str| {
+            owner_of(&serde_json::json!({"claudeAiOauth": {
+                "accessToken": token, "accountUuid": account, "organizationUuid": organization}}))
+        };
+        let one = of("acc-1", "org-1", "token-1").unwrap();
+        assert_eq!(of("acc-1", "org-1", "token-2").as_ref(), Some(&one));
+        assert_ne!(of("acc-2", "org-1", "token-1").as_ref(), Some(&one));
+        assert_ne!(of("acc-1", "org-2", "token-1").as_ref(), Some(&one));
+        assert!(!one.contains("acc-1") && !one.contains("token"));
+        assert_eq!(of("", "org-1", "token-1"), None);
+        assert_eq!(owner_of(&serde_json::json!({"claudeAiOauth": {}})), None);
+    }
 
     #[test]
     fn account_folder_names() {

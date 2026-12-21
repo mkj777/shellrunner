@@ -26,7 +26,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `host/requests.rs` | The methods of the protocol and what another device of the group may call. |
 | `host/agents.rs` | Agent status, waiting marks, messages, handover, resume after a restart. |
 | `host/asleep.rs` | Agents that are not running: put to sleep at start and when idle for 4 hours, woken by a click, a message or remote access. |
-| `host/usage.rs` | Fetches and caches the limits. |
+| `host/usage.rs` | Fetches and caches the limits and shares them with the computers of the group. |
 | `host/remote.rs` | WebSocket server, codes, who is let in, keeping a Windows computer awake while remote control is on. |
 | `host/group.rs` | The device group: members, joining, leaving, keeping the list the same everywhere. |
 | `identity.rs` | The key pair of a device, its member id and what it signs. |
@@ -300,6 +300,22 @@ The access token is read from `.credentials.json` (Claude; on macOS else from th
 minutes pause after "too many requests". A failed request keeps the last values. A statusline may
 write `<config dir>/shellrunner-limits.json` (`{"at": <unix seconds>, "rate_limits": {…}}`), which
 the host reads as an extra source.
+
+**Between computers:** `limits.sync` carries the sender's clock, the logins it has and their limits with
+the time of the request; the answer carries the same. An account is a hash of the login's account and
+organization id (`Account.owner`), which Claude Code keeps next to the token; for Codex of the
+workspace and the user in the id token. Only values fetched with exactly that login are sent
+(`Usage.owner`). It is sent when a link comes up, when
+an account gets another login and after every successful request. The receiver shifts
+the times to its own clock and takes only what is more than 2 seconds newer. A request of another
+computer counts for the 5 minutes in the background and for the minute after a turn, not for a click.
+
+Before a request in the background the computer sends `claims` to the online computers that have the
+login and waits up to 3 seconds. One that is fetching answers `busy`; if both are about to, the lower
+member id does it. Whoever leaves it looks again 15 seconds later, so a computer whose request fails is
+replaced. Without an answer, as from an older version, it fetches by itself. After a start it waits 15
+seconds for the links if it is in a group. A failed request shows no error while the values of another
+computer are younger than 10 minutes. `SHELLRUNNER_LIMITS_EVERY` shortens the 5 minutes in debug builds.
 
 The forecast pools what is left of every account's 7-day limit and burns it at the pace of the
 current windows.
