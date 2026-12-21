@@ -187,7 +187,7 @@ impl Core {
     pub(super) fn forward_task(&mut self, client: u64, request: Value, target: &str) {
         let p = request["params"].clone();
         let sent = self
-            .who_asks(client, &p)
+            .who_steers(client, &p)
             .and_then(|asker| Ok((asker, self.link_to(target)?)));
         let (asker, (peer, link)) = match sent {
             Ok(found) => found,

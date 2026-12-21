@@ -56,7 +56,6 @@ the wrappers in `src/ui`, never Base UI directly.
 | `Checkbox` | on, off, mixed, disabled | Checkbox |
 | `Select` | | Select |
 | `Dialog`, `DialogBody`, `DialogActions` | | Dialog |
-| `SideTabs` | sections listed on the left | Tabs |
 | `Choice` | two or three buttons as one choice; can be undone, `danger`, disabled | Toggle Group |
 | `PointMenu` | items with icon, shortcut, check, `danger`, separators | Menu |
 | `Tip`, `TooltipProvider` | `top`, `bottom`, `left`, `right` | Tooltip |
@@ -84,8 +83,8 @@ cursor bar, keyboard focus is a lime outline (`focus-ring`), disabled is faded a
   by 1 px lines. No cards. Rows span the whole width.
   Every workspace and detached row has a second, muted line with its repository or "No repository".
   Dragging a workspace shows a 2 px accent line where it lands.
-- **Settings:** a dialog with vertical tabs: General, Accounts, Devices, Sync, Shortcuts. One
-  `SettingRow` per setting, rows separated by lines, no cards.
+- **Settings:** a dialog with one scrolling page: General, Accounts, Agents, Devices and Shortcuts,
+  each under its heading. One `SettingRow` per setting, rows separated by lines, no cards.
 - **Window:** 12 px radius, 1 px border; maximized without either.
 
 ## Comparison
@@ -179,6 +178,6 @@ The chat lies over the page with its bar, so the bar slides with the page and ne
 
 ## What the rework replaced
 
-The old UI had hand-built menus, selects, tooltips and dialogs, `title` tooltips, one settings page
-with every topic and long explanations, cards in the sidebar and status dots for providers. Kept:
+The old UI had hand-built menus, selects, tooltips and dialogs, `title` tooltips, long
+explanations in the settings, cards in the sidebar and status dots for providers. Kept:
 the terminal and browser views as plain DOM, the host protocol and every function.

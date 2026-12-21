@@ -15,7 +15,6 @@ pub fn run(args: &[String]) -> i32 {
             mcp();
             0
         }
-        // Sessions started before an update may still call the gate of earlier versions.
         Some("gate") => 0,
         Some("install") => {
             for line in crate::install::install(true) {
@@ -112,7 +111,6 @@ fn hook() -> i32 {
     };
     let Some((bus, pane)) = here() else { return 0 };
     let event = data["hook_event_name"].as_str().unwrap_or("");
-    // Hooks of earlier versions that decided about tool calls; shellrunner decides nothing.
     if matches!(
         event,
         "PreToolUse" | "PermissionRequest" | "PermissionDenied"

@@ -64,7 +64,7 @@ impl Core {
         let window = p["pane"].as_str().is_none_or(str::is_empty) && self.is_app(client);
         let asked = match window {
             true => Ok(()),
-            false => self.who_asks(client, &p).map(|_| ()),
+            false => self.who_steers(client, &p).map(|_| ()),
         };
         let done = asked.and_then(|()| {
             let args = &p["args"];

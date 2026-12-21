@@ -147,9 +147,21 @@ fn book_file() -> PathBuf {
 
 impl Book {
     pub fn load() -> Book {
-        let mut book: Book = bus::read_json(&book_file()).unwrap_or_default();
-        for t in book.list.iter_mut().filter(|t| t.state == CHECKING) {
+        Book::migrated(bus::read_json(&book_file()).unwrap_or_default())
+    }
+
+    /// Tasks that an earlier version left to its pull request watcher are done.
+    fn migrated(mut book: Book) -> Book {
+        let watched = |t: &Task| {
+            t.state == CHECKING
+                || (t.state == NEEDS_YOU
+                    && t.question
+                        .as_ref()
+                        .is_some_and(|q| matches!(q.kind.as_str(), "pull request" | "gh")))
+        };
+        for t in book.list.iter_mut().filter(|t| watched(t)) {
             t.state = DONE.into();
+            t.question = None;
         }
         book
     }
@@ -405,6 +417,15 @@ impl Core {
         Ok(Asker { from: pane, by })
     }
 
+    /// `who_asks` for handing out and steering tasks, which a task agent never does.
+    pub(super) fn who_steers(&self, client: u64, p: &Value) -> Result<Asker, String> {
+        let asker = self.who_asks(client, p)?;
+        match self.works_on_task(&asker.from) {
+            true => Err(NOT_FOR_TASKS.into()),
+            false => Ok(asker),
+        }
+    }
+
     /// The repository of a project name or folder among those shellrunner knows.
     pub(super) fn find_project(&self, asked: &str) -> Result<(String, String), String> {
         let asked = asked.trim();
@@ -555,7 +576,7 @@ impl Core {
         let args = &p["args"];
         let asker = match asker {
             Some(asker) => asker,
-            None => self.who_asks(client, p)?,
+            None => self.who_steers(client, p)?,
         };
         let title = text(&args["title"], 200).replace('\n', " ");
         if title.is_empty() {
@@ -983,6 +1004,35 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tasks_left_to_the_pull_request_watcher_are_done() {
+        let asked = |kind: &str| Question {
+            text: "?".into(),
+            options: Vec::new(),
+            kind: kind.into(),
+        };
+        let mut book = Book::default();
+        for (state, kind) in [
+            (CHECKING, None),
+            (NEEDS_YOU, Some("pull request")),
+            (NEEDS_YOU, Some("gh")),
+            (NEEDS_YOU, Some("question")),
+            (WORKING, None),
+        ] {
+            book.list.push(Task {
+                state: state.into(),
+                question: kind.map(asked),
+                ..Task::default()
+            });
+        }
+        let states: Vec<String> = Book::migrated(book)
+            .list
+            .into_iter()
+            .map(|t| t.state)
+            .collect();
+        assert_eq!(states, [DONE, DONE, DONE, NEEDS_YOU, WORKING]);
+    }
 
     #[test]
     fn a_branch_is_named_after_the_title_and_the_task() {

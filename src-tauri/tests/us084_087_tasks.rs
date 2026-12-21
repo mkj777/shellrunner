@@ -136,6 +136,21 @@ async fn the_chat_hands_out_a_task_the_list_keeps_it_and_its_agent_works_alone()
     ] {
         assert!(!own.contains(&format!("\"{tool}\"")), "{tool}: {own}");
     }
+    for (method, args) in [
+        (
+            "tasks.start",
+            json!({"title": "From the agent", "task": "x", "project": "app"}),
+        ),
+        ("tasks.stop", json!({"task": "Snooze mails"})),
+        ("tasks.note", json!({"task": "Snooze mails", "note": "x"})),
+    ] {
+        let said = c
+            .request(method, json!({"pane": tab, "args": args}))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(said.contains("not for a task agent"), "{method}: {said}");
+    }
     let refused = h.tool(&tab, "send_message", json!({"to": "all", "message": "hi"}));
     assert!(refused.contains("not for a task agent"), "{refused}");
     for (method, params) in [(
