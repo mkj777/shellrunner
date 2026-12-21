@@ -430,23 +430,36 @@ Debug builds take these variables for tests: `SHELLRUNNER_DATA`, `SHELLRUNNER_HO
 `.github/workflows/claude-review.yml` reviews a pull request once, with the official
 `anthropics/claude-code-action` (pinned by SHA). It needs nothing else of this repository and can be
 copied to another one as it is. Agents open their pull request as a draft; marking it ready for
-review starts the job `review` (`claude-opus-5-5`, effort `medium`). It is skipped when a review of
+review starts the job `review` (`claude-opus-5-6`, effort `medium`). It is skipped when a review of
 the bot with the marker `<!-- claude-review -->` exists already, for pull requests from forks and of
 bots, and without the secret `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`). The model reads the
 repository and runs `git diff`, `git log` and `git show`; a fixed step publishes its findings as
 inline comments and one short summary (in the review body when GitHub rejects a line), without
 signature. Findings never make the job red; only a review that could not run does.
 
-With findings, the job `fix` runs once (`claude-sonnet-5-5`, effort `medium`) on the reviewed
+With findings, the job `fix` runs once (`claude-sonnet-5-6`, effort `medium`) on the reviewed
 commit, without `FIXER_TOKEN` and without stored credentials, lets the model edit files and hands
-on only its changes as a patch (data, at most about 500 KB). The job `push` then runs on a fresh
-runner without the model: it applies the patch to the reviewed commit with hooks off and no global
-or system git config, drops every change under `.github/`, `.claude/` and to any `CLAUDE.md`,
-commits `fix: address review findings` and pushes with the repository secret `FIXER_TOKEN` (a
-fine-grained token of the user for this repository only), only if the branch has not moved, and
-comments what changed and what is still open. Its push runs the required checks of `ci.yml` but no review, as the
-review starts only on `ready_for_review`. There is no further review, no round limit and nothing
-merges: the user merges.
+on only its changes as a patch (data, at most about 500 KB). Only if the fixer finished, the step
+`Patch` runs `.github/scripts/fixer-patch.sh` (checked against a hash taken before the model ran):
+it runs in a clean shell and in a fresh repository that takes only the objects of the model's `.git`,
+so that nothing the model wrote into `.git/config`, `.gitattributes` or the environment files can
+run as a filter or a command, and leaves out `.github/`, `.claude/` and every `CLAUDE.md`
+(`claude-code-action` restores the latter from the base branch before it starts, which showed up as a
+change). The job `push` then runs `.github/scripts/fixer-push.sh` from a copy on a fresh runner
+without the model, with hooks off and no global or system git config. It does nothing unless the
+fixer finished, refuses the default branch and protected branches, applies the patch to the reviewed
+commit, and refuses it as a whole, pushing nothing, if it touches `.github/`, `.claude/` or a
+`CLAUDE.md` (names read NUL-separated, renames and deletions included), if the patch or any changed
+file contains a token, or if grep fails. Otherwise it commits `fix: address review findings`, pushes
+with the repository secret `FIXER_TOKEN`, only if the branch has not moved, and comments what
+changed and what is still open. The summary of every job in the run page shows the review, the
+findings and the fixer's result, cleaned like the comments. `FIXER_TOKEN` is a fine-grained token
+for this repository only with `Contents: read and write` and nothing else; as no token can be
+kept off the default branch by its own rights, the default branch needs a rule that requires pull
+requests and does not let the token's owner bypass it. Its push runs the required checks of
+`ci.yml` but no review, as the review starts only on `ready_for_review`. There is no further review, no
+round limit and nothing merges: the user merges. `.github/scripts/fixer.test.sh` tests the scripts
+against a local remote and runs in the job `review-scripts` of `ci.yml`.
 
 ## Closing, quitting, updating
 

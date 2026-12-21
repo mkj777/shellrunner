@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Runs in the job `push`, on a fresh runner without the model, in a checkout of the reviewed commit.
+# Applies the fixer's patch, refuses it on anything doubtful, and only then commits and pushes it.
+# Env: PATCH RESULT OUTCOME SECRET FIXER BRANCH DEFAULT_BRANCH PR GITHUB_REPOSITORY; REMOTE_URL only in tests.
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/lib.sh"
+g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
+
+say() {
+  gh pr comment "$PR" -R "$GITHUB_REPOSITORY" --body "$1"
+  printf '### Fixer\n\n%s\n' "$1" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+}
+refuse() {
+  say "The fixer's changes were not pushed: $1. The review findings are open."
+  exit 1
+}
+
+if [ -z "${SECRET:-}" ] || [ -z "${FIXER:-}" ]; then
+  echo "::error::A token is missing; nothing was pushed."
+  exit 1
+fi
+
+if [ "${OUTCOME:-}" != success ] || [ -z "${RESULT:-}" ]; then
+  say "The fixer did not finish; nothing was pushed. Treat every finding as open."
+  exit 0
+fi
+
+[ -n "${BRANCH:-}" ] && [ -n "${DEFAULT_BRANCH:-}" ] && [ "$BRANCH" != "$DEFAULT_BRANCH" ] \
+  && git check-ref-format --branch "$BRANCH" > /dev/null 2>&1 \
+  || refuse "the branch is the default branch or has no valid name"
+encoded=$(jq -rn --arg b "$BRANCH" '$b | @uri' | sed 's/%2F/\//g')
+protected=$(gh api "repos/$GITHUB_REPOSITORY/branches/$encoded" --jq .protected 2> /dev/null) || protected=
+[ "$protected" = false ] || refuse "the branch is protected or its state is unknown"
+
+tmp=$(mktemp -d)
+report=$(OUTCOME="$OUTCOME" RESULT="$RESULT" "$here/fixer-report.sh")
+
+if [ -z "${PATCH:-}" ]; then
+  say "The fixer changed nothing."$'\n\n'"$report"
+  exit 0
+fi
+
+base64 -d <<< "$PATCH" > "$tmp/fix.patch" || refuse "the patch is not readable"
+g apply --index --binary "$tmp/fix.patch" > /dev/null 2>&1 || refuse "the patch does not apply to the reviewed commit"
+
+g diff --cached --name-only -z --no-renames HEAD > "$tmp/all" || refuse "the changed files could not be listed"
+g diff --cached --name-only -z --no-renames --diff-filter=d HEAD > "$tmp/kept" || refuse "the changed files could not be listed"
+[ -s "$tmp/all" ] || { say "The fixer changed nothing."$'\n\n'"$report"; exit 0; }
+
+while IFS= read -r -d '' name; do
+  blocked_path "$name" && refuse "it changes a path the fixer may not change (.github, .claude, CLAUDE.md)"
+done < "$tmp/all"
+
+unsafe < "$tmp/fix.patch" && refuse "the patch contains a token or could not be searched"
+while IFS= read -r -d '' name; do
+  g cat-file blob ":0:$name" > "$tmp/blob" 2> /dev/null || refuse "a changed file could not be read"
+  unsafe < "$tmp/blob" && refuse "a changed file contains a token or could not be searched"
+done < "$tmp/kept"
+
+g -c user.name=claude-fixer -c user.email=noreply@anthropic.com commit -q -m "fix: address review findings" || refuse "the commit failed"
+remote=${REMOTE_URL:-https://x-access-token:${FIXER}@github.com/${GITHUB_REPOSITORY}.git}
+if g push "$remote" "HEAD:refs/heads/$BRANCH" > /dev/null 2>&1; then
+  say "The fixer pushed $(g rev-parse --short HEAD)."$'\n\n'"$report"
+else
+  say "The fixer's commit could not be pushed (the branch moved). Nothing changed on the pull request."$'\n\n'"$report"
+fi
