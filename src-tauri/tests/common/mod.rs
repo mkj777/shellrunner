@@ -294,8 +294,6 @@ function hook($name, $extra) {
 $sid = [guid]::NewGuid().ToString()
 $sock = Join-Path $env:SHELLRUNNER_HOME 'fake-claude-socket'
 if (Test-Path $sock) { $env:CLAUDE_CODE_MESSAGING_SOCKET = (Get-Content $sock -Raw).Trim(); $env:CLAUDE_CODE_MESSAGING_TOKEN = 'tok' }
-$si = [array]::IndexOf($args, '--settings')
-$settings = if ($si -ge 0) { $args[$si + 1] } else { $null }
 $i = [array]::IndexOf($args, '--resume')
 if ($i -ge 0) { $sid = $args[$i + 1] }
 $several = '--mcp-config', '--tools', '--allowedTools', '--disallowedTools', '--add-dir'
@@ -364,13 +362,6 @@ while ($true) {
     $cmd = $line.Substring(4)
     $call = @{ tool_name = 'Bash'; tool_input = @{ command = $cmd; description = 'for the test' }; tool_use_id = [guid]::NewGuid().ToString() }
     $out = (hook 'PreToolUse' $call) -join ''
-    if ($settings) {
-      $gate = (Get-Content $settings -Raw | ConvertFrom-Json).hooks.PreToolUse[0].hooks[0].command
-      $helper = [regex]::Match($gate, "^'(.*)' agent gate$").Groups[1].Value
-      $in = @{ hook_event_name = 'PreToolUse'; cwd = (Get-Location).Path; session_id = $sid } + $call | ConvertTo-Json -Compress
-      $out += ($in | & $helper agent gate) -join ''
-      Add-Content ($log + '.gate') $out
-    }
     if ($out -match '"deny"') { Write-Host "BLOCKED: $cmd" } else { Write-Host "RAN: $cmd" }
     box
     continue

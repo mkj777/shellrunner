@@ -6,12 +6,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::time::Duration;
 
-use super::approvals::text;
-use super::tasks::{Asker, Outcome, Task, DONE, NEEDS_YOU, STOPPED, WORKING};
+use super::tasks::{text, Asker, Outcome, Task, DONE, NEEDS_YOU, STOPPED, WORKING};
 use super::{Core, Msg};
 use crate::bus;
 
-pub(super) const HELPER: &str = "helper";
 pub(super) const HELPER_MODEL: &str = "sonnet";
 pub(super) const HELPER_EFFORT: &str = "medium";
 
@@ -189,7 +187,7 @@ impl Core {
     pub(super) fn forward_task(&mut self, client: u64, request: Value, target: &str) {
         let p = request["params"].clone();
         let sent = self
-            .who_asks(client, &p, "start_task")
+            .who_asks(client, &p)
             .and_then(|asker| Ok((asker, self.link_to(target)?)));
         let (asker, (peer, link)) = match sent {
             Ok(found) => found,
@@ -209,11 +207,9 @@ impl Core {
         }
         let here = self.computer_name();
         let by = format!("{} on {here}", asker.by);
-        let level = self.own_level(&asker.from);
         let answer = link.request(
             "peer.task",
-            json!({"args": args, "from": asker.from, "by": by, "yes": asker.user,
-                "level": level}),
+            json!({"args": args, "from": asker.from, "by": by}),
         );
         let (tx, name) = (self.tx.clone(), self.member_name(&peer));
         self.runtime.spawn(async move {
@@ -240,7 +236,6 @@ impl Core {
             Ok(Asker {
                 from: format!("@{id}/{from}"),
                 by: text(&params["by"], 200).replace('\n', " "),
-                user: params["yes"] == true,
             })
         });
         let asker = match sender {
@@ -250,11 +245,7 @@ impl Core {
         let mut args = params["args"].clone();
         args["computer"] = json!("");
         request["params"] = json!({"args": args});
-        let cap = params["level"]
-            .as_u64()
-            .filter(|n| (1..=2).contains(n))
-            .map(|n| n as u8);
-        self.start_task_as(client, request, Some(asker), cap);
+        self.start_task_as(client, request, Some(asker));
     }
 
     /// The helper the agent of a task starts on another computer.
@@ -368,7 +359,6 @@ impl Core {
         let Some(i) = task else {
             return Err("Your task is gone.".into());
         };
-        let project = self.tasks.list[i].project.clone();
         let sent = self.tasks.list[i].helper.as_mut();
         match (started, sent) {
             (Ok(started), Some(sent)) => {
@@ -376,12 +366,6 @@ impl Core {
                 sent.state = WORKING.into();
                 let branch = sent.branch.clone();
                 self.save_tasks();
-                self.record(
-                    "rule",
-                    "",
-                    &project,
-                    &format!("{id} started a helper on {name}"),
-                );
                 Ok(json!(format!(
                     "Your helper works on {branch} on {name}. Its result wakes you once; end your \
                      turn now, or go on with a part that does not touch {branch}."
@@ -443,16 +427,14 @@ impl Core {
         self.tasks.next += 1;
         let id = format!("T{}", self.tasks.next);
         let now = bus::now();
-        let mut task = Task {
+        let task = Task {
             id: id.clone(),
             title,
             text: work,
-            kind: HELPER.into(),
             project,
             folder,
             computer: self.computer_name(),
             state: WORKING.into(),
-            level: crate::levels::BUILD,
             branch: Some(branch),
             by: format!("agent of task {origin} on {name}"),
             from: format!("@{peer}/{origin}"),
@@ -469,21 +451,12 @@ impl Core {
             ..Task::default()
         };
         let (params, message) = self.start_params(&task);
-        match self.plan_start(&params, message, Some(&task.from)) {
-            Ok(start) => task.level = start.level,
-            Err(e) => {
-                self.tasks.next -= 1;
-                return Err(e);
-            }
+        if let Err(e) = self.plan_start(&params, message) {
+            self.tasks.next -= 1;
+            return Err(e);
         }
-        let what = format!(
-            "{id} handed out as a helper of {}",
-            task.helping.as_ref().map_or("", |h| h.task.as_str())
-        );
-        let project = task.project.clone();
         self.tasks.list.push(task);
         self.save_tasks();
-        self.record("rule", "", &project, &what);
         Ok(id)
     }
 
@@ -507,7 +480,7 @@ impl Core {
                     Err(e) => Err(format!(
                         "{e} Push your work to {branch} with `git push`, then call finish_task again."
                     )),
-                    Ok(()) => core.hand_in(&task.id, outcome, None, None),
+                    Ok(()) => core.hand_in(&task.id, outcome, None),
                 };
                 let handed = done.is_ok();
                 core.answer(client, request, done);
@@ -516,16 +489,6 @@ impl Core {
                 }
             })));
         });
-    }
-
-    /// Whether the agent in `tab` is a helper of a task of another computer.
-    pub(super) fn is_helper(&self, tab: &str) -> bool {
-        !tab.is_empty()
-            && self
-                .tasks
-                .list
-                .iter()
-                .any(|t| t.helping.is_some() && t.agent.as_deref() == Some(tab))
     }
 
     /// Sends the results of helpers that are over, until the computer they belong to has them.
@@ -631,14 +594,7 @@ impl Core {
             h.state = state.into();
         }
         let tab = task.agent.clone().filter(|_| task.open() && !task.closed);
-        let project = task.project.clone();
         self.save_tasks();
-        self.record(
-            "rule",
-            "",
-            &project,
-            &format!("{id}: the helper on {} is over ({state})", sent.computer),
-        );
         if let Some(tab) = tab {
             self.tell_agent(&tab, &message);
         }
@@ -764,7 +720,6 @@ mod tests {
             summary: "It builds.".into(),
             decided: "Debug".into(),
             verified: "swift test".into(),
-            ..Default::default()
         });
         let (state, body) = outcome_of(&done).unwrap();
         assert_eq!(state, DONE);

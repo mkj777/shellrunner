@@ -152,7 +152,7 @@ async fn a_task_for_another_computer_runs_there_and_a_wrong_computer_says_so() {
         &ha,
         "start_task",
         json!({"title": "Look at the iOS build", "task": "Say which Xcode is installed.",
-            "kind": "lookup", "project": "o/app", "computer": name}),
+            "project": "o/app", "computer": name}),
     );
     assert!(!error, "{said}");
     let theirs = task_until(
@@ -162,7 +162,6 @@ async fn a_task_for_another_computer_runs_there_and_a_wrong_computer_says_so() {
         |_| true,
     )
     .await;
-    assert_eq!(theirs["carries_yes"], true, "{theirs}");
     assert!(
         theirs["by"]
             .as_str()
@@ -175,40 +174,10 @@ async fn a_task_for_another_computer_runs_there_and_a_wrong_computer_says_so() {
     let heard = from_desktop(&ha, "tasks", json!({})).0;
     assert!(heard.contains("Look at the iOS build"), "{heard}");
 
-    let (_, tab) = {
-        let made = a
-            .request("workspace.create", json!({"cwd": ha.work().join("app")}))
-            .await
-            .unwrap();
-        (
-            made["workspace"].clone(),
-            made["tab"].as_str().unwrap().to_string(),
-        )
-    };
-    let reader = ha.tool(
-        &tab,
-        "start_agent",
-        json!({"task": "Only read.", "folder": ha.work().join("app"), "level": 1}),
-    );
-    let reader = serde_json::from_str::<Value>(&reader).unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let said = ha.tool(
-        &reader,
-        "start_task",
-        json!({"title": "Read-only giver", "task": "Change it.", "kind": "feature",
-            "project": "o/app", "computer": name}),
-    );
-    assert!(!said.contains("not"), "{said}");
-    let capped = task_until(&mut b, "Read-only giver", "the capped task", |_| true).await;
-    assert_eq!(capped["level"], 1, "{capped}");
-    assert_eq!(capped["carries_yes"], false, "{capped}");
-
     let (said, error) = from_desktop(
         &ha,
         "start_task",
-        json!({"title": "Nowhere", "task": "Do it.", "kind": "lookup", "project": "o/app",
+        json!({"title": "Nowhere", "task": "Do it.", "project": "o/app",
             "computer": "No such computer"}),
     );
     assert!(error && said.contains("There is no computer"), "{said}");
@@ -226,8 +195,7 @@ async fn a_task_agent_has_one_helper_on_another_computer_whose_result_wakes_it_o
     let (said, error) = from_desktop(
         &ha,
         "start_task",
-        json!({"title": "Port the build", "task": "Port it.", "kind": "feature",
-            "project": "o/app"}),
+        json!({"title": "Port the build", "task": "Port it.", "project": "o/app"}),
     );
     assert!(!error, "{said}");
     let mine = task_until(&mut a, "Port the build", "its agent", |t| {
@@ -267,36 +235,14 @@ async fn a_task_agent_has_one_helper_on_another_computer_whose_result_wakes_it_o
         t["agent"].is_string()
     })
     .await;
-    assert_eq!(helper["kind"], "helper");
+    assert!(helper["helping"].is_object(), "{helper}");
     assert_eq!(helper["branch"], branch.as_str());
-    assert_eq!(helper["carries_yes"], false);
     let htab = helper["agent"].as_str().unwrap().to_string();
 
     for refused in ["start_helper", "start_task", "start_agent", "send_message"] {
         let said = hb.tool(&htab, refused, json!({"computer": "x", "task": "y"}));
         assert!(said.contains("not for a helper"), "{refused}: {said}");
     }
-    for command in [
-        "gh pr merge 5",
-        "git push origin v1.0.0",
-        "git push --force origin main",
-    ] {
-        let asked = json!({"tool_input": {"command": command}, "cwd": helper["worktree"],
-            "tool_use_id": format!("u-{command}")});
-        let out = hb.helper(&["gate"], &htab, &asked.to_string());
-        assert!(
-            out.contains("deny") && out.contains("A helper never"),
-            "{command}: {out}"
-        );
-    }
-    assert!(hb
-        .tool(
-            &htab,
-            "request_approval",
-            json!({"action": "x", "commands": ["y"]})
-        )
-        .contains("not for a helper"));
-
     let handed = hb.tool(
         &htab,
         "finish_task",

@@ -17,9 +17,6 @@ public struct Computer: Identifiable, Equatable, Sendable {
     public var online = false
     public var outdated = false
     public var snapshot: Snapshot?
-
-    /// What waits for the user's yes or no on this computer.
-    public var openApprovals: [Approval] { snapshot?.open ?? [] }
 }
 
 public struct Invite: Sendable {
@@ -303,24 +300,6 @@ public final class Phone {
         }
         if let roster = (try? JSONDecoder().decode(Group.self, from: state))?.group {
             learn(members: roster.members, removed: roster.removed)
-        }
-    }
-
-    /// The approvals that wait on the computers that are online.
-    public var openApprovals: [(computer: Computer, approval: Approval)] {
-        computers.filter(\.online).flatMap { computer in computer.openApprovals.map { (computer, $0) } }
-    }
-
-    public func decide(_ computer: String, ids: [String], approve: Bool, note: String? = nil) async throws {
-        var params: [String: Any] = ["ids": ids, "approve": approve]
-        params["note"] = note
-        try await request(computer, "approvals.decide", params)
-        update(computer) { entry in
-            guard var snapshot = entry.snapshot else { return }
-            for index in snapshot.approvals.indices where ids.contains(snapshot.approvals[index].id) {
-                snapshot.approvals[index].state = approve ? "approved" : "denied"
-            }
-            entry.snapshot = snapshot
         }
     }
 

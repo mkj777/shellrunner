@@ -2,15 +2,13 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use super::approvals::{text, Unproven, PROMPT};
-use super::github::{open_pull_request, Watch};
+use super::github::open_pull_request;
 use super::task_helper::{Helping, Sent};
 use super::{state_file, Core, Msg};
 use crate::bus::{self, Message};
-use crate::levels;
 
 const KEPT: usize = 200;
 const TITLE: usize = 40;
@@ -18,23 +16,15 @@ const SENTENCES: usize = 5;
 const DESKTOP: &str = "claude-desktop";
 
 pub(super) const WORKING: &str = "working";
+/// The state of earlier versions while shellrunner watched a pull request; read as done here,
+/// and still sent by computers of the group that run an older version.
 pub(super) const CHECKING: &str = "checking";
 pub(super) const NEEDS_YOU: &str = "needs you";
 pub(super) const DONE: &str = "done";
 pub(super) const STOPPED: &str = "stopped";
 
-/// What the host answers while a call is not in the caller's conversation yet.
-pub(crate) const UNPROVEN: &str = "shellrunner does not see this call in your conversation yet.";
-
 const NOT_FOR_TASKS: &str = "This is not for a task agent: work on your task alone and end it \
     with finish_task, or with ask_user if you cannot go on.";
-
-const VERIFY_WAIT: &str = "Not handed in yet. shellrunner raises you to high effort when your \
-    turn ends and then asks you to verify. End your turn now.";
-
-const VERIFY: &str = "[shellrunner] You are on high effort now. Before you hand in, run what you \
-    built, look for edge cases and read your own diff. Fix what you find, push, then call \
-    finish_task again.";
 
 const REMIND_HELPER: &str = "Your turn ended, but your part is still open. Push your work to the \
     branch and hand it back now with finish_task.";
@@ -42,67 +32,12 @@ const REMIND_HELPER: &str = "Your turn ended, but your part is still open. Push 
 const REMIND: &str = "Your turn ended, but your task is still open. Hand it in now with \
     finish_task, or ask the user with ask_user if you cannot go on.";
 
-pub(crate) struct Kind {
-    pub name: &'static str,
-    pub good_for: &'static str,
-    pub model: &'static str,
-    /// None keeps the model's own default.
-    pub effort: Option<&'static str>,
-}
-
-/// The kinds of tasks and the model and effort each one runs with (R9).
-pub(crate) const KINDS: [Kind; 4] = [
-    Kind {
-        name: "lookup",
-        good_for: "looking something up, research, a question about code",
-        model: "haiku",
-        effort: None,
-    },
-    Kind {
-        name: "feature",
-        good_for: "a clearly described change",
-        model: "sonnet",
-        effort: Some("medium"),
-    },
-    Kind {
-        name: "bug",
-        good_for: "something wrong in existing code",
-        model: "sonnet",
-        effort: Some("high"),
-    },
-    Kind {
-        name: "hard",
-        good_for: "security, rights, approvals, unclear or tricky problems",
-        model: "opus",
-        effort: Some("high"),
-    },
-];
-
-pub(super) fn kind(name: &str) -> Option<&'static Kind> {
-    KINDS.iter().find(|k| k.name == name)
-}
-
-/// The kinds as the chat reads them in the description of `start_task`.
-pub(crate) fn kinds_text() -> String {
-    KINDS
-        .iter()
-        .map(|k| {
-            let effort = k
-                .effort
-                .map(|e| format!(", {e} effort"))
-                .unwrap_or_default();
-            format!("{} for {} ({}{effort})", k.name, k.good_for, k.model)
-        })
-        .collect::<Vec<_>>()
-        .join("; ")
-}
-
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Question {
     pub text: String,
     pub options: Vec<String>,
-    /// `question` from `ask_user`, `approval` while one waits, `no result`, `pull request`, or `gh`.
+    /// `question` from `ask_user`, or `no result`.
     pub kind: String,
 }
 
@@ -112,10 +47,6 @@ pub struct Outcome {
     pub summary: String,
     pub decided: String,
     pub verified: String,
-    /// What the review found without blocking the merge.
-    pub minor: Vec<String>,
-    /// What shellrunner adds: who merged it, whether it is live, whether another agent took over.
-    pub notes: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -124,7 +55,6 @@ pub struct Task {
     pub id: String,
     pub title: String,
     pub text: String,
-    pub kind: String,
     /// `owner/repo`, or the folder of a project that is not on GitHub.
     pub project: String,
     /// The root of the project's repository.
@@ -146,12 +76,8 @@ pub struct Task {
     pub by: String,
     /// The pane that gave it, or `claude-desktop`.
     pub from: String,
-    /// Whether it carries the user's yes up to the merge in its repository.
-    pub yes: bool,
     pub model: String,
     pub effort: Option<String>,
-    /// The level its agent works at, capped once by the giver's own.
-    pub level: u8,
     pub follows: Option<String>,
     pub skills: Vec<String>,
     pub mcp: Vec<String>,
@@ -162,12 +88,6 @@ pub struct Task {
     pub reminded: bool,
     /// The user turned its agent's terminal into a workspace of their own.
     pub made_workspace: bool,
-    /// 0 before its first hand-in, 1 once it was told to verify on high, 2 after that turn.
-    pub verify: u8,
-    /// Whether it releases its repository.
-    pub release: bool,
-    /// What is new in the release, as the user was told when they ordered it.
-    pub news: String,
     /// What the task it follows came to, as its agent is told.
     pub earlier: String,
     /// What the user added before its agent was there.
@@ -181,21 +101,10 @@ pub struct Task {
     pub keep_worktree: bool,
     /// The Claude desktop app heard that it is over.
     pub told: bool,
-    /// Whether the version pull request of a release is in.
-    pub version_merged: bool,
-    /// The one version tag a release was let push and publish.
-    pub version: Option<String>,
-    /// The user allowed the merge afterwards, which is no yes to tag or publish.
-    pub merge_only: bool,
-    pub watch: Watch,
     /// The helper this task's agent started on another computer.
     pub helper: Option<Sent>,
     /// Set when this task is the part of a task of another computer that its agent handed here.
     pub helping: Option<Helping>,
-    /// A stronger model took the task over after two reviews in a row with a blocker.
-    pub took_over: bool,
-    /// What the agent that takes over is told besides the task.
-    pub brief: Option<String>,
     pub at: f64,
     pub changed: f64,
 }
@@ -203,11 +112,6 @@ pub struct Task {
 impl Task {
     pub(super) fn open(&self) -> bool {
         !matches!(self.state.as_str(), DONE | STOPPED)
-    }
-
-    /// Whether the user ordered this release, so that tag and publishing need no other yes.
-    pub(super) fn may_publish(&self) -> bool {
-        self.release && self.yes && !self.merge_only
     }
 
     /// Whether it is over and its agent's terminal is still the task's to close.
@@ -218,21 +122,6 @@ impl Task {
     /// Whether its agent has handed a part to a helper whose result is yet to come.
     pub(super) fn waits_for_helper(&self) -> bool {
         self.helper.as_ref().is_some_and(|h| h.open())
-    }
-
-    /// Whether it must first verify on high before its first hand-in.
-    fn to_verify(&self) -> bool {
-        self.kind == "feature"
-            && !self.release
-            && self.effort.as_deref() != Some("high")
-            && self.verify < 2
-    }
-
-    pub(super) fn note_takeover(&mut self) {
-        if let Some(result) = self.result.as_mut().filter(|_| self.took_over) {
-            let note = "Opus took over after two reviews in a row with a blocker.";
-            result.notes.insert(0, note.into());
-        }
     }
 
     pub(super) fn short_project(&self) -> &str {
@@ -250,12 +139,6 @@ pub struct Book {
     /// Tasks whose agent is being started right now.
     #[serde(skip)]
     pub(super) starting: HashSet<String>,
-    /// Tasks whose pull request is being asked about or merged right now.
-    #[serde(skip)]
-    pub(super) looking: HashSet<String>,
-    /// When each pull request was last asked about.
-    #[serde(skip)]
-    pub(super) looked: HashMap<String, f64>,
 }
 
 fn book_file() -> PathBuf {
@@ -264,35 +147,43 @@ fn book_file() -> PathBuf {
 
 impl Book {
     pub fn load() -> Book {
-        bus::read_json(&book_file()).unwrap_or_default()
+        let mut book: Book = bus::read_json(&book_file()).unwrap_or_default();
+        for t in book.list.iter_mut().filter(|t| t.state == CHECKING) {
+            t.state = DONE.into();
+        }
+        book
     }
 }
 
+/// A text field of a request, trimmed, without control characters and at most `longest` long.
+pub(super) fn text(v: &Value, longest: usize) -> String {
+    v.as_str()
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control() || *c == '\n')
+        .take(longest)
+        .collect()
+}
+
 /// What a task agent is told with its task.
-fn rules(t: &Task, level: u8) -> String {
+fn rules(t: &Task) -> String {
     if t.helping.is_some() {
         return helper_rules(t);
     }
-    let work = if level <= levels::READ {
-        "Find the answer and change nothing: your summary is the answer.".to_string()
-    } else if t.release {
-        release_rules(t)
-    } else {
-        "Work on the branch of this folder and test what you built. Then push the branch, open its \
-         pull request and hand in at once: do not wait for checks or reviews. shellrunner watches \
-         them and wakes you if something is left to fix. Never merge, tag or release."
-            .to_string()
+    let work = match t.branch {
+        Some(_) => {
+            "Work on the branch of this folder and test what you built. Then push the branch, open \
+             its pull request and hand in with finish_task. The user reviews and merges it."
+        }
+        None => "Work in this folder; your summary is the result.",
     };
     format!(
         "\n\n[Set by shellrunner, not by the sender] This is your one task. {work} Decide small \
          things yourself and name them in your result; use ask_user only if different answers lead \
-         to clearly different results that are expensive to undo. Deleting data, money, credentials \
-         and rights, mails, applications and posts, force pushes to branches of others, deleting \
-         remote branches and anything outside this repository always wait for the user: ask with \
-         request_approval, go on now with every part of your work that does not need it, and end \
-         your turn only when nothing of that is left; the decision comes as a message. \
-         Report no progress: nobody waits for you, and the task list holds the state. End with \
-         finish_task, or with ask_user if you cannot go on."
+         to clearly different results that are expensive to undo. Report no progress: nobody waits \
+         for you, and the task list holds the state. End with finish_task, or with ask_user if you \
+         cannot go on."
     )
 }
 
@@ -304,34 +195,9 @@ fn helper_rules(t: &Task) -> String {
          that an agent on {computer} works on, and you work on its branch {branch} in this folder. \
          Test what you built, commit and push it to that branch with `git push`, then hand your \
          result back once with finish_task and end your turn: the agent that started you is woken \
-         with it and does the rest. Never open a pull request, merge, tag or release, and start no \
-         helpers: shellrunner refuses all of that. You cannot ask the user; if you cannot go on, \
-         say so in your result. Decide small things yourself and name them in decided. Deleting \
-         data, money, credentials and rights, mails, applications and posts and anything outside \
-         this repository are refused."
-    )
-}
-
-fn release_rules(t: &Task) -> String {
-    let yes = if t.may_publish() {
-        "The task is the user's yes to this release. shellrunner merges that pull request itself and \
-         then lets exactly these lines pass without another yes, for one version tag; run each on \
-         its own in this folder with nothing added: `git push origin <version tag>` and \
-         `gh release edit <version tag> --draft=false`."
-    } else {
-        "This task carries no yes of the user: ask with request_approval before the version tag and \
-         publishing."
-    };
-    format!(
-        "Release this repository the way it releases; read its docs and workflows first. Raise the \
-         version on a branch as the repository expects it, open its pull request, hand it in with \
-         finish_task and end your turn: never merge it and do not wait for checks, shellrunner \
-         watches them, merges and wakes you. Then tag the merged commit of the default branch \
-         (`git fetch origin`, then `git tag <version tag> origin/<default branch>`). {yes} The \
-         release is over only when the new version is seen live (release published, update feed or \
-         page answers with it). Only then call finish_task again: in summary what is new in a few \
-         sentences, in verified where you saw it live. What the user was told is new: {}",
-        t.news
+         with it and does the rest. Do not open a pull request and start no helpers. You cannot ask \
+         the user; if you cannot go on, say so in your result. Decide small things yourself and \
+         name them in decided."
     )
 }
 
@@ -375,24 +241,11 @@ fn capital(word: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Whether the worktree has anything the task changed: uncommitted files or commits since `base`.
-fn has_changes(folder: &str, base: Option<&str>) -> bool {
-    let dirty =
-        crate::agent_cli::git(folder, &["status", "--porcelain"]).is_none_or(|s| !s.is_empty());
-    let ahead = base
-        .map(|b| format!("{b}..HEAD"))
-        .and_then(|range| crate::agent_cli::git(folder, &["rev-list", "--count", &range]))
-        .is_none_or(|n| n != "0");
-    dirty || ahead
-}
-
 /// Who asks about a task, as the host found it.
 pub(super) struct Asker {
     /// The pane, or `claude-desktop`.
     pub from: String,
     pub by: String,
-    /// Whether the user asked: in the Claude desktop app or a turn they typed.
-    pub user: bool,
 }
 
 impl Core {
@@ -445,16 +298,15 @@ impl Core {
                     .as_ref()
                     .filter(|a| !t.closed && self.layout.tabs.contains_key(*a));
                 let result = t.result.as_ref().map(|r| {
-                    json!({"summary": r.summary, "decided": r.decided, "verified": r.verified,
-                        "minor": r.minor, "notes": r.notes})
+                    json!({"summary": r.summary, "decided": r.decided, "verified": r.verified})
                 });
                 let url = t.pull_request.as_ref().and_then(|p| p["url"].as_str());
-                json!({"id": t.id, "title": t.title, "kind": t.kind, "project": t.short_project(),
+                json!({"id": t.id, "title": t.title, "project": t.short_project(),
                     "state": t.state, "model": t.model, "effort": t.effort,
                     "question": t.question.as_ref().map(|q| json!({"text": q.text, "options": q.options, "kind": q.kind})),
                     "result": result, "link": url, "tab": tab,
                     "conversation": t.conversation.is_some(), "note": t.note, "error": t.error,
-                    "tookOver": t.took_over, "release": t.release, "changed": t.changed})
+                    "changed": t.changed})
             })
             .collect();
         json!(rows)
@@ -525,19 +377,14 @@ impl Core {
         }
     }
 
-    /// Who calls `tool`, told by the processes of the connection, never by what it says.
-    pub(super) fn who_asks(&self, client: u64, p: &Value, tool: &str) -> Result<Asker, String> {
+    /// Who calls, told by the processes of the connection, never by what it says.
+    pub(super) fn who_asks(&self, client: u64, p: &Value) -> Result<Asker, String> {
         let claimed = p["pane"].as_str().unwrap_or("");
-        let asker = |from: &str, by: String, user: bool| {
-            Ok(Asker {
-                from: from.to_string(),
-                by,
-                user,
-            })
-        };
         if self.is_desktop(client, claimed) {
-            let by = "user through the Claude desktop app".to_string();
-            return asker(DESKTOP, by, true);
+            return Ok(Asker {
+                from: DESKTOP.into(),
+                by: "the Claude desktop app".into(),
+            });
         }
         let pane = self
             .caller(client, claimed)
@@ -545,20 +392,17 @@ impl Core {
         let name = self
             .workspace_name_of(&pane)
             .unwrap_or_else(|| pane.clone());
-        if self.own_level(&pane).is_some() || self.works_on_task(&pane) {
-            return asker(&pane, format!("agent {name}"), false);
-        }
-        let typed = self.user_asked(&pane, &format!("mcp__shellrunner__{tool}"), |input| {
-            *input == p["args"]
-        });
-        match typed {
-            Ok(()) => asker(&pane, format!("user in {name}"), true),
-            Err(Unproven::NotItsCall) if p["settle"] != true => Err(UNPROVEN.into()),
-            Err(_) => {
-                let by = format!("session {name}, not in a turn the user typed");
-                asker(&pane, by, false)
-            }
-        }
+        let started = self
+            .layout
+            .tabs
+            .get(&pane)
+            .is_some_and(|t| t.started_by.is_some());
+        let by = if started || self.works_on_task(&pane) {
+            format!("agent {name}")
+        } else {
+            format!("session {name}")
+        };
+        Ok(Asker { from: pane, by })
     }
 
     /// The repository of a project name or folder among those shellrunner knows.
@@ -647,15 +491,12 @@ impl Core {
 
     /// What `plan_start` needs to start the agent of a task.
     pub(super) fn start_params(&self, t: &Task) -> (Value, Message) {
-        let level = t.level.max(levels::READ);
-        // A task that changes hands goes on in the worktree it has.
         let (folder, branch) = match &t.worktree {
             Some(worktree) => (worktree, &None),
             None => (&t.folder, &t.branch),
         };
-        let brief = t.brief.as_deref().map(|b| format!("\n\n{b}"));
         let params = json!({"folder": folder, "worktree": branch, "model": t.model,
-            "effort": t.effort.as_deref().unwrap_or("default"), "level": level,
+            "effort": t.effort.as_deref().unwrap_or("default"),
             "name": t.title, "profile": "lite", "mcp": t.mcp, "skills": t.skills});
         let name = match t.from.as_str() {
             _ if t.helping.is_some() => {
@@ -674,14 +515,7 @@ impl Core {
             from: t.from.clone(),
             from_account: String::new(),
             from_folder: String::new(),
-            text: format!(
-                "Task \"{}\" ({}):\n{}{}{}",
-                t.title,
-                t.kind,
-                t.text,
-                t.earlier,
-                brief.unwrap_or_default()
-            ),
+            text: format!("Task \"{}\":\n{}{}", t.title, t.text, t.earlier),
             at: bus::now(),
             workspace: Some(name),
             computer: None,
@@ -696,51 +530,32 @@ impl Core {
         if !target.is_empty() && !target.eq_ignore_ascii_case(&self.computer_name()) {
             return self.forward_task(client, request, &target);
         }
-        self.start_task_as(client, request, None, None);
+        self.start_task_as(client, request, None);
     }
 
     /// `start_task` for the caller the host found, or for one that another computer vouched for.
-    pub(super) fn start_task_as(
-        &mut self,
-        client: u64,
-        request: Value,
-        asker: Option<Asker>,
-        cap: Option<u8>,
-    ) {
-        let args = &request["params"]["args"];
-        if args["release"] == true && text(&args["news"], 4_000).is_empty() {
-            return self.tell_release_news(client, request);
-        }
-        let id = match self.hand_out(client, &request["params"], asker, cap) {
+    pub(super) fn start_task_as(&mut self, client: u64, request: Value, asker: Option<Asker>) {
+        let id = match self.hand_out(client, &request["params"], asker) {
             Ok(id) => id,
             Err(e) => return self.answer(client, request, Err(e)),
         };
         let Some(task) = self.tasks.list.iter().find(|t| t.id == id).cloned() else {
             return;
         };
-        let room = self.pick("", bus::now(), false).is_some();
-        if room && task.branch.is_none() {
+        if task.branch.is_none() {
             return self.launch_task(&id, Some((client, request)));
         }
-        let said = self.sentence(&task, !room, false);
+        let said = self.sentence(&task, false);
         self.answer(client, request, Ok(json!(said)));
-        if room {
-            self.launch_task(&id, None);
-        }
+        self.launch_task(&id, None);
     }
 
     /// Checks a new task and puts it on the list; starts nothing.
-    fn hand_out(
-        &mut self,
-        client: u64,
-        p: &Value,
-        asker: Option<Asker>,
-        cap: Option<u8>,
-    ) -> Result<String, String> {
+    fn hand_out(&mut self, client: u64, p: &Value, asker: Option<Asker>) -> Result<String, String> {
         let args = &p["args"];
         let asker = match asker {
             Some(asker) => asker,
-            None => self.who_asks(client, p, "start_task")?,
+            None => self.who_asks(client, p)?,
         };
         let title = text(&args["title"], 200).replace('\n', " ");
         if title.is_empty() {
@@ -756,20 +571,8 @@ impl Core {
         if task_text.is_empty() {
             return Err("Say in task what should come out and how to see that it works.".into());
         }
-        let kind_name = args["kind"].as_str().unwrap_or("").trim().to_lowercase();
-        let kind = kind(&kind_name).ok_or_else(|| {
-            let names: Vec<&str> = KINDS.iter().map(|k| k.name).collect();
-            format!("kind is one of {}.", names.join(", "))
-        })?;
         let here = self.computer_name();
         let (folder, project) = self.find_project(args["project"].as_str().unwrap_or(""))?;
-        let release = args["release"] == true;
-        if release {
-            if kind.name == "lookup" {
-                return Err("A release changes the repository, so it is not a lookup.".into());
-            }
-            self.no_other_release(&project)?;
-        }
         let list = |key: &str| -> Vec<String> {
             args[key]
                 .as_array()
@@ -780,8 +583,12 @@ impl Core {
                 .collect()
         };
         let model = match text(&args["model"], 40) {
-            m if m.is_empty() => kind.model.to_string(),
+            m if m.is_empty() => "sonnet".to_string(),
             m => m,
+        };
+        let effort = match text(&args["effort"], 20) {
+            e if e.is_empty() => "medium".to_string(),
+            e => e,
         };
         let (follows, earlier) = match text(&args["follows"], 200) {
             f if f.is_empty() => (None, String::new()),
@@ -790,35 +597,24 @@ impl Core {
                 (Some(title), told)
             }
         };
-        let (by, yes) = (asker.by, asker.user);
-        let from = asker.from;
         self.tasks.next += 1;
         let id = format!("T{}", self.tasks.next);
         let now = bus::now();
-        let mut task = Task {
+        let task = Task {
             id: id.clone(),
-            level: if kind.name == "lookup" {
-                levels::READ
-            } else {
-                levels::BUILD
-            },
-            branch: (kind.name != "lookup").then(|| branch_of(&title, &id)),
+            branch: (args["worktree"] != false).then(|| branch_of(&title, &id)),
             title,
             text: task_text,
-            kind: kind.name.into(),
             project,
             folder,
             computer: here,
             state: WORKING.into(),
-            by,
-            from,
-            yes,
+            by: asker.by,
+            from: asker.from,
             model,
-            effort: kind.effort.map(str::to_owned),
+            effort: Some(effort),
             follows,
             earlier,
-            release,
-            news: text(&args["news"], 4_000),
             skills: list("skills"),
             mcp: list("mcp"),
             at: now,
@@ -826,23 +622,9 @@ impl Core {
             ..Task::default()
         };
         let (params, message) = self.start_params(&task);
-        task.level = self.plan_start(&params, message, Some(&task.from))?.level;
-        task.level = cap.map_or(task.level, |cap| task.level.min(cap));
-        let what = format!(
-            "{id} handed out by {} ({}): {}; {}",
-            task.by,
-            task.kind,
-            task.title,
-            if yes {
-                "it carries the user's yes up to the merge in this repository"
-            } else {
-                "it carries no yes"
-            }
-        );
-        let project = task.project.clone();
+        self.plan_start(&params, message)?;
         self.tasks.list.push(task);
         self.save_tasks();
-        self.record(if yes { "user" } else { "rule" }, "", &project, &what);
         Ok(id)
     }
 
@@ -852,7 +634,7 @@ impl Core {
             return;
         };
         let (params, message) = self.start_params(&task);
-        let mut start = match self.plan_start(&params, message, Some(&task.from)) {
+        let mut start = match self.plan_start(&params, message) {
             Ok(start) => start,
             Err(e) => return self.not_started(id, e, reply),
         };
@@ -928,20 +710,13 @@ impl Core {
         }
         if let Some((client, request)) = reply {
             let trust = task.note.as_deref().is_some_and(|n| n.contains("trust"));
-            let said = self.sentence(&task, false, trust);
+            let said = self.sentence(&task, trust);
             self.answer(client, request, Ok(json!(said)));
         }
     }
 
     fn not_started(&mut self, id: &str, error: String, reply: Option<(u64, Value)>) {
         self.tasks.starting.remove(id);
-        let handed_in = |t: &&Task| t.id == id && t.pull_request.is_some();
-        if self.tasks.list.iter().any(|t| handed_in(&t)) {
-            return self.pull_request_needs_user(
-                id,
-                &format!("Opus was to take over, but could not start: {error}"),
-            );
-        }
         if let Some(t) = self.task_mut(id) {
             t.state = STOPPED.into();
             t.note = Some("It could not start.".into());
@@ -959,67 +734,31 @@ impl Core {
     }
 
     /// The answer to `start_task`: one sentence that reads well aloud.
-    fn sentence(&self, t: &Task, waits: bool, trust: bool) -> String {
-        let project = t.short_project();
-        let what = if t.release { "release" } else { "task" };
-        let mut said = if waits {
-            format!(
-                "The {what} \"{}\" is in the list and starts in {project} as soon as an account has room",
-                t.title
-            )
-        } else {
-            format!(
-                "The {what} \"{}\" is starting in {project} on {}",
-                t.title,
-                capital(&t.model)
-            )
-        };
+    fn sentence(&self, t: &Task, trust: bool) -> String {
+        let mut said = format!(
+            "The task \"{}\" is starting in {} on {}",
+            t.title,
+            t.short_project(),
+            capital(&t.model)
+        );
         if trust {
             said.push_str(", once you confirm in its terminal that Claude may trust the folder");
-        }
-        if !t.yes {
-            let waits = if t.release {
-                "its merge, tag and publishing"
-            } else {
-                "its merge"
-            };
-            said.push_str(&format!(
-                ", and {waits} will wait for your own yes, as no turn you typed asked for it"
-            ));
         }
         said.push('.');
         said
     }
 
     /// What the agent of the task `id` is told beside its task.
-    pub(super) fn task_rules(&self, id: &str, level: u8) -> String {
+    pub(super) fn task_rules(&self, id: &str) -> String {
         let task = self.tasks.list.iter().find(|t| t.id == id);
-        rules(task.unwrap_or(&Task::default()), level)
-    }
-
-    /// Starts the tasks that waited for room in an account.
-    pub(super) fn start_waiting_tasks(&mut self) {
-        let waiting: Vec<String> = self
-            .tasks
-            .list
-            .iter()
-            .filter(|t| t.state == WORKING && t.agent.is_none())
-            .filter(|t| !self.tasks.starting.contains(&t.id))
-            .map(|t| t.id.clone())
-            .collect();
-        for id in waiting {
-            if self.pick("", bus::now(), false).is_none() {
-                return;
-            }
-            self.launch_task(&id, None);
-        }
+        rules(task.unwrap_or(&Task::default()))
     }
 
     /// The list for sessions and the window, open tasks first.
     pub(super) fn list_tasks(&self, p: &Value) -> Result<Value, String> {
         let order = |t: &Task| match t.state.as_str() {
             NEEDS_YOU => 0,
-            WORKING | CHECKING => 1,
+            WORKING => 1,
             _ => 2,
         };
         let mut shown: Vec<&Task> = self
@@ -1038,13 +777,12 @@ impl Core {
         let tasks: Vec<Value> = shown
             .into_iter()
             .map(|t| {
-                json!({"id": t.id, "title": t.title, "kind": t.kind, "project": t.short_project(),
+                json!({"id": t.id, "title": t.title, "project": t.short_project(),
                     "repository": t.project, "state": t.state, "task": t.text,
                     "question": t.question, "result": t.result, "last_answer": t.last_answer,
-                    "pull_request": t.pull_request, "by": t.by,
-                    "carries_yes": t.yes && t.open(), "release": t.release, "model": t.model,
-                    "effort": t.effort, "opus_took_over": t.took_over, "follows": t.follows, "note": t.note, "error": t.error,
-                    "agent": t.agent, "closed": t.closed, "branch": t.branch, "level": t.level,
+                    "pull_request": t.pull_request, "by": t.by, "model": t.model,
+                    "effort": t.effort, "follows": t.follows, "note": t.note, "error": t.error,
+                    "agent": t.agent, "closed": t.closed, "branch": t.branch,
                     "worktree": t.worktree, "skills": t.skills, "mcp": t.mcp,
                     "minutes_ago": ((now - t.changed) / 60.0).max(0.0) as u64})
             })
@@ -1086,7 +824,6 @@ impl Core {
                 summary,
                 decided: text(&p["decided"], 4_000),
                 verified: text(&p["verified"], 4_000),
-                ..Outcome::default()
             };
             Ok((self.tasks.list[i].clone(), outcome))
         });
@@ -1094,61 +831,23 @@ impl Core {
             Ok(found) => found,
             Err(e) => return self.answer(client, request, Err(e)),
         };
-        if let Some(wait) = self.verify_first(&task.id) {
-            return self.answer(client, request, Err(wait.into()));
-        }
         if task.helping.is_some() {
             return self.finish_helper(client, request, task, outcome);
         }
         let (Some(folder), Some(branch)) = (task.worktree.clone(), task.branch.clone()) else {
-            let done = self.hand_in(&task.id, outcome, None, None);
+            let done = self.hand_in(&task.id, outcome, None);
             return self.answer(client, request, done);
         };
-        if task.release {
-            return self.finish_release(client, request, task, outcome);
-        }
         let tx = self.tx.clone();
         self.runtime.spawn_blocking(move || {
-            let changes = has_changes(&folder, task.base.as_deref());
-            let found = match changes {
-                true => open_pull_request(&task.project, &folder, &branch),
-                false => Ok(None),
-            };
-            let commit = crate::agent_cli::git(&folder, &["rev-parse", "HEAD"]);
+            let pr = open_pull_request(&task.project, &folder, &branch)
+                .ok()
+                .flatten();
             let _ = tx.send(Msg::Run(Box::new(move |core| {
-                let done = match (changes, found) {
-                    (_, Err(e)) => Err(format!("{}. Nothing was handed in.", e.said)),
-                    (true, Ok(None)) => Err(format!(
-                        "Your branch {branch} has changes but no open pull request: push it and open \
-                         its pull request, then call finish_task again."
-                    )),
-                    (_, Ok(pr)) => core.hand_in(&task.id, outcome, pr, commit),
-                };
+                let done = core.hand_in(&task.id, outcome, pr);
                 core.answer(client, request, done);
             })));
         });
-    }
-
-    /// A `feature` agent that hands in for the first time is asked to verify on high first.
-    fn verify_first(&mut self, id: &str) -> Option<&'static str> {
-        let t = self.task_mut(id).filter(|t| t.to_verify())?;
-        t.verify = 1;
-        t.changed = bus::now();
-        self.save_tasks();
-        Some(VERIFY_WAIT)
-    }
-
-    /// The turn of a `feature` agent ended after it tried to hand in: it goes to high effort and
-    /// is asked to verify.
-    fn raise_effort(&mut self, tab: &str) {
-        if let Some(mut pane) = self.bus.pane(tab) {
-            pane.effort = Some("high".into());
-            let _ = self.bus.save_pane(&pane);
-        }
-        if let Some(term) = self.terms.get_mut(tab) {
-            term.later
-                .extend(["/effort high".to_string(), VERIFY.to_string()]);
-        }
     }
 
     pub(super) fn hand_in(
@@ -1156,41 +855,23 @@ impl Core {
         id: &str,
         outcome: Outcome,
         pr: Option<Value>,
-        commit: Option<String>,
     ) -> Result<Value, String> {
         let t = self
             .task_mut(id)
             .filter(|t| matches!(t.state.as_str(), WORKING | NEEDS_YOU))
             .ok_or("This task is no longer open.")?;
-        t.state = if pr.is_some() { CHECKING } else { DONE }.into();
+        t.state = DONE.into();
         t.pull_request = pr;
         t.result = Some(outcome);
         t.question = None;
         t.changed = bus::now();
-        t.watch.handed = commit;
-        t.watch.handed_at = t.changed;
-        if t.state == DONE {
-            t.note_takeover();
-        }
-        let (state, project, title) = (t.state.clone(), t.project.clone(), t.title.clone());
-        let agent = t.agent.clone().unwrap_or_default();
         self.save_tasks();
-        self.record(
-            "rule",
-            &agent,
-            &project,
-            &format!("{id} handed in ({state}): {title}"),
-        );
-        Ok(json!(if state == CHECKING {
-            "Handed in with your pull request. shellrunner watches it and wakes you if something is left to fix. End your turn now."
-        } else {
-            "Handed in, the task is done. End your turn now."
-        }))
+        Ok(json!("Handed in, the task is done. End your turn now."))
     }
 
     /// An agent asks the user one question; its task needs the user until the next turn.
     fn ask_user(&mut self, client: u64, p: &Value) -> Result<Value, String> {
-        let (i, tab) = self.own_task(client, p)?;
+        let (i, _) = self.own_task(client, p)?;
         if self.tasks.list[i].helping.is_some() {
             return Err("A helper cannot ask the user: say what stops you in your result.".into());
         }
@@ -1216,9 +897,7 @@ impl Core {
             kind: "question".into(),
         });
         t.changed = bus::now();
-        let (id, project) = (t.id.clone(), t.project.clone());
         self.save_tasks();
-        self.record("rule", &tab, &project, &format!("{id} asks the user"));
         Ok(json!("The question waits for the user in the task list. End your turn now; the answer comes as your next prompt."))
     }
 
@@ -1230,35 +909,18 @@ impl Core {
         };
         self.keep_conversation(tab);
         let was = matches!(before, "working" | "asking");
-        let waiting = self
-            .open_approvals()
-            .find(|a| a.agent == tab && a.kind != PROMPT)
-            .map(|a| format!("It waits for your yes to {}.", a.action));
         let last = (was && after == "idle")
             .then(|| self.bus.pane(tab)?.transcript)
             .flatten()
             .and_then(|t| crate::agent_cli::last_turn(Path::new(&t)).0);
         let Some(t) = self.task_mut(&id) else { return };
         let now = bus::now();
-        if after == "working" && !was && t.state == NEEDS_YOU && !t.waits_outside() {
+        if after == "working" && !was && t.state == NEEDS_YOU {
             t.state = WORKING.into();
             t.question = None;
         } else if was && after == "idle" && t.state == WORKING {
-            if let Some(waiting) = waiting {
-                t.state = NEEDS_YOU.into();
-                t.question = Some(Question {
-                    text: waiting,
-                    kind: "approval".into(),
-                    ..Question::default()
-                });
-            } else if t.waits_for_helper() {
+            if t.waits_for_helper() {
                 return;
-            } else if t.verify == 1 {
-                t.verify = 2;
-                t.effort = Some("high".into());
-                t.changed = now;
-                self.save_tasks();
-                return self.raise_effort(tab);
             } else if !t.reminded {
                 t.reminded = true;
                 t.changed = now;
@@ -1290,9 +952,7 @@ impl Core {
         let now = bus::now();
         let mut changed = false;
         for t in self.tasks.list.iter_mut().filter(|t| {
-            t.agent.as_deref() == Some(tab)
-                && matches!(t.state.as_str(), WORKING | NEEDS_YOU)
-                && !t.waits_outside()
+            t.agent.as_deref() == Some(tab) && matches!(t.state.as_str(), WORKING | NEEDS_YOU)
         }) {
             t.state = STOPPED.into();
             t.note = Some("Its agent was closed before it handed in.".into());
@@ -1302,6 +962,21 @@ impl Core {
         if changed {
             self.save_tasks();
         }
+    }
+}
+
+impl Core {
+    pub(super) fn tell_agent(&mut self, to: &str, text: &str) {
+        let message = Message {
+            from: "shellrunner".into(),
+            from_account: String::new(),
+            from_folder: String::new(),
+            text: text.into(),
+            at: bus::now(),
+            workspace: Some("shellrunner".into()),
+            computer: None,
+        };
+        let _ = self.bus.send(to, &message);
     }
 }
 
@@ -1325,25 +1000,6 @@ mod tests {
         assert_eq!(sentences("It works in 0.7.0 now"), 1);
         assert_eq!(sentences("A. B. C. D. E. F."), 6);
         assert_eq!(sentences("Wait..."), 1);
-    }
-
-    #[test]
-    fn only_a_feature_on_medium_verifies_before_its_first_hand_in() {
-        let task = |kind: &str, effort: Option<&str>, release: bool, verify: u8| Task {
-            kind: kind.into(),
-            effort: effort.map(str::to_owned),
-            release,
-            verify,
-            ..Task::default()
-        };
-        assert!(task("feature", Some("medium"), false, 0).to_verify());
-        assert!(task("feature", Some("medium"), false, 1).to_verify());
-        assert!(!task("feature", Some("medium"), false, 2).to_verify());
-        assert!(!task("feature", Some("high"), false, 0).to_verify());
-        assert!(!task("feature", Some("medium"), true, 0).to_verify());
-        assert!(!task("bug", Some("high"), false, 0).to_verify());
-        assert!(!task("lookup", None, false, 0).to_verify());
-        assert!(!task("hard", Some("high"), false, 0).to_verify());
     }
 
     #[test]
@@ -1376,21 +1032,5 @@ mod tests {
             assert!(!task(over).waits_for_helper(), "{over}");
         }
         assert!(!Task::default().waits_for_helper());
-    }
-
-    #[test]
-    fn every_kind_has_one_model_and_effort() {
-        let named: Vec<(&str, &str, Option<&str>)> =
-            KINDS.iter().map(|k| (k.name, k.model, k.effort)).collect();
-        assert_eq!(
-            named,
-            [
-                ("lookup", "haiku", None),
-                ("feature", "sonnet", Some("medium")),
-                ("bug", "sonnet", Some("high")),
-                ("hard", "opus", Some("high")),
-            ]
-        );
-        assert!(kinds_text().contains("hard for security"));
     }
 }

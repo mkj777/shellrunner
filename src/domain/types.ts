@@ -58,16 +58,12 @@ export interface Tab {
   account: string;
   /** The account it is switching to right now; it takes no input meanwhile. */
   switching?: string | null;
-  /** Until when a prompt waits for the limit to end, in seconds. */
-  held?: number | null;
   closeAsked?: number | null;
   /** Other tabs the same caller asked to close at about the same time: one question for all. */
   closeWith?: string[];
   sleepAsked?: number | null;
   /** The workspace of the agent that started it. */
   startedBy?: string | null;
-  /** For an agent another agent or a task started: 1 read, 2 build. */
-  level?: number | null;
   task?: string | null;
   size: [number, number] | null;
   /** The other computer it runs on; none for this one. */
@@ -102,21 +98,19 @@ export interface Workspace {
 export interface TaskRow {
   id: string;
   title: string;
-  kind: string;
   project: string;
+  /** `checking` only from computers with an earlier version. */
   state: "working" | "checking" | "needs you" | "done" | "stopped";
   model: string;
   effort: string | null;
   question: { text: string; options: string[]; kind: string } | null;
-  result: { summary: string; decided: string; verified: string; minor: string[]; notes: string[] } | null;
+  result: { summary: string; decided: string; verified: string } | null;
   link: string | null;
   /** The terminal of its agent while there is one. */
   tab: string | null;
   conversation: boolean;
   note: string | null;
   error: string | null;
-  tookOver: boolean;
-  release: boolean;
   changed: number;
 }
 
@@ -177,33 +171,6 @@ export interface Sync {
   skipped: SyncNote[];
 }
 
-/** Something an agent may not do by itself, waiting for the user or decided by them. */
-export interface Approval {
-  id: string;
-  agent: string;
-  workspace: string;
-  project: string;
-  action: string;
-  commands: string[];
-  reason: string;
-  ci: string | null;
-  at: number;
-  /** "" for what an agent asked for, else an open permission prompt or an auto mode block. */
-  kind: "" | "prompt" | "blocked";
-  state: "open" | "approved" | "denied" | "done" | "expired";
-  by: string | null;
-  note: string | null;
-}
-
-export interface RecordEntry {
-  at: number;
-  /** `chef` only in records of earlier versions. */
-  by: "user" | "rule" | "chef";
-  agent: string;
-  project: string;
-  what: string;
-}
-
 export interface State {
   workspaces: Workspace[];
   tabs: Record<string, Tab>;
@@ -213,8 +180,6 @@ export interface State {
   forecast: Forecast | null;
   remote: { enabled: boolean; address: string | null; error: string | null };
   settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; leanMcp: boolean; sharedMcp: string[]; mainAccount: string; reserve: number };
-  approvals?: Approval[];
-  record?: RecordEntry[];
   tasks: TaskRow[];
   home: string;
   /** The name of this computer. */

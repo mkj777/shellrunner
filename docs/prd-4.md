@@ -88,6 +88,11 @@ PRD 3's clean-up ships together with this PRD in 0.7.0.
 These rules are new or replace older ones. Each text that shellrunner gives to an agent or to the
 chat follows them, and nothing else repeats or contradicts them.
 
+Since 2026-12-21 (#86) shellrunner enforces none of them itself: approvals come from Claude Code's
+auto mode and `settings.json`, the way of working from CLAUDE.md, and the user merges every pull
+request. R3, R4 and R8 describe what shellrunner did up to then; the review of R10 is one pass per
+pull request in CI.
+
 **R1 One right hand.** The chat with the user clarifies, hands out, looks up and answers. It does not
 do the work itself.
 
@@ -119,18 +124,9 @@ different answers lead to clearly different results that are expensive to undo, 
 **R8 Waiting is free.** No Claude waits for checks, reviews or other tasks. shellrunner waits and
 wakes an agent only if there is something for it to do.
 
-**R9 Model and effort follow the kind of task.**
-
-| Kind | For | Model | Effort |
-| --- | --- | --- | --- |
-| `lookup` | Looking something up, research, a question about code | Haiku | default |
-| `feature` | A clearly described change | Sonnet | medium to build, high to verify |
-| `bug` | Something wrong in existing code | Sonnet | high |
-| `hard` | Security, rights, approvals, unclear or tricky problems | Opus | high |
-
-The chat picks the kind. Another model is used only if the user names it. If the review finds
-blocking problems twice in a row, Opus takes over. This replaces "agents run on Sonnet, Opus only if
-the user asks for it".
+**R9 Model and effort come from whoever starts the agent.** The chat passes model and effort with
+the task (default Sonnet on medium). The table of kinds and the switch to Opus after two blocked
+reviews were removed on 2026-12-21 (#86).
 
 **R10 Every pull request gets a real review.** Every review runs with Opus on high, the first one and
 each one after a change, without a special case. A blocking finding makes the check red. Author and

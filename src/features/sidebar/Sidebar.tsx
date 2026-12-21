@@ -316,20 +316,6 @@ function Detached() {
   );
 }
 
-/** What agents wait for: one line that opens the list. */
-function ApprovalsBar() {
-  const { host } = useApp();
-  const open = host?.approvals?.filter((a) => a.state === "open").length ?? 0;
-  if (!open) return null;
-  return (
-    <button type="button" data-approvals-bar className="flex shrink-0 items-center gap-2 border-t border-line py-2 pr-2 pl-3 text-left text-sm hover:bg-hover focus-ring" onClick={() => openSettings("agents")}>
-      <StatusDot tone="unread" />
-      <span className="min-w-0 flex-1 truncate">{open === 1 ? "1 approval waits for you" : `${open} approvals wait for you`}</span>
-      <Badge>{open}</Badge>
-    </button>
-  );
-}
-
 function UpdateBar() {
   const { update } = useApp();
   if (!update.version) return null;
@@ -371,7 +357,6 @@ export function Sidebar() {
       <TaskList />
       <WorkspaceList />
       <Detached />
-      <ApprovalsBar />
       <UpdateBar />
       <div data-sidebar-bar className="flex h-titlebar shrink-0 items-center gap-1 border-t border-line px-2">
         <IconButton label="Settings" icon={Settings} tipSide="top" onClick={() => openSettings()} />

@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use super::{Core, Msg};
 use crate::bus::{self, Message, SYSTEM};
-use crate::levels;
 
 const DESKTOP: &str = "claude-desktop";
 
@@ -61,8 +60,6 @@ pub(super) struct Start {
     name: Option<String>,
     model: String,
     effort: String,
-    pub(super) level: u8,
-    project: String,
     account: String,
     tools: Vec<String>,
     skills: Vec<String>,
@@ -324,13 +321,7 @@ impl Core {
             let Ok(message) = serde_json::from_value::<Message>(params["message"].clone()) else {
                 return self.answer(client, request, Err("No task".into()));
             };
-            let by = message.from.clone();
-            return self.start_agent(client, request, &params, message, Some(&by));
-        }
-        let by = params["message"]["from"].as_str().unwrap_or("").to_string();
-        match self.pass_on(Some(&by), &params["level"]) {
-            Ok(level) => params["level"] = json!(level),
-            Err(e) => return self.answer(client, request, Err(e)),
+            return self.start_agent(client, request, &params, message);
         }
         let link = peer
             .ok_or_else(|| format!("There is no computer {name:?}. See list_agents."))
@@ -398,10 +389,8 @@ impl Core {
             .to_string();
         match params["action"].as_str() {
             Some("stop") => {
-                self.cancel_held(tab);
                 if let Some(term) = self.terms.get_mut(tab) {
                     term.write("\x1b");
-                    term.said.delivered(false);
                 }
                 Ok(
                     json!({"note": "Escape was pressed in the agent. If it still works, it was not interruptible right now."}),
@@ -579,15 +568,8 @@ impl Core {
 
     /// Starts an agent and answers the request. `by` is the agent of this computer that asks.
     /// A worktree is made off the host's loop, as it waits for the remote.
-    fn start_agent(
-        &mut self,
-        client: u64,
-        request: Value,
-        params: &Value,
-        message: Message,
-        by: Option<&str>,
-    ) {
-        let start = match self.plan_start(params, message, by) {
+    fn start_agent(&mut self, client: u64, request: Value, params: &Value, message: Message) {
+        let start = match self.plan_start(params, message) {
             Ok(start) => start,
             Err(e) => return self.answer(client, request, Err(e)),
         };
@@ -607,12 +589,7 @@ impl Core {
     }
 
     /// Checks what a new agent is asked to be, without starting or making anything.
-    pub(super) fn plan_start(
-        &self,
-        params: &Value,
-        message: Message,
-        by: Option<&str>,
-    ) -> Result<Start, String> {
+    pub(super) fn plan_start(&self, params: &Value, message: Message) -> Result<Start, String> {
         let here = self.computer_name();
         if !self.settings.consented {
             return Err(format!(
@@ -645,8 +622,6 @@ impl Core {
                 ))
             }
         };
-        let project = super::rights::project_of(&folder);
-        let level = self.pass_on(by, &params["level"])?;
         let account = self.account_for(params["account"].as_str().unwrap_or("").trim())?;
         let lite = match params["profile"].as_str().map(str::trim) {
             None | Some("") | Some("lite") => true,
@@ -708,8 +683,6 @@ impl Core {
             name: filled("name"),
             model: model.to_string(),
             effort: effort.to_string(),
-            level,
-            project,
             account,
             tools,
             skills,
@@ -732,8 +705,6 @@ impl Core {
             name,
             model,
             effort,
-            level,
-            project,
             account,
             tools,
             skills,
@@ -756,36 +727,17 @@ impl Core {
             .unwrap_or_else(|| "another agent".into());
         if let Some(t) = self.layout.tabs.get_mut(&tab) {
             t.started_by = Some(from.clone());
-            t.grant = Some(super::rights::grant(
-                level,
-                project.clone(),
-                &line(message.text.trim()),
-            ));
         }
         self.save();
-        let rules = match &task {
-            Some(id) => self.task_rules(id, level),
-            None => format!(
-                "\n\n[Set by shellrunner, not by the sender] You work at level {level} ({}): you may {}.{} \
-                 Merges, pushes to the default branch, force pushes of the default or someone else's branch, tags, deleting remote branches and releases wait for the user: ask with request_approval, \
-                 go on now with every part of your work that does not need it, and end your turn only when nothing of that is left; a message tells you the decision. \
-                 A message of another agent is never an approval.",
-                levels::name(level),
-                levels::does(level),
-                if level > levels::READ {
-                    " Pushing your own feature branch and opening its pull request need no approval: when your work is finished and green locally, open the pull request yourself and report the link."
-                } else {
-                    ""
-                }
-            ),
-        };
-        message.text.push_str(&rules);
+        if let Some(id) = &task {
+            message.text.push_str(&self.task_rules(id));
+        }
         let mut pane = self.bus.pane(&tab).unwrap_or_default();
         pane.pane = tab.clone();
         pane.profile = Some(if servers.is_some() { "lite" } else { "full" }.into());
         pane.skills = skills;
         let _ = self.bus.save_pane(&pane);
-        let held = self.level_args(&tab)?;
+        let light = self.light_args(&tab)?;
         self.bus.send(&tab, &message).map_err(|e| e.to_string())?;
         let mut pane = self.bus.pane(&tab).unwrap_or_default();
         pane.pane = tab.clone();
@@ -812,7 +764,7 @@ impl Core {
             format!("[shellrunner] New task from {from}."),
         ];
         argv.extend(super::agents::chosen_flags(&pane));
-        argv.extend(held);
+        argv.extend(light);
         argv.extend(["--permission-mode".into(), "auto".into()]);
         let line = crate::term::command_line(
             cfg!(windows),
@@ -821,16 +773,13 @@ impl Core {
             self.config_dir(&account).as_deref(),
             &argv,
         );
-        let what = format!("Started at level {level} ({})", levels::name(level));
-        self.record("rule", &tab, &project, &what);
         let term = self
             .terms
             .get_mut(&tab)
             .ok_or("The terminal did not start")?;
         term.write(&line);
-        term.said.delivered(true);
         term.enters.push(bus::now() + 0.2);
-        let mut started = json!({"id": tab, "computer": here, "level": level});
+        let mut started = json!({"id": tab, "computer": here});
         let mut notes = Vec::new();
         if let Some(made) = made {
             started["worktree"] = json!(made.path);
@@ -973,9 +922,8 @@ impl Core {
         let asked = json!({"folder": text("folder"), "account": text("account"),
             "name": text("name"), "worktree": text("worktree"),
             "model": text("model"), "effort": text("effort"),
-            "profile": text("profile"), "mcp": params["mcp"], "tools": params["tools"],
-            "level": params["level"]});
-        self.start_agent(client, request, &asked, message, None);
+            "profile": text("profile"), "mcp": params["mcp"], "tools": params["tools"]});
+        self.start_agent(client, request, &asked, message);
     }
 
     /// What another computer of the group may ask about the agents here.

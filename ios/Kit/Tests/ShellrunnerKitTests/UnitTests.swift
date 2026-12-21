@@ -180,54 +180,14 @@ final class NewTerminalTests: XCTestCase {
     }
 }
 
-final class ApprovalDecodingTests: XCTestCase {
-    private func snapshot(_ extra: String) throws -> Snapshot {
-        try JSONDecoder().decode(
-            Snapshot.self,
-            from: Data(#"{"workspaces": [], "tabs": {}, "accounts": [], "usage": {}\#(extra)}"#.utf8))
-    }
-
-    private let listed = """
-        [
-          {"id": "A1", "agent": "p-2", "workspace": "api", "project": "shellrunner", "action": "Tag v1",
-           "commands": ["git tag v1", "git push origin v1"], "reason": "CI is green", "ci": "run 7",
-           "at": 1.5, "state": "open", "by": null, "decided": null, "note": null, "used": []},
-          {"id": "A2", "agent": "p-2", "workspace": "api", "project": "shellrunner", "action": "Old",
-           "commands": ["x"], "reason": "", "at": 1, "state": "approved", "by": "phone", "decided": 2}
-        ]
-        """
-
-    func testTheApprovalsOfAComputerAreRead() throws {
-        let snapshot = try snapshot(#", "approvals": \#(listed), "record": [{"x": 1}]"#)
-        XCTAssertEqual(snapshot.approvals.count, 2)
-        XCTAssertEqual(snapshot.open.map(\.id), ["A1"])
-        XCTAssertEqual(snapshot.open[0].commands, ["git tag v1", "git push origin v1"])
-        XCTAssertEqual(snapshot.open[0].ci, "run 7")
-        XCTAssertEqual(snapshot.approvals[1].by, "phone")
-    }
-
-    func testAComputerWithChefSessionsStillShowsItsApprovals() throws {
-        let snapshot = try snapshot(#", "chef": {"on": true, "tab": "p-1", "approvals": \#(listed)}"#)
-        XCTAssertEqual(snapshot.open.map(\.id), ["A1"])
-    }
-
-    func testAComputerWithoutApprovalsStillDecodes() throws {
-        XCTAssertEqual(try snapshot("").approvals, [])
-        XCTAssertEqual(try snapshot(#", "chef": {}"#).approvals, [])
-    }
-
-    func testUnknownStatesAndMissingFieldsAreTolerated() throws {
-        let snapshot = try snapshot("""
-            , "approvals": [
-              {"id": "A1", "state": "expired", "commands": ["x"]},
-              {"id": "A2", "state": "something-new", "future": 5},
-              {"state": "open"},
-              "junk"
-            ]
-            """)
-        XCTAssertEqual(snapshot.approvals.map(\.id), ["A1", "A2"])
-        XCTAssertEqual(snapshot.approvals.map(\.state), ["expired", "something-new"])
-        XCTAssertTrue(snapshot.open.isEmpty)
-        XCTAssertEqual(snapshot.approvals[1].action, "")
+final class FormerStateDecodingTests: XCTestCase {
+    func testAComputerWithAnEarlierVersionStillDecodes() throws {
+        let sent = #"""
+            {"workspaces": [], "tabs": {}, "accounts": [], "usage": {},
+             "approvals": [{"id": "A1", "state": "open"}], "record": [{"x": 1}],
+             "chef": {"on": true, "approvals": []}}
+            """#
+        let snapshot = try JSONDecoder().decode(Snapshot.self, from: Data(sent.utf8))
+        XCTAssertTrue(snapshot.workspaces.isEmpty)
     }
 }

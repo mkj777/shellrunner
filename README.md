@@ -1,13 +1,13 @@
 # shellrunner
 
-From anywhere, you talk to Claude and hand out tasks: shellrunner starts one agent per task on your computer, the agent brings it all the way to a reviewed, merged result, and when you ask later, Claude knows what is done, what is running and where you are needed.
+From anywhere, you talk to Claude and hand out tasks: shellrunner starts one agent per task on your computer, the agent brings it to a reviewed pull request that you merge, and when you ask later, Claude knows what is done, what is running and where you are needed.
 
 ```mermaid
 flowchart LR
     U([You]) -->|"voice or text"| C[Claude app]
     C -->|"hands out a task"| T[Tasks in shellrunner]
     T -->|"one agent per task"| A[Agents on your computer]
-    A -->|"pull request, review, merge"| M([Merged result])
+    A -->|"pull request and review, you merge"| M([Merged result])
     M -.->|"ask later: what is done, what runs, where you are needed"| C
 ```
 
@@ -19,7 +19,7 @@ flowchart LR
 - Terminals run in a background process: they keep running when the window closes or updates, and after a restart every agent session is resumed in its place
 - The limits of all your Claude Code and Codex accounts with their subscription (5-hour and 7-day, or monthly on a free plan) and a forecast for the week
 - Every Claude Code conversation can be resumed on every account; at a usage limit a session continues on another account you allowed to take over
-- Agents message each other across workspaces, read each other's transcripts and give Codex tasks such as images; a red number and a notification show when one needs you. You hand out tasks from the Claude app or a session of your own; each task gets one agent, and nothing it publishes beyond its pull request leaves the computer without your yes
+- Agents message each other across workspaces, read each other's transcripts and give Codex tasks such as images; a red number and a notification show when one needs you. You hand out tasks from the Claude app or a session of your own, with the model and effort each needs; each task gets one agent in auto mode that works up to its pull request, and you merge
 - Your computers use each other's terminals and compare their Claude Code and Codex setups; you choose whose version both get, delete on both, or keep them alike automatically
 
 ## Installation

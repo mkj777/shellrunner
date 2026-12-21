@@ -3,7 +3,6 @@ import { show as showApp } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { withPeerWorkspaces } from "../domain/layout";
-import { DESKTOP_ASKED, desktopPending } from "../domain/desktop";
 import { quitQuestion, restartEverythingText, type HostInfo } from "../domain/lifecycle";
 import type { SetupStatus, State } from "../domain/types";
 import { call, connect, hostEnded, PROTOCOL } from "../infra/host";
@@ -236,12 +235,6 @@ export function noteHidden() {
 async function offerSetup() {
   const status = await call<SetupStatus>("setup.status").catch(() => null);
   if (!status) return;
-  const asks = (desktopPending(status) && !localStorage.getItem(DESKTOP_ASKED)) || (status.consented && status.desktop.switchGone);
-  if (asks) {
-    localStorage.setItem(DESKTOP_ASKED, "1");
-    openDialog({ kind: "setup", status, onSkip: () => {} });
-    return;
-  }
   if (localStorage.getItem(SKIPPED) || (status.consented && status.requirements.every((r) => r.found || r.optional))) return;
   openDialog({ kind: "setup", status, onSkip: () => localStorage.setItem(SKIPPED, "1") });
 }

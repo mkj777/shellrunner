@@ -168,6 +168,20 @@ fn locate(agent: &mut Agent, config_dirs: &[PathBuf], default: Option<&Path>) {
 }
 
 /// `--model` and `--effort` for the model and effort a session was started or set with.
+/// What switches every plugin off, and every skill except those named.
+fn light(plugins: &[String], skills: &[String], named: &[String]) -> serde_json::Value {
+    let plugins: serde_json::Map<String, serde_json::Value> = plugins
+        .iter()
+        .map(|p| (p.clone(), serde_json::Value::Bool(false)))
+        .collect();
+    let skills: serde_json::Map<String, serde_json::Value> = skills
+        .iter()
+        .filter(|s| !named.contains(s))
+        .map(|s| (s.clone(), serde_json::Value::from("off")))
+        .collect();
+    serde_json::json!({"enabledPlugins": plugins, "skillOverrides": skills})
+}
+
 pub(super) fn chosen_flags(pane: &PaneState) -> Vec<String> {
     let mut flags = Vec::new();
     for (flag, value) in [("--model", &pane.model), ("--effort", &pane.effort)] {
@@ -213,10 +227,32 @@ pub(crate) fn working_tools() -> Vec<String> {
     tools.into_iter().map(String::from).collect()
 }
 
-const NOT_ON_CODEX: &str = "An agent that another agent started stays on Claude, as Codex has no approval gate in shellrunner yet.";
-
 impl Core {
     /// Takes over what the hooks and helpers report about each terminal.
+    /// The `--settings` of a lite agent, which switch every plugin off and every skill except
+    /// those it names; none for any other agent.
+    pub(super) fn light_args(&mut self, tab: &str) -> Result<Vec<String>, String> {
+        let file = crate::paths::state_dir()
+            .join("light")
+            .join(format!("{tab}.json"));
+        let pane = self.bus.pane(tab).unwrap_or_default();
+        if pane.profile.as_deref() != Some("lite") {
+            let _ = std::fs::remove_file(&file);
+            return Ok(Vec::new());
+        }
+        let home = crate::paths::home().unwrap_or_default();
+        let folder = self.layout.tabs.get(tab).map(|t| t.cwd.clone());
+        let (plugins, skills) =
+            crate::inventory::loaded_by_default(&home, folder.as_deref().map(Path::new));
+        let settings = light(&plugins, &skills, &pane.skills);
+        bus::write_json(&file, &settings)
+            .map_err(|e| format!("The settings of the agent could not be written: {e}"))?;
+        Ok(vec![
+            "--settings".into(),
+            file.to_string_lossy().into_owned(),
+        ])
+    }
+
     pub(super) fn watch_agents(&mut self, now: f64) {
         let tabs: Vec<String> = self.terms.keys().cloned().collect();
         for tab in tabs {
@@ -229,7 +265,6 @@ impl Core {
                 if let Some(t) = self.layout.tabs.get_mut(&tab) {
                     t.agent = None;
                 }
-                self.forget_level(&tab);
                 self.changed();
             }
             let Some(mut pane) = pane else { continue };
@@ -406,7 +441,7 @@ impl Core {
             }
         }
         let held = match agent.kind.as_str() {
-            "claude" => self.level_args(tab),
+            "claude" => self.light_args(tab),
             _ => Ok(Vec::new()),
         };
         let Some(term) = self.terms.get_mut(tab) else {
@@ -416,7 +451,7 @@ impl Core {
         let cwd = agent.cwd.clone().unwrap_or_default();
         let opencode = agent.kind == "opencode";
         let problem = if held.is_err() {
-            Some("the rules of its level could not be written")
+            Some("its settings could not be written")
         } else if agent.session.is_none() && !opencode {
             Some("its session is not known")
         } else if !Path::new(&cwd).is_dir() {
@@ -438,7 +473,6 @@ impl Core {
                 format!("shellrunner could not resume the {name} session {session}: {problem}.");
             let print = if cfg!(windows) { "Write-Host" } else { "echo" };
             term.write(&format!("{print} {}", quote(cfg!(windows), &text)));
-            term.said.delivered(true);
             term.enters.push(bus::now() + 0.2);
             if let Some(t) = self.layout.tabs.get_mut(tab) {
                 t.agent = None;
@@ -483,7 +517,6 @@ impl Core {
             &argv,
         );
         term.write(&line);
-        term.said.delivered(true);
         term.enters.push(bus::now() + 0.2);
     }
 
@@ -585,7 +618,6 @@ impl Core {
         }
         let draft = term.input.has_draft();
         let target = ev["target"].as_str().unwrap_or("").trim().to_lowercase();
-        let steered = self.steered(tab);
         let named = (!limit && !target.is_empty()).then(|| {
             self.visible_accounts()
                 .find(|a| {
@@ -602,15 +634,12 @@ impl Core {
                 let text = format!("The agent already runs on {from_name}.");
                 return self.notify(Some(tab), "Handover failed", &text);
             }
-            Some(Some(id)) if steered && id.starts_with(".codex") => {
-                return self.notify(Some(tab), "Handover failed", NOT_ON_CODEX);
-            }
             Some(Some(id)) => Some(id),
             Some(None) => {
                 let text = format!("There is no account \"{target}\".");
                 return self.notify(Some(tab), "Handover failed", &text);
             }
-            None => self.pick(&from, now, !steered),
+            None => self.pick(&from, now, true),
         };
         let Some(to) = to else {
             let (title, body) = if limit {
@@ -654,37 +683,6 @@ impl Core {
                 },
             });
         }
-    }
-
-    /// Ends the turn of an agent and resumes its session with the rules of its level as they are now.
-    pub(super) fn restart_agent(&mut self, tab: &str) -> Result<(), String> {
-        let now = bus::now();
-        let agent = self.layout.tabs.get(tab).and_then(|t| t.agent.as_ref());
-        let account = agent
-            .filter(|a| a.kind == "claude")
-            .map(|a| account_of(a.config_dir.as_deref()))
-            .ok_or("No Claude session runs there")?;
-        self.cancel_held(tab);
-        let term = self.terms.get_mut(tab).ok_or("There is no such terminal")?;
-        if term.handover.is_some() {
-            return Err("This terminal is switching accounts".into());
-        }
-        if matches!(term.status.as_str(), "working" | "asking") {
-            term.write("\x1b");
-        }
-        term.said.delivered(false);
-        term.handover = Some(Handover {
-            from: account.clone(),
-            to: account,
-            limit: false,
-            restart: true,
-            asks: false,
-            returned: false,
-            phase: Phase::Draft {
-                until: now + DRAFT_WAIT,
-            },
-        });
-        Ok(())
     }
 
     /// The Claude account of that name, or the one with the most room.
@@ -852,12 +850,10 @@ impl Core {
                         }
                         1 => {
                             term.write("/exit");
-                            term.said.delivered(true);
                             next(attempt, 2, 0.4)
                         }
                         2 => {
                             term.write("\r");
-                            term.said.entered();
                             next(attempt, 3, 6.0)
                         }
                         _ if attempt < 2 => next(attempt + 1, 0, 0.0),
@@ -999,9 +995,6 @@ impl Core {
                 .map(|h| h.join(&to))
                 .filter(|_| to != ".codex")
                 .map(|d| d.to_string_lossy().into_owned());
-            if self.steered(tab) {
-                return self.end_handover(tab, Some(NOT_ON_CODEX));
-            }
             ("CODEX_HOME", dir, vec!["codex".to_string(), prompt])
         } else {
             let started = pane.transcript.as_deref().map(Path::new);
@@ -1023,8 +1016,8 @@ impl Core {
             );
             let mut argv = vec!["claude".to_string(), "--resume".into(), session];
             argv.extend(chosen_flags(&pane));
-            match self.level_args(tab) {
-                Ok(held) => argv.extend(held),
+            match self.light_args(tab) {
+                Ok(light) => argv.extend(light),
                 Err(e) => return self.end_handover(tab, Some(&e)),
             }
             if !restart {
@@ -1046,7 +1039,6 @@ impl Core {
         );
         if let Some(term) = self.terms.get_mut(tab) {
             term.write(&line);
-            term.said.delivered(true);
             term.enters.push(now + 0.2);
             if let Some(h) = term.handover.as_mut() {
                 h.phase = Phase::Confirm {

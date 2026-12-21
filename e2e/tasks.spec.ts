@@ -12,7 +12,6 @@ const task = (id: number, state: string, extra: object = {}) => ({
   id: `T${id}`,
   title: `Task number ${id}`,
   text: "Do the thing",
-  kind: "feature",
   project: "owner/redpanda",
   state,
   model: "sonnet",
@@ -25,7 +24,7 @@ const book = {
   next: 20,
   list: [
     task(1, "needs you", { question: { text: "Which colour should the button be?", options: ["Red", "Blue"], kind: "question" } }),
-    task(2, "checking", { pullRequest: { number: 7, url: "https://github.com/owner/redpanda/pull/7" } }),
+    task(2, "working", { pullRequest: { number: 7, url: "https://github.com/owner/redpanda/pull/7" } }),
     task(3, "done", {
       changed: 5000,
       pullRequest: { number: 5, url: "https://github.com/owner/redpanda/pull/5" },

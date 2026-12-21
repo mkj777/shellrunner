@@ -70,8 +70,6 @@ pub struct PaneName {
     pub workspace: String,
     pub tab: String,
     pub cwd: String,
-    /// The level of an agent that was started for the user.
-    pub level: Option<u8>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -123,20 +121,6 @@ pub fn unique() -> String {
 
 pub struct Bus {
     pub dir: PathBuf,
-}
-
-/// Creates or removes an empty file that says yes by being there.
-fn mark(path: &Path, on: bool) -> std::io::Result<()> {
-    if on == path.exists() {
-        return Ok(());
-    }
-    if !on {
-        return std::fs::remove_file(path);
-    }
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(path, "")
 }
 
 impl Bus {
@@ -321,24 +305,6 @@ impl Bus {
     /// Where the Claude Code of a pane takes messages, as its hooks saw it.
     pub fn inbox_socket(&self, pane: &str) -> Option<InboxSocket> {
         read_json(&self.dir.join("sockets").join(format!("{pane}.json")))
-    }
-
-    pub fn pass_path(&self, pane: &str) -> PathBuf {
-        self.dir.join("pass").join(pane)
-    }
-
-    /// Notes whether a terminal has a yes the hook before a tool should ask the host about.
-    pub fn set_pass(&self, pane: &str, waits: bool) -> std::io::Result<()> {
-        mark(&self.pass_path(pane), waits)
-    }
-
-    pub fn gate_path(&self, pane: &str) -> PathBuf {
-        self.dir.join("gate").join(pane)
-    }
-
-    /// Notes whether the hook before a tool stops what only the user may decide in a terminal.
-    pub fn set_gate(&self, pane: &str, on: bool) -> std::io::Result<()> {
-        mark(&self.gate_path(pane), on)
     }
 
     pub fn set_inbox_socket(

@@ -40,17 +40,7 @@ def computer(endpoint):
 
 host, studio = computer(first), computer(second)
 if not again:
-    tab = host("workspace.create", {"name": "api"})["tab"]
-    host(
-        "approvals.request",
-        {
-            "pane": tab,
-            "action": "Tag release v9.9.9",
-            "commands": ["git tag v9.9.9", "git push origin v9.9.9"],
-            "reason": "CI is green on main",
-            "cwd": work,
-        },
-    )
+    host("workspace.create", {"name": "api"})
     studio("group.join", {"code": host("group.invite", {})["code"]})
     for _ in range(100):
         if host("state", {})["members"]:
