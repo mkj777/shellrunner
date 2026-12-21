@@ -2,16 +2,17 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use super::github::open_pull_request;
+use super::github::{self, Stand};
+use super::task_close::TIDY_TRIES;
 use super::task_helper::{Helping, Sent};
 use super::{state_file, Core, Msg};
 use crate::bus::{self, Message};
 
 const KEPT: usize = 200;
-const TITLE: usize = 40;
+pub(super) const TITLE: usize = 40;
 const SENTENCES: usize = 5;
 const DESKTOP: &str = "claude-desktop";
 
@@ -99,6 +100,11 @@ pub struct Task {
     pub closed: bool,
     /// The user stopped it: its worktree stays.
     pub keep_worktree: bool,
+    /// It is handed in and its pull request was open when last asked: its agent sleeps until that
+    /// is merged or closed.
+    pub waits: bool,
+    /// How many more times its worktree is tried to be removed; 0 when that is settled.
+    pub tidy: u32,
     /// The Claude desktop app heard that it is over.
     pub told: bool,
     /// The helper this task's agent started on another computer.
@@ -116,7 +122,20 @@ impl Task {
 
     /// Whether it is over and its agent's terminal is still the task's to close.
     pub(super) fn agent_to_close(&self) -> bool {
-        matches!(self.state.as_str(), DONE | STOPPED) && !self.closed && !self.made_workspace
+        !self.open() && !self.closed && !self.made_workspace && !self.waits
+    }
+
+    /// Whether its agent sleeps until its pull request is merged or closed.
+    pub(super) fn waits_for_merge(&self) -> bool {
+        self.waits && !self.open() && !self.made_workspace
+    }
+
+    /// Notes that its agent's terminal is gone for good, and that its worktree is to go too.
+    pub(super) fn close(&mut self) {
+        self.closed = true;
+        if !self.keep_worktree && self.worktree.is_some() && self.branch.is_some() {
+            self.tidy = TIDY_TRIES;
+        }
     }
 
     /// Whether its agent has handed a part to a helper whose result is yet to come.
@@ -139,6 +158,9 @@ pub struct Book {
     /// Tasks whose agent is being started right now.
     #[serde(skip)]
     pub(super) starting: HashSet<String>,
+    /// When the worktree of a task is tried to be removed again; never while that is under way.
+    #[serde(skip)]
+    pub(super) tidy_at: HashMap<String, f64>,
 }
 
 fn book_file() -> PathBuf {
@@ -162,6 +184,7 @@ impl Book {
         for t in book.list.iter_mut().filter(|t| watched(t)) {
             t.state = DONE.into();
             t.question = None;
+            t.waits = t.pull_request.is_some() && t.worktree.is_some() && !t.closed;
         }
         book
     }
@@ -266,7 +289,7 @@ impl Core {
         if over > 0 {
             let mut dropped = 0;
             self.tasks.list.retain(|t| {
-                let old = dropped < over && !t.open();
+                let old = dropped < over && !t.open() && !t.waits_for_merge() && t.tidy == 0;
                 dropped += usize::from(old);
                 !old
             });
@@ -318,7 +341,7 @@ impl Core {
                     "question": t.question.as_ref().map(|q| json!({"text": q.text, "options": q.options, "kind": q.kind})),
                     "result": result, "link": url, "tab": tab,
                     "conversation": t.conversation.is_some(), "note": t.note, "error": t.error,
-                    "changed": t.changed})
+                    "waits": t.waits_for_merge() && tab.is_some(), "changed": t.changed})
             })
             .collect();
         json!(rows)
@@ -856,16 +879,19 @@ impl Core {
             return self.finish_helper(client, request, task, outcome);
         }
         let (Some(folder), Some(branch)) = (task.worktree.clone(), task.branch.clone()) else {
-            let done = self.hand_in(&task.id, outcome, None);
+            let done = self.hand_in(&task.id, outcome, None, false);
             return self.answer(client, request, done);
         };
         let tx = self.tx.clone();
         self.runtime.spawn_blocking(move || {
-            let pr = open_pull_request(&task.project, &folder, &branch)
-                .ok()
-                .flatten();
+            let (pr, waits) = match github::stand(&task.project, &folder, &branch) {
+                Ok(Stand::Open { pr, .. }) => (Some(pr), true),
+                Ok(Stand::Over { pr, .. }) => (Some(pr), false),
+                Ok(Stand::Missing) => (None, false),
+                Err(_) => (None, github::repository(&task.project).is_some()),
+            };
             let _ = tx.send(Msg::Run(Box::new(move |core| {
-                let done = core.hand_in(&task.id, outcome, pr);
+                let done = core.hand_in(&task.id, outcome, pr, waits);
                 core.answer(client, request, done);
             })));
         });
@@ -876,6 +902,7 @@ impl Core {
         id: &str,
         outcome: Outcome,
         pr: Option<Value>,
+        waits: bool,
     ) -> Result<Value, String> {
         let t = self
             .task_mut(id)
@@ -883,6 +910,7 @@ impl Core {
             .ok_or("This task is no longer open.")?;
         t.state = DONE.into();
         t.pull_request = pr;
+        t.waits = waits;
         t.result = Some(outcome);
         t.question = None;
         t.changed = bus::now();
@@ -1065,6 +1093,16 @@ mod tests {
         assert!(!task(DONE, false, true).agent_to_close());
         assert!(!task(DONE, true, false).agent_to_close());
         assert!(!task(WORKING, false, false).agent_to_close());
+        let waits = Task {
+            waits: true,
+            ..task(DONE, false, false)
+        };
+        assert!(!waits.agent_to_close() && waits.waits_for_merge());
+        let taken = Task {
+            waits: true,
+            ..task(DONE, false, true)
+        };
+        assert!(!taken.waits_for_merge());
     }
 
     #[test]

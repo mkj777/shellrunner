@@ -702,6 +702,7 @@ impl Core {
         let Start {
             mut message,
             folder,
+            worktree,
             name,
             model,
             effort,
@@ -727,6 +728,14 @@ impl Core {
             .unwrap_or_else(|| "another agent".into());
         if let Some(t) = self.layout.tabs.get_mut(&tab) {
             t.started_by = Some(from.clone());
+            t.own_tree = made
+                .as_ref()
+                .filter(|_| task.is_none())
+                .map(|m| crate::model::OwnTree {
+                    repo: m.repo.clone(),
+                    path: m.path.clone(),
+                    branch: worktree.unwrap_or_default(),
+                });
         }
         self.save();
         if let Some(id) = &task {

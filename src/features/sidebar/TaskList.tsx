@@ -61,10 +61,12 @@ function Result({ task }: { task: TaskRow }) {
           {line("", r.summary)}
           {line("Decided", r.decided)}
           {line("Verified", r.verified)}
+          {line("Note", task.note ?? "")}
         </>
       ) : (
         line("", task.note ?? task.error ?? "No result.")
       )}
+      {task.waits && line("", "Its agent sleeps until the pull request is merged or closed.")}
       <div className="flex flex-wrap gap-1.5 pt-0.5">
         {task.link && (
           <Button size="sm" onClick={() => openUrl(task.link!)}>

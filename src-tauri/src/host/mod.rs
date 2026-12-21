@@ -10,6 +10,7 @@ mod handoff;
 mod inbox;
 mod others;
 mod peers;
+mod pull_requests;
 pub(crate) use peers::system_name;
 mod remote;
 mod requests;
@@ -203,6 +204,7 @@ pub struct Core {
     since: f64,
     idle_since: Option<Instant>,
     tasks: tasks::Book,
+    watch: pull_requests::Watch,
     /// When messages were last handed to a Claude's inbox socket, by terminal.
     posted: HashMap<String, f64>,
     /// When agents wrote to each other, by sender and receiver.
@@ -274,6 +276,7 @@ impl Core {
             since: bus::now(),
             idle_since: None,
             tasks: tasks::Book::load(),
+            watch: Default::default(),
             posted: HashMap::new(),
             sent: HashMap::new(),
             held: HashMap::new(),
@@ -1025,6 +1028,10 @@ impl Core {
         }
         if self.ticks.is_multiple_of(5) {
             self.close_finished_tasks();
+            self.tidy_worktrees(now);
+        }
+        if self.ticks.is_multiple_of(10) {
+            self.watch_pull_requests(now);
         }
         if self.ticks.is_multiple_of(50) {
             self.deliver_helper_results();

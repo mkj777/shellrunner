@@ -1,6 +1,6 @@
-//! The open pull request of a task's branch, asked through `gh`.
+//! The pull requests of an agent's branch, asked through `gh`.
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -94,7 +94,7 @@ pub(super) fn output(mut cmd: Command, within: Duration) -> Result<String, Troub
 }
 
 /// Owner and name of a project that is a GitHub repository.
-fn repository(project: &str) -> Option<(&str, &str)> {
+pub(super) fn repository(project: &str) -> Option<(&str, &str)> {
     let valid = |s: &str| {
         !s.is_empty()
             && s.chars()
@@ -105,21 +105,113 @@ fn repository(project: &str) -> Option<(&str, &str)> {
         .filter(|(owner, name)| valid(owner) && valid(name))
 }
 
-/// The open pull request of `branch`, in the project's own repository.
-pub(super) fn open_pull_request(
-    project: &str,
-    folder: &str,
-    branch: &str,
-) -> Result<Option<Value>, Trouble> {
+/// What became of the pull requests of a branch.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Stand {
+    /// There is none.
+    Missing,
+    Open {
+        pr: Value,
+        draft: bool,
+    },
+    Over {
+        pr: Value,
+        merged: bool,
+    },
+}
+
+/// The pull requests of `branch` in the project's own repository, the newest first. A fork may
+/// have a branch of the same name; its pull requests are left out.
+fn pull_requests(project: &str, folder: &str, branch: &str) -> Result<Vec<Value>, Trouble> {
     let mut cmd = gh();
     cmd.current_dir(folder)
-        .args(["pr", "list", "--head", branch, "--state", "open"])
-        .args(["--json", "number,url", "--limit", "1"]);
+        .args(["pr", "list", "--head", branch, "--state", "all"])
+        .args(["--limit", "20", "--json"])
+        .arg("number,url,state,isDraft,headRefOid,isCrossRepository");
     if repository(project).is_some() {
         cmd.args(["--repo", project]);
     }
     let found = output(cmd, ANSWERS_WITHIN)?;
-    let list: Value =
+    let mut list: Vec<Value> =
         serde_json::from_str(&found).map_err(|_| Trouble::passing("gh gave no list"))?;
-    Ok(list.get(0).cloned())
+    list.retain(|pr| pr["isCrossRepository"] != true);
+    Ok(list)
+}
+
+fn stand_of(list: &[Value]) -> Stand {
+    let named = |pr: &Value| json!({"number": pr["number"], "url": pr["url"]});
+    let with = |state: &str| list.iter().find(|pr| pr["state"] == state);
+    if let Some(pr) = with("OPEN") {
+        return Stand::Open {
+            pr: named(pr),
+            draft: pr["isDraft"] == true,
+        };
+    }
+    match with("MERGED").or(with("CLOSED")) {
+        Some(pr) => Stand::Over {
+            pr: named(pr),
+            merged: pr["state"] == "MERGED",
+        },
+        None => Stand::Missing,
+    }
+}
+
+/// What became of the pull requests of `branch`.
+pub(super) fn stand(project: &str, folder: &str, branch: &str) -> Result<Stand, Trouble> {
+    pull_requests(project, folder, branch).map(|list| stand_of(&list))
+}
+
+/// The heads of the merged pull requests of `branch`; none if GitHub could not be asked.
+pub(super) fn merged_heads(project: &str, folder: &str, branch: &str) -> Option<Vec<String>> {
+    let list = match pull_requests(project, folder, branch) {
+        Ok(list) => list,
+        Err(_) if repository(project).is_some() => return None,
+        Err(_) => Vec::new(),
+    };
+    let merged = list.iter().filter(|pr| pr["state"] == "MERGED");
+    Some(
+        merged
+            .filter_map(|pr| pr["headRefOid"].as_str().map(str::to_owned))
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_branch_waits_as_long_as_one_of_its_pull_requests_is_open() {
+        let pr = |n: u32, state: &str| json!({"number": n, "url": "u", "state": state, "isDraft": n == 9});
+        let named = |n: u32| json!({"number": n, "url": "u"});
+        assert_eq!(stand_of(&[]), Stand::Missing);
+        assert_eq!(
+            stand_of(&[pr(3, "CLOSED"), pr(2, "OPEN"), pr(1, "MERGED")]),
+            Stand::Open {
+                pr: named(2),
+                draft: false
+            }
+        );
+        assert_eq!(
+            stand_of(&[pr(9, "OPEN")]),
+            Stand::Open {
+                pr: named(9),
+                draft: true
+            }
+        );
+        assert_eq!(
+            stand_of(&[pr(3, "CLOSED"), pr(1, "MERGED")]),
+            Stand::Over {
+                pr: named(1),
+                merged: true
+            }
+        );
+        assert_eq!(
+            stand_of(&[pr(3, "CLOSED")]),
+            Stand::Over {
+                pr: named(3),
+                merged: false
+            }
+        );
+    }
 }

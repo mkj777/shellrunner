@@ -109,6 +109,8 @@ export interface TaskRow {
   /** The terminal of its agent while there is one. */
   tab: string | null;
   conversation: boolean;
+  /** Its agent sleeps until its pull request is merged or closed. */
+  waits?: boolean;
   note: string | null;
   error: string | null;
   changed: number;

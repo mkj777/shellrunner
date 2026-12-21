@@ -51,14 +51,26 @@ impl Core {
             && !self.bus.has_messages(tab)
     }
 
-    /// Puts a running agent to sleep now and frees its terminal.
+    /// Puts a running agent to sleep now and frees its terminal. Windows that show the terminal
+    /// stay attached: they keep a view of it as long as they are open and attach only once.
     pub(super) fn put_to_sleep_now(&mut self, tab: &str) {
         if !self.terms.contains_key(tab)
             || !self.layout.tabs.get(tab).is_some_and(|t| t.agent.is_some())
         {
             return;
         }
+        let showing: Vec<u64> = self
+            .clients
+            .iter()
+            .filter(|(_, c)| c.attached.contains(tab))
+            .map(|(id, _)| *id)
+            .collect();
         self.forget_term(tab);
+        for id in showing {
+            if let Some(c) = self.clients.get_mut(&id) {
+                c.attached.insert(tab.to_string());
+            }
+        }
         self.put_to_sleep(tab);
         self.sync_live();
         self.state_dirty = true;
@@ -71,6 +83,17 @@ impl Core {
         }
         let _ = self.bus.set_inbox_socket(tab, None);
         self.open_term(tab, true);
+        if let Some(term) = self.terms.get(tab) {
+            let (cols, rows) = term.screen.size();
+            let data = term.screen.snapshot();
+            for c in self.clients.values().filter(|c| c.attached.contains(tab)) {
+                let _ = c.out.send(super::resized(tab, cols, rows));
+                let _ = c.out.send(Frame::Output {
+                    tab: tab.to_string(),
+                    data: data.clone(),
+                });
+            }
+        }
         self.sync_live();
         self.state_dirty = true;
         true
