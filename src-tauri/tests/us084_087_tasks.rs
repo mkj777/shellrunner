@@ -17,12 +17,18 @@ async fn the_chat_hands_out_a_task_the_list_keeps_it_and_its_agent_works_alone()
         .unwrap();
     expect_text(&mut c, opened["tab"].as_str().unwrap(), "> ").await;
     let known = |r: &Value| r["entries"].to_string().contains("\"app\"");
-    for _ in 0..100 {
-        if known(&c.request("recent.list", json!({})).await.unwrap()) {
+    let mut recent = json!({});
+    for _ in 0..300 {
+        recent = c.request("recent.list", json!({})).await.unwrap();
+        if known(&recent) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    assert!(
+        known(&recent),
+        "the project app never became recent: {recent:#}"
+    );
 
     let listed = h.desktop(&[
         json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
@@ -100,7 +106,14 @@ async fn the_chat_hands_out_a_task_the_list_keeps_it_and_its_agent_works_alone()
     for wanted in ["--model", "sonnet", "--effort", "medium", "--settings"] {
         assert!(args.contains(&wanted.to_string()), "{wanted} {args:?}");
     }
-    let started = std::fs::read_to_string(h.context_log_path()).unwrap();
+    let path = h.context_log_path();
+    let read = || std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        eventually(30, || read().contains("finish_task")).await,
+        "the agent never got its task context: {:?}",
+        read()
+    );
+    let started = read();
     for rule in [
         "This is your one task",
         "The user reviews and merges it",

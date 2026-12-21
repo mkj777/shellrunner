@@ -71,11 +71,13 @@ for size in "" UICTContentSizeCategoryAccessibilityXXXL; do
   rm -rf "$out/result.xcresult"
   xcrun simctl uninstall "$device" dev.shellrunner.ios >/dev/null 2>&1 || true
   TEST_RUNNER_PAIR_URL="$invite" TEST_RUNNER_WORK="$root/work" TEST_RUNNER_TEXT_SIZE="$size" \
-    xcodebuild test-without-building $target -quiet \
-      -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
-      -maximum-test-execution-time-allowance 900 \
-      -resultBundlePath "$out/result.xcresult" &
+    xcodebuild test-without-building $target \
+      -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+      -maximum-test-execution-time-allowance 240 \
+      -resultBundlePath "$out/result.xcresult" >"$out/xcodebuild-${size:-normal}.log" 2>&1 &
   tests=$!
+  (tail -n +1 -f "$out/xcodebuild-${size:-normal}.log" | grep --line-buffered -E "^Test (Case|Suite)|error:") &
+  progress=$!
   left=$(( deadline - $(date +%s) ))
   (sleep "$(( left > 1 ? left : 1 ))"; echo "ios/test.sh: the tests ran over the time limit" >&2; kill $tests) &
   watchdog=$!
@@ -83,8 +85,12 @@ for size in "" UICTContentSizeCategoryAccessibilityXXXL; do
   wait $tests || status=$?
   pkill -P $watchdog 2>/dev/null || true
   kill $watchdog 2>/dev/null || true
+  pkill -P $progress 2>/dev/null || true
+  kill $progress 2>/dev/null || true
   if [ "$status" != 0 ]; then
     xcrun xcresulttool get test-results summary --path "$out/result.xcresult" || true
+    last=$(grep -E "^Test Case .* started" "$out/xcodebuild-${size:-normal}.log" | tail -n 1 || true)
+    echo "ios/test.sh: last test started: ${last:-none}" >&2
     tail -n 30 "$out/host.log" "$out/studio.log"
     exit 1
   fi
