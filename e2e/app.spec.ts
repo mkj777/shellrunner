@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readdirSync, mkdirSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { join } from "node:path";
@@ -480,6 +481,35 @@ test("the settings are one page without approvals", async () => {
   await expect(dialog().locator("[data-mcp]")).toContainText("Lean terminals");
   await expect(dialog()).toContainText("Advanced");
   await page().keyboard.press("Escape");
+});
+
+test("the CPU limit holds for the terminals and not for the window and the host", async () => {
+  const made = await app.call<{ workspace: string; tab: string }>("workspace.create", { cwd: app.root });
+  const status = await app.call("background.status");
+  const shell = status.keeper.terminals.find((t: { tab: string }) => t.tab === made.tab).pid;
+  const read = (pid: number) => {
+    const script = `$p = Get-Process -Id ${pid}; "$($p.PriorityClass) $([long]$p.ProcessorAffinity)"`;
+    return execFileSync("powershell", ["-NoProfile", "-Command", script]).toString().trim();
+  };
+  const { cpuAll } = (await app.state()).settings;
+  const free = `Normal ${2 ** cpuAll - 1}`;
+  expect(read(app.pid)).toBe(free);
+  expect(read(status.host.pid)).toBe(free);
+
+  await page().getByRole("button", { name: "Settings" }).click();
+  const choose = async (text: string) => {
+    await dialog().getByRole("combobox", { name: "CPU limit" }).click();
+    await page().getByRole("option", { name: text, exact: true }).click();
+  };
+  await choose(`1 of ${cpuAll} threads`);
+  await expect.poll(() => read(shell)).toBe("BelowNormal 1");
+  expect(read(app.pid)).toBe(free);
+  expect(read(status.host.pid)).toBe(free);
+  await choose("Off");
+  await expect.poll(() => read(shell)).toBe(free);
+  await page().keyboard.press("Escape");
+  await app.call("settings.set", { cpuLimit: true, cpuThreads: 0 });
+  await app.call("workspace.close", { workspace: made.workspace });
 });
 
 test("a call Claude Code blocked is shown in full and denied in the window", async () => {

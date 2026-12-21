@@ -4004,6 +4004,7 @@ dependencies = [
  "ed25519-dalek",
  "futures-util",
  "getrandom 0.4.4",
+ "libc",
  "portable-pty",
  "qrcode",
  "reqwest 0.12.28",

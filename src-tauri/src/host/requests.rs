@@ -397,6 +397,8 @@ impl Core {
                 "sharedMcp": self.settings.shared_mcp,
                 "mainAccount": self.settings.main_account,
                 "reserve": self.settings.reserve,
+                "cpuLimit": self.cpu_limit(),
+                "cpuAll": crate::cpu::threads(),
             },
             "tasks": self.tasks_state(),
             "calls": self.calls_state(),
@@ -1025,6 +1027,16 @@ impl Core {
                 }
                 if let Some(reserve) = p["reserve"].as_u64() {
                     self.settings.reserve = reserve.min(90) as u8;
+                }
+                let before = self.cpu_limit();
+                if let Some(on) = p["cpuLimit"].as_bool() {
+                    self.settings.cpu_limit = on;
+                }
+                if let Some(threads) = p["cpuThreads"].as_u64() {
+                    self.settings.cpu_threads = threads as usize;
+                }
+                if self.cpu_limit() != before {
+                    self.limit_terminals(before);
                 }
                 self.save_settings();
                 ok

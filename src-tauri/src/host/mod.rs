@@ -315,6 +315,8 @@ impl Core {
             }
         }
         self.sync_live();
+        let limit = self.cpu_limit();
+        self.limit_terminals(limit);
         if self.settings.consented {
             self.set_up = crate::install::signature();
             std::thread::spawn({
@@ -339,6 +341,22 @@ impl Core {
         #[cfg(windows)]
         {
             self.awake = self.settings.awake.then(crate::sleep::hold);
+        }
+    }
+
+    fn cpu_limit(&self) -> crate::cpu::Limit {
+        self.settings.cpu_limit(crate::cpu::threads())
+    }
+
+    /// Sets the CPU limit on what already runs in the terminals; `before` is the one it had.
+    fn limit_terminals(&self, before: crate::cpu::Limit) {
+        let shells: Vec<u32> = self
+            .terms
+            .values()
+            .filter_map(|t| t.pty.as_ref()?.pid)
+            .collect();
+        if !shells.is_empty() {
+            crate::cpu::change(crate::keeper::pid(), &shells, before, self.cpu_limit());
         }
     }
 
@@ -415,7 +433,12 @@ impl Core {
             },
         );
         match spawned {
-            Ok(pty) => term.pty = Some(pty),
+            Ok(pty) => {
+                if let Some(shell) = pty.pid {
+                    crate::cpu::begin(crate::keeper::pid(), shell, self.cpu_limit());
+                }
+                term.pty = Some(pty);
+            }
             Err(e) => {
                 term.screen
                     .feed(format!("\r\n\x1b[31m{e}\x1b[0m\r\n").as_bytes());
@@ -1150,6 +1173,7 @@ impl Core {
 
 /// Runs the session host until it is told to stop.
 pub fn run() -> i32 {
+    crate::cpu::unhinder();
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()

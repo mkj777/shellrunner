@@ -522,6 +522,12 @@ pub fn status() -> Result<Value, String> {
     Ok(hello)
 }
 
+/// The keeper's process id.
+pub fn pid() -> Option<u32> {
+    let hello = link().ok()?.request("hello", json!({})).ok()?;
+    u32::try_from(hello["pid"].as_u64()?).ok()
+}
+
 /// Ends every terminal and the keeper.
 pub fn quit() {
     if let Ok(link) = link() {

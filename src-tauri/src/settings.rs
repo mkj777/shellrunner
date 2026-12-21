@@ -50,6 +50,10 @@ pub struct Settings {
     pub lean_mcp: bool,
     /// Stdio servers that run once for all sessions.
     pub shared_mcp: Vec<String>,
+    /// Whether everything in the terminals shares a part of the threads and a lower priority.
+    pub cpu_limit: bool,
+    /// How many threads that part has; 0 for three quarters.
+    pub cpu_threads: usize,
 }
 
 impl Default for Settings {
@@ -73,6 +77,8 @@ impl Default for Settings {
             desktop: Desktop::default(),
             lean_mcp: false,
             shared_mcp: Vec::new(),
+            cpu_limit: true,
+            cpu_threads: 0,
         }
     }
 }
@@ -96,6 +102,16 @@ impl Settings {
             .unwrap_or(!id.starts_with(".codex"))
     }
 
+    /// How many of `all` threads the terminals share; at least one stays free where there are more.
+    pub fn cpu_limit(&self, all: usize) -> crate::cpu::Limit {
+        let wanted = match self.cpu_threads {
+            0 => all * 3 / 4,
+            n => n,
+        };
+        self.cpu_limit
+            .then(|| wanted.clamp(1, all.saturating_sub(1).max(1)))
+    }
+
     pub fn name_of(&self, id: &str) -> String {
         self.account_names
             .get(id)
@@ -116,6 +132,21 @@ mod tests {
         let off: Settings = serde_json::from_str(r#"{"consented": true}"#).unwrap();
         let off = off.migrated();
         assert!(!off.desktop.confirmed && !off.desktop.switch_gone);
+    }
+
+    #[test]
+    fn the_terminals_share_three_quarters_unless_the_user_said_otherwise() {
+        let of = |text: &str, all| {
+            serde_json::from_str::<Settings>(text)
+                .unwrap()
+                .cpu_limit(all)
+        };
+        assert_eq!(of("{}", 16), Some(12));
+        assert_eq!(of("{}", 4), Some(3));
+        assert_eq!(of("{}", 1), Some(1));
+        assert_eq!(of(r#"{"cpuThreads": 6}"#, 16), Some(6));
+        assert_eq!(of(r#"{"cpuThreads": 64}"#, 16), Some(15));
+        assert_eq!(of(r#"{"cpuLimit": false, "cpuThreads": 6}"#, 16), None);
     }
 
     #[test]
