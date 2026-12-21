@@ -302,7 +302,11 @@ mod system {
 
     pub fn begin(_: Option<u32>, shell: u32, limit: Limit) {
         if limit.is_some() {
-            lower(shell);
+            let before = unsafe { libc::getpriority(libc::PRIO_PROCESS as _, shell as _) };
+            let done = lower(shell);
+            let error = std::io::Error::last_os_error();
+            let after = unsafe { libc::getpriority(libc::PRIO_PROCESS as _, shell as _) };
+            eprintln!("TEMP begin {shell} limit {limit:?} before {before} done {done} {error} after {after}");
         }
     }
 

@@ -74,49 +74,26 @@ async fn terminals_run_with_a_lower_priority_and_the_host_does_not() {
     lowered(own, &[shell, child]).await;
 }
 
-#[test]
-fn diagnosis() {
-    use std::os::unix::process::CommandExt;
-    let mut said = Vec::new();
-    for (name, wait, forked) in [
-        ("spawn", 0, false),
-        ("fork", 0, true),
-        ("fork", 1, true),
-        ("fork", 5, true),
-        ("fork", 50, true),
-    ] {
-        for program in ["/bin/zsh", "/bin/sleep"] {
-            let mut cmd = Command::new(program);
-            if program == "/bin/zsh" {
-                cmd.args(["-c", "sleep 5; true"]);
-            } else {
-                cmd.arg("5");
-            }
-            if forked {
-                unsafe {
-                    cmd.pre_exec(|| {
-                        libc::setsid();
-                        Ok(())
-                    })
-                };
-            }
-            let mut child = cmd.spawn().unwrap();
-            let pid = child.id();
-            std::thread::sleep(std::time::Duration::from_millis(wait));
-            let (code, at_once) = unsafe {
-                (
-                    libc::setpriority(libc::PRIO_PROCESS as _, pid as _, 10),
-                    libc::getpriority(libc::PRIO_PROCESS as _, pid as _),
-                )
-            };
-            std::thread::sleep(std::time::Duration::from_millis(300));
+#[tokio::test]
+async fn diagnosis() {
+    let mut said = vec![format!("own {}", nice(u64::from(std::process::id())))];
+    for round in 0..4 {
+        let h = Host::start();
+        let mut c = h.connect().await;
+        for _ in 0..3 {
+            let made = c
+                .request("workspace.create", json!({"cwd": h.work()}))
+                .await
+                .unwrap();
+            let shell = shell_pid(&mut c, made["tab"].as_str().unwrap()).await;
+            let first = nice(shell);
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             said.push(format!(
-                "{name} {program} after {wait} ms: code {code}, at once {at_once}, later {}",
-                nice(pid.into())
+                "{round}: shell {shell} first {first} later {}",
+                nice(shell)
             ));
-            let _ = child.kill();
-            let _ = child.wait();
         }
+        said.push(h.log());
     }
     panic!("DIAG\n{}\nENDDIAG", said.join("\n"));
 }

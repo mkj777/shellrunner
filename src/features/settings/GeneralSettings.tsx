@@ -24,7 +24,7 @@ const set = (patch: { startDir?: string; autostart?: boolean; cpuLimit?: boolean
 function CpuLimit({ limit, all }: { limit: number | null; all: number }) {
   if (isMac)
     return (
-      <SettingRow title="Lower priority for terminals" hint="Other programs go first. Switched off, it applies to new terminals">
+      <SettingRow title="Lower priority for terminals" hint="Other programs go first. Turning it off affects only new terminals">
         <Switch label="Lower priority for terminals" checked={limit !== null} onChange={(on) => set({ cpuLimit: on })} />
       </SettingRow>
     );
