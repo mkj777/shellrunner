@@ -7,7 +7,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 
 ACTIONLINT=1.7.12
-SHELLCHECK=0.12.0
+SHELLCHECK=0.11.0
 
 die() { echo "check.sh: $1" >&2; exit 2; }
 need() { command -v "$1" > /dev/null 2>&1 || die "$1 is missing: $2"; }
@@ -35,19 +35,19 @@ cargo clippy --version > /dev/null 2>&1 || die "clippy is missing: rustup compon
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64)
     lint=linux_amd64.tar.gz lint_sum=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
-    shell=linux.x86_64.tar.gz shell_sum=11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e ;;
+    shell=linux.x86_64.tar.gz shell_sum=b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6 ;;
   Linux-aarch64)
     lint=linux_arm64.tar.gz lint_sum=325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6
-    shell=linux.aarch64.tar.gz shell_sum=67c620344c90f87fe229844d537bc45499c9e6bb93efeb136d0ccf05b6f51aed ;;
+    shell=linux.aarch64.tar.gz shell_sum=68a8133197a50beb8803f8d42f9908d1af1c5540d4bb05fdfca8c1fa47decefc ;;
   Darwin-x86_64)
     lint=darwin_amd64.tar.gz lint_sum=5b44c3bc2255115c9b69e30efc0fecdf498fdb63c5d58e17084fd5f16324c644
-    shell=darwin.x86_64.tar.gz shell_sum=5d7d970bb3b1f4bbc085bb832931732628969873df9e13678cd0204ab540fc65 ;;
+    shell=darwin.x86_64.tar.gz shell_sum=c2c15e08df0e8fbc374c335b230a7ee958c313fa5714817a59aa59f1aa594f51 ;;
   Darwin-arm64)
     lint=darwin_arm64.tar.gz lint_sum=aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f
-    shell=darwin.aarch64.tar.gz shell_sum=c014f7e5f766d68c9ce6f2cd322f8c2b7e531dc7ad7f008b30ec76b6d606a307 ;;
+    shell=darwin.aarch64.tar.gz shell_sum=339b930feb1ea764467013cc1f72d09cd6b869ebf1013296ba9055ab2ffbd26f ;;
   MINGW*-x86_64 | MSYS*-x86_64)
     lint=windows_amd64.zip lint_sum=6e7241b51e6817ea6a047693d8e6fed13b31819c9a0dd6c5a726e1592d22f6e9
-    shell=zip shell_sum=42c9b96f4fe8a066c2895af28eb6ddfc95cc90ec17d0b7ddb8ced40237418507 ;;
+    shell=zip shell_sum=8a4e35ab0b331c85d73567b12f2a444df187f483e5079ceffa6bda1faa2e740e ;;
   *) die "no pinned actionlint for $(uname -s) $(uname -m)" ;;
 esac
 
