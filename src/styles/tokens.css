@@ -152,4 +152,6 @@
   --spacing-tabbar: 32px;
   --spacing-control: 28px;
   --spacing-control-sm: 24px;
+  --spacing-segment: 6px;
+  --spacing-segment-gap: 2px;
 }

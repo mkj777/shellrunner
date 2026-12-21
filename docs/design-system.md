@@ -11,7 +11,7 @@ one signal color. It is dense and quiet, and the terminal is the largest thing o
 | Signal color | Lime. It means "yours, selected, on": primary button, switch, focus ring, cursor bar |
 | Cursor bar | A 2 px lime bar marks the selected row or tab (`cursor-bar`), never a filled color |
 | Micro labels | Mono, uppercase, spaced, muted (`label-mono`) for section names and column heads |
-| Runway | Limits are 20 segments, green below 50 %, amber from 50 %, red from 85 % |
+| Runway | Limits are segments of 4 px with 2 px between them, more of them on a wider bar, never squeezed; green below 50 %, amber from 50 %, red from 85 % |
 | Voice | Short labels; at most one hint line per setting; no explanations of how it works |
 
 ## Tokens
@@ -72,7 +72,7 @@ cursor bar, keyboard focus is a lime outline (`focus-ring`), disabled is faded a
 - **Launcher:** the plus button lays a centred list over the workspace area: a plain terminal (chosen first), a folder, then recent GitHub projects with the GitHub mark, other projects and folders.
 - **Held prompt:** a small raised pill at the top right of the terminal: when the prompt is sent, `Send now` and a quiet `Cancel`; the terminal itself is not covered, so the text in its input stays readable.
 - **Switching accounts:** only the switching terminal is covered, fading in: the brand mark with a blinking cursor, the account's name and a thin accent bar running; still with reduced motion.
-- **Limits:** a band on the slightly darker `canvas` surface at the sidebar's top, edge to edge, no card. Closed it has one line for each account that is at 85 % or more or will run out: mark, name, and `5h 92%` or `limit Thu 07:46`. On hover or keyboard focus the same band grows over the list: the other accounts appear and each line unfolds one bar per limit with percent and time to reset. When the limits were fetched shows only after ten minutes.
+- **Limits:** a band on the slightly darker `canvas` surface at the sidebar's top, edge to edge, no card. Closed it has one line for every account that is not hidden: mark, name, the limit it is closest to (`5h 47%`) and, in `danger`, only the moment its 7-day limit will be used up (`Thu 07:46`). On hover or keyboard focus the same band grows over the list and each line unfolds one bar per limit with percent and, muted, the time to reset (`in 2h 19m`; without `in` on a narrow sidebar). Where there is no reset it says why: `unused`, `expired`, `loading` or `no data`. An expired login shows `token expired` in `warn` beside the name. A failed fetch, and after ten minutes the age of the values, stand in a faint line under the bars. The tooltip is only `Click to refresh` or `Token expired`.
 - **Sidebar bar:** at the bottom, settings and the coffee switch left, the sidebar button right; `md` on every platform.
 - **Workspace row:** top right, how long ago it was worked in (`now`, `5m`, `3h`, `2d`); after a day the row dims to `opacity-45` and rises to `opacity-80` when pointed at or focused, unless it is selected, working or waiting.
 - **Working workspace:** a soft lime light running through the row with momentum, no hard edge or line; no dot; with reduced motion the light stands still.
