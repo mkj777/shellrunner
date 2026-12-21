@@ -21,7 +21,6 @@ base=${1:-origin/main}
 need git "https://git-scm.com"
 need node "install Node.js 24"
 git rev-parse -q --verify "$base^{commit}" > /dev/null || die "the base commit $base is unknown here: git fetch origin, or name another one"
-# A branch that is behind its base has not lost the lines that were added there since.
 fork=$(git merge-base "$base" HEAD) || die "$base and HEAD have no common commit"
 
 if $only_decisions; then exec node scripts/decisions.mjs "$fork"; fi
