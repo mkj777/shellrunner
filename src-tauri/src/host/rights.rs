@@ -135,6 +135,13 @@ impl Core {
                 found = true;
             }
         }
+        for w in &mut self.layout.workspaces {
+            if w.starter.is_none() {
+                let first = w.root.panes().first().and_then(|p| p.1.first().cloned());
+                w.starter = first.and_then(|t| self.bus.pane(&t)?.starter);
+                found |= w.starter.is_some();
+            }
+        }
         if found {
             self.changed();
         }

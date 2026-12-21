@@ -324,6 +324,7 @@ impl Core {
                 (id.clone(), state)
             })
             .collect();
+        let parents = self.layout.parents();
         let workspaces: Vec<Value> = self
             .layout
             .workspaces
@@ -344,10 +345,17 @@ impl Core {
                     }
                 }
                 v["repos"] = json!(repos);
-                v["startedBy"] =
-                    json!(mine
+                if let Some(v) = v.as_object_mut() {
+                    v.remove("starter");
+                }
+                let parent = parents.get(&w.id);
+                v["parent"] = json!(parent);
+                v["startedBy"] = json!(parent
+                    .and_then(|p| self.layout.workspace(p))
+                    .map(|p| self.layout.workspace_name(p, &self.home))
+                    .or_else(|| mine
                         .iter()
-                        .find_map(|t| self.layout.tabs.get(t)?.started_by.clone()));
+                        .find_map(|t| self.layout.tabs.get(t)?.started_by.clone())));
                 v["task"] = json!(mine
                     .iter()
                     .find_map(|t| self.task_tab(t).map(|t| t.id.clone())));
@@ -670,8 +678,8 @@ impl Core {
                 ok
             }
             "workspace.move" => {
-                let to = p["to"].as_u64().unwrap_or(0) as usize;
-                self.layout.move_workspace(text(p, "workspace")?, to)?;
+                self.layout
+                    .move_workspace(text(p, "workspace")?, p["before"].as_str())?;
                 self.changed();
                 ok
             }

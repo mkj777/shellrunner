@@ -361,6 +361,7 @@ impl Core {
                 .unwrap_or_default();
             for w in &mut workspaces {
                 rename(&mut w["id"], id);
+                rename(&mut w["parent"], id);
                 rename_node(&mut w["root"], id);
             }
             if let Some(tabs) = peer.state["tabs"].as_object() {
