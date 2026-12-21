@@ -32,8 +32,6 @@ pub struct Limits {
     /// Until when resets have been noticed.
     checked: f64,
     budgets: HashMap<String, Budget>,
-    /// Accounts whose values came from another computer.
-    from_others: HashSet<String>,
     /// Accounts this computer wants to fetch once the others have said that they do not.
     claims: HashSet<String>,
 }
@@ -47,7 +45,6 @@ impl Limits {
             by_account,
             checked: bus::now(),
             budgets: HashMap::new(),
-            from_others: HashSet::new(),
             claims: HashSet::new(),
         }
     }
@@ -96,7 +93,7 @@ impl Core {
         usage.fetched_at = Some(at * 1000.0);
         usage.error = None;
         usage.owner = None;
-        self.usage.from_others.remove(id);
+        usage.from_other = false;
         self.state_dirty = true;
         true
     }
@@ -258,10 +255,7 @@ impl Core {
                 let budget = self.usage.budgets.entry(account.id.clone()).or_default();
                 budget.shared(at / 1000.0);
                 let usage = self.usage.by_account.entry(account.id.clone()).or_default();
-                if usage.take(reading, at) {
-                    self.usage.from_others.insert(account.id.clone());
-                    changed = true;
-                }
+                changed |= usage.take(reading, at);
             }
         }
         if changed {
@@ -319,14 +313,12 @@ impl Core {
         for id in changed {
             self.usage.by_account.remove(&id);
             self.usage.budgets.remove(&id);
-            self.usage.from_others.remove(&id);
             self.fetch(&id, Asked::ByUser);
         }
     }
 
     fn fetched(&mut self, id: &str, result: Result<Fetched, String>) {
         let now = bus::now();
-        let from_other = self.usage.from_others.contains(id);
         let usage = self.usage.by_account.entry(id.to_string()).or_default();
         usage.loading = false;
         let mut owner = None;
@@ -338,7 +330,7 @@ impl Core {
                 usage.error = None;
                 usage.owner = fetched.owner.clone();
                 owner = fetched.owner;
-                self.usage.from_others.remove(id);
+                usage.from_other = false;
             }
             Err(e) => {
                 if e == "Too many requests" {
@@ -351,7 +343,7 @@ impl Core {
                 let recent = usage
                     .fetched_at
                     .is_some_and(|at| now * 1000.0 - at < 2000.0 * interval());
-                usage.error = (!from_other || !recent).then_some(e);
+                usage.error = (!usage.from_other || !recent).then_some(e);
             }
         }
         self.usage.store();

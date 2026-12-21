@@ -305,7 +305,8 @@ the host reads as an extra source.
 the time of the request; the answer carries the same. An account is a hash of the login's account and
 organization id (`Account.owner`), which Claude Code keeps next to the token; for Codex of the
 workspace and the user in the id token. Only values fetched with exactly that login are sent
-(`Usage.owner`). It is sent when a link comes up and after every successful request. The receiver shifts
+(`Usage.owner`). It is sent when a link comes up, when
+an account gets another login and after every successful request. The receiver shifts
 the times to its own clock and takes only what is more than 2 seconds newer. A request of another
 computer counts for the 5 minutes in the background and for the minute after a turn, not for a click.
 

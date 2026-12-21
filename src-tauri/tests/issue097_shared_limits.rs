@@ -120,6 +120,45 @@ async fn an_expired_login_shows_the_newer_limits_of_the_other_computer() {
 }
 
 #[tokio::test]
+async fn a_login_both_get_while_linked_is_announced() {
+    let (url, seen) = usage_server();
+    let n = Mutex::new(0);
+    let hosts = computers(2, |h| {
+        h.set_env("SHELLRUNNER_USAGE_URL", &url);
+        h.set_env("SHELLRUNNER_LIMITS_EVERY", "6");
+        if number(&n) == 1 {
+            login(h, ".claude", "token-a", None, NEVER);
+        } else {
+            login(h, ".claude", "token-b", None, LONG_AGO);
+        }
+    });
+    let mut a = hosts[0].connect().await;
+    let mut b = hosts[1].connect().await;
+    join(&mut b, &mut a).await;
+    until(&mut b, "a online", |s| s["peers"][0]["online"] == true).await;
+
+    login(
+        &hosts[0],
+        ".claude",
+        "token-a",
+        Some("secret-account"),
+        NEVER,
+    );
+    login(
+        &hosts[1],
+        ".claude",
+        "token-b",
+        Some("secret-account"),
+        LONG_AGO,
+    );
+    until(&mut b, "the limits of a at b", |s| {
+        s["usage"][".claude"]["fiveHour"]["utilization"].is_number()
+    })
+    .await;
+    assert_eq!(by(&seen, "token-b"), 0);
+}
+
+#[tokio::test]
 async fn one_computer_fetches_per_interval_and_each_does_when_alone() {
     const EVERY: f64 = 6.0;
     let (url, seen) = usage_server();

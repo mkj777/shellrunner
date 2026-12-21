@@ -41,6 +41,8 @@ pub struct Usage {
     /// The login the values were fetched with, if that is certain.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub from_other: bool,
 }
 
 /// The limits of one login as the computers of a group give them to each other.
@@ -77,6 +79,7 @@ impl Usage {
     pub fn as_of(&self, now: f64) -> Usage {
         let mut usage = self.clone();
         usage.owner = None;
+        usage.from_other = false;
         for window in [
             &mut usage.five_hour,
             &mut usage.seven_day,
@@ -121,6 +124,7 @@ impl Usage {
         self.plan = reading.plan.clone();
         self.fetched_at = Some(at);
         self.owner = Some(reading.account.clone());
+        self.from_other = true;
         self.error = None;
         true
     }
@@ -337,6 +341,9 @@ mod tests {
         assert!(u.take(&reading("a", 20.0), 160_000.0));
         assert_eq!(used(&u), Some(20.0));
         assert_eq!((u.fetched_at, &u.error), (Some(160_000.0), &None));
+        let stored = serde_json::to_string(&u).unwrap();
+        assert!(serde_json::from_str::<Usage>(&stored).unwrap().from_other);
+        assert!(!u.as_of(0.0).from_other, "never shown");
         assert!(u.reading("a").is_some());
         assert!(u.reading("b").is_none(), "values of another login");
         assert!(u.as_of(0.0).owner.is_none(), "never shown");

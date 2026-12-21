@@ -540,6 +540,13 @@ impl Core {
             || found.iter().zip(&self.accounts).any(|(a, b)| {
                 a.id != b.id || a.subscription != b.subscription || a.owner != b.owner
             });
+        let logged_in = found.iter().any(|a| {
+            a.owner.is_some()
+                && !self
+                    .accounts
+                    .iter()
+                    .any(|b| b.id == a.id && b.owner == a.owner)
+        });
         if changed {
             let new: Vec<String> = found
                 .iter()
@@ -553,6 +560,9 @@ impl Core {
             }
         }
         self.forget_other_logins();
+        if logged_in {
+            self.sync_limits(self.online_links());
+        }
     }
 
     /// Sets up accounts that appeared since the start and retries folders that were in use.
