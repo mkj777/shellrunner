@@ -41,13 +41,22 @@ async fn terminal(h: &Host, c: &mut Client, name: &str) -> (u64, u64) {
     (shell_pid(c, &tab).await, child)
 }
 
+async fn lowered(own: i32, pids: &[u64]) {
+    let all = || pids.iter().all(|pid| nice(*pid) == own.max(10));
+    assert!(
+        eventually(20, all).await,
+        "the test has {own}, shell and child have {:?}",
+        pids.iter().map(|pid| nice(*pid)).collect::<Vec<_>>()
+    );
+}
+
 #[tokio::test]
 async fn terminals_run_with_a_lower_priority_and_the_host_does_not() {
     let own = nice(u64::from(std::process::id()));
     let h = Host::start();
     let mut c = h.connect().await;
-    let (_, child) = terminal(&h, &mut c, "limited").await;
-    assert!(eventually(20, || nice(child) == own.max(10)).await);
+    let (shell, child) = terminal(&h, &mut c, "limited").await;
+    lowered(own, &[shell, child]).await;
     let status = c.request("background.status", json!({})).await.unwrap();
     for part in ["host", "keeper"] {
         assert_eq!(nice(status[part]["pid"].as_u64().unwrap()), own, "{part}");
@@ -62,7 +71,5 @@ async fn terminals_run_with_a_lower_priority_and_the_host_does_not() {
     c.request("settings.set", json!({"cpuLimit": true}))
         .await
         .unwrap();
-    for pid in [shell, child] {
-        assert!(eventually(20, || nice(pid) == own.max(10)).await);
-    }
+    lowered(own, &[shell, child]).await;
 }
