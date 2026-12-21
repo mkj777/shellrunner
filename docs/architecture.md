@@ -430,14 +430,14 @@ Debug builds take these variables for tests: `SHELLRUNNER_DATA`, `SHELLRUNNER_HO
 `.github/workflows/claude-review.yml` reviews a pull request once, with the official
 `anthropics/claude-code-action` (pinned by SHA). It needs nothing else of this repository and can be
 copied to another one as it is. Agents open their pull request as a draft; marking it ready for
-review starts the job `review` (`claude-opus-5-5`, effort `medium`). It is skipped when a review of
+review starts the job `review` (`claude-opus-5-6`, effort `medium`). It is skipped when a review of
 the bot with the marker `<!-- claude-review -->` exists already, for pull requests from forks and of
 bots, and without the secret `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`). The model reads the
 repository and runs `git diff`, `git log` and `git show`; a fixed step publishes its findings as
 inline comments and one short summary (in the review body when GitHub rejects a line), without
 signature. Findings never make the job red; only a review that could not run does.
 
-With findings, the job `fix` runs once (`claude-sonnet-5-5`, effort `medium`) on the reviewed
+With findings, the job `fix` runs once (`claude-sonnet-5-6`, effort `medium`) on the reviewed
 commit, without `FIXER_TOKEN` and without stored credentials, lets the model edit files and hands
 on only its changes as a patch (data, at most about 500 KB). Only if the fixer finished, the step
 `Patch` runs `.github/scripts/fixer-patch.sh` (checked against a hash taken before the model ran):
