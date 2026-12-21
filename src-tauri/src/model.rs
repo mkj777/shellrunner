@@ -145,6 +145,7 @@ pub struct Layout {
     pub workspaces: Vec<Workspace>,
     pub detached: Vec<String>,
     pub tabs: BTreeMap<String, Tab>,
+    starters_recalled: bool,
     next: u64,
     run: String,
 }
@@ -418,6 +419,22 @@ impl Layout {
                 self.workspaces.remove(i);
             }
         }
+    }
+
+    /// Fills in who opened the workspaces of a layout from before `starter`, once: later a `None`
+    /// means the user's own workspace, whichever tab is first in it. Says whether it did.
+    pub fn recall_starters(&mut self, starter_of: impl Fn(&str) -> Option<String>) -> bool {
+        if self.starters_recalled {
+            return false;
+        }
+        self.starters_recalled = true;
+        for w in &mut self.workspaces {
+            if w.starter.is_none() {
+                let first = w.root.panes().first().and_then(|p| p.1.first().cloned());
+                w.starter = first.and_then(|t| starter_of(&t));
+            }
+        }
+        true
     }
 
     /// Removes a tab; what its agent opened goes to the agent that opened it, if there is one.
@@ -723,6 +740,26 @@ mod tests {
         l.gather();
         assert_eq!(l.workspaces.len(), 6);
         assert_eq!(l.parents().len(), 1, "only `two` hangs on the circle");
+    }
+
+    #[test]
+    fn starters_are_recalled_only_once() {
+        let (l, made) = family();
+        let mut old = serde_json::to_value(&l).unwrap();
+        old.as_object_mut().unwrap().remove("starters_recalled");
+        for w in old["workspaces"].as_array_mut().unwrap() {
+            w.as_object_mut().unwrap().remove("starter");
+        }
+        let mut l: Layout = serde_json::from_value(old).unwrap();
+        let lead = made["lead"].1.clone();
+        let starter_of = |tab: &str| (tab == made["one"].1).then(|| lead.clone());
+        assert!(l.recall_starters(starter_of));
+        assert_eq!(l.parents()[&made["one"].0], made["lead"].0);
+
+        l.workspace_mut(&made["one"].0).unwrap().starter = None;
+        let mut l: Layout = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
+        assert!(!l.recall_starters(starter_of));
+        assert!(l.parents().is_empty());
     }
 
     #[test]
