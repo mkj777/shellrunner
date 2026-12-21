@@ -81,8 +81,9 @@ reject() {
 reject "space in name under .github" 'echo x > ".github/a b.yml"'
 reject "double quote in name under .github" 'echo x > ".github/x\"y.yml"'
 reject "non-ASCII name under .github" 'echo x > ".github/ä.yml"'
-reject "newline in name under .github" 'echo x > $".github/a\nb.yml"'
-reject "directory with a newline under .github" 'mkdir -p ".github/d" && echo x > $".github/d/a\nb"'
+reject "newline in name under .github" 'echo x > ".github/a$(printf "\nb.yml")"'
+check "the name really holds a newline" '[ "$(find "$T/fixer/.github" -name "a*" -print0 | tr -dc "\n" | wc -c)" -eq 1 ]'
+reject "directory with a newline under .github" 'mkdir -p ".github/d" && echo x > ".github/d/a$(printf "\nb")"'
 reject "upper-case .GITHUB" 'mkdir .GITHUB && echo x > .GITHUB/w.yml'
 reject ".claude settings" 'mkdir .claude && echo x > .claude/settings.json'
 reject "nested CLAUDE.md" 'mkdir -p docs && echo x > docs/CLAUDE.md'
@@ -168,6 +169,9 @@ out=$(patch_run success)
 check "git config written by the fixer runs nothing" '[ -z "$(ls "$T" | grep PWNED_ || true)" ]'
 check "the patch holds the change" 'base64 -d <<< "$out" | grep -q "^+changed"'
 check "the patch leaves out .github and CLAUDE.md" '! base64 -d <<< "$out" | grep -q -i -e "^diff --git a/.github" -e "claude.md"'
+(cd "$T/evil" && git add -A) > /dev/null 2>&1
+check "control: a plain git add in the same checkout runs the filter" '[ -e "$T/PWNED_CLEAN" ]'
+rm -f "$T"/PWNED_*
 out=$(patch_run failure)
 check "no patch from an unfinished fixer" '[ -z "$out" ]'
 
