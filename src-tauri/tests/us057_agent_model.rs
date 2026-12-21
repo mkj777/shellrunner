@@ -284,6 +284,8 @@ async fn an_opened_agent_stays_with_its_session_over_names_and_restarts() {
     h.kill();
     let file = h.data().join("state-dev").join("layout.json");
     let mut layout: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let old = layout.as_object_mut().unwrap();
+    assert_eq!(old.remove("starters_recalled"), Some(json!(true)));
     for w in layout["workspaces"].as_array_mut().unwrap() {
         w.as_object_mut().unwrap().remove("starter");
     }
