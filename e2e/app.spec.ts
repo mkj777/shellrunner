@@ -94,6 +94,32 @@ test("limits of every account show with a weekly forecast", async () => {
   }).toPass();
 });
 
+test("every corner resizes the window, and the maximized one closes in its corner", async () => {
+  const at = (side: "left" | "right", edge: "top" | "bottom", inset: number) =>
+    page().evaluate(
+      ([side, edge, inset]) => {
+        const hit = document.elementFromPoint(side === "left" ? inset : innerWidth - 1 - inset, edge === "top" ? inset : innerHeight - 1 - inset);
+        return hit?.closest("[data-resize]")?.getAttribute("data-resize") ?? hit?.closest("button")?.getAttribute("aria-label");
+      },
+      [side, edge, inset] as const,
+    );
+  await page().mouse.move(600, 300);
+  await expect(page().locator("[data-limits]")).toBeVisible();
+  expect(await at("left", "top", 6)).toBe("NorthWest");
+  expect(await at("right", "top", 6)).toBe("NorthEast");
+  expect(await at("left", "bottom", 6)).toBe("SouthWest");
+  expect(await at("right", "bottom", 6)).toBe("SouthEast");
+  expect(await at("right", "top", 14)).toBe("Close window");
+  expect(app.dragCorners()).toEqual({ NorthWest: "60,60", NorthEast: "60,60", SouthEast: "60,60", SouthWest: "60,60" });
+
+  await page().getByRole("button", { name: "Maximize" }).click();
+  await expect(page().locator("#app")).toHaveClass(/maximized/);
+  await expect(page().locator("[data-resize]")).toHaveCount(0);
+  expect(await at("right", "top", 0)).toBe("Close window");
+  await page().getByRole("button", { name: "Maximize" }).click();
+  await expect(page().locator("#app")).not.toHaveClass(/maximized/);
+});
+
 test("a limit that is nearly reached shows while the limits are closed", async () => {
   const peak = accounts().first().locator("[data-peak]");
   const used = (pct: number) =>

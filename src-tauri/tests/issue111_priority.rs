@@ -76,25 +76,47 @@ async fn terminals_run_with_a_lower_priority_and_the_host_does_not() {
 
 #[test]
 fn diagnosis() {
-    let mut child = Command::new("/bin/sleep").arg("60").spawn().unwrap();
-    let pid = child.id();
+    use std::os::unix::process::CommandExt;
     let mut said = Vec::new();
-    unsafe {
-        let before = libc::getpriority(libc::PRIO_PROCESS as _, pid as _);
-        let code = libc::setpriority(libc::PRIO_PROCESS as _, pid as _, 10);
-        let error = std::io::Error::last_os_error();
-        let after = libc::getpriority(libc::PRIO_PROCESS as _, pid as _);
-        said.push(format!("libc {before} {code} {error} {after} ps {}", nice(pid.into())));
-    }
-    for line in [
-        format!("renice 10 -p {pid}; ps -o pid,ppid,uid,ruid,nice,pri,comm -p {pid}"),
-        "nice -n 20 /bin/sh -c 'ps -o nice= -p $$'".to_string(),
-        "id; ps -axo pid,ppid,uid,nice,comm | grep -v ' 0 0 ' | grep -iE 'runner|bash|zsh|cargo' | head -20".to_string(),
+    for (name, wait, forked) in [
+        ("spawn", 0, false),
+        ("fork", 0, true),
+        ("fork", 1, true),
+        ("fork", 5, true),
+        ("fork", 50, true),
     ] {
-        let out = Command::new("/bin/sh").args(["-c", &line]).output().unwrap();
-        said.push(format!("{line}: {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)));
+        for program in ["/bin/zsh", "/bin/sleep"] {
+            let mut cmd = Command::new(program);
+            if program == "/bin/zsh" {
+                cmd.args(["-c", "sleep 5; true"]);
+            } else {
+                cmd.arg("5");
+            }
+            if forked {
+                unsafe {
+                    cmd.pre_exec(|| {
+                        libc::setsid();
+                        Ok(())
+                    })
+                };
+            }
+            let mut child = cmd.spawn().unwrap();
+            let pid = child.id();
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+            let (code, at_once) = unsafe {
+                (
+                    libc::setpriority(libc::PRIO_PROCESS as _, pid as _, 10),
+                    libc::getpriority(libc::PRIO_PROCESS as _, pid as _),
+                )
+            };
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            said.push(format!(
+                "{name} {program} after {wait} ms: code {code}, at once {at_once}, later {}",
+                nice(pid.into())
+            ));
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
-    let _ = child.kill();
-    let _ = child.wait();
     panic!("DIAG\n{}\nENDDIAG", said.join("\n"));
 }
