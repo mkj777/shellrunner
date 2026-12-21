@@ -10,14 +10,21 @@ import time
 first, second, work, *again = sys.argv[1:]
 
 
+PATIENCE = 120
+
+
 def computer(endpoint):
-    connection = socket.socket(socket.AF_UNIX)
-    for _ in range(100):
+    deadline = time.monotonic() + PATIENCE
+    while True:
+        connection = socket.socket(socket.AF_UNIX)
         try:
             connection.connect(endpoint)
             break
-        except OSError:
-            time.sleep(0.1)
+        except OSError as error:
+            connection.close()
+            if time.monotonic() > deadline:
+                sys.exit(f"invite.py: no host at {endpoint} after {PATIENCE} s: {error}")
+            time.sleep(0.2)
     numbers = iter(range(1, 1000))
 
     def request(method, params):
@@ -42,8 +49,9 @@ host, studio = computer(first), computer(second)
 if not again:
     host("workspace.create", {"name": "api"})
     studio("group.join", {"code": host("group.invite", {})["code"]})
-    for _ in range(100):
-        if host("state", {})["members"]:
-            break
-        time.sleep(0.1)
+    deadline = time.monotonic() + PATIENCE
+    while not host("state", {})["members"]:
+        if time.monotonic() > deadline:
+            sys.exit(f"invite.py: studio did not join within {PATIENCE} s")
+        time.sleep(0.2)
 print(host("group.invite", {})["url"])

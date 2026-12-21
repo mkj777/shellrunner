@@ -201,7 +201,8 @@ async fn an_agent_hands_in_with_its_pull_request_or_asks() {
     assert_eq!(t["pull_request"]["number"], 7);
     assert_eq!(t["result"]["summary"], "Mails can be snoozed.");
     assert_eq!(t["result"]["decided"], "Tomorrow means 8:00.");
-    assert!(finish("Again.").contains("no open task"));
+    let again = finish("Again.");
+    assert!(again.contains("no open task"), "{again}");
 
     let asking = handed_out_with(
         &h,
