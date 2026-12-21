@@ -12,6 +12,7 @@ fi
 objects="$PWD/.git/objects"
 
 # Nothing of the model's .git is used but its objects: a fresh repository gets the reviewed commit and reads the objects as an alternate.
+for v in $(compgen -e); do case $v in GIT_*) unset "$v" ;; esac; done
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1
 work=$PWD
 fresh=$(mktemp -d)

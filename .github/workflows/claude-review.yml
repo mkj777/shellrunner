@@ -199,6 +199,7 @@ jobs:
           OUTCOME: ${{ steps.fix.outcome }}
           RESULT: ${{ steps.fix.outputs.structured_output }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SECRET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           [ "$(cat "$RUNNER_TEMP"/scripts/*.sh | /usr/bin/sha256sum | cut -d' ' -f1)" = "$SUM" ] || { echo "::error::The staged scripts changed while the fixer ran."; exit 1; }
           patch=$(bash "$RUNNER_TEMP/scripts/fixer-patch.sh")
