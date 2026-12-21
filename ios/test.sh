@@ -43,6 +43,53 @@ project="-project Shellrunner.xcodeproj -scheme Shellrunner"
 # shellcheck disable=SC2086
 xcodebuild build-for-testing $project -destination 'generic/platform=iOS Simulator' -quiet
 
+unset SHELLRUNNER_PANE SHELLRUNNER_BUS CLAUDE_CONFIG_DIR CODEX_HOME SHELLRUNNER_DATA SHELLRUNNER_HOME
+export SHELLRUNNER_NO_PROFILE=1 SHELLRUNNER_TRUST_CLAIMED=1
+export SHELLRUNNER_USAGE_URL=http://127.0.0.1:1/ SHELLRUNNER_CODEX_USAGE_URL=http://127.0.0.1:1/
+# Runs the host program for one test's group: its own computer, or studio, the second computer the app can choose.
+as() {
+  case $1 in a) mine=47616 theirs=47699 ;; *) mine=47618 theirs=47697 ;; esac
+  folder="$root/$1"
+  if [ "$2" = studio ]; then folder="$root/$1/studio" swap=$mine mine=$theirs theirs=$swap; fi
+  role=$2
+  shift 2
+  (
+    [ "$role" != studio ] || export COMPUTERNAME=studio
+    export SHELLRUNNER_DATA="$folder/data" SHELLRUNNER_HOME="$folder/home"
+    export SHELLRUNNER_REMOTE_BIND=127.0.0.1:$mine SHELLRUNNER_PEERS=127.0.0.1:$theirs
+    exec "$host" "$@"
+  )
+}
+pids=
+start_group() {
+  mkdir -p "$root/$1/data" "$root/$1/work" "$root/$1/studio/data" "$root/$1/studio/home"
+  cp -R "$root/home" "$root/$1/home"
+  as "$1" host host >"$out/host-$1.log" 2>&1 &
+  pids="$pids $!"
+  as "$1" studio host >"$out/studio-$1.log" 2>&1 &
+  pids="$pids $!"
+  invite "$1"
+}
+# Prints the link of a new invitation into the group; with "again" the group already exists.
+invite() {
+  python3 -I invite.py "$(as "$1" host endpoint)" "$(as "$1" studio endpoint)" "$root/$1/work" ${2:+"$2"} || {
+    ps -Ao pid,stat,etime,command | grep "[s]hellrunner" >&2
+    ls -l "$(as "$1" host endpoint)" "$(as "$1" studio endpoint)" >&2 || true
+    exit 1
+  }
+}
+stop_hosts() {
+  for group in a b; do
+    as $group host quit
+    as $group studio quit
+  done >/dev/null 2>&1 || true
+  [ -z "$pids" ] || kill $pids 2>/dev/null || true
+}
+trap 'stop_sampler; stop_hosts; rm -rf "$root"' EXIT
+step "starting the hosts"
+start_group a >/dev/null
+start_group b >/dev/null
+
 # A new iPhone simulator on the newest runtime the SDK runs, unless IOS_DEVICE names one.
 own=
 forget_device() {
@@ -72,7 +119,7 @@ for runtime in reversed(runtimes):
   # shellcheck disable=SC2086
   device=$(xcrun simctl create shellrunner-ui-test $pick)
   own=1
-  trap 'stop_sampler; forget_device' EXIT
+  trap 'stop_sampler; stop_hosts; forget_device; rm -rf "$root"' EXIT
   step "made simulator $device ($pick)"
 fi
 step "booting the simulator"
@@ -81,37 +128,11 @@ xcrun simctl bootstatus "$device" >/dev/null
 step "the simulator is up, load $(load1) on $cpus processors, $(($(sysctl -n hw.memsize) / 1073741824)) GB memory"
 target="$project -destination id=$device"
 
-unset SHELLRUNNER_PANE SHELLRUNNER_BUS CLAUDE_CONFIG_DIR CODEX_HOME
-export SHELLRUNNER_DATA="$root/data" SHELLRUNNER_HOME="$root/home" SHELLRUNNER_NO_PROFILE=1 SHELLRUNNER_TRUST_CLAIMED=1
-export SHELLRUNNER_REMOTE_BIND=127.0.0.1:47616 SHELLRUNNER_PEERS=127.0.0.1:47699 SHELLRUNNER_USAGE_URL=http://127.0.0.1:1/
-export SHELLRUNNER_CODEX_USAGE_URL=http://127.0.0.1:1/
-# A second computer in the group, so the app has one to choose.
-studio() {
-  COMPUTERNAME=studio SHELLRUNNER_DATA="$root/studio/data" SHELLRUNNER_HOME="$root/studio/home" \
-    SHELLRUNNER_REMOTE_BIND=127.0.0.1:47699 SHELLRUNNER_PEERS=127.0.0.1:47616 "$host" "$@"
-}
-pid=
-second=
-start_hosts() {
-  rm -rf "$root/data" "$root/studio" "$root/work"
-  mkdir -p "$root/data" "$root/work" "$root/studio/data" "$root/studio/home"
-  "$host" host >"$out/host.log" 2>&1 &
-  pid=$!
-  studio host >"$out/studio.log" 2>&1 &
-  second=$!
-}
-stop_hosts() {
-  "$host" quit >/dev/null 2>&1 || true
-  studio quit >/dev/null 2>&1 || true
-  kill $pid $second 2>/dev/null || true
-  [ -z "$pid" ] || wait $pid $second 2>/dev/null || true
-}
 trap 'stop_sampler; stop_hosts; forget_device; rm -rf "$root"' EXIT
 
 for test in testFromTheFirstStartToLeaving testTheLargestTextSize; do
-  stop_hosts
-  start_hosts
-  invite=$(python3 -I invite.py "$("$host" endpoint)" "$(studio endpoint)" "$root/work")
+  case $test in testFromTheFirstStartToLeaving) group=a ;; *) group=b ;; esac
+  invite=$(invite $group again)
   xcrun simctl uninstall "$device" dev.shellrunner.ios >/dev/null 2>&1 || true
   result="$out/$test.xcresult"
   rm -rf "$result"
@@ -119,7 +140,7 @@ for test in testFromTheFirstStartToLeaving testTheLargestTextSize; do
   limit=$(($(left) - 30))
   [ $limit -gt 60 ] || { echo "ios/test.sh: no time left for $test" >&2; exit 1; }
   step "running $test, at most $limit s"
-  TEST_RUNNER_PAIR_URL="$invite" TEST_RUNNER_WORK="$root/work" \
+  TEST_RUNNER_PAIR_URL="$invite" TEST_RUNNER_WORK="$root/$group/work" \
     xcodebuild test-without-building $target -only-testing "ShellrunnerUITests/FlowTests/$test" \
       -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 480 \
       -maximum-test-execution-time-allowance 480 -resultBundlePath "$result" >"$log" 2>&1 &
@@ -137,7 +158,7 @@ for test in testFromTheFirstStartToLeaving testTheLargestTextSize; do
     xcrun xcresulttool get test-results summary --path "$result" || tail -n 40 "$log"
     xcrun simctl spawn "$device" log show --last 5m --predicate 'process == "Shellrunner"' --style compact \
       >"$out/app.log" 2>&1 || true
-    tail -n 30 "$out/host.log" "$out/studio.log"
+    tail -n 30 "$out/host-$group.log" "$out/studio-$group.log"
     exit 1
   fi
   if [ -n "${KEEP_SHOTS:-}" ]; then
