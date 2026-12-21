@@ -69,7 +69,7 @@ fetch() {
   curl -fsSL --retry 3 -o "$new/archive" "$3" || die "could not download $1 $2 from $3"
   [ "$(sha256 "$new/archive")" = "$4" ] || die "the checksum of $3 is wrong"
   case "$3" in
-    *.zip) need unzip "it unpacks $1"; unzip -q "$new/archive" -d "$new" ;;
+    *.zip) "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$new/archive" -C "$new" ;;
     *) need tar "it unpacks $1"; tar -xzf "$new/archive" -C "$new" ;;
   esac || die "could not unpack $1 $2"
   mv -f "$(find "$new" -type f -name "$exe" | head -n 1)" "$tool" || die "$1 $2 is not in its archive"
