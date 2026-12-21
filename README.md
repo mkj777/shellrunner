@@ -53,14 +53,13 @@ pnpm tauri dev
 
 A development build runs next to an installed shellrunner: it has its own data, session host, port and window data, and leaves your accounts' hooks to the installed app. You can develop inside the installed app.
 
-Checks:
+Checks, the same command as in CI (on Windows in Git Bash):
 
-```powershell
-pnpm typecheck
-cargo fmt --check --manifest-path src-tauri/Cargo.toml
-cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-cargo test --manifest-path src-tauri/Cargo.toml
+```bash
+scripts/check.sh
 ```
+
+The Rust integration tests: `cargo test --manifest-path src-tauri/Cargo.toml`.
 
 The e2e tests (`pnpm e2e`) open shellrunner windows and run in CI; `SHELLRUNNER_E2E=1` runs them locally.
 
