@@ -126,7 +126,7 @@ export const shots = {
     await page.mouse.move(to.x + 60, to.y + 4, { steps: 8 });
   },
   settings: async (page) => {
-    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByRole("dialog").waitFor();
   },
 };

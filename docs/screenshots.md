@@ -34,7 +34,7 @@ export default function change(data) {
   data.state.workspaces.push(data.ws("wb", "Translate the menu", { busy: true }));
   data.shots = {
     menu: async (page) => {
-      await page.getByRole("button", { name: "Settings" }).click();
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
     },
   };
 }
