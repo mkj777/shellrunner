@@ -7,7 +7,7 @@ window and touches neither an installed or running shellrunner nor its data.
 ```bash
 pnpm install --frozen-lockfile
 pnpm exec playwright install chromium-headless-shell   # once per Playwright version
-pnpm shots                                             # window, drag, settings, tasks
+pnpm shots                                             # window, drag, settings
 pnpm shots --ref origin/main --prefix before-          # the same pictures of another commit
 ```
 
@@ -40,13 +40,13 @@ export default function change(data) {
 }
 ```
 
-- `state`: what the host sends, typed as `State` in `src/domain/types.ts`. `ws`, `account`, `usage` and `task` build its parts.
+- `state`: what the host sends, typed as `State` in `src/domain/types.ts`. `ws`, `account` and `usage` build its parts.
 - `place`: what the window remembers, such as the active workspace and the width of the sidebar.
 - `screens`: the text of each terminal by tab id (`p` and the workspace id), with ANSI colors; `*` is for all others.
 - `answers`: answers of the host by method.
 - `shots`: one picture per entry. Its function gets the Playwright page and brings the window there; `null` leaves it as it opens.
 
-In the page, `window.__state({ tasks: [...] })` sends a changed part of `state` as the host does, and
+In the page, `window.__state({ accounts: [...] })` sends a changed part of `state` as the host does, and
 `window.__sent` holds what the app sent to the host.
 
 Animations stand still, browser tabs stay empty (they are native windows of Tauri), and the window looks like

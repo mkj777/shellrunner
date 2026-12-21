@@ -38,8 +38,6 @@ const theirs = [build, ws("@mac/w2", "Check the build", { by: build, busy: true 
 export const account = (id, name, extra = {}) => ({ id, name, kind: "claude", isDefault: false, subscription: "max", hidden: false, takesOver: true, forecast: null, ...extra });
 export const usage = (five, seven) => ({ fiveHour: { utilization: five, resetsAt: inHours(2.4) }, sevenDay: { utilization: seven, resetsAt: inHours(70) }, monthly: null, plan: null, fetchedAt: Date.now() - 30_000, error: null, loading: false });
 
-export const task = (id, title, state, extra = {}) => ({ id, title, project: "example-app", state, model: "opus", effort: "medium", question: null, result: null, link: null, tab: null, conversation: false, note: null, error: null, changed: now, ...extra });
-
 export const state = {
   workspaces,
   tabs,
@@ -130,13 +128,5 @@ export const shots = {
   settings: async (page) => {
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("dialog").waitFor();
-  },
-  tasks: async (page) => {
-    const tasks = [
-      task("t1", "Smaller icons", "needs you", { question: { text: "Keep the old icons for printed pages?", options: ["Keep", "Replace"], kind: "choice" } }),
-      task("t2", "Translate the menu", "working"),
-      task("t3", "Sort the imports", "done", { result: { summary: "All imports are sorted.", decided: "", verified: "Build and tests pass." } }),
-    ];
-    await page.evaluate((tasks) => window.__state({ tasks }), tasks);
   },
 };
