@@ -617,6 +617,7 @@ impl Core {
     }
 
     fn changed(&mut self) {
+        self.layout.gather();
         self.state_dirty = true;
         self.save_at
             .get_or_insert_with(|| Instant::now() + Duration::from_millis(300));

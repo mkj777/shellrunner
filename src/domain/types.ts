@@ -88,8 +88,10 @@ export interface Workspace {
   repos?: string[];
   /** When someone or an agent last worked in it, in seconds. */
   used?: number | null;
-  /** The workspace of the agent that started it, if an agent did. */
+  /** The name of the workspace of the agent that started it, if an agent did. */
   startedBy?: string | null;
+  /** The id of that workspace while it is open; it is on the same computer. */
+  parent?: string | null;
   peer?: string;
   /** The task whose agent runs in it; such a workspace is not listed with the others. */
   task?: string | null;

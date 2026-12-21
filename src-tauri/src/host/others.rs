@@ -728,6 +728,10 @@ impl Core {
         if let Some(t) = self.layout.tabs.get_mut(&tab) {
             t.started_by = Some(from.clone());
         }
+        if let Some(ws) = created["workspace"].as_str() {
+            self.layout.workspace_mut(ws)?.starter = Some(message.from.clone());
+        }
+        self.changed();
         self.save();
         if let Some(id) = &task {
             message.text.push_str(&self.task_rules(id));
