@@ -4,4 +4,4 @@ Closed, the limits in the sidebar show every account that is not hidden, not onl
 
 Why: the user wants to see all accounts at a glance, and the right side was too full to read.
 
-Replaces the closed view that listed only accounts at 85 % or more or about to run out, and amber for a limit that is reached later than in a day.
+Replaces the closed view that listed only accounts at 85 % or more or about to run out, and amber for a limit that is reached later than in a day. It also replaces the line of 2026-12-07 in the archive that allowed no error text under the cards (tooltip only): the error of a failed fetch now stands under the bars. Its rule that every account refreshes every 5 minutes stays.
