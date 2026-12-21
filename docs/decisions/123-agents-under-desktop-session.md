@@ -8,6 +8,6 @@ Why: the list showed nothing new. Result and review are in the pull request, and
 
 An agent that needs the user shows the red number in its row until the user has answered, and the user answers in its terminal. The tools for tasks (`start_task`, `tasks`, `answer_task` and so on) stay as they are.
 
-"Make workspace" and "Open conversation" go with the list: the agent is a workspace already, and a closed conversation can be opened with `claude --resume` in its folder.
+"Make workspace" goes with the list: the agent is a workspace already, and pinning it keeps it from closing with its task. Closed agents, also those of `start_agent`, get no new view: `tasks` names them and why a worktree stayed, and the user tells Claude to open a conversation again (`open_task`), which then is a normal row in the sidebar.
 
 Replaces the line of 2026-12-20 on the group for tasks in the archive, and in the one on the welcome screen only that a question is answered in the sidebar.

@@ -29,6 +29,19 @@ pub struct Agent {
     pub transcript: Option<String>,
 }
 
+/// The git worktree that was made for an agent.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct OwnTree {
+    /// The main checkout of its repository.
+    pub repo: String,
+    pub path: String,
+    /// The branch it started on.
+    pub branch: String,
+    /// When the agent started, in seconds.
+    pub at: f64,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
 pub struct Tab {
@@ -43,6 +56,8 @@ pub struct Tab {
     pub used: Option<f64>,
     /// The workspace of the agent that started this one with `start_agent`.
     pub started_by: Option<String>,
+    /// The worktree `start_agent` made for its agent; one made for a task is noted there.
+    pub own_tree: Option<OwnTree>,
 }
 
 impl Tab {
@@ -198,7 +213,7 @@ pub fn folder_name(path: &str, home: &str) -> String {
 
 impl Workspace {
     /// Whether the Claude desktop app opened it, on this or another computer.
-    pub fn from_desktop(&self) -> bool {
+    pub fn by_desktop_app(&self) -> bool {
         let starter = self.starter.as_deref().unwrap_or("");
         starter.rsplit('/').next() == Some(DESKTOP)
     }
@@ -574,7 +589,7 @@ impl Layout {
     pub fn gather(&mut self) {
         let parents = self.parents();
         self.workspaces
-            .sort_by_key(|w| (w.from_desktop(), !w.pinned));
+            .sort_by_key(|w| (w.by_desktop_app(), !w.pinned));
         let mut left = std::mem::take(&mut self.workspaces);
         let mut open: Vec<Option<String>> = vec![None];
         while let Some(up) = open.last() {
@@ -766,8 +781,8 @@ mod tests {
         let mut l: Layout = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
         l.gather();
         assert_eq!(names(&l), order);
-        assert!(l.workspace(&made["own"].0).unwrap().from_desktop());
-        assert!(!l.workspace(&made["one"].0).unwrap().from_desktop());
+        assert!(l.workspace(&made["own"].0).unwrap().by_desktop_app());
+        assert!(!l.workspace(&made["one"].0).unwrap().by_desktop_app());
     }
 
     #[test]
