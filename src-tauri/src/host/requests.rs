@@ -177,6 +177,9 @@ impl Core {
         if !remote && method == "recent.list" {
             return self.recent_list(client, message);
         }
+        if !remote && method == "load.get" {
+            return self.load(client, message);
+        }
         if remote && greeted && method == "peer.start" {
             return self.start_for_peer(client, message);
         }
@@ -230,6 +233,31 @@ impl Core {
         self.runtime.spawn_blocking(move || {
             let found = json!({"entries": crate::recent::existing(&recent)});
             let _ = out.send(Frame::Json(json!({"id": request["id"], "ok": found})));
+        });
+    }
+
+    /// Measures how busy the computer is, off the host's loop.
+    fn load(&self, client: u64, request: Value) {
+        let Some(out) = self.clients.get(&client).map(|c| c.out.clone()) else {
+            return;
+        };
+        let shell = |tab: &String| self.terms.get(tab)?.pty.as_ref()?.pid;
+        let workspaces = self.layout.workspaces.iter();
+        let mut terminals: Vec<(Option<String>, u32)> = workspaces
+            .flat_map(|w| {
+                let shells = self.layout.tabs_of(&w.id).into_iter();
+                shells.filter_map(|tab| Some((Some(w.id.clone()), shell(&tab)?)))
+            })
+            .collect();
+        let detached = self.layout.detached.iter().filter_map(shell);
+        terminals.extend(detached.map(|shell| (None, shell)));
+        let tabs = self.layout.tabs.values().filter(|t| t.kind == Kind::Term);
+        let mut folders: Vec<String> = tabs.map(|t| t.cwd.clone()).collect();
+        folders.push(self.start_dir());
+        self.runtime.spawn_blocking(move || {
+            let details = flag(&request["params"], "details");
+            let load = crate::load::measure(&folders, details.then_some(&terminals));
+            let _ = out.send(Frame::Json(json!({"id": request["id"], "ok": load})));
         });
     }
 
