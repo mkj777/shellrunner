@@ -433,6 +433,19 @@ fn a_full_claude_goes_on_with_codex_where_the_user_allows_it() {
 }
 
 #[test]
+fn a_claude_that_knows_no_exit_is_ended_by_ctrl_c() {
+    let mut s = full_claude(true);
+    assert_eq!(s.wait(4.0), "/exit\r");
+    assert_eq!(s.wait(22.0), "\x03\x03\x03\x03");
+    assert!(s.term().handover.is_none(), "it gives up in the end");
+
+    let mut s = full_claude(true);
+    assert_eq!(s.wait(10.0), "/exit\r\x03\x03");
+    s.put(None, "ended");
+    assert!(s.wait(3.0).contains("You take over a task"));
+}
+
+#[test]
 fn a_full_claude_stays_when_codex_may_not_take_over() {
     let mut s = full_claude(false);
     assert!(s.term().handover.is_none());

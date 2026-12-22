@@ -262,7 +262,9 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   away, and nothing is passed on to a third one.
 - **Handover:** the account the agent named, or the visible one with the lowest 5-hour use that may
   take over and is not full, Claude before Codex. The host waits until unsent input is sent or
-  cleared (30 minutes) and the turn is over, types `/exit`, then
+  cleared (30 minutes) and the turn is over, and types `/exit`. A Claude that is still there after 6 seconds
+  gets Ctrl+C twice, which needs no commands, and once more after another 6 seconds, as Claude Code first asks
+  about background work. Then the host types
   `claude --resume <id> '<prompt>'` with the other account and answers Claude Code's question about
   the session of another account, which it avoids by appending a `session-owner` record for the target account to the transcript. Before that it marks the folder as trusted for that account if the
   previous one trusts it; otherwise Claude Code's trust question stays on screen, the terminal is
@@ -336,8 +338,7 @@ US-099).
   (`Core::light_args`, written again on each resume and takeover): `enabledPlugins` false for every
   plugin of every account's `settings.json` and `skillOverrides` `off` for every folder under
   `skills/` of every account and of the project (`inventory::loaded_by_default`), except the skills
-  the task names. Without named skills `--disable-slash-commands` is added (`chosen_flags`). The file
-  holds no permission rule and no hook.
+  the task names. The file holds no permission rule and no hook. Commands such as `/exit` stay on.
 
 ## Tasks
 

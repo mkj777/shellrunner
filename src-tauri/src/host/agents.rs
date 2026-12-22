@@ -212,9 +212,6 @@ pub(super) fn chosen_flags(pane: &PaneState) -> Vec<String> {
     if let Some(tools) = pane.tools.as_deref().filter(|t| !t.is_empty()) {
         flags.extend(["--tools".into(), tools.into()]);
     }
-    if pane.profile.as_deref() == Some("lite") && pane.skills.is_empty() {
-        flags.push("--disable-slash-commands".into());
-    }
     if pane.starter.is_some() || pane.task.is_some() {
         flags.extend(["--permission-mode".into(), "auto".into()]);
     }
@@ -896,6 +893,11 @@ impl Core {
                                 until: now + DRAFT_WAIT,
                             }
                         }
+                        // Works without commands; with a question open, the next attempt ends it.
+                        0 if !codex && attempt > 0 => {
+                            term.write("\x03\x03");
+                            next(attempt, 3, 6.0)
+                        }
                         0 => {
                             if attempt > 0 {
                                 term.write("\x03");
@@ -1141,7 +1143,7 @@ fn codex_home(agent: &Agent) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_light_agent_has_the_working_tools_and_no_slash_commands() {
+    fn a_light_agent_has_the_working_tools_and_keeps_its_commands() {
         let tools = super::working_tools();
         assert!(tools.iter().all(|t| !t.contains(',')));
         for t in [
@@ -1161,11 +1163,8 @@ mod tests {
             profile: Some("lite".into()),
             ..Default::default()
         };
-        assert!(super::chosen_flags(&pane).contains(&"--disable-slash-commands".to_string()));
-        pane.skills = vec!["tdd".into()];
         assert!(!super::chosen_flags(&pane).contains(&"--disable-slash-commands".to_string()));
         let full = crate::bus::PaneState::default();
-        assert!(!super::chosen_flags(&full).contains(&"--disable-slash-commands".to_string()));
         assert!(!super::chosen_flags(&full).contains(&"--permission-mode".to_string()));
         pane.task = Some("T1".into());
         let flags = super::chosen_flags(&pane);
