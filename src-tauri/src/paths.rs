@@ -2,7 +2,17 @@ use std::path::PathBuf;
 
 const SUFFIX: &str = if cfg!(debug_assertions) { "-dev" } else { "" };
 
+#[cfg(test)]
+thread_local! {
+    /// Stands in for `SHELLRUNNER_DATA` and `SHELLRUNNER_HOME` in the test of this thread.
+    pub static TEST_ROOT: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
 fn env_dir(name: &str) -> Option<PathBuf> {
+    #[cfg(test)]
+    if let Some(root) = TEST_ROOT.with_borrow(Clone::clone) {
+        return Some(root.join(name));
+    }
     std::env::var_os(name)
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)

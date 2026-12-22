@@ -177,9 +177,24 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   settings and logins stay per account. Claude Code's own clean-up (`cleanupPeriodDays`) of any
   account removes old sessions from the shared folders.
 - **Bus** (`<data>/bus`): per terminal the session, folder, transcript, account, status, last prompt
-  and note; an inbox per terminal; events for the host. A helper that lost the variables (Codex)
-  finds its terminal through its parent processes. Codex has no hooks: the host finds it by its
-  process and reads its session id from its session files.
+  and note; an inbox per terminal; events for the host. A helper that lost the variables
+  finds its terminal through its parent processes.
+- **Codex** (`host/reports.rs`, `codex.rs`): the host finds it by its process below the shell. What it does
+  comes from the terminal itself: Codex writes `OSC 7501` (`state=idle|working|blocked|done|error`, with
+  `kind` and, for a dialog at the start, `id`), which `screen.rs` turns into `Signal::Report` for any program;
+  only a terminal with a Codex process counts, so printed text is no agent. `blocked` becomes `asking`,
+  `done`, `idle` and `error` become `idle`. While a program reports, the spinner in its title is ignored, as
+  Codex also turns it while its MCP servers start. The reports survive a restart of the host with the screens.
+  Hooks and the MCP helper are not used for this: Codex runs all sessions of an account in one background
+  process, whose variables name the terminal that started it. A tool call names its session instead
+  (`_meta.threadId`), which `codex_caller` looks up.
+  - **Its session** is the one whose latest turn (`task_started` in the session file) began within 30 seconds of the
+    report `working`, in the folder of the terminal, in any Codex account; that also tells the account. Every turn
+    is matched anew, so `/new` and `/resume` are followed. If several fit, none is taken. Sessions of `codex exec`,
+    of subagents and of the approval reviewer do not count.
+  - **A full limit** stands in the session file as the error of the ended turn (`codex_error_info`
+    `usage_limit_exceeded` and the spend limits); the status is then `limit` until the next turn.
+  - A Codex without `OSC 7501` (before 0.163) shows working by its title only, as before.
 - **OpenCode:** the setup puts a TUI plugin (`assets/opencode-tui.ts`) into
   `~/.config/opencode/plugins/shellrunner`. It runs in the terminal's own process and writes the
   session, folder, process id and state (idle, working, asking) to the bus. It stays silent without
@@ -195,7 +210,7 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   by a typed line and its hooks bring the message. Whether its input is empty is read from the
   input box on the terminal's screen, where faint and grey text is a suggestion; without such a box,
   as with an open menu, nothing is typed. Text typed and not sent keeps the line waiting. Codex gets
-  the whole message typed, by the same rule: only into its empty input box (marked `›`, between two
+  the whole message typed, as a paste because it takes an Enter right after typed text for a new line, by the same rule: only into its empty input box (marked `›`, between two
   rules), never into an approval, and not within 15 seconds of the last keystroke. The Enter after a
   typed line waits while no input box shows.
 - **Sender:** messages and tasks of `start_agent` go through the host, also on the
@@ -213,7 +228,7 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   `hand_over`, `codex_start`, `codex_result`, `agent_details`, `account_limits`,
   `control_agent`. There is no `subscribe`: nobody waits for another agent, and `agents.subscribe` and
   `peer.subscribe` answer that subscriptions are gone.
-- **Orchestration:** the `Notification` hook sets a pane to `asking` with `asks` (permission, question) and
+- **Orchestration:** the `Notification` hook, or the report of Codex, sets a pane to `asking` with `asks` (permission, question) and
   every status change carries `since`. `control_agent` goes through
   `agents.control` / `peer.control`; closing only sets `closeAsked`, the window's Close button does it.
   `start_agent` with `worktree` (`worktree.rs`) asks `origin` for its default branch, runs `git fetch origin` and then
@@ -243,8 +258,12 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   `claude --resume <id> '<prompt>'` with the other account and answers Claude Code's question about
   the session of another account, which it avoids by appending a `session-owner` record for the target account to the transcript. Before that it marks the folder as trusted for that account if the
   previous one trusts it; otherwise Claude Code's trust question stays on screen, the terminal is
-  marked as waiting and the handover goes on once the user answered. Codex gets a prompt with a
-  pointer to the transcript.
+  marked as waiting and the handover goes on once the user answered. From Claude to Codex, from Codex to
+  Claude and between Codex accounts a new conversation starts (`host/takeover.rs`): its prompt holds the first and the
+  last request, the last answer, the note, the folder and the path of the transcript. A full Codex starts it by
+  itself, like a full Claude. Codex is only ended when its input box shows and is empty: text in it, prompts in its
+  own queue and an open approval hold the handover, and `Esc` closes the notice it shows at a full limit. Messages not
+  yet typed into it go into the prompt. The task, starter and profile of the terminal stay with it.
 - **Codex tasks:** `codex_start` runs `codex exec` in the background with the task on stdin;
   `codex_result` returns the final message and new images. A job whose process is gone counts as
   finished.

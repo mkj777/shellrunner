@@ -87,6 +87,18 @@ impl Input {
         self.queue.front()
     }
 
+    /// Takes out the messages that were still to be typed.
+    pub fn undelivered(&mut self) -> Vec<String> {
+        let (wake, lines) = std::mem::take(&mut self.queue)
+            .into_iter()
+            .partition(|q| q.wake);
+        self.queue = wake;
+        Vec::from(lines)
+            .into_iter()
+            .map(|q: Queued| q.line)
+            .collect()
+    }
+
     pub fn discard(&mut self) {
         self.queue.pop_front();
     }

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, mkdirSync, rmSync, writeFileSync, realpathSync } from "node:fs";
+import { copyFileSync, readdirSync, mkdirSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { join } from "node:path";
 import { App, Computer, EXE } from "./app";
@@ -468,6 +468,46 @@ test("a terminal that rings in another workspace gets a red number", async () =>
   await page().locator(`.term[data-tab="${tab}"]`).click();
   await expect(item("Project").locator("[data-badge]")).toHaveCount(0);
   writeFileSync(stop, "");
+});
+
+test("Codex shows that it works, asks and is done like Claude", async () => {
+  // A program of that name that writes what Codex writes; each line typed into it is a state.
+  const codex = join(app.root, "codex.exe");
+  const script = join(app.root, "codex.mjs");
+  copyFileSync(process.execPath, codex);
+  writeFileSync(
+    script,
+    `const say = (state) => process.stdout.write("\\x1b]7501;state=" + state + ":app=codex\\x1b\\\\");
+say("idle");
+console.log("codex is ready");
+process.stdin.on("data", (line) => String(line).trim().split(" ").forEach((state, i) => setTimeout(say, i * 4000, state)));
+`,
+  );
+  const tab = await newWorkspace();
+  const name = "Draw the icon";
+  const { id } = (await app.state()).workspaces.find((w: any) => JSON.stringify(w.root).includes(`"${tab}"`));
+  await app.call("workspace.rename", { workspace: id, name });
+  await app.expectScreen(tab, ">");
+  await app.type(`& '${codex}' '${script}'`);
+  await app.expectScreen(tab, "codex is ready");
+  await expect.poll(async () => (await app.state()).tabs[tab].agent, { timeout: 15_000 }).toBe("codex");
+  const working = item(name).locator("[data-sweep]");
+  const badge = item(name).locator("[data-badge]");
+  await app.type("working blocked:kind=permission");
+  await expect(working).toBeVisible({ timeout: 10_000 });
+  await item("Project").click();
+  await expect(badge).toHaveText("1", { timeout: 10_000 });
+  await expect.poll(async () => (await app.state()).tabs[tab].status).toBe("asking");
+  await item(name).click();
+  await expect(badge).toHaveCount(0);
+  await page().locator(`.term[data-tab="${tab}"]`).click();
+  await expect.poll(() => app.focused()).toBe(tab);
+  await app.type("working done");
+  await expect.poll(async () => (await app.state()).tabs[tab].status, { timeout: 10_000 }).toBe("working");
+  await item("Project").click();
+  await expect(badge).toHaveText("1", { timeout: 10_000 });
+  await expect(working).toHaveCount(0);
+  await app.call("workspace.close", { workspace: id });
 });
 
 test("accounts can be renamed, hidden and added", async () => {

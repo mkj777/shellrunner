@@ -76,6 +76,14 @@ pub(super) fn account_of(dir: Option<&str>) -> String {
         .to_string()
 }
 
+/// The account folder name an agent of that kind runs on.
+fn account_of_kind(kind: Option<&str>, dir: Option<&str>) -> String {
+    match dir {
+        None if kind == Some("codex") => ".codex".into(),
+        _ => account_of(dir),
+    }
+}
+
 fn interrupted(transcript: &str) -> bool {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(mut f) = std::fs::File::open(transcript) else {
@@ -290,6 +298,7 @@ impl Core {
                     self.state_dirty = true;
                 }
             }
+            self.follow_reports(&tab, &mut pane, now);
             self.apply(&tab, pane, now);
         }
     }
@@ -319,13 +328,15 @@ impl Core {
         let kind = pane.kind.as_deref().unwrap_or("claude");
         let (codex, claude) = (kind == "codex", kind == "claude");
         if pane.status == "ended" {
+            term.reports = Default::default();
             if self.layout.tabs.get(tab).is_some_and(|t| t.agent.is_some()) {
                 term.agent_ends_at = Some(now + 3.0);
             }
             return;
         }
         term.agent_ends_at = None;
-        let account = account_of(pane.account.as_deref());
+        let has_run = !codex || term.reports.app().is_none() || term.reports.has_run();
+        let account = account_of_kind(pane.kind.as_deref(), pane.account.as_deref());
         let Some(t) = self.layout.tabs.get_mut(tab) else {
             return;
         };
@@ -356,7 +367,7 @@ impl Core {
         }
         self.task_turn(tab, &before, &pane.status);
         let name = agent_name(kind);
-        if before == "working" && pane.status == "asking" {
+        if pane.status == "asking" && (before == "working" || codex && before != "asking") {
             self.mark(tab, None, &format!("{name} needs an answer"));
         }
         if pane.status == "idle" && claude {
@@ -371,7 +382,7 @@ impl Core {
         {
             if self.asks_user(tab) {
                 self.mark(tab, None, &format!("{name} needs an answer"));
-            } else if self.task_of(tab).is_none() {
+            } else if has_run && self.task_of(tab).is_none() {
                 self.mark(tab, None, &format!("{name} is done"));
             }
             if claude {
@@ -386,6 +397,8 @@ impl Core {
             .iter()
             .filter_map(|(id, term)| {
                 let a = self.layout.tabs.get(id)?.agent.clone()?;
+                // A Codex that reports its turns is matched by them.
+                term.reports.app().is_none().then_some(())?;
                 (a.kind == "codex" && a.session.is_none()).then(|| (id.clone(), a, term.started))
             })
             .collect();
@@ -608,9 +621,10 @@ impl Core {
             .filter(|a| !self.settings.hidden_accounts.contains(&a.id))
     }
 
-    fn begin_handover(&mut self, tab: &str, ev: &Value, limit: bool) {
+    pub(super) fn begin_handover(&mut self, tab: &str, ev: &Value, limit: bool) {
         let now = bus::now();
-        let from = account_of(ev["account"].as_str());
+        let codex = ev["kind"] == "codex";
+        let from = account_of_kind(ev["kind"].as_str(), ev["account"].as_str());
         let from_name = self.settings.name_of(&from);
         if limit {
             let until = self
@@ -627,7 +641,7 @@ impl Core {
         if term.handover.is_some() {
             return;
         }
-        let draft = term.input.has_draft();
+        let draft = term.unsent(codex);
         let target = ev["target"].as_str().unwrap_or("").trim().to_lowercase();
         let named = (!limit && !target.is_empty()).then(|| {
             self.visible_accounts()
@@ -814,7 +828,9 @@ impl Core {
         };
         let pane = self.bus.pane(tab).unwrap_or_default();
         let ended = pane.status == "ended";
-        let draft = term.input.has_draft();
+        let codex = pane.kind.as_deref() == Some("codex");
+        let name = agent_name(pane.kind.as_deref().unwrap_or("claude"));
+        let draft = term.unsent(codex);
         match handover.phase {
             Phase::Draft { until } => {
                 if !draft {
@@ -829,6 +845,22 @@ impl Core {
                 }
             }
             Phase::Turn { until } => {
+                if codex {
+                    if !matches!(pane.status.as_str(), "working" | "asking") {
+                        handover.phase = Phase::Exit {
+                            attempt: 0,
+                            step: 0,
+                            at: now + 1.5,
+                        };
+                    } else if now > until {
+                        return self.end_handover(
+                            tab,
+                            Some("Codex did not end its turn within 15 minutes."),
+                        );
+                    }
+                    term.handover = Some(handover);
+                    return;
+                }
                 let over = pane.status != "working"
                     || pane.transcript.as_deref().is_some_and(interrupted)
                     || now > until;
@@ -850,17 +882,25 @@ impl Core {
                     handover.phase = Phase::Launch { at: now + 1.0 };
                 } else if now >= at {
                     handover.phase = match step {
-                        0 if draft => Phase::Draft {
-                            until: now + DRAFT_WAIT,
-                        },
+                        0 if draft && (!codex || attempt == 0 || term.input.has_draft()) => {
+                            Phase::Draft {
+                                until: now + DRAFT_WAIT,
+                            }
+                        }
                         0 => {
                             if attempt > 0 {
                                 term.write("\x03");
+                            } else if codex && term.screen.input_empty().is_none() {
+                                term.write("\x1b");
                             }
                             next(attempt, 1, 0.5)
                         }
+                        1 if codex && draft => Phase::Draft {
+                            until: now + DRAFT_WAIT,
+                        },
+                        1 if codex && term.screen.input_empty().is_none() => next(attempt, 3, 1.0),
                         1 => {
-                            term.write("/exit");
+                            term.write_line("/exit", codex);
                             next(attempt, 2, 0.4)
                         }
                         2 => {
@@ -868,7 +908,7 @@ impl Core {
                             next(attempt, 3, 6.0)
                         }
                         _ if attempt < 2 => next(attempt + 1, 0, 0.0),
-                        _ => return self.end_handover(tab, Some("Claude did not exit")),
+                        _ => return self.end_handover(tab, Some(&format!("{name} did not exit."))),
                     };
                 }
             }
@@ -886,7 +926,8 @@ impl Core {
             } => {
                 if handover.returned {
                     let error = format!(
-                        "Claude ended right after it was started on {}. Its output stays in the terminal.",
+                        "{} ended right after it was started on {}. Its output stays in the terminal.",
+                        if handover.to.starts_with(".codex") { "Codex" } else { "Claude" },
                         self.settings.name_of(&handover.to)
                     );
                     return self.end_handover(tab, Some(&error));
@@ -903,11 +944,12 @@ impl Core {
                     let trust = screen.contains("Yes, I trust this folder")
                         && (selected.starts_with("No, exit")
                             || selected.starts_with("Yes, I trust"));
+                    let codex_asks = codex && pane.status == "asking";
                     if asked.is_some() && screen.contains("because this folder isn't trus") {
                         return self.end_handover(tab, Some("The folder was not trusted."));
                     }
-                    handover.asks = trust;
-                    if trust {
+                    handover.asks = trust || codex_asks;
+                    if handover.asks {
                         let first = asked.unwrap_or(now);
                         if now - first > DRAFT_WAIT {
                             return self.end_handover(
@@ -922,7 +964,7 @@ impl Core {
                             at: now + 0.6,
                         };
                         term.handover = Some(handover);
-                        if asked.is_none() {
+                        if asked.is_none() && !codex_asks {
                             self.mark(
                                 tab,
                                 None,
@@ -979,34 +1021,49 @@ impl Core {
         let Some(session) = pane.session_id.clone().filter(|s| bus::valid_session_id(s)) else {
             return self.end_handover(tab, Some("shellrunner does not know this session"));
         };
+        let codex = pane.kind.as_deref() == Some("codex");
+        let to_codex = to.starts_with(".codex");
         let to_name = self.settings.name_of(&to);
         let reason = if limit {
             "the previous account reached its usage limit"
         } else {
             "the previous agent handed it over"
         };
+        let mut told = String::new();
+        if codex || to_codex {
+            let source = if codex { "Codex" } else { "Claude Code" };
+            told = super::takeover::prompt(&pane, source, reason);
+            let missed = self.terms.get_mut(tab).map(|t| t.input.undelivered());
+            for line in missed.into_iter().flatten() {
+                told.push_str(&format!(" Not delivered before: «{line}»"));
+            }
+        }
         let note = pane
             .note
             .take()
             .map(|n| format!(" Its note: {n}"))
             .unwrap_or_default();
-        let (var, dir, argv) = if to.starts_with(".codex") {
-            let transcript = pane.transcript.clone().unwrap_or_default();
-            let last = pane
-                .last_prompt
-                .as_deref()
-                .map(|p| format!(" Its last request was: {p}"))
-                .unwrap_or_default();
-            let prompt = format!(
-                "[shellrunner] You take over a task from a Claude Code agent ({reason}). Its \
-                 conversation is in the JSONL transcript {transcript}; read the end of it to see \
-                 where it stopped.{last}{note} Continue the task in this folder."
-            );
+        let (var, dir, argv) = if to_codex {
             let dir = crate::paths::home()
                 .map(|h| h.join(&to))
                 .filter(|_| to != ".codex")
                 .map(|d| d.to_string_lossy().into_owned());
-            ("CODEX_HOME", dir, vec!["codex".to_string(), prompt])
+            pane.kind = Some("codex".into());
+            pane.account = dir.clone();
+            ("CODEX_HOME", dir, vec!["codex".to_string(), told])
+        } else if codex {
+            if let Some(cwd) = pane.cwd.as_deref() {
+                self.share_trust(&to, cwd);
+            }
+            self.unhook_calls(tab);
+            let mut argv = vec!["claude".to_string()];
+            argv.extend(chosen_flags(&pane));
+            match self.light_args(tab) {
+                Ok(light) => argv.extend(light),
+                Err(e) => return self.end_handover(tab, Some(&e)),
+            }
+            crate::term::push_prompt(&mut argv, told);
+            ("CLAUDE_CONFIG_DIR", self.config_dir(&to), argv)
         } else {
             let started = pane.transcript.as_deref().map(Path::new);
             if let Some(folder) = started.and_then(session_folder) {

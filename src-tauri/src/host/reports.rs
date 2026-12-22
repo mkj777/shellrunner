@@ -1,0 +1,275 @@
+//! What the program in a terminal reports about itself (OSC 7501), as Codex does.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::{Core, Msg};
+use crate::bus::{self, PaneState};
+use crate::codex::{self, Found};
+use crate::screen::Report;
+
+/// Seconds after a turn within which its session file says how it ended.
+const ENDS_WITHIN: f64 = 10.0;
+
+#[derive(Default, Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub(super) struct Reports {
+    app: String,
+    /// The last state of the program itself; none before the first and after `clear`.
+    state: Option<String>,
+    kind: Option<String>,
+    /// The dialogs that wait for the user, with what each waits for.
+    dialogs: BTreeMap<String, Option<String>>,
+    /// When the running or the last turn began.
+    turn: Option<f64>,
+    running: bool,
+    ended_at: f64,
+    /// Whether the session of the turn is settled, found or not.
+    placed: bool,
+    /// Several sessions fit the turn.
+    unclear: bool,
+    #[serde(skip)]
+    looking: bool,
+    /// Whether it is known how the turn ended.
+    judged: bool,
+    /// The last turn ended because the account is full.
+    full: bool,
+}
+
+impl Reports {
+    pub(super) fn take(&mut self, report: &Report, now: f64) {
+        let state = report.state.as_str();
+        if let Some(id) = &report.id {
+            if state == "blocked" {
+                self.dialogs.insert(id.clone(), report.kind.clone());
+            } else {
+                self.dialogs.remove(id);
+            }
+            self.app.clone_from(&report.app);
+            return;
+        }
+        match state {
+            "clear" => {
+                self.state = None;
+                self.dialogs.clear();
+                return;
+            }
+            "working" if !self.running => {
+                self.turn = Some(now);
+                self.running = true;
+                self.placed = false;
+                self.unclear = false;
+                self.judged = false;
+                self.full = false;
+            }
+            "idle" | "done" | "error" if self.running => {
+                self.running = false;
+                self.ended_at = now;
+            }
+            "working" | "blocked" | "idle" | "done" | "error" => {}
+            _ => return,
+        }
+        self.app.clone_from(&report.app);
+        self.state = Some(state.to_string());
+        self.kind.clone_from(&report.kind);
+    }
+
+    /// The program that reports, while it does.
+    pub(super) fn app(&self) -> Option<&str> {
+        (self.state.is_some() || !self.dialogs.is_empty()).then_some(self.app.as_str())
+    }
+
+    /// Whether the program has run a turn.
+    pub(super) fn has_run(&self) -> bool {
+        self.turn.is_some()
+    }
+
+    /// The status of the agent and what it asks for.
+    fn status(&self) -> Option<(&'static str, Option<String>)> {
+        let asking = |kind: Option<&String>| {
+            let known = kind.filter(|k| matches!(k.as_str(), "permission" | "question"));
+            let asks = known.map_or("unknown", String::as_str);
+            Some(("asking", Some(asks.to_string())))
+        };
+        if let Some(kind) = self.dialogs.values().next() {
+            return asking(kind.as_ref());
+        }
+        match self.state.as_deref()? {
+            _ if self.full => Some(("limit", None)),
+            "working" => Some(("working", None)),
+            "blocked" => asking(self.kind.as_ref()),
+            _ => Some(("idle", None)),
+        }
+    }
+}
+
+impl Core {
+    /// Takes over what the Codex in a terminal reports. Only a terminal in which a Codex process
+    /// was found counts, so that printed text cannot pass for an agent.
+    pub(super) fn follow_reports(&mut self, tab: &str, pane: &mut PaneState, now: f64) {
+        if pane.kind.as_deref() != Some("codex") || pane.status == "ended" {
+            return;
+        }
+        let Some(term) = self.terms.get(tab) else {
+            return;
+        };
+        if term.reports.app() != Some("codex") {
+            return;
+        }
+        self.place_turn(tab, pane, now);
+        let full_now = self.judge_turn(tab, pane, now);
+        let Some((status, asks)) = self.terms.get(tab).and_then(|t| t.reports.status()) else {
+            return;
+        };
+        if pane.status != status || pane.asks != asks {
+            if pane.status != status {
+                pane.since = Some(now);
+            }
+            pane.status = status.into();
+            pane.asks = asks;
+            pane.at = now;
+            let _ = self.bus.save_pane(pane);
+        }
+        if full_now {
+            let ev = serde_json::to_value(&*pane).unwrap_or_default();
+            self.begin_handover(tab, &ev, true);
+        }
+    }
+
+    /// Looks for the session the running turn belongs to, on a thread of its own.
+    fn place_turn(&mut self, tab: &str, pane: &mut PaneState, now: f64) {
+        let Some(cwd) = pane.cwd.clone() else { return };
+        let Some(reports) = self.terms.get_mut(tab).map(|t| &mut t.reports) else {
+            return;
+        };
+        let Some(turn) = reports.turn.filter(|_| !reports.placed && !reports.looking) else {
+            return;
+        };
+        if now > turn + codex::TURN_WITHIN {
+            reports.placed = true;
+            if reports.unclear {
+                self.forget_session(tab, pane, now);
+            }
+            return;
+        }
+        reports.looking = true;
+        let mut homes: Vec<PathBuf> = codex::homes().into_iter().map(|(_, h)| h).collect();
+        homes.extend(pane.account.as_deref().map(PathBuf::from));
+        homes.sort();
+        homes.dedup();
+        let (tx, tab) = (self.tx.clone(), tab.to_string());
+        std::thread::spawn(move || {
+            let found = codex::sessions_of_turn(&homes, &cwd, turn);
+            if found.is_empty() {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+            let _ = tx.send(Msg::Run(Box::new(move |core| {
+                core.note_session(&tab, turn, &found);
+            })));
+        });
+    }
+
+    /// Which session runs is open, so none is named rather than a wrong one.
+    fn forget_session(&mut self, tab: &str, pane: &mut PaneState, now: f64) {
+        pane.session_id = None;
+        pane.transcript = None;
+        pane.at = now;
+        let _ = self.bus.save_pane(pane);
+        let agent = self.layout.tabs.get_mut(tab).and_then(|t| t.agent.as_mut());
+        if let Some(agent) = agent.filter(|a| a.kind == "codex") {
+            agent.session = None;
+            agent.transcript = None;
+            self.changed();
+        }
+    }
+
+    fn note_session(&mut self, tab: &str, turn: f64, found: &[Found]) {
+        let taken: Vec<String> = self
+            .layout
+            .tabs
+            .iter()
+            .filter(|(id, _)| *id != tab)
+            .filter_map(|(_, t)| t.agent.as_ref()?.session.clone())
+            .collect();
+        let known = self
+            .layout
+            .tabs
+            .get(tab)
+            .and_then(|t| t.agent.as_ref()?.session.clone());
+        let Some(reports) = self.terms.get_mut(tab).map(|t| &mut t.reports) else {
+            return;
+        };
+        reports.looking = false;
+        if reports.turn != Some(turn) {
+            return;
+        }
+        let Some(mut pane) = self
+            .bus
+            .pane(tab)
+            .filter(|p| p.kind.as_deref() == Some("codex") && p.status != "ended")
+        else {
+            return;
+        };
+        let known = pane.session_id.clone().or(known);
+        let Some(session) = codex::session_of(found, known.as_deref(), &taken, turn) else {
+            reports.unclear = !found.is_empty();
+            return;
+        };
+        reports.placed = true;
+        let default = crate::paths::home().map(|h| h.join(".codex"));
+        if pane.session_id.as_deref() != Some(session.id.as_str()) {
+            pane.note = None;
+        }
+        pane.session_id = Some(session.id.clone());
+        pane.transcript = Some(session.path.to_string_lossy().into_owned());
+        pane.account = (default.as_ref() != Some(&session.home))
+            .then(|| session.home.to_string_lossy().into_owned());
+        pane.last_prompt = last_prompt(&session.path).or(pane.last_prompt);
+        pane.at = bus::now();
+        let _ = self.bus.save_pane(&pane);
+    }
+
+    /// Reads from the session file how the turn ended; true once it says that the account is full.
+    fn judge_turn(&mut self, tab: &str, pane: &mut PaneState, now: f64) -> bool {
+        let Some(reports) = self.terms.get_mut(tab).map(|t| &mut t.reports) else {
+            return false;
+        };
+        let Some(began) = reports.turn.filter(|_| !reports.running && !reports.judged) else {
+            return false;
+        };
+        let waited = now - reports.ended_at.max(began);
+        let Some(path) = pane
+            .transcript
+            .as_deref()
+            .map(Path::new)
+            .filter(|_| reports.placed)
+        else {
+            return false;
+        };
+        let turn = codex::last_turn(path).filter(|t| t.ended && t.started >= began.floor() - 1.0);
+        let Some(turn) = turn else {
+            reports.judged = waited > ENDS_WITHIN;
+            return false;
+        };
+        reports.judged = true;
+        reports.full = turn.limit;
+        let prompt = last_prompt(path);
+        if prompt.is_some() && prompt != pane.last_prompt {
+            pane.last_prompt = prompt;
+            pane.at = now;
+            let _ = self.bus.save_pane(pane);
+        }
+        turn.limit
+    }
+}
+
+/// The last thing the user asked a Codex session for.
+fn last_prompt(path: &Path) -> Option<String> {
+    crate::chat::read(path)
+        .into_iter()
+        .rev()
+        .find(|i| i.role == "user" && crate::agent_cli::typed_by_user(&i.text))
+        .map(|i| i.text.chars().take(300).collect())
+}
