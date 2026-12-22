@@ -277,7 +277,10 @@ impl Core {
             return Some(None);
         }
         // Antigravity may offer what to do about its limit before the turn is over.
-        let stuck = google && reports.running && reports.state.as_deref() == Some("blocked");
+        let stuck = google
+            && reports.running
+            && reports.state.as_deref() == Some("blocked")
+            && now - reports.since <= ENDS_WITHIN;
         let began = reports
             .turn
             .filter(|_| (stuck || !reports.running) && !reports.judged)?;

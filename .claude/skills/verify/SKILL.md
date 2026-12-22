@@ -1,0 +1,38 @@
+---
+name: verify
+description: Try a change to shellrunner for real, with made-up data and without a window, and take pictures of it. Use before a pull request is called done.
+---
+
+# Try shellrunner without touching the installed one
+
+The installed app, its host and its data folder hold the user's running sessions. Never stop, change or
+update them, and open no window: E2E tests (`e2e/`) run only in CI.
+
+## The surface: `pnpm shots`
+
+Pictures of the whole window with sample data, also of another commit (`--ref origin/main --prefix before-`).
+Write your data into a file outside the repository, see `docs/screenshots.md`. What a terminal shows is one
+text with `\r\n` between the lines.
+
+## The host: a throwaway test
+
+`src-tauri/tests/common/mod.rs` starts a debug host with its own data, home and work folder and no window.
+Write `src-tauri/tests/zz_try.rs`, run it with `cargo test --test zz_try -- --nocapture`, and delete it again.
+
+- `Host::dirs()`, then accounts (`claude_account`, `codex_account`, `antigravity_account`) and `fake_claude()`,
+  then `run()` and `connect()`.
+- `workspace`, `type_line`, `expect_text` and `state` work the terminal; `h.tool(&tab, "list_agents", …)` calls a tool as the
+  agent in it; `h.reboot()` and `h.run()` are a restart. Afterwards `term.attach` wakes a sleeping agent.
+- The fake Claude knows lines such as `limit`, `permission` and `work …`. A handover blocks the next one for about 20 seconds.
+- Set `SHELLRUNNER_USAGE_URL` to `http://127.0.0.1:1/`, or the made-up login is sent to the real server.
+
+## With a real `agy` or `codex`
+
+Each prompt uses the user's quota: few and tiny ones, on the smallest model. Give the CLI its own home, never the user's.
+For `agy` set `USERPROFILE` and `HOME` to `h.home()`; with the empty file `.gemini/antigravity-unified-session`, which
+`antigravity_account` writes, it finds the login in the system's keyring. Never run `agy logout` there, it would sign the user
+out. Without `antigravity-cli/cache/onboarding.json` it starts with its welcome screens.
+
+## At the end
+
+`scripts/check.sh`, and the test files of the area with `cargo test --test <file>`.
