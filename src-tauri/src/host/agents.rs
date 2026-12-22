@@ -357,7 +357,9 @@ impl Core {
             Agent {
                 kind: kind.into(),
                 session: pane.session_id.clone().or(known.session.filter(|_| codex)),
-                config_dir: pane.account.clone().or(known.config_dir.filter(|_| codex)),
+                config_dir: pane.account.clone().or(known
+                    .config_dir
+                    .filter(|_| codex && pane.session_id.is_none())),
                 cwd: pane.cwd.clone(),
                 transcript: pane.transcript.clone().filter(|_| written).or(earlier),
             }
@@ -882,7 +884,13 @@ impl Core {
                 if ended {
                     handover.phase = Phase::Launch { at: now + 1.0 };
                 } else if now >= at {
+                    let busy = codex
+                        && step < 2
+                        && matches!(term.reports.status(now), Some(("working" | "asking", _)));
                     handover.phase = match step {
+                        _ if busy => Phase::Turn {
+                            until: now + TURN_WAIT,
+                        },
                         0 if draft && (!codex || attempt == 0 || term.input.has_draft()) => {
                             Phase::Draft {
                                 until: now + DRAFT_WAIT,

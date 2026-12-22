@@ -332,7 +332,6 @@ impl Core {
                     .agent
                     .as_ref()
                     .map(|a| a.kind.as_str())
-                    .or_else(|| term?.reports.app().filter(|a| *a == "codex"))
                     .or_else(|| term.is_some_and(|x| x.claude_title).then_some("claude"));
                 let state = json!({
                     "kind": t.kind,

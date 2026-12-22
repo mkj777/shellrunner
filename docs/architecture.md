@@ -183,7 +183,8 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   comes from the terminal itself: Codex writes `OSC 7501` (`state=idle|working|blocked|done|error`, with
   `kind` and, for a dialog at the start, `id`), which `screen.rs` turns into `Signal::Report` for any program;
   only a terminal with a Codex process counts, so printed text is no agent. `blocked` becomes `asking`,
-  `done`, `idle` and `error` become `idle`. While a program reports, the spinner in its title is ignored, as
+  `done`, `idle` and `error` become `idle`; after `error` the status stays until the session file tells how the turn
+  ended, at most 10 seconds. While a program reports, the spinner in its title is ignored, as
   Codex also turns it while its MCP servers start. The reports survive a restart of the host with the screens.
   Hooks and the MCP helper are not used for this: Codex runs all sessions of an account in one background
   process, whose variables name the terminal that started it. A tool call names its session instead

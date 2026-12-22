@@ -173,6 +173,7 @@ impl Stage {
         self.session(".codex", None);
         assert_eq!(self.pane().session_id.as_deref(), Some(SESSION));
         self.report("error");
+        assert_eq!(self.pane().status, "working");
         let error = json!({"codex_error_info": "usage_limit_exceeded"});
         let end =
             json!({"type": "event_msg", "payload": {"type": "task_complete", "error": error}});
@@ -337,6 +338,48 @@ fn a_codex_that_asks_is_not_ended() {
     assert_eq!(s.wait(60.0), "");
     s.report("done");
     assert!(s.wait(5.0).contains("/exit"));
+}
+
+#[test]
+fn a_turn_that_starts_while_codex_is_left_keeps_it_open() {
+    let mut s = Stage::new(&[".claude", ".codex"]);
+    s.put(Some("codex"), "idle");
+    s.report("working");
+    s.session(".codex", None);
+    s.report("done");
+    let mut event = serde_json::to_value(s.pane()).unwrap();
+    event["target"] = json!("");
+    s.core.begin_handover(TAB, &event, false);
+    s.shows("", "");
+    s.core
+        .output(TAB, b"\x1b]7501;state=working:app=codex\x1b\\");
+    assert_eq!(s.wait(10.0), "");
+    s.report("done");
+    assert!(s.wait(15.0).contains("/exit"));
+}
+
+#[test]
+fn a_session_in_the_default_home_leaves_the_other_account() {
+    let mut s = Stage::new(&[".codex"]);
+    let mut state = PaneState {
+        pane: TAB.into(),
+        kind: Some("codex".into()),
+        status: "idle".into(),
+        account: Some("work".into()),
+        cwd: Some(s.cwd()),
+        at: bus::now(),
+        ..PaneState::default()
+    };
+    s.core.bus.save_pane(&state).unwrap();
+    s.core.watch_agents(bus::now());
+    let folder = |s: &Stage| s.core.layout.tabs[TAB].agent.clone().unwrap().config_dir;
+    assert_eq!(folder(&s).as_deref(), Some("work"));
+    state.account = None;
+    state.session_id = Some(SESSION.into());
+    state.at = bus::now() + 1.0;
+    s.core.bus.save_pane(&state).unwrap();
+    s.core.watch_agents(bus::now());
+    assert_eq!(folder(&s), None);
 }
 
 /// A Claude at its full limit, with only Codex free.

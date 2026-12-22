@@ -87,7 +87,7 @@ impl Reports {
     }
 
     /// The status of the agent and what it asks for.
-    fn status(&self) -> Option<(&'static str, Option<String>)> {
+    pub(super) fn status(&self, now: f64) -> Option<(&'static str, Option<String>)> {
         let asking = |kind: Option<&String>| {
             let known = kind.filter(|k| matches!(k.as_str(), "permission" | "question"));
             let asks = known.map_or("unknown", String::as_str);
@@ -100,6 +100,7 @@ impl Reports {
             _ if self.full => Some(("limit", None)),
             "working" => Some(("working", None)),
             "blocked" => asking(self.kind.as_ref()),
+            "error" if !self.judged && now - self.ended_at <= ENDS_WITHIN => None,
             _ => Some(("idle", None)),
         }
     }
@@ -120,7 +121,7 @@ impl Core {
         }
         self.place_turn(tab, pane, now);
         let full_now = self.judge_turn(tab, pane, now);
-        let Some((status, asks)) = self.terms.get(tab).and_then(|t| t.reports.status()) else {
+        let Some((status, asks)) = self.terms.get(tab).and_then(|t| t.reports.status(now)) else {
             return;
         };
         if pane.status != status || pane.asks != asks {
