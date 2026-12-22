@@ -4,6 +4,8 @@ use serde_json::{json, Value};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::model::PullRequest;
+
 const ANSWERS_WITHIN: Duration = Duration::from_secs(30);
 
 /// Why `gh` gave no answer.
@@ -120,6 +122,20 @@ pub(super) enum Stand {
     },
 }
 
+impl Stand {
+    /// The pull request that is open.
+    pub(super) fn open(&self) -> Option<PullRequest> {
+        let Stand::Open { pr, draft } = self else {
+            return None;
+        };
+        Some(PullRequest {
+            number: pr["number"].as_u64()?,
+            url: pr["url"].as_str()?.to_string(),
+            draft: *draft,
+        })
+    }
+}
+
 /// The pull requests of `branch` in the project's own repository, the newest first. A fork may
 /// have a branch of the same name; its pull requests are left out.
 fn pull_requests(project: &str, folder: &str, branch: &str) -> Result<Vec<Value>, Trouble> {
@@ -186,6 +202,27 @@ pub(super) fn merged_heads(project: &str, folder: &str, branch: &str) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_open_pull_request_is_shown_and_says_whether_it_is_a_draft() {
+        let pr = json!({"number": 7, "url": "u"});
+        for draft in [true, false] {
+            let shown = Stand::Open {
+                pr: pr.clone(),
+                draft,
+            };
+            assert_eq!(
+                shown.open(),
+                Some(PullRequest {
+                    number: 7,
+                    url: "u".into(),
+                    draft
+                })
+            );
+        }
+        assert_eq!(Stand::Over { pr, merged: true }.open(), None);
+        assert_eq!(Stand::Missing.open(), None);
+    }
 
     #[test]
     fn a_branch_waits_as_long_as_one_of_its_pull_requests_is_open() {

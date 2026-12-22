@@ -1,4 +1,4 @@
-import type { Workspace } from "./types";
+import type { PullRequest, Workspace } from "./types";
 
 /** What agents stand under: a workspace, or the Claude desktop app, which has none. */
 export type Session = Pick<Workspace, "id" | "name" | "repos">;
@@ -31,6 +31,9 @@ export function underDesktop(list: Workspace[], id: string): boolean {
   const holds = (f: Family): boolean => f.ws.id === id || f.opened.some(holds);
   return bySession(list).desktop.some(holds);
 }
+
+/** What a pull request is called, with what the user can do with it. */
+export const pullRequestName = (pr: PullRequest) => `Pull request #${pr.number}, ${pr.draft ? "draft" : "ready for review"}`;
 
 /** The repositories of an opened workspace that its session is not in, without their owners. */
 export function otherRepos(ws: Workspace, session: Session): string {

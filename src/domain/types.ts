@@ -75,6 +75,13 @@ export type Node =
 
 export type Pane = Extract<Node, { type: "pane" }>;
 
+/** An open pull request, as GitHub last said. */
+export interface PullRequest {
+  number: number;
+  url: string;
+  draft: boolean;
+}
+
 export interface Workspace {
   id: string;
   name: string;
@@ -94,6 +101,8 @@ export interface Workspace {
   peer?: string;
   /** Whether the Claude desktop app started its agent; it stands under "Desktop Session". */
   desktop?: boolean;
+  /** The open pull request its agent waits for. */
+  pullRequest?: PullRequest | null;
 }
 
 export interface Peer {

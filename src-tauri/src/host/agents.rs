@@ -267,6 +267,7 @@ impl Core {
                 term.agent_ends_at = None;
                 if let Some(t) = self.layout.tabs.get_mut(&tab) {
                     t.agent = None;
+                    t.pull_request = None;
                 }
                 self.drop_calls(&tab);
                 self.changed();
@@ -485,6 +486,7 @@ impl Core {
             term.enters.push(bus::now() + 0.2);
             if let Some(t) = self.layout.tabs.get_mut(tab) {
                 t.agent = None;
+                t.pull_request = None;
             }
             self.changed();
             return;
