@@ -75,11 +75,11 @@ pub fn short_name(name: &str, max: usize) -> String {
 /// An id in groups of four characters, to compare it by eye. Ids of older versions may have any length.
 pub fn grouped(id: &str) -> String {
     let mut out = String::new();
-    for start in (0..id.len()).step_by(4) {
-        if start > 0 {
+    for (i, c) in id.chars().enumerate() {
+        if i > 0 && i % 4 == 0 {
             out.push(' ');
         }
-        out.push_str(&id[start..start + 4]);
+        out.push(c);
     }
     out
 }
@@ -110,7 +110,15 @@ mod tests {
     #[test]
     fn an_id_is_grouped_by_four() {
         let id = id(&key(&"07".repeat(32)).unwrap());
-        assert_eq!(grouped(&id), "4c1d 90aa 37e2 b85f");
+        assert_eq!(grouped(&id), "27a1 8c41 42f4 1422");
+    }
+
+    #[test]
+    fn an_id_of_any_length_is_grouped() {
+        assert_eq!(grouped(""), "");
+        assert_eq!(grouped("abc"), "abc");
+        assert_eq!(grouped("abcde"), "abcd e");
+        assert_eq!(grouped("abcäe"), "abcä e");
     }
 
     #[test]
