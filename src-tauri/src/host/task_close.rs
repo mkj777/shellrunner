@@ -6,11 +6,13 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::github;
+use super::pull_requests::RESTED;
 use super::{Core, Msg};
 use crate::bus;
+use crate::worktree::Stays;
 
-/// How long a finished task's agent may still be in its turn before it is closed anyway.
-const LAST_TURN: f64 = 600.0;
+/// How often a worktree that something is in the way of is tried again, two minutes apart.
+pub(super) const TIDY_TRIES: u32 = 30;
 
 fn normal_path(path: &str) -> String {
     let path = path.replace('\\', "/");
@@ -22,28 +24,11 @@ fn normal_path(path: &str) -> String {
     }
 }
 
-/// The heads of the merged pull requests of `branch`.
-fn merged_heads(repo: &str, branch: &str) -> Vec<String> {
-    let mut cmd = github::gh();
-    cmd.current_dir(repo).args([
-        "pr",
-        "list",
-        "--head",
-        branch,
-        "--state",
-        "merged",
-        "--json",
-        "headRefOid",
-        "--limit",
-        "20",
-    ]);
-    github::output(cmd, Duration::from_secs(30))
-        .ok()
-        .and_then(|out| serde_json::from_str::<Vec<Value>>(&out).ok())
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|pr| pr["headRefOid"].as_str().map(str::to_owned))
-        .collect()
+/// Whether `path` is `folder` or in it.
+pub(super) fn is_in(path: &str, folder: &str) -> bool {
+    normal_path(path)
+        .strip_prefix(&normal_path(folder))
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 impl Core {
@@ -69,39 +54,57 @@ impl Core {
         }
     }
 
-    /// Closes the agents of tasks that are done or stopped, once their turn has ended.
+    /// Closes the agents of tasks that are done or stopped once they rest, and lets those sleep
+    /// whose pull request is open.
     pub(super) fn close_finished_tasks(&mut self) {
-        let now = bus::now();
-        let over: Vec<(String, String)> = self
-            .tasks
-            .list
-            .iter()
-            .filter(|t| t.agent_to_close())
-            .filter_map(|t| Some((t.id.clone(), t.agent.clone()?)))
-            .collect();
-        for (id, tab) in over {
-            let Some(task) = self.tasks.list.iter().find(|t| t.id == id).cloned() else {
+        let mut over = Vec::new();
+        let mut handed_in = Vec::new();
+        for t in &self.tasks.list {
+            let Some(tab) = &t.agent else { continue };
+            if t.agent_to_close() {
+                over.push((t.id.clone(), tab.clone(), t.keep_worktree));
+            } else if t.waits_for_merge() && self.terms.contains_key(tab) {
+                handed_in.push(tab.clone());
+            }
+        }
+        for tab in handed_in {
+            if self.is_resting(&tab)
+                && self.may_close(&tab)
+                && self.rested(&tab, RESTED)
+                && !self.looked_at(&tab)
+            {
+                self.put_to_sleep_now(&tab);
+            }
+        }
+        for (id, tab, stopped_by_user) in over {
+            if !stopped_by_user && !self.may_close(&tab) {
                 continue;
-            };
+            }
             if self.layout.tabs.contains_key(&tab) {
-                let in_turn = self
-                    .terms
-                    .get(&tab)
-                    .is_some_and(|x| x.busy() || x.handover.is_some());
-                let stopped_by_user = task.keep_worktree;
-                if !stopped_by_user && in_turn && now - task.changed < LAST_TURN {
-                    continue;
-                }
                 self.drop_tab(&tab);
                 self.save();
             }
             if let Some(t) = self.task_mut(&id) {
-                t.closed = true;
+                t.close();
             }
             self.save_tasks();
-            if !task.keep_worktree {
-                self.retire_worktree(&id);
-            }
+        }
+    }
+
+    /// Removes the worktrees of closed agents, unless a terminal is in them.
+    pub(super) fn tidy_worktrees(&mut self, now: f64) {
+        let due: Vec<String> = self
+            .tasks
+            .list
+            .iter()
+            .filter(|t| t.tidy > 0)
+            .filter(|t| self.tasks.tidy_at.get(&t.id).is_none_or(|at| now >= *at))
+            .filter(|t| !t.worktree.as_ref().is_some_and(|w| self.others_in(w, "")))
+            .map(|t| t.id.clone())
+            .collect();
+        for id in due {
+            self.tasks.tidy_at.insert(id.clone(), f64::INFINITY);
+            self.retire_worktree(&id);
         }
     }
 
@@ -112,27 +115,42 @@ impl Core {
         let (Some(path), Some(branch)) = (t.worktree.clone(), t.branch.clone()) else {
             return;
         };
-        let (repo, id, tx) = (t.folder.clone(), id.to_string(), self.tx.clone());
+        let (project, repo) = (t.project.clone(), t.folder.clone());
+        let (id, tx) = (id.to_string(), self.tx.clone());
         let helping = t.helping.is_some();
         self.runtime.spawn_blocking(move || {
             // The processes of the closed terminal may still sit in the folder.
             std::thread::sleep(Duration::from_secs(1));
-            let kept = crate::worktree::retire(&repo, &path, &branch, |branch| match helping {
-                true => crate::worktree::pushed_commits(&repo, branch),
-                false => merged_heads(&repo, branch),
+            let kept = crate::worktree::retire(&path, &branch, |branch| match helping {
+                true => Some(crate::worktree::pushed_commits(&repo, branch)),
+                false => github::merged_heads(&project, &repo, branch),
             });
-            let _ = tx.send(Msg::Run(Box::new(move |core| {
-                let Err(why) = kept else { return };
-                if let Some(t) = core.task_mut(&id) {
-                    let stays = format!("Its worktree stays: {why}.");
-                    t.note = Some(match t.note.take() {
-                        Some(note) => format!("{note} {stays}"),
-                        None => stays,
-                    });
-                    core.save_tasks();
-                }
-            })));
+            let _ = tx.send(Msg::Run(Box::new(move |core| core.retired(&id, kept))));
         });
+    }
+
+    fn retired(&mut self, id: &str, kept: Result<(), Stays>) {
+        let again = bus::now() + crate::paths::pull_request_secs();
+        self.tasks.tidy_at.insert(id.to_string(), again);
+        let Some(t) = self.task_mut(id) else { return };
+        let why = match kept {
+            Ok(()) => None,
+            Err(Stays::ForNow(_)) if t.tidy > 1 => {
+                t.tidy -= 1;
+                return self.save_tasks();
+            }
+            Err(Stays::ForNow(why) | Stays::Needed(why)) => Some(why),
+        };
+        t.tidy = 0;
+        if let Some(why) = why {
+            let stays = format!("Its worktree stays: {why}.");
+            t.note = Some(match t.note.take() {
+                Some(note) => format!("{note} {stays}"),
+                None => stays,
+            });
+        }
+        self.tasks.tidy_at.remove(id);
+        self.save_tasks();
     }
 
     /// Opens the conversation of a task in a session of the user's own.
@@ -162,18 +180,19 @@ impl Core {
         };
         let tx = self.tx.clone();
         self.runtime.spawn_blocking(move || {
-            let there = if Path::new(&cwd).is_dir() {
-                Ok(())
-            } else {
-                match (&task.worktree, &task.branch) {
-                    (Some(tree), Some(branch)) if normal_path(tree) == normal_path(&cwd) => {
-                        crate::worktree::restore(&task.folder, &cwd, branch)
-                    }
-                    _ => Err("Its folder is gone.".into()),
-                }
-            };
+            // The session belongs to its worktree, wherever the agent went from there.
+            let tree = task.worktree.as_deref().zip(task.branch.as_deref());
+            let made = tree.map_or(Ok(()), |(tree, branch)| {
+                crate::worktree::restore(&task.folder, tree, branch)
+            });
+            let there = [Some(cwd.as_str()), tree.map(|(tree, _)| tree)]
+                .into_iter()
+                .flatten()
+                .find(|dir| Path::new(dir).is_dir())
+                .map(str::to_owned)
+                .ok_or_else(|| made.err().unwrap_or("Its folder is gone.".into()));
             let _ = tx.send(Msg::Run(Box::new(move |core| {
-                let opened = there.and_then(|()| {
+                let opened = there.and_then(|cwd| {
                     let mut params = json!({"cwd": cwd, "name": task.title});
                     if !task.account.is_empty() {
                         params["account"] = json!(task.account);
@@ -192,5 +211,19 @@ impl Core {
                 core.answer(client, request, opened);
             })));
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_is_in_itself_and_in_those_above_it_only() {
+        assert!(is_in(r"/w/app.worktrees/x/", "/w/app.worktrees/x"));
+        assert!(is_in("/w/app.worktrees/x/src", "/w/app.worktrees/x"));
+        assert!(!is_in("/w/app.worktrees/x-2", "/w/app.worktrees/x"));
+        assert!(!is_in("/w/app.worktrees", "/w/app.worktrees/x"));
+        assert!(!is_in("", "/w"));
     }
 }

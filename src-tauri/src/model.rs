@@ -29,6 +29,19 @@ pub struct Agent {
     pub transcript: Option<String>,
 }
 
+/// The git worktree that was made for an agent.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct OwnTree {
+    /// The main checkout of its repository.
+    pub repo: String,
+    pub path: String,
+    /// The branch it started on.
+    pub branch: String,
+    /// When the agent started, in seconds.
+    pub at: f64,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
 pub struct Tab {
@@ -43,6 +56,8 @@ pub struct Tab {
     pub used: Option<f64>,
     /// The workspace of the agent that started this one with `start_agent`.
     pub started_by: Option<String>,
+    /// The worktree `start_agent` made for its agent; one made for a task is noted there.
+    pub own_tree: Option<OwnTree>,
 }
 
 impl Tab {

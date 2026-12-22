@@ -480,7 +480,7 @@ impl Core {
                     Err(e) => Err(format!(
                         "{e} Push your work to {branch} with `git push`, then call finish_task again."
                     )),
-                    Ok(()) => core.hand_in(&task.id, outcome, None),
+                    Ok(()) => core.hand_in(&task.id, outcome, None, false),
                 };
                 let handed = done.is_ok();
                 core.answer(client, request, done);

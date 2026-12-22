@@ -144,7 +144,9 @@ impl Core {
     }
 
     fn add_note(&mut self, args: &Value) -> Result<String, String> {
-        let (i, works) = self.named(args, |t| t.state == WORKING)?;
+        let (i, works) = self.named(args, |t| {
+            t.state == WORKING || self.has_agent(t).is_some() && t.waits_for_merge()
+        })?;
         let t = &self.tasks.list[i];
         let title = t.title.clone();
         if !works {
@@ -157,7 +159,13 @@ impl Core {
         if note.is_empty() {
             return Err("Say in note what to add.".into());
         }
-        let added = format!("The user adds to your task: {note}");
+        let added = match t.waits_for_merge() {
+            true => format!(
+                "The user adds to your task, which you have handed in: {note}\nPush what you change \
+                 to its pull request and end your turn; do not hand in again."
+            ),
+            false => format!("The user adds to your task: {note}"),
+        };
         let tab = t.agent.clone().filter(|a| self.layout.tabs.contains_key(a));
         match &tab {
             Some(tab) => self.tell_agent(tab, &added),
