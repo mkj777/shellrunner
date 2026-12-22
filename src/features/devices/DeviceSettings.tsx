@@ -1,12 +1,14 @@
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { Copy } from "lucide";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { openDialog, showError, useApp } from "../../app/store";
 import { when } from "../../domain/limits";
+import { needsUpdate, tailscaleNeeded } from "../../domain/settings";
+import type { TailscaleStatus } from "../../domain/types";
 import { call } from "../../infra/host";
 import { Button, IconButton } from "../../ui/Button";
 import { RenameInput } from "../../ui/RenameInput";
-import { Kbd, SectionLabel, SettingRow, StatusDot } from "../../ui/Parts";
+import { Kbd, SectionLabel, SettingRow, StatusDot, Warning } from "../../ui/Parts";
 import { Switch } from "../../ui/Switch";
 import { TextField } from "../../ui/TextField";
 import { SharingSettings } from "./SharingSettings";
@@ -43,47 +45,37 @@ function Presence({ online, at }: { online: boolean; at: number }) {
   );
 }
 
-type Tailscale = { state: "ready" | "off" | "missing"; install: string };
-
 const TAILSCALE = {
-  ready: "Tailscale is ready on this computer.",
-  off: "Tailscale is not running on this computer. Start it and sign in.",
-  missing: "To connect more devices, install Tailscale on this computer.",
+  ready: { value: "Ready", todo: "" },
+  off: { value: "Not running", todo: "Start Tailscale on this computer and sign in." },
+  missing: { value: "Not installed", todo: "To connect devices, install Tailscale on this computer." },
 };
 
-/** Asks again while the tab is open, so starting Tailscale shows without reopening it. */
-function useTailscale() {
-  const [status, setStatus] = useState<Tailscale | null>(null);
-  useEffect(() => {
-    let open = true;
-    const ask = () =>
-      call<Tailscale>("tailscale.status")
-        .then((s) => open && setStatus(s))
-        .catch(() => {});
-    ask();
-    const timer = setInterval(ask, 3000);
-    return () => {
-      open = false;
-      clearInterval(timer);
-    };
-  }, []);
-  return status;
-}
-
-function TailscaleNotice({ status }: { status: Tailscale | null }) {
+/** Without Tailscale no device can be connected, so what to do then is always visible. */
+function TailscaleRow({ status, needed }: { status: TailscaleStatus | null; needed: boolean }) {
+  if (!status) return null;
+  const { value, todo } = TAILSCALE[status.state];
   return (
-    <div data-tailscale className="mb-3 border-b border-line pb-3 text-sm">
-      {status && (
-        <p className="mt-1.5 mb-0 flex items-center gap-1.5">
-          <StatusDot tone={status.state === "ready" ? "ok" : "off"} />
-          {TAILSCALE[status.state]}
-        </p>
-      )}
-      <p className="mt-1.5 mb-0 text-ink-muted">Every other device needs Tailscale too, the iPhone app included, signed in to the same Tailscale account.</p>
-      {status?.state === "missing" && (
-        <div className="mt-1.5 flex items-center gap-2">
-          <Kbd>{status.install}</Kbd>
-          <IconButton label="Copy command" icon={Copy} size="sm" onClick={() => writeText(status.install)} />
+    <div data-tailscale>
+      <SettingRow
+        title="Tailscale"
+        info="Every other device needs Tailscale too, the iPhone app included, signed in to the same Tailscale account."
+        value={
+          <span className="flex items-center gap-1.5">
+            <StatusDot tone={status.state === "ready" ? "ok" : needed ? "warn" : "off"} />
+            {value}
+          </span>
+        }
+      />
+      {todo && (
+        <div className="flex flex-wrap items-center gap-2 pb-2">
+          {needed ? <Warning>{todo}</Warning> : <p className="m-0 text-sm text-ink-muted">{todo}</p>}
+          {status.state === "missing" && (
+            <>
+              <Kbd>{status.install}</Kbd>
+              <IconButton label="Copy command" icon={Copy} size="sm" onClick={() => writeText(status.install)} />
+            </>
+          )}
         </div>
       )}
     </div>
@@ -99,12 +91,11 @@ async function invite() {
   }
 }
 
-export function DeviceSettings() {
+export function DeviceSettings({ tailscale }: { tailscale: TailscaleStatus | null }) {
   const { host } = useApp();
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [joining, setJoining] = useState(false);
-  const tailscale = useTailscale();
   if (!host) return null;
   const blocked = !!tailscale && tailscale.state !== "ready";
   const { remote, members } = host;
@@ -122,14 +113,14 @@ export function DeviceSettings() {
 
   return (
     <>
-      <TailscaleNotice status={tailscale} />
       <div className="divide-y divide-line">
-        <SettingRow title="Remote control" hint={remote.error ?? (remote.address ? `Listening on ${remote.address}` : "Over Tailscale")}>
+        <TailscaleRow status={tailscale} needed={tailscaleNeeded(host, tailscale)} />
+        <SettingRow title="Remote control" info="Your other devices use the terminals here, over Tailscale." value={!remote.error && remote.address && `Listening on ${remote.address}`} warning={remote.error}>
           <Switch label="Remote control" checked={remote.enabled} onChange={(on) => call("remote.enable", { on }).catch(failed)} />
         </SettingRow>
       </div>
 
-      <section className="mt-5">
+      <section className="mt-3">
         <div className="flex items-center justify-between gap-2 pb-1.5">
           <SectionLabel>Your group</SectionLabel>
           <Button size="sm" disabled={blocked} onClick={invite}>
@@ -138,7 +129,7 @@ export function DeviceSettings() {
         </div>
         <div className="divide-y divide-line border-t border-line">
           <div data-member="self">
-            <SettingRow title={<Name name={host.computer ?? ""} save={rename} />} hint="This computer">
+            <SettingRow title={<Name name={host.computer ?? ""} save={rename} />} value="This computer">
               {grouped && (
                 <Button size="sm" onClick={() => call("group.leave").catch(failed)}>
                   Leave
@@ -150,12 +141,8 @@ export function DeviceSettings() {
             <div key={m.id} data-member={m.kind}>
               <SettingRow
                 title={<Name name={m.name} save={(name) => call("group.rename", { member: m.id, name }).catch(failed)} />}
-                hint={
-                  <>
-                    <Presence online={m.online} at={m.lastSeen} />
-                    {m.error?.includes("update") && <span>{m.error}</span>}
-                  </>
-                }
+                value={<Presence online={m.online} at={m.lastSeen} />}
+                warning={needsUpdate(m) && m.error}
               >
                 <Button size="sm" onClick={() => call("group.remove", { member: m.id }).catch(failed)}>
                   Remove
@@ -164,15 +151,15 @@ export function DeviceSettings() {
             </div>
           ))}
           {!grouped && (
-            <>
-              <div className="flex items-center gap-2 py-2">
+            <div className="py-2">
+              <div className="flex items-center gap-2">
                 <TextField aria-label="Pairing code" inputMode="numeric" className="flex-1" placeholder="6-digit code from a device in a group" value={code} onChange={(e) => setCode(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && !joining && !blocked && join()} />
                 <Button disabled={joining || blocked} onClick={join}>
                   Join group
                 </Button>
               </div>
-              <p className="m-0 py-2 text-xs text-ink-muted">The group can control this computer's terminals, compare setups with their MCP keys and message its agents.</p>
-            </>
+              <p className="mt-1.5 mb-0 text-xs text-ink-muted">The group can control this computer's terminals, compare setups with their MCP keys and message its agents.</p>
+            </div>
           )}
           {error && <p className="m-0 py-2 text-sm text-danger [overflow-wrap:anywhere]">{error}</p>}
         </div>

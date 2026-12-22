@@ -12,8 +12,7 @@ const visible = () => page().locator("[data-stage][data-visible]");
 const tabs = () => visible().getByRole("tab");
 const dialog = () => page().locator("[data-dialog]");
 const accounts = () => page().locator("[data-account]");
-/** Scrolls the one settings page to a section. */
-const settingsTab = async (name: string) => dialog().locator(`[data-settings=${name.toLowerCase()}]`).scrollIntoViewIfNeeded();
+const settingsTab = (name: string) => dialog().getByRole("tab", { name }).click();
 
 /** Opens a workspace and returns its terminal once it has the focus. */
 async function newWorkspace(): Promise<string> {
@@ -43,6 +42,7 @@ test("a first start says what changes and touches nothing before consent", async
   expect(app.read(".claude", "settings.json")).toBe("");
   await page().getByRole("button", { name: "Settings" }).click();
   await expect(dialog()).not.toContainText("Agent tools");
+  await expect(dialog().getByRole("tab", { name: "Agents" }).locator("[data-warns]")).toBeVisible();
   await settingsTab("Agents");
   await expect(dialog()).toContainText("Agents cannot report yet");
   await dialog().getByRole("button", { name: "Set up" }).click();
@@ -500,14 +500,27 @@ test("another Codex account is added and logs in with its own folder", async () 
   await expect(accounts()).toHaveCount(shown + 1, { timeout: 30_000 });
 });
 
-test("the settings are one page without approvals", async () => {
+test("the settings have four tabs, Advanced is closed and an info mark explains its row", async () => {
   await page().getByRole("button", { name: "Settings" }).click();
-  await expect(dialog().getByRole("tab")).toHaveCount(0);
-  for (const name of ["general", "accounts", "agents", "devices", "shortcuts"]) await expect(dialog().locator(`[data-settings=${name}]`)).toBeVisible();
+  await expect(dialog().getByRole("tab")).toHaveText([/General/, /Accounts/, /Agents/, /Devices/]);
+  await expect(dialog().getByRole("tab", { name: "General" })).toBeFocused();
+  await expect(dialog().locator("[data-mcp]")).toHaveCount(0);
+  await dialog().getByRole("button", { name: "Keyboard shortcuts" }).click();
+  await expect(dialog().getByText("Ctrl+,", { exact: true })).toBeVisible();
+  await dialog().getByRole("button", { name: "Advanced" }).click();
+  await expect(dialog().locator("[data-background]")).toContainText("Session host");
+  await expect(dialog().locator("[data-background]")).toContainText("Terminal keeper");
+  const info = dialog().getByRole("button", { name: "About Lean terminals" });
+  await expect(info).toHaveAccessibleDescription(/shared ones only/);
+  await info.hover();
+  await expect(page().getByText("shared ones only").filter({ visible: true })).toBeVisible();
+  await dialog().getByRole("tab", { name: "General" }).focus();
+  await page().keyboard.press("ArrowDown");
+  await expect(dialog().getByRole("tabpanel", { name: "Accounts" })).toBeVisible();
+  await settingsTab("Agents");
   await expect(dialog().locator("[data-approvals]")).toHaveCount(0);
-  await expect(dialog().locator("[data-mcp]")).toContainText("Lean terminals");
-  await expect(dialog()).toContainText("Advanced");
-  await page().keyboard.press("Escape");
+  await dialog().getByRole("button", { name: "Close", exact: true }).click();
+  await expect(dialog()).toHaveCount(0);
 });
 
 test("the CPU limit holds for the terminals and not for the window and the host", async () => {
@@ -573,8 +586,8 @@ test("remote control is switched on in the settings and shows a QR code", async 
   await dialog().getByLabel("New name").press("Enter");
   await expect(self.getByTitle("Rename")).toHaveText("Desk");
   const notice = dialog().locator("[data-tailscale]");
-  await expect(notice).toContainText("Tailscale is ready on this computer");
-  await expect(notice).toContainText("the iPhone app included");
+  await expect(notice).toContainText("Ready");
+  await expect(notice.getByRole("button", { name: "About Tailscale" })).toHaveAccessibleDescription(/the iPhone app included/);
   const toggle = dialog().getByRole("switch", { name: "Remote control" });
   await expect(toggle).not.toBeChecked();
   await toggle.click();
