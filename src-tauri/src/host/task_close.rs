@@ -54,8 +54,8 @@ impl Core {
         }
     }
 
-    /// Closes the agents of tasks that are done or stopped once they rest, and lets those sleep
-    /// whose pull request is open.
+    /// Closes the agents of tasks that are done or stopped once they rest, unless the user pinned
+    /// them, and lets those sleep whose pull request is open.
     pub(super) fn close_finished_tasks(&mut self) {
         let mut over = Vec::new();
         let mut handed_in = Vec::new();
@@ -77,7 +77,7 @@ impl Core {
             }
         }
         for (id, tab, stopped_by_user) in over {
-            if !stopped_by_user && !self.may_close(&tab) {
+            if !stopped_by_user && (self.is_pinned(&tab) || !self.may_close(&tab)) {
                 continue;
             }
             if self.layout.tabs.contains_key(&tab) {
@@ -153,29 +153,30 @@ impl Core {
         self.save_tasks();
     }
 
-    /// Opens the conversation of a task in a session of the user's own.
+    /// Opens the conversation of a task again, as a workspace of the user's own.
     pub(super) fn open_task(&mut self, client: u64, request: Value) {
-        if !self.is_app(client) {
-            let e = "Only shellrunner's own window opens the conversation of a task.";
-            return self.answer(client, request, Err(e.into()));
-        }
-        let named = request["params"]["task"].as_str().unwrap_or("");
-        let task = match self.find_task(named, "", |_| true) {
+        let p = request["params"].clone();
+        let found = self
+            .who_steers(client, &p)
+            .and_then(|_| self.named(&p["args"], |t| t.conversation.is_some()));
+        let task = match found {
             Ok((i, _)) => self.tasks.list[i].clone(),
             Err(e) => return self.answer(client, request, Err(e)),
         };
-        if let Some(tab) = task.agent.as_ref().filter(|_| !task.closed) {
-            if self.layout.select(tab).is_ok() {
-                self.changed();
-                return self.answer(client, request, Ok(json!({"tab": tab})));
-            }
+        let title = task.title.clone();
+        let session = task.conversation.as_ref().and_then(|c| c.session.as_ref());
+        let runs =
+            |t: &crate::model::Tab| t.agent.as_ref().and_then(|a| a.session.as_ref()) == session;
+        if session.is_some() && self.layout.tabs.values().any(runs) {
+            let said = format!("\"{title}\" is open in the sidebar of shellrunner already.");
+            return self.answer(client, request, Ok(json!(said)));
         }
         let kept = task
             .conversation
             .clone()
             .and_then(|c| Some((c.cwd.clone()?, c)));
         let Some((cwd, conversation)) = kept else {
-            let e = "Its conversation was not kept.";
+            let e = "Its conversation was not kept, so it cannot be opened again.";
             return self.answer(client, request, Err(e.into()));
         };
         let tx = self.tx.clone();
@@ -206,7 +207,9 @@ impl Core {
                         term.resume = true;
                     }
                     core.changed();
-                    Ok(json!({"tab": tab}))
+                    Ok(json!(format!(
+                        "The conversation of \"{title}\" is open again, in the sidebar of shellrunner."
+                    )))
                 });
                 core.answer(client, request, opened);
             })));

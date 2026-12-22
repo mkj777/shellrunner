@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, CornerDownRight, PanelLeft, Pin, Plus, Settings, X } from "lucide";
+import { ChevronDown, ChevronRight, CornerDownRight, Monitor, PanelLeft, Pin, Plus, Settings, X } from "lucide";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
   activate,
@@ -18,7 +18,7 @@ import {
 } from "../../app/commands";
 import { app, changed, keepPlace, useApp } from "../../app/store";
 import { installNow } from "../../app/updates";
-import { families, otherRepos, type Family } from "../../domain/families";
+import { bySession, desktopSession, otherRepos, type Family, type Session } from "../../domain/families";
 import { focusedPane } from "../../domain/layout";
 import { age, when } from "../../domain/limits";
 import type { Peer, Workspace } from "../../domain/types";
@@ -34,7 +34,6 @@ import { syncBrowsers } from "../browser/BrowserView";
 import { CallsBar } from "../calls/CallsDialog";
 import { listMenu, workspaceMenu } from "../workspaces/menus";
 import { AccountLimits } from "./AccountLimits";
-import { TaskList } from "./TaskList";
 
 /** Below this width of the sidebar a short line drops its repository. */
 const NARROW = 230;
@@ -225,7 +224,7 @@ const INDENT = [0, 14, 26, 38];
 const indent = (level: number) => INDENT[Math.min(level, INDENT.length - 1)];
 
 /** A workspace another session opened: one short line under that session. */
-function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Workspace; level: number; onDrag?: OnDrag }) {
+function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Session; level: number; onDrag?: OnDrag }) {
   const { place } = useApp();
   const stale = isStale(ws);
   const active = ws.id === place.active;
@@ -275,7 +274,7 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Wor
 }
 
 /** Workspaces that stand beside each other, each with what it opened under it. */
-function Families({ list, session, level = 0, drop, onDrop }: { list: Family[]; session?: Workspace; level?: number; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
+function Families({ list, session, level = 0, drop, onDrop }: { list: Family[]; session?: Session; level?: number; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
   const here = drop && drop.parent === session?.id ? drop : null;
   return (
     <>
@@ -298,6 +297,49 @@ function Families({ list, session, level = 0, drop, onDrop }: { list: Family[]; 
         );
       })}
       {here && here.before === null && <DropLine />}
+    </>
+  );
+}
+
+/** Stands in for the chats of the Claude desktop app, which have no terminal here: a click folds what they started. */
+function DesktopSession({ peer, list, drop, onDrop }: { peer?: string; list: Family[]; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
+  const { place } = useApp();
+  if (!list.length) return null;
+  const session = desktopSession(peer);
+  const folded = place.collapsed.includes(session.id);
+  const all = (families: Family[]): Workspace[] => families.flatMap((f) => [f.ws, ...all(f.opened)]);
+  const workspaces = all(list);
+  const waiting = workspaces.reduce((n, w) => n + w.waiting, 0);
+  return (
+    <section data-desktop-session aria-label={session.name} className="border-t border-line">
+      <Tip label="Agents the Claude desktop app started. Its chats stay in that app." side="right">
+        <button type="button" aria-expanded={!folded} className={cn(ROW, "min-h-control-sm py-1 text-left text-xs text-ink-muted focus-ring hover:bg-hover")} onClick={() => fold(session.id)}>
+          <Icon node={folded ? ChevronRight : ChevronDown} size={12} />
+          <Icon node={Monitor} size={12} />
+          <span className="min-w-0 flex-1 truncate">{session.name}</span>
+          {folded && workspaces.some((w) => w.busy) && <StatusDot tone="busy" />}
+          {folded && waiting > 0 && <Badge>{waiting}</Badge>}
+        </button>
+      </Tip>
+      {!folded && (
+        <div role="group" aria-label={`Started by ${session.name}`} className="relative bg-canvas">
+          <Families list={list} session={session} level={1} drop={drop} onDrop={onDrop} />
+          <i className="pointer-events-none absolute inset-y-0 w-px bg-line-strong" style={{ left: indent(1) }} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** What stands under a computer's line. */
+function Sessions({ peer, workspaces, drop, onDrop }: { peer?: string; workspaces: Workspace[]; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
+  const { own, desktop } = bySession(workspaces);
+  return (
+    <>
+      <div>
+        <Families list={own} drop={drop} onDrop={onDrop} />
+      </div>
+      <DesktopSession peer={peer} list={desktop} drop={drop} onDrop={onDrop} />
     </>
   );
 }
@@ -342,7 +384,7 @@ function PeerHeader({ peer, workspaces }: { peer: Peer; workspaces: Workspace[] 
 function WorkspaceList() {
   const { host, place } = useApp();
   const [drop, setDrop] = useState<Drop | null>(null);
-  const own = host?.workspaces.filter((w) => !w.peer && !w.task) ?? [];
+  const own = host?.workspaces.filter((w) => !w.peer) ?? [];
   const [, setMinute] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => setMinute((m) => m + 1), 60_000);
@@ -363,17 +405,13 @@ function WorkspaceList() {
           <IconButton label="New workspace" icon={Plus} size="xs" tip={false} onClick={openLauncher} />
         </ComputerRow>
       </div>
-      {!place.collapsed.includes("self") && (
-        <div>
-          <Families list={families(own)} drop={drop} onDrop={setDrop} />
-        </div>
-      )}
+      {!place.collapsed.includes("self") && <Sessions workspaces={own} drop={drop} onDrop={setDrop} />}
       {host?.peers.map((peer) => {
-        const theirs = host.workspaces.filter((w) => w.peer === peer.id && !w.task);
+        const theirs = host.workspaces.filter((w) => w.peer === peer.id);
         return (
           <Fragment key={peer.id}>
             <PeerHeader peer={peer} workspaces={theirs} />
-            {!place.collapsed.includes(peer.id) && <Families list={families(theirs)} />}
+            {!place.collapsed.includes(peer.id) && <Sessions peer={peer.id} workspaces={theirs} />}
           </Fragment>
         );
       })}
@@ -463,7 +501,6 @@ export function Sidebar() {
     <aside className="relative flex min-w-0 shrink-0 flex-col border-r border-line bg-chrome" style={{ width: place.sidebarWidth }}>
       {isMac && <div data-tauri-drag-region className="h-titlebar shrink-0 border-b border-line" />}
       <AccountLimits />
-      <TaskList />
       <WorkspaceList />
       <Detached />
       <CallsBar />

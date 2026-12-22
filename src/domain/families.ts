@@ -1,5 +1,11 @@
 import type { Workspace } from "./types";
 
+/** What agents stand under: a workspace, or the Claude desktop app, which has none. */
+export type Session = Pick<Workspace, "id" | "name" | "repos">;
+
+/** The Claude desktop app on a computer. Its chats cannot be told apart, so they are one session. */
+export const desktopSession = (peer?: string): Session => ({ id: peer ? `desktop/${peer}` : "desktop", name: "Desktop Session" });
+
 /** A workspace and what its agents opened with `start_agent`. */
 export interface Family {
   ws: Workspace;
@@ -14,8 +20,20 @@ export function families(list: Workspace[]): Family[] {
   return roots;
 }
 
+/** The families of the user's own sessions, and those the Claude desktop app started. */
+export function bySession(list: Workspace[]): { own: Family[]; desktop: Family[] } {
+  const all = families(list);
+  return { own: all.filter((f) => !f.ws.desktop), desktop: all.filter((f) => f.ws.desktop) };
+}
+
+/** Whether a workspace stands under "Desktop Session", itself or through the session that started it. */
+export function underDesktop(list: Workspace[], id: string): boolean {
+  const holds = (f: Family): boolean => f.ws.id === id || f.opened.some(holds);
+  return bySession(list).desktop.some(holds);
+}
+
 /** The repositories of an opened workspace that its session is not in, without their owners. */
-export function otherRepos(ws: Workspace, session: Workspace): string {
+export function otherRepos(ws: Workspace, session: Session): string {
   return (ws.repos ?? [])
     .filter((repo) => !session.repos?.includes(repo))
     .map((repo) => repo.split("/").pop())

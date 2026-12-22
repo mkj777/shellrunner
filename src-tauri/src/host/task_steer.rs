@@ -61,12 +61,7 @@ impl Core {
     pub(super) fn steer_task(&mut self, client: u64, request: Value) {
         let p = request["params"].clone();
         let method = request["method"].as_str().unwrap_or("");
-        let window = p["pane"].as_str().is_none_or(str::is_empty) && self.is_app(client);
-        let asked = match window {
-            true => Ok(()),
-            false => self.who_steers(client, &p).map(|_| ()),
-        };
-        let done = asked.and_then(|()| {
+        let done = self.who_steers(client, &p).and_then(|_| {
             let args = &p["args"];
             match method {
                 "tasks.answer" => self.answer_task(args),
@@ -77,7 +72,11 @@ impl Core {
         self.answer(client, request, done.map(|said| json!(said)));
     }
 
-    fn named(&self, args: &Value, fits: impl Fn(&Task) -> bool) -> Result<(usize, bool), String> {
+    pub(super) fn named(
+        &self,
+        args: &Value,
+        fits: impl Fn(&Task) -> bool,
+    ) -> Result<(usize, bool), String> {
         let task = args["task"].as_str().unwrap_or("");
         let project = args["project"].as_str().unwrap_or("");
         let found = self.find_task(task, project, &fits)?;

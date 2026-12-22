@@ -85,6 +85,23 @@ async fn gone(worktree: &Path) {
     }
 }
 
+/// The terminal of a conversation opened again, a row of the user's own in the sidebar.
+async fn opened(c: &mut Client, title: &str) -> String {
+    let s = state(c).await;
+    let mut all = s["workspaces"].as_array().unwrap().iter();
+    let ws = all.find(|w| w["name"] == title).unwrap();
+    assert!(
+        ws["parent"].is_null() && ws["startedBy"].is_null() && ws["desktop"] == false,
+        "{ws}"
+    );
+    ws["root"]["active"].as_str().unwrap().to_string()
+}
+
+fn holding_id(s: &Value, tab: &str) -> Value {
+    let mut all = s["workspaces"].as_array().unwrap().iter();
+    all.find(|w| w["root"].to_string().contains(tab)).unwrap()["id"].clone()
+}
+
 #[tokio::test]
 async fn a_handed_in_agent_sleeps_wakes_on_a_message_and_goes_after_the_merge() {
     let (h, mut c, repo) = quick().await;
@@ -116,9 +133,18 @@ async fn a_handed_in_agent_sleeps_wakes_on_a_message_and_goes_after_the_merge() 
         "a window that showed it before it slept sees nothing of the woken agent"
     );
 
+    let now = state(&mut c).await;
+    let pin = |on: bool| {
+        let ws = holding_id(&now, &tab);
+        json!({"workspace": ws, "pinned": on})
+    };
+    c.request("workspace.pin", pin(true)).await.unwrap();
     let head = git(&worktree, &["rev-parse", "HEAD"]);
     squash(&h);
     on_github(&h, "MERGED", &head);
+    tokio::time::sleep(Duration::from_secs(15)).await;
+    assert!(state(&mut c).await["tabs"].get(&tab).is_some(), "pinned");
+    c.request("workspace.pin", pin(false)).await.unwrap();
     closed(&mut c, &tab).await;
     gone(&worktree).await;
     assert!(!git(&repo, &["branch", "--list", "task/snooze-t1"]).is_empty());
@@ -126,10 +152,15 @@ async fn a_handed_in_agent_sleeps_wakes_on_a_message_and_goes_after_the_merge() 
     assert!(t["note"].is_null(), "{t}");
     assert!(state(&mut c).await["tabs"].get(&mine).is_some());
 
-    let opened = c.request("tasks.open", json!({"task": "Snooze"})).await;
-    let again = opened.unwrap()["tab"].as_str().unwrap().to_string();
+    let (said, error) = from_desktop(&h, "open_task", json!({"task": "Snooze"}));
+    assert!(!error && said.contains("open again"), "{said}");
+    let again = opened(&mut c, "Snooze").await;
     idle(&mut c, &again).await;
     assert!(worktree.join("b.txt").is_file());
+    let refused = h.tool(&tab, "open_task", json!({"task": "Snooze"}));
+    assert!(refused.contains("not for a task agent"), "{refused}");
+    let (said, _) = from_desktop(&h, "open_task", json!({"task": "Snooze"}));
+    assert!(said.contains("already"), "{said}");
 }
 
 #[tokio::test]
@@ -181,8 +212,9 @@ async fn an_agent_of_start_agent_closes_with_its_merge_but_never_while_it_is_nee
     assert!(tabs.get(&mine).is_some() && tabs.get(&plain).is_some());
     assert!(!git(&repo, &["branch", "--list", "feat/apart"]).is_empty());
 
-    let opened = c.request("tasks.open", json!({"task": "apart"})).await;
-    let again = opened.unwrap()["tab"].as_str().unwrap().to_string();
+    let (said, error) = from_desktop(&h, "open_task", json!({"task": "apart"}));
+    assert!(!error && said.contains("open again"), "{said}");
+    let again = opened(&mut c, "apart").await;
     idle(&mut c, &again).await;
     let calls = h.claude_calls();
     let resumed = calls.iter().rfind(|c| c["pane"] == again.as_str()).unwrap();

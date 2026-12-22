@@ -64,7 +64,6 @@ export interface Tab {
   sleepAsked?: number | null;
   /** The workspace of the agent that started it. */
   startedBy?: string | null;
-  task?: string | null;
   size: [number, number] | null;
   /** The other computer it runs on; none for this one. */
   peer?: string;
@@ -93,29 +92,8 @@ export interface Workspace {
   /** The id of that workspace while it is open; it is on the same computer. */
   parent?: string | null;
   peer?: string;
-  /** The task whose agent runs in it; such a workspace is not listed with the others. */
-  task?: string | null;
-}
-
-export interface TaskRow {
-  id: string;
-  title: string;
-  project: string;
-  /** `checking` only from computers with an earlier version. */
-  state: "working" | "checking" | "needs you" | "done" | "stopped";
-  model: string;
-  effort: string | null;
-  question: { text: string; options: string[]; kind: string } | null;
-  result: { summary: string; decided: string; verified: string } | null;
-  link: string | null;
-  /** The terminal of its agent while there is one. */
-  tab: string | null;
-  conversation: boolean;
-  /** Its agent sleeps until its pull request is merged or closed. */
-  waits?: boolean;
-  note: string | null;
-  error: string | null;
-  changed: number;
+  /** Whether the Claude desktop app started its agent; it stands under "Desktop Session". */
+  desktop?: boolean;
 }
 
 export interface Peer {
@@ -199,7 +177,6 @@ export interface State {
   forecast: Forecast | null;
   remote: { enabled: boolean; address: string | null; error: string | null };
   settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; leanMcp: boolean; sharedMcp: string[]; mainAccount: string; reserve: number };
-  tasks: TaskRow[];
   calls?: HeldCall[];
   home: string;
   /** The name of this computer. */

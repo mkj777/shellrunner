@@ -334,7 +334,7 @@ another computer, and give it its task.";
 
 const START_TASK: &str = " With start_task you hand out a task for the user: shellrunner starts \
 one agent for it, which works up to the pull request, and keeps it in the list that tasks reads. \
-answer_task, add_note and stop_task act on such a task.";
+answer_task, add_note and stop_task act on such a task, and open_task opens the conversation of a closed one again.";
 
 const HELPER_FINISH: &str = "Hands your part back with your result, once. Commit and push what you changed to the branch you were given first. The agent that started you is woken with this result; it does the rest. End your turn right after.";
 
@@ -428,7 +428,7 @@ fn offered(role: Role, name: &str) -> bool {
             !own_task
                 && !matches!(
                     name,
-                    "start_task" | "tasks" | "answer_task" | "add_note" | "stop_task"
+                    "start_task" | "tasks" | "answer_task" | "add_note" | "stop_task" | "open_task"
                 )
         }
     }
@@ -497,6 +497,18 @@ fn task_tools() -> Value {
         {
             "name": "stop_task",
             "description": "Ends a task at once when the user says so: its agent is closed; its branch and files stay.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "task": {"type": "string", "description": "Title of the task"},
+                    "project": {"type": "string", "description": "Only if several tasks have that title"}
+                },
+                "required": ["task"]
+            }
+        },
+        {
+            "name": "open_task",
+            "description": "Opens the conversation of a closed agent again when the user asks for it, as a workspace in shellrunner's sidebar. tasks names the closed agents, also those of start_agent whose pull request is over, and says why a worktree stayed.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1065,6 +1077,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
         "answer_task" => ask_for_task("tasks.answer", me, args),
         "add_note" => ask_for_task("tasks.note", me, args),
         "stop_task" => ask_for_task("tasks.stop", me, args),
+        "open_task" => ask_for_task("tasks.open", me, args),
         "tasks" => {
             let answer = ask_host(
                 "tasks.list",

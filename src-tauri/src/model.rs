@@ -141,6 +141,9 @@ impl Node {
     }
 }
 
+/// The starter of what the Claude desktop app opened; `@<computer>/claude-desktop` from another one.
+pub const DESKTOP: &str = "claude-desktop";
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Workspace {
@@ -150,7 +153,7 @@ pub struct Workspace {
     pub pinned: bool,
     pub account: String,
     pub root: Node,
-    /// The terminal of the agent that opened it with `start_agent`.
+    /// The terminal of the agent that opened it, or `DESKTOP`.
     pub starter: Option<String>,
 }
 
@@ -206,6 +209,14 @@ pub fn folder_name(path: &str, home: &str) -> String {
         .find(|s| !s.is_empty())
         .unwrap_or("/")
         .to_string()
+}
+
+impl Workspace {
+    /// Whether the Claude desktop app opened it, on this or another computer.
+    pub fn by_desktop_app(&self) -> bool {
+        let starter = self.starter.as_deref().unwrap_or("");
+        starter.rsplit('/').next() == Some(DESKTOP)
+    }
 }
 
 impl Layout {
@@ -574,10 +585,11 @@ impl Layout {
     }
 
     /// Puts every workspace behind the one that opened it, and the pinned ones first among those
-    /// that stand together.
+    /// that stand together. What the Claude desktop app opened comes last.
     pub fn gather(&mut self) {
         let parents = self.parents();
-        self.workspaces.sort_by_key(|w| !w.pinned);
+        self.workspaces
+            .sort_by_key(|w| (w.by_desktop_app(), !w.pinned));
         let mut left = std::mem::take(&mut self.workspaces);
         let mut open: Vec<Option<String>> = vec![None];
         while let Some(up) = open.last() {
@@ -755,6 +767,22 @@ mod tests {
         l.gather();
         assert_eq!(l.workspaces.len(), 6);
         assert_eq!(l.parents().len(), 1, "only `two` hangs on the circle");
+    }
+
+    #[test]
+    fn what_the_desktop_app_opened_stands_last_also_after_a_restart() {
+        let (mut l, made) = family();
+        l.workspace_mut(&made["own"].0).unwrap().starter = Some(DESKTOP.into());
+        l.workspace_mut(&made["lead"].0).unwrap().starter = Some(format!("@mac/{DESKTOP}"));
+        l.pin(&made["lead"].0, true).unwrap();
+        let order = ["last", "lead", "one", "deep", "two", "own"];
+        assert_eq!(names(&l), order);
+        l.move_workspace(&made["last"].0, None).unwrap();
+        let mut l: Layout = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
+        l.gather();
+        assert_eq!(names(&l), order);
+        assert!(l.workspace(&made["own"].0).unwrap().by_desktop_app());
+        assert!(!l.workspace(&made["one"].0).unwrap().by_desktop_app());
     }
 
     #[test]
