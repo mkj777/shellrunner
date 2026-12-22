@@ -545,10 +545,10 @@ export function Sidebar() {
       <div data-sidebar-bar className="flex h-titlebar shrink-0 items-center gap-1 border-t border-line px-2">
         <IconButton label="Settings" icon={Settings} tipSide="top" onClick={() => openSettings()} />
         <SleepSwitch />
-        <div className="@container flex min-w-0 flex-1 justify-end">
+        <IconButton label="Sidebar" icon={PanelLeft} tipSide="top" onClick={toggleSidebar} />
+        <div className="@container flex min-w-0 flex-1 justify-end pr-1">
           <ComputerLoad />
         </div>
-        <IconButton label="Sidebar" icon={PanelLeft} tipSide="top" onClick={toggleSidebar} />
       </div>
       <div className="absolute top-0 -right-1 layer-handle h-full w-1.5 cursor-col-resize" onPointerDown={resize} />
     </aside>

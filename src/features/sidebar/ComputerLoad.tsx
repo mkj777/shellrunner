@@ -2,7 +2,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../../app/store";
 import type { Level } from "../../domain/limits";
-import { GB, hungriest, levelsOf, memoryPercent, settle, size, STEADY, usedOf, type Levels, type Load, type Need } from "../../domain/load";
+import { hungriest, levelsOf, memoryPercent, settle, size, STEADY, usedOf, type Levels, type Load, type Need } from "../../domain/load";
 import { call } from "../../infra/host";
 import { cn } from "../../ui/cn";
 import { Tip } from "../../ui/Tooltip";
@@ -100,14 +100,14 @@ function Details({ load, levels }: { load: Load; levels: Levels }) {
 
 function Value({ label, value, level }: { label: string; value: string; level: Level }) {
   return (
-    <span data-level={level} className={cn("flex justify-between gap-1", COLOR[level])}>
+    <span data-level={level} className={cn("flex w-[calc(7ch+4px)] justify-between gap-1 @min-[116px]:w-auto", COLOR[level])}>
       <span>{label}</span>
-      <span>{value}</span>
+      <span className="min-w-[3ch] text-right">{value}</span>
     </span>
   );
 }
 
-/** How busy this computer is: CPU and memory, and the free space once it runs out. */
+/** How busy this computer is: CPU and memory; pointing at it explains more. */
 export function ComputerLoad() {
   const [open, setOpen] = useState(false);
   const { load, levels } = useLoad(open);
@@ -115,17 +115,9 @@ export function ComputerLoad() {
   const memory = memoryPercent(load);
   return (
     <Tip side="top" label={<Details load={load} levels={levels} />} onOpenChange={setOpen} onPlace={setOccluder}>
-      <div data-load tabIndex={0} role="group" aria-label="Load of this computer" className="flex h-control items-center gap-1.5 rounded-sm font-mono text-micro leading-[13px] whitespace-nowrap text-ink-muted hover:text-ink-secondary focus-ring @min-[104px]:gap-3">
-        <span className="w-[calc(7ch+4px)]">
-          <Value label="CPU" value={percent(load.cpu)} level={levels.cpu} />
-          {memory !== null && <Value label="MEM" value={percent(memory)} level={levels.memory} />}
-        </span>
-        {load.disk && levels.disk !== "ok" && (
-          <span data-level={levels.disk} data-disk className={cn("flex flex-col items-end", COLOR[levels.disk])}>
-            <span>FREE</span>
-            <span>{Math.floor(load.disk.free / GB)} GB</span>
-          </span>
-        )}
+      <div data-load tabIndex={0} role="group" aria-label="Load of this computer" className="flex h-control flex-col justify-center rounded-sm font-mono text-micro leading-[13px] whitespace-nowrap text-ink-muted hover:text-ink-secondary focus-ring @min-[116px]:flex-row @min-[116px]:items-center @min-[116px]:gap-3">
+        <Value label="CPU" value={percent(load.cpu)} level={levels.cpu} />
+        {memory !== null && <Value label="MEM" value={percent(memory)} level={levels.memory} />}
       </div>
     </Tip>
   );

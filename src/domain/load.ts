@@ -22,7 +22,7 @@ export interface Levels {
   disk: Level;
 }
 
-export const GB = 1024 ** 3;
+const GB = 1024 ** 3;
 const ORDER: Level[] = ["ok", "warn", "danger"];
 
 const above = (value: number, warn: number, danger: number): Level => (value >= danger ? "danger" : value >= warn ? "warn" : "ok");
