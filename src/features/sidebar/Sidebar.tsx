@@ -114,7 +114,7 @@ function Row({ active, short, className, children, ...props }: { active?: boolea
       {...props}
       tabIndex={0}
       data-active={active || undefined}
-      className={cn(ROW, short ? "min-h-control-sm text-xs" : "min-h-9", "focus-ring", active ? "cursor-bar bg-selected font-medium" : "hover:bg-hover", className)}
+      className={cn(ROW, short ? "min-h-control text-sm" : "min-h-9", "focus-ring", active ? "cursor-bar bg-selected font-medium" : "hover:bg-hover", className)}
       onKeyDown={(e) => {
         if (e.key !== "Enter" || e.target !== e.currentTarget) return;
         e.preventDefault();
@@ -213,13 +213,17 @@ function CloseWorkspace({ ws }: { ws: Workspace }) {
   );
 }
 
+/** The light that runs through the row of a working agent. */
+const Sweep = () => <span data-sweep role="img" aria-label="Working" className="runner motion-safe:animate-runner" />;
+const HOLDS_SWEEP = "relative isolate overflow-hidden";
+
 function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
   const { place } = useApp();
   const stale = isStale(ws);
   const pr = ws.pullRequest;
   return (
-    <Row {...rowActions(ws, onDrag)} active={ws.id === place.active} data-stale={stale || undefined} className={cn(stale && STALE, ws.busy && "relative isolate overflow-hidden")}>
-      {ws.busy && <span data-sweep role="img" aria-label="Working" className="runner motion-safe:animate-runner" />}
+    <Row {...rowActions(ws, onDrag)} active={ws.id === place.active} data-stale={stale || undefined} className={cn(stale && STALE, ws.busy && HOLDS_SWEEP)}>
+      {ws.busy && <Sweep />}
       <Name ws={ws} className="text-lg">
         <span className="flex min-w-0 flex-1 flex-col py-1">
           <span data-ws-name className="truncate text-lg">
@@ -253,7 +257,7 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
 }
 
 /** Deeper levels stay at the last indent, so names keep their room. */
-const INDENT = [0, 14, 26, 38];
+const INDENT = [0, 24, 38, 52];
 const indent = (level: number) => INDENT[Math.min(level, INDENT.length - 1)];
 
 /** A workspace another session opened: one short line under that session. */
@@ -279,17 +283,11 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
         short
         data-opened
         data-stale={stale || undefined}
-        style={{ paddingLeft: indent(level) + 10 }}
-        className={cn(!active && "text-ink-secondary", stale && STALE)}
+        style={{ paddingLeft: indent(level) }}
+        className={cn(!active && "text-ink-secondary", stale && STALE, ws.busy && HOLDS_SWEEP)}
       >
-        {ws.busy ? (
-          <span role="img" aria-label="Working" className="flex shrink-0">
-            <StatusDot tone="busy" />
-          </span>
-        ) : (
-          <StatusDot tone={ws.waiting ? "unread" : "off"} />
-        )}
-        <Name ws={ws} className="text-xs">
+        {ws.busy && <Sweep />}
+        <Name ws={ws} className="text-sm">
           <span data-ws-name className="min-w-0 flex-1 truncate">
             {ws.name}
           </span>
@@ -323,9 +321,8 @@ function Families({ list, session, level = 0, drop, onDrop }: { list: Family[]; 
             <div data-family={ws.id} data-first={ws.pinned || undefined}>
               {session ? <OpenedRow ws={ws} session={session} level={level} onDrag={onDrag} /> : <WorkspaceRow ws={ws} onDrag={onDrag} />}
               {opened.length > 0 && (
-                <div role="group" aria-label={`Started by ${ws.name}`} className="relative bg-canvas">
+                <div role="group" aria-label={`Started by ${ws.name}`} className={session ? undefined : "pb-1.5"}>
                   <Families list={opened} session={ws} level={level + 1} drop={drop} onDrop={onDrop} />
-                  {level + 1 < INDENT.length && <i className="pointer-events-none absolute inset-y-0 w-px bg-line-strong" style={{ left: indent(level + 1) }} />}
                 </div>
               )}
             </div>
@@ -358,9 +355,8 @@ function DesktopSession({ peer, list, drop, onDrop }: { peer?: string; list: Fam
         </button>
       </Tip>
       {!folded && (
-        <div role="group" aria-label={`Started by ${session.name}`} className="relative bg-canvas">
+        <div role="group" aria-label={`Started by ${session.name}`} className="pb-1.5">
           <Families list={list} session={session} level={1} drop={drop} onDrop={onDrop} />
-          <i className="pointer-events-none absolute inset-y-0 w-px bg-line-strong" style={{ left: indent(1) }} />
         </div>
       )}
     </section>
