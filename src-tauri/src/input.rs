@@ -3,6 +3,11 @@ use std::collections::VecDeque;
 /// Seconds after a keystroke until the screen shows what it did.
 pub const SETTLE: f64 = 1.0;
 const ENTER_AFTER: f64 = 0.3;
+/// Codex takes an Enter that follows typed text sooner for a new line in it.
+pub const CODEX_ENTER_AFTER: f64 = 1.2;
+/// Seconds after which an Enter that left the line in the input is given again, and how often.
+const AGAIN_AFTER: f64 = 1.5;
+const AGAIN: u8 = 3;
 const NEXT_AFTER: f64 = 1.5;
 /// How long a line that is not a wake line waits after a key: its program may
 /// be asking something, which the screen does not give away.
@@ -40,6 +45,10 @@ pub struct Input {
     enter_at: Option<f64>,
     /// The pending Enter belongs to a line typed into an input box that has to show.
     enter_boxed: bool,
+    /// The line goes to Codex.
+    codex: bool,
+    /// When to look whether the line was sent, and how many looks are left.
+    look_at: Option<(f64, u8)>,
     free_at: f64,
 }
 
@@ -52,6 +61,7 @@ pub fn needs_box(wake: bool, kind: Option<&str>) -> bool {
 impl Input {
     pub fn typed(&mut self, data: &str, now: f64) {
         self.last = now;
+        self.look_at = None;
         if self.enter_at.take().is_some() {
             self.draft = true;
         }
@@ -119,9 +129,15 @@ impl Input {
     }
 
     /// Removes the next line; `Some` is to be typed, followed by Enter.
-    pub fn take(&mut self, now: f64, boxed: bool) -> Option<String> {
+    pub fn take(&mut self, now: f64, boxed: bool, codex: bool) -> Option<String> {
         let next = self.queue.pop_front()?;
-        self.enter_at = Some(now + ENTER_AFTER);
+        let wait = if codex {
+            CODEX_ENTER_AFTER
+        } else {
+            ENTER_AFTER
+        };
+        self.enter_at = Some(now + wait);
+        self.codex = codex;
         self.enter_boxed = boxed;
         Some(next.line)
     }
@@ -134,7 +150,21 @@ impl Input {
         self.enter_at = None;
         self.free_at = now + NEXT_AFTER;
         self.draft = false;
+        self.look_at = self.codex.then_some((now + AGAIN_AFTER, AGAIN));
         true
+    }
+
+    /// Whether Codex needs Enter again, as the line still stands in its input box.
+    pub fn enter_again(&mut self, now: f64, empty: Option<bool>) -> bool {
+        let Some((_, left)) = self.look_at.filter(|(at, _)| now >= *at) else {
+            return false;
+        };
+        let again = empty == Some(false);
+        self.look_at = (again && left > 1).then_some((now + AGAIN_AFTER, left - 1));
+        if again {
+            self.free_at = now + NEXT_AFTER;
+        }
+        again
     }
 }
 
@@ -217,7 +247,7 @@ mod tests {
     fn a_key_between_the_line_and_its_enter_cancels_the_enter() {
         let mut i = queued();
         assert!(i.ready(10.0, Some(true)).is_some());
-        assert!(i.take(10.0, true).is_some());
+        assert!(i.take(10.0, true, false).is_some());
         i.typed("q", 10.1);
         assert!(!i.enter_due(11.0, true));
         assert!(i.has_draft());
@@ -228,10 +258,33 @@ mod tests {
         let mut i = Input::default();
         i.queue("a\nb", false, 0.0);
         assert!(i.ready(100.0, None).is_some());
-        assert_eq!(i.take(100.0, false).as_deref(), Some("a b"));
+        assert_eq!(i.take(100.0, false, false).as_deref(), Some("a b"));
         assert!(!i.enter_due(100.1, true));
         assert!(i.enter_due(100.4, true));
         assert!(!i.enter_due(100.5, true));
+    }
+
+    #[test]
+    fn codex_gets_enter_later_and_again_while_the_line_stands() {
+        let sent = || {
+            let mut i = Input::default();
+            i.queue("message", false, 0.0);
+            assert!(i.take(100.0, true, true).is_some());
+            assert!(!i.enter_due(101.0, true));
+            assert!(i.enter_due(101.2, true));
+            i
+        };
+        let mut i = sent();
+        assert!(!i.enter_again(102.0, Some(false)));
+        assert!(i.enter_again(103.0, Some(false)));
+        assert!(!i.enter_again(105.0, Some(true)));
+        assert!(!i.enter_again(107.0, Some(false)));
+        let mut i = sent();
+        i.typed("new text", 102.0);
+        assert!(!i.enter_again(103.0, Some(false)));
+        let mut i = sent();
+        let times = (0..20).filter(|n| i.enter_again(103.0 + 2.0 * f64::from(*n), Some(false)));
+        assert_eq!(times.count(), 3);
     }
 
     #[test]
@@ -247,7 +300,7 @@ mod tests {
     fn several_messages_wake_once() {
         let mut i = queued();
         i.queue("again", true, 1.0);
-        assert!(i.take(10.0, true).is_some());
+        assert!(i.take(10.0, true, false).is_some());
         assert_eq!(i.waiting(), None);
     }
 
@@ -262,7 +315,7 @@ mod tests {
     fn enter_waits_while_a_question_covers_the_input() {
         let mut i = Input::default();
         i.queue("[shellrunner] Message", false, 0.0);
-        assert!(i.take(100.0, true).is_some());
+        assert!(i.take(100.0, true, false).is_some());
         assert!(!i.enter_due(101.0, false));
         assert!(i.enter_due(102.0, true));
     }

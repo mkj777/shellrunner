@@ -171,16 +171,6 @@ impl Term {
         }
     }
 
-    /// Types a line without its Enter. Codex takes an Enter that soon follows typed text for part
-    /// of it, so it gets the line as a paste.
-    fn write_line(&self, line: &str, codex: bool) {
-        if codex {
-            self.write(&format!("\x1b[200~{line}\x1b[201~"));
-        } else {
-            self.write(line);
-        }
-    }
-
     /// Whether text of the user waits to be sent. Codex also keeps prompts in a queue of its own
     /// and shows them above its input.
     fn unsent(&self, codex: bool) -> bool {
@@ -1049,8 +1039,8 @@ impl Core {
                     shown => shown,
                 };
                 if free && term.input.ready(now, empty).is_some() {
-                    if let Some(line) = term.input.take(now, boxed) {
-                        term.write_line(&line, codex);
+                    if let Some(line) = term.input.take(now, boxed, codex) {
+                        term.write(&line);
                     }
                 }
             }
@@ -1059,6 +1049,10 @@ impl Core {
             .input
             .enter_due(now, term.screen.input_empty().is_some())
         {
+            term.write("\r");
+        }
+        let shown = term.screen.input_empty();
+        if term.input.enter_again(now, shown) {
             term.write("\r");
         }
         let mut gap = 0.0;

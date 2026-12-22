@@ -264,7 +264,7 @@ fn a_full_codex_goes_on_with_a_free_claude() {
     assert_eq!(s.pane().status, "limit");
     assert!(s.core.exhausted.contains_key(".codex"));
     s.shows("", "\x1b[2mAsk Codex to do anything\x1b[0m");
-    assert_eq!(s.wait(4.0), "\x1b[200~/exit\x1b[201~\r");
+    assert_eq!(s.wait(4.0), "/exit\r");
     s.put(Some("codex"), "ended");
     let typed = s.wait(3.0);
     assert!(typed.contains("claude") && typed.contains(".claude2"));
@@ -306,6 +306,21 @@ fn text_not_sent_to_codex_holds_the_takeover() {
         s.shows("", "");
         assert!(s.wait(5.0).contains("/exit"));
     }
+}
+
+#[test]
+fn a_message_to_codex_is_sent_though_its_first_enter_was_a_new_line() {
+    let mut s = Stage::new(&[".codex"]);
+    s.put(Some("codex"), "idle");
+    s.shows("", "");
+    let long_ago = bus::now() - 60.0;
+    let input = &mut s.core.terms.get_mut(TAB).unwrap().input;
+    input.queue("[shellrunner] Hello", false, long_ago);
+    assert_eq!(s.wait(1.0), "[shellrunner] Hello");
+    s.shows("", "[shellrunner] Hello");
+    assert_eq!(s.wait(4.5), "\r\r\r");
+    s.shows("", "");
+    assert_eq!(s.wait(5.0), "");
 }
 
 #[test]

@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use super::Core;
 use crate::bus::{self, PaneState};
+use crate::input::CODEX_ENTER_AFTER;
 use crate::model::Agent;
 use crate::term::{command_line, quote};
 
@@ -900,8 +901,9 @@ impl Core {
                         },
                         1 if codex && term.screen.input_empty().is_none() => next(attempt, 3, 1.0),
                         1 => {
-                            term.write_line("/exit", codex);
-                            next(attempt, 2, 0.4)
+                            term.write("/exit");
+                            let wait = if codex { CODEX_ENTER_AFTER } else { 0.4 };
+                            next(attempt, 2, wait)
                         }
                         2 => {
                             term.write("\r");

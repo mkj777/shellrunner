@@ -210,9 +210,10 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   by a typed line and its hooks bring the message. Whether its input is empty is read from the
   input box on the terminal's screen, where faint and grey text is a suggestion; without such a box,
   as with an open menu, nothing is typed. Text typed and not sent keeps the line waiting. Codex gets
-  the whole message typed, as a paste because it takes an Enter right after typed text for a new line, by the same rule: only into its empty input box (marked `›`, between two
+  the whole message typed, by the same rule: only into its empty input box (marked `›`, between two
   rules), never into an approval, and not within 15 seconds of the last keystroke. The Enter after a
-  typed line waits while no input box shows.
+  typed line waits while no input box shows. Codex takes an Enter less than about a second after typed text for a new
+  line, so it gets it after 1.2 seconds and again while the line still stands in the box.
 - **Sender:** messages and tasks of `start_agent` go through the host, also on the
   same computer; the helper writes no inbox. The host reads the process id of a local connection
   (`GetNamedPipeClientProcessId`, `peer_cred` on Unix) and follows the parent processes up to a
