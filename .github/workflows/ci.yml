@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -23,7 +23,6 @@ jobs:
     outputs:
       code: ${{ steps.plan.outputs.code }}
       full: ${{ steps.plan.outputs.full }}
-      extended: ${{ steps.plan.outputs.extended }}
       rust: ${{ steps.plan.outputs.rust }}
       e2e: ${{ steps.plan.outputs.e2e }}
       shots: ${{ steps.plan.outputs.shots }}
@@ -35,23 +34,18 @@ jobs:
           EVENT: ${{ github.event_name }}
           PR: ${{ github.event.pull_request.number }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ' ') }}
-          HEAD_REF: ${{ github.head_ref }}
         run: |
           code=true
           full=false
-          extended=false
           rust=true
           e2e=true
           shots=true
           if [ "$EVENT" = workflow_dispatch ]; then
             full=true
-            extended=true
           elif [ "$EVENT" = push ]; then
             :
           else
-            case " $LABELS " in *" release "* | *" full-ci "*) full=true ;; esac
-            case " $LABELS " in *" full-ci "*) extended=true ;; esac
-            case "$HEAD_REF" in release/*) full=true ;; esac
+            case " $LABELS " in *" full-ci "*) full=true ;; esac
             files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename')
             # shellcheck disable=SC2143
             if [ -z "$(echo "$files" | grep -vE '\.md$|^docs/')" ]; then code=false; fi
@@ -65,12 +59,11 @@ jobs:
           {
             echo "code=$code"
             echo "full=$full"
-            echo "extended=$extended"
             echo "rust=$rust"
             echo "e2e=$e2e"
             echo "shots=$shots"
           } >> "$GITHUB_OUTPUT"
-          echo "code=$code full=$full extended=$extended rust=$rust e2e=$e2e shots=$shots"
+          echo "code=$code full=$full rust=$rust e2e=$e2e shots=$shots"
 
   review-scripts:
     needs: plan
@@ -183,7 +176,7 @@ jobs:
           $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
           New-Item $key -Force | Out-Null
           Set-ItemProperty $key -Name shellrunner.exe -Value '--remote-debugging-port=9333'
-      - run: pnpm ${{ needs.plan.outputs.extended == 'true' && 'e2e:full' || 'e2e' }}
+      - run: pnpm ${{ needs.plan.outputs.full == 'true' && 'e2e:full' || 'e2e' }}
 
   shots:
     needs: plan
@@ -272,5 +265,5 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: src-tauri
       - run: pnpm build
-      - run: cargo nextest run --no-fail-fast ${{ needs.plan.outputs.extended == 'true' && '--run-ignored all' || '' }}
+      - run: cargo nextest run --no-fail-fast --run-ignored all
         working-directory: src-tauri

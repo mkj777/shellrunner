@@ -646,29 +646,37 @@ also works without a host; what waits for a host to stop waits for that moment (
 
 ## Updates and releases
 
-A tag `v<version>` starts `.github/workflows/release.yml`: check that the tag is on `main` and
-matches the version, build the Windows installer and the universal macOS app side by side with
-`tauri-action`, sign the updates with the key from the `release` environment, upload them to a draft,
-smoke test, wait until CI passed for this commit, write `latest.json` once from both signatures
-(`scripts/latest-json.mjs`), publish, then check that `releases/latest/download/latest.json` serves the new version. Rollback:
-delete the release or turn it back into a draft; the previous one then counts as `latest`.
+A release is a tag `v<version>` on a merge commit of `main`:
 
-How a release runs: the version is raised in the release PR itself (`release/<version>`, in
-`package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`), with no separate version PR.
-That PR runs the full CI (branch name `release/*`). After it is merged CI runs once more on `main`; tag the
-merge commit `v<version>`. The tag only builds and publishes, no tests again; the publish job
-checks that the full CI was green for the tagged commit or the release PR's head (the second parent of the merge commit). The
-`testflight` job follows the published desktop release, so all three go out together; it is skipped
-when the iPhone app did not change (see above).
+```bash
+git fetch origin
+git tag v0.7.1 origin/main
+git push origin v0.7.1
+```
+
+`.github/workflows/release.yml` checks that the tag is on `main` and newer than the last release, and
+builds the Windows installer and the universal macOS app side by side with `tauri-action` while CI may
+still run for the same commit. It signs the updates with the key from the `release` environment, uploads
+them to a draft and smoke tests both apps. The publish job waits until CI is green for the commit, writes
+`latest.json` once from both signatures (`scripts/latest-json.mjs`), publishes, then checks that
+`releases/latest/download/latest.json` serves the new version. If anything before that fails, the release
+stays a draft and installed apps do not see it. Rollback: delete the release or turn it back into a draft;
+the previous one then counts as `latest`. The `testflight` job follows the published desktop release; it is
+skipped when the iPhone app did not change (see above).
+
+The version stands only in the tag. `src-tauri/Cargo.toml` holds `0.0.0`, and the release writes the tag's
+version there before it builds. In every other build `src-tauri/build.rs` takes the last release tag the
+commit contains; without git or tags it stays `0.0.0`. Only the file name of an installer built by hand
+says `0.0.0` as well.
 
 ## CI
 
 `.github/workflows/ci.yml` starts with a `plan` job. On a PR it reads the changed files and the
 labels: a change of only `*.md` or `docs/` runs nothing heavy. Every push to a PR runs one fast job,
 `check (windows-latest)`, which calls `scripts/check.sh`, the same command as locally: typecheck, `cargo fmt --check`, clippy,
-`cargo test --lib --bins`, the script tests of `scripts/`, and actionlint with shellcheck over the workflows. The script downloads both linters in a pinned version with a pinned checksum into `~/.cache/shellrunner-check`, runs its parts side by side and stops with exit status 2 when a tool is missing. On every PR (also one of only docs, then alone with `--decisions`) it runs `scripts/decisions.mjs` against the merge result GitHub builds (locally against the commit where the branch left `origin/main`): it fails and names the place when a decision of the base branch was deleted or reworded, when the archive `docs/decisions.md` got a new line, or when a new file in `docs/decisions/` is not named `<issue number>-<short-name>.md` or does not start with `# YYYY-MM-DD <title>`. Allowed is only the mark `[superseded YYYY-MM-DD] `, after `- ` in the archive and after `# ` in a file. A new push cancels the older run. If a file in `src-tauri` (other than `*.md`) or `ci.yml` itself changed, the job `rust` runs all core `cargo test` on Windows and macOS next to it (and clippy on macOS), unless the full run does so anyway. If a file of the window, the host or the e2e tests changed (`src`, `src-tauri`, `e2e`, the package and build files, `ci.yml`), the job `e2e` runs `pnpm e2e` on Windows next to them (`pnpm e2e:full` with the extended tier). If `src`, `scripts/shots`, the package and build files or `ci.yml` changed, the job `shots` takes the pictures of `pnpm shots` on Windows and macOS and keeps them as artifacts for 7 days. The full run (job `full`
-on Windows and macOS: all core `cargo test`, the frontend `pnpm build`, clippy on macOS only, since `check (windows-latest)` of the same run already covers typecheck, fmt and clippy there; no `tauri build`, the tag builds the release apps) starts only for
-a branch `release/*`, with the label `release` or `full-ci`, or by `workflow_dispatch`. The full run covers the core tier only; the extended tier joins it only with the label `full-ci` or by `workflow_dispatch`. After a merge to `main` the same jobs as on a PR with code changes run once more; only these runs save the Rust caches of `ci.yml`, which the PRs then restore (`save-if`), and `rust` and `full` share one (`shared-key: tests`). `rust` and `full` run the Rust tests with `cargo nextest`, so the test files run in parallel. The iOS checks in `ios.yml` run on a PR that changes `ios/` or `ios.yml`, and by `workflow_dispatch`. Two checks are required: `check (windows-latest)` and `check (macos-latest)`, which follows `rust` on both systems, `e2e`, `shots` and the full run (green at once when neither was needed, red when one of them or `plan` fails, so a release PR cannot merge on a failed full run). Tests that fail without a code change do not belong in the fast job.
+`cargo test --lib --bins`, the script tests of `scripts/`, and actionlint with shellcheck over the workflows. The script downloads both linters in a pinned version with a pinned checksum into `~/.cache/shellrunner-check`, runs its parts side by side and stops with exit status 2 when a tool is missing. On every PR (also one of only docs, then alone with `--decisions`) it runs `scripts/decisions.mjs` against the merge result GitHub builds (locally against the commit where the branch left `origin/main`): it fails and names the place when a decision of the base branch was deleted or reworded, when the archive `docs/decisions.md` got a new line, or when a new file in `docs/decisions/` is not named `<issue number>-<short-name>.md` or does not start with `# YYYY-MM-DD <title>`. Allowed is only the mark `[superseded YYYY-MM-DD] `, after `- ` in the archive and after `# ` in a file. A new push cancels the older run. If a file in `src-tauri` (other than `*.md`) or `ci.yml` itself changed, the job `rust` runs all core `cargo test` on Windows and macOS next to it (and clippy on macOS), unless the full run does so anyway. If a file of the window, the host or the e2e tests changed (`src`, `src-tauri`, `e2e`, the package and build files, `ci.yml`), the job `e2e` runs `pnpm e2e` on Windows next to them (`pnpm e2e:full` in a full run). If `src`, `scripts/shots`, the package and build files or `ci.yml` changed, the job `shots` takes the pictures of `pnpm shots` on Windows and macOS and keeps them as artifacts for 7 days. The full run (job `full`
+on Windows and macOS: all core `cargo test`, the frontend `pnpm build`, clippy on macOS only, since `check (windows-latest)` of the same run already covers typecheck, fmt and clippy there; no `tauri build`, the tag builds the release apps) starts only with
+the label `full-ci` or by `workflow_dispatch` and includes the extended tier. After a merge to `main` the same jobs as on a PR with code changes run once more, for every merge, and a release waits for them; only these runs save the Rust caches of `ci.yml`, which the PRs then restore (`save-if`), and `rust` and `full` share one (`shared-key: tests`). `rust` and `full` run the Rust tests with `cargo nextest`, so the test files run in parallel. The iOS checks in `ios.yml` run on a PR that changes `ios/` or `ios.yml`, and by `workflow_dispatch`. Two checks are required: `check (windows-latest)` and `check (macos-latest)`, which follows `rust` on both systems, `e2e`, `shots` and the full run (green at once when neither was needed, red when one of them or `plan` fails). Tests that fail without a code change do not belong in the fast job.
 
 ## Permissions
 

@@ -25,13 +25,16 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Tag is on main and matches app version
-        shell: pwsh
+      - name: Tag is on main and newer than the last release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git merge-base --is-ancestor HEAD origin/main
-          if ($LASTEXITCODE -ne 0) { throw "Tag $env:TAG is not on main" }
-          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
-          if ("v$version" -ne $env:TAG) { throw "Tag $env:TAG does not match version $version" }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Tag $TAG is not v<major>.<minor>.<patch>"; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::Tag $TAG is not on main"; exit 1; }
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [ "$TAG" != "$latest" ] && [ "$(printf '%s\n' "$latest" "$TAG" | sort -V | tail -n 1)" = "$TAG" ] \
+            || { echo "::error::Tag $TAG is not newer than $latest"; exit 1; }
 
       - name: Create the draft release
         id: create
@@ -73,6 +76,12 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - name: Take the version from the tag
+        shell: bash
+        run: |
+          sed -i.bak "s/^version = \"0\.0\.0\"/version = \"${GITHUB_REF_NAME#v}\"/" src-tauri/Cargo.toml
+          grep "^version = \"${GITHUB_REF_NAME#v}\"" src-tauri/Cargo.toml
+
       - name: Write the App Store Connect key for notarization
         if: runner.os == 'macOS'
         shell: bash
@@ -98,16 +107,18 @@ jobs:
           # The publish job writes latest.json once, from the signatures of both builds.
           uploadUpdaterJson: false
 
-      - name: Smoke test (app starts and stays open for 20 s)
+      - name: Smoke test (has the version of the tag, starts and stays open for 20 s)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $version = (Get-Item src-tauri/target/release/shellrunner.exe).VersionInfo.ProductVersion
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "shellrunner.exe has version $version" }
           $p = Start-Process src-tauri/target/release/shellrunner.exe -PassThru
           Start-Sleep -Seconds 20
           if ($p.HasExited) { throw "shellrunner exited on start (exit code $($p.ExitCode))" }
           Stop-Process -Id $p.Id -Force
 
-      - name: Smoke test (signed, notarized and stays open for 20 s)
+      - name: Smoke test (signed, notarized, has the version of the tag and stays open for 20 s)
         if: runner.os == 'macOS'
         shell: bash
         run: |
@@ -115,6 +126,7 @@ jobs:
           codesign --verify --deep --strict "$app"
           spctl -a -vv "$app"
           xcrun stapler validate "$app"
+          [ "v$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$GITHUB_REF_NAME" ]
           plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist"
           codesign -d --entitlements - "$app" | grep com.apple.security.device.audio-input
           SHELLRUNNER_DATA="$RUNNER_TEMP/smoke" "$app/Contents/MacOS/shellrunner" &
@@ -134,20 +146,28 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Full CI passed for this commit or its release PR
-        shell: pwsh
+      - name: Wait until CI is green for this commit
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $shas = @($env:GITHUB_SHA) + @(gh api "repos/$env:GITHUB_REPOSITORY/commits/$env:GITHUB_SHA" --jq '.parents[1:][].sha')
-          foreach ($sha in $shas) {
-            foreach ($run in @(gh run list --repo $env:GITHUB_REPOSITORY --workflow ci.yml --commit $sha --json databaseId,conclusion | ConvertFrom-Json)) {
-              if ($run.conclusion -ne 'success') { continue }
-              $jobs = @(gh run view $run.databaseId --repo $env:GITHUB_REPOSITORY --json jobs --jq '.jobs[] | select(.conclusion == "success") | .name')
-              if ($jobs -contains 'check (windows-latest)' -and $jobs -contains 'full (windows-latest)' -and $jobs -contains 'full (macos-latest)') { exit 0 }
-            }
-          }
-          throw "No green full CI run for $env:GITHUB_SHA or the head of the merged release PR. Run CI by hand (workflow_dispatch) on the release branch, then run this job again."
+          for i in {1..120}; do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&per_page=100" --jq '
+              [.workflow_runs[] | select(.event != "pull_request")]
+              | if any(.conclusion == "success") then "green"
+                elif any(.status != "completed") then "running"
+                elif length > 0 then "red"
+                else "missing" end') || state=unknown
+            echo "CI: $state"
+            case "$state" in
+              green) exit 0 ;;
+              red) echo "::error::CI failed for $GITHUB_SHA. Re-run its failed jobs, then this job."; exit 1 ;;
+              missing) [ "$i" -lt 10 ] || { echo "::error::CI never ran for $GITHUB_SHA. Only merges to main have a run."; exit 1; } ;;
+            esac
+            sleep 30
+          done
+          echo "::error::CI is not done after an hour. Re-run this job once it is green."
+          exit 1
 
       - name: Write latest.json from both builds
         shell: bash
