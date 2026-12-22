@@ -62,10 +62,14 @@ pub fn greeting(server: &str, id: &str, nonce: &str) -> String {
 
 /// The name of a computer in at most `max` characters, with `…` at its end if it was cut.
 pub fn short_name(name: &str, max: usize) -> String {
-    if name.len() <= max {
+    if name.chars().count() <= max {
         return name.to_owned();
     }
-    format!("{}…", &name[..max])
+    if max == 0 {
+        return String::new();
+    }
+    let kept: String = name.chars().take(max - 1).collect();
+    format!("{kept}…")
 }
 
 #[cfg(test)]
@@ -80,6 +84,15 @@ mod tests {
             "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
         );
         assert_eq!(id(&key), "95bbfbb1f0ef8f23");
+    }
+
+    #[test]
+    fn a_short_name_counts_characters_including_the_ellipsis() {
+        assert_eq!(short_name("Büro", 4), "Büro");
+        assert_eq!(short_name("Büro", 2), "B…");
+        assert_eq!(short_name("workstation", 5), "work…");
+        assert_eq!(short_name("workstation", 1), "…");
+        assert_eq!(short_name("workstation", 0), "");
     }
 
     #[test]
