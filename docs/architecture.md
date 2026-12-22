@@ -46,6 +46,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `model.rs` | Workspaces, split panes, tabs and detached tabs. |
 | `chat.rs` | Turns Claude Code and Codex session files into chat messages and reads questions off the screen. |
 | `limits.rs` | Request budget, reset times, weekly forecast. |
+| `cpu.rs` | The CPU limit that all terminals share. |
 | `settings.rs`, `paths.rs` | Settings kept by the host; data and home folders. |
 | `accounts.rs`, `codex.rs` | Claude Code and Codex accounts, their limits, Codex tasks. |
 | `bus.rs`, `agent_cli.rs` | Files shared with the helper; hook and MCP server. |
@@ -93,6 +94,25 @@ the settings show them under General, Advanced, where the keeper's button "Resta
 saves what its screens show (`state/screens.json`, deleted when read); the next one starts from that
 and adds only the keeper's output that came after. Without it (the host crashed) the kept output is
 replayed at the last size.
+
+**CPU limit** (`cpu.rs`): the host gives every shell the limit right after the keeper started it, and
+what runs in the terminal inherits it. The keeper has no part in it and is not limited itself, so terminal output
+stays quick and the limit also reaches the terminals of an older keeper after an update.
+On Windows the limit is the affinity to the first threads plus the priority class below normal. When the
+host starts or the setting changes, it sets both on every process of the terminals. It finds them as
+descendants of the shells and through a job object that every shell is put into, because
+the parent of a process is often gone (Git Bash does that with each script). The job itself limits nothing: a
+limit of the job would overrule what a project set for itself, and it lets processes break away, so no start
+fails because of it. The keeper is given a handle on the job, so the next host finds it by its name.
+A process with fewer threads or an idle priority of its own keeps them. Window and host free
+themselves at start, as they inherit the limit when they are started in a terminal; shellrunner's own processes
+there are left out. On a computer with more than 64 threads the limit counts within one processor group.
+On macOS only the priority is lowered (`nice` 10): macOS has no call that keeps another process off a core, so there is
+no number of threads and the settings offer only a switch. A priority set while a shell still starts can get lost there, so
+the host sets it again when the shell first reports its folder. Only an administrator can raise a priority again
+there, so switching off applies to new terminals, and a host that is started with
+`shellrunner restart-host` in a limited terminal stays lowered until it is started from elsewhere. A process that left
+both its shell's process tree and its session is not found there when the switch is turned on.
 
 **Protocol:** frames of JSON requests, answers and events, plus binary terminal output. A client
 says `hello` with the protocol version first; another version is refused with a message to update.

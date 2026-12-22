@@ -8,6 +8,7 @@ mod chat;
 mod cli;
 mod codex;
 mod codex_config;
+mod cpu;
 #[cfg(windows)]
 mod firewall;
 mod host;
@@ -63,6 +64,7 @@ pub fn endpoint() -> String {
 }
 
 pub fn run() {
+    cpu::unhinder();
     #[cfg(target_os = "macos")]
     install::relink();
     let builder = tauri::Builder::default()

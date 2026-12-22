@@ -3,7 +3,7 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { connect, type Socket } from "node:net";
-import { tmpdir } from "node:os";
+import { constants, setPriority, tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 
 export const EXE = resolve("src-tauri/target/debug/shellrunner.exe");
@@ -102,7 +102,10 @@ export class App {
       WEBVIEW2_USER_DATA_FOLDER: join(this.root, "webview"),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`,
     });
+    // The window inherits a lower priority, as when it is started from a terminal of shellrunner.
+    setPriority(constants.priority.PRIORITY_BELOW_NORMAL);
     this.process = spawn(EXE, args, { env, stdio: ["ignore", "pipe", "pipe"] });
+    setPriority(constants.priority.PRIORITY_NORMAL);
     let output = "";
     for (const stream of [this.process.stdout, this.process.stderr]) stream!.on("data", (d) => (output += d));
     await expect
@@ -155,6 +158,11 @@ export class App {
     return this.browser!.contexts()
       .flatMap((c) => c.pages())
       .find((p) => p.url().includes("localhost:1430"));
+  }
+
+  /** The process id of the window. */
+  get pid(): number {
+    return this.process!.pid!;
   }
 
   /**

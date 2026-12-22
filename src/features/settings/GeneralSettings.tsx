@@ -6,7 +6,9 @@ import { setPreferences } from "../../app/commands";
 import { showError, useApp } from "../../app/store";
 import { checkNow, installNow } from "../../app/updates";
 import type { SetupStatus } from "../../domain/types";
+import { threadChoices } from "../../domain/cpu";
 import { call } from "../../infra/host";
+import { isMac } from "../../infra/platform";
 import { Button, IconButton } from "../../ui/Button";
 import { Kbd, SettingRow } from "../../ui/Parts";
 import { BackgroundSettings } from "./BackgroundSettings";
@@ -16,7 +18,27 @@ import { TextField } from "../../ui/TextField";
 
 const FONT_SIZES = [12, 13, 14, 15, 16, 17, 18, 20].map((n) => ({ value: n, text: `${n} px` }));
 
-const set = (patch: { startDir?: string; autostart?: boolean }) => call("settings.set", patch).catch((e) => showError(String(e)));
+const set = (patch: { startDir?: string; autostart?: boolean; cpuLimit?: boolean; cpuThreads?: number }) => call("settings.set", patch).catch((e) => showError(String(e)));
+
+function CpuLimit({ limit, all }: { limit: number | null; all: number }) {
+  if (isMac)
+    return (
+      <SettingRow title="Lower priority for terminals" hint="Other programs go first. Turning it off affects only new terminals">
+        <Switch label="Lower priority for terminals" checked={limit !== null} onChange={(on) => set({ cpuLimit: on })} />
+      </SettingRow>
+    );
+  const options = threadChoices(all, limit).map((n) => ({ value: n, text: `${n} of ${all} threads` }));
+  return (
+    <SettingRow title="CPU limit" hint="All terminals share these threads, and other programs go first">
+      <Select
+        label="CPU limit"
+        value={limit ?? 0}
+        options={[{ value: 0, text: "Off" }, ...options]}
+        onChange={(threads) => set(threads ? { cpuLimit: true, cpuThreads: threads } : { cpuLimit: false })}
+      />
+    </SettingRow>
+  );
+}
 
 /** Only where PowerShell 7 is missing, as terminals then run Windows PowerShell. */
 function PowerShellHint() {
@@ -71,6 +93,7 @@ export function GeneralSettings() {
       <SettingRow title="Start at login" hint="Resumes agent sessions">
         <Switch label="Start at login" checked={autostart} onChange={(on) => set({ autostart: on })} />
       </SettingRow>
+      <CpuLimit limit={host.settings.cpuLimit} all={host.settings.cpuAll} />
       <SettingRow title="Notifications" hint="When a terminal is done or asks">
         <Switch label="Notifications" checked={preferences.notifications} onChange={(notifications) => setPreferences({ notifications })} />
       </SettingRow>
