@@ -139,14 +139,15 @@ test("every corner resizes the window, and the maximized one closes in its corne
   await expect(page().locator("#app")).not.toHaveClass(/maximized/);
 });
 
-test("a limit that is nearly reached shows while the limits are closed", async () => {
-  const peak = accounts().first().locator("[data-peak]");
+test("both limits show while the limits are closed", async () => {
+  const limit = (name: string) => accounts().first().locator(`[data-closed-limit="${name}"]`);
   const used = (pct: number) =>
     writeFileSync(join(app.home, ".claude", "shellrunner-limits.json"), JSON.stringify({ at: Date.now() / 1000, rate_limits: { five_hour: { used_percentage: pct, resets_at: 4070908800 }, seven_day: { used_percentage: 0, resets_at: 4071254400 } } }));
   await page().mouse.move(600, 300);
-  await expect(peak).not.toContainText("92%");
+  await expect(limit("5h").filter({ hasText: "92%" })).toHaveCount(0);
   used(92);
-  await expect(peak).toHaveText("5h 92%", { timeout: 30_000 });
+  await expect(limit("5h")).toHaveText("5h 92%", { timeout: 30_000 });
+  await expect(limit("7d")).toHaveText("7d 0%");
   await expect(accounts().first().locator("[data-detail]")).toBeHidden();
 });
 

@@ -14,6 +14,8 @@ const TEXT = { ok: "text-ink-secondary", warn: "text-warn", danger: "font-bold t
 const SHUT = "invisible grid-rows-[0fr] group-hover:visible group-hover:grid-rows-[1fr] group-has-[:focus-visible]:visible group-has-[:focus-visible]:grid-rows-[1fr]";
 const OPEN_ONLY = "hidden group-hover:inline group-has-[:focus-visible]:inline";
 const CLOSED_ONLY = "group-hover:hidden group-has-[:focus-visible]:hidden";
+/** One limit of the closed line, wide enough for "100%". */
+const COLUMN = "min-w-[4ch]";
 const STALE = 10 * 60_000;
 // Heights of the closed limits, which the list below keeps free.
 const [HEADER, ROW, OVERLAP] = [36, 28, 8];
@@ -55,17 +57,29 @@ function Limit({ label, window, usage }: { label: string; window: UsageWindow | 
   );
 }
 
-/** The limit an account is closest to, for the closed line. */
-function Peak({ usage }: { usage?: Usage }) {
-  const used = limitsOf(usage).flatMap(([label, window]) => {
+/** The limits of the closed line, each in its column under "5h" and "7d"; a monthly limit alone names itself. */
+function Columns({ usage }: { usage?: Usage }) {
+  const limits = limitsOf(usage);
+  if (limits.every(([, window]) => percent(window) === null)) return <span className={cn("text-ink-muted", CLOSED_ONLY)}>{idle(usage, null)}</span>;
+  const columns = limits.length > 1 ? limits.slice(0, 2) : limits;
+  return columns.map(([label, window]) => {
     const pct = percent(window);
-    return pct === null ? [] : [{ label, pct }];
+    return (
+      <span key={label} data-closed-limit={label} className={cn("text-right", COLUMN, CLOSED_ONLY)}>
+        <span className={columns.length > 1 ? "sr-only" : "text-ink-muted"}>{label} </span>
+        <span className={pct === null ? "text-ink-muted" : TEXT[level(pct)]}>{pct === null ? "–" : `${pct}%`}</span>
+      </span>
+    );
   });
-  if (!used.length) return <span className={cn("text-ink-muted", CLOSED_ONLY)}>{idle(usage, null)}</span>;
-  const { label, pct } = used.reduce((a, b) => (b.pct > a.pct ? b : a));
+}
+
+/** When the 7-day limit will be used up; a narrow sidebar has room for the day only. */
+function Hit({ at }: { at: number }) {
+  const { day, time } = hitAt(at);
   return (
-    <span data-peak className={cn("text-right", CLOSED_ONLY)}>
-      <span className="text-ink-muted">{label}</span> <span className={cn("inline-block w-[4ch]", TEXT[level(pct)])}>{pct}%</span>
+    <span data-hit className="text-danger">
+      {day}
+      <span className={cn(day && `@min-[220px]:inline ${OPEN_ONLY}`)}>{day && " "}{time}</span>
     </span>
   );
 }
@@ -95,12 +109,8 @@ function AccountRow({ account, usage }: { account: Account; usage?: Usage }) {
               </span>
             ) : (
               <>
-                {hit && (
-                  <span data-hit className="text-danger">
-                    {hitAt(hit)}
-                  </span>
-                )}
-                <Peak usage={usage} />
+                {hit && <Hit at={hit} />}
+                <Columns usage={usage} />
               </>
             )}
           </span>
@@ -165,8 +175,15 @@ export function AccountLimits() {
       <section data-limits className="group absolute inset-x-0 top-0 layer-notice max-h-[80vh] overflow-y-auto scroll-thin border-b border-line-strong bg-canvas">
         <div tabIndex={0} className="flex h-titlebar items-center gap-2 px-3 focus-ring">
           <Icon node={Gauge} size={13} className="shrink-0 text-ink-muted" />
-          <span className="flex-1 label-mono">Limits</span>
+          <span className="label-mono">Limits</span>
           <Icon node={ChevronDown} size={12} className="shrink-0 text-ink-muted group-hover:rotate-180" />
+          <span aria-hidden className={cn("ml-auto flex gap-3 font-mono text-micro text-ink-muted", CLOSED_ONLY)}>
+            {["5h", "7d"].map((label) => (
+              <span key={label} className={cn("text-right", COLUMN)}>
+                {label}
+              </span>
+            ))}
+          </span>
         </div>
         <div className="-mt-[8px]">
           {shown.map((a) => (
