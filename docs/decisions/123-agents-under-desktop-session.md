@@ -10,4 +10,4 @@ An agent that needs the user shows the red number in its row until the user has 
 
 "Make workspace" goes with the list: the agent is a workspace already, and pinning it keeps it from closing with its task. Closed agents, also those of `start_agent`, get no new view: `tasks` names them and why a worktree stayed, and the user tells Claude to open a conversation again (`open_task`), which then is a normal row in the sidebar.
 
-Replaces the line of 2026-12-20 on the group for tasks in the archive, and in the one on the welcome screen only that a question is answered in the sidebar.
+Replaces the line of 2026-12-20 on the group for tasks in the archive, and in the one on the welcome screen only that a question is answered in the sidebar. It also replaces the part on "Make workspace" in the archive line of 2026-12-20 that defines it; that line's part on the skills a task names still holds.

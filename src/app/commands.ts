@@ -1,5 +1,5 @@
 import { open as pickPath } from "@tauri-apps/plugin-dialog";
-import { desktopSession } from "../domain/families";
+import { desktopSession, underDesktop } from "../domain/families";
 import { focusedPane, placeOf } from "../domain/layout";
 import type { Pane, Workspace } from "../domain/types";
 import { call } from "../infra/host";
@@ -181,7 +181,7 @@ export function startRename(kind: "ws" | "tab", id: string) {
     app.place.sidebarHidden = false;
     const peer = findWs(id)?.peer;
     fold(peer ?? "self", false);
-    fold(desktopSession(peer).id, false);
+    if (underDesktop(listedWorkspaces(), id)) fold(desktopSession(peer).id, false);
   }
   else {
     const place = placeOf(app.host, id);

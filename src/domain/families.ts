@@ -26,6 +26,12 @@ export function bySession(list: Workspace[]): { own: Family[]; desktop: Family[]
   return { own: all.filter((f) => !f.ws.desktop), desktop: all.filter((f) => f.ws.desktop) };
 }
 
+/** Whether a workspace stands under "Desktop Session", itself or through the session that started it. */
+export function underDesktop(list: Workspace[], id: string): boolean {
+  const holds = (f: Family): boolean => f.ws.id === id || f.opened.some(holds);
+  return bySession(list).desktop.some(holds);
+}
+
 /** The repositories of an opened workspace that its session is not in, without their owners. */
 export function otherRepos(ws: Workspace, session: Session): string {
   return (ws.repos ?? [])
