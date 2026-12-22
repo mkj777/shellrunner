@@ -131,10 +131,10 @@ impl Core {
 
     /// Keeps the open pull request of the agent in `tab` for its row in the sidebar.
     pub(super) fn note_pull_request(&mut self, tab: &str, stand: &Stand) {
-        let open = stand.open();
         let Some(t) = self.layout.tabs.get_mut(tab) else {
             return;
         };
+        let open = stand.open().filter(|_| t.agent.is_some());
         if t.pull_request != open {
             t.pull_request = open;
             self.changed();
