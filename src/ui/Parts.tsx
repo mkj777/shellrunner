@@ -55,10 +55,10 @@ export function SettingRow({ title, info, value, warning, children }: SettingRow
   return (
     <div className="flex min-h-10 items-center justify-between gap-4 py-1">
       <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-x-1.5">
+        <div className="flex flex-wrap items-center gap-x-2">
           <span className="min-w-0">{title}</span>
           {info && <InfoMark about={typeof title === "string" ? title : "this"} text={info} />}
-          {value && <span className="ml-1 min-w-0 text-sm text-ink-muted [overflow-wrap:anywhere]">{value}</span>}
+          {value && <span className="min-w-0 text-sm text-ink-muted [overflow-wrap:anywhere]">{value}</span>}
         </div>
         {warning && <Warning>{warning}</Warning>}
       </div>

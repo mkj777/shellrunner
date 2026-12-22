@@ -35,7 +35,7 @@ function BackgroundRows({ status }: { status: BackgroundStatus }) {
       <SettingRow
         title="Terminal keeper"
         info="Holds the terminals while the session host restarts."
-        value={!problem && `${keeper?.version} \u00b7 pid ${keeper?.pid} \u00b7 ${count(keeper?.terminals?.length ?? 0, "terminal")}, ${count(host.agents, "agent")} running`}
+        value={!problem && `${keeper?.version} \u00b7 pid ${keeper?.pid} \u00b7 ${count(keeper?.terminals?.length ?? 0, "terminal")}, ${count(host.agents, "agent")}`}
         warning={problem}
       >
         <Button size="sm" onClick={restartEverything}>
