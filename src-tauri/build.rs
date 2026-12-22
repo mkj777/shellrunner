@@ -8,7 +8,7 @@ fn main() {
         if let Some(tag) = git(&["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"]) {
             println!("cargo:rustc-env=CARGO_PKG_VERSION={}", &tag[1..]);
         }
-        for name in ["refs/tags", "packed-refs"] {
+        for name in ["refs/tags", "packed-refs", "logs/HEAD"] {
             if let Some(path) = git(&["rev-parse", "--git-path", name]) {
                 if Path::new(&path).exists() {
                     println!("cargo:rerun-if-changed={path}");

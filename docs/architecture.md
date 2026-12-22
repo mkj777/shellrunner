@@ -666,8 +666,8 @@ skipped when the iPhone app did not change (see above).
 
 The version stands only in the tag. `src-tauri/Cargo.toml` holds `0.0.0`, and the release writes the tag's
 version there before it builds. In every other build `src-tauri/build.rs` takes the last release tag the
-commit contains; without git or tags it stays `0.0.0`. Only the file name of an installer built by hand
-says `0.0.0` as well.
+commit contains, and `scripts/tauri.mjs` passes the same one to the bundler for a `pnpm tauri build` by
+hand (file name, file properties, installer); without git or tags both stay `0.0.0`.
 
 ## CI
 
