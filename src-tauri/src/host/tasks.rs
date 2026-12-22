@@ -378,6 +378,12 @@ impl Core {
                 .any(|t| t.agent.as_deref() == Some(tab))
     }
 
+    /// Whether the user turned the terminal of a task's agent into a workspace of their own.
+    pub(super) fn taken_by_user(&self, tab: &str) -> bool {
+        let mut tasks = self.tasks.list.iter();
+        tasks.any(|t| t.agent.as_deref() == Some(tab) && t.made_workspace)
+    }
+
     /// Requests about tasks; only the host changes their state.
     pub(super) fn tasks_request(&mut self, client: u64, request: Value) {
         let p = request["params"].clone();
