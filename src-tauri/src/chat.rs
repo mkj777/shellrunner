@@ -60,7 +60,8 @@ fn tool(name: &str, input: &Value) -> Item {
 }
 
 fn injected(text: &str) -> bool {
-    text.trim_start().starts_with('<')
+    let text = text.trim_start();
+    text.starts_with('<') || text.starts_with("# AGENTS.md instructions")
 }
 
 fn claude_line(e: &Value, out: &mut Vec<Item>) {
@@ -151,6 +152,17 @@ pub fn read(path: &Path) -> Vec<Item> {
     let mut buf = Vec::new();
     let _ = file.read_to_end(&mut buf);
     parse(&String::from_utf8_lossy(&buf))
+}
+
+/// The prompt a session began with.
+pub fn first_prompt(path: &Path) -> Option<String> {
+    use std::io::{BufRead, Read};
+    let head = std::fs::File::open(path).ok()?.take(4 * TAIL);
+    std::io::BufReader::new(head)
+        .lines()
+        .map_while(Result::ok)
+        .find_map(|line| parse(&line).into_iter().find(|i| i.role == "user"))
+        .map(|i| i.text)
 }
 
 fn unframe(line: &str) -> &str {

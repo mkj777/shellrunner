@@ -220,6 +220,8 @@ impl Bus {
                 .as_ref()
                 .is_some_and(|p| p.kind.as_deref() == Some("codex"));
             if codex && !alive {
+                // What a handover left here goes on with the task, all but its session.
+                let left = st.filter(|_| is_codex).unwrap_or_default();
                 let _ = self.save_pane(&PaneState {
                     pane: pane.clone(),
                     kind: Some("codex".into()),
@@ -229,7 +231,13 @@ impl Bus {
                         .map(|n| n.cwd.clone())
                         .filter(|c| !c.is_empty()),
                     at: now(),
-                    ..Default::default()
+                    since: Some(now()),
+                    session_id: None,
+                    transcript: None,
+                    note: None,
+                    asks: None,
+                    pid: None,
+                    ..left
                 });
             } else if !codex && alive && is_codex {
                 if let Some(mut st) = st {

@@ -4,6 +4,8 @@ mod brief;
 mod calls;
 mod chats;
 mod clis;
+#[cfg(test)]
+mod codex_flow;
 mod desktop;
 mod github;
 mod group;
@@ -14,10 +16,12 @@ mod peers;
 mod pull_requests;
 pub(crate) use peers::system_name;
 mod remote;
+mod reports;
 mod requests;
 mod rights;
 mod server;
 mod sync;
+mod takeover;
 mod task_close;
 mod task_helper;
 mod task_say;
@@ -104,6 +108,7 @@ struct Term {
     ready: bool,
     spinner: bool,
     claude_title: bool,
+    reports: reports::Reports,
     status: String,
     status_at: f64,
     waiting: bool,
@@ -123,6 +128,8 @@ struct Term {
     resizes: u64,
     /// The size changed hands since the last redraw.
     taken_over: bool,
+    #[cfg(test)]
+    written: std::cell::RefCell<String>,
 }
 
 impl Term {
@@ -135,6 +142,7 @@ impl Term {
             ready: false,
             spinner: false,
             claude_title: false,
+            reports: Default::default(),
             status: String::new(),
             status_at: 0.0,
             waiting: false,
@@ -150,13 +158,32 @@ impl Term {
             driver: None,
             resizes: 0,
             taken_over: false,
+            #[cfg(test)]
+            written: Default::default(),
         }
     }
 
     fn write(&self, data: &str) {
+        #[cfg(test)]
+        self.written.borrow_mut().push_str(data);
         if let Some(pty) = &self.pty {
             pty.write(data.as_bytes());
         }
+    }
+
+    /// Whether text of the user waits to be sent. Codex also keeps prompts in a queue of its own
+    /// and shows them above its input.
+    fn unsent(&self, codex: bool) -> bool {
+        if !codex {
+            return self.input.has_draft();
+        }
+        let queued = self.screen.screen_text().lines().any(|l| {
+            let head = l.trim_start().trim_start_matches("• ");
+            head.starts_with("Queued follow-up inputs")
+                || head.starts_with("Messages to be submitted")
+        });
+        let typed = self.screen.input_empty().map(|empty| !empty);
+        queued || typed.unwrap_or(self.input.has_draft())
     }
 
     fn switching(&self) -> bool {
@@ -165,8 +192,13 @@ impl Term {
             .is_some_and(|h| h.switching_to().is_some())
     }
 
+    /// Whether its agent works. The title only counts where the program does not report itself.
+    fn works(&self) -> bool {
+        self.spinner && self.reports.app().is_none() || self.status == "working"
+    }
+
     fn busy(&self) -> bool {
-        self.spinner || self.status == "working" || self.status == "asking"
+        self.works() || self.status == "asking"
     }
 }
 
@@ -480,6 +512,9 @@ impl Core {
         let mut term = Term::new();
         term.ready = true;
         let saved = self.screens.remove(id);
+        if let Some(saved) = &saved {
+            term.reports = saved.reports.clone();
+        }
         let signals = match saved.and_then(|s| s.restore(&held.replay)) {
             Some((screen, signals)) => {
                 term.screen = screen;
@@ -497,7 +532,10 @@ impl Core {
         let full_screen = term.screen.alternate();
         self.terms.insert(id.to_string(), term);
         for signal in signals {
-            if matches!(signal, Signal::Cwd(_) | Signal::Title(_)) {
+            if matches!(
+                signal,
+                Signal::Cwd(_) | Signal::Title(_) | Signal::Report(_)
+            ) {
                 self.signal(id, signal);
             }
         }
@@ -932,7 +970,8 @@ impl Core {
                 });
                 term.spinner = raw.starts_with(|c: char| ('\u{2800}'..='\u{28ff}').contains(&c));
                 let flipped = was != term.spinner;
-                let done = was && !term.spinner && term.status.is_empty();
+                let done =
+                    was && !term.spinner && term.status.is_empty() && term.reports.app().is_none();
                 let title = model::clean_title(&raw);
                 if self.layout.tabs.get(tab).is_some_and(|t| t.title != title) {
                     if let Some(t) = self.layout.tabs.get_mut(tab) {
@@ -946,6 +985,10 @@ impl Core {
                 if done {
                     self.mark(tab, None, "Claude is done");
                 }
+            }
+            Signal::Report(report) => {
+                term.reports.take(&report, bus::now());
+                self.state_dirty = true;
             }
             Signal::Bell => self.mark(tab, None, "A terminal needs an answer"),
             Signal::Notify { title, body } => self.mark(
@@ -971,7 +1014,10 @@ impl Core {
         let Some(term) = self.terms.get_mut(tab) else {
             return;
         };
-        if let Some(next) = term.input.waiting() {
+        let codex = pane.as_ref().and_then(|p| p.kind.as_deref()) == Some("codex");
+        // What waits for a Codex goes along to the agent that takes over.
+        let kept = codex && term.handover.is_some();
+        if let Some(next) = term.input.waiting().filter(|q| q.wake || !kept) {
             let ended = pane.as_ref().is_none_or(|p| {
                 p.status == "ended"
                     || !next.wake && !matches!(p.kind.as_deref(), Some("codex" | "opencode"))
@@ -979,7 +1025,8 @@ impl Core {
             if ended || (next.wake && !self.bus.has_messages(tab)) {
                 term.input.discard();
             } else {
-                let free = !next.wake
+                let asks = codex && pane.as_ref().is_some_and(|p| p.status == "asking");
+                let free = !next.wake && !asks
                     || pane
                         .as_ref()
                         .is_some_and(|p| p.status == "idle" && term.handover.is_none());
@@ -992,7 +1039,7 @@ impl Core {
                     shown => shown,
                 };
                 if free && term.input.ready(now, empty).is_some() {
-                    if let Some(line) = term.input.take(now, boxed) {
+                    if let Some(line) = term.input.take(now, boxed, codex) {
                         term.write(&line);
                     }
                 }
@@ -1002,6 +1049,10 @@ impl Core {
             .input
             .enter_due(now, term.screen.input_empty().is_some())
         {
+            term.write("\r");
+        }
+        let shown = term.screen.input_empty();
+        if term.input.enter_again(now, shown) {
             term.write("\r");
         }
         let mut gap = 0.0;
@@ -1096,7 +1147,7 @@ impl Core {
             let working: Vec<String> = self
                 .terms
                 .iter()
-                .filter(|(_, t)| t.spinner || t.status == "working")
+                .filter(|(_, t)| t.works())
                 .map(|(tab, _)| tab.clone())
                 .collect();
             for tab in working {

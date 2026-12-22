@@ -567,7 +567,7 @@ fn agent_tools() -> Value {
     json!([
         {
             "name": "list_agents",
-            "description": "Lists the agents running in shellrunner, in all workspaces and on the other computers of the user's group: you (this agent) and the others with id, computer, system (Windows or macOS), kind (claude, codex or opencode), workspace and tab (as the user names them in shellrunner), project (git repository), folder, account, status (working, idle = finished and waiting for the next prompt, asking, limit), waiting_for (only with status asking: permission, question or unknown; reported by Claude Code and OpenCode, Codex never says), for_seconds (how long it has had this status) and the last prompt the user typed.",
+            "description": "Lists the agents running in shellrunner, in all workspaces and on the other computers of the user's group: you (this agent) and the others with id, computer, system (Windows or macOS), kind (claude, codex or opencode), workspace and tab (as the user names them in shellrunner), project (git repository), folder, account, status (working, idle = finished and waiting for the next prompt, asking, limit), waiting_for (only with status asking: permission, question or unknown; reported by Claude Code, OpenCode and Codex), for_seconds (how long it has had this status) and the last prompt the user typed.",
             "inputSchema": {"type": "object", "properties": {}}
         },
         {
@@ -654,7 +654,7 @@ fn agent_tools() -> Value {
         },
         {
             "name": "hand_over",
-            "description": "Continues this conversation on another account: once your turn ends, shellrunner stops this Claude and resumes the same session on the account with the most room, or on the named account. A Codex account gets the task with a pointer to this transcript instead (Codex cannot resume Claude sessions). Use it when your account is close to its usage limit. End your turn right after calling it.",
+            "description": "Continues this conversation on another account: once your turn ends, shellrunner stops this agent and goes on with the account with the most room, or the named one. From Claude to Claude it is the same session. Between Claude and Codex, or from Codex to Codex, a new agent gets the task, the folder, the state of the work and a pointer to this transcript. Use it when your account is close to its usage limit. End your turn right after calling it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -718,26 +718,43 @@ fn tools(role: Role) -> Value {
     Value::Array(list)
 }
 
-fn register_codex(bus: &Bus, pane: &str) -> bool {
-    let current = bus.pane(pane);
-    if current
-        .as_ref()
-        .is_some_and(|p| p.kind.is_none() && p.status != "ended")
-    {
-        return false;
+/// The pane a tool call of Codex comes from. All terminals of an account share one Codex process in
+/// the background, whose variables name the terminal that started it; the call itself names its
+/// session, which older versions leave out.
+fn codex_caller(agents: &[PaneState], meta: &Value, own: &str) -> Option<String> {
+    let ids: Vec<&str> = ["threadId", "sessionId"]
+        .iter()
+        .filter_map(|k| meta[*k].as_str())
+        .collect();
+    if ids.is_empty() {
+        return Some(own.to_string());
     }
-    let st = PaneState {
-        pane: pane.to_string(),
-        kind: Some("codex".into()),
-        status: "idle".into(),
-        cwd: std::env::current_dir()
-            .ok()
-            .map(|d| d.to_string_lossy().into_owned()),
-        account: env("CODEX_HOME"),
-        at: now(),
-        ..Default::default()
-    };
-    bus.save_pane(&st).is_ok()
+    let running: Vec<&PaneState> = agents
+        .iter()
+        .filter(|a| a.kind.as_deref() == Some("codex") && a.status != "asleep")
+        .collect();
+    let of_session = |a: &&&PaneState| a.session_id.as_deref().is_some_and(|s| ids.contains(&s));
+    running
+        .iter()
+        .find(of_session)
+        .or(match &running[..] {
+            [only] if only.session_id.is_none() => Some(only),
+            _ => None,
+        })
+        .map(|a| a.pane.clone())
+}
+
+/// Waits a moment for the host to find the session of a turn that has only just begun.
+fn codex_here(here: &(Bus, String), meta: &Value) -> Option<(Bus, String)> {
+    let (bus, own) = here;
+    (0..8)
+        .find_map(|i| {
+            if i > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+            codex_caller(&bus.agents(), meta, own)
+        })
+        .map(|pane| (Bus::new(bus.dir.clone()), pane))
 }
 
 fn mcp() {
@@ -746,7 +763,7 @@ fn mcp() {
     } else {
         here()
     };
-    let mut codex_pane = false;
+    let mut codex = false;
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
     for line in stdin.lock().lines() {
@@ -763,9 +780,7 @@ fn mcp() {
         let result: Result<Value, (i64, String)> = match method {
             "initialize" => {
                 let client = params["clientInfo"]["name"].as_str().unwrap_or("");
-                if let (true, Some((bus, pane))) = (client.contains("codex"), here.as_ref()) {
-                    codex_pane = register_codex(bus, pane);
-                }
+                codex = client.contains("codex");
                 if desktop() {
                     let _ = ask_host("desktop.hello", json!({"pane": DESKTOP}));
                 }
@@ -787,7 +802,10 @@ fn mcp() {
             "tools/call" => {
                 let name = params["name"].as_str().unwrap_or("");
                 let args = params.get("arguments").cloned().unwrap_or(json!({}));
-                Ok(match call_tool(here.as_ref(), name, &args) {
+                let caller = here.as_ref().filter(|_| codex && !desktop());
+                let found = caller.map(|h| codex_here(h, &params["_meta"]));
+                let here = found.as_ref().map_or(here.as_ref(), Option::as_ref);
+                Ok(match call_tool(here, name, &args) {
                     Ok(text) => json!({"content": [{"type": "text", "text": text}]}),
                     Err(e) => json!({"content": [{"type": "text", "text": e}], "isError": true}),
                 })
@@ -803,15 +821,6 @@ fn mcp() {
         };
         let _ = writeln!(stdout, "{resp}");
         let _ = stdout.flush();
-    }
-    if let (true, Some((bus, pane))) = (codex_pane, here.as_ref()) {
-        if let Some(mut st) = bus
-            .pane(pane)
-            .filter(|p| p.kind.as_deref() == Some("codex"))
-        {
-            st.status = "ended".into();
-            let _ = bus.save_pane(&st);
-        }
     }
 }
 
@@ -876,7 +885,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
         _ => {}
     }
 
-    let (bus, me) = here.ok_or("This Claude Code does not run in a shellrunner terminal.")?;
+    let (bus, me) = here.ok_or("This agent does not run in a shellrunner terminal, or shellrunner does not know its session yet.")?;
     let others: Vec<PaneState> = bus.agents().into_iter().filter(|a| a.pane != *me).collect();
     let mine = bus.pane(me).unwrap_or_default();
     let names = bus.names();
@@ -1496,6 +1505,31 @@ mod tests {
             size <= 5_000,
             "{size} characters are more than about 1,500 tokens"
         );
+    }
+
+    #[test]
+    fn a_codex_call_belongs_to_the_terminal_of_its_session() {
+        let pane = |id: &str, kind: Option<&str>, session: Option<&str>| PaneState {
+            pane: id.into(),
+            kind: kind.map(Into::into),
+            session_id: session.map(Into::into),
+            status: "working".into(),
+            ..PaneState::default()
+        };
+        let two = [
+            pane("p1", Some("codex"), Some("s1")),
+            pane("p2", Some("codex"), Some("s2")),
+            pane("p3", None, Some("s3")),
+        ];
+        let of = |agents: &[PaneState], meta: Value| codex_caller(agents, &meta, "p1");
+        assert_eq!(of(&two, json!({"threadId": "s2"})).as_deref(), Some("p2"));
+        let helper = json!({"threadId": "sub", "sessionId": "s2"});
+        assert_eq!(of(&two, helper).as_deref(), Some("p2"));
+        assert_eq!(of(&two, json!({"threadId": "s3"})), None);
+        assert_eq!(of(&two, json!({"threadId": "s9"})), None);
+        assert_eq!(of(&two, Value::Null).as_deref(), Some("p1"));
+        let fresh = [pane("p2", Some("codex"), None)];
+        assert_eq!(of(&fresh, json!({"threadId": "s9"})).as_deref(), Some("p2"));
     }
 
     #[test]

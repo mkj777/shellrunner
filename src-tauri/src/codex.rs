@@ -406,11 +406,209 @@ pub async fn fetch_usage(codex_home: &Path) -> Result<Limits, String> {
     })
 }
 
+/// The latest turn a session file tells of.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Turn {
+    /// When it started, in whole seconds.
+    pub started: f64,
+    pub cwd: Option<String>,
+    pub ended: bool,
+    /// Whether it ended because the account has nothing left to use.
+    pub limit: bool,
+}
+
+const FULL: [&str; 5] = [
+    "usage_limit_exceeded",
+    "api_key_spend_limit_exceeded",
+    "project_spend_limit_exceeded",
+    "organization_spend_limit_exceeded",
+    "gateway_spend_limit_exceeded",
+];
+
+fn turn_in(lines: &str) -> Option<Turn> {
+    let mut turn: Option<Turn> = None;
+    let marks = [
+        "\"task_started\"",
+        "\"task_complete\"",
+        "\"turn_aborted\"",
+        "\"turn_context\"",
+    ];
+    for line in lines.lines() {
+        if !marks.iter().any(|m| line.contains(m)) {
+            continue;
+        }
+        let Ok(record) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let payload = &record["payload"];
+        match (record["type"].as_str(), payload["type"].as_str()) {
+            (Some("event_msg"), Some("task_started")) => {
+                turn = Some(Turn {
+                    started: payload["started_at"].as_f64().unwrap_or(0.0),
+                    ..Turn::default()
+                });
+            }
+            (Some("event_msg"), Some("task_complete")) => {
+                if let Some(turn) = turn.as_mut() {
+                    turn.ended = true;
+                    turn.limit = payload["error"]["codex_error_info"]
+                        .as_str()
+                        .is_some_and(|e| FULL.contains(&e));
+                }
+            }
+            (Some("event_msg"), Some("turn_aborted")) => {
+                if let Some(turn) = turn.as_mut() {
+                    turn.ended = true;
+                }
+            }
+            (Some("turn_context"), _) => {
+                if let Some(turn) = turn.as_mut() {
+                    turn.cwd = payload["cwd"].as_str().map(str::to_owned);
+                }
+            }
+            _ => {}
+        }
+    }
+    turn
+}
+
+/// The latest turn of a session file, read from its end as far as needed.
+pub fn last_turn(path: &Path) -> Option<Turn> {
+    use std::io::{Read, Seek, SeekFrom};
+    const MOST: u64 = 64 * 1024 * 1024;
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let mut want = 256 * 1024;
+    loop {
+        file.seek(SeekFrom::Start(len.saturating_sub(want))).ok()?;
+        let mut buf = Vec::new();
+        file.by_ref().take(want).read_to_end(&mut buf).ok()?;
+        let turn = turn_in(&String::from_utf8_lossy(&buf));
+        if turn.is_some() || want >= len.min(MOST) {
+            return turn;
+        }
+        want *= 4;
+    }
+}
+
+/// A session a turn was found in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Found {
+    pub id: String,
+    pub path: PathBuf,
+    pub home: PathBuf,
+    pub started: f64,
+}
+
+fn same_folder(a: &str, b: &str) -> bool {
+    let norm = |p: &str| p.replace('\\', "/").trim_end_matches('/').to_lowercase();
+    norm(a) == norm(b)
+}
+
+fn meta_of(path: &Path) -> Value {
+    use std::io::BufRead;
+    let mut first = String::new();
+    if let Ok(file) = std::fs::File::open(path) {
+        let _ = std::io::BufReader::new(file).read_line(&mut first);
+    }
+    let mut meta: Value = serde_json::from_str(&first).unwrap_or_default();
+    meta["payload"].take()
+}
+
+/// Seconds a session file may be open without its time in the folder changing: Windows sets the
+/// time when Codex opens a session and not again for what it adds.
+const OPEN_FOR: f64 = 14.0 * 86_400.0;
+
+/// Whether the last record of a session file is from `at` or later, as far as its end tells.
+fn written_since(path: &Path, at: f64) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    const MARK: &str = "\"timestamp\":\"";
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let mut end = Vec::new();
+    let _ = file.seek(SeekFrom::Start(len.saturating_sub(64 * 1024)));
+    let _ = file.read_to_end(&mut end);
+    let end = String::from_utf8_lossy(&end);
+    let last = end
+        .rfind(MARK)
+        .and_then(|i| end[i + MARK.len()..].get(..19));
+    last.is_none_or(|last| *last >= iso(at as i64)[..19])
+}
+
+/// The sessions of a terminal's Codex whose latest turn started in `cwd` at about `at`.
+pub fn sessions_of_turn(homes: &[PathBuf], cwd: &str, at: f64) -> Vec<Found> {
+    let opened = SystemTime::UNIX_EPOCH + Duration::from_secs_f64((at - OPEN_FOR).max(0.0));
+    let mut out = Vec::new();
+    for home in homes {
+        let mut stack = vec![home.join("sessions")];
+        while let Some(dir) = stack.pop() {
+            for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let path = e.path();
+                if e.file_type().is_ok_and(|t| t.is_dir()) {
+                    stack.push(path);
+                    continue;
+                }
+                let modified = e.metadata().and_then(|m| m.modified());
+                if !path.extension().is_some_and(|x| x == "jsonl")
+                    || modified.is_ok_and(|m| m < opened)
+                    || !written_since(&path, at - 2.0)
+                {
+                    continue;
+                }
+                let meta = meta_of(&path);
+                let own = meta["source"].as_str().is_none_or(|s| s == "cli");
+                let Some(id) = meta["id"]
+                    .as_str()
+                    .filter(|i| own && bus::valid_session_id(i) && !is_review_thread(&meta))
+                else {
+                    continue;
+                };
+                let Some(turn) = last_turn(&path) else {
+                    continue;
+                };
+                let folder = turn.cwd.as_deref().or(meta["cwd"].as_str());
+                let fits = turn.started >= at.floor() - 1.0 && turn.started <= at + TURN_WITHIN;
+                if fits && folder.is_some_and(|f| same_folder(f, cwd)) {
+                    out.push(Found {
+                        id: id.to_string(),
+                        path,
+                        home: home.clone(),
+                        started: turn.started,
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Seconds after the terminal reported a turn within which its session file notes the start.
+pub const TURN_WITHIN: f64 = 30.0;
+
+/// The one session the turn can belong to: the one known so far, else the only one no other
+/// terminal has, else the only one of those that started right then. `None` if that stays open.
+pub fn session_of<'a>(
+    found: &'a [Found],
+    known: Option<&str>,
+    taken: &[String],
+    at: f64,
+) -> Option<&'a Found> {
+    if let Some(same) = found.iter().find(|f| Some(f.id.as_str()) == known) {
+        return Some(same);
+    }
+    let free: Vec<&Found> = found.iter().filter(|f| !taken.contains(&f.id)).collect();
+    if let [only] = free[..] {
+        return Some(only);
+    }
+    let mut close = free.into_iter().filter(|f| f.started <= at + 2.0);
+    close.next().filter(|_| close.next().is_none())
+}
+
 /// Id of the newest Codex session that ran in `cwd` since `since` and no terminal has yet.
 pub fn session_for(home: &Path, cwd: &str, since: f64, taken: &[String]) -> Option<String> {
-    use std::io::BufRead;
     let since = SystemTime::UNIX_EPOCH + Duration::from_secs_f64(since.max(0.0));
-    let norm = |p: &str| p.replace('\\', "/").trim_end_matches('/').to_lowercase();
     let mut stack = vec![home.join("sessions")];
     let mut best: Option<(SystemTime, String)> = None;
     while let Some(dir) = stack.pop() {
@@ -426,17 +624,11 @@ pub fn session_for(home: &Path, cwd: &str, since: f64, taken: &[String]) -> Opti
             if modified < since || best.as_ref().is_some_and(|b| b.0 >= modified) {
                 continue;
             }
-            let Ok(file) = std::fs::File::open(&path) else {
-                continue;
-            };
-            let mut first = String::new();
-            let _ = std::io::BufReader::new(file).read_line(&mut first);
-            let meta: Value = serde_json::from_str(&first).unwrap_or_default();
-            let payload = &meta["payload"];
-            if is_review_thread(payload) {
+            let payload = meta_of(&path);
+            if is_review_thread(&payload) {
                 continue;
             }
-            if payload["cwd"].as_str().map(norm) != Some(norm(cwd)) {
+            if !payload["cwd"].as_str().is_some_and(|c| same_folder(c, cwd)) {
                 continue;
             }
             if let Some(id) = payload["id"]
@@ -459,19 +651,15 @@ fn is_review_thread(payload: &Value) -> bool {
 
 /// The id to resume: the parent session for a Guardian or subagent thread.
 pub fn resumable(home: &Path, id: &str) -> String {
-    use std::io::BufRead;
-    let Some(file) = session_file(home, id).and_then(|p| std::fs::File::open(p).ok()) else {
+    let Some(file) = session_file(home, id) else {
         return id.to_string();
     };
-    let mut first = String::new();
-    let _ = std::io::BufReader::new(file).read_line(&mut first);
-    let meta: Value = serde_json::from_str(&first).unwrap_or_default();
-    let payload = &meta["payload"];
+    let payload = meta_of(&file);
     let parent = payload["parent_thread_id"]
         .as_str()
         .or_else(|| payload["source"]["subagent"]["thread_spawn"]["parent_thread_id"].as_str());
     match parent {
-        Some(parent) if is_review_thread(payload) => parent.to_string(),
+        Some(parent) if is_review_thread(&payload) => parent.to_string(),
         _ => id.to_string(),
     }
 }
@@ -566,6 +754,136 @@ mod tests {
         assert_eq!(session_for(&home, "c:/dev/api", 0.0, &taken), None);
         assert!(session_file(&home, "abc").is_some());
         let _ = std::fs::remove_dir_all(home);
+    }
+
+    const A: &str = "01a29dc2-8b3b-7572-a6e9-12fc17e9951b";
+    const B: &str = "01a29dc2-8b3b-7572-a6e9-12fc17e9951c";
+
+    fn write_session(home: &Path, id: &str, meta: Value, turns: &[Value]) -> PathBuf {
+        let day = home.join("sessions/2026/01/02");
+        std::fs::create_dir_all(&day).unwrap();
+        let mut payload = json!({"id": id, "cwd": "C:\\dev\\api", "source": "cli"});
+        for (key, value) in meta.as_object().unwrap() {
+            payload[key] = value.clone();
+        }
+        let first = json!({"type": "session_meta", "payload": payload});
+        let lines: Vec<String> = std::iter::once(&first)
+            .chain(turns)
+            .map(Value::to_string)
+            .collect();
+        let path = day.join(format!("rollout-x-{id}.jsonl"));
+        std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+        path
+    }
+
+    fn event(kind: &str, rest: Value) -> Value {
+        let mut payload = rest;
+        payload["type"] = json!(kind);
+        json!({"type": "event_msg", "payload": payload})
+    }
+
+    fn started(at: f64) -> Value {
+        event("task_started", json!({"started_at": at as i64}))
+    }
+
+    #[test]
+    fn the_latest_turn_says_whether_the_limit_is_full() {
+        let home = std::env::temp_dir().join(format!("shellrunner-turn-{}", bus::unique()));
+        let failed = |info: Value| {
+            event(
+                "task_complete",
+                json!({"error": {"codex_error_info": info}}),
+            )
+        };
+        let of = |turns: &[Value]| last_turn(&write_session(&home, A, json!({}), turns));
+        assert_eq!(of(&[]), None);
+        let running = of(&[started(100.0)]).unwrap();
+        assert!(!running.ended && !running.limit && running.started == 100.0);
+        let full = of(&[started(100.0), failed(json!("usage_limit_exceeded"))]).unwrap();
+        assert!(full.ended && full.limit);
+        let other = of(&[started(100.0), failed(json!("server_overloaded"))]).unwrap();
+        assert!(other.ended && !other.limit);
+        let nested = json!({"http_connection_failed": {"http_status_code": 429}});
+        assert!(!of(&[started(100.0), failed(nested)]).unwrap().limit);
+        let again = of(&[
+            started(100.0),
+            failed(json!("usage_limit_exceeded")),
+            started(200.0),
+            event("turn_aborted", json!({"reason": "interrupted"})),
+        ]);
+        assert_eq!(again.map(|t| (t.started, t.limit)), Some((200.0, false)));
+        let long = json!({"type": "response_item", "payload": {"text": "x".repeat(700_000)}});
+        assert!(of(&[started(100.0), long]).is_some());
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn a_turn_belongs_to_the_session_that_started_it() {
+        let root = std::env::temp_dir().join(format!("shellrunner-turns-{}", bus::unique()));
+        let (home, work) = (root.join(".codex"), root.join(".codex-work"));
+        let homes = [home.clone(), work.clone()];
+        let at = now();
+        let ids = |cwd: &str, at: f64| -> Vec<String> {
+            let found = sessions_of_turn(&homes, cwd, at);
+            found.into_iter().map(|f| f.id).collect()
+        };
+        write_session(&work, A, json!({}), &[started(at)]);
+        assert_eq!(ids("c:/dev/api/", at), [A]);
+        assert!(ids("c:/dev/web", at).is_empty());
+        assert!(ids("c:/dev/api", at - 60.0).is_empty());
+        assert_eq!(sessions_of_turn(&homes, "c:/dev/api", at)[0].home, work);
+        for meta in [
+            json!({"source": "exec"}),
+            json!({"source": {"subagent": {"other": "guardian"}}}),
+            json!({"parent_thread_id": A}),
+        ] {
+            write_session(&home, B, meta, &[started(at)]);
+            assert_eq!(ids("c:/dev/api", at), [A]);
+        }
+        let moved = json!({"type": "turn_context", "payload": {"cwd": "C:\\dev\\web"}});
+        write_session(&home, B, json!({}), &[started(at), moved]);
+        assert_eq!(ids("c:/dev/web", at), [B]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_later_turn_is_found_though_the_file_keeps_its_old_time() {
+        let home = std::env::temp_dir().join(format!("shellrunner-old-{}", bus::unique()));
+        let at = now();
+        let turn = |at: f64| {
+            let mut turn = started(at);
+            turn["timestamp"] = json!(iso(at as i64));
+            turn
+        };
+        let path = write_session(&home, A, json!({}), &[turn(at - 500.0), turn(at)]);
+        let old = SystemTime::now() - Duration::from_secs(500);
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(old).unwrap();
+        let homes = [home.clone()];
+        assert_eq!(sessions_of_turn(&homes, "c:/dev/api", at).len(), 1);
+        assert_eq!(sessions_of_turn(&homes, "c:/dev/api", at + 60.0).len(), 0);
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn two_sessions_of_one_folder_are_told_apart_or_left_open() {
+        let found = |id: &str, started: f64| Found {
+            id: id.into(),
+            path: PathBuf::new(),
+            home: PathBuf::new(),
+            started,
+        };
+        let both = [found(A, 100.0), found(B, 101.0)];
+        let id = |known: Option<&str>, taken: &[String]| {
+            session_of(&both, known, taken, 100.2).map(|f| f.id.clone())
+        };
+        assert_eq!(id(None, &[]), None);
+        assert_eq!(id(Some(B), &[]).as_deref(), Some(B));
+        assert_eq!(id(None, &[A.to_string()]).as_deref(), Some(B));
+        let later = [found(A, 100.0), found(B, 110.0)];
+        let first = session_of(&later, None, &[], 100.2);
+        assert_eq!(first.map(|f| f.id.as_str()), Some(A));
+        assert_eq!(session_of(&[], Some(A), &[], 100.2), None);
     }
 
     #[test]

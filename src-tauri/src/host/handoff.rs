@@ -17,6 +17,8 @@ pub(super) struct Saved {
     rows: u16,
     snapshot: String,
     tail: Vec<u8>,
+    #[serde(default)]
+    pub(super) reports: super::reports::Reports,
 }
 
 /// Keeps the end of the output a screen has seen.
@@ -61,6 +63,7 @@ impl Core {
                     rows,
                     snapshot: String::from_utf8_lossy(&term.screen.snapshot()).into_owned(),
                     tail: term.tail.clone(),
+                    reports: term.reports.clone(),
                 };
                 (id, saved)
             })
@@ -82,6 +85,7 @@ mod tests {
             rows: 4,
             snapshot: String::from_utf8_lossy(&old.snapshot()).into_owned(),
             tail: Vec::new(),
+            reports: Default::default(),
         };
         remember(&mut saved.tail, b"one\r\n");
         let (screen, _) = saved.restore(b"one\r\ntwo").unwrap();
