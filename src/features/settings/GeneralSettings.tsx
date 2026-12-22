@@ -20,7 +20,6 @@ const FONT_SIZES = [12, 13, 14, 15, 16, 17, 18, 20].map((n) => ({ value: n, text
 
 const set = (patch: { startDir?: string; autostart?: boolean; cpuLimit?: boolean; cpuThreads?: number }) => call("settings.set", patch).catch((e) => showError(String(e)));
 
-/** On a Mac no program can keep others off a core, so only the priority is offered there. */
 function CpuLimit({ limit, all }: { limit: number | null; all: number }) {
   if (isMac)
     return (

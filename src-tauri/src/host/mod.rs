@@ -355,9 +355,7 @@ impl Core {
             .values()
             .filter_map(|t| t.pty.as_ref()?.pid)
             .collect();
-        if !shells.is_empty() {
-            crate::cpu::change(crate::keeper::pid(), &shells, before, self.cpu_limit());
-        }
+        crate::cpu::change(crate::keeper::pid(), &shells, before, self.cpu_limit());
     }
 
     /// Sets the CPU limit again on a terminal whose shell now surely runs.

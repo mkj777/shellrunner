@@ -181,8 +181,7 @@ mod system {
     }
 
     /// The job that names the processes of all terminals, also those whose parent is gone. It
-    /// limits nothing itself: a limit of the job would overrule what a project set for itself.
-    /// The keeper holds a handle on it, so that the next host finds it by its name.
+    /// limits nothing itself. The keeper holds a handle on it.
     fn job(keeper: u32) -> Option<Handle> {
         let name: Vec<u16> = format!("Local\\shellrunner-terminals-{keeper}")
             .encode_utf16()
