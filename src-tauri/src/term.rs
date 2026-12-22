@@ -192,6 +192,14 @@ fn search_path(system: Option<&std::ffi::OsStr>) -> std::ffi::OsString {
     std::env::join_paths(paths).unwrap_or(own)
 }
 
+/// The PATH a new terminal starts with, before its shell changes it.
+pub fn path_now() -> std::ffi::OsString {
+    #[cfg(windows)]
+    return search_path(CommandBuilder::new("cmd.exe").get_env("PATH"));
+    #[cfg(not(windows))]
+    std::env::var_os("PATH").unwrap_or_default()
+}
+
 impl LocalPty {
     /// Starts the system's shell; its output and end are sent to `on`.
     pub fn spawn(

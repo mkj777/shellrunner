@@ -27,6 +27,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `host/agents.rs` | Agent status, waiting marks, messages, handover, resume after a restart. |
 | `host/asleep.rs` | Agents that are not running: put to sleep at start and when idle for 4 hours, woken by a click, a message or remote access. |
 | `host/pull_requests.rs`, `host/github.rs` | What became of the pull requests agents wait for, asked through `gh`; an agent sleeps until its own is merged or closed. |
+| `clis.rs`, `host/clis.rs` | Which agent CLIs are installed here, looked up again every 30 seconds while a window is open. |
 | `host/usage.rs` | Fetches and caches the limits and shares them with the computers of the group. |
 | `host/remote.rs` | WebSocket server, codes, who is let in, keeping a Windows computer awake while remote control is on. |
 | `host/group.rs` | The device group: members, joining, leaving, keeping the list the same everywhere. |
@@ -330,6 +331,21 @@ The chat (the Claude desktop app, or a session the user opened) hands out tasks;
 - **Measured first request** (`claude -p` on Sonnet, 2026-12-20, tokens read before the task, without shellrunner's own tools, which a test holds to 5,000 characters, about 1,500 tokens): shellrunner 16,193 on Claude 1 and 16,156 on Claude 2; redpanda 15,407 and 15,370; league-tracker 16,881 and 16,844; the default start 61,450. So a task agent starts below 18,500.
 - **In the sidebar:** the agent of a task is a workspace like any other, with `starter` set to the pane that gave the task, so it stands under that session (see Sub-sessions). For the Claude desktop app `starter` is `claude-desktop` (`model::DESKTOP`), or `@<device>/claude-desktop` when the task came from another computer; the state sends that as `desktop` per workspace, and `Layout::gather` puts such workspaces last. The window makes the entry "Desktop Session" from it (`bySession` in `domain/families.ts`), one per computer: it is no workspace, has no id at the host, and a click folds its agents (`collapsed` of the window). `waiting` of a workspace also counts a terminal whose task `needs you` (`asks_user`), so that number stays until the answer, over a look at the terminal and a restart.
 - **Across computers (US-094):** `host/task_helper.rs`. A task for another computer goes to its host as `peer.task` with the giver's `from` and `by`; that host takes it only from a computer of the group while `agents_from_others` is on, makes `from` `@<device>/<pane>` and hands it out through the same `start_task_as`. It runs there and is in this computer's list through `peer.tasks`. A task agent has `start_helper` (`tasks.helper`): one helper at a time (`Task.helper`, state `starting`, `working`, `done`, `failed`, `lost`), for a task with a worktree whose branch is on `origin` exactly as checked out and clean (`worktree::pushed`). The host sends `peer.helper` with project, branch and work; the other computer makes a helper task (`Task.helping` holds the sender, its task and whether the result was delivered; Sonnet on medium) in a worktree of that branch (`worktree::add_branch`, tracking `origin/<branch>`), and the pane state carries `helper`, which gives the agent the role `Helper` in `agent_cli.rs`: `finish_task` (clean and pushed, no pull request), `account_limits`, `read_messages`, `hand_over`; `tasks.ask` refuses it. When the helper's task is over (`done`, `stopped`, or ended without a result) the tick sends `peer.helper_result` every 5 seconds until the other computer answers, for 6 hours at most; that computer (which needs no `agents_from_others`) finds the helper by sender and ids, sets it `done` or `failed` and puts one message into the agent's inbox, which wakes it; a repeat answers `again` and does nothing. Every 5 seconds `watch_helpers` notes how long the computer of a working helper was out of reach; after 10 minutes, or 8 hours of work, the helper is `lost` and the agent is told once; `task_turn` does not remind a task while its helper is open. The worktree of a helper is retired once it is clean and its commits are on `origin/<branch>` (`worktree::pushed_commits`). A computer that still shows chef sessions in its state gets no task: `forward_task` answers "update shellrunner there".
+
+## Installed CLIs
+
+`clis.rs` finds the eight agent CLIs that the open limits show. It looks in the PATH a new terminal gets and in the
+folders of installers and package managers, because an app started from the Finder does not have the PATH of the shell.
+The name of a command proves nothing, so each find has to show whose it is, and the search goes on until one does:
+
+- the npm package it belongs to; launchers of npm, pnpm, Bun, Scoop and Homebrew are followed to their program,
+- the folder of its Homebrew formula or cask, of Cursor's versions, of Pi's own installer or of a Hermes checkout or Python package,
+- the maker in the certificates at the end of a signed program. The signature is not checked: this tells programs with
+  the same name apart, it is no protection against a forged one.
+
+The version comes from those files or folder names. Only a program recognized by its maker whose version stands nowhere is
+started, with `--version`, its updates switched off, no input and no window, once until the file on the PATH or the program it leads to changes. If it fails, the
+CLI is not listed. The list is `clis` in the state for windows of this computer; phones and other computers do not get it.
 
 ## Limits
 

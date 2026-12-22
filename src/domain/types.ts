@@ -26,6 +26,14 @@ export interface Recent {
 /** What a terminal can run; OpenCode brings no accounts of its own. */
 export type AgentKind = Provider | "opencode";
 
+/** An agent CLI that is recognized when it is installed; not all of them are agents shellrunner works with. */
+export type CliKind = AgentKind | "antigravity" | "copilot" | "cursor" | "pi" | "hermes";
+
+export interface Cli {
+  kind: CliKind;
+  version: string | null;
+}
+
 export interface Account {
   id: string;
   name: string;
@@ -184,6 +192,8 @@ export interface State {
   accounts: Account[];
   usage: Record<string, Usage>;
   forecast: Forecast | null;
+  /** The agent CLIs installed on this computer. */
+  clis?: Cli[];
   remote: { enabled: boolean; address: string | null; error: string | null };
   settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; leanMcp: boolean; sharedMcp: string[]; mainAccount: string; reserve: number; cpuLimit: number | null; cpuAll: number };
   calls?: HeldCall[];
