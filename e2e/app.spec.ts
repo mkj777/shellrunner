@@ -567,7 +567,7 @@ test("every tab of the settings is one click away, and an info mark explains its
   await settingsTab("Keyboard shortcuts");
   await expect(dialog().getByText("Ctrl+,", { exact: true })).toBeVisible();
   await settingsTab("Workflow");
-  await expect(dialog().getByRole("listitem").filter({ hasText: "Bring an idea" })).toContainText("You");
+  await expect(dialog().getByRole("listitem").and(page().locator('[data-step="idea"]'))).toContainText("You");
   await settingsTab("Advanced");
   await expect(dialog().locator("[data-background]")).not.toContainText("Session host");
   await expect(dialog().locator("[data-background]")).toContainText("Terminal keeper");

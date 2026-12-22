@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { copyFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { App, EXE } from "./app";
 
@@ -145,7 +145,8 @@ test("after an update Restart window leaves nothing of the old version but the k
   writeFileSync(app.exe, Buffer.from(readFileSync(EXE, "latin1").replace(pattern, old), "latin1"));
   await app.open();
   await app.call("setup.consent");
-  const helper = () => readFileSync(join(app.root, "data", "agent-dev", "shellrunner-agent.exe"));
+  const file = join(app.root, "data", "agent-dev", "shellrunner-agent.exe");
+  const helper = () => (existsSync(file) ? readFileSync(file) : Buffer.alloc(0));
   await expect.poll(() => helper().equals(readFileSync(app.exe)), { timeout: 30_000 }).toBe(true);
   await expect.poll(keeperTerminal).toBeTruthy();
   const [before, kept] = [await app.call("background.status"), await keeperTerminal()];
