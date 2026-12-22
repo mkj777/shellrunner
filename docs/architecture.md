@@ -117,8 +117,9 @@ both its shell's process tree and its session is not found there when the switch
 
 **Load** (`load.rs`): the window asks with `load.get` every 2 seconds, only while it can be seen and the sidebar is
 open; the host has no timer for it, so without a question nothing is measured. CPU, memory and the free space are
-one system call each. What the terminals need takes a look at every one of their processes, so the window asks for it
-only while the explanation is open. A share of the CPU is what was used between two looks, at most 10 seconds apart;
+one system call each. The drives are asked on a thread of their own, as a network drive that is away takes long to
+answer: the answer waits 200 ms for it and else carries the last free space. What the terminals need takes a look at
+every one of their processes, so the window asks for it only while the explanation is open. A share of the CPU is what was used between two looks, at most 10 seconds apart;
 a process that started and ended between them is missing in the share of its workspace, not in that of the computer.
 Memory is what the Task Manager (private working set, without the file cache) and the Activity Monitor (footprint;
 apps, wired and compressed) show. On Windows each terminal has a job object inside the one of all terminals, so a

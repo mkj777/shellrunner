@@ -15,13 +15,16 @@ test("a value that is missing never stands out", () => {
   assert.deepEqual(levelsOf({ cpu: null, memory: null, disk: null }), { cpu: "ok", memory: "ok", disk: "ok" });
 });
 
-test("a short peak or dip changes no color, five looks in a row do", () => {
-  assert.equal(settle("ok", ["danger", "danger", "danger", "danger"]), "ok");
-  assert.equal(settle("ok", ["danger", "danger", "ok", "danger", "danger"]), "ok");
-  assert.equal(settle("ok", ["danger", "danger", "warn", "danger", "danger"]), "warn");
-  assert.equal(settle("ok", ["ok", "danger", "danger", "danger", "danger", "danger"]), "danger");
-  assert.equal(settle("danger", ["danger", "ok", "ok", "ok", "ok"]), "danger");
-  assert.equal(settle("danger", ["ok", "ok", "ok", "ok", "ok"]), "ok");
+test("a short peak or dip changes no color, ten seconds in a row do", () => {
+  const every = (apart, ...levels) => levels.map((level, i) => ({ at: i * apart, level }));
+  const looks = (...levels) => every(2000, ...levels);
+  assert.equal(settle("ok", looks("danger", "danger", "danger", "danger", "danger")), "ok");
+  assert.equal(settle("ok", looks("danger", "danger", "ok", "danger", "danger", "danger")), "ok");
+  assert.equal(settle("ok", looks("danger", "danger", "warn", "danger", "danger", "danger")), "warn");
+  assert.equal(settle("ok", looks("ok", "danger", "danger", "danger", "danger", "danger", "danger")), "danger");
+  assert.equal(settle("danger", looks("danger", "ok", "ok", "ok", "ok", "ok")), "danger");
+  assert.equal(settle("danger", looks("ok", "ok", "ok", "ok", "ok", "ok")), "ok");
+  assert.equal(settle("ok", every(1000, "danger", "danger", "danger", "danger", "danger", "danger")), "ok");
 });
 
 test("the workspaces with the largest share of CPU or memory come first, idle ones not at all", () => {

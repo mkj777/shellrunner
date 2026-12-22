@@ -3,13 +3,17 @@
 
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 
 /// A share of the CPU is what was used between two looks; closer together they say nothing, and
 /// further apart they say nothing about now.
 const APART: std::ops::RangeInclusive<Duration> =
     Duration::from_millis(500)..=Duration::from_secs(10);
+
+/// How long an answer waits for the drives.
+const DISK_WAIT: Duration = Duration::from_millis(200);
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Memory {
@@ -83,6 +87,9 @@ static LAST: Mutex<Looks> = Mutex::new(Looks {
     cpu: None,
     processes: None,
 });
+
+static DISK: Mutex<Option<Disk>> = Mutex::new(None);
+static ASKING: AtomicBool = AtomicBool::new(false);
 
 fn percent(part: u64, whole: u64) -> Option<f64> {
     (whole > 0).then(|| (part as f64 * 100.0 / whole as f64).clamp(0.0, 100.0))
@@ -183,13 +190,33 @@ fn disk(folders: &[String]) -> Option<Disk> {
     disks.min_by_key(|disk| disk.free)
 }
 
+/// Asks the drives on a thread of their own and waits `DISK_WAIT` for it. Without an answer by then
+/// the last one counts, and no second thread asks while one is still out.
+fn disk_soon(folders: &[String]) -> Option<Disk> {
+    let (done, answered) = mpsc::channel();
+    if !ASKING.swap(true, Ordering::SeqCst) {
+        let folders = folders.to_vec();
+        std::thread::spawn(move || {
+            let found = disk(&folders);
+            *DISK.lock().unwrap_or_else(|e| e.into_inner()) = found;
+            ASKING.store(false, Ordering::SeqCst);
+            let _ = done.send(());
+        });
+    } else {
+        drop(done);
+    }
+    let _ = answered.recv_timeout(DISK_WAIT);
+    DISK.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// Looks at the computer and, if they are given, at the terminals: the workspace and shell of each.
 pub fn measure(folders: &[String], of: Option<&Vec<(Option<String>, u32)>>) -> Load {
+    let disk = disk_soon(folders);
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     Load {
         cpu: cpu(&mut last),
         memory: system::memory(),
-        disk: disk(folders),
+        disk,
         terminals: of.map(|of| terminals(&mut last, of)),
     }
 }

@@ -27,12 +27,12 @@ const ORDER: Level[] = ["ok", "warn", "danger"];
 
 const above = (value: number, warn: number, danger: number): Level => (value >= danger ? "danger" : value >= warn ? "warn" : "ok");
 
-/** How many looks in a row have to agree before the level of the CPU or the memory changes. */
-export const STEADY = 5;
+/** How long the looks have to agree before the level of the CPU or the memory changes. */
+export const STEADY = 10_000;
 
 export const memoryPercent = (load: Load) => load.memory && (load.memory.used / load.memory.total) * 100;
 
-/** The levels of one look. The free space counts in GB, as the build folder of one worktree takes 10 GB and more. */
+/** The levels of one look. */
 export function levelsOf(load: Load): Levels {
   return {
     cpu: above(load.cpu ?? 0, 85, 95),
@@ -41,10 +41,17 @@ export function levelsOf(load: Load): Levels {
   };
 }
 
-/** The level to show: it moves only as far as all of the last looks agree, so a short peak changes nothing. */
-export function settle(shown: Level, looks: Level[]): Level {
-  if (looks.length < STEADY) return shown;
-  const last = looks.slice(-STEADY).map((l) => ORDER.indexOf(l));
+/** The looks that cover the last `STEADY` milliseconds: from the newest one that is that old on; none older. */
+export function recent<T extends { at: number }>(looks: T[]): T[] {
+  const now = looks.at(-1)?.at ?? 0;
+  return looks.slice(Math.max(looks.filter((l) => now - l.at >= STEADY).length - 1, 0));
+}
+
+/** The level to show: it moves only as far as all looks of the last `STEADY` milliseconds agree, so a short peak changes nothing. */
+export function settle(shown: Level, looks: { at: number; level: Level }[]): Level {
+  const covered = recent(looks);
+  if (!covered.length || covered.at(-1)!.at - covered[0].at < STEADY) return shown;
+  const last = covered.map((l) => ORDER.indexOf(l.level));
   const now = ORDER.indexOf(shown);
   return ORDER[Math.min(Math.max(now, Math.min(...last)), Math.max(...last))];
 }

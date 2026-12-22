@@ -2,7 +2,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../../app/store";
 import type { Level } from "../../domain/limits";
-import { hungriest, levelsOf, memoryPercent, settle, size, STEADY, usedOf, type Levels, type Load, type Need } from "../../domain/load";
+import { hungriest, levelsOf, memoryPercent, recent, settle, size, usedOf, type Levels, type Load, type Need } from "../../domain/load";
 import { call } from "../../infra/host";
 import { cn } from "../../ui/cn";
 import { Tip } from "../../ui/Tooltip";
@@ -27,10 +27,11 @@ async function visible() {
 /** Asks the host again and again while the window can be seen; for the terminals only with `details`. */
 function useLoad(details: boolean) {
   const [state, setState] = useState<{ load: Load | null; levels: Levels }>({ load: null, levels: CALM });
-  const looks = useRef<Levels[]>([]);
+  const looks = useRef<{ at: number; levels: Levels }[]>([]);
   useEffect(() => {
     let over = false;
     let timer = 0;
+    let hurried = false;
     const look = async () => {
       let next = EVERY;
       try {
@@ -38,10 +39,13 @@ function useLoad(details: boolean) {
           const load = await call<Load | null>("load.get", { details });
           if (over) return;
           if (load) {
-            looks.current = [...looks.current, levelsOf(load)].slice(-STEADY);
-            const of = (key: keyof Levels) => looks.current.map((l) => l[key]);
-            setState(({ levels }) => ({ load, levels: { cpu: settle(levels.cpu, of("cpu")), memory: settle(levels.memory, of("memory")), disk: of("disk").at(-1)! } }));
-            if (load.cpu === null || (load.terminals && load.terminals.cpu === null)) next = SOON;
+            looks.current = recent([...looks.current, { at: performance.now(), levels: levelsOf(load) }]);
+            const of = (key: keyof Levels) => looks.current.map((l) => ({ at: l.at, level: l.levels[key] }));
+            setState(({ levels }) => ({ load, levels: { cpu: settle(levels.cpu, of("cpu")), memory: settle(levels.memory, of("memory")), disk: of("disk").at(-1)!.level } }));
+            if (!hurried && (load.cpu === null || (load.terminals && load.terminals.cpu === null))) {
+              next = SOON;
+              hurried = true;
+            }
           }
         } else looks.current = [];
       } catch {
@@ -111,7 +115,11 @@ function Value({ label, value, level }: { label: string; value: string; level: L
 export function ComputerLoad() {
   const [open, setOpen] = useState(false);
   const { load, levels } = useLoad(open);
-  if (!load || (load.cpu === null && !load.memory && !load.disk)) return null;
+  const shown = !!load && (load.cpu !== null || !!load.memory || !!load.disk);
+  useEffect(() => {
+    if (!shown) setOpen(false);
+  }, [shown]);
+  if (!load || !shown) return null;
   const memory = memoryPercent(load);
   return (
     <Tip side="top" label={<Details load={load} levels={levels} />} onOpenChange={setOpen} onPlace={setOccluder}>

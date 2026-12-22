@@ -26,8 +26,13 @@ interface TipProps {
 export function Tip({ label, side = "bottom", onOpenChange, onPlace, children }: TipProps) {
   const popup = useCallback(
     (el: HTMLDivElement | null) => {
-      if (el) requestAnimationFrame(() => el.isConnected && onPlace?.(el.getBoundingClientRect()));
-      else onPlace?.(null);
+      if (!el || !onPlace) return;
+      const observer = new ResizeObserver(() => requestAnimationFrame(() => el.isConnected && onPlace(el.getBoundingClientRect())));
+      observer.observe(el);
+      return () => {
+        observer.disconnect();
+        onPlace(null);
+      };
     },
     [onPlace],
   );

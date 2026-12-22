@@ -4,4 +4,6 @@ The sidebar bar shows CPU and memory in percent, and only their color changes wh
 
 Why: text right beside a button, with the other buttons on the far side, looked untidy, and a percentage with a color says enough.
 
+The free disk space gets its colors at fixed amounts in GB, `warn` from 30 GB and `danger` from 10 GB, as the build folder of one worktree takes 10 GB and more.
+
 Replaces the place of the sidebar button at the right end of the bar.
