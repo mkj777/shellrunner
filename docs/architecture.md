@@ -482,7 +482,7 @@ Debug builds take these variables for tests: `SHELLRUNNER_DATA`, `SHELLRUNNER_HO
 `.github/workflows/claude-review.yml` reviews a pull request once, with the official
 `anthropics/claude-code-action` (pinned by SHA). It needs nothing else of this repository and can be
 copied to another one as it is. Agents open their pull request as a draft; marking it ready for
-review starts the job `review` (`claude-opus-5-6`, effort `medium`), and so does opening a pull
+review starts the job `review` (`claude-opus-5-6`, effort `high`), and so does opening a pull
 request directly as ready. It is skipped for a draft, when a review of
 the bot with the marker `<!-- claude-review -->` exists already, for pull requests from forks and of
 bots, and without the secret `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`). The model reads the
