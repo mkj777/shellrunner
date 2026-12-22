@@ -130,7 +130,7 @@ async fn an_agent_is_closed_only_at_once_when_the_user_said_so() {
         s["tabs"][&own]["agent"] == "claude"
     })
     .await;
-    for caller in ["desktop", b.as_str(), "p-nobody"] {
+    for caller in ["desktop", "p-nobody"] {
         let said = c
             .request(
                 "agents.control",

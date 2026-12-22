@@ -300,15 +300,9 @@ pub(super) struct Asker {
 
 impl Core {
     pub(super) fn save_tasks(&mut self) {
-        let over = self.tasks.list.len().saturating_sub(KEPT);
-        if over > 0 {
-            let mut dropped = 0;
-            self.tasks.list.retain(|t| {
-                let old = dropped < over && !t.open() && !t.waits_for_merge() && t.tidy == 0;
-                dropped += usize::from(old);
-                !old
-            });
-        }
+        drop_old(&mut self.tasks.list, |tab| {
+            self.layout.tabs.contains_key(tab)
+        });
         let _ = bus::write_json(&book_file(), &self.tasks);
         self.state_dirty = true;
     }
@@ -348,6 +342,12 @@ impl Core {
                 .list
                 .iter()
                 .any(|t| t.agent.as_deref() == Some(tab))
+    }
+
+    /// Whether the user turned the terminal of a task's agent into a workspace of their own.
+    pub(super) fn taken_by_user(&self, tab: &str) -> bool {
+        let mut tasks = self.tasks.list.iter();
+        tasks.any(|t| t.agent.as_deref() == Some(tab) && t.made_workspace)
     }
 
     /// Requests about tasks; only the host changes their state.
@@ -1002,6 +1002,19 @@ impl Core {
     }
 }
 
+/// Drops the oldest finished tasks beyond `KEPT`. The record of a taken terminal stays as long as
+/// its tab, as only it says that the workspace is the user's.
+fn drop_old(list: &mut Vec<Task>, has_tab: impl Fn(&str) -> bool) {
+    let over = list.len().saturating_sub(KEPT);
+    let mut dropped = 0;
+    list.retain(|t| {
+        let taken = t.made_workspace && t.agent.as_deref().is_some_and(&has_tab);
+        let old = dropped < over && !taken && !t.open() && !t.waits_for_merge() && t.tidy == 0;
+        dropped += usize::from(old);
+        !old
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1088,6 +1101,22 @@ mod tests {
             ..task(DONE, false, true)
         };
         assert!(!taken.waits_for_merge());
+    }
+
+    #[test]
+    fn the_record_of_a_taken_terminal_stays_as_long_as_its_tab() {
+        let task = |id: usize, tab: &str| Task {
+            id: format!("T{id}"),
+            state: DONE.into(),
+            agent: Some(tab.into()),
+            made_workspace: true,
+            ..Task::default()
+        };
+        let mut list = vec![task(0, "open"), task(1, "gone")];
+        list.extend((2..KEPT + 1).map(|id| task(id, "open")));
+        drop_old(&mut list, |tab| tab == "open");
+        assert_eq!(list.len(), KEPT);
+        assert_eq!((list[0].id.as_str(), list[1].id.as_str()), ("T0", "T2"));
     }
 
     #[test]
