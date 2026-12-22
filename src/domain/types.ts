@@ -204,3 +204,13 @@ export interface SetupStatus {
   changes: string[];
   requirements: { name: string; found: boolean; install: string; optional: boolean }[];
 }
+
+export interface BackgroundStatus {
+  host: { version: string; pid: number; since: number; terminals: number; agents: number; stays: string | null };
+  keeper: { version?: string; pid?: number; since?: number; terminals?: { tab: string; alive: boolean }[]; error?: string } | null;
+}
+
+export interface TailscaleStatus {
+  state: "ready" | "off" | "missing";
+  install: string;
+}

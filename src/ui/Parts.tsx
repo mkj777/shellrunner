@@ -2,10 +2,11 @@ import { Meter } from "@base-ui/react/meter";
 import type { ReactNode } from "react";
 import type { Level } from "../domain/limits";
 import { cn } from "./cn";
+import { InfoMark } from "./Tooltip";
 
 export const SectionLabel = ({ children, className }: { children: ReactNode; className?: string }) => <h3 className={cn("m-0 label-mono font-normal", className)}>{children}</h3>;
 
-const DOTS = { ok: "bg-ok", off: "bg-ink-faint", unread: "bg-accent", busy: "bg-claude animate-pulse" };
+const DOTS = { ok: "bg-ok", off: "bg-ink-faint", unread: "bg-accent", busy: "bg-claude animate-pulse", warn: "bg-warn" };
 
 export const StatusDot = ({ tone, className }: { tone: keyof typeof DOTS; className?: string }) => <i data-tone={tone} className={cn("inline-block size-1.5 shrink-0 rounded-full", DOTS[tone], className)} />;
 
@@ -29,13 +30,37 @@ export function Runway({ label, value, level }: { label: string; value: number; 
   );
 }
 
-/** One setting: what it is, a short hint, and its control. */
-export function SettingRow({ title, hint, children }: { title: ReactNode; hint?: ReactNode; children?: ReactNode }) {
+/** Marks a closed part that holds a warning. */
+export const WarningDot = () => (
+  <span data-warns className="inline-flex items-center">
+    <StatusDot tone="warn" />
+    <span className="sr-only">needs attention</span>
+  </span>
+);
+
+export const Warning = ({ children }: { children: ReactNode }) => <p className="m-0 text-sm text-warn [overflow-wrap:anywhere] select-text">{children}</p>;
+
+interface SettingRowProps {
+  title: ReactNode;
+  /** What the info mark explains. */
+  info?: string;
+  /** Read off, so always visible. */
+  value?: ReactNode;
+  warning?: ReactNode;
+  children?: ReactNode;
+}
+
+/** One setting: what it is, its value or warning, and its control; the explanation waits behind the info mark. */
+export function SettingRow({ title, info, value, warning, children }: SettingRowProps) {
   return (
-    <div className="flex min-h-11 items-center justify-between gap-4 py-1.5">
+    <div className="flex min-h-10 items-center justify-between gap-4 py-1">
       <div className="min-w-0">
-        <div>{title}</div>
-        {hint && <div className="text-sm text-ink-muted">{hint}</div>}
+        <div className="flex flex-wrap items-center gap-x-1.5">
+          <span className="min-w-0">{title}</span>
+          {info && <InfoMark about={typeof title === "string" ? title : "this"} text={info} />}
+          {value && <span className="ml-1 min-w-0 text-sm text-ink-muted [overflow-wrap:anywhere]">{value}</span>}
+        </div>
+        {warning && <Warning>{warning}</Warning>}
       </div>
       {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}
     </div>

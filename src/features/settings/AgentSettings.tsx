@@ -1,145 +1,98 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ask, openDialog, showError, useApp } from "../../app/store";
+import type { SettingsStatus } from "../../domain/settings";
 import type { DesktopStatus, SetupStatus } from "../../domain/types";
 import { call } from "../../infra/host";
 import { Button } from "../../ui/Button";
-import { SectionLabel, SettingRow } from "../../ui/Parts";
-import { Switch } from "../../ui/Switch";
+import { SettingRow } from "../../ui/Parts";
 
 const failed = (e: unknown) => showError(String(e));
-const DESKTOP_HINT: Record<DesktopStatus["state"], string> = {
-  absent: "",
-  off: "Set up shellrunner first",
-  disconnected: "Disconnected. It stays so until you press Connect",
-  failing: "Not working",
-  waiting: "Waiting for Claude to load it. Restart the Claude app if it is open",
-  connected: "Connected. It sees your agents and hands out tasks",
+
+const DESKTOP: Record<Exclude<DesktopStatus["state"], "absent">, { value?: string; info: string }> = {
+  off: { value: "Set up shellrunner first", info: "Once connected, it sees your agents and hands out tasks." },
+  disconnected: { value: "Disconnected", info: "It stays disconnected until you press Connect." },
+  failing: { info: "Once connected, it sees your agents and hands out tasks." },
+  waiting: { value: "Waiting for Claude", info: "Claude has to load it. Restart the Claude app if it is open." },
+  connected: { value: "Connected", info: "It sees your agents and hands out tasks." },
 };
 
 /** The Claude desktop app: connected by itself, with a way to disconnect for good. */
-function DesktopRow() {
-  const [status, setStatus] = useState<DesktopStatus | null>(null);
+function DesktopRow({ status, onChange }: { status: DesktopStatus | null; onChange: (status: DesktopStatus) => void }) {
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    const refresh = () => call<DesktopStatus>("desktop.status").then(setStatus, () => {});
-    refresh();
-    const timer = setInterval(refresh, 3000);
-    return () => clearInterval(timer);
-  }, []);
   if (!status || status.state === "absent") return null;
   const change = (method: string) => {
     setBusy(true);
     call<DesktopStatus>(method)
-      .then(setStatus)
+      .then(onChange)
       .catch(failed)
       .finally(() => setBusy(false));
   };
-  const hint =
-    status.state === "failing"
-      ? `Not working: ${status.reason}`
-      : status.state === "off"
-        ? (status.reason ?? DESKTOP_HINT.off)
-        : DESKTOP_HINT[status.state];
+  const { value, info } = DESKTOP[status.state];
+  const failing = status.state === "failing";
   return (
-    <section data-desktop className="mt-5">
-      <div className="divide-y divide-line border-t border-line">
-        <SettingRow title="Claude desktop app" hint={hint}>
-          {status.disconnected || status.state === "failing" ? (
-            <Button variant="primary" disabled={busy || status.state === "off"} onClick={() => change("desktop.add")}>
-              Connect
+    <div data-desktop>
+      <SettingRow title="Claude desktop app" info={info} value={(status.state === "off" && status.reason) || value} warning={failing && `Not working: ${status.reason}`}>
+        {status.disconnected || failing ? (
+          <Button size="sm" variant="primary" disabled={busy || status.state === "off"} onClick={() => change("desktop.add")}>
+            Connect
+          </Button>
+        ) : (
+          status.state !== "off" && (
+            <Button size="sm" disabled={busy} onClick={() => change("desktop.remove")}>
+              Disconnect
             </Button>
-          ) : (
-            status.state !== "off" && (
-              <Button disabled={busy} onClick={() => change("desktop.remove")}>
-                Disconnect
-              </Button>
-            )
-          )}
-        </SettingRow>
-      </div>
-    </section>
+          )
+        )}
+      </SettingRow>
+    </div>
   );
 }
 
-/** Says that agents cannot report yet, or that hooks or tools are missing, with the button that fixes it. */
-function SetupNotice({ status }: { status: SetupStatus | null }) {
-  if (!status) return null;
-  const set = () => call<SetupStatus>("setup.status").then((s) => openDialog({ kind: "setup", status: s, onSkip: () => {} }));
-  if (!status.consented) {
-    return (
-      <SettingRow title="Agents cannot report yet" hint="shellrunner has not set up the hooks and tools in your agent accounts">
-        <Button variant="primary" onClick={set}>
+/** Hooks and tools in the agent accounts: whether they are there, and the button that adds or removes them. */
+function SetupRow({ status, readSetup }: { status: SetupStatus | null; readSetup: () => void }) {
+  const consented = useApp().host?.settings.consented;
+  const setUp = () => call<SetupStatus>("setup.status").then((s) => openDialog({ kind: "setup", status: s, onSkip: () => {} }));
+  const again = () => call("setup.consent").then(readSetup, failed);
+  const remove = async () => {
+    if (await ask("Remove the setup?", "Agents can no longer report, hand over or talk to each other until you set shellrunner up again. Your files stay.", "Remove")) await call("setup.remove").catch(failed);
+  };
+  const missing = status?.consented ? status.missing : [];
+  const unset = !!status && !status.consented;
+  if (!unset && !consented) return null;
+  return (
+    <SettingRow
+      title="Agent setup"
+      info="Hooks and tools in your agent accounts, with which agents report, hand over and talk to each other."
+      warning={unset ? "Agents cannot report yet" : missing.length > 0 && `Hooks or tools are missing in ${missing.join(", ")}`}
+    >
+      {unset && (
+        <Button size="sm" variant="primary" onClick={setUp}>
           Set up
         </Button>
-      </SettingRow>
-    );
-  }
-  if (status.missing.length === 0) return null;
-  return (
-    <SettingRow title="Something is missing" hint={`Hooks or tools are missing in ${status.missing.join(", ")}`}>
-      <Button variant="primary" onClick={() => call("setup.consent").catch(failed)}>
-        Set up again
-      </Button>
+      )}
+      {missing.length > 0 && (
+        <Button size="sm" variant="primary" onClick={again}>
+          Set up again
+        </Button>
+      )}
+      {consented && (
+        <Button size="sm" onClick={remove}>
+          Remove
+        </Button>
+      )}
     </SettingRow>
   );
 }
 
-/** Claude in a terminal with few MCP servers, and the servers that run once for all sessions. */
-function McpSettings() {
-  const { host } = useApp();
-  const [servers, setServers] = useState<string[]>([]);
-  useEffect(() => {
-    call<string[]>("mcp.servers").then(setServers, () => setServers([]));
-  }, []);
-  if (!host) return null;
-  const { settings } = host;
-  return (
-    <section data-mcp className="mt-5">
-      <SectionLabel className="mb-1">MCP servers</SectionLabel>
-      <div className="divide-y divide-line border-t border-line">
-        <SettingRow title="Lean terminals" hint="Claude in a terminal starts with the shellrunner server and the shared ones only. Applies to terminals opened from now on">
-          <Switch label="Lean terminals" checked={settings.leanMcp} onChange={(on) => call("mcp.lean", { on }).catch(failed)} />
-        </SettingRow>
-        {servers.map((name) => (
-          <SettingRow key={name} title={`Share ${name}`} hint="Runs once for all sessions that use the lean config instead of once per session">
-            <Switch label={`Share ${name}`} checked={settings.sharedMcp.includes(name)} onChange={(on) => call("mcp.share", { name, on }).catch(failed)} />
-          </SettingRow>
-        ))}
-      </div>
-    </section>
-  );
+interface Props {
+  status: SettingsStatus;
+  update: (part: Partial<SettingsStatus>) => void;
+  readSetup: () => void;
 }
 
-/** Takes shellrunner's hooks and tools out of the accounts, after one question. */
-function RemoveSetup() {
-  const remove = async () => {
-    if (await ask("Remove the setup?", "Agents can no longer report, hand over or talk to each other until you set shellrunner up again. Your files stay.", "Remove")) await call("setup.remove").catch(failed);
-  };
-  return (
-    <section className="mt-5">
-      <div className="divide-y divide-line border-t border-line">
-        <SettingRow title="Agent setup" hint="Hooks and tools in your agent accounts">
-          <Button onClick={remove}>Remove</Button>
-        </SettingRow>
-      </div>
-    </section>
-  );
-}
-
-/** The setup of the agent accounts, the Claude desktop app and the MCP servers. */
-export function AgentSettings() {
-  const { host } = useApp();
-  const [setup, setSetup] = useState<SetupStatus | null>(null);
-  useEffect(() => {
-    call<SetupStatus>("setup.status").then(setSetup, () => {});
-  }, [host?.settings.consented]);
-  if (!host) return null;
-  return (
-    <>
-      <SetupNotice status={setup} />
-      <DesktopRow />
-      <McpSettings />
-      {host.settings.consented && <RemoveSetup />}
-    </>
-  );
-}
+export const AgentSettings = ({ status, update, readSetup }: Props) => (
+  <div className="divide-y divide-line">
+    <SetupRow status={status.setup} readSetup={readSetup} />
+    <DesktopRow status={status.desktop} onChange={(desktop) => update({ desktop })} />
+  </div>
+);

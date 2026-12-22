@@ -59,9 +59,12 @@ the wrappers in `src/ui`, never Base UI directly.
 | `Choice` | two or three buttons as one choice; can be undone, `danger`, disabled | Toggle Group |
 | `PointMenu` | items with icon, shortcut, check, `danger`, separators | Menu |
 | `Tip`, `TooltipProvider` | `top`, `bottom`, `left`, `right` | Tooltip |
+| `InfoMark` | explains a row when pointed at or focused; also the description for screen readers | Tooltip |
+| `SideTabs` | sections on the left, with `WarningDot` | Tabs |
+| `Disclosure` | closed at first, with `WarningDot` | Collapsible |
 | `TextField` | with or without a trailing button | Input |
 | `RenameInput` | rename in place | Input |
-| `SettingRow`, `SectionLabel`, `StatusDot`, `Badge`, `Kbd`, `Runway` | presentation only | plain elements |
+| `SettingRow`, `SectionLabel`, `StatusDot`, `WarningDot`, `Warning`, `Badge`, `Kbd`, `Runway` | presentation only | plain elements |
 | `ProviderIcon` | `claude`, `codex` | SVG |
 
 States, the same everywhere: hover raises the surface (`hover`), selected is `selected` plus the
@@ -85,8 +88,10 @@ cursor bar, keyboard focus is a lime outline (`focus-ring`), disabled is faded a
   by 1 px lines. No cards. Rows span the whole width.
   Every workspace and detached row has a second, muted line with its repository or "No repository".
   Dragging a workspace shows a 2 px accent line where it lands.
-- **Settings:** a dialog with one scrolling page: General, Accounts, Agents, Devices and Shortcuts,
-  each under its heading. One `SettingRow` per setting, rows separated by lines, no cards.
+- **Settings:** a dialog (`h-125 w-170`) with the tabs General, Accounts, Agents and Devices on the left. One `SettingRow`
+  of 40 px per setting, rows separated by lines, no cards. Values stand muted beside the name, explanations only at the
+  `InfoMark`, warnings always in `warn` under the name. General ends with two closed `Disclosure`s, Keyboard shortcuts and
+  Advanced. A tab or `Disclosure` that holds a warning carries a `WarningDot`; which do is decided in `domain/settings.ts`.
 - **Window:** 12 px radius, 1 px border; maximized without either.
 
 ## Comparison
