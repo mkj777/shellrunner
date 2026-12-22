@@ -537,6 +537,72 @@ mod tests {
         assert!(!other.contains(&orphans[0]) && other.contains(&ids[1]));
     }
 
+    /// Agents hold their children in a job that ends them with the agent.
+    #[cfg(windows)]
+    #[test]
+    fn what_ends_with_one_terminal_does_not_end_the_others() {
+        use std::process::{Child, Command, Stdio};
+        use windows_sys::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+            SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        };
+        use windows_sys::Win32::System::Threading::PROCESS_ALL_ACCESS;
+        let shell = |args: &[&str]| {
+            let mut c = Command::new("cmd");
+            c.args(["/d", "/q"]).args(args);
+            c.stdin(Stdio::piped()).stdout(Stdio::null());
+            c.spawn().unwrap()
+        };
+        let ping = "ping -n 60 127.0.0.1 >nul";
+        let line = vec![format!("start /b {ping}"); 8].join(" & ");
+        let mut keeper = shell(&["/k", "rem"]);
+        let mut shells = [shell(&["/k", &line]), shell(&["/k", "rem"])];
+        let ids = [shells[0].id(), shells[1].id()];
+        let below = || {
+            let procs = crate::bus::processes();
+            let all = members(&procs, &[ids[0]], |_| false, |_, _| true);
+            all.into_iter()
+                .filter(|pid| *pid != ids[0])
+                .collect::<Vec<_>>()
+        };
+        for _ in 0..100 {
+            if below().len() >= 8 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let children = below();
+        let agent = unsafe {
+            let job = Handle(CreateJobObjectW(std::ptr::null(), std::ptr::null()));
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            SetInformationJobObject(
+                job.0,
+                JobObjectExtendedLimitInformation,
+                (&raw const info).cast(),
+                size_of_val(&info) as u32,
+            );
+            for pid in &children {
+                let child = Handle::process(*pid, PROCESS_ALL_ACCESS).unwrap();
+                assert_ne!(AssignProcessToJobObject(job.0, child.0), 0);
+            }
+            job
+        };
+        change(Some(keeper.id()), &ids, None, None);
+        drop(agent);
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let runs = |c: &mut Child| c.try_wait().unwrap().is_none();
+        let left = [runs(&mut shells[0]), runs(&mut shells[1])];
+        let gone = below().is_empty();
+        for c in shells.iter_mut().chain([&mut keeper]) {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        assert!(children.len() >= 8 && gone);
+        assert_eq!(left, [true, true]);
+    }
+
     #[cfg(windows)]
     #[test]
     fn a_limit_takes_the_first_threads_and_leaves_what_a_project_set() {
