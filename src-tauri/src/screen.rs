@@ -17,6 +17,35 @@ pub enum Signal {
         title: Option<String>,
         body: Option<String>,
     },
+    Report(Report),
+}
+
+/// What a program says about itself with OSC 7501, the terminal program status protocol.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Report {
+    pub app: String,
+    /// `idle`, `working`, `blocked`, `done`, `error` or `clear`.
+    pub state: String,
+    /// What `blocked` waits for: `permission`, `question` or `auth`.
+    pub kind: Option<String>,
+    /// Names a part of the program, such as a dialog; none for the program itself.
+    pub id: Option<String>,
+}
+
+impl Report {
+    fn parse(fields: &str) -> Option<Report> {
+        let mut report = Report::default();
+        for (key, value) in fields.split(':').filter_map(|f| f.split_once('=')) {
+            match key {
+                "app" => report.app = value.into(),
+                "state" => report.state = value.into(),
+                "kind" => report.kind = Some(value.into()),
+                "id" => report.id = Some(value.into()),
+                _ => {}
+            }
+        }
+        (!report.state.is_empty()).then_some(report)
+    }
 }
 
 #[derive(Default)]
@@ -68,6 +97,9 @@ impl vt100::Callbacks for Events {
                     body: (!body.is_empty()).then_some(body),
                 });
             }
+            Some(b"7501") => self
+                .signals
+                .extend(Report::parse(&join(1)).map(Signal::Report)),
             _ => {}
         }
     }
@@ -580,6 +612,30 @@ mod tests {
             .as_bytes(),
         );
         s.input_empty()
+    }
+
+    #[test]
+    fn a_program_reports_its_state() {
+        let mut s = Screen::new(60, 12);
+        let report = |state: &str, kind: Option<&str>, id: Option<&str>| {
+            Signal::Report(Report {
+                app: "codex".into(),
+                state: state.into(),
+                kind: kind.map(Into::into),
+                id: id.map(Into::into),
+            })
+        };
+        assert_eq!(
+            s.feed(b"\x1b]7501;state=working:app=codex\x1b\\"),
+            [report("working", None, None)]
+        );
+        assert_eq!(
+            s.feed(b"\x1b]7501;state=blocked:app=codex:kind=permission:id=startup/trust\x07"),
+            [report("blocked", Some("permission"), Some("startup/trust"))]
+        );
+        assert_eq!(s.feed(b"\x1b]7501;state=do"), []);
+        assert_eq!(s.feed(b"ne:app=codex\x1b\\"), [report("done", None, None)]);
+        assert_eq!(s.feed(b"\x1b]7501;app=codex\x1b\\"), []);
     }
 
     #[test]
