@@ -46,7 +46,8 @@ the helper, `endpoint` prints the pipe or socket name.
 | `model.rs` | Workspaces, split panes, tabs and detached tabs. |
 | `chat.rs` | Turns Claude Code and Codex session files into chat messages and reads questions off the screen. |
 | `limits.rs` | Request budget, reset times, weekly forecast. |
-| `cpu.rs` | The CPU limit that all terminals share. |
+| `cpu.rs` | The CPU limit that all terminals share, and which processes belong to which terminal. |
+| `load.rs` | How busy the computer is and what each workspace needs of it. |
 | `settings.rs`, `paths.rs` | Settings kept by the host; data and home folders. |
 | `accounts.rs`, `codex.rs` | Claude Code and Codex accounts, their limits, Codex tasks. |
 | `bus.rs`, `agent_cli.rs` | Files shared with the helper; hook and MCP server. |
@@ -113,6 +114,17 @@ the host sets it again when the shell first reports its folder. Only an administ
 there, so switching off applies to new terminals, and a host that is started with
 `shellrunner restart-host` in a limited terminal stays lowered until it is started from elsewhere. A process that left
 both its shell's process tree and its session is not found there when the switch is turned on.
+
+**Load** (`load.rs`): the window asks with `load.get` every 2 seconds, only while it can be seen and the sidebar is
+open; the host has no timer for it, so without a question nothing is measured. CPU, memory and the free space are
+one system call each. The drives are asked on a thread of their own, as a network drive that is away takes long to
+answer: the answer waits 200 ms for it and else carries the last free space. What the terminals need takes a look at
+every one of their processes, so the window asks for it only while the explanation is open. A share of the CPU is what was used between two looks, at most 10 seconds apart;
+a process that started and ended between them is missing in the share of its workspace, not in that of the computer.
+Memory is what the Task Manager (private working set, without the file cache) and the Activity Monitor (footprint;
+apps, wired and compressed) show. On Windows each terminal has a job object inside the one of all terminals, so a
+process whose parent is gone still counts for its workspace; the keeper holds a handle on it until it ends itself. On
+macOS the session of the process names its terminal. A shellrunner started in a terminal does not count for it.
 
 **Protocol:** frames of JSON requests, answers and events, plus binary terminal output. A client
 says `hello` with the protocol version first; another version is refused with a message to update.

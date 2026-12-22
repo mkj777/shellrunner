@@ -65,19 +65,24 @@ pub fn change(keeper: Option<u32>, shells: &[u32], before: Limit, now: Limit) {
             break;
         }
     }
+    system::group(keeper, shells);
 }
 
-pub use system::{begin, threads, unhinder};
+#[cfg(windows)]
+pub use system::Handle;
+pub use system::{begin, each, threads, unhinder};
 
 #[cfg(windows)]
 mod system {
     use super::*;
+    use std::cell::RefCell;
     use windows_sys::Win32::Foundation::{
         CloseHandle, DuplicateHandle, DUPLICATE_SAME_ACCESS, FILETIME, HANDLE,
     };
     use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob,
-        JobObjectExtendedLimitInformation, OpenJobObjectW, SetInformationJobObject,
+        AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JobObjectBasicProcessIdList,
+        JobObjectExtendedLimitInformation, OpenJobObjectW, QueryInformationJobObject,
+        SetInformationJobObject, JOBOBJECT_BASIC_PROCESS_ID_LIST,
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
     };
     use windows_sys::Win32::System::Threading::{
@@ -89,14 +94,14 @@ mod system {
 
     const JOB_OBJECT_ALL_ACCESS: u32 = 0x1F003F;
 
-    struct Handle(HANDLE);
+    pub struct Handle(pub HANDLE);
 
     impl Handle {
         fn of(raw: HANDLE) -> Option<Handle> {
             (!raw.is_null()).then_some(Handle(raw))
         }
 
-        fn process(pid: u32, access: u32) -> Option<Handle> {
+        pub fn process(pid: u32, access: u32) -> Option<Handle> {
             Handle::of(unsafe { OpenProcess(access, 0, pid) })
         }
     }
@@ -180,13 +185,23 @@ mod system {
         set(unsafe { GetCurrentProcess() }, |_, all| all, free);
     }
 
-    /// The job that names the processes of all terminals, also those whose parent is gone. It
-    /// limits nothing itself. The keeper holds a handle on it.
+    /// The job that names the processes of all terminals, also those whose parent is gone.
     fn job(keeper: u32) -> Option<Handle> {
-        let name: Vec<u16> = format!("Local\\shellrunner-terminals-{keeper}")
-            .encode_utf16()
-            .chain([0])
-            .collect();
+        named_job(keeper, &format!("Local\\shellrunner-terminals-{keeper}"))
+    }
+
+    /// The job inside that one that names the processes of a single terminal.
+    fn own_job(keeper: u32, shell: u32) -> Option<Handle> {
+        let since = started(shell)?;
+        named_job(
+            keeper,
+            &format!("Local\\shellrunner-terminal-{keeper}-{shell}-{since}"),
+        )
+    }
+
+    /// A job that limits nothing itself. The keeper holds a handle on it.
+    fn named_job(keeper: u32, name: &str) -> Option<Handle> {
+        let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
         unsafe {
             if let Some(job) = Handle::of(OpenJobObjectW(JOB_OBJECT_ALL_ACCESS, 0, name.as_ptr())) {
                 return Some(job);
@@ -220,6 +235,39 @@ mod system {
             .is_some_and(|p| unsafe { IsProcessInJob(p.0, job.0, &mut inside) } != 0 && inside != 0)
     }
 
+    /// The processes in a job and in the jobs inside it.
+    fn inside(job: &Handle) -> HashSet<u32> {
+        const HEAD: usize = std::mem::offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList)
+            / size_of::<usize>();
+        let mut list = vec![0usize; HEAD + 4096];
+        unsafe {
+            QueryInformationJobObject(
+                job.0,
+                JobObjectBasicProcessIdList,
+                list.as_mut_ptr().cast(),
+                size_of_val(&list[..]) as u32,
+                std::ptr::null_mut(),
+            );
+        }
+        let pids = list[HEAD..].iter().map(|pid| *pid as u32);
+        pids.take_while(|pid| *pid != 0).collect()
+    }
+
+    /// Whether a process is the child of the other one, by when they started.
+    fn follows() -> impl Fn(u32, u32) -> bool {
+        let known = RefCell::new(HashMap::new());
+        let since = move |pid| {
+            *known
+                .borrow_mut()
+                .entry(pid)
+                .or_insert_with(|| started(pid))
+        };
+        move |child, parent| match (since(child), since(parent)) {
+            (Some(child), Some(parent)) => child >= parent,
+            _ => false,
+        }
+    }
+
     fn started(pid: u32) -> Option<u64> {
         let process = Handle::process(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
         let mut times = [FILETIME::default(); 4];
@@ -231,16 +279,51 @@ mod system {
     const CHANGE: u32 = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_INFORMATION;
     const ADD: u32 = PROCESS_SET_QUOTA | PROCESS_TERMINATE;
 
-    fn add(job: &Handle, pid: u32) {
-        if let Some(process) = Handle::process(pid, ADD) {
-            unsafe { AssignProcessToJobObject(job.0, process.0) };
+    fn add(job: &Handle, pid: u32) -> bool {
+        Handle::process(pid, ADD)
+            .is_some_and(|process| unsafe { AssignProcessToJobObject(job.0, process.0) } != 0)
+    }
+
+    /// Puts the terminals that have no job of their own yet into one. It has to lie inside the
+    /// job of all terminals, so a process has to be in that one first.
+    pub(super) fn group(keeper: Option<u32>, shells: &[u32]) {
+        let Some((keeper, all)) = keeper.and_then(|k| Some((k, job(k)?))) else {
+            return;
+        };
+        let procs = crate::bus::processes();
+        let follows = follows();
+        for shell in shells.iter().filter(|shell| holds(&all, **shell)) {
+            let Some(own) = own_job(keeper, *shell).filter(|own| !holds(own, *shell)) else {
+                continue;
+            };
+            if add(&own, *shell) {
+                for pid in members(&procs, &[*shell], |_| false, &follows) {
+                    if pid != *shell && holds(&all, pid) {
+                        add(&own, pid);
+                    }
+                }
+            }
         }
+    }
+
+    /// The processes of each terminal, in the order of the shells.
+    pub fn each(keeper: Option<u32>, shells: &[u32]) -> Vec<Vec<u32>> {
+        let procs = crate::bus::processes();
+        let follows = follows();
+        let of = |shell: &u32| {
+            let own = keeper.and_then(|keeper| own_job(keeper, *shell));
+            let own = own.as_ref().map(inside).unwrap_or_default();
+            members(&procs, &[*shell], |pid| own.contains(&pid), &follows)
+        };
+        shells.iter().map(of).collect()
     }
 
     /// Gives a shell that was just started the limit, whatever it inherited from the keeper.
     pub fn begin(keeper: Option<u32>, shell: u32, limit: Limit) {
-        if let Some(job) = keeper.and_then(job) {
-            add(&job, shell);
+        if let Some((keeper, all)) = keeper.and_then(|k| Some((k, job(k)?))) {
+            if add(&all, shell) {
+                let _ = own_job(keeper, shell).map(|own| add(&own, shell));
+            }
         }
         let priority = match limit {
             Some(_) => BELOW_NORMAL_PRIORITY_CLASS,
@@ -258,10 +341,7 @@ mod system {
             .iter()
             .flat_map(|job| procs.iter().map(|p| p.0).filter(|pid| holds(job, *pid)))
             .collect();
-        let follows = |child, parent| match (started(child), started(parent)) {
-            (Some(child), Some(parent)) => child >= parent,
-            _ => false,
-        };
+        let follows = follows();
         let mut changed = false;
         for pid in members(&procs, shells, |pid| inside.contains(&pid), follows) {
             if let Some(job) = job.as_ref().filter(|_| !inside.contains(&pid)) {
@@ -305,6 +385,20 @@ mod system {
         if limit.is_some() {
             lower(shell);
         }
+    }
+
+    /// Nothing to prepare: a process names the session of its shell.
+    pub(super) fn group(_: Option<u32>, _: &[u32]) {}
+
+    /// The processes of each terminal, in the order of the shells.
+    pub fn each(_: Option<u32>, shells: &[u32]) -> Vec<Vec<u32>> {
+        let procs = crate::bus::processes();
+        let session = |pid: u32| unsafe { libc::getsid(pid as _) };
+        let of = |shell: &u32| {
+            let belongs = |pid| u32::try_from(session(pid)).is_ok_and(|s| s == *shell);
+            members(&procs, &[*shell], belongs, |_, _| true)
+        };
+        shells.iter().map(of).collect()
     }
 
     pub(super) fn pass(_: Option<u32>, shells: &[u32], _: Limit, now: Limit) -> bool {
@@ -364,6 +458,83 @@ mod tests {
             found(&[10], &[10, 11, 20, 30, 31]),
             [10, 11, 12, 13, 20, 21]
         );
+    }
+
+    #[test]
+    fn the_processes_of_one_terminal_are_not_those_of_another() {
+        let procs: Vec<(u32, u32, String)> = [
+            (2, 1, "shellrunner-keeper"),
+            (10, 2, "pwsh"),
+            (11, 10, "claude"),
+            (12, 11, "cargo"),
+            (20, 2, "zsh"),
+            (21, 20, "node"),
+            (30, 99, "rustc"),
+            (31, 30, "link"),
+        ]
+        .map(|(pid, parent, name)| (pid, parent, name.to_string()))
+        .into();
+        let of = |shell: u32, inside: &[u32]| {
+            let mut out = members(&procs, &[shell], |p| inside.contains(&p), |_, _| true);
+            out.sort();
+            out
+        };
+        assert_eq!(of(10, &[10, 11, 12, 30]), [10, 11, 12, 30, 31]);
+        assert_eq!(of(20, &[20, 21]), [20, 21]);
+    }
+
+    /// Git Bash leaves processes behind whose parent is gone.
+    #[cfg(windows)]
+    #[test]
+    fn a_process_stays_with_its_terminal_when_its_parent_is_gone() {
+        use std::process::{Command, Stdio};
+        let sleeper = "ping -n 30 127.0.0.1";
+        let shell = |line: &str| {
+            let mut c = Command::new("cmd");
+            c.args(["/d", "/q", "/k", line]);
+            c.stdin(Stdio::piped()).stdout(Stdio::null());
+            c.spawn().unwrap()
+        };
+        let mut shells = [shell("rem"), shell("rem")];
+        let ids = [shells[0].id(), shells[1].id()];
+        let keeper = Some(std::process::id());
+        for id in ids {
+            begin(keeper, id, None);
+        }
+        use std::io::Write;
+        let line = format!("cmd /d /c start /b {sleeper}\r\n");
+        let mut typed = shells[0].stdin.take().unwrap();
+        typed.write_all(line.as_bytes()).unwrap();
+        typed.flush().unwrap();
+        let pings = |pids: &[u32]| {
+            let procs = crate::bus::processes();
+            let is = |p: &&(u32, u32, String)| {
+                p.2.eq_ignore_ascii_case("ping.exe")
+                    && pids.contains(&p.0)
+                    && !procs.iter().any(|q| q.0 == p.1)
+            };
+            procs.iter().filter(is).map(|p| p.0).collect::<Vec<_>>()
+        };
+        let mut orphans = Vec::new();
+        for _ in 0..100 {
+            orphans = pings(&each(keeper, &ids)[0]);
+            if !orphans.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let other = each(keeper, &ids)[1].clone();
+        for pid in &orphans {
+            let _ = Command::new("taskkill")
+                .args(["/f", "/pid", &pid.to_string()])
+                .output();
+        }
+        for shell in &mut shells {
+            let _ = shell.kill();
+            let _ = shell.wait();
+        }
+        assert_eq!(orphans.len(), 1);
+        assert!(!other.contains(&orphans[0]) && other.contains(&ids[1]));
     }
 
     #[cfg(windows)]

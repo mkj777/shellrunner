@@ -104,6 +104,8 @@ export const screens = {
 
 const setup = { consented: true, allowTools: true, missing: [], desktop: { found: false, added: false, state: "absent", reason: null, confirmed: false, disconnected: false, switchGone: false }, changes: [], requirements: [] };
 const here = Object.keys(tabs).filter((tab) => !tab.startsWith("@"));
+const GB = 1024 ** 3;
+const need = (id, cpu, gb) => ({ id, cpu, memory: gb * GB });
 /** Answers of the host by method, where `null` is not enough. */
 export const answers = {
   "setup.status": setup,
@@ -112,6 +114,12 @@ export const answers = {
   "host.info": { agents: [], terminals: 0 },
   "tailscale.status": { state: "ready", install: "" },
   "mcp.servers": [],
+  "load.get": {
+    cpu: 34,
+    memory: { used: 19.4 * GB, total: 32 * GB },
+    disk: { name: "C:", free: 212 * GB, total: 931 * GB },
+    terminals: { cpu: 21, memory: 8.2 * GB, workspaces: [need("w1", 12, 3.1), need("w2", 6, 2.4), need("w4", 2, 1.6), need("w9", 0, 0.6)] },
+  },
   "recent.list": { entries: [{ path: "C:\\code\\example-app", name: "example-app", kind: "github", repo: APP, lastUsed: now }] },
 };
 
