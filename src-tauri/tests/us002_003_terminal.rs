@@ -81,7 +81,12 @@ async fn terminals_outlive_the_window_with_their_scrollback() {
         .await
     );
     let replay = String::from_utf8_lossy(&c.output[&tab]).into_owned();
-    assert!(replay.contains("line-1\r\n"), "scrollback is replayed");
+    // Below a typed line that wrapped, the console may fill the row with spaces instead of ending it.
+    let first = ["line-1\r\n", "line-1 "];
+    assert!(
+        first.iter().any(|line| replay.contains(line)),
+        "scrollback is replayed"
+    );
 
     type_line(&mut c, &tab, "$kept").await;
     expect_text(&mut c, &tab, "still-here").await;
