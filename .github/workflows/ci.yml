@@ -78,7 +78,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Scripts of the review workflow
-        run: bash .github/scripts/fixer.test.sh
+        run: |
+          bash .github/scripts/review.test.sh
+          bash .github/scripts/fixer.test.sh
 
   check:
     needs: plan

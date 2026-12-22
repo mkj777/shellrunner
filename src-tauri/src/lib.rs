@@ -20,6 +20,7 @@ mod inventory;
 mod ipc;
 mod keeper;
 mod limits;
+mod load;
 mod mcp;
 mod model;
 mod paths;
