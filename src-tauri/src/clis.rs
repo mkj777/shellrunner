@@ -261,8 +261,8 @@ fn targets(text: &str, from: &[&Path]) -> Vec<PathBuf> {
     const HERE: [&str; 5] = [
         "%~dp0",
         "%dp0%",
-        "$basedir",
         "$basedir_win",
+        "$basedir",
         "$PSScriptRoot",
     ];
     let mut out: Vec<PathBuf> = Vec::new();
@@ -272,10 +272,7 @@ fn targets(text: &str, from: &[&Path]) -> Vec<PathBuf> {
         if !word.contains(['/', '\\']) || word.len() > 1024 {
             continue;
         }
-        let here = HERE
-            .iter()
-            .filter_map(|name| word.strip_prefix(name))
-            .last();
+        let here = HERE.iter().find_map(|name| word.strip_prefix(name));
         let paths: Vec<PathBuf> = match here {
             Some(rest) => {
                 let rest = rest.trim_start_matches(['/', '\\']);
