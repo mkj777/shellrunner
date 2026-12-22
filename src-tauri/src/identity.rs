@@ -72,6 +72,18 @@ pub fn short_name(name: &str, max: usize) -> String {
     format!("{kept}…")
 }
 
+/// An id in groups of four characters, to compare it by eye. Ids of older versions may have any length.
+pub fn grouped(id: &str) -> String {
+    let mut out = String::new();
+    for start in (0..id.len()).step_by(4) {
+        if start > 0 {
+            out.push(' ');
+        }
+        out.push_str(&id[start..start + 4]);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,6 +105,12 @@ mod tests {
         assert_eq!(short_name("workstation", 5), "work…");
         assert_eq!(short_name("workstation", 1), "…");
         assert_eq!(short_name("workstation", 0), "");
+    }
+
+    #[test]
+    fn an_id_is_grouped_by_four() {
+        let id = id(&key(&"07".repeat(32)).unwrap());
+        assert_eq!(grouped(&id), "4c1d 90aa 37e2 b85f");
     }
 
     #[test]
