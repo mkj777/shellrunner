@@ -1,7 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "shellrunner",
-  "version": "0.7.0",
   "identifier": "dev.shellrunner.app",
   "build": {
     "beforeDevCommand": "pnpm dev",

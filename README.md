@@ -72,14 +72,15 @@ pnpm tauri build
 The installer ends up in `src-tauri\target\release\bundle\nsis\shellrunner_<version>_x64-setup.exe`,
 on macOS the DMG in `src-tauri/target/release/bundle/dmg`. For the update signature, `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` must be set.
 
-Release: bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, commit, then
+Release: tag the state of `main` that should go out. The version comes from the tag.
 
 ```powershell
-git tag v0.2.0
-git push origin v0.2.0
+git fetch origin
+git tag v0.7.1 origin/main
+git push origin v0.7.1
 ```
 
-The pipeline checks, builds, signs and publishes the release. Installed apps then offer the update themselves.
+The pipeline builds and signs, waits until CI is green for that commit and publishes. Installed apps then offer the update themselves.
 
 ## Thanks
 
