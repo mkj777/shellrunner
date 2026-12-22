@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { App } from "./app";
+import { copyFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { App, EXE } from "./app";
 
 const app = new App();
 const page = () => app.page;
@@ -106,11 +108,59 @@ test("Restart everything in the settings starts a new keeper and shows the windo
   const before = await app.call("background.status");
   await page().evaluate(() => (window as any).__TAURI_INTERNALS__.invoke("plugin:window|hide", { label: "main" }));
   await page().getByRole("button", { name: "Settings" }).click();
-  await dialog().getByRole("button", { name: "Advanced" }).click();
+  await dialog().getByRole("tab", { name: "Advanced" }).click();
   await button("Restart everything").click();
   await expect(dialog()).toContainText("1 terminal ends.");
   await button("Restart everything").click();
   await app.restarted();
   await expect.poll(visible).toBe(true);
   expect((await app.call("background.status")).keeper.pid).not.toBe(before.keeper.pid);
+});
+
+test("Restart window in the settings starts a new window and host and keeps the terminals", async () => {
+  await expect.poll(keeperTerminal).toBeTruthy();
+  const [before, kept] = [await app.call("background.status"), await keeperTerminal()];
+  await page().getByRole("button", { name: "Settings" }).click();
+  await dialog().getByRole("tab", { name: "Advanced" }).click();
+  await expect(dialog().locator("[data-background] button", { hasText: "Restart" })).toHaveText(["Restart window", "Restart everything"]);
+  await button("Restart window").click();
+  await app.restarted();
+  await expect.poll(visible).toBe(true);
+  const after = await app.call("background.status");
+  expect(after.host.pid).not.toBe(before.host.pid);
+  expect(after.keeper.pid).toBe(before.keeper.pid);
+  expect((await keeperTerminal()).pid).toBe(kept.pid);
+});
+
+test("after an update Restart window leaves nothing of the old version but the keeper", async () => {
+  const version = () => page().evaluate(() => (window as any).__TAURI_INTERNALS__.invoke("host_version"));
+  const own = await version();
+  const old = own.replace(/.$/, "9");
+  await app.call("background.quit").catch(() => {});
+  await app.closeWindow();
+  const folder = join(app.root, "app");
+  mkdirSync(folder);
+  app.exe = join(folder, "shellrunner.exe");
+  const pattern = new RegExp(`(?<!\\.)${own.replaceAll(".", "\\.")}(?!\\.)`, "g");
+  writeFileSync(app.exe, Buffer.from(readFileSync(EXE, "latin1").replace(pattern, old), "latin1"));
+  await app.open();
+  await app.call("setup.consent");
+  const helper = () => readFileSync(join(app.root, "data", "agent-dev", "shellrunner-agent.exe"));
+  await expect.poll(() => helper().equals(readFileSync(app.exe)), { timeout: 30_000 }).toBe(true);
+  await expect.poll(keeperTerminal).toBeTruthy();
+  const [before, kept] = [await app.call("background.status"), await keeperTerminal()];
+  expect([await version(), before.host.version, before.keeper.version]).toEqual([old, old, old]);
+
+  renameSync(app.exe, join(folder, "old.exe"));
+  copyFileSync(EXE, app.exe);
+  await release();
+  await start();
+  await button("Restart window").click();
+  await app.restarted();
+  await expect.poll(() => app.call("background.status").then((s) => s.host.version, () => ""), { timeout: 30_000 }).toBe(own);
+  expect(await version()).toBe(own);
+  await expect.poll(() => helper().equals(readFileSync(EXE)), { timeout: 30_000 }).toBe(true);
+  const after = await app.call("background.status");
+  expect([after.keeper.version, after.keeper.pid]).toEqual([old, before.keeper.pid]);
+  expect((await keeperTerminal()).pid).toBe(kept.pid);
 });

@@ -12,9 +12,10 @@ test("nothing is marked while all is well or not answered yet", () => {
   assert.deepEqual(marked(host(), { setup: null, desktop: null, background: null, tailscale: null }), []);
 });
 
-test("a stopped keeper marks Advanced and the tab it is in", () => {
-  assert.deepEqual(marked(host(), { background: { host: {}, keeper: { error: "gone" } } }), ["advanced", "general"]);
-  assert.deepEqual(marked(host(), { background: { host: {}, keeper: null } }), ["advanced", "general"]);
+test("a stopped keeper or one of another version marks Advanced", () => {
+  assert.deepEqual(marked(host(), { background: { host: {}, keeper: { error: "gone" } } }), ["advanced"]);
+  assert.deepEqual(marked(host(), { background: { host: {}, keeper: null } }), ["advanced"]);
+  assert.deepEqual(marked(host(), { background: { error: "The terminal keeper is of another version: quit", host: {}, keeper: { pid: 1 } } }), ["advanced"]);
 });
 
 test("a missing PowerShell 7 marks General", () => {
@@ -24,10 +25,10 @@ test("a missing PowerShell 7 marks General", () => {
   assert.deepEqual(marked(host(), { setup: setup({ requirements: [{ ...requirements[0], found: true }] }) }), []);
 });
 
-test("a missing setup, missing hooks and a failing desktop app mark Agents", () => {
-  assert.deepEqual(marked(host(), { setup: setup({ consented: false }) }), ["agents"]);
-  assert.deepEqual(marked(host(), { setup: setup({ missing: ["Work"] }) }), ["agents"]);
-  assert.deepEqual(marked(host(), { desktop: { state: "failing" } }), ["agents"]);
+test("a missing setup, missing hooks and a failing desktop app mark the tab of accounts and agents", () => {
+  assert.deepEqual(marked(host(), { setup: setup({ consented: false }) }), ["accounts"]);
+  assert.deepEqual(marked(host(), { setup: setup({ missing: ["Work"] }) }), ["accounts"]);
+  assert.deepEqual(marked(host(), { desktop: { state: "failing" } }), ["accounts"]);
   assert.deepEqual(marked(host(), { desktop: { state: "disconnected" } }), []);
 });
 
