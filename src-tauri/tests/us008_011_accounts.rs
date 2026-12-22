@@ -164,9 +164,15 @@ async fn each_workspace_runs_with_its_account() {
 async fn limits_show_without_setup_and_requests_stay_in_budget() {
     let status = Arc::new(Mutex::new(200u16));
     let (url, seen) = usage_server(status.clone());
-    let mut h = Host::dirs()
+    let h = Host::dirs();
+    let google = h.antigravity_account(json!({"command": {"data": {"groups": [{"buckets": [
+        {"id": "gemini-5h", "remaining_fraction": 0.75, "reset_time": "2099-01-01T00:00:00Z"},
+        {"id": "gemini-weekly", "remaining_fraction": 1.0, "reset_time": "2099-01-05T00:00:00Z"},
+    ]}]}}}));
+    let mut h = h
         .env("SHELLRUNNER_USAGE_URL", &format!("{url}/claude"))
-        .env("SHELLRUNNER_CODEX_USAGE_URL", &format!("{url}/codex"));
+        .env("SHELLRUNNER_CODEX_USAGE_URL", &format!("{url}/codex"))
+        .env("SHELLRUNNER_ANTIGRAVITY_USAGE", &google.to_string_lossy());
     h.claude_account(".claude");
     h.codex_account(".codex");
     h.run();
@@ -174,8 +180,15 @@ async fn limits_show_without_setup_and_requests_stay_in_budget() {
     let s = until(&mut c, "limits", |s| {
         s["usage"][".claude"]["fiveHour"]["utilization"] == 41.0
             && s["usage"][".codex"]["sevenDay"]["utilization"] == 8.0
+            && s["usage"][".gemini"]["fiveHour"]["utilization"] == 25.0
     })
     .await;
+    assert_eq!(s["usage"][".gemini"]["sevenDay"]["utilization"], 0.0);
+    let accounts = s["accounts"].as_array().unwrap();
+    let google = accounts.iter().find(|a| a["id"] == ".gemini").unwrap();
+    assert_eq!(google["kind"], "antigravity");
+    assert_eq!(google["name"], "Antigravity");
+    assert_eq!(google["takesOver"], false);
     assert!(s["usage"][".claude"]["sevenDay"]["resetsAt"].is_string());
     assert_eq!(
         s["forecast"]["text"],
@@ -249,6 +262,8 @@ async fn hooks_tools_and_shared_sessions_are_added_and_can_be_removed() {
     let two = h.claude_account(".claude2");
     let broken = h.claude_account(".claude3");
     let codex = h.codex_account(".codex");
+    h.antigravity_account(json!({}));
+    let google = h.home().join(".gemini/config/mcp_config.json");
     std::fs::write(
         one.join("settings.json"),
         r#"{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo mine"}]}]},"permissions":{"allow":["Bash(ls)"]}}"#,
@@ -280,6 +295,7 @@ async fn hooks_tools_and_shared_sessions_are_added_and_can_be_removed() {
         .contains(&json!("mcp__shellrunner")));
     assert!(read(two.join(".claude.json")).contains("\"shellrunner\""));
     assert!(read(codex.join("config.toml")).contains("[mcp_servers.shellrunner]"));
+    assert!(read(google.clone()).contains("shellrunner-agent"));
     assert_eq!(read(broken.join("settings.json")), "{ not json");
     assert_eq!(read(two.join("projects/p/one.jsonl")), "one");
     assert_eq!(read(one.join("projects/p/two.jsonl")), "two");
@@ -293,6 +309,7 @@ async fn hooks_tools_and_shared_sessions_are_added_and_can_be_removed() {
     assert!(!settings.contains("agent hook") && !settings.contains("mcp__shellrunner"));
     assert!(!read(two.join(".claude.json")).contains("shellrunner"));
     assert!(!read(codex.join("config.toml")).contains("shellrunner"));
+    assert!(!read(google).contains("shellrunner"));
     assert!(!std::fs::symlink_metadata(two.join("projects"))
         .unwrap()
         .file_type()

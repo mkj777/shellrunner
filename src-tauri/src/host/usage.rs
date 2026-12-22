@@ -133,7 +133,15 @@ impl Core {
         self.state_dirty = true;
         let tx = self.tx.clone();
         self.runtime.spawn(async move {
-            let result = if account.kind == "codex" {
+            let result = if account.kind == "antigravity" {
+                crate::antigravity::fetch_usage()
+                    .await
+                    .map(|[five_hour, seven_day]| Fetched {
+                        windows: [five_hour, seven_day, None],
+                        plan: None,
+                        owner: None,
+                    })
+            } else if account.kind == "codex" {
                 crate::codex::fetch_usage(&account.config_dir)
                     .await
                     .map(|limits| Fetched {
@@ -369,6 +377,19 @@ impl Core {
         }
     }
 
+    /// Whether Antigravity's limits are looked at in the background: once, then only while it is
+    /// used or may take over.
+    fn wants_antigravity(&self) -> bool {
+        let id = crate::antigravity::ID;
+        let runs = |tab: &crate::model::Tab| {
+            let agent = tab.agent.as_ref();
+            agent.is_some_and(|a| a.kind == "antigravity")
+        };
+        !self.usage.by_account.contains_key(id)
+            || self.settings.takes_over(id)
+            || self.layout.tabs.values().any(runs)
+    }
+
     /// Reads statusline files and fetches what is due. Just started, it lets the other computers
     /// say first what they know.
     pub(super) fn refresh_limits(&mut self) {
@@ -380,12 +401,20 @@ impl Core {
             .collect();
         for (id, shared) in ids {
             self.read_statusline(&id);
+            let antigravity = id == crate::antigravity::ID;
+            if antigravity && !self.wants_antigravity() {
+                continue;
+            }
+            let age = match antigravity {
+                true => crate::antigravity::LIMITS_EVERY,
+                false => 0.8 * interval(),
+            };
             let fresh = self
                 .usage
                 .by_account
                 .get(&id)
                 .and_then(|u| u.fetched_at)
-                .is_some_and(|at| bus::now() * 1000.0 - at < 800.0 * interval());
+                .is_some_and(|at| bus::now() * 1000.0 - at < 1000.0 * age);
             if !fresh && !(shared && linking) {
                 self.fetch(&id, Asked::InBackground);
             }

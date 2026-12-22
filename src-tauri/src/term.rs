@@ -213,6 +213,9 @@ impl LocalPty {
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
         cmd.env("TERM_PROGRAM", "shellrunner");
+        if cmd.get_env(crate::antigravity::REPORTS).is_none() {
+            cmd.env(crate::antigravity::REPORTS, "on");
+        }
         cmd.env("SHELLRUNNER_PANE", s.pane);
         cmd.env("SHELLRUNNER_BUS", s.bus);
         match s.config_dir {

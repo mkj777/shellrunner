@@ -124,6 +124,16 @@ pub fn installed(asked: &mut Asked) -> Vec<Installed> {
     find(&folders(), asked, &ask)
 }
 
+/// The program of an installed CLI, proven to be it.
+pub fn program(kind: &str) -> Option<PathBuf> {
+    let cli = CLIS.iter().find(|cli| cli.kind == kind)?;
+    folders()
+        .iter()
+        .flat_map(|dir| cli.commands.iter().map(move |name| dir.join(name)))
+        .flat_map(files)
+        .find(|file| prove(cli, file, 0).is_some())
+}
+
 fn find(folders: &[PathBuf], asked: &mut Asked, ask: &dyn Fn(&Path) -> Answer) -> Vec<Installed> {
     let mut used = HashSet::new();
     let found = CLIS

@@ -1,4 +1,4 @@
-//! What the program in a terminal reports about itself (OSC 7501), as Codex does.
+//! What the program in a terminal reports about itself (OSC 7501), as Codex and Antigravity do.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -6,12 +6,15 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::{Core, Msg};
+use crate::antigravity;
 use crate::bus::{self, PaneState};
-use crate::codex::{self, Found};
+use crate::codex::{self, Found, Turn};
 use crate::screen::Report;
 
 /// Seconds after a turn within which its session file says how it ended.
 const ENDS_WITHIN: f64 = 10.0;
+/// Antigravity reports for a moment at every start that it needs a login; one that stays is meant.
+const LOGIN_AFTER: f64 = 5.0;
 
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -20,6 +23,7 @@ pub(super) struct Reports {
     /// The last state of the program itself; none before the first and after `clear`.
     state: Option<String>,
     kind: Option<String>,
+    since: f64,
     /// The dialogs that wait for the user, with what each waits for.
     dialogs: BTreeMap<String, Option<String>>,
     /// When the running or the last turn began.
@@ -36,6 +40,8 @@ pub(super) struct Reports {
     judged: bool,
     /// The last turn ended because the account is full.
     full: bool,
+    /// It ended with an error that may mean so.
+    maybe_full: bool,
 }
 
 impl Reports {
@@ -63,6 +69,7 @@ impl Reports {
                 self.unclear = false;
                 self.judged = false;
                 self.full = false;
+                self.maybe_full = false;
             }
             "idle" | "done" | "error" if self.running => {
                 self.running = false;
@@ -72,6 +79,9 @@ impl Reports {
             _ => return,
         }
         self.app.clone_from(&report.app);
+        if self.state.as_deref() != Some(state) || self.kind != report.kind {
+            self.since = now;
+        }
         self.state = Some(state.to_string());
         self.kind.clone_from(&report.kind);
     }
@@ -99,6 +109,9 @@ impl Reports {
         match self.state.as_deref()? {
             _ if self.full => Some(("limit", None)),
             "working" => Some(("working", None)),
+            "blocked" if self.kind.as_deref() == Some("auth") && now - self.since < LOGIN_AFTER => {
+                None
+            }
             "blocked" => asking(self.kind.as_ref()),
             "error" if !self.judged && now - self.ended_at <= ENDS_WITHIN => None,
             _ => Some(("idle", None)),
@@ -107,20 +120,21 @@ impl Reports {
 }
 
 impl Core {
-    /// Takes over what the Codex in a terminal reports. Only a terminal in which a Codex process
-    /// was found counts, so that printed text cannot pass for an agent.
+    /// Takes over what the agent in a terminal reports. Only a terminal in which its process was
+    /// found counts, so that printed text cannot pass for an agent.
     pub(super) fn follow_reports(&mut self, tab: &str, pane: &mut PaneState, now: f64) {
-        if pane.kind.as_deref() != Some("codex") || pane.status == "ended" {
+        let kind = pane.kind.clone();
+        if !bus::no_hooks(kind.as_deref()) || pane.status == "ended" {
             return;
         }
         let Some(term) = self.terms.get(tab) else {
             return;
         };
-        if term.reports.app() != Some("codex") {
+        if term.reports.app() != kind.as_deref() {
             return;
         }
         self.place_turn(tab, pane, now);
-        let full_now = self.judge_turn(tab, pane, now);
+        let full = self.judge_turn(tab, pane, now);
         let Some((status, asks)) = self.terms.get(tab).and_then(|t| t.reports.status(now)) else {
             return;
         };
@@ -133,9 +147,14 @@ impl Core {
             pane.at = now;
             let _ = self.bus.save_pane(pane);
         }
-        if full_now {
+        if let Some(until) = full {
             let ev = serde_json::to_value(&*pane).unwrap_or_default();
             self.begin_handover(tab, &ev, true);
+            if let Some(until) = until {
+                let account = pane.account.as_deref();
+                let account = super::agents::account_of_kind(kind.as_deref(), account);
+                self.exhausted.insert(account, until);
+            }
         }
     }
 
@@ -156,13 +175,22 @@ impl Core {
             return;
         }
         reports.looking = true;
-        let mut homes: Vec<PathBuf> = codex::homes().into_iter().map(|(_, h)| h).collect();
-        homes.extend(pane.account.as_deref().map(PathBuf::from));
-        homes.sort();
-        homes.dedup();
+        let mut homes: Vec<PathBuf> = Vec::new();
+        let google = pane.kind.as_deref() == Some("antigravity");
+        if google {
+            homes.extend(antigravity::home());
+        } else {
+            homes.extend(codex::homes().into_iter().map(|(_, h)| h));
+            homes.extend(pane.account.as_deref().map(PathBuf::from));
+            homes.sort();
+            homes.dedup();
+        }
         let (tx, tab) = (self.tx.clone(), tab.to_string());
         std::thread::spawn(move || {
-            let found = codex::sessions_of_turn(&homes, &cwd, turn);
+            let found = match homes.first().filter(|_| google) {
+                Some(home) => antigravity::sessions_of_turn(home, &cwd, turn),
+                None => codex::sessions_of_turn(&homes, &cwd, turn),
+            };
             if found.is_empty() {
                 std::thread::sleep(std::time::Duration::from_millis(500));
             }
@@ -179,7 +207,7 @@ impl Core {
         pane.at = now;
         let _ = self.bus.save_pane(pane);
         let agent = self.layout.tabs.get_mut(tab).and_then(|t| t.agent.as_mut());
-        if let Some(agent) = agent.filter(|a| a.kind == "codex") {
+        if let Some(agent) = agent.filter(|a| bus::no_hooks(Some(&a.kind))) {
             agent.session = None;
             agent.transcript = None;
             self.changed();
@@ -209,7 +237,7 @@ impl Core {
         let Some(mut pane) = self
             .bus
             .pane(tab)
-            .filter(|p| p.kind.as_deref() == Some("codex") && p.status != "ended")
+            .filter(|p| bus::no_hooks(p.kind.as_deref()) && p.status != "ended")
         else {
             return;
         };
@@ -219,7 +247,8 @@ impl Core {
             return;
         };
         reports.placed = true;
-        let default = crate::paths::home().map(|h| h.join(".codex"));
+        let default =
+            crate::paths::home().map(|h| h.join(bus::default_account(pane.kind.as_deref())));
         if pane.session_id.as_deref() != Some(session.id.as_str()) {
             pane.note = None;
         }
@@ -232,41 +261,62 @@ impl Core {
         let _ = self.bus.save_pane(&pane);
     }
 
-    /// Reads from the session file how the turn ended; true once it says that the account is full.
-    fn judge_turn(&mut self, tab: &str, pane: &mut PaneState, now: f64) -> bool {
-        let Some(reports) = self.terms.get_mut(tab).map(|t| &mut t.reports) else {
-            return false;
+    /// Reads from the session file how the turn ended; `Some` once it turns out that the account is
+    /// full, with the time until when if the session names it.
+    fn judge_turn(&mut self, tab: &str, pane: &mut PaneState, now: f64) -> Option<Option<f64>> {
+        let used_up = |usage: &crate::limits::Usage, since: f64| {
+            let fetched = usage.fetched_at.is_some_and(|at| at > since * 1000.0);
+            fetched && crate::limits::full_until(usage, now).is_some()
         };
-        let Some(began) = reports.turn.filter(|_| !reports.running && !reports.judged) else {
-            return false;
-        };
+        let google = pane.kind.as_deref() == Some("antigravity");
+        let usage = self.usage.by_account.get(antigravity::ID);
+        let reports = &mut self.terms.get_mut(tab)?.reports;
+        if google && reports.maybe_full && usage.is_some_and(|u| used_up(u, reports.ended_at)) {
+            reports.maybe_full = false;
+            reports.full = true;
+            return Some(None);
+        }
+        // Antigravity may offer what to do about its limit before the turn is over.
+        let stuck = google && reports.running && reports.state.as_deref() == Some("blocked");
+        let began = reports
+            .turn
+            .filter(|_| (stuck || !reports.running) && !reports.judged)?;
         let waited = now - reports.ended_at.max(began);
-        let Some(path) = pane
+        let path = pane
             .transcript
             .as_deref()
             .map(Path::new)
-            .filter(|_| reports.placed)
-        else {
-            return false;
-        };
-        let turn = codex::last_turn(path).filter(|t| t.ended && t.started >= began.floor() - 1.0);
+            .filter(|_| reports.placed)?;
+        let turn = last_turn(pane.kind.as_deref(), path)
+            .filter(|t| t.ended && t.started >= began.floor() - 1.0);
+        if stuck && !turn.as_ref().is_some_and(|t| t.limit) {
+            return None;
+        }
         let Some(turn) = turn else {
             reports.judged = waited > ENDS_WITHIN;
-            return false;
+            return None;
         };
         reports.judged = true;
         reports.full = turn.limit;
+        reports.maybe_full = turn.maybe_limit;
         let prompt = last_prompt(path);
         if prompt.is_some() && prompt != pane.last_prompt {
             pane.last_prompt = prompt;
             pane.at = now;
             let _ = self.bus.save_pane(pane);
         }
-        turn.limit
+        turn.limit.then_some(turn.until)
     }
 }
 
-/// The last thing the user asked a Codex session for.
+fn last_turn(kind: Option<&str>, path: &Path) -> Option<Turn> {
+    match kind {
+        Some("antigravity") => antigravity::last_turn(path),
+        _ => codex::last_turn(path),
+    }
+}
+
+/// The last thing the user asked a session for.
 fn last_prompt(path: &Path) -> Option<String> {
     crate::chat::read(path)
         .into_iter()

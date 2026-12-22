@@ -1065,7 +1065,7 @@ impl Core {
                         || self
                             .accounts
                             .iter()
-                            .any(|a| a.id == main && a.kind != "codex");
+                            .any(|a| a.id == main && a.kind == "claude");
                     if !known {
                         return Err("There is no such Claude account".into());
                     }

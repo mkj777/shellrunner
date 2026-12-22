@@ -415,6 +415,10 @@ pub struct Turn {
     pub ended: bool,
     /// Whether it ended because the account has nothing left to use.
     pub limit: bool,
+    /// Until when, if the session says so.
+    pub until: Option<f64>,
+    /// It ended with an error that may mean so; the limits themselves decide.
+    pub maybe_limit: bool,
 }
 
 const FULL: [&str; 5] = [
@@ -472,8 +476,13 @@ fn turn_in(lines: &str) -> Option<Turn> {
     turn
 }
 
-/// The latest turn of a session file, read from its end as far as needed.
+/// The latest turn of a session file.
 pub fn last_turn(path: &Path) -> Option<Turn> {
+    from_end(path, turn_in)
+}
+
+/// What `find` makes of a session file, given more of its end until it finds something.
+pub fn from_end(path: &Path, find: impl Fn(&str) -> Option<Turn>) -> Option<Turn> {
     use std::io::{Read, Seek, SeekFrom};
     const MOST: u64 = 64 * 1024 * 1024;
     let mut file = std::fs::File::open(path).ok()?;
@@ -483,7 +492,7 @@ pub fn last_turn(path: &Path) -> Option<Turn> {
         file.seek(SeekFrom::Start(len.saturating_sub(want))).ok()?;
         let mut buf = Vec::new();
         file.by_ref().take(want).read_to_end(&mut buf).ok()?;
-        let turn = turn_in(&String::from_utf8_lossy(&buf));
+        let turn = find(&String::from_utf8_lossy(&buf));
         if turn.is_some() || want >= len.min(MOST) {
             return turn;
         }
@@ -500,7 +509,7 @@ pub struct Found {
     pub started: f64,
 }
 
-fn same_folder(a: &str, b: &str) -> bool {
+pub fn same_folder(a: &str, b: &str) -> bool {
     let norm = |p: &str| p.replace('\\', "/").trim_end_matches('/').to_lowercase();
     norm(a) == norm(b)
 }
