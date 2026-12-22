@@ -365,7 +365,7 @@ impl Core {
                         .get(t)?
                         .started_by
                         .clone())));
-                v["desktop"] = json!(w.from_desktop());
+                v["desktop"] = json!(w.by_desktop_app());
                 v["used"] = json!(mine
                     .iter()
                     .filter_map(|t| self.layout.tabs.get(t)?.used)

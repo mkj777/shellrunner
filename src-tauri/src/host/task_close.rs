@@ -1,7 +1,6 @@
 //! What happens to the agent of a task that is over: its terminal closes, and its merged worktree goes.
 
-use serde_json::{json, Value};
-use std::path::Path;
+use serde_json::Value;
 use std::time::Duration;
 
 use super::github;
@@ -10,16 +9,6 @@ use crate::bus;
 
 /// How long a finished task's agent may still be in its turn before it is closed anyway.
 const LAST_TURN: f64 = 600.0;
-
-fn normal_path(path: &str) -> String {
-    let path = path.replace('\\', "/");
-    let path = path.trim_end_matches('/');
-    if cfg!(windows) {
-        path.to_lowercase()
-    } else {
-        path.to_string()
-    }
-}
 
 /// The heads of the merged pull requests of `branch`.
 fn merged_heads(repo: &str, branch: &str) -> Vec<String> {
