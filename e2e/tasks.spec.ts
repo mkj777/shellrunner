@@ -21,8 +21,9 @@ const agent = (id: string, starter: string | null) => ({
 
 /** `lead` started `one`; the Claude desktop app started `two`, whose task has a question. */
 const layout = () => {
+  const requests: Record<string, object> = { one: { number: 7, url: `${app.url}/page/7`, draft: false }, two: { number: 8, url: `${app.url}/page/8`, draft: true } };
   const workspaces = [agent("two", "claude-desktop"), agent("lead", null), agent("one", "plead")];
-  const tabs = Object.fromEntries(workspaces.map((w) => [`p${w.id}`, { kind: "term", cwd: app.work }]));
+  const tabs = Object.fromEntries(workspaces.map((w) => [`p${w.id}`, { kind: "term", cwd: app.work, pull_request: requests[w.id] ?? null }]));
   return { workspaces, detached: [], tabs, starters_recalled: true, next: 9, run: "e2e" };
 };
 
@@ -62,6 +63,20 @@ test("agents stand under the session or the desktop app that started them, and t
   await expect(row("two")).toContainText("1");
   const below = await desktop().evaluate((el) => el.getBoundingClientRect().top >= document.querySelector('[data-ws="one"]')!.getBoundingClientRect().bottom);
   expect(below).toBe(true);
+});
+
+test("an agent's row shows its pull request and opens it without going to the workspace", async () => {
+  const ready = row("one").getByRole("button", { name: "Pull request #7, ready for review" });
+  await expect(ready).toHaveText("#7");
+  await expect(row("two").getByRole("button", { name: "Pull request #8, draft" })).toHaveText("#8");
+  await expect(row("lead").locator("[data-pull-request]")).toHaveCount(0);
+  await row("lead").click();
+  for (const open of [() => ready.click(), () => ready.press("Enter")]) {
+    const asked = page().waitForResponse((r) => r.url().includes("opener") && r.request().method() === "POST");
+    await open();
+    expect((await asked).headers()["tauri-response"]).toBe("ok");
+    await expect(row("lead")).toHaveAttribute("data-active", "true");
+  }
 });
 
 test("a click on the desktop session folds its agents and keeps the number of open questions", async () => {

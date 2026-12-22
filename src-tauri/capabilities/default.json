@@ -23,7 +23,10 @@
     "notification:default",
     "clipboard-manager:allow-read-text",
     "clipboard-manager:allow-write-text",
-    "opener:allow-open-url",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://*" }, { "url": "http://*" }]
+    },
     "opener:allow-reveal-item-in-dir",
     "updater:default",
     "process:allow-restart"

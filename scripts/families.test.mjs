@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bySession, desktopSession, families, otherRepos, underDesktop } from "../src/domain/families.ts";
+import { bySession, desktopSession, families, otherRepos, pullRequestName, underDesktop } from "../src/domain/families.ts";
 
 const ws = (id, parent, extra = {}) => ({ id, name: "same", parent, ...extra });
 const shape = (list) => list.map((f) => (f.opened.length ? [f.ws.id, shape(f.opened)] : f.ws.id));
@@ -30,6 +30,11 @@ test("what the Claude desktop app started stands apart, with what those agents o
 test("only what the Claude desktop app started, directly or further down, is under its session", () => {
   const list = [ws("own"), ws("one", "own"), ws("task", null, { desktop: true }), ws("deep", "task")];
   assert.deepEqual(list.map((w) => underDesktop(list, w.id)), [false, false, true, true]);
+});
+
+test("a pull request is named with what the user can do with it", () => {
+  assert.equal(pullRequestName({ number: 126, url: "", draft: false }), "Pull request #126, ready for review");
+  assert.equal(pullRequestName({ number: 126, url: "", draft: true }), "Pull request #126, draft");
 });
 
 test("each computer has one desktop session, without a repository of its own", () => {

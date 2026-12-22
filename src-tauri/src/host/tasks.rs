@@ -855,7 +855,9 @@ impl Core {
         };
         let tx = self.tx.clone();
         self.runtime.spawn_blocking(move || {
-            let (pr, waits) = match github::stand(&task.project, &folder, &branch, |_| true) {
+            let stand = github::stand(&task.project, &folder, &branch, |_| true);
+            let known = stand.clone().ok();
+            let (pr, waits) = match stand {
                 Ok(Stand::Open { pr, .. }) => (Some(pr), true),
                 Ok(Stand::Over { pr, .. }) => (Some(pr), false),
                 Ok(Stand::Missing) => (None, false),
@@ -863,6 +865,9 @@ impl Core {
             };
             let _ = tx.send(Msg::Run(Box::new(move |core| {
                 let done = core.hand_in(&task.id, outcome, pr, waits);
+                if let (Some(tab), Some(stand)) = (&task.agent, known) {
+                    core.note_pull_request(tab, &stand);
+                }
                 core.answer(client, request, done);
             })));
         });

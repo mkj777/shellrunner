@@ -93,6 +93,7 @@ impl Core {
                     core.watch.at = bus::now() + every * AFTER_TROUBLE;
                 }
                 for (waiting, stand) in answers {
+                    core.note_pull_request(&waiting.tab, &stand);
                     match &waiting.task {
                         Some(id) => core.task_stands(id, stand),
                         None => core.agent_stands(&waiting, stand),
@@ -126,6 +127,18 @@ impl Core {
             })
         });
         tasks.chain(agents).collect()
+    }
+
+    /// Keeps the open pull request of the agent in `tab` for its row in the sidebar.
+    pub(super) fn note_pull_request(&mut self, tab: &str, stand: &Stand) {
+        let open = stand.open();
+        let Some(t) = self.layout.tabs.get_mut(tab) else {
+            return;
+        };
+        if t.pull_request != open {
+            t.pull_request = open;
+            self.changed();
+        }
     }
 
     fn task_stands(&mut self, id: &str, stand: Stand) {
