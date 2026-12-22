@@ -197,7 +197,6 @@ async fn close_requests_of_one_caller_are_one_question_and_only_a_resting_agent_
     let mut c = h.connect().await;
     consent(&mut c).await;
     let mine = own(&h, &mut c).await;
-    let other = own(&h, &mut c).await;
     let mut started = Vec::new();
     for _ in 0..3 {
         let id = start(&h, &mine, json!({"task": "look", "folder": h.work()}));
@@ -205,16 +204,6 @@ async fn close_requests_of_one_caller_are_one_question_and_only_a_resting_agent_
         idle(&mut c, &id).await;
         started.push(id);
     }
-
-    let claimed = h.tool(
-        &other,
-        "control_agent",
-        json!({"agent": started[0], "action": "close", "started_by": mine}),
-    );
-    assert!(claimed.contains("asked"), "{claimed}");
-    c.request("term.closeask", json!({"tab": started[0]}))
-        .await
-        .unwrap();
 
     c.request(
         "term.input",
@@ -235,7 +224,7 @@ async fn close_requests_of_one_caller_are_one_question_and_only_a_resting_agent_
 
     for tab in [&started[1], &started[2], &mine] {
         let asked = h.tool(
-            &other,
+            &started[0],
             "control_agent",
             json!({"agent": tab, "action": "close"}),
         );
@@ -271,4 +260,110 @@ async fn close_requests_of_one_caller_are_one_question_and_only_a_resting_agent_
         s["tabs"].get(&started[2]).is_none()
     })
     .await;
+}
+
+#[tokio::test]
+async fn a_session_the_user_opened_closes_resting_agents_of_other_sessions() {
+    let mut h = Host::dirs();
+    h.claude_account(".claude");
+    h.fake_claude();
+    h.run();
+    let mut c = h.connect().await;
+    consent(&mut c).await;
+    let gone = own(&h, &mut c).await;
+    let mine = own(&h, &mut c).await;
+    let users = own(&h, &mut c).await;
+    let mut started = Vec::new();
+    for _ in 0..4 {
+        let id = start(&h, &gone, json!({"task": "look", "folder": h.work()}));
+        let id = id["id"].as_str().unwrap().to_string();
+        idle(&mut c, &id).await;
+        started.push(id);
+    }
+    let [one, two, three, busy] = &started[..] else {
+        unreachable!()
+    };
+    c.request("tab.close", json!({"tab": gone, "force": true}))
+        .await
+        .unwrap();
+    let act = |h: &Host, by: &str, agent: &str, action: &str| {
+        h.tool(
+            by,
+            "control_agent",
+            json!({"agent": agent, "action": action}),
+        )
+    };
+
+    for action in ["close", "sleep"] {
+        for (by, agent) in [(one, two), (one, &mine), (&mine, &users)] {
+            let said = act(&h, by, agent, action);
+            assert!(said.contains("was asked"), "{by} {action} {agent}: {said}");
+        }
+    }
+    let claims = json!({"agent": two, "action": "close", "caller": mine, "started_by": one});
+    let said = h.tool(one, "control_agent", claims);
+    assert!(said.contains("was asked"), "a claim counts nothing: {said}");
+
+    c.request(
+        "term.input",
+        json!({"tab": one, "data": "my draft", "user": true}),
+    )
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let prompt = json!({"hook_event_name": "UserPromptSubmit", "session_id": "11111111-2222-3333-4444-555555555555", "cwd": h.work()});
+    h.helper(&["hook"], busy, &prompt.to_string());
+    until(&mut c, "it works", |s| {
+        s["tabs"][busy]["status"] == "working"
+    })
+    .await;
+    for agent in [one, busy] {
+        let said = act(&h, &mine, agent, "close");
+        assert!(said.contains("was asked"), "{said}");
+    }
+
+    let said = act(&h, &mine, two, "sleep");
+    assert!(said.contains("sleeps"), "{said}");
+    let said = act(&h, &mine, two, "close");
+    assert!(said.contains("are closed"), "{said}");
+
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    h.kill();
+    let file = h.data().join("state-dev").join("layout.json");
+    let layout: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let transcript = layout["tabs"][&users]["agent"]["transcript"]
+        .as_str()
+        .unwrap();
+    let task = json!({"type": "user", "message": {"content": "[shellrunner] New task from lead."}});
+    std::fs::write(transcript, task.to_string()).unwrap();
+    h.run();
+    let mut c = h.connect().await;
+    idle(&mut c, one).await;
+    idle(&mut c, three).await;
+    for by in [one, &users] {
+        let said = act(&h, by, three, "close");
+        assert!(said.contains("was asked"), "after a restart: {said}");
+    }
+    let s = state(&mut c).await;
+    let workspace = s["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["root"].to_string().contains(&format!("\"{three}\"")))
+        .unwrap()["id"]
+        .clone();
+    for pinned in [true, false] {
+        let pin = json!({"workspace": workspace, "pinned": pinned});
+        c.request("workspace.pin", pin).await.unwrap();
+        if pinned {
+            let said = act(&h, &mine, three, "close");
+            assert!(said.contains("was asked"), "pinned: {said}");
+        }
+    }
+    let said = act(&h, &mine, three, "close");
+    assert!(said.contains("are closed"), "after a restart: {said}");
+    let s = until(&mut c, "closed", |s| s["tabs"].get(three).is_none()).await;
+    for tab in [one, busy, &mine, &users] {
+        assert!(s["tabs"].get(tab).is_some(), "{tab}");
+    }
 }

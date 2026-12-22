@@ -2,12 +2,17 @@
 
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+use std::io::{BufRead, BufReader};
+use std::path::Path;
 use std::time::Duration;
 
 use super::{Core, Msg};
 use crate::bus::{self, Message, SYSTEM};
 
 use crate::model::DESKTOP;
+
+/// How the first prompt of a started agent begins.
+const NEW_TASK: &str = "[shellrunner] New task from";
 
 /// The longest message another computer can put into a terminal here.
 const LONGEST: usize = 20_000;
@@ -18,6 +23,23 @@ fn plain(text: &str, longest: usize) -> String {
         .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
         .take(longest)
         .collect()
+}
+
+/// Whether the conversation in a transcript began with a task from another agent.
+fn began_as_task(transcript: &Path) -> bool {
+    let Ok(file) = std::fs::File::open(transcript) else {
+        return false;
+    };
+    let first = BufReader::new(file)
+        .lines()
+        .map_while(Result::ok)
+        .filter_map(|l| serde_json::from_str::<Value>(&l).ok())
+        .find(|r| r["type"] == "user" && r["isMeta"] != true);
+    first.is_some_and(|r| {
+        let said = &r["message"]["content"];
+        let said = said.as_str().or_else(|| said[0]["text"].as_str());
+        said.is_some_and(|s| s.starts_with(NEW_TASK))
+    })
 }
 
 fn line(text: &str) -> String {
@@ -550,8 +572,9 @@ impl Core {
         batch
     }
 
-    /// Whether the caller, as the host found it, may close `tab` without asking the user: the
-    /// Claude desktop app or the agent that started it, once that agent rests or sleeps.
+    /// Whether the caller, as the host found it, may close `tab` without asking the user, once its
+    /// agent rests or sleeps: the Claude desktop app, the agent that started it, or, for any agent
+    /// that was started by another one, a session the user opened.
     fn may_close_at_once(&self, tab: &str, params: &Value) -> bool {
         let resting = self.asleep.contains(tab) || self.is_resting(tab);
         let caller = params["caller"].as_str().unwrap_or("");
@@ -559,11 +582,40 @@ impl Core {
             && match caller {
                 "" => false,
                 "desktop" => true,
-                caller => self
-                    .bus
-                    .pane(tab)
-                    .is_some_and(|p| p.starter.as_deref() == Some(caller)),
+                caller => {
+                    let its_own = self
+                        .bus
+                        .pane(tab)
+                        .is_some_and(|p| p.starter.as_deref() == Some(caller));
+                    its_own || self.was_started(tab) && self.opened_by_user(caller)
+                }
             }
+    }
+
+    /// Whether another agent or the Claude desktop app started the agent in `tab`, and the user did
+    /// not take it: pinned its workspace or made its terminal a workspace of their own.
+    fn was_started(&self, tab: &str) -> bool {
+        let noted = self.layout.tabs.get(tab).map(|t| t.started_by.is_some());
+        noted == Some(true) && !self.is_pinned(tab) && !self.taken_by_user(tab)
+    }
+
+    /// Whether the user opened the session in `tab`: nothing the host knows says that it was started.
+    /// Versions before 0.5.0 noted no starter; there the first prompt of the conversation tells.
+    fn opened_by_user(&self, tab: &str) -> bool {
+        let Some(t) = self.layout.tabs.get(tab) else {
+            return false;
+        };
+        let pane = self.bus.pane(tab).unwrap_or_default();
+        let started = t.started_by.is_some()
+            || pane.started_by.is_some()
+            || pane.starter.is_some()
+            || self.works_on_task(tab);
+        let kept = t.agent.as_ref().and_then(|a| a.transcript.as_deref());
+        !started
+            && ![pane.transcript.as_deref(), kept]
+                .into_iter()
+                .flatten()
+                .any(|path| began_as_task(Path::new(path)))
     }
 
     /// Starts an agent and answers the request. `by` is the agent of this computer that asks.
@@ -773,10 +825,7 @@ impl Core {
         pane.starter = Some(message.from.clone());
         let _ = self.bus.save_pane(&pane);
         let trusted = self.share_trust(&account, &folder);
-        let mut argv = vec![
-            "claude".to_string(),
-            format!("[shellrunner] New task from {from}."),
-        ];
+        let mut argv = vec!["claude".to_string(), format!("{NEW_TASK} {from}.")];
         argv.extend(super::agents::chosen_flags(&pane));
         argv.extend(light);
         let line = crate::term::command_line(
@@ -1024,5 +1073,34 @@ impl Core {
                 None => name,
             }),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_conversation_that_began_with_a_task_is_known() {
+        let dir = std::env::temp_dir().join(format!("shellrunner-began-{}", bus::unique()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("session.jsonl");
+        let began = |first: Value| {
+            let lines = [
+                json!({"type": "mode"}),
+                json!({"type": "user", "isMeta": true, "message": {"content": "a hook"}}),
+                json!({"type": "user", "message": {"content": first}}),
+                json!({"type": "user", "message": {"content": "[shellrunner] New task from x."}}),
+            ];
+            std::fs::write(&file, lines.map(|l| l.to_string()).join("\n")).unwrap();
+            began_as_task(&file)
+        };
+        assert!(began(json!("[shellrunner] New task from lead.")));
+        assert!(began(
+            json!([{"type": "text", "text": "[shellrunner] New task from lead."}])
+        ));
+        assert!(!began(json!("Fix the login")));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(!began_as_task(&file));
     }
 }
