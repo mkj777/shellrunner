@@ -306,13 +306,21 @@ async fn a_session_the_user_opened_closes_resting_agents_of_other_sessions() {
 
     c.request(
         "term.input",
-        json!({"tab": busy, "data": "my draft", "user": true}),
+        json!({"tab": one, "data": "my draft", "user": true}),
     )
     .await
     .unwrap();
     tokio::time::sleep(Duration::from_millis(300)).await;
-    let said = act(&h, &mine, busy, "close");
-    assert!(said.contains("was asked"), "{said}");
+    let prompt = json!({"hook_event_name": "UserPromptSubmit", "session_id": "11111111-2222-3333-4444-555555555555", "cwd": h.work()});
+    h.helper(&["hook"], busy, &prompt.to_string());
+    until(&mut c, "it works", |s| {
+        s["tabs"][busy]["status"] == "working"
+    })
+    .await;
+    for agent in [one, busy] {
+        let said = act(&h, &mine, agent, "close");
+        assert!(said.contains("was asked"), "{said}");
+    }
 
     let said = act(&h, &mine, two, "sleep");
     assert!(said.contains("sleeps"), "{said}");
@@ -321,12 +329,21 @@ async fn a_session_the_user_opened_closes_resting_agents_of_other_sessions() {
 
     tokio::time::sleep(Duration::from_millis(1500)).await;
     h.kill();
+    let file = h.data().join("state-dev").join("layout.json");
+    let layout: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let transcript = layout["tabs"][&users]["agent"]["transcript"]
+        .as_str()
+        .unwrap();
+    let task = json!({"type": "user", "message": {"content": "[shellrunner] New task from lead."}});
+    std::fs::write(transcript, task.to_string()).unwrap();
     h.run();
     let mut c = h.connect().await;
     idle(&mut c, one).await;
     idle(&mut c, three).await;
-    let said = act(&h, one, three, "close");
-    assert!(said.contains("was asked"), "after a restart: {said}");
+    for by in [one, &users] {
+        let said = act(&h, by, three, "close");
+        assert!(said.contains("was asked"), "after a restart: {said}");
+    }
     let said = act(&h, &mine, three, "close");
     assert!(said.contains("are closed"), "after a restart: {said}");
     let s = until(&mut c, "closed", |s| s["tabs"].get(three).is_none()).await;
