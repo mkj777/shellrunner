@@ -532,6 +532,16 @@ impl Core {
         term.pty = Some(pty);
         let full_screen = term.screen.alternate();
         self.terms.insert(id.to_string(), term);
+        self.replayed(id, signals);
+        if full_screen {
+            self.nudge(id, held.cols, held.rows);
+        }
+        self.state_dirty = true;
+        true
+    }
+
+    /// Takes from replayed output only what still holds: folder, title and progress.
+    fn replayed(&mut self, id: &str, signals: Vec<Signal>) {
         for signal in signals {
             if matches!(
                 signal,
@@ -540,11 +550,6 @@ impl Core {
                 self.signal(id, signal);
             }
         }
-        if full_screen {
-            self.nudge(id, held.cols, held.rows);
-        }
-        self.state_dirty = true;
-        true
     }
 
     /// Makes a full-screen program draw itself again by resizing its terminal one row and back.

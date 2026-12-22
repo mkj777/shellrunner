@@ -65,11 +65,12 @@ impl Core {
             Some(missed) => self.output(tab, missed),
             None => {
                 term.screen = Screen::local(cols, rows);
-                term.screen.feed(&held.replay);
+                let signals = term.screen.feed(&held.replay);
                 term.screen.take_replies();
                 term.tail.clear();
                 handoff::remember(&mut term.tail, &held.replay);
                 let full_screen = term.screen.alternate();
+                self.replayed(tab, signals);
                 self.show_anew(tab);
                 if full_screen {
                     self.nudge(tab, cols, rows);
