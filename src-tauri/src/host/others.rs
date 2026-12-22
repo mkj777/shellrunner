@@ -593,10 +593,10 @@ impl Core {
     }
 
     /// Whether another agent or the Claude desktop app started the agent in `tab`, and the user did
-    /// not make its terminal a workspace of their own.
+    /// not take it: pinned its workspace or made its terminal a workspace of their own.
     fn was_started(&self, tab: &str) -> bool {
         let noted = self.layout.tabs.get(tab).map(|t| t.started_by.is_some());
-        noted == Some(true) && !self.taken_by_user(tab)
+        noted == Some(true) && !self.is_pinned(tab) && !self.taken_by_user(tab)
     }
 
     /// Whether the user opened the session in `tab`: nothing the host knows says that it was started.
