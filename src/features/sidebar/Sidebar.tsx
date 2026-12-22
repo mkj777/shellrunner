@@ -35,6 +35,7 @@ import { syncBrowsers } from "../browser/BrowserView";
 import { CallsBar } from "../calls/CallsDialog";
 import { listMenu, workspaceMenu } from "../workspaces/menus";
 import { AccountLimits } from "./AccountLimits";
+import { ComputerLoad } from "./ComputerLoad";
 
 /** Below this width of the sidebar a short line drops its repository. */
 const NARROW = 230;
@@ -544,7 +545,9 @@ export function Sidebar() {
       <div data-sidebar-bar className="flex h-titlebar shrink-0 items-center gap-1 border-t border-line px-2">
         <IconButton label="Settings" icon={Settings} tipSide="top" onClick={() => openSettings()} />
         <SleepSwitch />
-        <div className="flex-1" />
+        <div className="@container flex min-w-0 flex-1 justify-end">
+          <ComputerLoad />
+        </div>
         <IconButton label="Sidebar" icon={PanelLeft} tipSide="top" onClick={toggleSidebar} />
       </div>
       <div className="absolute top-0 -right-1 layer-handle h-full w-1.5 cursor-col-resize" onPointerDown={resize} />

@@ -552,6 +552,23 @@ test("the CPU limit holds for the terminals and not for the window and the host"
   await app.call("workspace.close", { workspace: made.workspace });
 });
 
+test("the sidebar shows how busy the computer is and which workspace needs what", async () => {
+  const made = await app.call<{ workspace: string; tab: string }>("workspace.create", { cwd: app.root, name: "Busy" });
+  const load = page().locator("[data-load]");
+  await expect(load).toContainText(/CPU\s*\d+%/);
+  await expect(load).toContainText(/MEM\s*\d+%/);
+  await load.hover();
+  const details = page().locator("[data-load-details]");
+  await expect(details).toContainText("Terminals");
+  await expect(details).toContainText(/free of \d/);
+  await page().mouse.move(600, 300);
+  await expect(details).toHaveCount(0);
+  const busy = async () => (await app.call("load.get", { details: true })).terminals.workspaces.find((w: { id: string }) => w.id === made.workspace);
+  await expect.poll(async () => (await busy())?.memory ?? 0).toBeGreaterThan(5_000_000);
+  await expect.poll(async () => (await busy())?.cpu ?? null, { intervals: [1000] }).not.toBeNull();
+  await app.call("workspace.close", { workspace: made.workspace });
+});
+
 test("a call Claude Code blocked is shown in full and denied in the window", async () => {
   const made = await app.call<{ workspace: string; tab: string }>("workspace.create", { cwd: app.root });
   const input = join(app.root, "blocked.json");

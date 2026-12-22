@@ -83,6 +83,8 @@ function fakeTauri({ state, screens, answers }) {
     host_version: () => "0.0.0",
     "plugin:app|version": () => "0.0.0",
     "plugin:window|is_maximized": () => false,
+    "plugin:window|is_visible": () => true,
+    "plugin:window|is_minimized": () => false,
     "plugin:event|listen": () => ++next,
   };
   window.__TAURI_INTERNALS__ = {
