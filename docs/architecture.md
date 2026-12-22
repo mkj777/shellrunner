@@ -332,7 +332,7 @@ The name of a command proves nothing, so each find has to show whose it is, and 
   the same name apart, it is no protection against a forged one.
 
 The version comes from those files or folder names. Only a program recognized by its maker whose version stands nowhere is
-started, with `--version`, its updates switched off, no input and no window, once until the file changes. If it fails, the
+started, with `--version`, its updates switched off, no input and no window, once until the file on the PATH or the program it leads to changes. If it fails, the
 CLI is not listed. The list is `clis` in the state for windows of this computer; phones and other computers do not get it.
 
 ## Limits

@@ -238,6 +238,47 @@ fn what_comes_and_goes_is_seen_and_each_program_is_asked_once() {
 }
 
 #[test]
+fn a_program_updated_behind_its_launcher_is_asked_again() {
+    let place = Place::new("behind");
+    let program = place.program("apps/agy", "Google LLC");
+    if cfg!(windows) {
+        place.write("bin/agy.exe", "launcher");
+        place.write("bin/agy.shim", format!("path = \"{}\"", program.display()));
+    } else {
+        let start = format!("#!/bin/sh\nexec \"{}\" \"$@\"\n", program.display());
+        place.write("bin/agy", start);
+    }
+    let count = RefCell::new(0);
+    let ask = |_: &Path| {
+        *count.borrow_mut() += 1;
+        Answer::Version(format!("1.{}", count.borrow()))
+    };
+    let mut asked = Asked::default();
+    for _ in 0..2 {
+        assert_eq!(
+            place.look(&["bin"], &mut asked, &ask),
+            [is("antigravity", "1.1")]
+        );
+    }
+    place.program("apps/agy", "Google LLC and an update");
+    assert_eq!(
+        place.look(&["bin"], &mut asked, &ask),
+        [is("antigravity", "1.2")]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_process_left_behind_does_not_hold_up_the_answer() {
+    let place = Place::new("left-behind");
+    let program = place.write("agy", "#!/bin/sh\nsleep 30 &\necho 1.0.0\n");
+    let start = Instant::now();
+    let answer = ask_within(&program, Duration::from_secs(2));
+    assert_eq!(answer, Answer::Unknown);
+    assert!(start.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
 fn cursor_is_found_through_its_versions() {
     let place = Place::new("cursor");
     let manifest = r#"{"name": "@anysphere/agent-cli-runtime", "private": true}"#;

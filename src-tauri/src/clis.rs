@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
+use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime};
 
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -95,8 +96,10 @@ pub struct Installed {
     pub version: Option<String>,
 }
 
-/// What a program is known by until it is replaced.
-type Stamp = (PathBuf, Option<SystemTime>, u64);
+/// What a file is known by until it is replaced.
+type File = (PathBuf, Option<SystemTime>, u64);
+/// The file a shell starts and the signed program it leads to.
+type Stamp = (File, File);
 
 /// What the signed programs said about their version, so that each is asked once.
 #[derive(Default)]
@@ -113,7 +116,7 @@ enum Answer {
 enum Proof {
     /// The program is the CLI, with its version if a file names it.
     Known(Option<String>),
-    Signed,
+    Signed(PathBuf),
 }
 
 /// The agent CLIs installed on this computer.
@@ -132,8 +135,8 @@ fn find(folders: &[PathBuf], asked: &mut Asked, ask: &dyn Fn(&Path) -> Answer) -
                 .flat_map(files)
                 .find_map(|file| match prove(cli, &file, 0)? {
                     Proof::Known(version) => Some(version),
-                    Proof::Signed => {
-                        let stamp = stamp(&file)?;
+                    Proof::Signed(program) => {
+                        let stamp = (stamp(&file)?, stamp(&program)?);
                         used.insert(stamp.clone());
                         asked.version(stamp, ask)
                     }
@@ -153,7 +156,7 @@ impl Asked {
     fn version(&mut self, stamp: Stamp, ask: &dyn Fn(&Path) -> Answer) -> Option<Option<String>> {
         let (answer, tries) = self.0.entry(stamp.clone()).or_insert((Answer::Unknown, 0));
         if !matches!(answer, Answer::Version(_)) && *tries < TRIES {
-            *answer = ask(&stamp.0);
+            *answer = ask(&stamp.0 .0);
             *tries += 1;
         }
         match answer {
@@ -164,7 +167,7 @@ impl Asked {
     }
 }
 
-fn stamp(file: &Path) -> Option<Stamp> {
+fn stamp(file: &Path) -> Option<File> {
     let meta = std::fs::metadata(file).ok()?;
     Some((file.to_path_buf(), meta.modified().ok(), meta.len()))
 }
@@ -217,7 +220,10 @@ fn prove(cli: &Cli, file: &Path, depth: u8) -> Option<Proof> {
     if !cli.signers.is_empty() {
         let end = tail(&real)?;
         if cli.signers.iter().any(|name| contains(&end, name)) {
-            return Some(folder_version(&real).map_or(Proof::Signed, |v| Proof::Known(Some(v))));
+            return Some(match folder_version(&real) {
+                Some(version) => Proof::Known(Some(version)),
+                None => Proof::Signed(real),
+            });
         }
     }
     if depth == 2 {
@@ -476,6 +482,10 @@ fn site_packages(environment: &Path) -> Vec<PathBuf> {
 
 /// Asks a program for its version, without a window, without input and without letting it update.
 fn ask(program: &Path) -> Answer {
+    ask_within(program, PATIENCE)
+}
+
+fn ask_within(program: &Path, patience: Duration) -> Answer {
     let mut command = crate::proc::command(program);
     command
         .arg("--version")
@@ -494,14 +504,15 @@ fn ask(program: &Path) -> Answer {
         return Answer::Broken;
     };
     let output = child.stdout.take();
-    let reader = std::thread::spawn(move || {
+    let (sent, received) = mpsc::channel();
+    std::thread::spawn(move || {
         let mut text = Vec::new();
         if let Some(output) = output {
             let _ = output.take(4096).read_to_end(&mut text);
         }
-        String::from_utf8_lossy(&text).into_owned()
+        let _ = sent.send(String::from_utf8_lossy(&text).into_owned());
     });
-    let until = Instant::now() + PATIENCE;
+    let until = Instant::now() + patience;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -516,7 +527,11 @@ fn ask(program: &Path) -> Answer {
     if !status.success() {
         return Answer::Broken;
     }
-    let text = reader.join().unwrap_or_default();
+    // A process the program left behind can hold the pipe open for as long as it lives.
+    let left = until.saturating_duration_since(Instant::now());
+    let Ok(text) = received.recv_timeout(left) else {
+        return Answer::Unknown;
+    };
     number(&text).map_or(Answer::Unknown, Answer::Version)
 }
 
