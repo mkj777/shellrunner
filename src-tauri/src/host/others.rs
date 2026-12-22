@@ -7,7 +7,7 @@ use std::time::Duration;
 use super::{Core, Msg};
 use crate::bus::{self, Message, SYSTEM};
 
-const DESKTOP: &str = "claude-desktop";
+use crate::model::DESKTOP;
 
 /// The longest message another computer can put into a terminal here.
 const LONGEST: usize = 20_000;
@@ -702,6 +702,7 @@ impl Core {
         let Start {
             mut message,
             folder,
+            worktree,
             name,
             model,
             effort,
@@ -727,7 +728,20 @@ impl Core {
             .unwrap_or_else(|| "another agent".into());
         if let Some(t) = self.layout.tabs.get_mut(&tab) {
             t.started_by = Some(from.clone());
+            t.own_tree = made
+                .as_ref()
+                .filter(|_| task.is_none())
+                .map(|m| crate::model::OwnTree {
+                    repo: m.repo.clone(),
+                    path: m.path.clone(),
+                    branch: worktree.unwrap_or_default(),
+                    at: crate::bus::now(),
+                });
         }
+        if let Some(ws) = created["workspace"].as_str() {
+            self.layout.workspace_mut(ws)?.starter = Some(message.from.clone());
+        }
+        self.changed();
         self.save();
         if let Some(id) = &task {
             message.text.push_str(&self.task_rules(id));

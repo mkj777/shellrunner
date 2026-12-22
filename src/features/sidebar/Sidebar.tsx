@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, CornerDownRight, PanelLeft, Pin, Plus, Settings, X } from "lucide";
+import { ChevronDown, ChevronRight, CornerDownRight, Monitor, PanelLeft, Pin, Plus, Settings, X } from "lucide";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
   activate,
@@ -18,6 +18,7 @@ import {
 } from "../../app/commands";
 import { app, changed, keepPlace, useApp } from "../../app/store";
 import { installNow } from "../../app/updates";
+import { bySession, desktopSession, otherRepos, type Family, type Session } from "../../domain/families";
 import { focusedPane } from "../../domain/layout";
 import { age, when } from "../../domain/limits";
 import type { Peer, Workspace } from "../../domain/types";
@@ -33,9 +34,11 @@ import { syncBrowsers } from "../browser/BrowserView";
 import { CallsBar } from "../calls/CallsDialog";
 import { listMenu, workspaceMenu } from "../workspaces/menus";
 import { AccountLimits } from "./AccountLimits";
-import { TaskList } from "./TaskList";
 
-const ROW = "group flex min-h-9 w-full items-center gap-2 pr-2 pl-3";
+/** Below this width of the sidebar a short line drops its repository. */
+const NARROW = 230;
+
+const ROW = "group flex w-full items-center gap-2 pr-2 pl-3";
 
 const RowAction = ({ children }: { children: ReactNode }) => <span className="hidden group-focus-within:flex group-hover:flex">{children}</span>;
 
@@ -63,43 +66,50 @@ function DropLine() {
   );
 }
 
-/** Follows a workspace row being dragged; `mark` gets the id it would land before, `""` for the end. */
-function drag(e: React.PointerEvent<HTMLElement>, ws: Workspace, mark: (before: string | null) => void) {
+/** Where a dragged workspace would land: before a sibling, or at the end (`null`) of what `parent` opened. */
+interface Drop {
+  parent: string | undefined;
+  before: string | null;
+}
+
+/** Follows a workspace being dragged, with all it opened, among those that stand beside it. */
+function drag(e: React.PointerEvent<HTMLElement>, ws: Workspace, parent: string | undefined, mark: (drop: Drop | null) => void) {
   if (e.button !== 0 || (e.target as HTMLElement).closest("button, input")) return;
-  const list = e.currentTarget.parentElement!;
+  const family = e.currentTarget.closest<HTMLElement>("[data-family]")!;
   const start = e.clientY;
-  let to: number | null = null;
+  let drop: Drop | null = null;
   const move = (ev: PointerEvent) => {
-    if (to === null && Math.abs(ev.clientY - start) < 5) return;
-    const others = [...list.querySelectorAll<HTMLElement>("[data-movable]")].filter((r) => r.dataset.ws !== ws.id);
-    const above = others.filter((r) => ev.clientY > r.getBoundingClientRect().top + r.offsetHeight / 2).length;
-    const pinned = others.filter((r) => r.querySelector("[data-pinned]")).length;
-    to = ws.pinned ? Math.min(above, pinned) : Math.max(above, pinned);
-    mark(others[to]?.dataset.ws ?? "");
+    if (!drop && Math.abs(ev.clientY - start) < 5) return;
+    const others = [...family.parentElement!.children].filter((f): f is HTMLElement => f !== family && f instanceof HTMLElement && !!f.dataset.family);
+    const above = others.filter((f) => ev.clientY > f.getBoundingClientRect().top + f.offsetHeight / 2).length;
+    const pinned = others.filter((f) => f.dataset.first).length;
+    const to = ws.pinned ? Math.min(above, pinned) : Math.max(above, pinned);
+    drop = { parent, before: others[to]?.dataset.family ?? null };
+    mark(drop);
   };
   const end = (ev: PointerEvent) => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", end);
     window.removeEventListener("pointercancel", end);
     mark(null);
-    if (to === null) return;
+    if (!drop) return;
     const swallow = (c: Event) => c.stopPropagation();
     window.addEventListener("click", swallow, true);
     setTimeout(() => window.removeEventListener("click", swallow, true));
-    if (ev.type === "pointerup") request("workspace.move", { workspace: ws.id, to });
+    if (ev.type === "pointerup") request("workspace.move", { workspace: ws.id, before: drop.before });
   };
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", end);
   window.addEventListener("pointercancel", end);
 }
 
-function Row({ active, className, children, ...props }: { active?: boolean; children: ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
+function Row({ active, short, className, children, ...props }: { active?: boolean; short?: boolean; children: ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       {...props}
       tabIndex={0}
       data-active={active || undefined}
-      className={cn(ROW, "focus-ring", active ? "cursor-bar bg-selected font-medium" : "hover:bg-hover", className)}
+      className={cn(ROW, short ? "min-h-control-sm text-xs" : "min-h-9", "focus-ring", active ? "cursor-bar bg-selected font-medium" : "hover:bg-hover", className)}
       onKeyDown={(e) => {
         if (e.key !== "Enter" || e.target !== e.currentTarget) return;
         e.preventDefault();
@@ -111,46 +121,85 @@ function Row({ active, className, children, ...props }: { active?: boolean; chil
   );
 }
 
-function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: (e: React.PointerEvent<HTMLDivElement>) => void }) {
-  const { place, renaming } = useApp();
-  const active = ws.id === place.active;
-  const stale = !active && !ws.busy && !ws.waiting && !!ws.used && Date.now() / 1000 - ws.used > 86_400;
+type OnDrag = (e: React.PointerEvent<HTMLDivElement>) => void;
+
+/** What every workspace row does, however it looks. */
+function rowActions(ws: Workspace, onDrag?: OnDrag) {
+  return {
+    "data-ws": ws.id,
+    onPointerDown: onDrag,
+    onClick: () => activate(ws.id),
+    onDoubleClick: () => startRename("ws", ws.id),
+    onAuxClick: (e: React.MouseEvent) => {
+      if (e.button === 1 && !ws.pinned) closeWorkspace(ws);
+    },
+    onContextMenu: (e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      workspaceMenu(ws);
+    },
+  };
+}
+
+const isStale = (ws: Workspace) => ws.id !== app.place.active && !ws.busy && !ws.waiting && !!ws.used && Date.now() / 1000 - ws.used > 86_400;
+const STALE = "opacity-45 hover:opacity-80 focus-within:opacity-80";
+
+/** The name of a workspace, or its input while it is renamed. */
+function Name({ ws, className, children }: { ws: Workspace; className: string; children: ReactNode }) {
+  const { renaming } = useApp();
+  if (renaming?.kind !== "ws" || renaming.id !== ws.id) return children;
   return (
-    <Row
-      active={active}
-      data-stale={stale || undefined}
-      className={cn(stale && "opacity-45 hover:opacity-80 focus-within:opacity-80", ws.busy && "relative isolate overflow-hidden")}
-      data-ws={ws.id}
-      data-movable={onDrag ? true : undefined}
-      onPointerDown={onDrag}
-      onClick={() => activate(ws.id)}
-      onDoubleClick={() => startRename("ws", ws.id)}
-      onAuxClick={(e) => e.button === 1 && !ws.pinned && closeWorkspace(ws)}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        workspaceMenu(ws);
+    <RenameInput
+      className={className}
+      value={renaming.value}
+      onChange={(value) => {
+        renaming.value = value;
+        changed();
       }}
-    >
+      onDone={finishRename}
+    />
+  );
+}
+
+function Pinned() {
+  return (
+    <span data-pinned role="img" aria-label="Pinned" className="text-ink-muted">
+      <Icon node={Pin} size={12} />
+    </span>
+  );
+}
+
+function CloseWorkspace({ ws }: { ws: Workspace }) {
+  return (
+    <RowAction>
+      <IconButton
+        label="Close"
+        icon={X}
+        size="xs"
+        tip={false}
+        onClick={(e) => {
+          e.stopPropagation();
+          closeWorkspace(ws);
+        }}
+      />
+    </RowAction>
+  );
+}
+
+function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
+  const { place } = useApp();
+  const stale = isStale(ws);
+  return (
+    <Row {...rowActions(ws, onDrag)} active={ws.id === place.active} data-stale={stale || undefined} className={cn(stale && STALE, ws.busy && "relative isolate overflow-hidden")}>
       {ws.busy && <span data-sweep role="img" aria-label="Working" className="runner motion-safe:animate-runner" />}
-      {renaming?.kind === "ws" && renaming.id === ws.id ? (
-        <RenameInput
-          className="text-lg"
-          value={renaming.value}
-          onChange={(value) => {
-            renaming.value = value;
-            changed();
-          }}
-          onDone={finishRename}
-        />
-      ) : (
+      <Name ws={ws} className="text-lg">
         <span className="flex min-w-0 flex-1 flex-col py-1">
           <span data-ws-name className="truncate text-lg">
             {ws.name}
           </span>
           <Subtext repos={ws.repos ?? []} />
         </span>
-      )}
+      </Name>
       {ws.used && (
         <span data-used className="shrink-0 self-start pt-1.5 font-mono text-micro font-normal text-ink-faint">
           {age(ws.used)}
@@ -163,27 +212,135 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: (e: React.Pointe
           </span>
         </Tip>
       )}
-      {ws.pinned && (
-        <span data-pinned role="img" aria-label="Pinned" className="text-ink-muted">
-          <Icon node={Pin} size={12} />
-        </span>
-      )}
+      {ws.pinned && <Pinned />}
       {ws.waiting > 0 && <Badge>{ws.waiting}</Badge>}
-      {!ws.pinned && (
-        <RowAction>
-          <IconButton
-            label="Close"
-            icon={X}
-            size="xs"
-            tip={false}
-            onClick={(e) => {
-              e.stopPropagation();
-              closeWorkspace(ws);
-            }}
-          />
-        </RowAction>
-      )}
+      {!ws.pinned && <CloseWorkspace ws={ws} />}
     </Row>
+  );
+}
+
+/** Deeper levels stay at the last indent, so names keep their room. */
+const INDENT = [0, 14, 26, 38];
+const indent = (level: number) => INDENT[Math.min(level, INDENT.length - 1)];
+
+/** A workspace another session opened: one short line under that session. */
+function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Session; level: number; onDrag?: OnDrag }) {
+  const { place } = useApp();
+  const stale = isStale(ws);
+  const active = ws.id === place.active;
+  const repo = place.sidebarWidth < NARROW ? "" : otherRepos(ws, session);
+  const about = (
+    <>
+      <div>{ws.name}</div>
+      <div className="text-ink-muted">Started by {session.name}</div>
+      <div className="font-mono text-micro text-ink-muted">{ws.repos?.join(", ") || "No repository"}</div>
+    </>
+  );
+  return (
+    <Tip label={about} side="right">
+      <Row
+        {...rowActions(ws, onDrag)}
+        active={active}
+        short
+        data-opened
+        data-stale={stale || undefined}
+        style={{ paddingLeft: indent(level) + 10 }}
+        className={cn(!active && "text-ink-secondary", stale && STALE)}
+      >
+        {ws.busy ? (
+          <span role="img" aria-label="Working" className="flex shrink-0">
+            <StatusDot tone="busy" />
+          </span>
+        ) : (
+          <StatusDot tone={ws.waiting ? "unread" : "off"} />
+        )}
+        <Name ws={ws} className="text-xs">
+          <span data-ws-name className="min-w-0 flex-1 truncate">
+            {ws.name}
+          </span>
+        </Name>
+        {repo && <span className="max-w-[35%] shrink-0 truncate font-mono text-micro font-normal text-ink-muted">{repo}</span>}
+        {ws.used && (
+          <span data-used className="shrink-0 font-mono text-micro font-normal text-ink-faint">
+            {age(ws.used)}
+          </span>
+        )}
+        {ws.pinned && <Pinned />}
+        {ws.waiting > 0 && <Badge>{ws.waiting}</Badge>}
+        {!ws.pinned && <CloseWorkspace ws={ws} />}
+      </Row>
+    </Tip>
+  );
+}
+
+/** Workspaces that stand beside each other, each with what it opened under it. */
+function Families({ list, session, level = 0, drop, onDrop }: { list: Family[]; session?: Session; level?: number; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
+  const here = drop && drop.parent === session?.id ? drop : null;
+  return (
+    <>
+      {list.map(({ ws, opened }, i) => {
+        const onDrag: OnDrag | undefined = onDrop && ((e) => drag(e, ws, session?.id, onDrop));
+        return (
+          <Fragment key={ws.id}>
+            {!session && i > 0 && list[i - 1].ws.pinned && !ws.pinned && <hr className="m-0 border-0 border-t border-line" />}
+            {here?.before === ws.id && <DropLine />}
+            <div data-family={ws.id} data-first={ws.pinned || undefined}>
+              {session ? <OpenedRow ws={ws} session={session} level={level} onDrag={onDrag} /> : <WorkspaceRow ws={ws} onDrag={onDrag} />}
+              {opened.length > 0 && (
+                <div role="group" aria-label={`Started by ${ws.name}`} className="relative bg-canvas">
+                  <Families list={opened} session={ws} level={level + 1} drop={drop} onDrop={onDrop} />
+                  {level + 1 < INDENT.length && <i className="pointer-events-none absolute inset-y-0 w-px bg-line-strong" style={{ left: indent(level + 1) }} />}
+                </div>
+              )}
+            </div>
+          </Fragment>
+        );
+      })}
+      {here && here.before === null && <DropLine />}
+    </>
+  );
+}
+
+/** Stands in for the chats of the Claude desktop app, which have no terminal here: a click folds what they started. */
+function DesktopSession({ peer, list, drop, onDrop }: { peer?: string; list: Family[]; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
+  const { place } = useApp();
+  if (!list.length) return null;
+  const session = desktopSession(peer);
+  const folded = place.collapsed.includes(session.id);
+  const all = (families: Family[]): Workspace[] => families.flatMap((f) => [f.ws, ...all(f.opened)]);
+  const workspaces = all(list);
+  const waiting = workspaces.reduce((n, w) => n + w.waiting, 0);
+  return (
+    <section data-desktop-session aria-label={session.name} className="border-t border-line">
+      <Tip label="Agents the Claude desktop app started. Its chats stay in that app." side="right">
+        <button type="button" aria-expanded={!folded} className={cn(ROW, "min-h-control-sm py-1 text-left text-xs text-ink-muted focus-ring hover:bg-hover")} onClick={() => fold(session.id)}>
+          <Icon node={folded ? ChevronRight : ChevronDown} size={12} />
+          <Icon node={Monitor} size={12} />
+          <span className="min-w-0 flex-1 truncate">{session.name}</span>
+          {folded && workspaces.some((w) => w.busy) && <StatusDot tone="busy" />}
+          {folded && waiting > 0 && <Badge>{waiting}</Badge>}
+        </button>
+      </Tip>
+      {!folded && (
+        <div role="group" aria-label={`Started by ${session.name}`} className="relative bg-canvas">
+          <Families list={list} session={session} level={1} drop={drop} onDrop={onDrop} />
+          <i className="pointer-events-none absolute inset-y-0 w-px bg-line-strong" style={{ left: indent(1) }} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** What stands under a computer's line. */
+function Sessions({ peer, workspaces, drop, onDrop }: { peer?: string; workspaces: Workspace[]; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
+  const { own, desktop } = bySession(workspaces);
+  return (
+    <>
+      <div>
+        <Families list={own} drop={drop} onDrop={onDrop} />
+      </div>
+      <DesktopSession peer={peer} list={desktop} drop={drop} onDrop={onDrop} />
+    </>
   );
 }
 
@@ -226,8 +383,8 @@ function PeerHeader({ peer, workspaces }: { peer: Peer; workspaces: Workspace[] 
 
 function WorkspaceList() {
   const { host, place } = useApp();
-  const [drop, setDrop] = useState<string | null>(null);
-  const own = host?.workspaces.filter((w) => !w.peer && !w.task) ?? [];
+  const [drop, setDrop] = useState<Drop | null>(null);
+  const own = host?.workspaces.filter((w) => !w.peer) ?? [];
   const [, setMinute] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => setMinute((m) => m + 1), 60_000);
@@ -248,24 +405,13 @@ function WorkspaceList() {
           <IconButton label="New workspace" icon={Plus} size="xs" tip={false} onClick={openLauncher} />
         </ComputerRow>
       </div>
-      {!place.collapsed.includes("self") && (
-        <div>
-          {own.map((ws, i) => (
-            <Fragment key={ws.id}>
-              {i > 0 && own[i - 1].pinned && !ws.pinned && <hr className="m-0 border-0 border-t border-line" />}
-              {drop === ws.id && <DropLine />}
-              <WorkspaceRow ws={ws} onDrag={(e) => drag(e, ws, setDrop)} />
-            </Fragment>
-          ))}
-          {drop === "" && <DropLine />}
-        </div>
-      )}
+      {!place.collapsed.includes("self") && <Sessions workspaces={own} drop={drop} onDrop={setDrop} />}
       {host?.peers.map((peer) => {
-        const theirs = host.workspaces.filter((w) => w.peer === peer.id && !w.task);
+        const theirs = host.workspaces.filter((w) => w.peer === peer.id);
         return (
           <Fragment key={peer.id}>
             <PeerHeader peer={peer} workspaces={theirs} />
-            {!place.collapsed.includes(peer.id) && theirs.map((ws) => <WorkspaceRow key={ws.id} ws={ws} />)}
+            {!place.collapsed.includes(peer.id) && <Sessions peer={peer.id} workspaces={theirs} />}
           </Fragment>
         );
       })}
@@ -355,7 +501,6 @@ export function Sidebar() {
     <aside className="relative flex min-w-0 shrink-0 flex-col border-r border-line bg-chrome" style={{ width: place.sidebarWidth }}>
       {isMac && <div data-tauri-drag-region className="h-titlebar shrink-0 border-b border-line" />}
       <AccountLimits />
-      <TaskList />
       <WorkspaceList />
       <Detached />
       <CallsBar />

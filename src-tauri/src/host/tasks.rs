@@ -1,19 +1,20 @@
-//! The task list: what the user handed out, the agent that works on it and what came of it.
+//! The tasks: what the user handed out, the agent that works on it and what came of it.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use super::github::open_pull_request;
+use super::github::{self, Stand};
+use super::task_close::TIDY_TRIES;
 use super::task_helper::{Helping, Sent};
 use super::{state_file, Core, Msg};
 use crate::bus::{self, Message};
+use crate::model::DESKTOP;
 
 const KEPT: usize = 200;
-const TITLE: usize = 40;
+pub(super) const TITLE: usize = 40;
 const SENTENCES: usize = 5;
-const DESKTOP: &str = "claude-desktop";
 
 pub(super) const WORKING: &str = "working";
 /// The state of earlier versions while shellrunner watched a pull request; read as done here,
@@ -86,7 +87,7 @@ pub struct Task {
     /// Why it could not start, as the system said it.
     pub error: Option<String>,
     pub reminded: bool,
-    /// The user turned its agent's terminal into a workspace of their own.
+    /// The user took its agent's terminal in an earlier version: it is not closed with the task.
     pub made_workspace: bool,
     /// What the task it follows came to, as its agent is told.
     pub earlier: String,
@@ -99,6 +100,11 @@ pub struct Task {
     pub closed: bool,
     /// The user stopped it: its worktree stays.
     pub keep_worktree: bool,
+    /// It is handed in and its pull request was open when last asked: its agent sleeps until that
+    /// is merged or closed.
+    pub waits: bool,
+    /// How many more times its worktree is tried to be removed; 0 when that is settled.
+    pub tidy: u32,
     /// The Claude desktop app heard that it is over.
     pub told: bool,
     /// The helper this task's agent started on another computer.
@@ -116,7 +122,20 @@ impl Task {
 
     /// Whether it is over and its agent's terminal is still the task's to close.
     pub(super) fn agent_to_close(&self) -> bool {
-        matches!(self.state.as_str(), DONE | STOPPED) && !self.closed && !self.made_workspace
+        !self.open() && !self.closed && !self.made_workspace && !self.waits
+    }
+
+    /// Whether its agent sleeps until its pull request is merged or closed.
+    pub(super) fn waits_for_merge(&self) -> bool {
+        self.waits && !self.open() && !self.made_workspace
+    }
+
+    /// Notes that its agent's terminal is gone for good, and that its worktree is to go too.
+    pub(super) fn close(&mut self) {
+        self.closed = true;
+        if !self.keep_worktree && self.worktree.is_some() && self.branch.is_some() {
+            self.tidy = TIDY_TRIES;
+        }
     }
 
     /// Whether its agent has handed a part to a helper whose result is yet to come.
@@ -139,6 +158,9 @@ pub struct Book {
     /// Tasks whose agent is being started right now.
     #[serde(skip)]
     pub(super) starting: HashSet<String>,
+    /// When the worktree of a task is tried to be removed again; never while that is under way.
+    #[serde(skip)]
+    pub(super) tidy_at: HashMap<String, f64>,
 }
 
 fn book_file() -> PathBuf {
@@ -162,6 +184,7 @@ impl Book {
         for t in book.list.iter_mut().filter(|t| watched(t)) {
             t.state = DONE.into();
             t.question = None;
+            t.waits = t.pull_request.is_some() && t.worktree.is_some() && !t.closed;
         }
         book
     }
@@ -210,6 +233,21 @@ fn helper_rules(t: &Task) -> String {
          with it and does the rest. Do not open a pull request and start no helpers. You cannot ask \
          the user; if you cannot go on, say so in your result. Decide small things yourself and \
          name them in decided."
+    )
+}
+
+/// What an agent is told once its question is noted: the user reads it in the agent's terminal,
+/// where a tool call is folded away.
+fn to_write(q: &Question) -> String {
+    let options: String = (1..)
+        .zip(&q.options)
+        .map(|(n, option)| format!("\n{n}. {option}"))
+        .collect();
+    format!(
+        "Your task waits for the user, who reads your question in this terminal. End your turn now \
+         with exactly this as your whole message, and nothing after it:\n\n{}{options}\n\nThe \
+         answer comes as your next prompt, maybe as the number of an option.",
+        q.text
     )
 }
 
@@ -266,7 +304,7 @@ impl Core {
         if over > 0 {
             let mut dropped = 0;
             self.tasks.list.retain(|t| {
-                let old = dropped < over && !t.open();
+                let old = dropped < over && !t.open() && !t.waits_for_merge() && t.tidy == 0;
                 dropped += usize::from(old);
                 !old
             });
@@ -297,52 +335,9 @@ impl Core {
             .find(|t| t.agent.as_deref() == Some(tab) && !t.made_workspace)
     }
 
-    /// The tasks as the window shows them in its sidebar, the newest changes first.
-    pub(super) fn tasks_state(&self) -> Value {
-        let mut shown: Vec<&Task> = self.tasks.list.iter().collect();
-        shown.sort_by(|a, b| b.changed.total_cmp(&a.changed));
-        shown.truncate(40);
-        let rows: Vec<Value> = shown
-            .into_iter()
-            .map(|t| {
-                let tab = t
-                    .agent
-                    .as_ref()
-                    .filter(|a| !t.closed && self.layout.tabs.contains_key(*a));
-                let result = t.result.as_ref().map(|r| {
-                    json!({"summary": r.summary, "decided": r.decided, "verified": r.verified})
-                });
-                let url = t.pull_request.as_ref().and_then(|p| p["url"].as_str());
-                json!({"id": t.id, "title": t.title, "project": t.short_project(),
-                    "state": t.state, "model": t.model, "effort": t.effort,
-                    "question": t.question.as_ref().map(|q| json!({"text": q.text, "options": q.options, "kind": q.kind})),
-                    "result": result, "link": url, "tab": tab,
-                    "conversation": t.conversation.is_some(), "note": t.note, "error": t.error,
-                    "changed": t.changed})
-            })
-            .collect();
-        json!(rows)
-    }
-
-    /// The window turns the terminal of a task's agent into an ordinary workspace.
-    fn make_workspace(&mut self, client: u64, request: Value) {
-        let done = if self.is_app(client) {
-            let named = request["params"]["task"].as_str().unwrap_or("");
-            self.find_task(named, "", |_| true).and_then(|(i, _)| {
-                let t = &mut self.tasks.list[i];
-                match t.agent.is_some() && !t.closed {
-                    true => {
-                        t.made_workspace = true;
-                        self.save_tasks();
-                        Ok(json!({}))
-                    }
-                    false => Err("This task has no terminal any more.".to_string()),
-                }
-            })
-        } else {
-            Err("Only shellrunner's own window does this.".to_string())
-        };
-        self.answer(client, request, done);
+    /// Whether the agent in `tab` waits for the user's answer to go on with its task.
+    pub(super) fn asks_user(&self, tab: &str) -> bool {
+        self.task_of(tab).is_some_and(|t| t.state == NEEDS_YOU)
     }
 
     /// Whether the agent in `tab` was started for a task, open or not.
@@ -366,7 +361,6 @@ impl Core {
             "tasks.list" => self.read_tasks(client, request),
             "tasks.answer" | "tasks.note" | "tasks.stop" => self.steer_task(client, request),
             "tasks.open" => self.open_task(client, request),
-            "tasks.workspace" => self.make_workspace(client, request),
             "tasks.ask" => {
                 let asked = self.ask_user(client, &p);
                 self.answer(client, request, asked);
@@ -775,7 +769,7 @@ impl Core {
         rules(task.unwrap_or(&Task::default()))
     }
 
-    /// The list for sessions and the window, open tasks first.
+    /// The list for sessions, open tasks first.
     pub(super) fn list_tasks(&self, p: &Value) -> Result<Value, String> {
         let order = |t: &Task| match t.state.as_str() {
             NEEDS_YOU => 0,
@@ -856,16 +850,19 @@ impl Core {
             return self.finish_helper(client, request, task, outcome);
         }
         let (Some(folder), Some(branch)) = (task.worktree.clone(), task.branch.clone()) else {
-            let done = self.hand_in(&task.id, outcome, None);
+            let done = self.hand_in(&task.id, outcome, None, false);
             return self.answer(client, request, done);
         };
         let tx = self.tx.clone();
         self.runtime.spawn_blocking(move || {
-            let pr = open_pull_request(&task.project, &folder, &branch)
-                .ok()
-                .flatten();
+            let (pr, waits) = match github::stand(&task.project, &folder, &branch, |_| true) {
+                Ok(Stand::Open { pr, .. }) => (Some(pr), true),
+                Ok(Stand::Over { pr, .. }) => (Some(pr), false),
+                Ok(Stand::Missing) => (None, false),
+                Err(_) => (None, github::repository(&task.project).is_some()),
+            };
             let _ = tx.send(Msg::Run(Box::new(move |core| {
-                let done = core.hand_in(&task.id, outcome, pr);
+                let done = core.hand_in(&task.id, outcome, pr, waits);
                 core.answer(client, request, done);
             })));
         });
@@ -876,6 +873,7 @@ impl Core {
         id: &str,
         outcome: Outcome,
         pr: Option<Value>,
+        waits: bool,
     ) -> Result<Value, String> {
         let t = self
             .task_mut(id)
@@ -883,6 +881,7 @@ impl Core {
             .ok_or("This task is no longer open.")?;
         t.state = DONE.into();
         t.pull_request = pr;
+        t.waits = waits;
         t.result = Some(outcome);
         t.question = None;
         t.changed = bus::now();
@@ -910,16 +909,18 @@ impl Core {
         if options.len() > 3 {
             return Err("Offer at most three options.".into());
         }
-        let t = &mut self.tasks.list[i];
-        t.state = NEEDS_YOU.into();
-        t.question = Some(Question {
+        let asked = Question {
             text: question,
             options,
             kind: "question".into(),
-        });
+        };
+        let said = to_write(&asked);
+        let t = &mut self.tasks.list[i];
+        t.state = NEEDS_YOU.into();
+        t.question = Some(asked);
         t.changed = bus::now();
         self.save_tasks();
-        Ok(json!("The question waits for the user in the task list. End your turn now; the answer comes as your next prompt."))
+        Ok(json!(said))
     }
 
     /// The turn of a task's agent started or ended: a new turn works on, and one that ended
@@ -1035,6 +1036,18 @@ mod tests {
     }
 
     #[test]
+    fn a_question_is_written_out_with_its_options() {
+        let mut q = Question {
+            text: "Work or home inbox?".into(),
+            options: vec!["work".into(), "home".into()],
+            ..Question::default()
+        };
+        assert!(to_write(&q).contains("\n\nWork or home inbox?\n1. work\n2. home\n\n"));
+        q.options.clear();
+        assert!(to_write(&q).contains("\n\nWork or home inbox?\n\n"));
+    }
+
+    #[test]
     fn a_branch_is_named_after_the_title_and_the_task() {
         assert_eq!(branch_of("Snooze mails!", "T12"), "task/snooze-mails-t12");
         assert_eq!(branch_of("ÄÖÜ", "T1"), "task/t1");
@@ -1065,6 +1078,16 @@ mod tests {
         assert!(!task(DONE, false, true).agent_to_close());
         assert!(!task(DONE, true, false).agent_to_close());
         assert!(!task(WORKING, false, false).agent_to_close());
+        let waits = Task {
+            waits: true,
+            ..task(DONE, false, false)
+        };
+        assert!(!waits.agent_to_close() && waits.waits_for_merge());
+        let taken = Task {
+            waits: true,
+            ..task(DONE, false, true)
+        };
+        assert!(!taken.waits_for_merge());
     }
 
     #[test]

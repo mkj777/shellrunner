@@ -368,7 +368,11 @@ impl Core {
         if matches!(before.as_str(), "working" | "asking")
             && matches!(pane.status.as_str(), "idle" | "limit")
         {
-            self.mark(tab, None, &format!("{name} is done"));
+            if self.asks_user(tab) {
+                self.mark(tab, None, &format!("{name} needs an answer"));
+            } else if self.task_of(tab).is_none() {
+                self.mark(tab, None, &format!("{name} is done"));
+            }
             if claude {
                 self.after_turn(&account);
             }

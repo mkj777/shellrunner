@@ -230,7 +230,7 @@ impl Core {
         let params = request["params"].clone();
         let sender = self.sender_of(client).and_then(|(id, _)| {
             let from = text(&params["from"], 80);
-            if !bus::valid_id(&from) && from != "claude-desktop" {
+            if !bus::valid_id(&from) && from != crate::model::DESKTOP {
                 return Err("No sender".to_string());
             }
             Ok(Asker {
@@ -480,7 +480,7 @@ impl Core {
                     Err(e) => Err(format!(
                         "{e} Push your work to {branch} with `git push`, then call finish_task again."
                     )),
-                    Ok(()) => core.hand_in(&task.id, outcome, None),
+                    Ok(()) => core.hand_in(&task.id, outcome, None, false),
                 };
                 let handed = done.is_ok();
                 core.answer(client, request, done);

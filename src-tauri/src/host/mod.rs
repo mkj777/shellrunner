@@ -10,6 +10,7 @@ mod handoff;
 mod inbox;
 mod others;
 mod peers;
+mod pull_requests;
 pub(crate) use peers::system_name;
 mod remote;
 mod requests;
@@ -39,6 +40,7 @@ use crate::proto::Frame;
 use crate::screen::{Screen, Signal};
 use crate::settings::Settings;
 use crate::term::{PtyEvent, Spawn};
+use usage::Asked;
 
 const COLS: u16 = 80;
 const ROWS: u16 = 24;
@@ -203,6 +205,7 @@ pub struct Core {
     since: f64,
     idle_since: Option<Instant>,
     tasks: tasks::Book,
+    watch: pull_requests::Watch,
     /// When messages were last handed to a Claude's inbox socket, by terminal.
     posted: HashMap<String, f64>,
     /// When agents wrote to each other, by sender and receiver.
@@ -274,6 +277,7 @@ impl Core {
             since: bus::now(),
             idle_since: None,
             tasks: tasks::Book::load(),
+            watch: Default::default(),
             posted: HashMap::new(),
             sent: HashMap::new(),
             held: HashMap::new(),
@@ -566,10 +570,16 @@ impl Core {
     fn refresh_accounts(&mut self) {
         let found = crate::accounts::list();
         let changed = found.len() != self.accounts.len()
-            || found
-                .iter()
-                .zip(&self.accounts)
-                .any(|(a, b)| a.id != b.id || a.subscription != b.subscription);
+            || found.iter().zip(&self.accounts).any(|(a, b)| {
+                a.id != b.id || a.subscription != b.subscription || a.owner != b.owner
+            });
+        let logged_in = found.iter().any(|a| {
+            a.owner.is_some()
+                && !self
+                    .accounts
+                    .iter()
+                    .any(|b| b.id == a.id && b.owner == a.owner)
+        });
         if changed {
             let new: Vec<String> = found
                 .iter()
@@ -579,8 +589,12 @@ impl Core {
             self.accounts = found;
             self.state_dirty = true;
             for id in new {
-                self.fetch(&id, true);
+                self.fetch(&id, Asked::ByUser);
             }
+        }
+        self.forget_other_logins();
+        if logged_in {
+            self.sync_limits(self.online_links());
         }
     }
 
@@ -647,6 +661,7 @@ impl Core {
     }
 
     fn changed(&mut self) {
+        self.layout.gather();
         self.state_dirty = true;
         self.save_at
             .get_or_insert_with(|| Instant::now() + Duration::from_millis(300));
@@ -755,7 +770,7 @@ impl Core {
 
     /// Marks a terminal as waiting for the user, unless it is being looked at.
     fn mark(&mut self, tab: &str, title: Option<&str>, body: &str) {
-        if self.watched(tab) || self.task_tab(tab).is_some() {
+        if self.watched(tab) {
             return;
         }
         let Some(term) = self.terms.get_mut(tab) else {
@@ -1058,6 +1073,10 @@ impl Core {
         }
         if self.ticks.is_multiple_of(5) {
             self.close_finished_tasks();
+            self.tidy_worktrees(now);
+        }
+        if self.ticks.is_multiple_of(10) {
+            self.watch_pull_requests(now);
         }
         if self.ticks.is_multiple_of(50) {
             self.deliver_helper_results();
@@ -1096,7 +1115,7 @@ impl Core {
         if self.ticks % 150 == 2 {
             self.keep_desktop();
         }
-        if self.ticks % 150 == 1 {
+        if self.ticks % usage::every() == 1 {
             self.refresh_limits();
         }
         self.notice_resets(now);

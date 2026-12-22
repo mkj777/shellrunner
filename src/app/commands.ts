@@ -1,4 +1,5 @@
 import { open as pickPath } from "@tauri-apps/plugin-dialog";
+import { desktopSession, underDesktop } from "../domain/families";
 import { focusedPane, placeOf } from "../domain/layout";
 import type { Pane, Workspace } from "../domain/types";
 import { call } from "../infra/host";
@@ -14,8 +15,8 @@ export const focus = { shown: "", reported: undefined as string | null | undefin
 export const activeWs = (): Workspace | undefined => app.host?.workspaces.find((w) => w.id === app.place.active);
 export const findWs = (id?: string) => app.host?.workspaces.find((w) => w.id === id);
 export const peerOf = (id?: string) => app.host?.peers.find((p) => p.id === id);
-/** The workspaces the sidebar lists and the shortcuts number: no other computer's, no task agent's. */
-export const listedWorkspaces = () => app.host?.workspaces.filter((w) => !w.task) ?? [];
+/** All workspaces in the order the shortcuts number them, those of other computers last. */
+export const listedWorkspaces = () => app.host?.workspaces ?? [];
 export const ownWorkspaces = () => listedWorkspaces().filter((w) => !w.peer);
 export const claudeAccounts = () => app.host?.accounts.filter((a) => a.kind === "claude" && !a.hidden) ?? [];
 
@@ -178,7 +179,9 @@ export function openSettings() {
 export function startRename(kind: "ws" | "tab", id: string) {
   if (kind === "ws") {
     app.place.sidebarHidden = false;
-    fold(findWs(id)?.peer ?? "self", false);
+    const peer = findWs(id)?.peer;
+    fold(peer ?? "self", false);
+    if (underDesktop(listedWorkspaces(), id)) fold(desktopSession(peer).id, false);
   }
   else {
     const place = placeOf(app.host, id);

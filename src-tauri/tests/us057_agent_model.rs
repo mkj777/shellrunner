@@ -229,6 +229,80 @@ async fn an_agent_is_closed_only_at_once_when_the_user_said_so() {
     assert_eq!(h.claude_calls().len(), calls, "closing woke it");
 }
 
+#[tokio::test]
+async fn an_opened_agent_stays_with_its_session_over_names_and_restarts() {
+    let mut h = Host::dirs();
+    h.claude_account(".claude");
+    h.fake_claude();
+    h.run();
+    let mut c = h.connect().await;
+    c.request("setup.consent", json!({"allowTools": false}))
+        .await
+        .unwrap();
+    let (lead, a) = workspace(&h, &mut c).await;
+    type_line(&mut c, &a, "claude").await;
+    expect_text(&mut c, &a, "FAKE CLAUDE READY").await;
+    until(&mut c, "known", |s| s["tabs"][&a]["agent"] == "claude").await;
+    let (own, _) = workspace(&h, &mut c).await;
+    let out = h.tool(&a, "start_agent", json!({"task": "x", "folder": h.work()}));
+    let new: Value = serde_json::from_str(&out).unwrap_or_else(|_| panic!("{out}"));
+    let id = new["id"].as_str().unwrap().to_string();
+    let s = until(&mut c, "the opened agent", |s| {
+        s["tabs"][&id]["agent"] == "claude"
+    })
+    .await;
+    let opened = s["workspaces"][1]["id"].as_str().unwrap().to_string();
+    assert_eq!(ws(&s, &opened)["parent"], lead.as_str());
+    assert!(ws(&s, &opened)["starter"].is_null());
+
+    for workspace in [&lead, &own, &opened] {
+        c.request(
+            "workspace.rename",
+            json!({"workspace": workspace, "name": "same"}),
+        )
+        .await
+        .unwrap();
+    }
+    c.request("workspace.move", json!({"workspace": lead, "before": null}))
+        .await
+        .unwrap();
+    let as_expected = |s: &Value| {
+        let order: Vec<&str> = s["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|w| w["id"].as_str())
+            .collect();
+        assert_eq!(order, [&own, &lead, &opened]);
+        assert_eq!(ws(s, &opened)["parent"], lead.as_str());
+        assert_eq!(ws(s, &opened)["startedBy"], "same");
+        assert!(ws(s, &own)["parent"].is_null() && ws(s, &lead)["parent"].is_null());
+    };
+    as_expected(&state(&mut c).await);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+
+    h.kill();
+    let file = h.data().join("state-dev").join("layout.json");
+    let mut layout: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let old = layout.as_object_mut().unwrap();
+    assert_eq!(old.remove("starters_recalled"), Some(json!(true)));
+    for w in layout["workspaces"].as_array_mut().unwrap() {
+        w.as_object_mut().unwrap().remove("starter");
+    }
+    std::fs::write(&file, layout.to_string()).unwrap();
+    h.run();
+    let mut c = h.connect().await;
+    as_expected(&state(&mut c).await);
+
+    c.request("workspace.close", json!({"workspace": lead, "force": true}))
+        .await
+        .unwrap();
+    let s = state(&mut c).await;
+    assert_eq!(s["workspaces"].as_array().unwrap().len(), 2);
+    assert!(ws(&s, &opened)["parent"].is_null());
+    assert!(ws(&s, &opened)["startedBy"].is_string());
+}
+
 fn started_with(h: &Host, before: usize) -> Vec<String> {
     for _ in 0..80 {
         let calls = h.claude_calls();

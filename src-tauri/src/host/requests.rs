@@ -26,7 +26,7 @@ const TYPING: [&str; 2] = ["term.input", "term.send"];
 const USER: [&str; 3] = ["calls.decide", "group.invite", "group.join"];
 
 /// What a paired phone may do.
-const REMOTE: [&str; 39] = [
+const REMOTE: [&str; 40] = [
     "hello",
     "state",
     "term.attach",
@@ -53,6 +53,7 @@ const REMOTE: [&str; 39] = [
     "sync.get",
     "sync.put",
     "group.sync",
+    "limits.sync",
     "group.invite",
     "group.leave",
     "peer.agents",
@@ -125,6 +126,9 @@ impl Core {
         }
         if remote && greeted && method == "group.sync" {
             return self.group_sync(client, message);
+        }
+        if remote && greeted && method == "limits.sync" {
+            return self.offer_limits(client, message);
         }
         if remote && greeted && ["sync.list", "sync.get", "sync.put"].contains(&method.as_str()) {
             if let Err(error) = self.offer_sync(client, message.clone()) {
@@ -313,7 +317,6 @@ impl Core {
                     "busy": term.is_some_and(|x| x.busy()),
                     "waiting": term.is_some_and(|x| x.waiting),
                     "account": t.account,
-                    "taskId": self.task_tab(id).map(|t| t.id.as_str()),
                     "switching": term.and_then(|x| x.handover.as_ref()?.switching_to()).map(|a| self.settings.name_of(a)),
                     "closeAsked": self.close_asked.get(id).map(|(at, _)| at),
                     "closeWith": self.close_batch(id),
@@ -324,6 +327,7 @@ impl Core {
                 (id.clone(), state)
             })
             .collect();
+        let parents = self.layout.parents();
         let workspaces: Vec<Value> = self
             .layout
             .workspaces
@@ -331,9 +335,12 @@ impl Core {
             .map(|w| {
                 let mine = self.layout.tabs_of(&w.id);
                 let terms = || mine.iter().filter_map(|t| self.terms.get(t));
+                let waits = |t: &&String| {
+                    self.terms.get(*t).is_some_and(|t| t.waiting) || self.asks_user(t)
+                };
                 let mut v = serde_json::to_value(w).unwrap_or_default();
                 v["name"] = json!(self.layout.workspace_name(w, &self.home));
-                v["waiting"] = json!(terms().filter(|t| t.waiting).count());
+                v["waiting"] = json!(mine.iter().filter(waits).count());
                 v["busy"] = json!(terms().any(|t| t.busy()));
                 let mut repos: Vec<String> = Vec::new();
                 for tab in mine.iter().filter_map(|t| self.layout.tabs.get(t)) {
@@ -344,13 +351,21 @@ impl Core {
                     }
                 }
                 v["repos"] = json!(repos);
-                v["startedBy"] =
-                    json!(mine
-                        .iter()
-                        .find_map(|t| self.layout.tabs.get(t)?.started_by.clone()));
-                v["task"] = json!(mine
-                    .iter()
-                    .find_map(|t| self.task_tab(t).map(|t| t.id.clone())));
+                if let Some(v) = v.as_object_mut() {
+                    v.remove("starter");
+                }
+                let parent = parents.get(&w.id);
+                v["parent"] = json!(parent);
+                v["startedBy"] = json!(parent
+                    .and_then(|p| self.layout.workspace(p))
+                    .map(|p| self.layout.workspace_name(p, &self.home))
+                    .or_else(|| mine.iter().find_map(|t| self
+                        .layout
+                        .tabs
+                        .get(t)?
+                        .started_by
+                        .clone())));
+                v["desktop"] = json!(w.by_desktop_app());
                 v["used"] = json!(mine
                     .iter()
                     .filter_map(|t| self.layout.tabs.get(t)?.used)
@@ -400,7 +415,6 @@ impl Core {
                 "cpuLimit": self.cpu_limit(),
                 "cpuAll": crate::cpu::threads(),
             },
-            "tasks": self.tasks_state(),
             "calls": self.calls_state(),
             "home": self.home,
         })
@@ -672,8 +686,8 @@ impl Core {
                 ok
             }
             "workspace.move" => {
-                let to = p["to"].as_u64().unwrap_or(0) as usize;
-                self.layout.move_workspace(text(p, "workspace")?, to)?;
+                self.layout
+                    .move_workspace(text(p, "workspace")?, p["before"].as_str())?;
                 self.changed();
                 ok
             }
@@ -1003,7 +1017,7 @@ impl Core {
             "account.add" => self.add_account(p),
             "account.set" => self.set_account(p),
             "usage.refresh" => {
-                self.after_turn(text(p, "account")?);
+                self.refresh_usage(text(p, "account")?);
                 ok
             }
             "settings.set" => {

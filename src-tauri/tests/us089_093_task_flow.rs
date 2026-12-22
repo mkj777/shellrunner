@@ -51,7 +51,7 @@ fn finish(h: &Host, tab: &str, summary: &str, verified: &str) -> String {
 }
 
 #[tokio::test]
-async fn a_finished_agent_closes_its_merged_worktree_goes_and_its_conversation_stays() {
+async fn a_finished_agent_closes_and_its_merged_worktree_goes() {
     let (h, mut c, repo) = host().await;
     let (_, mine) = workspace(&h, &mut c).await;
     heard(&h, "start_task", task("Snooze", &repo));
@@ -69,20 +69,6 @@ async fn a_finished_agent_closes_its_merged_worktree_goes_and_its_conversation_s
     assert!(!git(&repo, &["branch", "--list", "task/snooze-t1"]).is_empty());
     task_until(&mut c, "Snooze", "closed", |t| t["closed"] == true).await;
     assert!(state(&mut c).await["tabs"].get(&mine).is_some());
-
-    let opened = c
-        .request("tasks.open", json!({"task": "Snooze"}))
-        .await
-        .unwrap();
-    let again = opened["tab"].as_str().unwrap().to_string();
-    idle(&mut c, &again).await;
-    let calls = h.claude_calls();
-    let resumed = calls.iter().rfind(|c| c["pane"] == again.as_str()).unwrap();
-    assert!(
-        resumed["args"].to_string().contains("--resume"),
-        "{resumed}"
-    );
-    assert!(worktree.is_dir());
 
     heard(&h, "start_task", task("Half done", &repo));
     let (tab, t) = agent_of(&mut c, "Half done").await;

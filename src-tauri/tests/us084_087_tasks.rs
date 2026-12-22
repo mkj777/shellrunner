@@ -192,7 +192,8 @@ async fn an_agent_hands_in_with_its_pull_request_or_asks() {
     git(&worktree, &["commit", "-q", "-m", "snooze"]);
     std::fs::write(
         h.bin().join("gh-pr.json"),
-        json!([{"number": 7, "url": "https://github.com/o/app/pull/7"}]).to_string(),
+        json!([{"number": 7, "url": "https://github.com/o/app/pull/7", "state": "OPEN"}])
+            .to_string(),
     )
     .unwrap();
     let said = finish("Mails can be snoozed.");

@@ -135,6 +135,9 @@ impl Core {
                 found = true;
             }
         }
+        found |= self
+            .layout
+            .recall_starters(|tab| self.bus.pane(tab)?.starter);
         if found {
             self.changed();
         }

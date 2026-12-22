@@ -40,8 +40,12 @@ impl Host {
     }
 
     pub fn env(mut self, name: &str, value: &str) -> Host {
-        self.envs.push((name.into(), value.into()));
+        self.set_env(name, value);
         self
+    }
+
+    pub fn set_env(&mut self, name: &str, value: &str) {
+        self.envs.push((name.into(), value.into()));
     }
 
     pub fn start() -> Host {

@@ -1,4 +1,5 @@
 use serde_json::{json, Value};
+use std::collections::HashSet;
 
 use super::group::{LEFT, REMOVED};
 use super::{state_file, Core, Msg};
@@ -33,6 +34,8 @@ pub struct Peer {
     online: bool,
     error: Option<String>,
     state: Value,
+    /// The logins it shares limits for.
+    shares: HashSet<String>,
 }
 
 impl Peer {
@@ -145,6 +148,7 @@ impl Core {
                 online: false,
                 error: None,
                 state: Value::Null,
+                shares: HashSet::new(),
             },
         );
         self.peers_dirty = true;
@@ -209,6 +213,19 @@ impl Core {
             .collect()
     }
 
+    pub(super) fn set_shares(&mut self, id: &str, shares: HashSet<String>) {
+        if let Some(peer) = self.peers.get_mut(id) {
+            peer.shares = shares;
+        }
+    }
+
+    /// The computers that are online and share the limits of a login.
+    pub(super) fn links_sharing(&self, owner: &str) -> Vec<(String, Handle)> {
+        let mut links = self.online_links();
+        links.retain(|(id, _)| self.peers.get(id).is_some_and(|p| p.shares.contains(owner)));
+        links
+    }
+
     fn drop_attachments(&mut self, peer: &str) {
         let prefix = here(peer, "");
         for c in self.clients.values_mut() {
@@ -260,7 +277,8 @@ impl Core {
                 let link = peer.handle.clone();
                 self.seen_member(id);
                 self.peers_dirty = true;
-                self.send_roster(link);
+                self.send_roster(link.clone());
+                self.sync_limits(vec![(id.to_string(), link)]);
                 if self.announced.remove(id) {
                     let data = json!({"peer": id, "name": self.member_name(id)});
                     self.tell_windows("linked", data);
@@ -281,6 +299,7 @@ impl Core {
                 peer.online = false;
                 peer.error = Some(why);
                 peer.state = Value::Null;
+                peer.shares.clear();
                 self.drop_attachments(id);
                 if was_online {
                     self.seen_member(id);
@@ -361,6 +380,7 @@ impl Core {
                 .unwrap_or_default();
             for w in &mut workspaces {
                 rename(&mut w["id"], id);
+                rename(&mut w["parent"], id);
                 rename_node(&mut w["root"], id);
             }
             if let Some(tabs) = peer.state["tabs"].as_object() {

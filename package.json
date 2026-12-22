@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
+    "shots": "node scripts/shots/shots.mjs",
     "e2e": "cargo build --manifest-path src-tauri/Cargo.toml && playwright test --grep-invert @extended",
     "e2e:full": "cargo build --manifest-path src-tauri/Cargo.toml && playwright test",
     "tauri": "node scripts/tauri.mjs"

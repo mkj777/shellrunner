@@ -64,7 +64,6 @@ export interface Tab {
   sleepAsked?: number | null;
   /** The workspace of the agent that started it. */
   startedBy?: string | null;
-  task?: string | null;
   size: [number, number] | null;
   /** The other computer it runs on; none for this one. */
   peer?: string;
@@ -88,30 +87,13 @@ export interface Workspace {
   repos?: string[];
   /** When someone or an agent last worked in it, in seconds. */
   used?: number | null;
-  /** The workspace of the agent that started it, if an agent did. */
+  /** The name of the workspace of the agent that started it, if an agent did. */
   startedBy?: string | null;
+  /** The id of that workspace while it is open; it is on the same computer. */
+  parent?: string | null;
   peer?: string;
-  /** The task whose agent runs in it; such a workspace is not listed with the others. */
-  task?: string | null;
-}
-
-export interface TaskRow {
-  id: string;
-  title: string;
-  project: string;
-  /** `checking` only from computers with an earlier version. */
-  state: "working" | "checking" | "needs you" | "done" | "stopped";
-  model: string;
-  effort: string | null;
-  question: { text: string; options: string[]; kind: string } | null;
-  result: { summary: string; decided: string; verified: string } | null;
-  link: string | null;
-  /** The terminal of its agent while there is one. */
-  tab: string | null;
-  conversation: boolean;
-  note: string | null;
-  error: string | null;
-  changed: number;
+  /** Whether the Claude desktop app started its agent; it stands under "Desktop Session". */
+  desktop?: boolean;
 }
 
 export interface Peer {
@@ -195,7 +177,6 @@ export interface State {
   forecast: Forecast | null;
   remote: { enabled: boolean; address: string | null; error: string | null };
   settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; leanMcp: boolean; sharedMcp: string[]; mainAccount: string; reserve: number; cpuLimit: number | null; cpuAll: number };
-  tasks: TaskRow[];
   calls?: HeldCall[];
   home: string;
   /** The name of this computer. */
