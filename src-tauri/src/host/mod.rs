@@ -14,6 +14,7 @@ mod inbox;
 mod others;
 mod peers;
 mod pull_requests;
+mod reconnect;
 pub(crate) use peers::system_name;
 mod remote;
 mod reports;
@@ -247,6 +248,8 @@ pub struct Core {
     /// The terminals the keeper held when the host started.
     held: HashMap<String, bool>,
     keeper_error: Option<String>,
+    /// When to try next to reach the keeper after the connection broke.
+    reconnect_at: f64,
     /// The screens the last host left.
     screens: HashMap<String, handoff::Saved>,
     /// Agents that are not running; they are resumed when somebody needs them.
@@ -317,6 +320,7 @@ impl Core {
             sent: HashMap::new(),
             held: HashMap::new(),
             keeper_error: None,
+            reconnect_at: 0.0,
             screens: handoff::take(),
             asleep: HashSet::new(),
             held_events: Vec::new(),
@@ -330,8 +334,8 @@ impl Core {
         self.forget_chef();
         self.bus.clean(Duration::from_secs(3 * 86_400));
         self.bus.clear_passes();
-        match crate::keeper::connect(&self.runtime) {
-            Ok(_) => self.held = crate::keeper::held().into_iter().collect(),
+        match crate::keeper::connect(&self.runtime).and_then(|_| crate::keeper::held()) {
+            Ok(held) => self.held = held,
             Err(e) => self.keeper_error = Some(e),
         }
         let tabs: Vec<(String, Tab)> = self
@@ -459,8 +463,6 @@ impl Core {
         } else {
             Vec::new()
         };
-        let events = self.tx.clone();
-        let name = id.to_string();
         let spawned = Pty::spawn(
             &Spawn {
                 cwd: &cwd,
@@ -471,12 +473,7 @@ impl Core {
                 bus: &self.bus.dir,
                 env: &lean,
             },
-            move |event| {
-                let _ = events.send(Msg::Pty {
-                    tab: name.clone(),
-                    event,
-                });
-            },
+            self.listener(id),
         );
         match spawned {
             Ok(pty) => {
@@ -494,16 +491,20 @@ impl Core {
         self.state_dirty = true;
     }
 
-    /// Takes over a terminal that kept running while the host was away.
-    fn adopt_term(&mut self, id: &str) -> bool {
-        let events = self.tx.clone();
-        let name = id.to_string();
-        let Ok((pty, held)) = Pty::adopt(id, move |event| {
+    /// Hands what a terminal does to the core.
+    fn listener(&self, id: &str) -> impl Fn(PtyEvent) + Send + Sync + 'static {
+        let (events, tab) = (self.tx.clone(), id.to_string());
+        move |event| {
             let _ = events.send(Msg::Pty {
-                tab: name.clone(),
+                tab: tab.clone(),
                 event,
             });
-        }) else {
+        }
+    }
+
+    /// Takes over a terminal that kept running while the host was away.
+    fn adopt_term(&mut self, id: &str) -> bool {
+        let Ok((pty, held)) = Pty::adopt(id, self.listener(id)) else {
             return false;
         };
         if !held.alive {
@@ -531,6 +532,16 @@ impl Core {
         term.pty = Some(pty);
         let full_screen = term.screen.alternate();
         self.terms.insert(id.to_string(), term);
+        self.replayed(id, signals);
+        if full_screen {
+            self.nudge(id, held.cols, held.rows);
+        }
+        self.state_dirty = true;
+        true
+    }
+
+    /// Takes from replayed output only what still holds: folder, title and progress.
+    fn replayed(&mut self, id: &str, signals: Vec<Signal>) {
         for signal in signals {
             if matches!(
                 signal,
@@ -539,11 +550,6 @@ impl Core {
                 self.signal(id, signal);
             }
         }
-        if full_screen {
-            self.nudge(id, held.cols, held.rows);
-        }
-        self.state_dirty = true;
-        true
     }
 
     /// Makes a full-screen program draw itself again by resizing its terminal one row and back.
@@ -1109,6 +1115,7 @@ impl Core {
         if self.stop_at.is_some_and(|at| Instant::now() >= at) {
             self.stop = true;
         }
+        self.watch_keeper(now);
         let tabs: Vec<String> = self.terms.keys().cloned().collect();
         for tab in &tabs {
             self.type_queued(tab, now);

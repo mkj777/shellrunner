@@ -21,6 +21,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | --- | --- |
 | `repo.rs` | The GitHub repository of a folder, from its git config. |
 | `host/mod.rs` | The host's core: one thread owns all state and handles requests, terminal output and a 100 ms tick. |
+| `host/reconnect.rs` | Takes the terminals back after the connection to the keeper broke. |
 | `host/server.rs` | Named pipe that only the same Windows user may open and that rejects remote clients; Unix socket with mode 600. A second host on the same data folder exits. |
 | `host/chats.rs` | The conversation a client reads, pushed when it changes. |
 | `host/requests.rs` | The methods of the protocol and what another device of the group may call. |
@@ -96,6 +97,9 @@ the settings show them under General, Advanced, where the keeper's button "Resta
 saves what its screens show (`state/screens.json`, deleted when read); the next one starts from that
 and adds only the keeper's output that came after. Without it (the host crashed) the kept output is
 replayed at the last size.
+When the connection to the keeper breaks, the host says nothing about the terminals: it connects again (`host/reconnect.rs`),
+takes back those the keeper still holds and adds the output it missed. If the keeper itself is gone, the shells are too:
+agents go to sleep and other terminals get a new shell. Only an end the keeper reports for a shell closes its tab.
 
 **CPU limit** (`cpu.rs`): the host gives every shell the limit right after the keeper started it, and
 what runs in the terminal inherits it. The keeper has no part in it and is not limited itself, so terminal output
@@ -106,6 +110,8 @@ descendants of the shells and through a job object that every shell is put into,
 the parent of a process is often gone (Git Bash does that with each script). The job itself limits nothing: a
 limit of the job would overrule what a project set for itself, and it lets processes break away, so no start
 fails because of it. The keeper is given a handle on the job, so the next host finds it by its name.
+A shell is always the first process in it: Windows puts an empty job below the job its first process is already in, for good,
+and Claude Code keeps its children in a job that ends everything in it, also in the jobs below, once Claude Code ends.
 A process with fewer threads or an idle priority of its own keeps them. Window and host free
 themselves at start, as they inherit the limit when they are started in a terminal; shellrunner's own processes
 there are left out. On a computer with more than 64 threads the limit counts within one processor group.

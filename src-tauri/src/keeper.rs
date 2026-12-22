@@ -402,12 +402,7 @@ async fn reader(link: Arc<Link>, mut read: tokio::io::ReadHalf<Box<dyn crate::pr
             Frame::Json(_) => {}
         }
     }
-    link.alive.store(false, Ordering::Relaxed);
-    lock(&link.waiting).clear();
-    let sinks: Vec<Sink> = lock(&link.sinks).values().cloned().collect();
-    for sink in sinks {
-        sink(PtyEvent::Exit(None));
-    }
+    link.lost();
 }
 
 async fn open_link(handle: &tokio::runtime::Handle, start: bool) -> Result<Arc<Link>, String> {
@@ -435,9 +430,13 @@ async fn open_link(handle: &tokio::runtime::Handle, start: bool) -> Result<Arc<L
         alive: AtomicBool::new(true),
         reader: Mutex::new(None),
     });
+    let written = Arc::downgrade(&link);
     handle.spawn(async move {
         while let Some(frame) = queued.recv().await {
             if write_frame(&mut write, &frame).await.is_err() {
+                if let Some(link) = written.upgrade() {
+                    link.close();
+                }
                 break;
             }
         }
@@ -449,10 +448,16 @@ async fn open_link(handle: &tokio::runtime::Handle, start: bool) -> Result<Arc<L
 impl Link {
     /// Closes the connection once the last reference is gone.
     fn close(&self) {
-        self.alive.store(false, Ordering::Relaxed);
         if let Some(task) = lock(&self.reader).take() {
             task.abort();
         }
+        self.lost();
+    }
+
+    /// Nothing comes from the keeper any more. That says nothing about its terminals.
+    fn lost(&self) {
+        self.alive.store(false, Ordering::Relaxed);
+        lock(&self.waiting).clear();
     }
 }
 
@@ -545,6 +550,8 @@ pub struct Adopted {
     pub cols: u16,
     pub rows: u16,
     pub alive: bool,
+    /// How its shell ended, if it did.
+    pub code: Option<u32>,
 }
 
 /// The shell of a terminal, held by the keeper.
@@ -604,6 +611,7 @@ impl Pty {
             cols: held["cols"].as_u64().unwrap_or(80) as u16,
             rows: held["rows"].as_u64().unwrap_or(24) as u16,
             alive: held["alive"] == json!(true),
+            code: held["code"].as_u64().map(|c| c as u32),
         };
         let pty = Pty {
             tab: tab.to_string(),
@@ -611,6 +619,11 @@ impl Pty {
             pid: held["pid"].as_u64().map(|p| p as u32),
         };
         Ok((pty, adopted))
+    }
+
+    /// Whether the connection to the keeper broke since; the shell may still run.
+    pub fn lost(&self) -> bool {
+        !self.link.alive.load(Ordering::Relaxed)
     }
 
     pub fn write(&self, data: &[u8]) {
@@ -634,13 +647,11 @@ impl Pty {
     }
 }
 
-/// The terminals the keeper holds: tab, shell pid and whether it still runs.
-pub fn held() -> Vec<(String, bool)> {
-    status()
-        .ok()
-        .and_then(|s| s["terminals"].as_array().cloned())
-        .unwrap_or_default()
-        .iter()
+/// The terminals the keeper holds: tab and whether its shell still runs.
+pub fn held() -> Result<HashMap<String, bool>, String> {
+    let status = status()?;
+    let terminals = status["terminals"].as_array().into_iter().flatten();
+    Ok(terminals
         .filter_map(|t| Some((t["tab"].as_str()?.to_string(), t["alive"] == json!(true))))
-        .collect()
+        .collect())
 }

@@ -47,8 +47,12 @@ export function shortcutFor(e: KeyboardEvent): (() => void) | null {
       arrowup: () => cycleWorkspace(-1),
       arrowdown: () => cycleWorkspace(1),
     };
+    // A held key moves on through the workspaces, but closes or opens only one thing.
+    if (map[k] && e.repeat && !k.startsWith("arrow")) return () => {};
     return map[k] ?? null;
   }
+  // Taken here, a held ⌘W does not reach the menu item that closes a tab.
+  if (isMac && k === "w" && e.repeat) return () => {};
   if (k === ",") return () => openSettings();
   if (/^[1-9]$/.test(e.key)) {
     const ws = listedWorkspaces()[Number(e.key) - 1];
