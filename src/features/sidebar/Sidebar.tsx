@@ -114,7 +114,7 @@ function Row({ active, short, className, children, ...props }: { active?: boolea
       {...props}
       tabIndex={0}
       data-active={active || undefined}
-      className={cn(ROW, short ? "min-h-control text-sm" : "min-h-9", "focus-ring", active ? "cursor-bar bg-selected font-medium" : "hover:bg-hover", className)}
+      className={cn(ROW, short ? "min-h-control-sm text-xs" : "min-h-9", "focus-ring", active ? "cursor-bar bg-selected font-medium" : "hover:bg-hover", className)}
       onKeyDown={(e) => {
         if (e.key !== "Enter" || e.target !== e.currentTarget) return;
         e.preventDefault();
@@ -257,7 +257,7 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
 }
 
 /** Deeper levels stay at the last indent, so names keep their room. */
-const INDENT = [0, 24, 38, 52];
+const INDENT = [0, 10, 22, 34];
 const indent = (level: number) => INDENT[Math.min(level, INDENT.length - 1)];
 
 /** A workspace another session opened: one short line under that session. */
@@ -287,7 +287,7 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
         className={cn(!active && "text-ink-secondary", stale && STALE, ws.busy && HOLDS_SWEEP)}
       >
         {ws.busy && <Sweep />}
-        <Name ws={ws} className="text-sm">
+        <Name ws={ws} className="text-xs">
           <span data-ws-name className="min-w-0 flex-1 truncate">
             {ws.name}
           </span>
@@ -321,7 +321,7 @@ function Families({ list, session, level = 0, drop, onDrop }: { list: Family[]; 
             <div data-family={ws.id} data-first={ws.pinned || undefined}>
               {session ? <OpenedRow ws={ws} session={session} level={level} onDrag={onDrag} /> : <WorkspaceRow ws={ws} onDrag={onDrag} />}
               {opened.length > 0 && (
-                <div role="group" aria-label={`Started by ${ws.name}`} className={session ? undefined : "pb-1.5"}>
+                <div role="group" aria-label={`Started by ${ws.name}`} className="bg-canvas">
                   <Families list={opened} session={ws} level={level + 1} drop={drop} onDrop={onDrop} />
                 </div>
               )}
@@ -355,7 +355,7 @@ function DesktopSession({ peer, list, drop, onDrop }: { peer?: string; list: Fam
         </button>
       </Tip>
       {!folded && (
-        <div role="group" aria-label={`Started by ${session.name}`} className="pb-1.5">
+        <div role="group" aria-label={`Started by ${session.name}`} className="bg-canvas">
           <Families list={list} session={session} level={1} drop={drop} onDrop={onDrop} />
         </div>
       )}
