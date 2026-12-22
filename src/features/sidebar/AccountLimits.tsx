@@ -125,7 +125,7 @@ function Installed({ clis }: { clis: Cli[] }) {
   return (
     <div className={cn("grid transition-[grid-template-rows,visibility] duration-200 motion-reduce:transition-none", SHUT)}>
       <div className="min-h-0 overflow-hidden">
-        <div data-clis className="flex items-start gap-2 border-t border-line px-3 py-2">
+        <div data-clis className="flex items-center gap-2 border-t border-line px-3 py-2">
           <span className="flex-1 shrink-0 text-xs text-ink-muted">Installed</span>
           <div className="flex min-w-0 flex-wrap justify-end gap-2">
             {clis.map(({ kind, version }) => {
@@ -133,7 +133,7 @@ function Installed({ clis }: { clis: Cli[] }) {
               return (
                 <Tip key={kind} label={name}>
                   <span tabIndex={0} role="img" aria-label={name} data-cli={kind} className="inline-flex rounded-xs focus-ring">
-                    <ProviderIcon provider={kind} size={14} className="brightness-0 invert" />
+                    <ProviderIcon provider={kind} size={12} className="brightness-0 invert" />
                   </span>
                 </Tip>
               );
