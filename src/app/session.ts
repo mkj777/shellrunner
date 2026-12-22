@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { withPeerWorkspaces } from "../domain/layout";
 import { quitQuestion, restartEverythingText, type HostInfo } from "../domain/lifecycle";
+import { isOutdated } from "../domain/settings";
 import type { SetupStatus, State } from "../domain/types";
 import { call, connect, hostEnded, PROTOCOL } from "../infra/host";
 import { isMac } from "../infra/platform";
@@ -99,34 +100,23 @@ async function reconnect() {
   }
 }
 
-/** Connects, replacing a session host of another version if the user agrees. */
+/** Connects, replacing a session host of another version. */
 async function connectHost(): Promise<boolean> {
-  let version: string;
+  let version = "";
   try {
     version = (await link()).version;
   } catch (e) {
-    const outdated = String(e).includes("update");
-    const retry = await ask(
-      outdated ? "Restart the background process?" : "No connection",
-      outdated ? "It is from another version of shellrunner. Restarting ends running terminals; agent sessions are resumed." : String(e),
-      outdated ? "Restart" : "Try again",
-    );
-    if (!retry) return false;
-    if (outdated) {
-      reconnecting = true;
-      await restartHost();
-      reconnecting = false;
-    }
-    return connectHost();
+    if (!String(e).includes("update")) return (await ask("No connection", String(e), "Try again")) && connectHost();
   }
   const own = await invoke<string>("host_version").catch(() => version);
-  if (version !== own && !restarted && (await keepsTerminals(version))) {
+  if (version !== own && !restarted && (await mayReplaceHost())) {
     restarted = true;
     reconnecting = true;
     await restartHost();
     reconnecting = false;
     return connectHost();
   }
+  if (!version) return false;
   await offerKeeperRestart();
   await load();
   return true;
@@ -134,18 +124,17 @@ async function connectHost(): Promise<boolean> {
 
 let restarted = false;
 
-/** Whether restarting the running host leaves the terminals running; asks first if it would end them. */
-async function keepsTerminals(version: string): Promise<boolean> {
+/** A host that knows no terminal keeper holds the terminals itself, so only then the user decides. */
+async function mayReplaceHost(): Promise<boolean> {
   if (await call("background.status").then(() => true, () => false)) return true;
   const { agents } = await call<{ agents: string[] }>("host.info").catch(() => ({ agents: [] as string[] }));
-  const list = agents.length ? ` Running agents, which are resumed afterwards: ${agents.join(", ")}.` : "";
-  return ask("Restart the background process?", `It still runs version ${version}. Restarting ends running programs.${list}`, "Restart", "Later");
+  const list = agents.length ? ` Agents that were open are resumed: ${agents.join(", ")}.` : "";
+  return ask("Restart everything?", `What runs in the background is from another version. Every terminal ends.${list}`, "Restart everything", "Later");
 }
 
 /** The terminal keeper of another version cannot be replaced without ending terminals, so only then the user decides. */
 async function offerKeeperRestart() {
-  const status = await call<{ error: string | null }>("background.status").catch(() => null);
-  if (!status?.error?.includes("another version")) return;
+  if (!isOutdated(await call<{ error: string | null }>("background.status").catch(() => null))) return;
   const text = `The terminal keeper is from another version. ${restartEverythingText(await hostInfo())}`;
   if (await ask("Restart everything?", text, "Restart everything", "Later")) await endAndRestart();
 }
@@ -205,6 +194,20 @@ export async function quitShellrunner() {
     await quitNow();
   } finally {
     quitting = false;
+  }
+}
+
+/** Starts the window and the session host again, both from the installed version; the keeper goes on with the terminals. */
+export async function restartWindow() {
+  showAfterRestart(true);
+  reconnecting = true;
+  try {
+    await restartHost();
+    await invoke("restart_app");
+  } catch (e) {
+    showAfterRestart(false);
+    resumeAfterFailedEnd();
+    throw e;
   }
 }
 

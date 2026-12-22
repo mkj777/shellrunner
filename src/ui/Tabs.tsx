@@ -10,7 +10,7 @@ export type TabSection = { id: string; name: string; icon: IconNode; warns?: boo
 export function SideTabs({ sections, firstTab }: { sections: TabSection[]; firstTab?: RefObject<HTMLElement | null> }) {
   return (
     <Tabs.Root defaultValue={sections[0].id} orientation="vertical" className="flex min-h-0 flex-1">
-      <Tabs.List activateOnFocus className="flex w-37 shrink-0 flex-col border-r border-line py-2">
+      <Tabs.List activateOnFocus className="flex w-54 shrink-0 flex-col border-r border-line py-2">
         {sections.map((s, i) => (
           <Tabs.Tab
             key={s.id}
@@ -19,7 +19,7 @@ export function SideTabs({ sections, firstTab }: { sections: TabSection[]; first
             className="flex h-8 shrink-0 items-center gap-2.5 pr-3 pl-4 text-left text-ink-muted outline-none hover:bg-hover hover:text-ink focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent data-active:cursor-bar data-active:bg-selected data-active:text-ink"
           >
             <Icon node={s.icon} size={15} />
-            <span className="flex-1">{s.name}</span>
+            <span className="flex-1 whitespace-nowrap">{s.name}</span>
             {s.warns && <WarningDot />}
           </Tabs.Tab>
         ))}

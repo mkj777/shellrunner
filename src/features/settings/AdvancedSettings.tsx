@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { restartEverything } from "../../app/session";
+import { restartEverything, restartWindow } from "../../app/session";
 import { showError, useApp } from "../../app/store";
+import { installNow } from "../../app/updates";
 import { when } from "../../domain/limits";
-import { keeperProblem } from "../../domain/settings";
+import { isOutdated, keeperProblem } from "../../domain/settings";
 import type { BackgroundStatus } from "../../domain/types";
 import { call } from "../../infra/host";
 import { Button } from "../../ui/Button";
@@ -15,30 +16,34 @@ const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 function BackgroundRows({ status }: { status: BackgroundStatus }) {
   const [busy, setBusy] = useState(false);
   const { host, keeper } = status;
-  const restart = async () => {
+  const { ready } = useApp().update;
+  const restart = () => {
     setBusy(true);
-    await call("background.restart_host").catch(failed);
-    setTimeout(() => setBusy(false), 2500);
+    restartWindow()
+      .catch(failed)
+      .finally(() => setBusy(false));
   };
   const problem = keeperProblem(status);
   return (
     <div data-background className="divide-y divide-line">
       <SettingRow
-        title="Session host"
-        info="Restarting it keeps every terminal and agent running."
+        title="shellrunner"
+        info="Restart window starts the window and what runs behind it again, in the newest version. Every terminal and agent keeps running."
         value={`${host.version} \u00b7 pid ${host.pid} \u00b7 since ${when(host.since)}${host.stays ? ` \u00b7 stays because ${host.stays}` : ""}`}
       >
-        <Button size="sm" disabled={busy} onClick={restart}>
-          Restart
-        </Button>
+        {!isOutdated(status) && (
+          <Button size="sm" disabled={busy} onClick={ready ? installNow : restart}>
+            Restart window
+          </Button>
+        )}
       </SettingRow>
       <SettingRow
         title="Terminal keeper"
-        info="Holds the terminals while the session host restarts."
+        info="Holds the terminals, so it stays when the window restarts and can be older. Restart everything replaces it too: terminals end, agents are resumed."
         value={!problem && `${keeper?.version} \u00b7 pid ${keeper?.pid} \u00b7 ${count(keeper?.terminals?.length ?? 0, "terminal")}, ${count(host.agents, "agent")}`}
         warning={problem}
       >
-        <Button size="sm" onClick={restartEverything}>
+        <Button size="sm" disabled={busy} onClick={ready ? installNow : restartEverything}>
           Restart everything
         </Button>
       </SettingRow>
@@ -69,7 +74,7 @@ function McpRows() {
   );
 }
 
-/** What is technical and rarely needed: the background processes and the MCP servers. */
+/** What is technical and rarely needed: the two restarts and the MCP servers. */
 export const AdvancedSettings = ({ background }: { background: BackgroundStatus | null }) => (
   <div className="divide-y divide-line">
     {background && <BackgroundRows status={background} />}

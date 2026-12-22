@@ -225,6 +225,8 @@ export interface SetupStatus {
 }
 
 export interface BackgroundStatus {
+  /** Why the terminal keeper cannot be used. */
+  error: string | null;
   host: { version: string; pid: number; since: number; terminals: number; agents: number; stays: string | null };
   keeper: { version?: string; pid?: number; since?: number; terminals?: { tab: string; alive: boolean }[]; error?: string } | null;
 }
