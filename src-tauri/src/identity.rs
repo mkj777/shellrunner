@@ -60,6 +60,14 @@ pub fn greeting(server: &str, id: &str, nonce: &str) -> String {
     format!("shellrunner-hello\n{server}\n{id}\n{nonce}")
 }
 
+/// The name of a computer in at most `max` characters, with `…` at its end if it was cut.
+pub fn short_name(name: &str, max: usize) -> String {
+    if name.len() <= max {
+        return name.to_owned();
+    }
+    format!("{}…", &name[..max])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
