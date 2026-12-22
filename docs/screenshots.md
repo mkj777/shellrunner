@@ -49,5 +49,7 @@ export default function change(data) {
 In the page, `window.__state({ accounts: [...] })` sends a changed part of `state` as the host does, and
 `window.__sent` holds what the app sent to the host.
 
+The terminals are drawn without WebGL, because headless WebGL draws them at twice their size.
+
 Animations stand still, browser tabs stay empty (they are native windows of Tauri), and the window looks like
 the system it runs on. On macOS the three window buttons are missing, because the system draws them.

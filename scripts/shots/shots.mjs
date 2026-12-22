@@ -54,7 +54,6 @@ function checkout(ref, temp) {
 
 /** Runs in the page before the app: answers what the app asks Tauri and the session host. */
 function fakeTauri({ state, screens, answers }) {
-  // Headless WebGL draws the terminal at twice its size; without it xterm draws with plain elements.
   const getContext = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
     return kind.startsWith("webgl") ? null : getContext.call(this, kind, ...rest);

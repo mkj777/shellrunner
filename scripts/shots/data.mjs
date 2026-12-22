@@ -1,4 +1,4 @@
-// Made-up data only: the pictures end up in a public repository. Types: src/domain/types.ts
+// Types: src/domain/types.ts
 const now = Date.now() / 1000;
 const inHours = (h) => new Date(Date.now() + h * 3_600_000).toISOString();
 const APP = "example/example-app";
