@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, CornerDownRight, GitPullRequest, GitPullRequestDraft, Monitor, PanelLeft, Pin, Plus, Settings, X } from "lucide";
+import { ChevronDown, ChevronRight, CornerDownRight, GitPullRequest, GitPullRequestDraft, Monitor, Pin, Plus, Settings, X } from "lucide";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
@@ -15,7 +15,6 @@ import {
   request,
   reveal,
   startRename,
-  toggleSidebar,
 } from "../../app/commands";
 import { app, changed, keepPlace, useApp } from "../../app/store";
 import { installNow } from "../../app/updates";
@@ -533,7 +532,6 @@ function resize(e: React.PointerEvent<HTMLDivElement>) {
 
 export function Sidebar() {
   const { place } = useApp();
-  if (place.sidebarHidden) return null;
   return (
     <aside className="relative flex min-w-0 shrink-0 flex-col border-r border-line bg-chrome" style={{ width: place.sidebarWidth }}>
       {isMac && <div data-tauri-drag-region className="h-titlebar shrink-0 border-b border-line" />}
@@ -545,7 +543,6 @@ export function Sidebar() {
       <div data-sidebar-bar className="flex h-titlebar shrink-0 items-center gap-1 border-t border-line px-2">
         <IconButton label="Settings" icon={Settings} tipSide="top" onClick={() => openSettings()} />
         <SleepSwitch />
-        <IconButton label="Sidebar" icon={PanelLeft} tipSide="top" onClick={toggleSidebar} />
         <div className="@container flex min-w-0 flex-1 justify-end pr-1">
           <ComputerLoad />
         </div>

@@ -122,8 +122,7 @@ there, so switching off applies to new terminals, and a host that is started wit
 `shellrunner restart-host` in a limited terminal stays lowered until it is started from elsewhere. A process that left
 both its shell's process tree and its session is not found there when the switch is turned on.
 
-**Load** (`load.rs`): the window asks with `load.get` every 2 seconds, only while it can be seen and the sidebar is
-open; the host has no timer for it, so without a question nothing is measured. CPU, memory and the free space are
+**Load** (`load.rs`): the window asks with `load.get` every 2 seconds, only while it can be seen; the host has no timer for it, so without a question nothing is measured. CPU, memory and the free space are
 one system call each. The drives are asked on a thread of their own, as a network drive that is away takes long to
 answer: the answer waits 200 ms for it and else carries the last free space. What the terminals need takes a look at
 every one of their processes, so the window asks for it only while the explanation is open. A share of the CPU is what was used between two looks, at most 10 seconds apart;

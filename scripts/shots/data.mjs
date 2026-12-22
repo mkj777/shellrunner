@@ -60,7 +60,7 @@ export const state = {
 };
 
 /** Where the user is. */
-export const place = { sidebarHidden: false, sidebarWidth: 270, active: "w1", focused: {}, collapsed: [] };
+export const place = { sidebarWidth: 270, active: "w1", focused: {}, collapsed: [] };
 
 const lime = (t) => `\x1b[92m${t}\x1b[0m`;
 const dim = (t) => `\x1b[90m${t}\x1b[0m`;
