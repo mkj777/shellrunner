@@ -1,4 +1,5 @@
-import { ChevronDown, ChevronRight, CornerDownRight, Monitor, PanelLeft, Pin, Plus, Settings, X } from "lucide";
+import { ChevronDown, ChevronRight, CornerDownRight, GitPullRequest, GitPullRequestDraft, Monitor, PanelLeft, Pin, Plus, Settings, X } from "lucide";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
   activate,
@@ -18,10 +19,10 @@ import {
 } from "../../app/commands";
 import { app, changed, keepPlace, useApp } from "../../app/store";
 import { installNow } from "../../app/updates";
-import { bySession, desktopSession, otherRepos, type Family, type Session } from "../../domain/families";
+import { bySession, desktopSession, otherRepos, pullRequestName, type Family, type Session } from "../../domain/families";
 import { focusedPane } from "../../domain/layout";
 import { age, when } from "../../domain/limits";
-import type { Peer, Workspace } from "../../domain/types";
+import type { Peer, PullRequest, Workspace } from "../../domain/types";
 import { Button, IconButton } from "../../ui/Button";
 import { cn } from "../../ui/cn";
 import { Icon } from "../../ui/Icon";
@@ -37,6 +38,10 @@ import { AccountLimits } from "./AccountLimits";
 
 /** Below this width of the sidebar a short line drops its repository. */
 const NARROW = 230;
+/** The width a pull request takes from it. */
+const PR_WIDTH = 40;
+/** The close button takes the place of the age, so the link beside it stays under the pointer. */
+const GIVES_WAY = "group-focus-within:hidden group-hover:hidden";
 
 const ROW = "group flex w-full items-center gap-2 pr-2 pl-3";
 
@@ -141,7 +146,7 @@ function rowActions(ws: Workspace, onDrag?: OnDrag) {
   };
 }
 
-const isStale = (ws: Workspace) => ws.id !== app.place.active && !ws.busy && !ws.waiting && !!ws.used && Date.now() / 1000 - ws.used > 86_400;
+const isStale = (ws: Workspace) => ws.id !== app.place.active && !ws.busy && !ws.waiting && (ws.pullRequest?.draft ?? true) && !!ws.used && Date.now() / 1000 - ws.used > 86_400;
 const STALE = "opacity-45 hover:opacity-80 focus-within:opacity-80";
 
 /** The name of a workspace, or its input while it is renamed. */
@@ -169,6 +174,28 @@ function Pinned() {
   );
 }
 
+/** Opens the pull request of a row's agent, without the row taking the click. */
+function PullRequestLink({ pr, ...props }: { pr: PullRequest } & React.ComponentProps<"button">) {
+  const stop = (e: React.MouseEvent) => e.stopPropagation();
+  return (
+    <button
+      {...props}
+      type="button"
+      data-pull-request={pr.draft ? "draft" : "ready"}
+      aria-label={pullRequestName(pr)}
+      className={cn("-mx-1 flex shrink-0 items-center gap-0.5 self-center rounded-xs px-1 py-0.5 font-mono text-micro focus-ring hover:bg-hover", pr.draft ? "font-normal text-ink-muted hover:text-ink" : "font-bold text-ok")}
+      onClick={(e) => {
+        e.stopPropagation();
+        void openUrl(pr.url);
+      }}
+      onDoubleClick={stop}
+      onAuxClick={stop}
+    >
+      <Icon node={pr.draft ? GitPullRequestDraft : GitPullRequest} size={12} />#{pr.number}
+    </button>
+  );
+}
+
 function CloseWorkspace({ ws }: { ws: Workspace }) {
   return (
     <RowAction>
@@ -189,6 +216,7 @@ function CloseWorkspace({ ws }: { ws: Workspace }) {
 function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
   const { place } = useApp();
   const stale = isStale(ws);
+  const pr = ws.pullRequest;
   return (
     <Row {...rowActions(ws, onDrag)} active={ws.id === place.active} data-stale={stale || undefined} className={cn(stale && STALE, ws.busy && "relative isolate overflow-hidden")}>
       {ws.busy && <span data-sweep role="img" aria-label="Working" className="runner motion-safe:animate-runner" />}
@@ -200,8 +228,13 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
           <Subtext repos={ws.repos ?? []} />
         </span>
       </Name>
+      {pr && (
+        <Tip label={pullRequestName(pr)} side="right">
+          <PullRequestLink pr={pr} />
+        </Tip>
+      )}
       {ws.used && (
-        <span data-used className="shrink-0 self-start pt-1.5 font-mono text-micro font-normal text-ink-faint">
+        <span data-used className={cn("shrink-0 self-start pt-1.5 font-mono text-micro font-normal text-ink-faint", pr && !ws.pinned && GIVES_WAY)}>
           {age(ws.used)}
         </span>
       )}
@@ -228,12 +261,14 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
   const { place } = useApp();
   const stale = isStale(ws);
   const active = ws.id === place.active;
-  const repo = place.sidebarWidth < NARROW ? "" : otherRepos(ws, session);
+  const pr = ws.pullRequest;
+  const repo = place.sidebarWidth < NARROW + (pr ? PR_WIDTH : 0) ? "" : otherRepos(ws, session);
   const about = (
     <>
       <div>{ws.name}</div>
       <div className="text-ink-muted">Started by {session.name}</div>
       <div className="font-mono text-micro text-ink-muted">{ws.repos?.join(", ") || "No repository"}</div>
+      {pr && <div className="text-ink-muted">{pullRequestName(pr)}</div>}
     </>
   );
   return (
@@ -260,8 +295,9 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
           </span>
         </Name>
         {repo && <span className="max-w-[35%] shrink-0 truncate font-mono text-micro font-normal text-ink-muted">{repo}</span>}
+        {pr && <PullRequestLink pr={pr} />}
         {ws.used && (
-          <span data-used className="shrink-0 font-mono text-micro font-normal text-ink-faint">
+          <span data-used className={cn("shrink-0 font-mono text-micro font-normal text-ink-faint", pr && !ws.pinned && GIVES_WAY)}>
             {age(ws.used)}
           </span>
         )}

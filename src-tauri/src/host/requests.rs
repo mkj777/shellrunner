@@ -366,6 +366,10 @@ impl Core {
                         .started_by
                         .clone())));
                 v["desktop"] = json!(w.by_desktop_app());
+                v["pullRequest"] =
+                    json!(mine
+                        .iter()
+                        .find_map(|t| self.layout.tabs.get(t)?.pull_request.as_ref()));
                 v["used"] = json!(mine
                     .iter()
                     .filter_map(|t| self.layout.tabs.get(t)?.used)

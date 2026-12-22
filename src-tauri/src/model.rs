@@ -42,6 +42,15 @@ pub struct OwnTree {
     pub at: f64,
 }
 
+/// The open pull request of an agent's branch, as GitHub last said.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct PullRequest {
+    pub number: u64,
+    pub url: String,
+    pub draft: bool,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
 pub struct Tab {
@@ -58,6 +67,7 @@ pub struct Tab {
     pub started_by: Option<String>,
     /// The worktree `start_agent` made for its agent; one made for a task is noted there.
     pub own_tree: Option<OwnTree>,
+    pub pull_request: Option<PullRequest>,
 }
 
 impl Tab {

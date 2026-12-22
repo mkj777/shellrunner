@@ -59,9 +59,12 @@ the wrappers in `src/ui`, never Base UI directly.
 | `Choice` | two or three buttons as one choice; can be undone, `danger`, disabled | Toggle Group |
 | `PointMenu` | items with icon, shortcut, check, `danger`, separators | Menu |
 | `Tip`, `TooltipProvider` | `top`, `bottom`, `left`, `right` | Tooltip |
+| `InfoMark` | explains a row when pointed at or focused; also the description for screen readers | Tooltip |
+| `SideTabs` | sections on the left, with `WarningDot` | Tabs |
+| `Disclosure` | closed at first, with `WarningDot` | Collapsible |
 | `TextField` | with or without a trailing button | Input |
 | `RenameInput` | rename in place | Input |
-| `SettingRow`, `SectionLabel`, `StatusDot`, `Badge`, `Kbd`, `Runway` | presentation only | plain elements |
+| `SettingRow`, `SectionLabel`, `StatusDot`, `WarningDot`, `Warning`, `Badge`, `Kbd`, `Runway` | presentation only | plain elements |
 | `ProviderIcon` | `claude`, `codex` | SVG |
 
 States, the same everywhere: hover raises the surface (`hover`), selected is `selected` plus the
@@ -76,7 +79,8 @@ cursor bar, keyboard focus is a lime outline (`focus-ring`), disabled is faded a
 - **Sidebar bar:** at the bottom, settings and the coffee switch left, the sidebar button right; `md` on every platform.
 - **Workspace row:** top right, how long ago it was worked in (`now`, `5m`, `3h`, `2d`); after a day the row dims to `opacity-45` and rises to `opacity-80` when pointed at or focused, unless it is selected, working or waiting.
 - **Working workspace:** a soft lime light running through the row with momentum, no hard edge or line; no dot; with reduced motion the light stands still.
-- **Opened agents:** workspaces another session opened stand under it on the darker `canvas` surface, one 24 px row (`control-sm`, `xs` text) each: a `StatusDot` (`busy` working, `unread` waiting, `off` resting) instead of the light, the name, from 230 px of sidebar on the repository in mono `micro` where the session is not in it, the age and the `Badge`. A 1 px `line-strong` line per level ties them to their session; from the third level on the indent stays. The tooltip has the whole name, who started it and the repositories. Dragging a session takes them along; an opened agent moves only among those beside it. Without its session it is a normal row with the arrow icon.
+- **Opened agents:** workspaces another session opened stand under it on the darker `canvas` surface, one 24 px row (`control-sm`, `xs` text) each: a `StatusDot` (`busy` working, `unread` waiting, `off` resting) instead of the light, the name, from 230 px of sidebar on the repository in mono `micro` where the session is not in it, its pull request, the age and the `Badge`. A 1 px `line-strong` line per level ties them to their session; from the third level on the indent stays. The tooltip has the whole name, who started it and the repositories. Dragging a session takes them along; an opened agent moves only among those beside it. Without its session it is a normal row with the arrow icon.
+- **Pull request:** a row whose agent has an open pull request carries icon and number in mono `micro`, before the age: a draft muted with the dashed `GitPullRequestDraft`, one ready for review bold in `ok` with `GitPullRequest`, and its row does not dim. It is a button that opens the pull request; pointing at the row puts the close button in the place of the age, so it stays where it is. Beside it the repository shows from 270 px of sidebar on. Nothing stands there without one, and it says nothing about checks or review.
 - **Desktop Session:** below the workspaces of a computer, only while the Claude desktop app has agents there: a thin line, then one 24 px row in muted `xs` text with a chevron, the `Monitor` icon and the name, and its agents under it as opened agents. It has no repository, age, menu or selection, so it does not pass for a workspace; a click folds it, and folded it carries the badge and the busy dot like a computer line.
 - **Held calls:** while calls wait, a line above the update line with an `unread` dot, `2 calls wait for you` and the `Badge`; it opens a dialog (`w-150`) with one entry per call, separated by lines: `Permission prompt: Bash` or `Blocked by auto mode: Bash` with the workspace, the folder in mono, the reason, what the agent says, the whole call in a `field` block, then `Approve once` and `Deny`. No answer for all at once; the dialog closes with the last one. Focus starts on the dialog, not on a button.
 - **Welcome:** one dialog after the first consent: the sentence for Claude in a field, a dot and one line for the Claude desktop app, and one line each for what must be running and for the phone.
@@ -85,8 +89,10 @@ cursor bar, keyboard focus is a lime outline (`focus-ring`), disabled is faded a
   by 1 px lines. No cards. Rows span the whole width.
   Every workspace and detached row has a second, muted line with its repository or "No repository".
   Dragging a workspace shows a 2 px accent line where it lands.
-- **Settings:** a dialog with one scrolling page: General, Accounts, Agents, Devices and Shortcuts,
-  each under its heading. One `SettingRow` per setting, rows separated by lines, no cards.
+- **Settings:** a dialog (`h-125 w-170`) with the tabs General, Accounts, Agents and Devices on the left. One `SettingRow`
+  of 40 px per setting, rows separated by lines, no cards. Values stand muted beside the name, explanations only at the
+  `InfoMark`, warnings always in `warn` under the name. General ends with two closed `Disclosure`s, Keyboard shortcuts and
+  Advanced. A tab or `Disclosure` that holds a warning carries a `WarningDot`; which do is decided in `domain/settings.ts`.
 - **Window:** 12 px radius, 1 px border; maximized without either.
 
 ## Comparison
