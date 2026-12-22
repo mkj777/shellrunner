@@ -3,6 +3,7 @@ mod asleep;
 mod brief;
 mod calls;
 mod chats;
+mod clis;
 mod desktop;
 mod github;
 mod group;
@@ -178,6 +179,7 @@ pub struct Core {
     clients: HashMap<u64, Client>,
     accounts: Vec<Account>,
     usage: usage::Limits,
+    clis: clis::Clis,
     exhausted: HashMap<String, f64>,
     remote: remote::Remote,
     devices: group::Devices,
@@ -256,6 +258,7 @@ impl Core {
             clients: HashMap::new(),
             accounts: crate::accounts::list(),
             usage: usage::Limits::load(),
+            clis: Default::default(),
             exhausted: HashMap::new(),
             remote: Default::default(),
             bus: Bus::new(crate::paths::bus_dir()),
@@ -717,6 +720,7 @@ impl Core {
             state["group"] = self.devices.group.roster();
         } else {
             state["members"] = self.members();
+            state["clis"] = json!(self.clis.found);
             self.add_peers(&mut state);
             state["sync"] = self.sync_state();
         }
@@ -1070,6 +1074,7 @@ impl Core {
         self.deliver_held();
         if self.ticks.is_multiple_of(10) {
             self.watch_calls();
+            self.look_for_clis(now);
         }
         if self.ticks.is_multiple_of(5) {
             self.close_finished_tasks();

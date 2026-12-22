@@ -6,6 +6,7 @@ mod browser;
 mod bus;
 mod chat;
 mod cli;
+mod clis;
 mod codex;
 mod codex_config;
 mod cpu;

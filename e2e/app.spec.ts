@@ -94,6 +94,25 @@ test("limits of every account show with a weekly forecast", async () => {
   }).toPass();
 });
 
+test("an agent CLI that is installed or removed meanwhile shows in the open limits", async () => {
+  test.setTimeout(120_000);
+  const folder = join(app.home, ".local", "bin");
+  const modules = join(folder, "node_modules", "@earendil-works", "pi-coding-agent");
+  const clis = page().locator("[data-clis]");
+  await page().mouse.move(600, 300);
+  await expect(clis.locator('[data-cli="pi"]')).toHaveCount(0);
+  mkdirSync(modules, { recursive: true });
+  writeFileSync(join(modules, "package.json"), JSON.stringify({ name: "@earendil-works/pi-coding-agent", version: "1.2.3" }));
+  writeFileSync(join(modules, "cli.js"), "");
+  writeFileSync(join(folder, "pi.cmd"), '@node "%~dp0\\node_modules\\@earendil-works\\pi-coding-agent\\cli.js" %*\r\n');
+  await expect(clis.locator('[data-cli="pi"]')).toHaveCount(1, { timeout: 45_000 });
+  await expect(clis).toBeHidden();
+  await page().locator("[data-limits]").hover();
+  await expect(clis.getByLabel("Pi 1.2.3")).toBeVisible();
+  rmSync(join(folder, "pi.cmd"));
+  await expect(clis.locator('[data-cli="pi"]')).toHaveCount(0, { timeout: 45_000 });
+});
+
 test("every corner resizes the window, and the maximized one closes in its corner", async () => {
   const at = (side: "left" | "right", edge: "top" | "bottom", inset: number) =>
     page().evaluate(

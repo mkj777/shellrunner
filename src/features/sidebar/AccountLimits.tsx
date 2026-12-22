@@ -2,9 +2,9 @@ import { ChevronDown, Gauge } from "lucide";
 import { request } from "../../app/commands";
 import { openDialog, useApp } from "../../app/store";
 import { ago, hitAt, level, resetIn } from "../../domain/limits";
-import type { Account, Usage, UsageWindow } from "../../domain/types";
+import type { Account, Cli, Usage, UsageWindow } from "../../domain/types";
 import { Button } from "../../ui/Button";
-import { ProviderIcon } from "../../ui/brand/ProviderIcon";
+import { NAMES, ProviderIcon } from "../../ui/brand/ProviderIcon";
 import { cn } from "../../ui/cn";
 import { Icon } from "../../ui/Icon";
 import { Runway } from "../../ui/Parts";
@@ -120,6 +120,31 @@ function AccountRow({ account, usage }: { account: Account; usage?: Usage }) {
   );
 }
 
+/** The agent CLIs installed on this computer; only in the open limits. */
+function Installed({ clis }: { clis: Cli[] }) {
+  return (
+    <div className={cn("grid transition-[grid-template-rows,visibility] duration-200 motion-reduce:transition-none", SHUT)}>
+      <div className="min-h-0 overflow-hidden">
+        <div data-clis className="flex items-start gap-2 border-t border-line px-3 py-2">
+          <span className="flex-1 shrink-0 text-xs text-ink-muted">Installed</span>
+          <div className="flex min-w-0 flex-wrap justify-end gap-2">
+            {clis.map(({ kind, version }) => {
+              const name = [kind === "claude" ? "Claude Code" : NAMES[kind], version].filter(Boolean).join(" ");
+              return (
+                <Tip key={kind} label={name}>
+                  <span tabIndex={0} role="img" aria-label={name} data-cli={kind} className="inline-flex rounded-xs focus-ring">
+                    <ProviderIcon provider={kind} size={16} />
+                  </span>
+                </Tip>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** The limits of all accounts that are shown, closed until the pointer or the keyboard is on them. */
 export function AccountLimits() {
   const { host } = useApp();
@@ -148,6 +173,7 @@ export function AccountLimits() {
             <AccountRow key={a.id} account={a} usage={host.usage[a.id]} />
           ))}
         </div>
+        {!!host.clis?.length && <Installed clis={host.clis} />}
       </section>
     </div>
   );
