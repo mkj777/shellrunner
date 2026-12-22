@@ -106,6 +106,7 @@ test("Restart everything in the settings starts a new keeper and shows the windo
   const before = await app.call("background.status");
   await page().evaluate(() => (window as any).__TAURI_INTERNALS__.invoke("plugin:window|hide", { label: "main" }));
   await page().getByRole("button", { name: "Settings" }).click();
+  await dialog().getByRole("button", { name: "Advanced" }).click();
   await button("Restart everything").click();
   await expect(dialog()).toContainText("1 terminal ends.");
   await button("Restart everything").click();
