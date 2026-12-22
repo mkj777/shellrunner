@@ -343,9 +343,17 @@ mod system {
             .collect();
         let follows = follows();
         let mut changed = false;
-        for pid in members(&procs, shells, |pid| inside.contains(&pid), follows) {
+        // A job that is still empty is put below the job its first process is in, for good. Agents
+        // keep their children in a job that ends all in it with the agent, so a shell goes first.
+        let mut found = members(&procs, shells, |pid| inside.contains(&pid), follows);
+        found.sort_by_key(|pid| !shells.contains(pid));
+        let mut has_shell = shells.iter().any(|shell| inside.contains(shell));
+        for pid in found {
             if let Some(job) = job.as_ref().filter(|_| !inside.contains(&pid)) {
-                add(job, pid);
+                let shell = shells.contains(&pid);
+                if shell || has_shell {
+                    has_shell |= add(job, pid) && shell;
+                }
             }
             if let Some(process) = Handle::process(pid, CHANGE) {
                 changed |= set(

@@ -27,6 +27,15 @@ pub(super) fn remember(tail: &mut Vec<u8>, data: &[u8]) {
     tail.drain(..tail.len().saturating_sub(TAIL));
 }
 
+/// The output that came after `tail`, if the replay still holds that end.
+pub(super) fn after<'a>(tail: &[u8], replay: &'a [u8]) -> Option<&'a [u8]> {
+    let at = match tail.len() {
+        0 => 0,
+        len => replay.windows(len).rposition(|w| w == tail)? + len,
+    };
+    Some(&replay[at..])
+}
+
 /// Reads what the last host left, once.
 pub(super) fn take() -> HashMap<String, Saved> {
     let path = state_file(FILE);
@@ -38,14 +47,10 @@ pub(super) fn take() -> HashMap<String, Saved> {
 impl Saved {
     /// The saved screen with the output that came after it, if the replay still holds its end.
     pub(super) fn restore(&self, replay: &[u8]) -> Option<(Screen, Vec<Signal>)> {
-        let len = self.tail.len();
-        let at = match len {
-            0 => 0,
-            _ => replay.windows(len).rposition(|w| w == self.tail)? + len,
-        };
+        let new = after(&self.tail, replay)?;
         let mut screen = Screen::local(self.cols, self.rows);
         let mut signals = screen.feed(self.snapshot.as_bytes());
-        signals.extend(screen.feed(&replay[at..]));
+        signals.extend(screen.feed(new));
         Some((screen, signals))
     }
 }

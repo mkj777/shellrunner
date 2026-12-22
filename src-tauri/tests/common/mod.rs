@@ -104,7 +104,7 @@ impl Host {
     }
 
     /// Starts the keeper on its own. `SHELLRUNNER_TEST_KEEPER` names the program of an older version.
-    pub fn keeper(&self) -> Child {
+    pub fn keeper(&self) -> Keeper {
         let program = std::env::var("SHELLRUNNER_TEST_KEEPER").unwrap_or(EXE.into());
         let mut cmd = Command::new(program);
         for (name, value) in self.command().get_envs() {
@@ -116,9 +116,8 @@ impl Host {
         cmd.arg("keeper")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap()
+            .stderr(Stdio::null());
+        Keeper(cmd.spawn().unwrap())
     }
 
     pub fn keeper_endpoint(&self) -> String {
@@ -444,6 +443,16 @@ Write-Host 'FAKE CLAUDE BYE'
         let missing = calls.iter().find(|c| c["missing"] == true);
         assert!(missing.is_none(), "no conversation found: {missing:?}");
         calls
+    }
+}
+
+/// A keeper a test started itself; its terminals end with it.
+pub struct Keeper(Child);
+
+impl Drop for Keeper {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
     }
 }
 

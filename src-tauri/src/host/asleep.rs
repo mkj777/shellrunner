@@ -83,20 +83,26 @@ impl Core {
         }
         let _ = self.bus.set_inbox_socket(tab, None);
         self.open_term(tab, true);
-        if let Some(term) = self.terms.get(tab) {
-            let (cols, rows) = term.screen.size();
-            let data = term.screen.snapshot();
-            for c in self.clients.values().filter(|c| c.attached.contains(tab)) {
-                let _ = c.out.send(super::resized(tab, cols, rows));
-                let _ = c.out.send(Frame::Output {
-                    tab: tab.to_string(),
-                    data: data.clone(),
-                });
-            }
-        }
+        self.show_anew(tab);
         self.sync_live();
         self.state_dirty = true;
         true
+    }
+
+    /// Sends the size and the screen of a terminal to all that show it.
+    pub(super) fn show_anew(&self, tab: &str) {
+        let Some(term) = self.terms.get(tab) else {
+            return;
+        };
+        let (cols, rows) = term.screen.size();
+        let data = term.screen.snapshot();
+        for c in self.clients.values().filter(|c| c.attached.contains(tab)) {
+            let _ = c.out.send(super::resized(tab, cols, rows));
+            let _ = c.out.send(Frame::Output {
+                tab: tab.to_string(),
+                data: data.clone(),
+            });
+        }
     }
 
     /// Whether the agent of a woken terminal has reported in since it started.

@@ -294,7 +294,7 @@ async fn workspaces_stay_when_the_keeper_ends() {
     let mut h = Host::dirs();
     h.claude_account(".claude");
     h.fake_claude();
-    let mut keeper = h.keeper();
+    let keeper = h.keeper();
     keeper_client(&h).await;
     h.run();
     let mut c = h.connect().await;
@@ -307,8 +307,7 @@ async fn workspaces_stay_when_the_keeper_ends() {
     })
     .await;
     let before = shell_pid(&mut c, &shell).await;
-    keeper.kill().unwrap();
-    keeper.wait().unwrap();
+    drop(keeper);
 
     until(&mut c, "the shell started again", |s| {
         !s["tabs"][&shell].is_null()

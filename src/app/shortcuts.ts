@@ -47,6 +47,8 @@ export function shortcutFor(e: KeyboardEvent): (() => void) | null {
       arrowup: () => cycleWorkspace(-1),
       arrowdown: () => cycleWorkspace(1),
     };
+    // A held key moves on through the workspaces, but closes or opens only one thing.
+    if (map[k] && e.repeat && !k.startsWith("arrow")) return () => {};
     return map[k] ?? null;
   }
   if (k === ",") return () => openSettings();

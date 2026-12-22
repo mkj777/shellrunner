@@ -611,6 +611,21 @@ test("the CPU limit holds for the terminals and not for the window and the host"
   await app.call("workspace.close", { workspace: made.workspace });
 });
 
+test("holding the shortcut closes one tab and not the next ones too", async () => {
+  const stays = await newWorkspace();
+  const closes = await newWorkspace();
+  const before = Object.keys((await app.state()).tabs);
+  await page().keyboard.down("Control");
+  await page().keyboard.down("Shift");
+  for (let i = 0; i < 8; i++) {
+    await page().keyboard.down("KeyW");
+    await page().waitForTimeout(200);
+  }
+  for (const key of ["KeyW", "Shift", "Control"]) await page().keyboard.up(key);
+  expect(Object.keys((await app.state()).tabs)).toEqual(before.filter((t) => t !== closes));
+  await app.call("tab.close", { tab: stays });
+});
+
 test("the sidebar shows how busy the computer is and which workspace needs what", async () => {
   const made = await app.call<{ workspace: string; tab: string }>("workspace.create", { cwd: app.root, name: "Busy" });
   const load = page().locator("[data-load]");
