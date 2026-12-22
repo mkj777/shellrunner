@@ -210,15 +210,15 @@ impl Core {
     /// Whether an agent with a worktree of its own may be put to sleep or closed: it rests, and
     /// the user did not take its workspace by pinning it or by opening something beside it.
     fn may_leave(&self, tab: &str) -> bool {
-        let pinned = self.is_pinned(tab);
         let has_agent = self.layout.tabs.get(tab).is_some_and(|t| t.agent.is_some());
         let idle = self.asleep.contains(tab) || self.is_resting(tab) && self.rested(tab, RESTED);
-        has_agent && !pinned && idle && self.may_close(tab)
+        has_agent && !self.is_pinned(tab) && idle && self.may_close(tab)
     }
 
+    /// Whether the user keeps the workspace of `tab` by pinning it.
     pub(super) fn is_pinned(&self, tab: &str) -> bool {
-        self.layout
-            .place_of(tab)
+        let place = self.layout.place_of(tab);
+        place
             .and_then(|(ws, _)| self.layout.workspace(&ws))
             .is_some_and(|w| w.pinned)
     }

@@ -344,6 +344,22 @@ async fn a_session_the_user_opened_closes_resting_agents_of_other_sessions() {
         let said = act(&h, by, three, "close");
         assert!(said.contains("was asked"), "after a restart: {said}");
     }
+    let s = state(&mut c).await;
+    let workspace = s["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["root"].to_string().contains(&format!("\"{three}\"")))
+        .unwrap()["id"]
+        .clone();
+    for pinned in [true, false] {
+        let pin = json!({"workspace": workspace, "pinned": pinned});
+        c.request("workspace.pin", pin).await.unwrap();
+        if pinned {
+            let said = act(&h, &mine, three, "close");
+            assert!(said.contains("was asked"), "pinned: {said}");
+        }
+    }
     let said = act(&h, &mine, three, "close");
     assert!(said.contains("are closed"), "after a restart: {said}");
     let s = until(&mut c, "closed", |s| s["tabs"].get(three).is_none()).await;
