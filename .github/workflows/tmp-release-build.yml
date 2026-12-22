@@ -1,0 +1,75 @@
+name: Temporary release build
+on:
+  pull_request:
+permissions:
+  contents: read
+env:
+  TAG: v9.8.7
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+          - os: macos-latest
+            args: --target universal-apple-darwin
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: ${{ matrix.targets }}
+      - run: pnpm install --frozen-lockfile
+      - name: Take the version from the tag, as in release.yml
+        shell: bash
+        run: |
+          node -e '
+            const s = require("fs").readFileSync(".github/workflows/release.yml", "utf8").replaceAll("\r", "");
+            const step = s.split("- name: Take the version from the tag\n")[1].split("run: |\n")[1].split("\n\n")[0];
+            require("fs").writeFileSync(process.env.RUNNER_TEMP + "/step.sh", step.replace(/^ {10}/gm, "").replaceAll("GITHUB_REF_NAME", "TAG"));'
+          cat "$RUNNER_TEMP/step.sh"
+          bash -e "$RUNNER_TEMP/step.sh"
+      - name: Throwaway signing key
+        shell: bash
+        run: |
+          pnpm tauri signer generate --ci -p test -w "$RUNNER_TEMP/key" > /dev/null
+          echo "TAURI_SIGNING_PRIVATE_KEY=$(cat "$RUNNER_TEMP/key")" >> "$GITHUB_ENV"
+          echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=test" >> "$GITHUB_ENV"
+      - id: tauri
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
+        with:
+          args: ${{ matrix.args }}
+          uploadUpdaterJson: false
+      - run: echo "$PATHS"
+        shell: bash
+        env:
+          PATHS: ${{ steps.tauri.outputs.artifactPaths }}
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $v = (Get-Item src-tauri/target/release/shellrunner.exe).VersionInfo.ProductVersion
+          "ProductVersion $v"
+          if ("v$v" -ne $env:TAG) { throw "wrong version" }
+      - if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          app=src-tauri/target/universal-apple-darwin/release/bundle/macos/shellrunner.app
+          plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist"
+          [ "v$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$TAG" ]
+      - shell: bash
+        run: find src-tauri/target -path '*bundle*' \( -name '*.sig' -o -name '*.exe' -o -name '*.dmg' -o -name '*.tar.gz' \)
+  dev-version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - run: git describe --tags --abbrev=0 --match 'v[0-9]*'
