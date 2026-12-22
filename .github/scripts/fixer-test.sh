@@ -2,7 +2,7 @@
 # Runs in fixer-test.yml, on a runner without any secret, as it builds and runs code of the pull request and of the fixer.
 #   fixer-test.sh prepare  commits the patch from the file PATCH_FILE (base64) to the checkout and prints the outputs `code` and `rust`
 #   fixer-test.sh run      runs the tests that belong to the change and prints the outputs `passed`, `ran` and `log`
-# Env of `run`: CODE RUST.
+# Env of `run`: CODE RUST, BASE (the commit of the base branch, so that a decision the pull request adds may still change).
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 tmp=$(mktemp -d)
@@ -50,12 +50,12 @@ run() {
   : > "$tmp/ran"
   : > "$tmp/log"
   if [ "${CODE:-}" = true ]; then
-    part "scripts/check.sh" '^check\.sh:' bash scripts/check.sh HEAD~1
+    part "scripts/check.sh" '^check\.sh:' bash scripts/check.sh "$BASE"
     if [ "${RUST:-}" = true ]; then
       part "cargo nextest run" '^ +Summary ' in_tauri cargo nextest run --no-fail-fast --retries 2 --color never
     fi
   else
-    part "scripts/check.sh --decisions" '^check\.sh:' bash scripts/check.sh --decisions HEAD~1
+    part "scripts/check.sh --decisions" '^check\.sh:' bash scripts/check.sh --decisions "$BASE"
   fi
   local end="END_$RANDOM$RANDOM$RANDOM"
   echo "passed=$passed"

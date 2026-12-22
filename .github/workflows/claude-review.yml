@@ -188,6 +188,7 @@ jobs:
       contents: read
     with:
       head: ${{ needs.start.outputs.head }}
+      base: ${{ github.event.pull_request.base.sha }}
       patch: ${{ needs.fix.outputs.patch }}
 
   repair:
@@ -212,6 +213,7 @@ jobs:
       contents: read
     with:
       head: ${{ needs.start.outputs.head }}
+      base: ${{ github.event.pull_request.base.sha }}
       patch: ${{ needs.repair.outputs.patch }}
 
   push:

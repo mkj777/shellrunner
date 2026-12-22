@@ -296,19 +296,19 @@ chmod +x "$T/testbin/cargo"
 test_run() {
   test_setup 'mkdir -p scripts src-tauri && echo "echo \"\$* \$(git rev-parse HEAD~1)\" > \"\$STUB_DIR/check-calls\"; cat \"\$STUB_DIR/check\"; exit \${STUB_CHECK:-0}" > scripts/check.sh; echo x > src-tauri/x'
   rm -f "$T/cargo-calls" "$T/check-calls"
-  out=$(cd "$T/work" && CODE=$1 RUST=$2 PATH="$T/testbin:$PATH" bash "$here/fixer-test.sh" run 2> /dev/null)
+  out=$(cd "$T/work" && CODE=$1 RUST=$2 BASE=$(git rev-parse origin/main) PATH="$T/testbin:$PATH" bash "$here/fixer-test.sh" run 2> /dev/null)
 }
 out_of() { awk -v k="$1" 'index($0, k "<<") == 1 { end = substr($0, length(k) + 3); on = 1; next } $0 == end { on = 0 } on' <<< "$out"; }
 printf '== cargo test: ok\n\ncheck.sh: all 7 checks passed\n' > "$T/check"
 printf '     Summary [ 300.1s] 312 tests run: 312 passed (1 flaky), 4 skipped\n   FLAKY 2/3 [   1.0s] (1/312) shellrunner tests::flaky\n' > "$T/nextest"
 test_run true true
 check "passed: both ran, with their results" 'grep -qx passed=true <<< "$out" && [ "$(out_of ran | wc -l)" -eq 2 ] && out_of ran | grep -q "nextest run.: passed (Summary .* 312 passed" && [ -z "$(out_of log)" ]'
-check "check.sh compares with the reviewed commit" 'grep -q "^HEAD~1 $remote_before" "$T/check-calls"'
+check "check.sh compares with the base branch" 'grep -q "^$(git -C "$T/remote.git" rev-parse main) " "$T/check-calls"'
 check "cargo runs in src-tauri" 'grep -q "/src-tauri nextest run" "$T/cargo-calls"'
 test_run true false
 check "without rust changes cargo nextest does not run" '[ ! -e "$T/cargo-calls" ] && grep -qx passed=true <<< "$out"'
 test_run false false
-check "docs only: only the decisions are checked" 'grep -q "^--decisions HEAD~1" "$T/check-calls" && [ ! -e "$T/cargo-calls" ]'
+check "docs only: only the decisions are checked, against the base branch" 'grep -q "^--decisions $(git -C "$T/remote.git" rev-parse main) " "$T/check-calls" && [ ! -e "$T/cargo-calls" ]'
 
 {
   printf '  TRY 1 FAIL [   0.0s] (1/312) shellrunner tests::flaky\n  TRY 1 \033[31;1mFAIL\033[0m [   0.0s] (2/312) shellrunner::us055 limits\nassertion failed: the cause\n'

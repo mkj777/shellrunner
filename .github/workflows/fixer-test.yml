@@ -8,6 +8,10 @@ on:
         description: The reviewed commit
         type: string
         required: true
+      base:
+        description: The commit of the base branch
+        type: string
+        required: true
       patch:
         description: The changes of the fixer in base64
         type: string
@@ -41,6 +45,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.head }}
+          fetch-depth: 0
           persist-credentials: false
 
       # Windows allows 32 KiB for one environment variable, so the base64 text goes straight into the script.
@@ -84,4 +89,5 @@ jobs:
         env:
           CODE: ${{ steps.patch.outputs.code }}
           RUST: ${{ steps.patch.outputs.rust }}
+          BASE: ${{ inputs.base }}
         run: bash "$RUNNER_TEMP/scripts/fixer-test.sh" run >> "$GITHUB_OUTPUT"
