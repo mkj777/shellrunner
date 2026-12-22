@@ -133,7 +133,7 @@ function Installed({ clis }: { clis: Cli[] }) {
               return (
                 <Tip key={kind} label={name}>
                   <span tabIndex={0} role="img" aria-label={name} data-cli={kind} className="inline-flex rounded-xs focus-ring">
-                    <ProviderIcon provider={kind} size={16} />
+                    <ProviderIcon provider={kind} size={14} className="brightness-0 invert" />
                   </span>
                 </Tip>
               );
