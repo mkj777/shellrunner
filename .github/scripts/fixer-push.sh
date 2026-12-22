@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs in the job `push`, on a fresh runner without the model, in a checkout of the reviewed commit.
 # Applies the fixer's patch, refuses it on anything doubtful, and only then commits and pushes it.
-# Env: PATCH LEFT RESULT OUTCOME SECRET FIXER BRANCH DEFAULT_BRANCH PR GITHUB_REPOSITORY; REMOTE_URL only in tests.
+# Env: PATCH LEFT RESULT OUTCOME, PASSED RAN (of fixer-test.sh for exactly this patch), SECRET FIXER BRANCH DEFAULT_BRANCH PR GITHUB_REPOSITORY; REMOTE_URL only in tests.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
@@ -12,8 +12,14 @@ say() {
   printf '### Fixer\n\n%s\n' "$1" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
 report() { PUSHED="${1:-}" LEFT="$LEFT" OUTCOME="$OUTCOME" RESULT="$RESULT" "$here/fixer-report.sh"; }
+tests() {
+  local ran
+  [ -n "${RAN:-}" ] || return 0
+  if unsafe <<< "$RAN"; then ran="- The output is not shown, as it may contain a token."; else ran=$(clean <<< "$RAN" | head -n 30 | sed 's/^/- /'); fi
+  printf 'Tested before the push, on Windows:\n%s\n\nmacOS code and the e2e tests did not run here; the CI covers them.\n\n' "$ran"
+}
 refuse() {
-  say "The fixer's changes were not pushed: $1. The review findings are open."$'\n\n'"$(report)"
+  say "The fixer's changes were not pushed: $1. The review findings are open."$'\n\n'"${2:+$2$'\n\n'}$(report)"
   exit 1
 }
 
@@ -72,10 +78,16 @@ while IFS= read -r -d '' name; do
   unsafe < "$tmp/blob" && refuse "a changed file contains a token or could not be searched"
 done < "$tmp/kept"
 
+case "${PASSED:-}" in
+  true) ;;
+  false) refuse "the tests failed with them" "$(tests)" ;;
+  *) refuse "the tests did not run to their end" ;;
+esac
+
 g -c user.name=claude-fixer -c user.email=noreply@anthropic.com commit -q -m "fix: address review findings" || refuse "the commit failed"
 remote=${REMOTE_URL:-https://x-access-token:${FIXER}@github.com/${GITHUB_REPOSITORY}.git}
 if g push "$remote" "HEAD:refs/heads/$BRANCH" > /dev/null 2>&1; then
-  say "The fixer pushed $(g rev-parse --short HEAD)."$'\n\n'"$(report "$tmp/all")"
+  say "The fixer pushed $(g rev-parse --short HEAD)."$'\n\n'"$(tests)"$'\n\n'"$(report "$tmp/all")"
 else
   say "The fixer's commit could not be pushed (the branch moved). Nothing changed on the pull request."$'\n\n'"$(report)"
 fi

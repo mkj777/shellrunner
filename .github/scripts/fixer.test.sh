@@ -50,6 +50,8 @@ fresh() {
   remote_before=$(git -C "$T/remote.git" rev-parse feature)
 }
 
+all_ran='`scripts/check.sh`: passed (check.sh: all 7 checks passed)
+`cargo nextest run`: passed (Summary [ 300.1s] 312 tests run: 312 passed, 4 skipped)'
 none_left='{"too_large":false,"paths":[],"more":0}'
 one_change='{"changed":[{"text":"one thing","files":["docs/a.txt"]}],"open":[]}'
 
@@ -65,7 +67,7 @@ make_patch() {
 run_push() {
   (
     cd "$T/work"
-    export PATCH="$1" LEFT="${LEFT-$none_left}" RESULT="${RESULT-$one_change}" OUTCOME="${OUTCOME:-success}"
+    export PATCH="$1" LEFT="${LEFT-$none_left}" RESULT="${RESULT-$one_change}" OUTCOME="${OUTCOME:-success}" PASSED="${PASSED-true}" RAN="${RAN-$all_ran}"
     export BRANCH="${BRANCH:-feature}" DEFAULT_BRANCH=main PR=1 GITHUB_REPOSITORY=o/r REMOTE_URL="$T/remote.git" GITHUB_STEP_SUMMARY="$T/summary"
     rm -rf "$T/scripts-copy"
     cp -r "$here" "$T/scripts-copy"
@@ -113,6 +115,7 @@ fresh
 patch=$(make_patch 'echo changed > docs/a.txt')
 check "a clean patch is pushed" 'run_push "$patch" && ! unchanged && grep -q "pushed" "$T/comments"'
 check "the pushed commit holds the change" '[ "$(git -C "$T/remote.git" show feature:docs/a.txt)" = changed ]'
+check "the comment says what was tested" 'section "Tested before the push" | grep -qF -- "- \`cargo nextest run\`: passed (Summary [ 300.1s] 312 tests run"'
 check "the summary of the run holds the report" 'grep -q "Changed:" "$T/summary" || { cat "$T/summary" "$T/comments" "$T/out"; false; }'
 
 fresh
@@ -128,6 +131,22 @@ check "nothing pushed to a protected branch" unchanged
 fresh
 patch=$(make_patch 'echo changed > docs/a.txt')
 check "an unfinished fixer pushes nothing" 'OUTCOME=failure run_push "$patch"; unchanged && grep -q "nothing was pushed" "$T/comments"'
+
+fresh
+patch=$(make_patch 'echo changed > docs/a.txt')
+export PASSED=false RAN='`cargo nextest run`: FAILED (Summary 3 tests run: 2 passed, 1 failed)
+FAIL shellrunner tests::broken <!-- claude-review --> @someone'
+if run_push "$patch"; then bad "failed tests: refused"; else ok "failed tests: refused"; fi
+check "failed tests: nothing is pushed" unchanged
+check "failed tests: the comment names them" 'grep -q "not pushed: the tests failed" "$T/comments" && grep -q "^- FAIL shellrunner tests::broken" "$T/comments" && [ -z "$(section Changed:)" ]'
+check "failed tests: their text is cleaned" '! grep -q -e "<!--" -e "@someone" "$T/comments"'
+fresh
+PASSED='' RAN='' run_push "$patch"
+check "tests that did not finish: nothing is pushed" 'unchanged && grep -q "the tests did not run to their end" "$T/comments"'
+fresh
+PASSED=true RAN="passed $SECRET" run_push "$patch"
+check "a token in the output of the tests is not shown" '! unchanged && ! grep -q "$SECRET" "$T/comments"'
+unset PASSED RAN
 
 fresh
 check "an empty patch pushes nothing" 'run_push "" && unchanged && grep -q "changed nothing" "$T/comments"'
@@ -247,6 +266,72 @@ handover : 'head -c 100000 /dev/urandom > docs/a.txt'
 check "a patch over 128 KiB is not handed over" '[ -z "$(sed -n "s/^patch=//p" <<< "$out")" ] && left_of "$out" | jq -e .too_large > /dev/null'
 check "a patch that is too large is refused with a comment" 'push_handover; unchanged && grep -q "too large" "$T/comments" && [ -z "$(section Changed:)" ] && section "Not pushed" | grep -q "one thing"'
 check "the summary of the run says too large" 'grep -q "too large" "$T/summary"'
+
+# test_setup EDITS: a checkout as in fixer-test.yml, with the patch of the edits applied; leaves the outputs in $out.
+test_setup() {
+  fresh
+  make_patch "$1" > "$T/patch"
+  echo >> "$T/patch"
+  out=$(cd "$T/work" && PATCH_FILE="$T/patch" bash "$here/fixer-test.sh" prepare 2> "$T/out")
+}
+test_setup 'echo changed > docs/a.txt'
+check "docs only: no code, no rust" '[ "$out" = "$(printf "code=false\nrust=false")" ]'
+check "the patch is in the tree, one commit after the reviewed one" '[ "$(cat "$T/work/docs/a.txt")" = changed ] && [ "$(git -C "$T/work" rev-parse HEAD~1)" = "$remote_before" ] && [ -z "$(git -C "$T/work" status --porcelain)" ]'
+test_setup 'mkdir src && echo x > src/a.ts'
+check "typescript: code, no rust" '[ "$out" = "$(printf "code=true\nrust=false")" ]'
+test_setup 'mkdir -p src-tauri/src && echo x > src-tauri/src/a.rs'
+check "rust: code and rust" '[ "$out" = "$(printf "code=true\nrust=true")" ]'
+test_setup 'echo ghs_abc > docs/a.txt'
+check "a patch with a token is not tested" '[ -z "$out" ] && grep -q "may contain a token" "$T/out"'
+
+mkdir "$T/testbin"
+cat > "$T/testbin/cargo" <<'STUB'
+#!/usr/bin/env bash
+echo "$PWD $*" >> "$STUB_DIR/cargo-calls"
+cat "$STUB_DIR/nextest"
+exit "${STUB_NEXTEST:-0}"
+STUB
+chmod +x "$T/testbin/cargo"
+# test_run CODE RUST: `fixer-test.sh run` with a check.sh and a cargo that only say what the real ones say.
+test_run() {
+  test_setup 'mkdir -p scripts src-tauri && echo "echo \"\$* \$(git rev-parse HEAD~1)\" > \"\$STUB_DIR/check-calls\"; cat \"\$STUB_DIR/check\"; exit \${STUB_CHECK:-0}" > scripts/check.sh; echo x > src-tauri/x'
+  rm -f "$T/cargo-calls" "$T/check-calls"
+  out=$(cd "$T/work" && CODE=$1 RUST=$2 PATH="$T/testbin:$PATH" bash "$here/fixer-test.sh" run 2> /dev/null)
+}
+out_of() { awk -v k="$1" 'index($0, k "<<") == 1 { end = substr($0, length(k) + 3); on = 1; next } $0 == end { on = 0 } on' <<< "$out"; }
+printf '== cargo test: ok\n\ncheck.sh: all 7 checks passed\n' > "$T/check"
+printf '     Summary [ 300.1s] 312 tests run: 312 passed (1 flaky), 4 skipped\n   FLAKY 2/3 [   1.0s] (1/312) shellrunner tests::flaky\n' > "$T/nextest"
+test_run true true
+check "passed: both ran, with their results" 'grep -qx passed=true <<< "$out" && [ "$(out_of ran | wc -l)" -eq 2 ] && out_of ran | grep -q "nextest run.: passed (Summary .* 312 passed" && [ -z "$(out_of log)" ]'
+check "check.sh compares with the reviewed commit" 'grep -q "^HEAD~1 $remote_before" "$T/check-calls"'
+check "cargo runs in src-tauri" 'grep -q "/src-tauri nextest run" "$T/cargo-calls"'
+test_run true false
+check "without rust changes cargo nextest does not run" '[ ! -e "$T/cargo-calls" ] && grep -qx passed=true <<< "$out"'
+test_run false false
+check "docs only: only the decisions are checked" 'grep -q "^--decisions HEAD~1" "$T/check-calls" && [ ! -e "$T/cargo-calls" ]'
+
+{
+  printf '  TRY 1 FAIL [   0.0s] (1/312) shellrunner tests::flaky\n  TRY 1 \033[31;1mFAIL\033[0m [   0.0s] (2/312) shellrunner::us055 limits\nassertion failed: the cause\n'
+  seq 1 200
+  printf '     Summary [   9.1s] 312 tests run: 311 passed (1 flaky), 1 failed, 4 skipped\n   FLAKY 2/3 [   1.0s] (1/312) shellrunner tests::flaky\n  TRY 3 FAIL [   0.0s] (2/312) shellrunner::us055 limits\nerror: test run failed\n'
+} > "$T/nextest"
+STUB_NEXTEST=100 test_run true true
+check "failed: the output says so" 'grep -qx passed=false <<< "$out" && out_of ran | grep -q "nextest run.: FAILED (Summary .* 1 failed"'
+check "failed: only the test that failed to the end is named" 'out_of ran | grep -qx "FAIL shellrunner::us055 limits" && ! out_of ran | grep -q flaky$'
+check "failed: the log holds the cause" 'out_of log | grep -q "the cause" && out_of log | grep -q "error: test run failed"'
+STUB_CHECK=1 test_run true true
+check "a failed check.sh fails the tests" 'grep -qx passed=false <<< "$out" && out_of ran | grep -q "check.sh.: FAILED"'
+
+# job FILE NAME: the text of one job of a workflow.
+workflows=$here/../workflows
+job() { awk -v j="  $2:" '$0 == j { on = 1; print; next } /^  [a-z]/ { on = 0 } on' "$workflows/$1"; }
+for name in review report fix test repair retest; do
+  check "the job $name exists and does not see FIXER_TOKEN" 'job claude-review.yml $name | grep -q . && ! job claude-review.yml $name | grep -q "secrets\.FIXER_TOKEN"'
+done
+for name in test retest; do check "the job $name passes no secret on" '! job claude-review.yml $name | grep -q secret'; done
+check "the workflow of the fixer does not see FIXER_TOKEN" '! grep -q "secrets\.FIXER_TOKEN" "$workflows/fixer.yml"'
+check "the workflow of the tests sees no secret and may only read" '! grep -q "secrets\.\|github\.token\|: write" "$workflows/fixer-test.yml" && grep -q "contents: read" "$workflows/fixer-test.yml"'
+check "no secret is inherited as a whole" '! grep -rq "secrets: inherit" "$workflows"'
 
 fresh
 patch=$(make_patch 'echo changed > docs/a.txt')
