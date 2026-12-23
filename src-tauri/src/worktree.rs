@@ -36,6 +36,7 @@ impl Git<'_> {
             "core.fsmonitor=false",
             "gc.auto=0",
             "maintenance.auto=false",
+            "core.longpaths=true",
         ] {
             cmd.args(["-c", set]);
         }
@@ -754,6 +755,27 @@ mod tests {
         std::fs::rename(path, aside(&made.path)).unwrap();
         assert_eq!(retire(&made.path, "task/x", merged), Ok(()));
         assert!(!path.exists() && !Path::new(&aside(&made.path)).exists());
+    }
+
+    #[test]
+    fn a_worktree_with_very_long_paths_goes_completely() {
+        let r = repos();
+        let made = added(&r, "task/x");
+        let path = Path::new(&made.path);
+        std::fs::write(path.join(".gitignore"), "built\n").unwrap();
+        git(path, &["add", "."]);
+        git(path, &["commit", "-q", "-m", "work"]);
+        let head = git(path, &["rev-parse", "HEAD"]);
+        let deep = ["a", "b", "c"]
+            .iter()
+            .fold(path.join("built"), |p, name| p.join(name.repeat(100)));
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join("out"), "o").unwrap();
+        assert_eq!(
+            retire(&made.path, "task/x", |_| Some(vec![head.clone()])),
+            Ok(())
+        );
+        assert!(!path.exists());
     }
 
     #[test]
