@@ -60,7 +60,8 @@ test("agents stand under the session or the desktop app that started them, and t
   await expect(desktop()).toContainText("Desktop Session");
   await expect(desktop().locator("[data-ws]")).toHaveCount(1);
   await expect(desktop().locator("[data-ws]")).toHaveAttribute("data-ws", "two");
-  await expect(row("two")).toContainText("1");
+  await expect(row("two").getByRole("img", { name: "Waits for you" })).toBeVisible();
+  await expect(row("two").locator("[data-badge]")).toHaveCount(0);
   const below = await desktop().evaluate((el) => el.getBoundingClientRect().top >= document.querySelector('[data-ws="one"]')!.getBoundingClientRect().bottom);
   expect(below).toBe(true);
 });
