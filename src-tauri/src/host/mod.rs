@@ -1344,7 +1344,14 @@ pub fn run() -> i32 {
     let (tx, rx) = std::sync::mpsc::channel();
     let listener = {
         let _guard = runtime.enter();
-        server::bind(&crate::paths::endpoint())
+        // The host before this one may still be on its way out.
+        let until = Instant::now() + Duration::from_secs(8);
+        loop {
+            match server::bind(&crate::paths::endpoint()) {
+                Err(_) if Instant::now() < until => std::thread::sleep(TICK),
+                bound => break bound,
+            }
+        }
     };
     let listener = match listener {
         Ok(l) => l,
@@ -1356,6 +1363,15 @@ pub fn run() -> i32 {
     runtime.spawn(server::serve(listener, tx.clone()));
     let handle = runtime.handle().clone();
     crate::mcp::init(handle.clone());
+    crate::ending::with_owner({
+        let tx = tx.clone();
+        move || {
+            let _ = tx.send(Msg::Run(Box::new(|core| {
+                core.quit_all = true;
+                core.stop = true;
+            })));
+        }
+    });
     let core = Core::new(tx, handle);
     core.seed_recent();
     core.run(rx);

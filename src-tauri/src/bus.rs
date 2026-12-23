@@ -203,7 +203,7 @@ impl Bus {
             return;
         };
         let live = self.live();
-        let procs = processes();
+        let procs = crate::processes::Processes::now();
         let names = self.names();
         for (pane, shell) in pids {
             if !live.contains(&pane) {
@@ -213,7 +213,7 @@ impl Bus {
             if let Some(mut gone) = st.clone().filter(|p| {
                 p.kind.as_deref() == Some("opencode")
                     && p.status != "ended"
-                    && !procs.iter().any(|(pid, ..)| Some(*pid) == p.pid)
+                    && p.pid.is_none_or(|pid| procs.get(pid).is_none())
             }) {
                 gone.status = "ended".into();
                 let _ = self.save_pane(&gone);
@@ -226,7 +226,7 @@ impl Bus {
                 .filter(|kind| no_hooks(Some(kind)));
             let running = PROGRAMS
                 .iter()
-                .filter(|(_, exe)| runs_below(&procs, shell, exe))
+                .filter(|(_, exe)| procs.runs_below(shell, exe))
                 .map(|(kind, _)| *kind)
                 .min_by_key(|kind| known.as_deref() != Some(kind));
             if let Some(kind) = running.filter(|_| !alive) {
@@ -528,57 +528,6 @@ impl Bus {
     }
 }
 
-#[cfg(windows)]
-pub fn processes() -> Vec<(u32, u32, String)> {
-    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
-        TH32CS_SNAPPROCESS,
-    };
-    let mut out = Vec::new();
-    unsafe {
-        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if snap == INVALID_HANDLE_VALUE {
-            return out;
-        }
-        let mut e: PROCESSENTRY32W = std::mem::zeroed();
-        e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-        if Process32FirstW(snap, &mut e) != 0 {
-            loop {
-                let len = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(0);
-                let name = String::from_utf16_lossy(&e.szExeFile[..len]);
-                out.push((e.th32ProcessID, e.th32ParentProcessID, name));
-                if Process32NextW(snap, &mut e) == 0 {
-                    break;
-                }
-            }
-        }
-        CloseHandle(snap);
-    }
-    out
-}
-
-#[cfg(not(windows))]
-pub fn processes() -> Vec<(u32, u32, String)> {
-    let Ok(out) = crate::proc::command("ps")
-        .args(["-axo", "pid=,ppid=,comm="])
-        .output()
-    else {
-        return Vec::new();
-    };
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|line| {
-            let mut parts = line.split_whitespace();
-            let pid = parts.next()?.parse().ok()?;
-            let parent = parts.next()?.parse().ok()?;
-            let command = parts.collect::<Vec<_>>().join(" ");
-            let name = command.rsplit('/').next().unwrap_or("").to_string();
-            Some((pid, parent, name))
-        })
-        .collect()
-}
-
 /// The program file a running process was started from.
 #[cfg(windows)]
 pub fn exe_path(pid: u32) -> Option<String> {
@@ -607,24 +556,6 @@ pub fn exe_path(pid: u32) -> Option<String> {
         .ok()?;
     let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
     (!path.is_empty()).then_some(path)
-}
-
-pub fn ancestors() -> Vec<(u32, String)> {
-    let procs: std::collections::HashMap<u32, (u32, String)> = processes()
-        .into_iter()
-        .map(|(p, pp, name)| (p, (pp, name)))
-        .collect();
-    let mut out: Vec<(u32, String)> = Vec::new();
-    let mut pid = std::process::id();
-    while let Some((p, _)) = procs.get(&pid) {
-        let p = *p;
-        if p == 0 || out.iter().any(|(a, _)| *a == p) || out.len() >= 32 {
-            break;
-        }
-        out.push((p, procs.get(&p).map(|(_, n)| n.clone()).unwrap_or_default()));
-        pid = p;
-    }
-    out
 }
 
 /// The agents that are known by their process, with its name.
@@ -669,26 +600,6 @@ fn is_claude_exe(name: &str) -> bool {
         name.strip_suffix(".exe").unwrap_or(&name),
         "claude" | "node"
     )
-}
-
-pub fn runs_below(procs: &[(u32, u32, String)], root: u32, exe: &str) -> bool {
-    let mut stack = vec![root];
-    let mut seen = 0;
-    while let Some(pid) = stack.pop() {
-        for (child, parent, name) in procs {
-            if *parent == pid && *child != pid {
-                if name.eq_ignore_ascii_case(exe) {
-                    return true;
-                }
-                stack.push(*child);
-            }
-        }
-        seen += 1;
-        if seen > 512 {
-            break;
-        }
-    }
-    false
 }
 
 /// The messages as an agent reads them; the agent of a task answers nobody.
@@ -891,11 +802,6 @@ mod ancestry_tests {
 
     fn chain(names: &[(u32, &str)]) -> Vec<(u32, String)> {
         names.iter().map(|(p, n)| (*p, n.to_string())).collect()
-    }
-
-    #[test]
-    fn this_process_has_ancestors() {
-        assert!(!ancestors().is_empty(), "the test runner has a parent");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import { chromium, expect, type Browser, type Page } from "@playwright/test";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { connect, type Socket } from "node:net";
 import { constants, setPriority, tmpdir } from "node:os";
@@ -161,6 +161,7 @@ export class App {
       SHELLRUNNER_HOME: this.home,
       SHELLRUNNER_GH: join(this.bin, "gh.cmd"),
       SHELLRUNNER_NO_PROFILE: "1",
+      SHELLRUNNER_OWNER: String(process.pid),
       NO_COLOR: "1",
       SHELLRUNNER_REMOTE_BIND: HOME,
       SHELLRUNNER_PEERS: PEER,
@@ -205,7 +206,11 @@ export class App {
     this.browser = await chromium.connectOverCDP(this.socket!);
     await expect.poll(() => this.find() !== undefined, { timeout: 30_000, message: "waiting for the app page" }).toBe(true);
     this.page = this.find()!;
-    await this.page.waitForFunction(() => !!(window as any).__shellrunnerTest?.state());
+    await this.page
+      .waitForFunction(() => !!(window as any).__shellrunnerTest?.state())
+      .catch((e) => {
+        throw new Error(`${e.message}\n${this.logs()}`);
+      });
   }
 
   /** The address of the browser behind the debug port, which a new window process changes. */
@@ -226,6 +231,13 @@ export class App {
       .find((p) => p.url() === url);
     if (!page) throw new Error(`no browser shows ${url}`);
     return page;
+  }
+
+  /** The end of what host and keeper noted, to explain a failure. */
+  private logs(): string {
+    const folder = readdirSync(join(this.root, "data")).filter((name) => name.startsWith("logs"));
+    const files = folder.flatMap((name) => ["host.log", "keeper.log"].map((file) => join(this.root, "data", name, file)));
+    return files.filter(existsSync).map((file) => `${file}\n${readFileSync(file, "utf8").split("\n").slice(-25).join("\n")}`).join("\n");
   }
 
   private find(): Page | undefined {
@@ -350,6 +362,7 @@ export class Computer {
       SHELLRUNNER_DATA: join(this.root, "data"),
       SHELLRUNNER_HOME: join(this.root, "home"),
       SHELLRUNNER_NO_PROFILE: "1",
+      SHELLRUNNER_OWNER: String(process.pid),
       SHELLRUNNER_REMOTE_BIND: PEER,
       SHELLRUNNER_PEERS: HOME,
       SHELLRUNNER_USAGE_URL: "http://127.0.0.1:9/usage",

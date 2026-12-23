@@ -5,54 +5,6 @@ use serde_json::{json, Value};
 use shellrunner_lib::proto::Client;
 use std::time::{Duration, Instant};
 
-/// Stops a process where it is, so that it still has its pipe or socket but answers nobody.
-#[cfg(windows)]
-fn halt(pid: u64, on: bool) {
-    let call = if on {
-        "NtSuspendProcess"
-    } else {
-        "NtResumeProcess"
-    };
-    let script = format!(
-        "Add-Type -Namespace N -Name T -MemberDefinition '[DllImport(\"ntdll.dll\")] public static extern int {call}(IntPtr h);'; \
-         exit [N.T]::{call}((Get-Process -Id {pid}).Handle)"
-    );
-    let done = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-Command", &script])
-        .status()
-        .unwrap();
-    assert!(done.success());
-}
-
-#[cfg(unix)]
-fn halt(pid: u64, on: bool) {
-    let signal = if on { "-STOP" } else { "-CONT" };
-    let done = std::process::Command::new("kill")
-        .args([signal, &pid.to_string()])
-        .status()
-        .unwrap();
-    assert!(done.success());
-}
-
-/// Lets a keeper that was halted go on when the test ends, so that its host can end it. Halt it only
-/// after its host ended: Unix ends a halted process whose parent goes.
-struct Halted(u64);
-
-impl Halted {
-    fn new(pid: u64) -> Halted {
-        halt(pid, true);
-        Halted(pid)
-    }
-}
-
-impl Drop for Halted {
-    fn drop(&mut self) {
-        if alive(self.0) {
-            halt(self.0, false);
-        }
-    }
-}
-
 async fn keeper_pid(c: &mut Client) -> u64 {
     let status = c.request("background.status", json!({})).await.unwrap();
     status["keeper"]["pid"].as_u64().unwrap()

@@ -84,6 +84,7 @@ impl Host {
             .env("SHELLRUNNER_HOME", self.home())
             .env("SHELLRUNNER_NO_PROFILE", "1")
             .env("SHELLRUNNER_TRUST_CLAIMED", "1")
+            .env("SHELLRUNNER_OWNER", std::process::id().to_string())
             .env_remove("CLAUDE_CODE_MESSAGING_SOCKET")
             .env_remove("CLAUDE_CODE_MESSAGING_TOKEN")
             .env_remove("SHELLRUNNER_PANE")
@@ -95,9 +96,26 @@ impl Host {
     }
 
     pub fn run(&mut self) {
+        self.run_from(EXE.as_ref());
+    }
+
+    /// Starts the host from its copy in the data folder, as the window does.
+    pub fn run_copy(&mut self) {
+        let name = if cfg!(windows) {
+            "shellrunner-host.exe"
+        } else {
+            "shellrunner-host"
+        };
+        let copy = self.data().join("host-dev").join(name);
+        std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        std::fs::copy(EXE, &copy).unwrap();
+        self.run_from(&copy);
+    }
+
+    fn run_from(&mut self, program: &std::path::Path) {
         let log = std::fs::File::create(self.root.join("host.log")).unwrap();
         let child = self
-            .command()
+            .command_of(program)
             .arg("host")
             .stdin(Stdio::null())
             .stdout(log.try_clone().unwrap())
@@ -135,6 +153,28 @@ impl Host {
             let _ = c.kill();
             let _ = c.wait();
         }
+    }
+
+    /// Waits for a host that ends by itself, so that Unix does not keep it as a zombie.
+    pub fn wait(&mut self) {
+        if let Some(mut c) = self.child.take() {
+            let until = Instant::now() + Duration::from_secs(30);
+            while c.try_wait().unwrap().is_none() {
+                assert!(
+                    Instant::now() < until,
+                    "the host does not end\n{}",
+                    self.log()
+                );
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+
+    /// A command of the program, such as `quit`, that is not started yet.
+    pub fn command_line(&self, command: &str) -> Command {
+        let mut cmd = self.command();
+        cmd.arg(command).stdout(Stdio::null()).stderr(Stdio::null());
+        cmd
     }
 
     /// Ends the host and the keeper with every terminal, as a reboot does.
@@ -846,6 +886,54 @@ pub fn alive(pid: u64) -> bool {
             .args(["-0", &pid.to_string()])
             .output()
             .is_ok_and(|o| o.status.success())
+    }
+}
+
+/// Stops a process where it is, so that it still has its pipe or socket but answers nobody.
+#[cfg(windows)]
+fn halt(pid: u64, on: bool) {
+    let call = if on {
+        "NtSuspendProcess"
+    } else {
+        "NtResumeProcess"
+    };
+    let script = format!(
+        "Add-Type -Namespace N -Name T -MemberDefinition '[DllImport(\"ntdll.dll\")] public static extern int {call}(IntPtr h);'; \
+         exit [N.T]::{call}((Get-Process -Id {pid}).Handle)"
+    );
+    let done = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", &script])
+        .status()
+        .unwrap();
+    assert!(done.success());
+}
+
+#[cfg(unix)]
+fn halt(pid: u64, on: bool) {
+    let signal = if on { "-STOP" } else { "-CONT" };
+    let done = std::process::Command::new("kill")
+        .args([signal, &pid.to_string()])
+        .status()
+        .unwrap();
+    assert!(done.success());
+}
+
+/// Lets a process that was halted go on when the test ends. Halt a keeper only after its host ended:
+/// Unix ends a halted process whose parent goes.
+pub struct Halted(pub u64);
+
+impl Halted {
+    pub fn new(pid: u64) -> Halted {
+        halt(pid, true);
+        Halted(pid)
+    }
+}
+
+impl Drop for Halted {
+    fn drop(&mut self) {
+        if alive(self.0) {
+            halt(self.0, false);
+        }
     }
 }
 

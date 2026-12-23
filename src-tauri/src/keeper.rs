@@ -43,6 +43,10 @@ mod server;
 
 /// Runs the terminal keeper until it has nothing to keep or is told to quit.
 pub fn run() -> i32 {
+    crate::ending::with_owner(|| {
+        crate::ending::Everything::of(&[], &[std::process::id()]).end();
+        std::process::exit(0);
+    });
     server::run()
 }
 
@@ -306,13 +310,19 @@ pub async fn status_if_running(handle: &tokio::runtime::Handle) -> Option<Value>
 
 /// Ends a running keeper and its terminals, without starting one.
 pub async fn quit_if_running(handle: &tokio::runtime::Handle) {
-    if let Ok(link) = open_link(handle, false).await {
+    let link = open_link(handle, false).await;
+    if link.as_ref().is_err_and(|e| e == SILENT) {
+        return crate::ending::by_force(true).await;
+    }
+    if let Ok(link) = link {
+        let all = crate::ending::Everything::of(&[], &Vec::from_iter(link.pid));
         let told = link.request("quit", json!({}));
         link.close();
         if told.is_err_and(|e| e == SILENT) {
             crate::ending::end_keeper(link.pid);
         }
         drop(link);
+        all.end();
         let until = Instant::now() + Duration::from_secs(10);
         while Instant::now() < until
             && open_endpoint(&crate::paths::keeper_endpoint())
@@ -359,21 +369,30 @@ pub fn pid() -> Option<u32> {
     u32::try_from(hello["pid"].as_u64()?).ok()
 }
 
-/// Ends every terminal and the keeper, by force if it hangs. Only for what the user decided.
+/// Ends every terminal with what runs in it, the keeper and what this host started, by force if it
+/// hangs. Only for what the user decided.
 pub fn quit() {
+    let everything = |keeper: Option<u32>| {
+        crate::ending::Everything::of(&[std::process::id()], &Vec::from_iter(keeper))
+    };
     let known = lock(&LINK).clone().and_then(|l| l.pid);
     if is_silent() {
-        return crate::ending::end_keeper(known);
+        let all = everything(known);
+        crate::ending::end_keeper(known);
+        return all.end();
     }
     let asked = link().or_else(|e| {
         let handle = lock(&RUNTIME).clone().ok_or(e)?;
         handle.block_on(open_link(&handle, false))
     });
     let pid = asked.as_ref().map_or(known, |l| l.pid);
+    let all = everything(pid);
     let told = asked.and_then(|link| link.request("quit", json!({})));
     if told.is_err_and(|e| e == SILENT) {
         crate::ending::end_keeper(pid);
     }
+    all.end();
+    crate::ending::wait_until_gone(&Vec::from_iter(pid));
 }
 
 /// A terminal the keeper already holds, with what it printed before.

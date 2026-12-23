@@ -980,3 +980,23 @@ test("without a running Tailscale no device can be connected, and it says why", 
     delete process.env.SHELLRUNNER_TAILSCALE;
   }
 });
+
+test("Quit ends the window, both background processes and every terminal", async () => {
+  await page().keyboard.press("Escape");
+  await expect(dialog()).toHaveCount(0);
+  await newWorkspace();
+  const status = await app.call("background.status");
+  const pids: number[] = [app.pid, status.host.pid, status.keeper.pid, ...status.keeper.terminals.map((t: any) => t.pid)];
+  expect(pids.length).toBeGreaterThan(3);
+  const runs = (pid: number) => {
+    try {
+      return process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+  };
+  expect(pids.filter(runs)).toEqual(pids);
+  await page().evaluate(() => (window as any).__TAURI_INTERNALS__.invoke("plugin:event|emit", { event: "quit" }));
+  await dialog().getByRole("button", { name: "Quit" }).click();
+  await expect.poll(() => pids.filter(runs), { timeout: 20_000 }).toEqual([]);
+});

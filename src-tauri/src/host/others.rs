@@ -11,6 +11,7 @@ use super::{Core, Msg};
 use crate::bus::{self, Message, SYSTEM};
 
 use crate::model::DESKTOP;
+use crate::processes::Processes;
 
 /// How the first prompt of a started agent begins.
 pub(super) const NEW_TASK: &str = "[shellrunner] New task from";
@@ -129,23 +130,21 @@ impl Core {
             .values()
             .filter_map(|t| t.pty.as_ref()?.pid)
             .collect();
-        let procs: HashMap<u32, (u32, String)> = bus::processes()
-            .into_iter()
-            .map(|(p, parent, name)| (p, (parent, name)))
-            .collect();
-        let mut chain: Vec<(u32, String)> = Vec::new();
-        let mut at = pid;
-        while let Some((parent, name)) = procs.get(&at) {
-            if chain.iter().any(|(p, _)| *p == at) || chain.len() >= 32 {
-                break;
-            }
-            chain.push((at, name.clone()));
-            if shells.contains(&at) || *parent == 0 {
-                break;
-            }
-            at = *parent;
+        let procs = Processes::now();
+        let is_shell = |pid: u32| shells.contains(&pid);
+        let shell_of = |chain: &[(u32, String)]| chain.last().map(|p| p.0).filter(|p| is_shell(*p));
+        let chain = procs.up(pid, is_shell, false);
+        if shell_of(&chain).is_some() {
+            return chain;
         }
-        chain
+        // A clock that was set back makes a child look older than its parent. So where only the ids
+        // lead to a terminal, the system says whether the caller belongs to it.
+        let claimed = procs.up(pid, is_shell, true);
+        let inside = |shell| crate::cpu::is_inside(crate::keeper::pid(), shell, pid);
+        match shell_of(&claimed).is_some_and(inside) {
+            true => claimed,
+            false => chain,
+        }
     }
 
     /// The terminal a local connection comes from, told by its processes, never by what it says.

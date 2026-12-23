@@ -22,10 +22,15 @@ export async function hostEnded(): Promise<boolean> {
 
 export const NO_ANSWER = "The session host does not answer";
 
+export const LOST = "The connection to the session host was lost";
+
 function failWaiting() {
-  for (const w of waiting.values()) w.fail("The connection to the session host was lost");
+  for (const w of waiting.values()) w.fail(LOST);
   waiting.clear();
 }
+
+/** Whether the host still holds the connection. */
+export const isConnected = () => current !== null;
 
 /** The same, but gives up after `ms`. */
 export function callWithin<T = any>(ms: number, method: string, params: object = {}): Promise<T> {
@@ -76,6 +81,6 @@ export async function connect(handlers: Handlers): Promise<void> {
     else w.ok(m.ok);
   };
   await invoke("host_connect", { frames });
-  if (closed) throw "The session host closed the connection";
+  if (closed) throw LOST;
   current = frames;
 }
