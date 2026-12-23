@@ -9,13 +9,18 @@ export function level(pct: number): Level {
 /** How many of the ten boxes of a bar are filled: one for every 10 %, and one as soon as anything is used. */
 export const boxes = (pct: number) => (pct > 0 ? Math.min(10, Math.max(1, Math.round(pct / 10))) : 0);
 
+/** How much time has passed since a moment given in milliseconds, such as "25 min"; empty in the first minute. */
+export function since(ts: number): string {
+  const m = Math.floor((Date.now() - ts) / 60_000);
+  if (m < 1) return "";
+  if (m < 60) return `${m} min`;
+  return m < 2880 ? `${Math.floor(m / 60)} h` : `${Math.floor(m / 1440)} d`;
+}
+
 export function ago(ts?: number | null): string {
   if (!ts) return "";
-  const m = Math.floor((Date.now() - ts) / 60_000);
-  if (m < 1) return "just now";
-  if (m < 60) return `${m} min ago`;
-  if (m < 2880) return `${Math.floor(m / 60)} h ago`;
-  return `${Math.floor(m / 1440)} d ago`;
+  const passed = since(ts);
+  return passed ? `${passed} ago` : "just now";
 }
 
 /** How long ago a moment given in seconds was, as short as it gets. */

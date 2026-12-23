@@ -38,6 +38,34 @@ async fn workspaces_are_created_renamed_pinned_and_closed() {
 }
 
 #[tokio::test]
+async fn a_workspace_can_open_on_top_below_the_pinned_ones() {
+    let h = Host::start();
+    let mut c = h.connect().await;
+    let (pinned, _) = workspace(&h, &mut c).await;
+    let (old, _) = workspace(&h, &mut c).await;
+    c.request(
+        "workspace.pin",
+        json!({"workspace": pinned, "pinned": true}),
+    )
+    .await
+    .unwrap();
+    let made = c
+        .request("workspace.create", json!({"cwd": h.work(), "top": true}))
+        .await
+        .unwrap();
+    let new = made["workspace"].as_str().unwrap();
+    let (last, _) = workspace(&h, &mut c).await;
+    let s = state(&mut c).await;
+    let order: Vec<_> = s["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(order, [&pinned, new, &old, &last]);
+}
+
+#[tokio::test]
 async fn the_name_stays_once_a_second_tab_opens() {
     let h = Host::start();
     let mut c = h.connect().await;

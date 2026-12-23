@@ -1,8 +1,9 @@
-import { ChevronDown, Gauge } from "lucide";
+import { ChevronDown, Gauge, RefreshCw } from "lucide";
+import { useEffect, useState } from "react";
 import { request } from "../../app/commands";
 import { openDialog, useApp } from "../../app/store";
-import { ago, hitAt, level, resetIn } from "../../domain/limits";
-import type { Account, Cli, Usage, UsageWindow } from "../../domain/types";
+import { hitAt, level, resetIn, since } from "../../domain/limits";
+import type { Account, Cli, CliKind, Usage, UsageWindow } from "../../domain/types";
 import { Button } from "../../ui/Button";
 import { NAMES, ProviderIcon } from "../../ui/brand/ProviderIcon";
 import { cn } from "../../ui/cn";
@@ -16,7 +17,7 @@ const OPEN_ONLY = "hidden group-hover:inline group-has-[:focus-visible]:inline";
 const CLOSED_ONLY = "group-hover:hidden group-has-[:focus-visible]:hidden";
 /** One limit of the closed line, wide enough for "100%". */
 const COLUMN = "min-w-[4ch]";
-const STALE = 10 * 60_000;
+const COLORED: CliKind[] = ["codex", "antigravity"];
 // Heights of the closed limits, which the list below keeps free.
 const [HEADER, ROW, OVERLAP] = [36, 28, 8];
 
@@ -57,13 +58,13 @@ function Limit({ label, window, usage }: { label: string; window: UsageWindow | 
   );
 }
 
-/** The limits of the closed line, each in its column under "5h" and "7d"; a monthly limit alone names itself. */
+/** The limits of the closed line, each in its column under "5h" and "7d"; a monthly limit alone names itself. An expired login has dashes, never its old values. */
 function Columns({ usage }: { usage?: Usage }) {
   const limits = limitsOf(usage);
-  if (limits.every(([, window]) => percent(window) === null)) return <span className={cn("text-ink-muted", CLOSED_ONLY)}>{idle(usage, null)}</span>;
+  if (!expired(usage) && limits.every(([, window]) => percent(window) === null)) return <span className={cn("text-ink-muted", CLOSED_ONLY)}>{idle(usage, null)}</span>;
   const columns = limits.length > 1 ? limits.slice(0, 2) : limits;
   return columns.map(([label, window]) => {
-    const pct = percent(window);
+    const pct = expired(usage) ? null : percent(window);
     return (
       <span key={label} data-closed-limit={label} className={cn("text-right", COLUMN, CLOSED_ONLY)}>
         <span className={columns.length > 1 ? "sr-only" : "text-ink-muted"}>{label} </span>
@@ -84,11 +85,23 @@ function Hit({ at }: { at: number }) {
   );
 }
 
+/** How old the values are; only in the open limits. */
+function Age({ at }: { at: number }) {
+  return (
+    <span data-age className={cn("text-ink-muted", OPEN_ONLY)}>
+      <span className="flex items-center gap-1">
+        <span role="img" aria-label="Last update" className="flex">
+          <Icon node={RefreshCw} size={10} />
+        </span>
+        {since(at) || "now"}
+      </span>
+    </span>
+  );
+}
+
 function AccountRow({ account, usage }: { account: Account; usage?: Usage }) {
   const plan = usage?.plan ?? account.subscription;
-  const old = !!usage?.fetchedAt && Date.now() - usage.fetchedAt > STALE;
-  const note = [!expired(usage) && usage?.error, old && `updated ${ago(usage!.fetchedAt)}`].filter(Boolean).join(" · ");
-  const hit = account.forecast?.at;
+  const hit = !expired(usage) && account.forecast?.at;
   return (
     <Tip label={expired(usage) ? "Token expired" : "Click to refresh"} side="right">
       <button type="button" data-account={account.id} className={cn("@container block w-full px-3 text-left hover:bg-hover focus-ring", usage?.loading && "opacity-70")} onClick={() => request("usage.refresh", { account: account.id })}>
@@ -97,22 +110,15 @@ function AccountRow({ account, usage }: { account: Account; usage?: Usage }) {
           <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
             <span className="truncate">{account.name}</span>
             {plan && (
-              <span data-plan className={cn("shrink-0 text-xs text-ink-faint capitalize", OPEN_ONLY)}>
+              <span data-plan className="hidden shrink-0 text-xs text-ink-faint capitalize @min-[240px]:group-hover:inline @min-[240px]:group-has-[:focus-visible]:inline">
                 {plan}
               </span>
             )}
           </span>
           <span className="flex shrink-0 gap-3 font-mono text-micro whitespace-nowrap">
-            {expired(usage) ? (
-              <span data-expired className="text-warn">
-                token expired
-              </span>
-            ) : (
-              <>
-                {hit && <Hit at={hit} />}
-                <Columns usage={usage} />
-              </>
-            )}
+            {hit && <Hit at={hit} />}
+            <Columns usage={usage} />
+            {usage?.fetchedAt && <Age at={usage.fetchedAt} />}
           </span>
         </div>
         <div className={cn("grid transition-[grid-template-rows,visibility] duration-200 motion-reduce:transition-none", SHUT)}>
@@ -121,7 +127,11 @@ function AccountRow({ account, usage }: { account: Account; usage?: Usage }) {
               {limitsOf(usage).map(([label, window]) => (
                 <Limit key={label} label={label} window={window} usage={usage} />
               ))}
-              {note && <div className="truncate text-xs text-ink-faint">{note}</div>}
+              {usage?.error && (
+                <div data-problem className={cn("truncate text-xs", expired(usage) ? "text-warn" : "text-ink-faint")}>
+                  {expired(usage) ? "token expired" : usage.error}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -143,7 +153,7 @@ function Installed({ clis }: { clis: Cli[] }) {
               return (
                 <Tip key={kind} label={name}>
                   <span tabIndex={0} role="img" aria-label={name} data-cli={kind} className="inline-flex rounded-xs focus-ring">
-                    <ProviderIcon provider={kind} size={12} className="brightness-0 invert" />
+                    <ProviderIcon provider={kind} size={12} className={cn("opacity-50", !COLORED.includes(kind) && "brightness-0 invert")} />
                   </span>
                 </Tip>
               );
@@ -158,6 +168,11 @@ function Installed({ clis }: { clis: Cli[] }) {
 /** The limits of all accounts that are shown, closed until the pointer or the keyboard is on them. */
 export function AccountLimits() {
   const { host } = useApp();
+  const [, setMinute] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setMinute((m) => m + 1), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   if (!host) return null;
   const shown = host.accounts.filter((a) => !a.hidden);
   if (!shown.length)

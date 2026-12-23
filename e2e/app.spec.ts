@@ -8,6 +8,8 @@ const app = new App();
 const page = () => app.page;
 const items = () => page().locator("[data-ws-list] [data-ws]");
 const item = (name: string | RegExp) => items().filter({ has: page().locator("[data-ws-name]", { hasText: name }) });
+/** Where plus puts a workspace once "Project" is pinned. */
+const newest = () => items().nth(1);
 const visible = () => page().locator("[data-stage][data-visible]");
 const tabs = () => visible().getByRole("tab");
 const dialog = () => page().locator("[data-dialog]");
@@ -76,23 +78,38 @@ test("limits of every account show with a weekly forecast", async () => {
   await expect(accounts().first()).toContainText("41%");
   await expect(page().locator('[data-account=".codex"]')).toContainText("17%");
   await expect(accounts().first().locator("[data-detail]")).toBeVisible();
-  await expect(accounts().first()).not.toContainText("just now");
-  // A state the host sends meanwhile puts the real time back.
-  await expect(async () => {
-    await page().evaluate(() => {
-      const { usage } = (window as any).__shellrunnerTest.state();
-      usage[".claude"] = { ...usage[".claude"], fetchedAt: Date.now() - 20 * 60_000 };
-    });
-    // The open limits lie over the list.
-    await page().mouse.move(600, 300);
-    await items().first().click({ button: "right" });
-    await expect(page().getByRole("menu")).toBeVisible();
-    await page().keyboard.press("Escape");
-    await expect(page().getByRole("menu")).toHaveCount(0);
-    await page().locator("[data-limits]").hover();
-    await expect(accounts().first()).toContainText("20 min ago");
-  }).toPass();
 });
+
+for (const { what, error, problem, closed } of [
+  { what: "old values", error: null, problem: null, closed: /\d%/ },
+  { what: "an expired login", error: "Token expired – start claude once", problem: "token expired", closed: /^5h –$/ },
+  { what: "a failed fetch", error: "No connection", problem: "No connection", closed: /\d%/ },
+])
+  test(`${what} show only in the open limits`, async () => {
+    const account = accounts().first();
+    // A state the host sends meanwhile puts the real values back.
+    await expect(async () => {
+      await page().evaluate((error) => {
+        const { usage } = (window as any).__shellrunnerTest.state();
+        usage[".claude"] = { ...usage[".claude"], error, fetchedAt: Date.now() - 20 * 60_000 };
+      }, error);
+      // The open limits lie over the list.
+      await page().mouse.move(600, 300);
+      await items().first().click({ button: "right" });
+      await expect(page().getByRole("menu")).toBeVisible();
+      await page().keyboard.press("Escape");
+      await expect(page().getByRole("menu")).toHaveCount(0);
+      const quick = { timeout: 2_000 };
+      await expect(account.locator('[data-closed-limit="5h"]')).toHaveText(closed, quick);
+      await expect(account.locator("[data-age]")).toBeHidden(quick);
+      if (problem) await expect(account.locator("[data-problem]")).toBeHidden(quick);
+      await page().locator("[data-limits]").hover();
+      await expect(account.locator("[data-age]")).toHaveText("20 min", quick);
+      await expect(account.getByRole("img", { name: "Last update" })).toBeVisible(quick);
+      if (problem) await expect(account.locator("[data-problem]")).toHaveText(problem, quick);
+      else await expect(account.locator("[data-problem]")).toHaveCount(0, quick);
+    }).toPass();
+  });
 
 test("an agent CLI that is installed or removed meanwhile shows in the open limits", async () => {
   test.setTimeout(120_000);
@@ -184,10 +201,12 @@ test("workspaces are renamed, pinned and closed", async () => {
   await page().getByRole("button", { name: "New workspace" }).click();
   await page().locator("[data-launcher] [data-choice]").first().click();
   await expect(items()).toHaveCount(count + 1);
+  await expect(newest()).toHaveAttribute("data-active", "true");
+  await expect(items().first()).toContainText("Project");
   // The button shows only while hovered, which a pointer moving on this computer can end.
   await expect(async () => {
-    await items().last().hover();
-    await items().last().getByRole("button", { name: "Close" }).click();
+    await newest().hover();
+    await newest().getByRole("button", { name: "Close" }).click();
   }).toPass();
   await expect(items()).toHaveCount(count);
 });
@@ -257,8 +276,8 @@ test("a computer's workspaces fold away, and plus offers a browser", async () =>
   await expect(items()).toHaveCount(count + 1);
   await expect.poll(async () => (await app.state()).tabs[await app.focused()]?.kind).toBe("browser");
   await expect(async () => {
-    await items().last().hover();
-    await items().last().getByRole("button", { name: "Close" }).click();
+    await newest().hover();
+    await newest().getByRole("button", { name: "Close" }).click();
   }).toPass();
   await expect(items()).toHaveCount(count);
 });
@@ -288,8 +307,8 @@ test("a workspace says when it was worked in, and an old one steps back @extende
     await expect(items().first().locator("[data-sweep]")).toHaveCount(1);
   }).toPass();
   await expect(async () => {
-    await items().last().hover();
-    await items().last().getByRole("button", { name: "Close" }).click();
+    await newest().hover();
+    await newest().getByRole("button", { name: "Close" }).click();
   }).toPass();
   await expect(items()).toHaveCount(count);
 });
@@ -384,15 +403,15 @@ test("closing a workspace with a working agent asks first", async () => {
   await app.expectScreen(tab, ">");
   await app.type('$Host.UI.RawUI.WindowTitle = "$([char]0x2802) review"; Start-Sleep 600');
   await expect(tabs().locator('[data-provider="claude"]')).toBeVisible();
-  await items().last().hover();
-  await items().last().hover();
-  await items().last().getByRole("button", { name: "Close" }).click();
+  await newest().hover();
+  await newest().hover();
+  await newest().getByRole("button", { name: "Close" }).click();
   await expect(dialog()).toContainText("An agent is still working there");
   await dialog().getByRole("button", { name: "Cancel" }).click();
   await expect(items()).toHaveCount(count);
-  await items().last().hover();
-  await items().last().hover();
-  await items().last().getByRole("button", { name: "Close" }).click();
+  await newest().hover();
+  await newest().hover();
+  await newest().getByRole("button", { name: "Close" }).click();
   await dialog().getByRole("button", { name: "Close", exact: true }).last().click();
   await expect(items()).toHaveCount(count - 1);
 });

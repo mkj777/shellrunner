@@ -17,7 +17,7 @@ import {
   startRename,
 } from "../../app/commands";
 import { app, changed, keepPlace, useApp } from "../../app/store";
-import { bySession, desktopSession, otherRepos, pullRequestName, type Family, type Session } from "../../domain/families";
+import { bySession, desktopSession, numberWidth, otherRepos, pullRequestName, type Family, type Session } from "../../domain/families";
 import { agentsIn, focusedPane } from "../../domain/layout";
 import { age, when } from "../../domain/limits";
 import type { Peer, PullRequest, Workspace } from "../../domain/types";
@@ -38,9 +38,7 @@ import { AccountLimits } from "./AccountLimits";
 import { ComputerLoad } from "./ComputerLoad";
 
 /** Below this width of the sidebar a short line drops its repository. */
-const NARROW = 230;
-/** The width a pull request takes from it. */
-const PR_WIDTH = 40;
+const NARROW = 270;
 /** The close button takes the place of the age, so the link beside it stays under the pointer. */
 const GIVES_WAY = "group-focus-within:hidden group-hover:hidden";
 
@@ -206,6 +204,15 @@ function PullRequestLink({ pr, ...props }: { pr: PullRequest } & React.Component
   );
 }
 
+/** Stands in the place of a pull request while there is none, as wide as its sign and number. */
+function NoPullRequest({ digits }: { digits: number }) {
+  return (
+    <span data-no-pull-request role="img" aria-label="No pull request" className="flex shrink-0 items-center gap-0.5 self-center font-normal text-ink-faint opacity-60">
+      <Icon node={GitPullRequest} size={12} />#{"–".repeat(digits)}
+    </span>
+  );
+}
+
 function CloseWorkspace({ ws }: { ws: Workspace }) {
   return (
     <RowAction>
@@ -228,7 +235,7 @@ const Sweep = () => <span data-sweep role="img" aria-label="Working" className="
 const HOLDS_SWEEP = "relative isolate overflow-hidden";
 
 /** Whose agents work here. */
-const Agents = ({ ws }: { ws: Workspace }) => agentsIn(ws.root, app.host?.tabs ?? {}).map((agent) => <ProviderIcon key={agent} provider={agent} size={12} className="text-ink-muted [&_path]:fill-current" />);
+const Agents = ({ ws }: { ws: Workspace }) => agentsIn(ws.root, app.host?.tabs ?? {}).map((agent) => <ProviderIcon key={agent} provider={agent} size={12} plain className="text-ink-muted" />);
 
 function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
   const { place } = useApp();
@@ -269,23 +276,23 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
   );
 }
 
-/** Deeper levels stay at the last indent, so names keep their room. */
-const INDENT = [0, 10, 22, 34];
-const indent = (level: number) => INDENT[Math.min(level, INDENT.length - 1)];
+/** How far the names of a level stand behind those of the first; deeper levels stay at the last, so names keep their room. */
+const indent = (level: number) => Math.min(level - 1, 2) * 12;
 
 /** A workspace another session opened: one short line under that session. */
-function OpenedRow({ ws, session, level, digits, onDrag }: { ws: Workspace; session: Session; level: number; digits: number; onDrag?: OnDrag }) {
-  const { place } = useApp();
+function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Session; level: number; onDrag?: OnDrag }) {
+  const { host, place } = useApp();
+  const digits = numberWidth(host?.workspaces ?? []);
   const stale = isStale(ws);
   const active = ws.id === place.active;
   const pr = ws.pullRequest;
-  const repo = place.sidebarWidth < NARROW + (digits ? PR_WIDTH : 0) ? "" : otherRepos(ws, session);
+  const repo = place.sidebarWidth < NARROW ? "" : otherRepos(ws, session);
   const about = (
     <>
       <div>{ws.name}</div>
       <div className="text-ink-muted">Started by {session.name}</div>
       <div className="font-mono text-micro text-ink-muted">{ws.repos?.join(", ") || "No repository"}</div>
-      {pr && <div className="text-ink-muted">{pullRequestName(pr)}</div>}
+      <div className="text-ink-muted">{pr ? pullRequestName(pr) : "No pull request"}</div>
     </>
   );
   return (
@@ -296,15 +303,13 @@ function OpenedRow({ ws, session, level, digits, onDrag }: { ws: Workspace; sess
         short
         data-opened
         data-stale={stale || undefined}
-        style={{ paddingLeft: indent(digits ? 1 : level) }}
+        style={{ paddingLeft: 10 }}
         className={cn(!active && "text-ink-secondary", stale && STALE, ws.busy && HOLDS_SWEEP)}
       >
         {ws.busy && <Sweep />}
-        {digits > 0 && (
-          <span data-pull-request-column className="flex shrink-0 font-mono text-micro" style={{ width: `calc(${14 + indent(level) - indent(1)}px + ${digits + 1}ch)` }}>
-            {pr && <PullRequestLink pr={pr} />}
-          </span>
-        )}
+        <span data-pull-request-column className="flex shrink-0 font-mono text-micro" style={{ width: `calc(${14 + indent(level)}px + ${digits + 1}ch)` }}>
+          {pr ? <PullRequestLink pr={pr} /> : <NoPullRequest digits={digits} />}
+        </span>
         <Name ws={ws} className="text-xs">
           <span data-ws-name className="min-w-0 flex-1 truncate">
             {ws.name}
@@ -324,11 +329,8 @@ function OpenedRow({ ws, session, level, digits, onDrag }: { ws: Workspace; sess
   );
 }
 
-/** The most digits a pull request has among agents of one session, whose names all start behind it; 0 without any. */
-const prDigits = (list: Family[]): number => Math.max(0, ...list.map(({ ws, opened }) => Math.max(ws.pullRequest ? `${ws.pullRequest.number}`.length : 0, prDigits(opened))));
-
 /** Workspaces that stand beside each other, each with what it opened under it. */
-function Families({ list, session, level = 0, digits = 0, drop, onDrop }: { list: Family[]; session?: Session; level?: number; digits?: number; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
+function Families({ list, session, level = 0, drop, onDrop }: { list: Family[]; session?: Session; level?: number; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
   const here = drop && drop.parent === session?.id ? drop : null;
   return (
     <>
@@ -339,10 +341,10 @@ function Families({ list, session, level = 0, digits = 0, drop, onDrop }: { list
             {!session && i > 0 && list[i - 1].ws.pinned && !ws.pinned && <hr className="m-0 border-0 border-t border-line" />}
             {here?.before === ws.id && <DropLine />}
             <div data-family={ws.id} data-first={ws.pinned || undefined}>
-              {session ? <OpenedRow ws={ws} session={session} level={level} digits={digits} onDrag={onDrag} /> : <WorkspaceRow ws={ws} onDrag={onDrag} />}
+              {session ? <OpenedRow ws={ws} session={session} level={level} onDrag={onDrag} /> : <WorkspaceRow ws={ws} onDrag={onDrag} />}
               {opened.length > 0 && (
                 <div role="group" aria-label={`Started by ${ws.name}`} className="bg-canvas">
-                  <Families list={opened} session={ws} level={level + 1} digits={session ? digits : prDigits(opened)} drop={drop} onDrop={onDrop} />
+                  <Families list={opened} session={ws} level={level + 1} drop={drop} onDrop={onDrop} />
                 </div>
               )}
             </div>
@@ -376,7 +378,7 @@ function DesktopSession({ peer, list, drop, onDrop }: { peer?: string; list: Fam
       </Tip>
       {!folded && (
         <div role="group" aria-label={`Started by ${session.name}`} className="bg-canvas">
-          <Families list={list} session={session} level={1} digits={prDigits(list)} drop={drop} onDrop={onDrop} />
+          <Families list={list} session={session} level={1} drop={drop} onDrop={onDrop} />
         </div>
       )}
     </section>
