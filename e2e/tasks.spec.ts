@@ -106,7 +106,7 @@ test("a session closes with its agent, and the question says how many go along",
   await app.call("workspace.create", { cwd: app.work, name: "Other" });
   await row("one").click();
   await app.expectScreen("pone", ">");
-  await app.type('$Host.UI.RawUI.WindowTitle = "$([char]0x25D0) review"');
+  await app.type('$Host.UI.RawUI.WindowTitle = "$([char]0x25D0) review"; Start-Sleep 600');
   await expect.poll(async () => (await app.state()).tabs.pone.busy).toBe(true);
   const close = async () => {
     await row("lead").hover();

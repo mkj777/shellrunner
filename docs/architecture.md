@@ -218,7 +218,7 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   but only while its input box is on the screen, as a question covers it and has the title of rest too. The correction is written to the
   pane state, so that `list_agents`, the sidebar and the phone read the same. `Stop` names what still runs in the background: with a
   subagent the agent goes on working, with a command it rests. `SessionStart` with the source `compact` changes nothing. If the
-  shell shows its prompt again and no `SessionEnd` came within 2 seconds, the agent has ended. Without a title
+  shell shows its prompt again after such a title and no `SessionEnd` came within 2 seconds, the agent has ended. Without a title
   (`CLAUDE_CODE_DISABLE_TERMINAL_TITLE`) only the hooks and the note of an interruption in the transcript count.
 - **Codex** (`host/reports.rs`, `codex.rs`): the host finds it by its process below the shell. What it does
   comes from the terminal itself: Codex writes `OSC 7501` (`state=idle|working|blocked|done|error`, with

@@ -382,7 +382,7 @@ test("closing a workspace with a working agent asks first", async () => {
   const tab = await newWorkspace();
   const count = await items().count();
   await app.expectScreen(tab, ">");
-  await app.type('$Host.UI.RawUI.WindowTitle = "$([char]0x2802) review"');
+  await app.type('$Host.UI.RawUI.WindowTitle = "$([char]0x2802) review"; Start-Sleep 600');
   await expect(tabs().locator('[data-provider="claude"]')).toBeVisible();
   await items().last().hover();
   await items().last().hover();

@@ -119,7 +119,9 @@ struct Term {
     /// What the title says, and since when.
     sign: Sign,
     sign_at: f64,
-    /// When the shell showed its prompt last, unless a Claude has shown itself since.
+    /// Whether a Claude showed itself in the title since the last prompt of the shell.
+    shown: bool,
+    /// When the shell came back after such a Claude, until the next one shows itself.
     shell_at: Option<f64>,
     reports: reports::Reports,
     status: String,
@@ -157,6 +159,7 @@ impl Term {
             ready: false,
             sign: Sign::None,
             sign_at: 0.0,
+            shown: false,
             shell_at: None,
             reports: Default::default(),
             status: String::new(),
@@ -565,13 +568,7 @@ impl Core {
                 signal,
                 Signal::Cwd(_) | Signal::Title(_) | Signal::Report(_)
             ) {
-                let claude = self.terms.get(id).is_some_and(|t| t.sign != Sign::None);
-                let prompt = matches!(signal, Signal::Cwd(_));
                 self.signal(id, signal);
-                // This prompt may be the one before the Claude that runs.
-                if let Some(term) = self.terms.get_mut(id).filter(|_| prompt && !claude) {
-                    term.shell_at = None;
-                }
             }
         }
     }
@@ -977,7 +974,9 @@ impl Core {
                     handover.shell_returned();
                 }
                 let now = bus::now();
-                term.shell_at = Some(now);
+                if std::mem::take(&mut term.shown) {
+                    term.shell_at = Some(now);
+                }
                 if term.sign != Sign::None {
                     term.sign = Sign::None;
                     self.state_dirty = true;
@@ -1007,6 +1006,7 @@ impl Core {
                     term.sign_at = bus::now();
                 }
                 if term.sign != Sign::None {
+                    term.shown = true;
                     term.shell_at = None;
                 }
                 let done = was == Sign::Works
