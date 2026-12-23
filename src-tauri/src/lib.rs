@@ -31,6 +31,7 @@ mod model;
 mod paths;
 pub mod peers;
 mod proc;
+mod processes;
 pub mod proto;
 mod pty;
 mod recent;

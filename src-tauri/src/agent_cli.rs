@@ -39,7 +39,7 @@ fn here() -> Option<(Bus, String)> {
     if let (Some(bus), Some(pane)) = (bus, pane) {
         return Some((Bus::new(PathBuf::from(bus)), pane));
     }
-    let ancestors = bus::ancestors();
+    let ancestors = crate::processes::ancestors();
     ["bus", "bus-dev"].iter().find_map(|name| {
         let bus = Bus::new(crate::paths::data_dir().join(name));
         let pane = bus.pane_of(&ancestors)?;
@@ -198,7 +198,7 @@ fn hook() -> i32 {
     if event == "PreToolUse" && !bus.pass_path(&pane).exists() {
         return 0;
     }
-    if bus.nested_claude(&pane, &bus::ancestors()) == Some(true) {
+    if bus.nested_claude(&pane, &crate::processes::ancestors()) == Some(true) {
         return 0;
     }
     if matches!(

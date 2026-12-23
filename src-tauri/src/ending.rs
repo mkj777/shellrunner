@@ -14,10 +14,10 @@ fn running_from(dir: &Path) -> Vec<u32> {
     };
     let own = std::process::id();
     let named = |name: &str| name.to_lowercase().starts_with("shellrunner");
-    crate::bus::processes()
-        .into_iter()
-        .filter(|(pid, _, name)| *pid != own && named(name) && mine(*pid))
-        .map(|(pid, _, _)| pid)
+    crate::processes::Processes::now()
+        .iter()
+        .filter(|(pid, p)| *pid != own && named(&p.name) && mine(*pid))
+        .map(|(pid, _)| pid)
         .collect()
 }
 

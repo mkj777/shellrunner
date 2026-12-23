@@ -1,7 +1,8 @@
 //! The CPU limit that everything in the terminals shares: a part of the threads and a lower
 //! priority. Processes inherit both from their shell; a changed limit is set on each of them.
 
-use std::collections::{HashMap, HashSet};
+use crate::processes::Processes;
+use std::collections::HashSet;
 
 /// How many threads the terminals may use together; none without a limit.
 pub type Limit = Option<usize>;
@@ -15,46 +16,14 @@ fn is_own(name: &str) -> bool {
 }
 
 /// The processes of the terminals: the shells, what `belongs` names, and everything below them.
-/// `follows` tells whether a process is really the child of the other one and not of an earlier
-/// one with the same id.
-fn members(
-    procs: &[(u32, u32, String)],
-    shells: &[u32],
-    belongs: impl Fn(u32) -> bool,
-    follows: impl Fn(u32, u32) -> bool,
-) -> Vec<u32> {
-    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
-    for (pid, parent, _) in procs {
-        if pid != parent {
-            children.entry(*parent).or_default().push(*pid);
-        }
-    }
-    let below = |roots: Vec<u32>, skip: &HashSet<u32>| {
-        let mut found = HashSet::new();
-        let mut open = roots;
-        while let Some(pid) = open.pop() {
-            if skip.contains(&pid) || !found.insert(pid) {
-                continue;
-            }
-            for child in children.get(&pid).into_iter().flatten() {
-                if follows(*child, pid) {
-                    open.push(*child);
-                }
-            }
-        }
-        found
-    };
-    let own = procs.iter().filter(|(_, _, name)| is_own(name));
-    let own = below(
-        own.map(|(pid, _, _)| *pid).collect(),
-        &shells.iter().copied().collect(),
-    );
-    let roots = procs
-        .iter()
-        .map(|(pid, _, _)| *pid)
-        .filter(|pid| shells.contains(pid) || belongs(*pid))
-        .collect();
-    below(roots, &own).into_iter().collect()
+pub fn members(procs: &Processes, shells: &[u32], belongs: impl Fn(u32) -> bool) -> HashSet<u32> {
+    let own = procs.iter().filter(|(_, p)| is_own(&p.name));
+    let own = procs.below(own.map(|(pid, _)| pid), &shells.iter().copied().collect());
+    let roots = procs.iter().map(|(pid, _)| pid);
+    procs.below(
+        roots.filter(|pid| shells.contains(pid) || belongs(*pid)),
+        &own,
+    )
 }
 
 /// Sets the limit on every process of the terminals. As a process can start another one in between, it
@@ -70,12 +39,11 @@ pub fn change(keeper: Option<u32>, shells: &[u32], before: Limit, now: Limit) {
 
 #[cfg(windows)]
 pub use system::Handle;
-pub use system::{begin, each, threads, unhinder};
+pub use system::{begin, each, is_inside, threads, unhinder};
 
 #[cfg(windows)]
 mod system {
     use super::*;
-    use std::cell::RefCell;
     use windows_sys::Win32::Foundation::{
         CloseHandle, DuplicateHandle, DUPLICATE_SAME_ACCESS, FILETIME, HANDLE,
     };
@@ -253,21 +221,7 @@ mod system {
         pids.take_while(|pid| *pid != 0).collect()
     }
 
-    /// Whether a process is the child of the other one, by when they started.
-    pub(super) fn follows() -> impl Fn(u32, u32) -> bool {
-        let known = RefCell::new(HashMap::new());
-        let since = move |pid| {
-            *known
-                .borrow_mut()
-                .entry(pid)
-                .or_insert_with(|| started(pid))
-        };
-        move |child, parent| match (since(child), since(parent)) {
-            (Some(child), Some(parent)) => child >= parent,
-            _ => false,
-        }
-    }
-
+    /// When a process started, which tells it apart from a later one with the same id.
     fn started(pid: u32) -> Option<u64> {
         let process = Handle::process(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
         let mut times = [FILETIME::default(); 4];
@@ -290,14 +244,13 @@ mod system {
         let Some((keeper, all)) = keeper.and_then(|k| Some((k, job(k)?))) else {
             return;
         };
-        let procs = crate::bus::processes();
-        let follows = follows();
+        let procs = Processes::now();
         for shell in shells.iter().filter(|shell| holds(&all, **shell)) {
             let Some(own) = own_job(keeper, *shell).filter(|own| !holds(own, *shell)) else {
                 continue;
             };
             if add(&own, *shell) {
-                for pid in members(&procs, &[*shell], |_| false, &follows) {
+                for pid in members(&procs, &[*shell], |_| false) {
                     if pid != *shell && holds(&all, pid) {
                         add(&own, pid);
                     }
@@ -306,14 +259,21 @@ mod system {
         }
     }
 
+    /// Whether the system counts a process to a terminal, whatever became of its parents.
+    pub fn is_inside(keeper: Option<u32>, shell: u32, pid: u32) -> bool {
+        let own = keeper.and_then(|keeper| own_job(keeper, shell));
+        own.is_some_and(|own| holds(&own, pid))
+    }
+
     /// The processes of each terminal, in the order of the shells.
     pub fn each(keeper: Option<u32>, shells: &[u32]) -> Vec<Vec<u32>> {
-        let procs = crate::bus::processes();
-        let follows = follows();
+        let procs = Processes::now();
         let of = |shell: &u32| {
             let own = keeper.and_then(|keeper| own_job(keeper, *shell));
             let own = own.as_ref().map(inside).unwrap_or_default();
-            members(&procs, &[*shell], |pid| own.contains(&pid), &follows)
+            members(&procs, &[*shell], |pid| own.contains(&pid))
+                .into_iter()
+                .collect()
         };
         shells.iter().map(of).collect()
     }
@@ -336,16 +296,21 @@ mod system {
 
     pub(super) fn pass(keeper: Option<u32>, shells: &[u32], before: Limit, now: Limit) -> bool {
         let job = keeper.and_then(job);
-        let procs = crate::bus::processes();
+        let procs = Processes::now();
         let inside: HashSet<u32> = job
             .iter()
-            .flat_map(|job| procs.iter().map(|p| p.0).filter(|pid| holds(job, *pid)))
+            .flat_map(|job| {
+                procs
+                    .iter()
+                    .map(|(pid, _)| pid)
+                    .filter(|pid| holds(job, *pid))
+            })
             .collect();
-        let follows = follows();
         let mut changed = false;
         // A job that is still empty is put below the job its first process is in, for good. Agents
         // keep their children in a job that ends all in it with the agent, so a shell goes first.
-        let mut found = members(&procs, shells, |pid| inside.contains(&pid), follows);
+        let found = members(&procs, shells, |pid| inside.contains(&pid));
+        let mut found: Vec<u32> = found.into_iter().collect();
         found.sort_by_key(|pid| !shells.contains(pid));
         let mut has_shell = shells.iter().any(|shell| inside.contains(shell));
         for pid in found {
@@ -398,13 +363,18 @@ mod system {
     /// Nothing to prepare: a process names the session of its shell.
     pub(super) fn group(_: Option<u32>, _: &[u32]) {}
 
+    /// Whether the system counts a process to a terminal, whatever became of its parents.
+    pub fn is_inside(_: Option<u32>, shell: u32, pid: u32) -> bool {
+        u32::try_from(unsafe { libc::getsid(pid as _) }).is_ok_and(|session| session == shell)
+    }
+
     /// The processes of each terminal, in the order of the shells.
     pub fn each(_: Option<u32>, shells: &[u32]) -> Vec<Vec<u32>> {
-        let procs = crate::bus::processes();
+        let procs = Processes::now();
         let session = |pid: u32| unsafe { libc::getsid(pid as _) };
         let of = |shell: &u32| {
             let belongs = |pid| u32::try_from(session(pid)).is_ok_and(|s| s == *shell);
-            members(&procs, &[*shell], belongs, |_, _| true)
+            members(&procs, &[*shell], belongs).into_iter().collect()
         };
         shells.iter().map(of).collect()
     }
@@ -415,8 +385,8 @@ mod system {
         }
         let session = |pid: u32| unsafe { libc::getsid(pid as _) };
         let belongs = |pid| u32::try_from(session(pid)).is_ok_and(|s| shells.contains(&s));
-        let procs = crate::bus::processes();
-        members(&procs, shells, belongs, |_, _| true)
+        let procs = Processes::now();
+        members(&procs, shells, belongs)
             .into_iter()
             .filter(|pid| lower(*pid))
             .count()
@@ -428,30 +398,27 @@ mod system {
 mod tests {
     use super::*;
 
+    fn sorted(found: HashSet<u32>) -> Vec<u32> {
+        let mut found: Vec<u32> = found.into_iter().collect();
+        found.sort();
+        found
+    }
+
     fn found(shells: &[u32], in_job: &[u32]) -> Vec<u32> {
-        let procs: Vec<(u32, u32, String)> = [
-            (1, 0, "explorer.exe"),
-            (2, 1, "shellrunner-keeper.exe"),
-            (10, 2, "pwsh.exe"),
-            (11, 10, "node.exe"),
-            (12, 11, "shellrunner-agent.exe"),
-            (13, 12, "codex.exe"),
-            (20, 99, "cargo.exe"),
-            (21, 20, "rustc.exe"),
-            (30, 10, "shellrunner.exe"),
-            (31, 30, "msedgewebview2.exe"),
-            (40, 10, "older.exe"),
-        ]
-        .map(|(pid, parent, name)| (pid, parent, name.to_string()))
-        .into();
-        let mut out = members(
-            &procs,
-            shells,
-            |pid| in_job.contains(&pid),
-            |child, _| child != 40,
-        );
-        out.sort();
-        out
+        let procs = Processes::of(&[
+            (1, 0, "explorer.exe", 1),
+            (2, 1, "shellrunner-keeper.exe", 2),
+            (10, 2, "pwsh.exe", 10),
+            (11, 10, "node.exe", 11),
+            (12, 11, "shellrunner-agent.exe", 12),
+            (13, 12, "codex.exe", 13),
+            (20, 99, "cargo.exe", 20),
+            (21, 20, "rustc.exe", 21),
+            (30, 10, "shellrunner.exe", 30),
+            (31, 30, "msedgewebview2.exe", 31),
+            (40, 10, "older.exe", 9),
+        ]);
+        sorted(members(&procs, shells, |pid| in_job.contains(&pid)))
     }
 
     #[test]
@@ -470,23 +437,18 @@ mod tests {
 
     #[test]
     fn the_processes_of_one_terminal_are_not_those_of_another() {
-        let procs: Vec<(u32, u32, String)> = [
-            (2, 1, "shellrunner-keeper"),
-            (10, 2, "pwsh"),
-            (11, 10, "claude"),
-            (12, 11, "cargo"),
-            (20, 2, "zsh"),
-            (21, 20, "node"),
-            (30, 99, "rustc"),
-            (31, 30, "link"),
-        ]
-        .map(|(pid, parent, name)| (pid, parent, name.to_string()))
-        .into();
-        let of = |shell: u32, inside: &[u32]| {
-            let mut out = members(&procs, &[shell], |p| inside.contains(&p), |_, _| true);
-            out.sort();
-            out
-        };
+        let procs = Processes::of(&[
+            (2, 1, "shellrunner-keeper", 1),
+            (10, 2, "pwsh", 10),
+            (11, 10, "claude", 11),
+            (12, 11, "cargo", 12),
+            (20, 2, "zsh", 20),
+            (21, 20, "node", 21),
+            (30, 99, "rustc", 30),
+            (31, 30, "link", 31),
+        ]);
+        let of =
+            |shell: u32, inside: &[u32]| sorted(members(&procs, &[shell], |p| inside.contains(&p)));
         assert_eq!(of(10, &[10, 11, 12, 30]), [10, 11, 12, 30, 31]);
         assert_eq!(of(20, &[20, 21]), [20, 21]);
     }
@@ -515,13 +477,13 @@ mod tests {
         typed.write_all(line.as_bytes()).unwrap();
         typed.flush().unwrap();
         let pings = |pids: &[u32]| {
-            let procs = crate::bus::processes();
-            let is = |p: &&(u32, u32, String)| {
-                p.2.eq_ignore_ascii_case("ping.exe")
-                    && pids.contains(&p.0)
-                    && !procs.iter().any(|q| q.0 == p.1)
+            let procs = Processes::now();
+            let orphan = |pid: &u32| {
+                procs.get(*pid).is_some_and(|p| {
+                    p.name.eq_ignore_ascii_case("ping.exe") && procs.get(p.parent).is_none()
+                })
             };
-            procs.iter().filter(is).map(|p| p.0).collect::<Vec<_>>()
+            pids.iter().copied().filter(orphan).collect::<Vec<_>>()
         };
         let mut orphans = Vec::new();
         for _ in 0..100 {
@@ -568,8 +530,8 @@ mod tests {
         let mut shells = [shell(&["/k", &line]), shell(&["/k", "rem"])];
         let ids = [shells[0].id(), shells[1].id()];
         let below = || {
-            let procs = crate::bus::processes();
-            let all = members(&procs, &[ids[0]], |_| false, super::system::follows());
+            let procs = Processes::now();
+            let all = members(&procs, &[ids[0]], |_| false);
             all.into_iter()
                 .filter(|pid| *pid != ids[0])
                 .collect::<Vec<_>>()

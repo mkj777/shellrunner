@@ -112,35 +112,27 @@ fn own() -> HANDLE {
     unsafe { GetCurrentProcess() }
 }
 
-/// Starts `line` below `parent` as a process with the id of one that ended. Threads and processes
-/// share their ids, and the one that is free the longest is given away next. So threads take one
-/// after the other, and shortly before it is the turn of the wanted id, processes do.
-fn with_id(id: u32, parent: u32, line: &str) -> Started {
-    let until = Instant::now() + Duration::from_secs(90);
+/// How many processes lose their parent, so that one of the free ids is surely met.
+const ORPHANS: usize = 40;
+
+/// Starts `line` below `parent` until it gets one of the free `ids`. Threads and processes share
+/// their ids, and the one that is free the longest is given away next. So threads take one after
+/// the other until they meet the first of `ids`; the rest is right behind it and goes to processes.
+fn with_id_of(ids: &[u32], parent: u32, line: &str) -> Started {
+    let until = Instant::now() + Duration::from_secs(60);
     let parent = unsafe { OpenProcess(PROCESS_CREATE_PROCESS, 0, parent) };
     assert!(!parent.is_null());
-    // How many ids are given away until a free one is back, once that is known.
-    let mut round = None;
     while Instant::now() < until {
-        let turns = round.map_or(usize::MAX, |round: usize| round.saturating_sub(60));
-        let early = (1..=turns).find(|_| thread() == id || Instant::now() >= until);
-        if early.is_some() {
-            round = early;
-            continue;
-        }
-        for _ in 0..100 {
+        while !ids.contains(&thread()) && Instant::now() < until {}
+        for _ in 0..2 * ORPHANS {
             let new = Started::below(parent, line);
-            if new.0.dwProcessId == id {
+            if ids.contains(&new.0.dwProcessId) {
                 unsafe { CloseHandle(parent) };
                 return new;
             }
-            if new.0.dwThreadId == id {
-                break;
-            }
         }
-        round = None;
     }
-    panic!("the system did not give the id {id} away again");
+    panic!("the system did not give any of the ids away again");
 }
 
 async fn answer(file: &Path) -> String {
@@ -171,15 +163,23 @@ async fn a_reused_process_id_makes_no_window_a_program_in_a_terminal() {
     };
 
     let (line, go, out) = typing("WINDOW");
-    // A parent that never ran leaves nothing behind that still holds its id.
-    let parent = Started::below(own(), "cmd /d");
-    let id = parent.0.dwProcessId;
-    let client = Started::below(parent.0.hProcess, &line);
-    client.go();
-    drop(parent);
+    // Parents that never ran leave nothing behind that still holds their ids.
+    let (parents, mut clients): (Vec<_>, Vec<_>) = (0..ORPHANS)
+        .map(|_| {
+            let parent = Started::below(own(), "cmd /d");
+            let client = Started::below(parent.0.hProcess, &line);
+            (parent, client)
+        })
+        .unzip();
+    let ids: Vec<u32> = parents.iter().map(|p| p.0.dwProcessId).collect();
+    drop(parents);
 
     let (line, intruder_go, intruder_out) = typing("INTRUDER");
-    let intruder = with_id(id, shell, &line);
+    let intruder = with_id_of(&ids, shell, &line);
+    let at = ids.iter().position(|id| *id == intruder.0.dwProcessId);
+    let client = clients.swap_remove(at.unwrap());
+    drop(clients);
+    client.go();
     intruder.go();
 
     std::fs::write(&go, "").unwrap();

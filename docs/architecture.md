@@ -57,6 +57,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `cpu.rs` | The CPU limit that all terminals share, and which processes belong to which terminal. |
 | `load.rs` | How busy the computer is and what each workspace needs of it. |
 | `log.rs` | The small log files of host and keeper. |
+| `processes.rs` | All processes at one moment and who started whom, by process id and start time. |
 | `ending.rs` | Ends a host or keeper that does not answer. |
 | `settings.rs`, `paths.rs` | Settings kept by the host; data and home folders. |
 | `accounts.rs`, `codex.rs`, `antigravity.rs` | Claude Code, Codex and Antigravity accounts, their limits and sessions, Codex tasks. |
@@ -272,7 +273,9 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
 - **Sender:** messages and tasks of `start_agent` go through the host, also on the
   same computer; the helper writes no inbox. The host reads the process id of a local connection
   (`GetNamedPipeClientProcessId`, `peer_cred` on Unix) and follows the parent processes up to a
-  terminal's shell (`caller_pane`); `stamp` sets sender, account, folder and workspace from its own
+  terminal's shell (`caller_pane`). Windows keeps the id of a parent that ended and soon gives it to another
+  process, so a parent that started after its child does not count (`processes.rs`). After a clock was set back a real parent
+  looks like that too; then the terminal's job object decides, so no program in a terminal passes for the window. `stamp` sets sender, account, folder and workspace from its own
   data and keeps only the text. A caller in no terminal is refused, except the desktop app, which is
   named as such. Further lines of a message are indented, so text cannot pass for another sender.
   Debug builds take the claimed pane with `SHELLRUNNER_TRUST_CLAIMED=1`, for tests only.

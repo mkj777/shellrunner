@@ -85,14 +85,14 @@ struct Job {
 
 fn job_alive(job: &Job) -> bool {
     let Some(pid) = job.pid else { return true };
-    let procs = bus::processes();
+    let procs = crate::processes::Processes::now();
     if procs.is_empty() {
         return true;
     }
     let wrapper = if cfg!(windows) { "cmd.exe" } else { "node" };
-    procs.iter().any(|(p, _, name)| {
-        let name = name.to_ascii_lowercase();
-        *p == pid && (name.starts_with("codex") || name == wrapper)
+    procs.get(pid).is_some_and(|p| {
+        let name = p.name.to_ascii_lowercase();
+        name.starts_with("codex") || name == wrapper
     })
 }
 
