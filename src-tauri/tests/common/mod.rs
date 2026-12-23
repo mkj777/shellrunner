@@ -624,7 +624,8 @@ pub async fn workspace(h: &Host, c: &mut Client) -> (String, String) {
         .unwrap();
     let ws = made["workspace"].as_str().unwrap().to_string();
     let tab = made["tab"].as_str().unwrap().to_string();
-    expect_text(c, &tab, "> ").await;
+    let prompt = if cfg!(windows) { "> " } else { "% " };
+    expect_text(c, &tab, prompt).await;
     (ws, tab)
 }
 
