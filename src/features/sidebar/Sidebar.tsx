@@ -311,10 +311,14 @@ function OpenedRow({ ws, session, level, digits, onDrag }: { ws: Workspace; sess
           </span>
         </Name>
         {repo && <span className="max-w-[35%] shrink-0 truncate font-mono text-micro font-normal text-ink-muted">{repo}</span>}
-        <Agents ws={ws} />
+        {ws.waiting > 0 && (
+          <span data-waiting role="img" aria-label="Waits for you" className="flex shrink-0">
+            <StatusDot tone="unread" className="size-2" />
+          </span>
+        )}
         {ws.pinned && <Pinned />}
-        {ws.waiting > 0 && <Badge>{ws.waiting}</Badge>}
         {!ws.pinned && <CloseWorkspace ws={ws} />}
+        <Agents ws={ws} />
       </Row>
     </Tip>
   );
