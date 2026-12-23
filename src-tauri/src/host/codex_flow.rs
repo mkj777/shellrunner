@@ -500,9 +500,37 @@ fn a_turn_that_begins_before_the_exit_is_not_cut_off() {
 fn a_move_is_off_when_its_account_filled_up_meanwhile() {
     let mut s = moving_claude();
     s.uses(".claude2", 100.0);
+    let later = &mut s.core.terms.get_mut(TAB).unwrap().later;
+    later.push("/model haiku".into());
     s.put(None, "idle");
     assert_eq!(s.wait(10.0), "");
     assert!(s.term().handover.is_none());
+    assert_eq!(s.term().later, ["/model haiku"]);
+}
+
+#[test]
+fn a_move_goes_on_after_an_interrupted_turn() {
+    let mut s = moving_claude();
+    let transcript = s.root.join("interrupted.jsonl");
+    std::fs::write(&transcript, "[Request interrupted by user]").unwrap();
+    let state = PaneState {
+        transcript: Some(transcript.to_string_lossy().into_owned()),
+        at: bus::now() - 10.0,
+        ..s.pane()
+    };
+    s.core.bus.save_pane(&state).unwrap();
+    assert_eq!(s.wait(4.0), "/exit\r");
+}
+
+#[test]
+fn an_account_name_given_by_the_user_comes_before_a_default_one() {
+    let mut s = Stage::new(&[".claude", ".claude2", ".claude3"]);
+    let names = &mut s.core.settings.account_names;
+    names.insert(".claude2".into(), "Team".into());
+    names.insert(".claude3".into(), "Claude 2".into());
+    let id = |name: &str| s.core.account_named(name).map(|a| a.id.clone());
+    assert_eq!(id("claude 2").as_deref(), Some(".claude3"));
+    assert_eq!(id("claude2").as_deref(), Some(".claude2"));
 }
 
 #[test]
@@ -515,6 +543,7 @@ fn a_limit_before_the_move_goes_on_with_the_work() {
         }
         s.put(None, "limit");
         let event = serde_json::to_value(s.pane()).unwrap();
+        s.core.step_handover(TAB, bus::now());
         s.core.begin_handover(TAB, &event, true);
         assert_eq!(s.wait(4.0), "/exit\r");
         s.put(None, "ended");

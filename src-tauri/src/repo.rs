@@ -76,14 +76,37 @@ pub fn project(cwd: &Path) -> Option<(PathBuf, Option<String>)> {
     Some((root.to_path_buf(), look(root)))
 }
 
-/// The folder holding the config of the repository at `dir`, also for worktrees.
-fn git_dir(dir: &Path) -> Option<PathBuf> {
+/// The branch checked out in the working copy at `dir`, without starting git; `Some(None)` is a
+/// commit without a branch, and `None` says that git has to be asked.
+pub fn checked_out(dir: &Path) -> Option<Option<String>> {
+    let head = std::fs::read_to_string(own_git_dir(dir)?.join("HEAD")).ok()?;
+    match head.trim().strip_prefix("ref: refs/heads/") {
+        Some(".invalid") => None,
+        Some(branch) => Some(Some(branch.to_string())),
+        None => head
+            .trim()
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit())
+            .then_some(None),
+    }
+}
+
+/// The folder git keeps for the working copy at `dir` alone.
+fn own_git_dir(dir: &Path) -> Option<PathBuf> {
     let dot = dir.join(".git");
     if dot.is_dir() {
         return Some(dot);
     }
     let link = std::fs::read_to_string(dot).ok()?;
-    let own = dir.join(link.strip_prefix("gitdir:")?.trim());
+    Some(dir.join(link.strip_prefix("gitdir:")?.trim()))
+}
+
+/// The folder holding the config of the repository at `dir`, also for worktrees.
+fn git_dir(dir: &Path) -> Option<PathBuf> {
+    let own = own_git_dir(dir)?;
+    if own == dir.join(".git") {
+        return Some(own);
+    }
     match std::fs::read_to_string(own.join("commondir")) {
         Ok(common) => Some(own.join(common.trim())),
         Err(_) => Some(own),
@@ -192,6 +215,17 @@ mod tests {
         .unwrap();
         assert_eq!(look(&root.join("main/src")).as_deref(), Some("o/r"));
         assert_eq!(look(&root.join("side")).as_deref(), Some("o/r"));
+        for (head, branch) in [
+            (
+                "ref: refs/heads/task/one\n",
+                Some(Some("task/one".to_string())),
+            ),
+            ("4f2c\n", Some(None)),
+            ("ref: refs/heads/.invalid\n", None),
+        ] {
+            std::fs::write(main.join("worktrees/side/HEAD"), head).unwrap();
+            assert_eq!(checked_out(&root.join("side")), branch);
+        }
         let _ = std::fs::remove_dir_all(root);
     }
 }

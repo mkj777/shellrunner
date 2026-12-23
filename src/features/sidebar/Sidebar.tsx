@@ -275,12 +275,12 @@ const INDENT = [0, 10, 22, 34];
 const indent = (level: number) => INDENT[Math.min(level, INDENT.length - 1)];
 
 /** A workspace another session opened: one short line under that session. */
-function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Session; level: number; onDrag?: OnDrag }) {
+function OpenedRow({ ws, session, level, digits, onDrag }: { ws: Workspace; session: Session; level: number; digits: number; onDrag?: OnDrag }) {
   const { place } = useApp();
   const stale = isStale(ws);
   const active = ws.id === place.active;
   const pr = ws.pullRequest;
-  const repo = place.sidebarWidth < NARROW + (pr ? PR_WIDTH : 0) ? "" : otherRepos(ws, session);
+  const repo = place.sidebarWidth < NARROW + (digits ? PR_WIDTH : 0) ? "" : otherRepos(ws, session);
   const about = (
     <>
       <div>{ws.name}</div>
@@ -297,10 +297,15 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
         short
         data-opened
         data-stale={stale || undefined}
-        style={{ paddingLeft: indent(level) }}
+        style={{ paddingLeft: indent(digits ? 1 : level) }}
         className={cn(!active && "text-ink-secondary", stale && STALE, ws.busy && HOLDS_SWEEP)}
       >
         {ws.busy && <Sweep />}
+        {digits > 0 && (
+          <span data-pull-request-column className="flex shrink-0 font-mono text-micro" style={{ width: `calc(${14 + indent(level) - indent(1)}px + ${digits + 1}ch)` }}>
+            {pr && <PullRequestLink pr={pr} />}
+          </span>
+        )}
         <Name ws={ws} className="text-xs">
           <span data-ws-name className="min-w-0 flex-1 truncate">
             {ws.name}
@@ -308,7 +313,6 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
         </Name>
         <Agents ws={ws} />
         {repo && <span className="max-w-[35%] shrink-0 truncate font-mono text-micro font-normal text-ink-muted">{repo}</span>}
-        {pr && <PullRequestLink pr={pr} />}
         {ws.used && (
           <span data-used className={cn("shrink-0 font-mono text-micro font-normal text-ink-faint", pr && !ws.pinned && GIVES_WAY)}>
             {age(ws.used)}
@@ -322,8 +326,11 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
   );
 }
 
+/** The most digits a pull request has among agents of one session, whose names all start behind it; 0 without any. */
+const prDigits = (list: Family[]): number => Math.max(0, ...list.map(({ ws, opened }) => Math.max(ws.pullRequest ? `${ws.pullRequest.number}`.length : 0, prDigits(opened))));
+
 /** Workspaces that stand beside each other, each with what it opened under it. */
-function Families({ list, session, level = 0, drop, onDrop }: { list: Family[]; session?: Session; level?: number; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
+function Families({ list, session, level = 0, digits = 0, drop, onDrop }: { list: Family[]; session?: Session; level?: number; digits?: number; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
   const here = drop && drop.parent === session?.id ? drop : null;
   return (
     <>
@@ -334,10 +341,10 @@ function Families({ list, session, level = 0, drop, onDrop }: { list: Family[]; 
             {!session && i > 0 && list[i - 1].ws.pinned && !ws.pinned && <hr className="m-0 border-0 border-t border-line" />}
             {here?.before === ws.id && <DropLine />}
             <div data-family={ws.id} data-first={ws.pinned || undefined}>
-              {session ? <OpenedRow ws={ws} session={session} level={level} onDrag={onDrag} /> : <WorkspaceRow ws={ws} onDrag={onDrag} />}
+              {session ? <OpenedRow ws={ws} session={session} level={level} digits={digits} onDrag={onDrag} /> : <WorkspaceRow ws={ws} onDrag={onDrag} />}
               {opened.length > 0 && (
                 <div role="group" aria-label={`Started by ${ws.name}`} className="bg-canvas">
-                  <Families list={opened} session={ws} level={level + 1} drop={drop} onDrop={onDrop} />
+                  <Families list={opened} session={ws} level={level + 1} digits={session ? digits : prDigits(opened)} drop={drop} onDrop={onDrop} />
                 </div>
               )}
             </div>
@@ -371,7 +378,7 @@ function DesktopSession({ peer, list, drop, onDrop }: { peer?: string; list: Fam
       </Tip>
       {!folded && (
         <div role="group" aria-label={`Started by ${session.name}`} className="bg-canvas">
-          <Families list={list} session={session} level={1} drop={drop} onDrop={onDrop} />
+          <Families list={list} session={session} level={1} digits={prDigits(list)} drop={drop} onDrop={onDrop} />
         </div>
       )}
     </section>
