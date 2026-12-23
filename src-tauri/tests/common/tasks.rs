@@ -18,11 +18,22 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
-/// A stand-in for gh that lists the open pull request from `gh-pr.json` next to it.
+/// A stand-in for gh that lists the pull request from `gh-pr.json` next to it, for a single branch and
+/// for each of up to four that are asked about together.
 const GH: &str = r#"@echo off
 cd /d "%~dp0"
 if "%~1"=="pr" if "%~2"=="list" goto list
+if "%~1"=="api" if "%~2"=="graphql" goto together
 echo []
+exit /b 0
+:together
+echo {"data":{"r0":{"b0":{"nodes":
+call :list
+for %%i in (1 2 3) do (
+echo },"b%%i":{"nodes":
+call :list
+)
+echo }}}}
 exit /b 0
 :list
 if exist gh-pr.json (type gh-pr.json) else (echo [])
