@@ -16,6 +16,8 @@ mod inbox;
 mod others;
 mod peers;
 mod providers;
+#[cfg(test)]
+mod providers_flow;
 mod pull_requests;
 mod reconnect;
 pub(crate) use peers::system_name;
@@ -741,6 +743,7 @@ impl Core {
         self.keep_conversation(id);
         self.drop_calls(id);
         self.task_agent_gone(id);
+        providers::forget(id);
         self.layout.remove_tab(id, &self.home);
         self.forget_term(id);
         self.changed();

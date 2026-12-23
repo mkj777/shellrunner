@@ -11,6 +11,23 @@ use crate::accounts::Account;
 use crate::bus::{self, Message, PaneState};
 use crate::held::{antigravity, codex, Hold};
 
+/// How the first prompt of such an agent names the file with its task.
+pub(super) const IN_FILE: &str = "It stands in the file";
+
+/// The file with the task (`md`) or the settings (`json`) of the agent of a terminal.
+fn start_file(tab: &str, end: &str) -> PathBuf {
+    crate::paths::state_dir()
+        .join("start")
+        .join(format!("{tab}.{end}"))
+}
+
+/// Removes what was written for the agent of a terminal that is closed.
+pub(super) fn forget(tab: &str) {
+    for end in ["md", "json"] {
+        let _ = std::fs::remove_file(start_file(tab, end));
+    }
+}
+
 /// The provider a request names; Claude unless it names one.
 pub(super) fn provider(params: &Value) -> Result<&'static str, String> {
     let asked = params["provider"].as_str().unwrap_or("").trim();
@@ -256,9 +273,7 @@ impl Core {
         let mut args = match kind {
             "codex" => codex::args(&home, folder, &hold)?,
             _ => {
-                let file = crate::paths::state_dir()
-                    .join("start")
-                    .join(format!("{tab}.json"));
+                let file = start_file(tab, "json");
                 bus::write_json(&file, &antigravity::session(&home, folder, &hold)?)
                     .map_err(|e| format!("The settings of the agent could not be written: {e}"))?;
                 let file = file.to_string_lossy().into_owned();
@@ -293,15 +308,13 @@ impl Core {
         message: &Message,
     ) -> Result<(&'static str, Option<String>, Vec<String>), String> {
         let held = self.held_args(tab, kind, account, pane, folder)?;
-        let file = crate::paths::state_dir()
-            .join("start")
-            .join(format!("{tab}.md"));
+        let file = start_file(tab, "md");
         std::fs::create_dir_all(file.parent().unwrap_or(&file))
             .and_then(|()| crate::mcp::write_private(&file, &message.text))
             .map_err(|e| format!("The task could not be written: {e}"))?;
         let from = pane.started_by.as_deref().unwrap_or("another agent");
         let prompt = format!(
-            "{} {from}. It stands in the file {}: read all of it first, then do it.",
+            "{} {from}. {IN_FILE} {}: read all of it first, then do it.",
             super::others::NEW_TASK,
             file.to_string_lossy()
         );
