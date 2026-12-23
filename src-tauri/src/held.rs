@@ -342,8 +342,13 @@ pub mod antigravity {
             false => &[],
         };
         let mut trusted = trusted(&user);
-        if trusts(home, folder) && !trusted.iter().any(|path| same_folder(path, folder)) {
-            trusted.push(folder.to_string());
+        // `agy` compares the text, and git writes the folders of Windows with slashes.
+        let own = match cfg!(windows) {
+            true => folder.replace('/', "\\"),
+            false => folder.to_string(),
+        };
+        if trusts(home, folder) && !trusted.contains(&own) {
+            trusted.push(own);
         }
         Ok(json!({
             "agentMode": "auto",
@@ -488,6 +493,9 @@ mod tests {
             json!(["command(rm)", "mcp(mail/*)"])
         );
         assert_eq!(s["trustedWorkspaces"], json!([d.path("shop"), wt]));
+        let slashes = wt.replace('\\', "/");
+        let same = antigravity::session(&d.home(), &slashes, &hold(&docs, true, false)).unwrap();
+        assert_eq!(same["trustedWorkspaces"], s["trustedWorkspaces"]);
         let s = antigravity::session(&d.home(), &wt, &hold(&[], false, true)).unwrap();
         assert_eq!(s["permissions"]["allow"], json!(["mcp(shellrunner/*)"]));
         assert_eq!(s["permissions"]["deny"], json!(["command(rm)"]));

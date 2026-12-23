@@ -336,7 +336,10 @@ impl Core {
                     .agent
                     .as_ref()
                     .map(|a| a.kind.as_str())
-                    .or_else(|| term.is_some_and(|x| x.claude_title).then_some("claude"));
+                    .or_else(|| {
+                        let titled = term.is_some_and(|x| x.claude_title);
+                        (titled && bus::kind_of(&t.account) == "claude").then_some("claude")
+                    });
                 let state = json!({
                     "kind": t.kind,
                     "name": t.name,

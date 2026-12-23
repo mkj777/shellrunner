@@ -55,7 +55,9 @@ async fn set_up(kinds: &[&str], installed: &[&str]) -> (Host, Client, PathBuf) {
     let repo = prepared(&h);
     signed_in(&h, kinds);
     let gh = h.bin().join("gh.cmd");
-    let mut h = h.env("SHELLRUNNER_GH", &gh.to_string_lossy());
+    let mut h = h
+        .env("SHELLRUNNER_GH", &gh.to_string_lossy())
+        .env("SHELLRUNNER_PULL_REQUEST_SECS", "1");
     h.run();
     let mut c = h.connect().await;
     c.request("setup.consent", json!({"allowTools": false}))
@@ -217,6 +219,39 @@ async fn agents_of_all_three_providers_start_below_the_session_that_asked() {
         let left = h.data().join("state-dev").join("start");
         assert!(left.exists() && !left.join(format!("{tab}.md")).exists());
     }
+}
+
+#[tokio::test]
+async fn their_row_shows_the_pull_request_of_their_worktree() {
+    let kinds = ["codex", "antigravity"];
+    let (h, mut c, repo) = set_up(&kinds, &kinds).await;
+    let by = starter(&h, &mut c).await;
+    let mut tabs = Vec::new();
+    for kind in kinds {
+        let args = json!({"task": "work apart", "folder": repo, "provider": kind,
+            "worktree": format!("feat/{kind}")});
+        let tab = started(&h, &by, args);
+        runs(&mut c, &tab, kind).await;
+        let (call, _) = call_of(&h, &tab);
+        assert_eq!(
+            branch(call["cwd"].as_str().unwrap()),
+            format!("feat/{kind}")
+        );
+        tabs.push(tab);
+    }
+    let list = json!([{"number": 7, "url": "https://github.com/o/app/pull/7", "state": "OPEN",
+        "isDraft": true, "headRefOid": "", "isCrossRepository": false}]);
+    std::fs::write(h.bin().join("gh-pr.json"), list.to_string()).unwrap();
+    until(&mut c, "both rows show it", |s| {
+        let rows = s["workspaces"].as_array().unwrap();
+        tabs.iter().all(|tab| {
+            let mut mine = rows
+                .iter()
+                .filter(|w| w["root"].to_string().contains(tab.as_str()));
+            mine.any(|w| w["pullRequest"]["number"] == 7 && w["parent"].is_string())
+        })
+    })
+    .await;
 }
 
 #[tokio::test]

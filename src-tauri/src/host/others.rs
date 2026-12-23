@@ -857,6 +857,13 @@ impl Core {
         pane.pane = tab.clone();
         pane.profile = Some(if lite { "lite" } else { "full" }.into());
         pane.skills = skills;
+        if !claude {
+            // Known as ended until its process is found, like one that takes over.
+            pane.kind = Some(kind.into());
+            pane.chosen_for = Some(kind.into());
+            pane.status = "ended".into();
+            pane.mcp = mcp;
+        }
         let _ = self.bus.save_pane(&pane);
         let mut light = Vec::new();
         if claude {
@@ -875,13 +882,6 @@ impl Core {
             pane.tools = Some(tools.join(",")).filter(|t| !t.is_empty());
         }
         pane.starter = Some(message.from.clone());
-        if !claude {
-            // Known as ended until its process is found, like one that takes over.
-            pane.kind = Some(kind.into());
-            pane.chosen_for = Some(kind.into());
-            pane.status = "ended".into();
-            pane.mcp = mcp;
-        }
         let _ = self.bus.save_pane(&pane);
         let trusted = match claude {
             true => self.share_trust(&account, &folder),

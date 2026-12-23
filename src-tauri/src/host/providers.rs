@@ -333,7 +333,8 @@ impl Core {
     ) -> (&'static str, Option<String>, Vec<String>) {
         match kind {
             "codex" => {
-                let dir = Some(self.home_of_account(account)).filter(|_| account != ".codex");
+                let own = account != ".codex";
+                let dir = own.then(|| self.home_of_account(account));
                 let dir = dir.map(|d| d.to_string_lossy().into_owned());
                 ("CODEX_HOME", dir, vec!["codex".into()])
             }
