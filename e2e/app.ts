@@ -24,6 +24,67 @@ function diagnosis(): string {
   }
 }
 
+/** A connection to a session host or a terminal keeper. */
+export class Line {
+  closed = false;
+  private next = 0;
+  private waiting = new Map<number, (v: any) => void>();
+
+  private constructor(private socket: Socket) {
+    let buffered = Buffer.alloc(0);
+    socket.on("error", () => {});
+    socket.on("close", () => (this.closed = true));
+    socket.on("data", (data) => {
+      buffered = Buffer.concat([buffered, data]);
+      while (buffered.length >= 4 && buffered.length >= 4 + buffered.readUInt32LE(0)) {
+        const body = buffered.subarray(4, 4 + buffered.readUInt32LE(0));
+        buffered = buffered.subarray(4 + body.length);
+        if (body[0] !== 0) continue;
+        const message = JSON.parse(body.subarray(1).toString());
+        this.waiting.get(message.id)?.(message);
+      }
+    });
+  }
+
+  static async open(endpoint: string): Promise<Line> {
+    let line: Line | undefined;
+    const once = () =>
+      new Promise<boolean>((ok) => {
+        const socket = connect(endpoint);
+        socket.once("connect", () => {
+          line = new Line(socket);
+          ok(true);
+        });
+        socket.once("error", () => ok(false));
+      });
+    await expect.poll(once, { timeout: 20_000 }).toBe(true);
+    return line!;
+  }
+
+  private write(body: Buffer) {
+    const length = Buffer.alloc(4);
+    length.writeUInt32LE(body.length);
+    this.socket.write(Buffer.concat([length, body]));
+  }
+
+  call<T = any>(method: string, params: object = {}): Promise<T> {
+    const id = ++this.next;
+    return new Promise<T>((ok, fail) => {
+      this.waiting.set(id, (m) => (m.error === undefined ? ok(m.ok) : fail(new Error(m.error))));
+      this.write(Buffer.concat([Buffer.from([0]), Buffer.from(JSON.stringify({ id, method, params }))]));
+    });
+  }
+
+  /** Types into a terminal of a keeper. */
+  type(tab: string, text: string) {
+    this.write(Buffer.concat([Buffer.from([1, tab.length]), Buffer.from(tab + text)]));
+  }
+
+  close() {
+    this.socket.destroy();
+  }
+}
+
 /** A running dev build with its own data folder, home folder and fake accounts. */
 export class App {
   root = mkdtempSync(join(tmpdir(), "sr-e2e-"));
@@ -32,6 +93,10 @@ export class App {
   page!: Page;
   /** The program the window is started from. */
   exe = EXE;
+  /** What the window and all it starts find in their environment besides the usual. */
+  extra: Record<string, string> = {};
+  /** Without accounts a released program, which knows no test servers, asks nobody for limits. */
+  accounts = true;
   private bin = join(this.root, "bin");
   private process: ChildProcess | null = null;
   private browser: Browser | null = null;
@@ -39,9 +104,9 @@ export class App {
   private server: Server | null = null;
   private limits = "";
 
-  async setup(before?: (state: string) => void) {
+  async setup(before?: (state: string) => void | Promise<void>) {
     for (const dir of [this.home, this.work, this.bin, join(this.root, "data")]) mkdirSync(dir, { recursive: true });
-    for (const id of [".claude", ".claude2"]) {
+    for (const id of this.accounts ? [".claude", ".claude2"] : []) {
       const dir = join(this.home, id);
       mkdirSync(dir);
       writeFileSync(join(dir, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "test", expiresAt: 9999999999999, subscriptionType: "max" } }));
@@ -50,7 +115,7 @@ export class App {
     writeFileSync(join(this.bin, "claude.ps1"), 'Write-Host "FAKE CLAUDE in $env:CLAUDE_CONFIG_DIR"\n');
     writeFileSync(join(this.bin, "claude.cmd"), "@echo the real claude must never run in tests\r\n");
     mkdirSync(join(this.home, ".codex"));
-    writeFileSync(join(this.home, ".codex", "auth.json"), JSON.stringify({ tokens: { access_token: "test", account_id: "test" } }));
+    if (this.accounts) writeFileSync(join(this.home, ".codex", "auth.json"), JSON.stringify({ tokens: { access_token: "test", account_id: "test" } }));
     writeFileSync(join(this.bin, "codex.ps1"), 'Write-Host "FAKE CODEX $args in $env:CODEX_HOME"\n');
     writeFileSync(join(this.bin, "codex.cmd"), "@echo the real codex must never run in tests\r\n");
     writeFileSync(join(this.bin, "gh.cmd"), "@echo the real gh must never run in tests 1>&2\r\n@exit /b 1\r\n");
@@ -68,7 +133,7 @@ export class App {
     );
     const state = join(this.root, "data", "state-dev");
     mkdirSync(state, { recursive: true });
-    before?.(state);
+    await before?.(state);
     await this.open();
   }
 
@@ -85,8 +150,8 @@ export class App {
     return new Promise((ok) => this.server!.listen(0, "127.0.0.1", () => ok(`http://127.0.0.1:${(this.server!.address() as { port: number }).port}`)));
   }
 
-  /** Starts the window; the session host comes with it. */
-  async open(args: string[] = []) {
+  /** The environment that keeps a run apart from the user's own shellrunner. */
+  environment(): NodeJS.ProcessEnv {
     const env: NodeJS.ProcessEnv = { ...process.env };
     for (const key of ["SHELLRUNNER_PANE", "SHELLRUNNER_BUS", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]) delete env[key];
     const path = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
@@ -103,7 +168,14 @@ export class App {
       SHELLRUNNER_CODEX_USAGE_URL: `${this.limits}/codex`,
       WEBVIEW2_USER_DATA_FOLDER: join(this.root, "webview"),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`,
+      ...this.extra,
     });
+    return env;
+  }
+
+  /** Starts the window; the session host comes with it. */
+  async open(args: string[] = []) {
+    const env = this.environment();
     // The window inherits a lower priority, as when it is started from a terminal of shellrunner.
     setPriority(constants.priority.PRIORITY_BELOW_NORMAL);
     this.process = spawn(this.exe, args, { env, stdio: ["ignore", "pipe", "pipe"] });
@@ -268,9 +340,7 @@ $sizes | ConvertTo-Json -Compress`;
 export class Computer {
   root = mkdtempSync(join(tmpdir(), "sr-e2e-other-"));
   private process: ChildProcess | null = null;
-  private socket: Socket | null = null;
-  private next = 0;
-  private waiting = new Map<number, (v: any) => void>();
+  private line: Line | null = null;
 
   async start() {
     const env: NodeJS.ProcessEnv = { ...process.env };
@@ -287,49 +357,19 @@ export class Computer {
     });
     const endpoint = execFileSync(EXE, ["endpoint"], { env }).toString().trim();
     this.process = spawn(EXE, ["host"], { env, stdio: "ignore" });
-    await expect
-      .poll(
-        () =>
-          new Promise<boolean>((ok) => {
-            const socket = connect(endpoint);
-            socket.once("connect", () => {
-              this.socket = socket;
-              ok(true);
-            });
-            socket.once("error", () => ok(false));
-          }),
-      )
-      .toBe(true);
-    let buffered = Buffer.alloc(0);
-    this.socket!.on("data", (data) => {
-      buffered = Buffer.concat([buffered, data]);
-      while (buffered.length >= 4 && buffered.length >= 4 + buffered.readUInt32LE(0)) {
-        const body = buffered.subarray(4, 4 + buffered.readUInt32LE(0));
-        buffered = buffered.subarray(4 + body.length);
-        if (body[0] !== 0) continue;
-        const message = JSON.parse(body.subarray(1).toString());
-        this.waiting.get(message.id)?.(message);
-      }
-    });
+    this.line = await Line.open(endpoint);
     await this.call("hello", { protocol: 3, client: "window" });
   }
 
   call<T = any>(method: string, params: object = {}): Promise<T> {
-    const id = ++this.next;
-    const body = Buffer.concat([Buffer.from([0]), Buffer.from(JSON.stringify({ id, method, params }))]);
-    const length = Buffer.alloc(4);
-    length.writeUInt32LE(body.length);
-    return new Promise<T>((ok, fail) => {
-      this.waiting.set(id, (m) => (m.error === undefined ? ok(m.ok) : fail(new Error(m.error))));
-      this.socket!.write(Buffer.concat([length, body]));
-    });
+    return this.line!.call(method, params);
   }
 
   async stop() {
     if (!this.process || this.process.exitCode !== null || this.process.signalCode) return;
     const gone = new Promise((ok) => this.process?.once("exit", ok));
     await this.call("background.quit").catch(() => {});
-    this.socket?.destroy();
+    this.line?.close();
     setTimeout(() => this.process?.kill(), 5_000);
     await gone;
   }

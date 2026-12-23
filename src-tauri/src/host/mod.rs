@@ -1314,7 +1314,7 @@ pub fn run() -> i32 {
     let listener = match listener {
         Ok(l) => l,
         Err(e) => {
-            crate::log::note(&format!("{e}"));
+            crate::log::note(&e.to_string());
             return 1;
         }
     };

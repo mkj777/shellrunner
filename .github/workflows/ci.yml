@@ -176,6 +176,17 @@ jobs:
           $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
           New-Item $key -Force | Out-Null
           Set-ItemProperty $key -Name shellrunner.exe -Value '--remote-debugging-port=9333'
+      - name: Unpack the last released version, from which one test updates
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $setup = "$env:RUNNER_TEMP\released-setup.exe"
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern '*_x64-setup.exe' --output $setup
+          if ($LASTEXITCODE) { exit 1 }
+          7z x -y "-o$env:RUNNER_TEMP\released" $setup
+          if ($LASTEXITCODE) { exit 1 }
+          "SHELLRUNNER_RELEASED=$env:RUNNER_TEMP\released\shellrunner.exe" >> $env:GITHUB_ENV
       - run: pnpm ${{ needs.plan.outputs.full == 'true' && 'e2e:full' || 'e2e' }}
 
   shots:

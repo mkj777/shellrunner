@@ -51,6 +51,8 @@ the helper, `endpoint` prints the pipe or socket name.
 | `limits.rs` | Request budget, reset times, weekly forecast. |
 | `cpu.rs` | The CPU limit that all terminals share, and which processes belong to which terminal. |
 | `load.rs` | How busy the computer is and what each workspace needs of it. |
+| `log.rs` | The small log files of host and keeper. |
+| `ending.rs` | Ends a host or keeper that does not answer. |
 | `settings.rs`, `paths.rs` | Settings kept by the host; data and home folders. |
 | `accounts.rs`, `codex.rs`, `antigravity.rs` | Claude Code, Codex and Antigravity accounts, their limits and sessions, Codex tasks. |
 | `bus.rs`, `agent_cli.rs` | Files shared with the helper; hook and MCP server. |
@@ -101,6 +103,25 @@ replayed at the last size.
 When the connection to the keeper breaks, the host says nothing about the terminals: it connects again (`host/reconnect.rs`),
 takes back those the keeper still holds and adds the output it missed. If the keeper itself is gone, the shells are too:
 agents go to sleep and other terminals get a new shell. Only an end the keeper reports for a shell closes its tab.
+
+**A console that hangs:** resizing and closing a console writes into a pipe the console has to read, so both can
+block. Each terminal therefore has its own thread for them (`look_after` in `term.rs`), which only sets the
+latest size, and the keeper starts shells outside its lock: one console never holds up the others.
+
+**A keeper that does not answer:** the host waits 4 seconds for an answer (15 for a new shell). After that the keeper
+counts as silent: every request fails at once with `SILENT`, the host keeps running, answers windows, reports
+`stuck` in its state and in `host.info` and asks the keeper without blocking whether it is back (`tick_stuck`).
+Then it takes the terminals over as after a broken connection. It never ends such a keeper by itself. The keepers of
+older releases can still hang this way.
+
+**The window without a host:** the window asks its host every 5 seconds (`ping`). `app.link` is `connecting`, `ready` or
+`silent`, and the dot of the own computer is on only when it is `ready`. `Trouble.tsx` covers the terminals when the host
+does not answer or reports `stuck`. "Restart everything" there first asks the host; if that fails, `end_by_force`
+(`ending.rs`) ends host and keeper. It only ends processes that run from this data folder or that own its pipe.
+
+**Logs** (`log.rs`): host and keeper note starts, ends, connections and slow steps in `<data>/logs/host.log` and `keeper.log`,
+with process id and version. At 256 KB a file becomes `*.1.log` and replaces the one before. Terminal output, input,
+messages and credentials never go in.
 
 **CPU limit** (`cpu.rs`): the host gives every shell the limit right after the keeper started it, and
 what runs in the terminal inherits it. The keeper has no part in it and is not limited itself, so terminal output
@@ -575,6 +596,9 @@ expire the build in TestFlight; testers can install the previous one.
 - `pnpm e2e`: Playwright drives the dev build over the WebView's debug port, with the same
   isolation. It opens shellrunner windows, so it runs in CI and locally only with `SHELLRUNNER_E2E=1`. Tests titled `@extended` (redraw and pixel checks, display variants) and Rust tests with `#[ignore = "extended"]` (the full-screen redraw on attach) are the extended tier: `cargo test -- --include-ignored` and `pnpm e2e:full` run it, the plain commands do not.
 
+  `e2e/released.spec.ts` updates from the last release: the CI unpacks its installer without running it and names the
+  program in `SHELLRUNNER_RELEASED`. Its real host and keeper run several terminals before the new window opens.
+
 - `pnpm shots`: takes pictures of the window in a headless browser, see `docs/screenshots.md`. CI runs it as a test of the tool itself.
 - `swift test` in `ios/Kit`: the phone's core against real debug hosts over loopback.
 - `ios/test.sh`: the iOS app in the simulator against a real debug host. It runs on the Mac, not in CI; CI only builds the app and its UI tests.
@@ -582,7 +606,8 @@ expire the build in TestFlight; testers can install the previous one.
 Debug builds take these variables for tests: `SHELLRUNNER_DATA`, `SHELLRUNNER_HOME`,
 `SHELLRUNNER_NO_PROFILE`, `SHELLRUNNER_REMOTE_BIND`, `SHELLRUNNER_USAGE_URL`,
 `SHELLRUNNER_CODEX_USAGE_URL`, `SHELLRUNNER_ANTIGRAVITY_USAGE` (a file in place of the answer of `agy usage`),
-`SHELLRUNNER_TAILSCALE` (`off` or `missing`).
+`SHELLRUNNER_TAILSCALE` (`off` or `missing`), `SHELLRUNNER_RELEASE_FOLDERS` (the folder names of a release, so that it finds the
+host and keeper of one; only together with `SHELLRUNNER_DATA`).
 
 ## Code review
 
