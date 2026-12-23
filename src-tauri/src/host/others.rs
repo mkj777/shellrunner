@@ -246,10 +246,14 @@ impl Core {
                 if agent.starts_with('@') {
                     let asked = there(&agent);
                     return self.ask_one(client, request, asked, "peer.control", move |pane| {
-                        json!({"pane": pane, "action": params["action"], "scope": params["scope"], "name": params["name"], "model": params["model"], "effort": params["effort"]})
+                        json!({"pane": pane, "action": params["action"], "scope": params["scope"], "name": params["name"], "model": params["model"], "effort": params["effort"], "account": params["account"]})
                     });
                 }
                 let result = self.control(&agent, &params, false);
+                self.answer(client, request, result);
+            }
+            Some("agents.handover") => {
+                let result = self.hand_over(client, &params);
                 self.answer(client, request, result);
             }
             Some("agents.send") if !params["to"].as_str().unwrap_or("").starts_with('@') => {
@@ -415,6 +419,7 @@ impl Core {
             .trim()
             .to_string();
         match params["action"].as_str() {
+            Some("switch") => self.switch_agent(tab, params, other_computer),
             Some("stop") => {
                 if let Some(term) = self.terms.get_mut(tab) {
                     term.write("\x1b");
@@ -540,9 +545,9 @@ impl Core {
                     pane.effort = Some(effort.into());
                     commands.push(format!("/effort {effort}"));
                 }
-                let idle = pane.status == "idle";
                 let _ = self.bus.save_pane(&pane);
                 let term = self.terms.get_mut(tab).ok_or("There is no such tab")?;
+                let idle = pane.status == "idle" && term.handover.is_none();
                 if idle {
                     let now = bus::now();
                     for (i, c) in commands.into_iter().enumerate() {
@@ -552,11 +557,11 @@ impl Core {
                 } else {
                     term.later.extend(commands);
                     Ok(
-                        json!({"note": "It is working: the commands are typed when its turn ends. A takeover or resume keeps the choice."}),
+                        json!({"note": "It is working or changes its account: the commands are typed when its turn ends. A takeover or resume keeps the choice."}),
                     )
                 }
             }
-            _ => Err("Unknown action. Use stop, rename, sleep, close or set.".into()),
+            _ => Err("Unknown action. Use stop, rename, sleep, close, set or switch.".into()),
         }
     }
 
@@ -582,19 +587,22 @@ impl Core {
     /// that was started by another one, a session the user opened.
     fn may_close_at_once(&self, tab: &str, params: &Value) -> bool {
         let resting = self.asleep.contains(tab) || self.is_resting(tab);
-        let caller = params["caller"].as_str().unwrap_or("");
-        resting
-            && match caller {
-                "" => false,
-                "desktop" => true,
-                caller => {
-                    let its_own = self
-                        .bus
-                        .pane(tab)
-                        .is_some_and(|p| p.starter.as_deref() == Some(caller));
-                    its_own || self.was_started(tab) && self.opened_by_user(caller)
-                }
+        resting && self.may_steer(tab, params)
+    }
+
+    /// Whether the caller may act on the agent in `tab` without asking the user.
+    pub(super) fn may_steer(&self, tab: &str, params: &Value) -> bool {
+        match params["caller"].as_str().unwrap_or("") {
+            "" => false,
+            "desktop" => true,
+            caller => {
+                let its_own = self
+                    .bus
+                    .pane(tab)
+                    .is_some_and(|p| p.starter.as_deref() == Some(caller));
+                its_own || self.was_started(tab) && self.opened_by_user(caller)
             }
+        }
     }
 
     /// Whether another agent or the Claude desktop app started the agent in `tab`, and the user did

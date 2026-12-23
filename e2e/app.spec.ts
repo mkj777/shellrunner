@@ -324,6 +324,21 @@ test("another agent asking to put a terminal to sleep needs the user's answer", 
   }).toPass();
 });
 
+test("another agent asking to move a terminal to another account needs the user's answer", async () => {
+  const tab = await app.focused();
+  await expect(page().locator("[data-switch-asked]")).toHaveCount(0);
+  await expect(async () => {
+    await page().evaluate((t) => {
+      (window as any).__shellrunnerTest.state().tabs[t].switchAsked = "Claude 2";
+    }, tab);
+    await items().last().click({ button: "right" });
+    await page().keyboard.press("Escape");
+    await expect(page().locator("[data-switch-asked]")).toContainText("Another agent asks to move this one to Claude 2");
+    await expect(page().locator("[data-switch-asked]").getByRole("button", { name: "Move" })).toBeVisible();
+    await expect(page().locator("[data-switch-asked]").getByRole("button", { name: "Stay" })).toBeVisible();
+  }).toPass();
+});
+
 test("a workspace names the GitHub repository it is in", async () => {
   const repo = join(app.root, "repo");
   mkdirSync(join(repo, ".git"), { recursive: true });

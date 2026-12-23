@@ -23,7 +23,7 @@ fn plural(n: u64, unit: &str) -> String {
     format!("{n} {unit}{}", if n == 1 { "" } else { "s" })
 }
 
-fn say(secs: u64) -> String {
+pub(super) fn say(secs: u64) -> String {
     let parts = |big: u64, big_unit: &str, small: u64, small_unit: &str| match small {
         0 => plural(big, big_unit),
         _ => format!("{} {}", plural(big, big_unit), plural(small, small_unit)),

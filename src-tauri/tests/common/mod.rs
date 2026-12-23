@@ -314,7 +314,9 @@ Set-Content $out "Done: $task"
     }
 
     /// Puts a stand-in for Claude Code on the host's PATH. It reports through the
-    /// real hooks, logs its calls and exits on `/exit`.
+    /// real hooks, logs its calls and exits on `/exit`. With the file `fake-claude-no-commands`
+    /// in the home, or started with `--disable-slash-commands`, it knows no `/exit` and ends on
+    /// a second Ctrl+C.
     pub fn fake_claude(&self) {
         let script = r#"$exe = '@EXE@'
 $log = '@LOG@'
@@ -329,6 +331,24 @@ function hook($name, $extra) {
   $h = @{ hook_event_name = $name; session_id = $sid; cwd = (Get-Location).Path; transcript_path = $transcript }
   foreach ($k in $extra.Keys) { $h[$k] = $extra[$k] }
   ($h | ConvertTo-Json -Compress) | & $exe agent hook
+}
+$commands = -not (Test-Path (Join-Path $env:SHELLRUNNER_HOME 'fake-claude-no-commands')) -and $args -notcontains '--disable-slash-commands'
+function typed {
+  if ($commands) { return Read-Host }
+  $line = ''
+  $pressed = 0
+  while ($true) {
+    $key = [Console]::ReadKey($true)
+    if ($key.KeyChar -eq [char]3) {
+      $pressed++
+      if ($pressed -gt 1) { return $null }
+      continue
+    }
+    $pressed = 0
+    if ($key.KeyChar -eq [char]13) { Write-Host ''; return $line }
+    $line += $key.KeyChar
+    Write-Host -NoNewline $key.KeyChar
+  }
 }
 $sid = [guid]::NewGuid().ToString()
 $sock = Join-Path $env:SHELLRUNNER_HOME 'fake-claude-socket'
@@ -376,9 +396,16 @@ $context = hook 'SessionStart' @{ source = $(if ($i -ge 0) { 'resume' } else { '
 if ($context) { Add-Content ($log + '.context') $context }
 Write-Host "FAKE CLAUDE READY $sid"
 box
+if (-not $commands) { [Console]::TreatControlCAsInput = $true }
 while ($true) {
-  $line = Read-Host
-  if ($line -eq '/exit') { break }
+  $line = typed
+  if ($null -eq $line) { break }
+  if ($line -eq '/exit') {
+    if ($commands) { break }
+    Write-Host 'Unknown command: /exit'
+    box
+    continue
+  }
   if ($line -eq '') { box; continue }
   if ($line -eq 'menu') {
     Write-Host -NoNewline ([string][char]27 + '[2J' + [char]27 + '[H')
@@ -419,6 +446,7 @@ while ($true) {
   if ((hook 'Stop' @{}) -like '*block*') { hook 'Stop' @{ stop_hook_active = $true } | Out-Null }
   box
 }
+if (-not $commands) { [Console]::TreatControlCAsInput = $false }
 hook 'SessionEnd' @{} | Out-Null
 Write-Host 'FAKE CLAUDE BYE'
 "#

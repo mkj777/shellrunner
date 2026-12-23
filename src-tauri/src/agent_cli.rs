@@ -438,7 +438,7 @@ fn task_tools() -> Value {
     json!([
         {
             "name": "start_task",
-            "description": "Hands out a task for the user: shellrunner starts one agent for it, in a new worktree of the project unless worktree is false, with the model and effort you pass, and keeps it in the task list. Its agent works up to the pull request; the user merges. First clear up what should come out, in which project and how to see that it works, and say the task back to the user in one sentence. Answers with one sentence to read out.",
+            "description": "Hands out a task for the user: shellrunner starts one agent for it, in a new worktree of the project unless worktree is false, with the model, effort and account you pass, and keeps it in the task list. Its agent works up to the pull request; the user merges. First clear up what should come out, in which project and how to see that it works, and say the task back to the user in one sentence. Answers with one sentence to read out.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -451,6 +451,7 @@ fn task_tools() -> Value {
                     "mcp": {"type": "array", "items": {"type": "string"}, "description": "Further MCP servers from the account's own config that the task needs, e.g. firecrawl"},
                     "model": {"type": "string", "description": "The model of its agent, e.g. opus, sonnet or haiku (default sonnet)"},
                     "effort": {"type": "string", "description": "low, medium (default), high, xhigh or max"},
+                    "account": {"type": "string", "description": "Claude account its agent runs on, by its name in account_limits, e.g. \"Claude 2\"; with computer, an account there. Pass it when the user names one, or when one should carry the task. A full or unknown one is refused and nothing starts. Default: shellrunner takes the one with the most room"},
                     "worktree": {"type": "boolean", "description": "false for work that changes nothing, such as a lookup: the agent then works in the project's folder without a branch. Default true"}
                 },
                 "required": ["title", "task", "project"]
@@ -591,7 +592,7 @@ fn agent_tools() -> Value {
                     "task": {"type": "string", "description": "Complete instructions for the new agent"},
                     "computer": {"type": "string", "description": "Computer name from list_agents (default: this one)"},
                     "folder": {"type": "string", "description": "Folder to work in, on that computer (default on this one: your folder; needed for another)"},
-                    "account": {"type": "string", "description": "Claude account, e.g. \"Claude 2\" (default: an account other than the main one, the one with the most room)"},
+                    "account": {"type": "string", "description": "Claude account, e.g. \"Claude 2\" (default: an account other than the main one, the one with the most room); a full or unknown one is refused"},
                     "model": {"type": "string", "description": "sonnet (default) or haiku for light and research tasks; opus only if the user asked for it"},
                     "effort": {"type": "string", "description": "low, medium (default), high, xhigh or max"},
                     "profile": {"type": "string", "enum": ["lite", "full"], "description": "lite (default): only the shellrunner MCP server plus those named in mcp, no plugin MCP servers; full: everything the account has"},
@@ -638,14 +639,15 @@ fn agent_tools() -> Value {
         },
         {
             "name": "control_agent",
-            "description": "Controls another agent, here or on another computer: action \"stop\" presses Escape in it to end its running turn (it keeps its session and waits for the next prompt); \"rename\" renames its workspace (or, with scope \"tab\", its tab) to name; \"set\" changes the model and/or effort of a running Claude session (typed as /model and /effort now if it is idle, otherwise when its turn ends) and keeps them across a takeover or resume; \"sleep\" ends its terminal to free memory but keeps the session, and a message, a click or remote access wakes it again; \"close\" ends its terminal and removes it from the sidebar; its folder, branch and uncommitted files are never touched and its conversation can be resumed. Both happen at once, without another question to the user, when the agent rests (idle or asleep, no unsent input, no waiting message) and is one you may close: an agent you started yourself; if the user opened your session, also any agent another session or the Claude desktop app started (started_by in list_agents); the Claude desktop app may close any. Sleep or close an agent you did not start only when the user wants it. In every other case, such as a workspace of the user's own or one they pinned, a working agent or one on another computer, the user is asked in shellrunner and nothing happens until they confirm.",
+            "description": "Controls another agent, here or on another computer: action \"stop\" presses Escape in it to end its running turn (it keeps its session and waits for the next prompt); \"rename\" renames its workspace (or, with scope \"tab\", its tab) to name; \"set\" changes the model and/or effort of a running Claude session (typed as /model and /effort now if it is idle, otherwise when its turn ends) and keeps them across a takeover or resume; \"switch\" moves it to the named account at any time, also with room left on its own: a working agent ends its turn first, a sleeping one stays asleep and wakes there, a command it left running in the background ends, and conversation, folder, model and effort stay (where Codex or Antigravity is on either side, a new conversation takes over); a full or unknown account is refused and the agent stays where it is; it is not told to go on, so send it a message if it should; for yourself use hand_over; \"sleep\" ends its terminal to free memory but keeps the session, and a message, a click or remote access wakes it again; \"close\" ends its terminal and removes it from the sidebar; its folder, branch and uncommitted files are never touched and its conversation can be resumed. Sleep and close happen at once, without another question to the user, when the agent rests (idle or asleep, no unsent input, no waiting message) and is one you may close: an agent you started yourself; if the user opened your session, also any agent another session or the Claude desktop app started (started_by in list_agents); the Claude desktop app may close any. Switch follows the same rule about whose agent it is, also while it works. Sleep, close or switch an agent you did not start only when the user wants it. In every other case, such as a workspace of the user's own or one they pinned, closing a working agent or anything on another computer, the user is asked in shellrunner and nothing happens until they confirm.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "agent": {"type": "string", "description": "Agent id from list_agents"},
-                    "action": {"type": "string", "enum": ["stop", "rename", "sleep", "close", "set"]},
+                    "action": {"type": "string", "enum": ["stop", "rename", "sleep", "close", "set", "switch"]},
                     "model": {"type": "string", "description": "For set: the model, e.g. sonnet or haiku"},
                     "effort": {"type": "string", "description": "For set: low, medium, high, xhigh or max"},
+                    "account": {"type": "string", "description": "For switch: the account by its name in account_limits, e.g. \"Claude 2\""},
                     "name": {"type": "string", "description": "New name, for rename"},
                     "scope": {"type": "string", "enum": ["workspace", "tab"], "description": "What rename renames (default workspace)"}
                 },
@@ -654,7 +656,7 @@ fn agent_tools() -> Value {
         },
         {
             "name": "hand_over",
-            "description": "Continues this conversation on another account: once your turn ends, shellrunner stops this agent and goes on with the account with the most room, or the named one. From Claude to Claude it is the same session. Where Codex or Antigravity is on either side, a new agent gets the task, the folder, the state of the work and a pointer to this transcript. Use it when your account is close to its usage limit. End your turn right after calling it.",
+            "description": "Continues this conversation on another account: once your turn ends, shellrunner stops this agent and goes on with the account with the most room, or the named one. From Claude to Claude it is the same session. Where Codex or Antigravity is on either side, a new agent gets the task, the folder, the state of the work and a pointer to this transcript. Use it when your account is close to its usage limit or the user wants another one, at any time. If that account is full or unknown you are told and stay. End your turn right after calling it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1163,7 +1165,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             };
             let done = ask_host(
                 "agents.control",
-                json!({"agent": agent, "action": args["action"], "name": args["name"], "scope": args["scope"], "model": args["model"], "effort": args["effort"],
+                json!({"agent": agent, "action": args["action"], "name": args["name"], "scope": args["scope"], "model": args["model"], "effort": args["effort"], "account": args["account"],
                     "caller": if desktop() { "claude-desktop" } else { me.as_str() }}),
             )?;
             serde_json::to_string_pretty(&done).map_err(|e| e.to_string())
@@ -1174,20 +1176,13 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                     "shellrunner does not know this session yet; send a prompt first.".into(),
                 );
             }
-            let mut st = mine.clone();
-            st.note = args["note"]
-                .as_str()
-                .map(|n| truncate(n, 2000))
-                .filter(|n| !n.is_empty());
-            bus.save_pane(&st).map_err(|e| e.to_string())?;
-            let mut ev = serde_json::to_value(&st).map_err(|e| e.to_string())?;
-            ev["type"] = json!("handover");
-            ev["target"] = json!(args["account"].as_str().unwrap_or(""));
-            bus.event(&ev).map_err(|e| e.to_string())?;
-            Ok(
-                "Handover requested. End your turn now; shellrunner continues on another account."
-                    .into(),
-            )
+            let note = args["note"].as_str().map(|n| truncate(n, 2000));
+            let answer = ask_host(
+                "agents.handover",
+                json!({"pane": me, "account": args["account"],
+                    "note": note.filter(|n| !n.is_empty())}),
+            )?;
+            Ok(answer.as_str().unwrap_or("").to_string())
         }
         _ => Err(format!("Unknown tool {name}")),
     }

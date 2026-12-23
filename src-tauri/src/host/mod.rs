@@ -23,6 +23,7 @@ mod reports;
 mod requests;
 mod rights;
 mod server;
+mod switch;
 mod sync;
 mod takeover;
 mod task_close;
@@ -262,6 +263,8 @@ pub struct Core {
     held_events: Vec<(String, Value, f64)>,
     /// When another agent asked to close a tab and who asked, by tab; kept while the tab sleeps.
     close_asked: HashMap<String, (f64, String)>,
+    /// The account another agent asked to move a tab to, by tab; kept while the tab sleeps.
+    switch_asked: HashMap<String, String>,
     /// Tool calls Claude Code holds until the user answers.
     calls: Vec<calls::Call>,
 }
@@ -329,6 +332,7 @@ impl Core {
             asleep: HashSet::new(),
             held_events: Vec::new(),
             close_asked: HashMap::new(),
+            switch_asked: HashMap::new(),
             calls: Vec::new(),
         }
     }
@@ -732,6 +736,7 @@ impl Core {
     /// Takes a tab out of the layout and ends its shell.
     fn drop_tab(&mut self, id: &str) {
         self.close_asked.remove(id);
+        self.switch_asked.remove(id);
         self.keep_conversation(id);
         self.drop_calls(id);
         self.task_agent_gone(id);
