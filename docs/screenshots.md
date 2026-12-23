@@ -53,3 +53,5 @@ The terminals are drawn without WebGL, because headless WebGL draws them at twic
 
 Animations stand still, browser tabs stay empty (they are native windows of Tauri), and the window looks like
 the system it runs on. On macOS the three window buttons are missing, because the system draws them.
+
+The sample data file should not be included in the commit.
