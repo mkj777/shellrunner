@@ -7,6 +7,7 @@ use super::codex_flow::{full_claude, Stage, TAB};
 use super::*;
 use crate::antigravity::tests::{asked, said, write_session};
 use crate::antigravity::{home, ID};
+use crate::bus::PaneState;
 
 const ONE: &str = "4e239735-23d9-4c07-8887-81641ee4a515";
 const TWO: &str = "55712caf-db10-4ed5-bcda-58006a300701";
@@ -311,4 +312,78 @@ fn a_session_can_be_handed_to_it_by_name() {
     assert_eq!(s.wait(4.0), "/exit\r");
     s.put(None, "ended");
     assert!(s.wait(3.0).contains("agy "));
+}
+
+/// Asks as the Claude desktop app to move the agent, which needs no yes of the user.
+fn switched(s: &mut Stage, account: &str) -> Result<String, String> {
+    let asked = json!({"action": "switch", "account": account, "caller": "desktop"});
+    let said = s.core.switch_agent(TAB, &asked, false)?;
+    Ok(said["note"].as_str().unwrap_or_default().to_string())
+}
+
+fn resting_claude() -> Stage {
+    let mut s = Stage::new(&[".claude", ID]);
+    s.put(None, "idle");
+    let state = PaneState {
+        session_id: Some(ONE.into()),
+        ..s.pane()
+    };
+    s.core.bus.save_pane(&state).unwrap();
+    s.core.layout.tabs.get_mut(TAB).unwrap().agent = Some(crate::model::Agent::default());
+    s
+}
+
+#[test]
+fn a_claude_moves_to_it_by_name_though_it_may_not_take_over() {
+    let mut s = resting_claude();
+    assert!(!s.core.settings.takes_over(ID));
+    let said = switched(&mut s, "Antigravity").unwrap();
+    assert!(said.contains("goes on on Antigravity now"), "{said}");
+    assert_eq!(s.wait(4.0), "/exit\r");
+    s.put(None, "ended");
+    let typed = s.wait(3.0);
+    assert!(typed.contains("agy ") && typed.contains("You take over a task"));
+    assert_eq!(s.core.layout.tabs[TAB].account, ID);
+}
+
+#[test]
+fn it_moves_to_a_named_claude_once_its_turn_is_over() {
+    let mut s = stage(&[".claude", ".claude2", ID]);
+    works(&mut s);
+    let said = switched(&mut s, "Claude 2").unwrap();
+    assert!(said.contains("once its turn has ended"), "{said}");
+    s.shows("", PLACEHOLDER);
+    assert_eq!(s.wait(1000.0), "");
+    s.report("done");
+    assert_eq!(s.wait(4.0), "/exit\r");
+    s.put(Some("antigravity"), "ended");
+    let typed = s.wait(3.0);
+    assert!(typed.contains("claude") && typed.contains(".claude2"));
+    assert!(!typed.contains("--resume"), "{typed}");
+}
+
+#[test]
+fn a_move_that_cannot_work_is_refused_and_the_agent_stays() {
+    let mut s = resting_claude();
+    s.uses(ID, 100.0);
+    let why = switched(&mut s, "Antigravity").unwrap_err();
+    assert!(why.contains("at its usage limit") && why.contains("stays on"));
+    s.uses(ID, 0.0);
+    s.core.asleep.insert(TAB.into());
+    let why = switched(&mut s, "Antigravity").unwrap_err();
+    assert!(why.contains("It is asleep"), "{why}");
+    assert!(s.term().handover.is_none());
+
+    let mut s = stage(&[".claude", ID]);
+    works(&mut s);
+    let why = switched(&mut s, "Antigravity").unwrap_err();
+    assert!(why.contains("already runs on Antigravity"), "{why}");
+}
+
+#[test]
+fn a_task_does_not_start_on_it() {
+    let s = Stage::new(&[".claude", ID]);
+    let why = s.core.account_for("Antigravity").unwrap_err();
+    assert!(why.contains("no Claude account called \"Antigravity\""));
+    assert!(why.contains("Nothing was started."), "{why}");
 }
