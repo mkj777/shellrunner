@@ -317,7 +317,7 @@ fn hook() -> i32 {
 }
 
 const INSTRUCTIONS: &str = "You run in shellrunner next to other agents (Claude Code, possibly on other \
-Claude accounts, and Codex), in this and other workspaces. Use these tools to see who works on what \
+Claude accounts, Codex and Antigravity), in this and other workspaces. Use these tools to see who works on what \
 (workspace, project), send them context or questions, and read their transcripts. Messages to you \
 arrive by themselves; answer with send_message. When your \
 account reaches its usage limit, shellrunner resumes this session on another account by itself. With \
@@ -568,12 +568,12 @@ fn agent_tools() -> Value {
     json!([
         {
             "name": "list_agents",
-            "description": "Lists the agents running in shellrunner, in all workspaces and on the other computers of the user's group: you (this agent) and the others with id, computer, system (Windows or macOS), kind (claude, codex or opencode), workspace and tab (as the user names them in shellrunner), project (git repository), folder, account, status (working, idle = finished and waiting for the next prompt, asking, limit), waiting_for (only with status asking: permission, question or unknown; reported by Claude Code, OpenCode and Codex), for_seconds (how long it has had this status) and the last prompt the user typed.",
+            "description": "Lists the agents running in shellrunner, in all workspaces and on the other computers of the user's group: you (this agent) and the others with id, computer, system (Windows or macOS), kind (claude, codex, antigravity or opencode), workspace and tab (as the user names them in shellrunner), project (git repository), folder, account, status (working, idle = finished and waiting for the next prompt, asking, limit), waiting_for (only with status asking: permission, question or unknown; reported by Claude Code, OpenCode, Codex and Antigravity), for_seconds (how long it has had this status) and the last prompt the user typed.",
             "inputSchema": {"type": "object", "properties": {}}
         },
         {
             "name": "send_message",
-            "description": "Sends a message to another agent (id or workspace name from list_agents) or to all agents of this computer, Codex agents included. Ids that start with @ are agents on another computer; if that computer is not reachable, nothing is sent. An idle agent starts on it right away, a working one gets it at the end of its turn. Codex gets it typed into its pane. Put everything the receiver needs into the message: it does not see your conversation.",
+            "description": "Sends a message to another agent (id or workspace name from list_agents) or to all agents of this computer, Codex and Antigravity agents included. Ids that start with @ are agents on another computer; if that computer is not reachable, nothing is sent. An idle agent starts on it right away, a working one gets it at the end of its turn. Codex and Antigravity get it typed into their pane. Put everything the receiver needs into the message: it does not see your conversation.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -606,7 +606,7 @@ fn agent_tools() -> Value {
         },
         {
             "name": "account_limits",
-            "description": "The usage limits of every Claude and Codex account on this computer: percent used and time to reset of the 5-hour, the 7-day and (for plans that have one) the monthly window, the weekly forecast (whether the week lasts until its reset), until when an account that is full stays full, whether it may take over sessions of other accounts and which one is the main account (used last, keeps a reserve). In the Claude desktop app it answers in plain sentences. Use it to decide which account has room for more agents. It never shows tokens or credentials.",
+            "description": "The usage limits of every Claude, Codex and Antigravity account on this computer: percent used and time to reset of the 5-hour, the 7-day and (for plans that have one) the monthly window, the weekly forecast (whether the week lasts until its reset), until when an account that is full stays full, whether it may take over sessions of other accounts and which one is the main account (used last, keeps a reserve). In the Claude desktop app it answers in plain sentences. Use it to decide which account has room for more agents. It never shows tokens or credentials.",
             "inputSchema": {"type": "object", "properties": {}}
         },
         {
@@ -639,7 +639,7 @@ fn agent_tools() -> Value {
         },
         {
             "name": "control_agent",
-            "description": "Controls another agent, here or on another computer: action \"stop\" presses Escape in it to end its running turn (it keeps its session and waits for the next prompt); \"rename\" renames its workspace (or, with scope \"tab\", its tab) to name; \"set\" changes the model and/or effort of a running Claude session (typed as /model and /effort now if it is idle, otherwise when its turn ends) and keeps them across a takeover or resume; \"switch\" moves it to the named account at any time, also with room left on its own: a working agent ends its turn first, a sleeping one stays asleep and wakes there, a command it left running in the background ends, and conversation, folder, model and effort stay (between Claude and Codex a new conversation takes over); a full or unknown account is refused and the agent stays where it is; it is not told to go on, so send it a message if it should; for yourself use hand_over; \"sleep\" ends its terminal to free memory but keeps the session, and a message, a click or remote access wakes it again; \"close\" ends its terminal and removes it from the sidebar; its folder, branch and uncommitted files are never touched and its conversation can be resumed. Sleep and close happen at once, without another question to the user, when the agent rests (idle or asleep, no unsent input, no waiting message) and is one you may close: an agent you started yourself; if the user opened your session, also any agent another session or the Claude desktop app started (started_by in list_agents); the Claude desktop app may close any. Switch follows the same rule about whose agent it is, also while it works. Sleep, close or switch an agent you did not start only when the user wants it. In every other case, such as a workspace of the user's own or one they pinned, closing a working agent or anything on another computer, the user is asked in shellrunner and nothing happens until they confirm.",
+            "description": "Controls another agent, here or on another computer: action \"stop\" presses Escape in it to end its running turn (it keeps its session and waits for the next prompt); \"rename\" renames its workspace (or, with scope \"tab\", its tab) to name; \"set\" changes the model and/or effort of a running Claude session (typed as /model and /effort now if it is idle, otherwise when its turn ends) and keeps them across a takeover or resume; \"switch\" moves it to the named account at any time, also with room left on its own: a working agent ends its turn first, a sleeping one stays asleep and wakes there, a command it left running in the background ends, and conversation, folder, model and effort stay (where Codex or Antigravity is on either side, a new conversation takes over); a full or unknown account is refused and the agent stays where it is; it is not told to go on, so send it a message if it should; for yourself use hand_over; \"sleep\" ends its terminal to free memory but keeps the session, and a message, a click or remote access wakes it again; \"close\" ends its terminal and removes it from the sidebar; its folder, branch and uncommitted files are never touched and its conversation can be resumed. Sleep and close happen at once, without another question to the user, when the agent rests (idle or asleep, no unsent input, no waiting message) and is one you may close: an agent you started yourself; if the user opened your session, also any agent another session or the Claude desktop app started (started_by in list_agents); the Claude desktop app may close any. Switch follows the same rule about whose agent it is, also while it works. Sleep, close or switch an agent you did not start only when the user wants it. In every other case, such as a workspace of the user's own or one they pinned, closing a working agent or anything on another computer, the user is asked in shellrunner and nothing happens until they confirm.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -656,7 +656,7 @@ fn agent_tools() -> Value {
         },
         {
             "name": "hand_over",
-            "description": "Continues this conversation on another account: once your turn ends, shellrunner stops this agent and goes on with the account with the most room, or the named one. From Claude to Claude it is the same session. Between Claude and Codex, or from Codex to Codex, a new agent gets the task, the folder, the state of the work and a pointer to this transcript. Use it when your account is close to its usage limit or the user wants another one, at any time. If that account is full or unknown you are told and stay. End your turn right after calling it.",
+            "description": "Continues this conversation on another account: once your turn ends, shellrunner stops this agent and goes on with the account with the most room, or the named one. From Claude to Claude it is the same session. Where Codex or Antigravity is on either side, a new agent gets the task, the folder, the state of the work and a pointer to this transcript. Use it when your account is close to its usage limit or the user wants another one, at any time. If that account is full or unknown you are told and stay. End your turn right after calling it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -937,8 +937,9 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
         from: me.clone(),
         from_account: if from_desktop {
             "Claude desktop app".into()
-        } else if mine.kind.as_deref() == Some("codex") {
-            bus::account_name(Some(mine.account.as_deref().unwrap_or(".codex")))
+        } else if bus::no_hooks(mine.kind.as_deref()) {
+            let default = bus::default_account(mine.kind.as_deref());
+            bus::account_name(Some(mine.account.as_deref().unwrap_or(default)))
         } else {
             bus::account_name(
                 mine.account
@@ -1200,9 +1201,12 @@ pub(crate) fn describe(
     let n = names.get(&a.pane).cloned().unwrap_or_default();
     let kind = a.kind.as_deref().unwrap_or("claude");
     let account = match kind {
-        "codex" => Some(bus::account_name(Some(
-            a.account.as_deref().unwrap_or(".codex"),
-        ))),
+        "codex" | "antigravity" => {
+            let default = bus::default_account(Some(kind));
+            Some(bus::account_name(Some(
+                a.account.as_deref().unwrap_or(default),
+            )))
+        }
         "claude" => Some(bus::account_name(a.account.as_deref())),
         _ => None,
     };

@@ -172,7 +172,12 @@ impl Core {
         let state = self.bus.pane(&pane).unwrap_or_default();
         let tab = self.layout.tabs.get(&pane);
         let account = match state.kind.as_deref() {
-            Some("codex") => bus::account_name(Some(state.account.as_deref().unwrap_or(".codex"))),
+            kind if bus::no_hooks(kind) => bus::account_name(Some(
+                state
+                    .account
+                    .as_deref()
+                    .unwrap_or(bus::default_account(kind)),
+            )),
             _ => bus::account_name(
                 state
                     .account

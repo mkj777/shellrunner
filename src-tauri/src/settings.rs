@@ -94,12 +94,12 @@ impl Settings {
         self
     }
 
-    /// On for Claude accounts, off for Codex, unless the user said otherwise.
+    /// On for Claude accounts, off for all others, unless the user said otherwise.
     pub fn takes_over(&self, id: &str) -> bool {
         self.takes_over
             .get(id)
             .copied()
-            .unwrap_or(!id.starts_with(".codex"))
+            .unwrap_or(crate::bus::kind_of(id) == "claude")
     }
 
     /// How many of `all` threads the terminals share; at least one stays free where there are more.

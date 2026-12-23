@@ -1,4 +1,6 @@
 mod agents;
+#[cfg(test)]
+mod antigravity_flow;
 mod asleep;
 mod brief;
 mod calls;
@@ -173,16 +175,18 @@ impl Term {
         }
     }
 
-    /// Whether text of the user waits to be sent. Codex also keeps prompts in a queue of its own
-    /// and shows them above its input.
-    fn unsent(&self, codex: bool) -> bool {
-        if !codex {
+    /// Whether text of the user waits to be sent. Agents without hooks also keep prompts in a queue
+    /// of their own and show them above their input.
+    fn unsent(&self, no_hooks: bool) -> bool {
+        if !no_hooks {
             return self.input.has_draft();
         }
         let queued = self.screen.screen_text().lines().any(|l| {
             let head = l.trim_start().trim_start_matches("• ");
             head.starts_with("Queued follow-up inputs")
                 || head.starts_with("Messages to be submitted")
+                || head.starts_with("▸ ") && head.contains("to send immediately")
+                || head.contains("Press up to edit queued messages")
         });
         let typed = self.screen.input_empty().map(|empty| !empty);
         queued || typed.unwrap_or(self.input.has_draft())
@@ -454,7 +458,7 @@ impl Core {
         let lean: Vec<(String, String)> = if self.settings.lean_mcp {
             let account = self.layout.tabs.get(id).map(|t| t.account.clone());
             account
-                .filter(|a| !a.is_empty() && !a.starts_with(".codex"))
+                .filter(|a| !a.is_empty() && bus::kind_of(a) == "claude")
                 .and_then(|a| crate::mcp::terminal_config(&a, &self.settings.shared_mcp).ok())
                 .map(|file| {
                     (
@@ -602,7 +606,7 @@ impl Core {
 
     /// The `CLAUDE_CONFIG_DIR` of an account; none for the default one.
     fn config_dir(&self, account: &str) -> Option<String> {
-        if account.is_empty() || account.starts_with(".codex") {
+        if account.is_empty() || bus::kind_of(account) != "claude" {
             return None;
         }
         let dir = crate::paths::home()?.join(account);
@@ -1025,18 +1029,18 @@ impl Core {
         let Some(term) = self.terms.get_mut(tab) else {
             return;
         };
-        let codex = pane.as_ref().and_then(|p| p.kind.as_deref()) == Some("codex");
-        // What waits for a Codex goes along to the agent that takes over.
-        let kept = codex && term.handover.is_some();
+        let no_hooks = bus::no_hooks(pane.as_ref().and_then(|p| p.kind.as_deref()));
+        // What waits for such an agent goes along to the one that takes over.
+        let kept = no_hooks && term.handover.is_some();
         if let Some(next) = term.input.waiting().filter(|q| q.wake || !kept) {
             let ended = pane.as_ref().is_none_or(|p| {
                 p.status == "ended"
-                    || !next.wake && !matches!(p.kind.as_deref(), Some("codex" | "opencode"))
+                    || !next.wake && !no_hooks && p.kind.as_deref() != Some("opencode")
             });
             if ended || (next.wake && !self.bus.has_messages(tab)) {
                 term.input.discard();
             } else {
-                let asks = codex && pane.as_ref().is_some_and(|p| p.status == "asking");
+                let asks = no_hooks && pane.as_ref().is_some_and(|p| p.status == "asking");
                 let free = !next.wake && !asks
                     || pane
                         .as_ref()
@@ -1050,7 +1054,7 @@ impl Core {
                     shown => shown,
                 };
                 if free && term.input.ready(now, empty).is_some() {
-                    if let Some(line) = term.input.take(now, boxed, codex) {
+                    if let Some(line) = term.input.take(now, boxed, no_hooks) {
                         term.write(&line);
                     }
                 }
@@ -1171,8 +1175,8 @@ impl Core {
             self.push_chats();
         }
         if self.ticks.is_multiple_of(20) {
-            self.bus.scan_codex();
-            self.find_codex_sessions();
+            self.bus.scan_agents();
+            self.find_sessions();
         }
         if self.ticks.is_multiple_of(30) {
             self.refresh_accounts();

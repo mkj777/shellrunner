@@ -1,5 +1,6 @@
 mod accounts;
 mod agent_cli;
+mod antigravity;
 mod autostart;
 mod bridge;
 mod browser;

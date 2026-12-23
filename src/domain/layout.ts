@@ -1,4 +1,10 @@
-import type { Node, Pane, State, Workspace } from "./types";
+import type { AgentKind, Node, Pane, State, Tab, Workspace } from "./types";
+
+/** The agents in a workspace that are not Claude, each once. */
+export function otherAgents(root: Node, tabs: Record<string, Tab>): AgentKind[] {
+  const agents = panes(root).flatMap((pane) => pane.tabs.map((id) => tabs[id]?.agent));
+  return [...new Set(agents)].filter((agent) => !!agent && agent !== "claude") as AgentKind[];
+}
 
 export function panes(node: Node): Pane[] {
   return node.type === "pane" ? [node] : [...panes(node.a), ...panes(node.b)];
