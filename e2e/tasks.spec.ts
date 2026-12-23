@@ -19,10 +19,10 @@ const agent = (id: string, starter: string | null) => ({
   starter,
 });
 
-/** `lead` started `one`; the Claude desktop app started `two`, whose task has a question. */
+/** `lead` started `one` and `three`, which has no pull request; the Claude desktop app started `two`, whose task has a question. */
 const layout = () => {
   const requests: Record<string, object> = { one: { number: 7, url: `${app.url}/page/7`, draft: false }, two: { number: 8, url: `${app.url}/page/8`, draft: true } };
-  const workspaces = [agent("two", "claude-desktop"), agent("lead", null), agent("one", "plead")];
+  const workspaces = [agent("two", "claude-desktop"), agent("lead", null), agent("one", "plead"), agent("three", "plead")];
   const tabs = Object.fromEntries(workspaces.map((w) => [`p${w.id}`, { kind: "term", cwd: app.work, pull_request: requests[w.id] ?? null }]));
   return { workspaces, detached: [], tabs, starters_recalled: true, next: 9, run: "e2e" };
 };
@@ -56,7 +56,7 @@ test("the first start ends with one welcome screen that says what to say to Clau
 
 test("agents stand under the session or the desktop app that started them, and there is no task list", async () => {
   await expect(page().locator("[data-task-list]")).toHaveCount(0);
-  await expect(page().getByRole("group", { name: "Started by Agent lead" }).locator("[data-ws]")).toHaveText(/Agent one/);
+  await expect(page().getByRole("group", { name: "Started by Agent lead" }).locator("[data-ws]")).toHaveText([/Agent one/, /Agent three/]);
   await expect(desktop()).toContainText("Desktop Session");
   await expect(desktop().locator("[data-ws]")).toHaveCount(1);
   await expect(desktop().locator("[data-ws]")).toHaveAttribute("data-ws", "two");
@@ -85,25 +85,12 @@ test("an agent's row shows its pull request and opens it without going to the wo
 });
 
 test("an agent without a pull request has a sign in its place, and its name stands where the others do", async () => {
-  const lines = { one: row("one").locator("[data-pull-request]"), two: row("two").locator("[data-pull-request]") };
-  const sign = row("two").getByRole("img", { name: "No pull request" });
+  await expect(row("three").getByRole("img", { name: "No pull request" })).toBeVisible();
+  await expect(row("three").locator("[data-pull-request]")).toHaveCount(0);
+  await expect(page().locator("[data-no-pull-request]")).toHaveCount(1);
   const left = async (id: string) => (await row(id).locator("[data-ws-name]").boundingBox())!.x;
-  const before = await left("two");
-  await expect(row("lead").locator("[data-no-pull-request]")).toHaveCount(0);
-  await expect(lines.one).toHaveCount(1);
-  // A state the host sends meanwhile puts the pull request back.
-  await expect(async () => {
-    await page().evaluate(() => {
-      (window as any).__shellrunnerTest.state().workspaces.find((w: { id: string }) => w.id === "two").pullRequest = null;
-    });
-    await row("lead").click();
-    await row("one").click();
-    await expect(sign).toBeVisible({ timeout: 2_000 });
-    await expect(lines.two).toHaveCount(0, { timeout: 2_000 });
-    expect(await left("two")).toBe(before);
-    expect(await left("one")).toBe(before);
-  }).toPass();
-  await row("lead").click();
+  expect(await left("three")).toBe(await left("one"));
+  expect(await left("two")).toBe(await left("one"));
 });
 
 test("a click on the desktop session folds its agents and keeps the number of open questions", async () => {
