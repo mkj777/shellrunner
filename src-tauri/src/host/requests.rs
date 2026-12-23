@@ -546,6 +546,10 @@ impl Core {
         if let Some(name) = params["name"].as_str() {
             self.layout.workspace_mut(&workspace)?.custom_name = Some(name.into());
         }
+        if flag(params, "top") {
+            let first = self.layout.workspaces.first().map(|w| w.id.clone());
+            self.layout.move_workspace(&workspace, first.as_deref())?;
+        }
         let mut out = self.placed(&tab);
         out["workspace"] = json!(workspace);
         Ok(out)

@@ -16,6 +16,7 @@ struct ProviderIcon: View {
     var body: some View {
         Image(asset, label: Text(name))
             .resizable()
+            .interpolation(.high)
             .scaledToFit()
             .foregroundStyle(Theme.ink)
             .frame(width: size, height: size)
