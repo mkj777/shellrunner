@@ -12,7 +12,7 @@ export interface SettingsStatus {
 export const missingPowerShell = (setup: SetupStatus | null) => setup?.requirements.find((r) => r.name === "PowerShell 7" && !r.found)?.install ?? "";
 
 /** Whether the running terminal keeper is too old or too new for the session host, so that terminals cannot stay. */
-export const isOutdated = (background: { error: string | null } | null) => !!background?.error?.includes("another version");
+export const isOutdated = (background: Pick<BackgroundStatus, "keeper"> | null) => !!background?.keeper?.error?.includes("another version");
 
 export function keeperProblem(background: BackgroundStatus | null) {
   if (!background) return "";

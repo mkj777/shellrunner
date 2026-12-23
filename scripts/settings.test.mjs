@@ -15,7 +15,8 @@ test("nothing is marked while all is well or not answered yet", () => {
 test("a stopped keeper or one of another version marks Advanced", () => {
   assert.deepEqual(marked(host(), { background: { host: {}, keeper: { error: "gone" } } }), ["advanced"]);
   assert.deepEqual(marked(host(), { background: { host: {}, keeper: null } }), ["advanced"]);
-  assert.deepEqual(marked(host(), { background: { error: "The terminal keeper is of another version: quit", host: {}, keeper: { pid: 1 } } }), ["advanced"]);
+  assert.deepEqual(marked(host(), { background: { host: {}, keeper: { error: "The terminal keeper is of another version: quit" } } }), ["advanced"]);
+  assert.deepEqual(marked(host(), { background: { error: "The terminal keeper is of another version: quit", host: {}, keeper: { pid: 1 } } }), []);
 });
 
 test("a missing PowerShell 7 marks General", () => {

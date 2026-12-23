@@ -5,7 +5,7 @@ import { isPermissionGranted, requestPermission, sendNotification } from "@tauri
 import { withPeerWorkspaces } from "../domain/layout";
 import { quitQuestion, restartEverythingText, type HostInfo } from "../domain/lifecycle";
 import { isOutdated } from "../domain/settings";
-import type { SetupStatus, State } from "../domain/types";
+import type { BackgroundStatus, SetupStatus, State } from "../domain/types";
 import { call, connect, hostEnded, PROTOCOL } from "../infra/host";
 import { isMac } from "../infra/platform";
 import { migrate } from "../infra/migrate";
@@ -134,7 +134,7 @@ async function mayReplaceHost(): Promise<boolean> {
 
 /** The terminal keeper of another version cannot be replaced without ending terminals, so only then the user decides. */
 async function offerKeeperRestart() {
-  if (!isOutdated(await call<{ error: string | null }>("background.status").catch(() => null))) return;
+  if (!isOutdated(await call<BackgroundStatus>("background.status").catch(() => null))) return;
   const text = `The terminal keeper is from another version. ${restartEverythingText(await hostInfo())}`;
   if (await ask("Restart everything?", text, "Restart everything", "Later")) await endAndRestart();
 }
