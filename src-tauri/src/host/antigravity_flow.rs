@@ -387,3 +387,56 @@ fn a_task_does_not_start_on_it() {
     assert!(why.contains("no Claude account called \"Antigravity\""));
     assert!(why.contains("Nothing was started."), "{why}");
 }
+
+#[test]
+fn a_move_goes_on_after_an_interrupted_turn_or_question() {
+    for state in ["working", "blocked:kind=permission"] {
+        let mut s = stage(&[".claude", ".claude2", ID]);
+        works(&mut s);
+        s.report(state);
+        switched(&mut s, "Claude 2").unwrap();
+        s.shows("", PLACEHOLDER);
+        assert_eq!(s.wait(60.0), "", "{state}");
+        s.report("idle");
+        assert_eq!(s.wait(4.0), "/exit\r", "{state}");
+    }
+}
+
+#[test]
+fn a_limit_before_the_move_goes_on_there_or_where_there_is_room() {
+    for (filled, there) in [(false, ".claude2"), (true, ".claude3")] {
+        let mut s = stage(&[".claude", ".claude2", ".claude3", ID]);
+        s.uses(".claude", 100.0);
+        s.uses(".claude3", 90.0);
+        works(&mut s);
+        switched(&mut s, "Claude 2").unwrap();
+        assert_eq!(s.wait(60.0), "");
+        if filled {
+            s.uses(".claude2", 100.0);
+        }
+        ends(&mut s, "error", said(bus::now(), "ERROR_MESSAGE", FULL));
+        assert_eq!(s.pane().status, "limit");
+        s.shows("", PLACEHOLDER);
+        assert_eq!(s.wait(4.0), "/exit\r");
+        s.put(Some("antigravity"), "ended");
+        let typed = s.wait(3.0);
+        assert!(typed.contains(there), "{typed}");
+        assert!(typed.contains("reached its usage limit"), "{typed}");
+    }
+}
+
+#[test]
+fn a_claude_at_its_limit_still_moves_to_it_as_asked() {
+    let mut s = resting_claude();
+    s.put(None, "working");
+    switched(&mut s, "Antigravity").unwrap();
+    assert_eq!(s.wait(60.0), "");
+    s.put(None, "limit");
+    let event = serde_json::to_value(s.pane()).unwrap();
+    s.core.step_handover(TAB, bus::now());
+    s.core.begin_handover(TAB, &event, true);
+    assert_eq!(s.wait(4.0), "/exit\r");
+    s.put(None, "ended");
+    let typed = s.wait(3.0);
+    assert!(typed.contains("agy ") && typed.contains("reached its usage limit"));
+}

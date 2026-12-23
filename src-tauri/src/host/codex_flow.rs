@@ -553,6 +553,49 @@ fn a_limit_before_the_move_goes_on_with_the_work() {
     }
 }
 
+/// A Codex in the middle of a turn that somebody asked to move to `.claude2`.
+fn moving_codex() -> Stage {
+    let mut s = Stage::new(&[".claude", ".claude2", ".claude3", ".codex"]);
+    s.uses(".claude", 100.0);
+    s.uses(".claude3", 90.0);
+    s.put(Some("codex"), "idle");
+    s.report("working");
+    s.session(".codex", None);
+    let asked = json!({"action": "switch", "account": "Claude 2", "caller": "desktop"});
+    s.core.switch_agent(TAB, &asked, false).unwrap();
+    s.shows("", "");
+    assert_eq!(s.wait(60.0), "");
+    s
+}
+
+#[test]
+fn a_codex_moves_after_an_interrupted_turn() {
+    let mut s = moving_codex();
+    s.report("idle");
+    assert_eq!(s.wait(4.0), "/exit\r");
+}
+
+#[test]
+fn a_codex_at_its_limit_before_the_move_goes_on_with_the_work() {
+    for (filled, there) in [(false, ".claude2"), (true, ".claude3")] {
+        let mut s = moving_codex();
+        if filled {
+            s.uses(".claude2", 100.0);
+        }
+        s.report("error");
+        let error = json!({"codex_error_info": "usage_limit_exceeded"});
+        s.session_ends(
+            json!({"type": "event_msg", "payload": {"type": "task_complete", "error": error}}),
+        );
+        assert_eq!(s.pane().status, "limit");
+        assert_eq!(s.wait(4.0), "/exit\r");
+        s.put(Some("codex"), "ended");
+        let typed = s.wait(3.0);
+        assert!(typed.contains(there), "{typed}");
+        assert!(typed.contains("reached its usage limit"), "{typed}");
+    }
+}
+
 #[test]
 fn a_full_claude_stays_when_codex_may_not_take_over() {
     let mut s = full_claude(".codex", Some(false));
