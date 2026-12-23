@@ -176,16 +176,34 @@ fn stand_of(list: &[Value]) -> Stand {
     }
 }
 
-/// What became of the pull requests of `branch`. One that is over is left out unless `counts`.
+/// Where the pull requests stand, and whether the one that is over lacks some of the work. One that
+/// has all of it, as `covers` says, is chosen before one that does not.
+fn chosen(list: Vec<Value>, covers: impl Fn(&Value) -> bool) -> (Stand, bool) {
+    let (with_all, others): (Vec<Value>, Vec<Value>) = list
+        .into_iter()
+        .partition(|pr| pr["state"] == "OPEN" || covers(pr));
+    match stand_of(&with_all) {
+        Stand::Missing => {
+            let stand = stand_of(&others);
+            let ahead = stand != Stand::Missing;
+            (stand, ahead)
+        }
+        stand => (stand, false),
+    }
+}
+
+/// What became of the pull requests of `branch`, and whether there is work that came after. One
+/// that is over is left out unless `counts`.
 pub(super) fn stand(
     project: &str,
     folder: &str,
     branch: &str,
     counts: impl Fn(&Value) -> bool,
-) -> Result<Stand, Trouble> {
+    covers: impl Fn(&Value) -> bool,
+) -> Result<(Stand, bool), Trouble> {
     let mut list = pull_requests(project, folder, branch)?;
     list.retain(|pr| pr["state"] == "OPEN" || counts(pr));
-    Ok(stand_of(&list))
+    Ok(chosen(list, covers))
 }
 
 /// The heads of the merged pull requests of `branch`; none if GitHub could not be asked.
@@ -227,6 +245,21 @@ mod tests {
             assert_eq!(Stand::Over { pr, merged }.shown(), shown(false, Some(over)));
         }
         assert_eq!(Stand::Missing.shown(), None);
+    }
+
+    #[test]
+    fn a_pull_request_with_all_the_work_is_chosen_before_one_without() {
+        let pr = |n: u32, state: &str| json!({"number": n, "url": "u", "state": state});
+        let over = |n: u32, merged: bool| Stand::Over {
+            pr: json!({"number": n, "url": "u"}),
+            merged,
+        };
+        let list = vec![pr(2, "CLOSED"), pr(1, "MERGED")];
+        assert_eq!(
+            chosen(list.clone(), |pr| pr["number"] == 2),
+            (over(2, false), false)
+        );
+        assert_eq!(chosen(list, |_| false), (over(1, true), true));
     }
 
     #[test]

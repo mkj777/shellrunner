@@ -146,7 +146,7 @@ function rowActions(ws: Workspace, onDrag?: OnDrag) {
   };
 }
 
-const isStale = (ws: Workspace) => ws.id !== app.place.active && !ws.busy && !ws.waiting && (ws.pullRequest?.draft ?? true) && !!ws.used && Date.now() / 1000 - ws.used > 86_400;
+const isStale = (ws: Workspace) => ws.id !== app.place.active && !ws.busy && !ws.waiting && (!ws.pullRequest || ws.pullRequest.draft || !!ws.pullRequest.over) && !!ws.used && Date.now() / 1000 - ws.used > 86_400;
 const STALE = "opacity-45 hover:opacity-80 focus-within:opacity-80";
 
 /** The name of a workspace, or its input while it is renamed. */

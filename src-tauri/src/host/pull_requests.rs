@@ -2,7 +2,6 @@
 //! closed their workspace closes. GitHub is asked only for agents that wait for that.
 
 use serde_json::Value;
-use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -57,12 +56,14 @@ impl Waiting {
             self.branch = current;
         }
         let project = super::rights::project_of(&self.repo);
-        let covered = Cell::new(self.task.is_some());
-        let stand = github::stand(&project, folder, &self.branch, |pr| {
-            covered.set(covered.get() || self.is_covered_by(pr));
-            self.task.is_some() || self.was_open_at_start(pr)
-        })?;
-        self.ahead = !covered.get() && matches!(stand, Stand::Over { .. });
+        let (stand, ahead) = github::stand(
+            &project,
+            folder,
+            &self.branch,
+            |pr| self.task.is_some() || self.was_open_at_start(pr),
+            |pr| self.task.is_some() || self.is_covered_by(pr),
+        )?;
+        self.ahead = ahead;
         Ok(stand)
     }
 

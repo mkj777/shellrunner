@@ -855,7 +855,8 @@ impl Core {
         };
         let tx = self.tx.clone();
         self.runtime.spawn_blocking(move || {
-            let stand = github::stand(&task.project, &folder, &branch, |_| true);
+            let stand = github::stand(&task.project, &folder, &branch, |_| true, |_| true)
+                .map(|(stand, _)| stand);
             let known = stand.clone().ok();
             let (pr, waits) = match stand {
                 Ok(Stand::Open { pr, .. }) => (Some(pr), true),
