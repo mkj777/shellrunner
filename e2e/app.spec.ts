@@ -76,23 +76,38 @@ test("limits of every account show with a weekly forecast", async () => {
   await expect(accounts().first()).toContainText("41%");
   await expect(page().locator('[data-account=".codex"]')).toContainText("17%");
   await expect(accounts().first().locator("[data-detail]")).toBeVisible();
-  await expect(accounts().first()).not.toContainText("just now");
-  // A state the host sends meanwhile puts the real time back.
-  await expect(async () => {
-    await page().evaluate(() => {
-      const { usage } = (window as any).__shellrunnerTest.state();
-      usage[".claude"] = { ...usage[".claude"], fetchedAt: Date.now() - 20 * 60_000 };
-    });
-    // The open limits lie over the list.
-    await page().mouse.move(600, 300);
-    await items().first().click({ button: "right" });
-    await expect(page().getByRole("menu")).toBeVisible();
-    await page().keyboard.press("Escape");
-    await expect(page().getByRole("menu")).toHaveCount(0);
-    await page().locator("[data-limits]").hover();
-    await expect(accounts().first()).toContainText("20 min ago");
-  }).toPass();
 });
+
+for (const { what, error, problem, closed } of [
+  { what: "old values", error: null, problem: null, closed: /\d%/ },
+  { what: "an expired login", error: "Token expired – start claude once", problem: "token expired", closed: /^5h –$/ },
+  { what: "a failed fetch", error: "No connection", problem: "No connection", closed: /\d%/ },
+])
+  test(`${what} show only in the open limits`, async () => {
+    const account = accounts().first();
+    // A state the host sends meanwhile puts the real values back.
+    await expect(async () => {
+      await page().evaluate((error) => {
+        const { usage } = (window as any).__shellrunnerTest.state();
+        usage[".claude"] = { ...usage[".claude"], error, fetchedAt: Date.now() - 20 * 60_000 };
+      }, error);
+      // The open limits lie over the list.
+      await page().mouse.move(600, 300);
+      await items().first().click({ button: "right" });
+      await expect(page().getByRole("menu")).toBeVisible();
+      await page().keyboard.press("Escape");
+      await expect(page().getByRole("menu")).toHaveCount(0);
+      const quick = { timeout: 2_000 };
+      await expect(account.locator('[data-closed-limit="5h"]')).toHaveText(closed, quick);
+      await expect(account.locator("[data-age]")).toBeHidden(quick);
+      if (problem) await expect(account.locator("[data-problem]")).toBeHidden(quick);
+      await page().locator("[data-limits]").hover();
+      await expect(account.locator("[data-age]")).toHaveText("20 min", quick);
+      await expect(account.getByRole("img", { name: "Last update" })).toBeVisible(quick);
+      if (problem) await expect(account.locator("[data-problem]")).toHaveText(problem, quick);
+      else await expect(account.locator("[data-problem]")).toHaveCount(0, quick);
+    }).toPass();
+  });
 
 test("an agent CLI that is installed or removed meanwhile shows in the open limits", async () => {
   test.setTimeout(120_000);
