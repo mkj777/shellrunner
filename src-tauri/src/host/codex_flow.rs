@@ -445,6 +445,74 @@ fn a_claude_that_knows_no_exit_is_ended_by_ctrl_c() {
     assert!(s.wait(3.0).contains("You take over a task"));
 }
 
+/// A Claude in the middle of a turn that somebody asked to move to `.claude2`.
+fn moving_claude() -> Stage {
+    let mut s = Stage::new(&[".claude", ".claude2", ".claude3"]);
+    s.put(None, "working");
+    let state = PaneState {
+        session_id: Some(SESSION.into()),
+        ..s.pane()
+    };
+    s.core.bus.save_pane(&state).unwrap();
+    let tab = s.core.layout.tabs.get_mut(TAB).unwrap();
+    tab.agent = Some(crate::model::Agent::default());
+    let asked = json!({"action": "switch", "account": "Claude 2", "caller": "desktop"});
+    let said = s.core.switch_agent(TAB, &asked, false).unwrap();
+    assert!(said.to_string().contains("once its turn has ended"));
+    s
+}
+
+#[test]
+fn a_move_waits_for_a_turn_of_hours_and_leaves_no_command_behind() {
+    let mut s = moving_claude();
+    assert_eq!(s.wait(3.0 * 3600.0), "");
+    let typed = &mut s.core.terms.get_mut(TAB).unwrap().typed;
+    typed.push((bus::now() + 1.0, "/model haiku".into()));
+    s.put(None, "idle");
+    assert_eq!(s.wait(4.0), "/exit\r");
+    s.put(None, "ended");
+    let typed = s.wait(3.0);
+    assert!(typed.contains("--resume") && typed.contains(".claude2"));
+    assert!(!typed.contains("[shellrunner]"), "{typed}");
+}
+
+#[test]
+fn a_turn_that_begins_before_the_exit_is_not_cut_off() {
+    let mut s = moving_claude();
+    s.put(None, "idle");
+    assert_eq!(s.wait(1.0), "");
+    s.put(None, "working");
+    assert_eq!(s.wait(60.0), "");
+}
+
+#[test]
+fn a_move_is_off_when_its_account_filled_up_meanwhile() {
+    let mut s = moving_claude();
+    s.uses(".claude2", 100.0);
+    s.put(None, "idle");
+    assert_eq!(s.wait(10.0), "");
+    assert!(s.term().handover.is_none());
+}
+
+#[test]
+fn a_limit_before_the_move_goes_on_with_the_work() {
+    for (full, there) in [(false, ".claude2"), (true, ".claude3")] {
+        let mut s = moving_claude();
+        s.uses(".claude3", 90.0);
+        if full {
+            s.uses(".claude2", 100.0);
+        }
+        s.put(None, "limit");
+        let event = serde_json::to_value(s.pane()).unwrap();
+        s.core.begin_handover(TAB, &event, true);
+        assert_eq!(s.wait(4.0), "/exit\r");
+        s.put(None, "ended");
+        let typed = s.wait(3.0);
+        assert!(typed.contains(there), "{typed}");
+        assert!(typed.contains("reached its usage limit"), "{typed}");
+    }
+}
+
 #[test]
 fn a_full_claude_stays_when_codex_may_not_take_over() {
     let mut s = full_claude(false);

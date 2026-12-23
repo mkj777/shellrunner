@@ -789,17 +789,14 @@ impl Core {
     }
 
     fn end_handover(&mut self, tab: &str, error: Option<&str>) {
-        let mut quiet = false;
         if let Some(term) = self.terms.get_mut(tab) {
-            quiet = term.handover.take().is_some_and(|h| h.quiet);
+            term.handover = None;
             if error.is_none() {
                 term.agent_ends_at = term.agent_ends_at.map(|_| bus::now() + 30.0);
             }
         }
         if let Some(error) = error {
             self.notify(Some(tab), "Handover failed", error);
-        } else if quiet {
-            self.nudge_after_switch(tab);
         }
     }
 
@@ -1015,7 +1012,11 @@ impl Core {
                         || (!seen && !ask && !copy && now - since > 20.0)
                         || now - since > 90.0;
                     if done {
-                        return self.end_handover(tab, None);
+                        self.end_handover(tab, None);
+                        if handover.quiet {
+                            self.nudge_after_switch(tab);
+                        }
+                        return;
                     }
                     handover.phase = Phase::Confirm {
                         since,

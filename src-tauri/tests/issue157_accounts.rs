@@ -194,12 +194,32 @@ async fn a_resting_agent_moves_and_keeps_all_but_its_account() {
     let args = json!({"agent": tab, "action": "switch", "account": "Claude 2"});
     let (said, error) = from_desktop(&h, "control_agent", args);
     assert!(!error && said.contains("goes on on Claude 2 now"), "{said}");
+    let note = json!({"task": "Snooze", "note": "the footer too"});
+    let (said, error) = from_desktop(&h, "add_note", note);
+    assert!(!error, "{said}");
     let (first, second) = moved(&h, &mut c, &tab).await;
     same_but_account(&first, &second);
     let kept = second["args"].to_string();
     for part in ["\"opus\"", "\"high\"", "--strict-mcp-config", "\"auto\""] {
         assert!(kept.contains(part), "{part}: {kept}");
     }
+    let read = || h.prompt_context().contains("the footer too");
+    assert!(eventually(30, read).await, "the note got lost in the move");
+}
+
+#[tokio::test]
+async fn a_session_without_a_prompt_moves_too() {
+    let (h, mut c, _) = host_of(&TWO, &[]).await;
+    std::fs::write(h.home().join("fake-claude-unwritten"), "").unwrap();
+    let mine = own(&h, &mut c).await;
+    let users = own(&h, &mut c).await;
+    assert!(moved_to(&h, &mine, &users, "Claude 2").contains("was asked"));
+    c.request("term.switchask", json!({"tab": users, "switch": true}))
+        .await
+        .unwrap();
+    let (_, second) = moved(&h, &mut c, &users).await;
+    assert!(on(&second, ".claude2"));
+    assert!(!second["args"].to_string().contains("--resume"), "{second}");
 }
 
 #[tokio::test]
@@ -208,11 +228,10 @@ async fn a_working_agent_ends_its_turn_before_it_moves() {
     let asked = json!({"account": "Claude 1"});
     let tab = handed_out_with(&h, &mut c, "Snooze", &repo, asked).await;
     let hook = |name: &str| {
-        let session = starts_of(&h, &tab).len();
-        assert_eq!(session, 1, "it moved within its turn");
-        let now = text_of_session(&h, &tab);
-        let data = json!({"hook_event_name": name, "session_id": now.0, "transcript_path": now.1,
-            "cwd": now.2, "notification_type": "permission_prompt",
+        assert_eq!(starts_of(&h, &tab).len(), 1, "it moved within its turn");
+        let (session, transcript, cwd) = session_of(&h, &tab);
+        let data = json!({"hook_event_name": name, "session_id": session, "transcript_path": transcript,
+            "cwd": cwd, "notification_type": "permission_prompt",
             "message": "Claude needs your permission to use Bash"});
         h.helper(&["hook"], &tab, &data.to_string());
     };
@@ -233,7 +252,7 @@ async fn a_working_agent_ends_its_turn_before_it_moves() {
 }
 
 /// Session, transcript and folder of the agent in `tab`, as the bus has them.
-fn text_of_session(h: &Host, tab: &str) -> (Value, Value, Value) {
+fn session_of(h: &Host, tab: &str) -> (Value, Value, Value) {
     let file = h.data().join("bus-dev/panes").join(format!("{tab}.json"));
     let pane: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
     (
