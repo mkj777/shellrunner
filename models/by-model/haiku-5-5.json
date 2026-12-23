@@ -1,0 +1,28 @@
+{
+  "provider": "claude",
+  "name": "Haiku 5.5",
+  "cli": "haiku",
+  "size": "small",
+  "good": "Searching, reading logs, sorting, summaries",
+  "bad": "Building features, hard decisions",
+  "efforts": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+  ],
+  "effort": "Start with medium. low for short tasks, high for longer ones.",
+  "usage": "A twentieth of the price of Sonnet up to 100K tokens of context, a quarter above.",
+  "price": [
+    0.1,
+    0.5
+  ],
+  "plans": null,
+  "needs": "",
+  "sources": [
+    "claude-models",
+    "claude-choice",
+    "claude-effort"
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "order": 170,
+  "name": "Conversation for a broad audience",
+  "short": "conversation",
+  "tags": [
+    "chat",
+    "conversation"
+  ],
+  "picks": [
+    {
+      "model": "gpt-6-3-astra",
+      "effort": "medium"
+    }
+  ],
+  "why": "A matter of taste.",
+  "sources": [
+    "experience"
+  ]
+}

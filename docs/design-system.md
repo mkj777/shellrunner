@@ -91,10 +91,11 @@ cursor bar, keyboard focus is a lime outline (`focus-ring`), disabled is faded a
   by 1 px lines. No cards. Rows span the whole width.
   Every workspace and detached row has a second, muted line with its repository or "No repository".
   Dragging a workspace shows a 2 px accent line where it lands.
-- **Settings:** a dialog (`h-160 w-212`) with the tabs General, Accounts & agents, Devices, Keyboard shortcuts, Workflow and
-  Advanced on the left. One `SettingRow` of 40 px per setting, rows separated by lines, no cards; a tab with two subjects gives
+- **Settings:** a dialog (`h-160 w-212`) with the tabs General, Accounts & agents, Models, Devices, Keyboard shortcuts,
+  Workflow and Advanced on the left. One `SettingRow` of 40 px per setting, rows separated by lines, no cards; a tab with two subjects gives
   each a `SectionLabel`. Values stand muted beside the name, explanations only at the `InfoMark`, warnings always in `warn` under
-  the name. A tab that holds a warning carries a `WarningDot`; which do is decided in `domain/settings.ts`.
+  the name. Models has one line per task that opens to its reasons, sources and other choices; what does not run on the accounts
+  here is dimmed and says why, and what the user changed carries the tag "Yours" in `accent`. A tab that holds a warning carries a `WarningDot`; which do is decided in `domain/settings.ts`.
 - **Workflow:** drawn from the one list in `domain/workflow.ts`. The colors `flow-you`, `flow-agents`, `flow-shellrunner` and
   `flow-github` say who does a step, and the name always stands beside it. Dashed lines lead back to an earlier step.
 - **Window:** 12 px radius, 1 px border; maximized without either.

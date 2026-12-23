@@ -1,0 +1,28 @@
+{
+  "provider": "claude",
+  "name": "Opus 5.6",
+  "cli": "opus",
+  "size": "everyday",
+  "good": "Features, review, planning, documents, long work on code",
+  "bad": "Many small tasks at once, creating images",
+  "efforts": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+  ],
+  "effort": "Start with medium. low often is enough for review, xhigh for large changes.",
+  "usage": "Half the price of Fable, twice that of Sonnet.",
+  "price": [
+    4,
+    20
+  ],
+  "plans": null,
+  "needs": "",
+  "sources": [
+    "claude-models",
+    "claude-effort",
+    "claude-5-6"
+  ]
+}

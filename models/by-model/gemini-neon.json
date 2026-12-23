@@ -1,0 +1,27 @@
+{
+  "provider": "antigravity",
+  "name": "Gemini Neon",
+  "cli": "gemini-4-neon",
+  "size": "everyday",
+  "good": "Research in law and tax, finance, steps across office apps",
+  "bad": "Small tasks: Helium is cheaper",
+  "efforts": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+  ],
+  "effort": "Start with high, its default.",
+  "usage": "Google names no numbers. Three quarters of the price of Opus.",
+  "price": [
+    3,
+    15
+  ],
+  "plans": null,
+  "needs": "Google AI Pro",
+  "sources": [
+    "google-neon",
+    "agy-models",
+    "agy-plans"
+  ]
+}

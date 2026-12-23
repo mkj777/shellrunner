@@ -582,9 +582,26 @@ test("another Codex account is added and logs in with its own folder", async () 
   await expect(accounts()).toHaveCount(shown + 1, { timeout: 30_000 });
 });
 
+test("the model overview names a model per task, and a change of one's own can be undone", async () => {
+  await page().getByRole("button", { name: "Settings" }).click();
+  await settingsTab("Models");
+  const review = dialog().locator('[data-model-row="review"]');
+  await expect(review).toContainText("Opus 5.6");
+  await review.getByRole("button", { name: "Review" }).click();
+  await review.getByRole("button", { name: "Change for me" }).click();
+  await review.getByLabel("Note").fill("Mine");
+  await review.getByRole("button", { name: "Save" }).click();
+  await expect(review.getByText("Yours").first()).toBeVisible();
+  await expect(review).toContainText("Mine");
+  await review.getByRole("button", { name: "Undo my change" }).click();
+  await expect(review.getByText("Yours")).toHaveCount(0);
+  await dialog().getByRole("button", { name: "Close", exact: true }).click();
+  await expect(dialog()).toHaveCount(0);
+});
+
 test("every tab of the settings is one click away, and an info mark explains its row", async () => {
   await page().getByRole("button", { name: "Settings" }).click();
-  await expect(dialog().getByRole("tab")).toHaveText([/General/, /Accounts & agents/, /Devices/, /Keyboard shortcuts/, /Workflow/, /Advanced/]);
+  await expect(dialog().getByRole("tab")).toHaveText([/General/, /Accounts & agents/, /Models/, /Devices/, /Keyboard shortcuts/, /Workflow/, /Advanced/]);
   await expect(dialog().getByRole("tab", { name: "General" })).toBeFocused();
   await expect(dialog().locator("[data-mcp]")).toHaveCount(0);
   await expect(dialog().locator("[data-background]")).toContainText("shellrunner UI");

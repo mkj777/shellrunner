@@ -282,6 +282,11 @@ pub mod antigravity {
     /// Refuses what `agy` does not have: it would only warn and take another model. Asks the CLI,
     /// which takes a moment.
     pub fn check_model(model: &str, effort: &str) -> Result<(), String> {
+        fits(&listed()?, model, effort)
+    }
+
+    /// What `agy models` prints.
+    pub fn listed() -> Result<String, String> {
         let unread = "The models of Antigravity could not be read, so nothing was started.";
         let mut command = crate::proc::command(exe().ok_or(unread)?);
         command
@@ -301,7 +306,25 @@ pub mod antigravity {
             .and_then(Result::ok)
             .filter(|out| out.status.success())
             .ok_or(unread)?;
-        fits(&String::from_utf8_lossy(&out.stdout), model, effort)
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    /// The models in the list of `agy models`, each with its efforts.
+    pub fn models(list: &str) -> Vec<(String, Vec<String>)> {
+        let mut out: Vec<(String, Vec<String>)> = Vec::new();
+        let slugs = list.lines().filter_map(|line| line.split('\t').next());
+        for slug in slugs
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && !s.contains(' '))
+        {
+            let split = slug.rsplit_once('-').filter(|(_, e)| EFFORTS.contains(e));
+            let (model, effort) = split.map_or((slug, None), |(m, e)| (m, Some(e.to_string())));
+            match out.iter_mut().find(|(known, _)| known == model) {
+                Some((_, efforts)) => efforts.extend(effort),
+                None => out.push((model.to_string(), effort.into_iter().collect())),
+            }
+        }
+        out
     }
 
     /// Whether the list of `agy models` has the model, whose name may end with its effort.
@@ -597,6 +620,14 @@ mod tests {
         ] {
             assert_eq!(fits(model, effort), Ok(()), "{model} {effort}");
         }
+        let low_high = vec!["low".to_string(), "high".to_string()];
+        assert_eq!(
+            antigravity::models(list),
+            [
+                ("gemini-4-carbon".to_string(), low_high),
+                ("gemini-pro".to_string(), vec![])
+            ]
+        );
         assert!(fits("gemini-9", "").unwrap_err().contains("gemini-pro"));
         assert!(fits("gemini-4-carbon", "max")
             .unwrap_err()

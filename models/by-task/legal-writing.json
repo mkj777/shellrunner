@@ -1,0 +1,26 @@
+{
+  "order": 120,
+  "name": "Write legal texts",
+  "short": "legal texts",
+  "tags": [
+    "law",
+    "legal",
+    "contract",
+    "writing"
+  ],
+  "picks": [
+    {
+      "model": "opus-5-6",
+      "effort": "high"
+    },
+    {
+      "model": "gpt-6-3-astra",
+      "effort": "high"
+    }
+  ],
+  "why": "First in Harvey LAB 2.0 as Anthropic reports it. OpenAI names itself first in another version of that test.",
+  "sources": [
+    "claude-5-6",
+    "openai-astra"
+  ]
+}

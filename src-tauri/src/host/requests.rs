@@ -23,7 +23,7 @@ fn has_pwsh() -> bool {
 const TYPING: [&str; 2] = ["term.input", "term.send"];
 
 /// What only the user does, as whoever pairs a device can say yes with it.
-const USER: [&str; 3] = ["calls.decide", "group.invite", "group.join"];
+const USER: [&str; 4] = ["calls.decide", "group.invite", "group.join", "models.own"];
 
 /// What a paired phone may do.
 const REMOTE: [&str; 42] = [
@@ -1112,6 +1112,14 @@ impl Core {
             "limits.brief" => {
                 let (line, key) = self.limits_brief(bus::now());
                 Ok(json!({"line": line, "key": key}))
+            }
+            "models.get" => Ok(self.guide_view()),
+            "models.brief" => Ok(json!(self.guide_brief())),
+            "models.tell" => self.guide_tell(p["about"].as_str().unwrap_or("")).map(Value::from),
+            "models.own" => self.set_own_model(p),
+            "models.refresh" => {
+                self.fetch_guide();
+                ok
             }
             "desktop.status" => Ok(self.desktop_report()),
             "desktop.hello" => self.desktop_hello(client, p["pane"].as_str().unwrap_or("")),

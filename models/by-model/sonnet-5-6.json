@@ -1,0 +1,28 @@
+{
+  "provider": "claude",
+  "name": "Sonnet 5.6",
+  "cli": "sonnet",
+  "size": "fast",
+  "good": "Clear, well-scoped tasks, bug fixes, data analysis",
+  "bad": "Open tasks with many unknowns",
+  "efforts": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+  ],
+  "effort": "Start with medium, then high and xhigh. At low it checks its work less.",
+  "usage": "Half the price of Opus.",
+  "price": [
+    2,
+    10
+  ],
+  "plans": null,
+  "needs": "",
+  "sources": [
+    "claude-models",
+    "claude-choice",
+    "claude-effort"
+  ]
+}

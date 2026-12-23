@@ -1,0 +1,25 @@
+{
+  "order": 90,
+  "name": "3D models",
+  "short": "3D models",
+  "tags": [
+    "3d",
+    "blender",
+    "cad"
+  ],
+  "picks": [
+    {
+      "model": "gpt-6-3-astra",
+      "effort": "medium"
+    },
+    {
+      "model": "opus-5-6",
+      "effort": "medium"
+    }
+  ],
+  "why": "Far ahead in blind votes on Blender: 1604, Fable 5.2 has 1330.",
+  "sources": [
+    "arena-blender",
+    "claude-5-6"
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "provider": "codex",
+  "name": "GPT-6.2 Sol",
+  "cli": "gpt-6.2-sol",
+  "size": "fast",
+  "good": "Everyday code, review, writing",
+  "bad": "The hardest work: Astra is stronger there",
+  "efforts": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+  ],
+  "effort": "Start with medium, high for review. Which levels it has is not said by OpenAI; Codex knows it.",
+  "usage": "On Plus about 17 to 180 messages in 5 hours.",
+  "price": [
+    2,
+    10
+  ],
+  "plans": [
+    "plus",
+    "pro",
+    "prolite",
+    "business",
+    "team",
+    "enterprise",
+    "edu"
+  ],
+  "needs": "ChatGPT Plus",
+  "sources": [
+    "codex-models",
+    "codex-plans"
+  ]
+}

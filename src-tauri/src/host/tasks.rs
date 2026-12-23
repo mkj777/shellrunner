@@ -676,6 +676,7 @@ impl Core {
                 if core.stopped_while_starting(&id, &base) {
                     return;
                 }
+                let made = made.map_err(|e| core.guide.explain(start.kind, &start.model, e));
                 let launched = made.and_then(|made| core.launch_start(start, made));
                 core.started(&id, launched, base, reply);
             })));

@@ -1,0 +1,24 @@
+{
+  "order": 150,
+  "name": "Steps across office apps",
+  "short": "steps across office apps",
+  "tags": [
+    "automation",
+    "office",
+    "workflow"
+  ],
+  "picks": [
+    {
+      "model": "gemini-neon",
+      "effort": "high"
+    },
+    {
+      "model": "opus-5-6",
+      "effort": "medium"
+    }
+  ],
+  "why": "71 % against 63 % for Opus in AutomationBench, reported by Anthropic, so by a competitor.",
+  "sources": [
+    "claude-5-6"
+  ]
+}

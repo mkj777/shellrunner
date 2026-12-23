@@ -1,0 +1,29 @@
+{
+  "order": 10,
+  "name": "Build a feature",
+  "short": "features",
+  "tags": [
+    "code",
+    "build",
+    "feature"
+  ],
+  "picks": [
+    {
+      "model": "opus-5-6",
+      "effort": "medium"
+    },
+    {
+      "model": "gpt-6-3-astra",
+      "effort": "medium"
+    },
+    {
+      "model": "gemini-neon",
+      "effort": "high"
+    }
+  ],
+  "why": "First in the Intelligence Index with 65 points, before Astra (61) and Neon (59), at half the price of Astra. In two coding tests of Vals, Astra is ahead of Claude, so they are close.",
+  "sources": [
+    "aa-models",
+    "vals"
+  ]
+}

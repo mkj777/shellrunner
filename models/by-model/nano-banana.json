@@ -1,0 +1,18 @@
+{
+  "provider": "antigravity",
+  "name": "Nano Banana 2",
+  "cli": null,
+  "size": "tool",
+  "good": "Creating images",
+  "bad": "",
+  "efforts": [],
+  "effort": "",
+  "usage": "Google names no numbers.",
+  "price": null,
+  "plans": null,
+  "needs": "",
+  "sources": [
+    "aa-images",
+    "agy-models"
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "claude": {
+    "name": "Claude",
+    "best": "First choice for building, review, documents and long work on code.",
+    "plans": [
+      {
+        "name": "Pro, Team Standard",
+        "has": "Opus, Sonnet and Haiku. Fable only with usage credits."
+      },
+      {
+        "name": "Max, Ultra, Team Premium",
+        "has": "Fable too, for up to half of the weekly limit."
+      }
+    ],
+    "sources": [
+      "claude-plans",
+      "claude-fable-plans",
+      "claude-code"
+    ]
+  },
+  "codex": {
+    "name": "Codex",
+    "best": "First choice for images, 3D, web pages, migrations and science.",
+    "plans": [
+      {
+        "name": "Free, Go",
+        "has": "Only GPT-6 Luna. No images on Free."
+      },
+      {
+        "name": "Plus, Pro, Business",
+        "has": "Astra, Sol, Terra, Luna and images."
+      }
+    ],
+    "sources": [
+      "codex-plans",
+      "codex-models"
+    ]
+  },
+  "antigravity": {
+    "name": "Antigravity",
+    "best": "First choice for law, tax and steps across office apps. With Helium good for many small tasks side by side.",
+    "plans": [
+      {
+        "name": "Free, Google AI Plus",
+        "has": "Helium and Hydrogen."
+      },
+      {
+        "name": "Google AI Pro, Ultra",
+        "has": "Neon, Carbon and older Claude models too."
+      }
+    ],
+    "sources": [
+      "agy-plans",
+      "agy-models"
+    ]
+  }
+}

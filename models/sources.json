@@ -1,0 +1,140 @@
+{
+  "aa-models": {
+    "name": "Artificial Analysis, Intelligence Index v5.1",
+    "url": "https://artificialanalysis.ai/leaderboards/models",
+    "date": "2026-12-23",
+    "kind": "independent"
+  },
+  "aa-images": {
+    "name": "Artificial Analysis, text to image",
+    "url": "https://artificialanalysis.ai/image/leaderboard/text-to-image",
+    "date": "2026-12-23",
+    "kind": "independent"
+  },
+  "vals": {
+    "name": "Vals AI, all benchmarks",
+    "url": "https://www.vals.ai/benchmarks",
+    "date": "2026-12-22",
+    "kind": "independent"
+  },
+  "vals-finance": {
+    "name": "Vals AI, Finance Agent v2.1",
+    "url": "https://www.vals.ai/benchmarks/fabv2-1",
+    "date": "2026-12-22",
+    "kind": "independent"
+  },
+  "coderabbit": {
+    "name": "CodeRabbit, code review test",
+    "url": "https://www.coderabbit.ai/blog/claude-opus-sonnet-5-6-code-review",
+    "date": "2026-12-21",
+    "kind": "independent"
+  },
+  "arena-web": {
+    "name": "Design Arena, websites, by BenchLM",
+    "url": "https://benchlm.ai/benchmarks/designarenawebsite",
+    "date": "2026-12-23",
+    "kind": "independent"
+  },
+  "arena-blender": {
+    "name": "Design Arena, Blender, by llm.ing",
+    "url": "https://llm.ing/benchmarks/design-arena-blender3d",
+    "date": "2026-12-23",
+    "kind": "independent"
+  },
+  "arena-slides": {
+    "name": "Design Arena, slides, by llm.ing",
+    "url": "https://llm.ing/benchmarks/design-arena-htmlslides",
+    "date": "2026-12-23",
+    "kind": "independent"
+  },
+  "claude-models": {
+    "name": "Anthropic, models",
+    "url": "https://platform.claude.com/docs/en/about-claude/models/overview",
+    "date": "2026-12-23",
+    "kind": "vendor"
+  },
+  "claude-choice": {
+    "name": "Anthropic, choosing a model",
+    "url": "https://platform.claude.com/docs/en/about-claude/models/choosing-a-model",
+    "date": "2026-12-23",
+    "kind": "vendor"
+  },
+  "claude-effort": {
+    "name": "Anthropic, effort",
+    "url": "https://platform.claude.com/docs/en/build-with-claude/effort",
+    "date": "2026-12-23",
+    "kind": "vendor"
+  },
+  "claude-code": {
+    "name": "Claude Code, models",
+    "url": "https://code.claude.com/docs/en/model-config",
+    "date": "2026-12-23",
+    "kind": "vendor"
+  },
+  "claude-plans": {
+    "name": "Claude, plans",
+    "url": "https://claude.com/pricing",
+    "date": "2026-12-23",
+    "kind": "vendor"
+  },
+  "claude-fable-plans": {
+    "name": "Claude, Fable on your plan",
+    "url": "https://support.claude.com/en/articles/15424964-claude-fable-models-on-your-plan",
+    "date": "2026-12-23",
+    "kind": "vendor"
+  },
+  "claude-5-6": {
+    "name": "Anthropic, Opus 5.6 and Sonnet 5.6",
+    "url": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6",
+    "date": "2026-12-21",
+    "kind": "vendor"
+  },
+  "codex-models": {
+    "name": "OpenAI, models in Codex",
+    "url": "https://learn.chatgpt.com/docs/models",
+    "date": "2026-12-23",
+    "kind": "vendor"
+  },
+  "codex-plans": {
+    "name": "OpenAI, plans and limits of Codex",
+    "url": "https://learn.chatgpt.com/docs/pricing",
+    "date": "2026-12-23",
+    "kind": "vendor"
+  },
+  "openai-astra": {
+    "name": "OpenAI, GPT-6.3 Astra",
+    "url": "https://openai.com/index/introducing-gpt-6-3-astra/",
+    "date": "2026-12-23",
+    "kind": "vendor"
+  },
+  "google-neon": {
+    "name": "Google, Gemini 4 Neon",
+    "url": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/",
+    "date": "2026-11-18",
+    "kind": "vendor"
+  },
+  "google-helium": {
+    "name": "Google, Gemini Helium",
+    "url": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/",
+    "date": "2026-12-18",
+    "kind": "vendor"
+  },
+  "agy-models": {
+    "name": "Google, models in Antigravity",
+    "url": "https://antigravity.google/docs/models",
+    "date": "2026-12-23",
+    "kind": "vendor"
+  },
+  "agy-plans": {
+    "name": "Google, plans of Antigravity",
+    "url": "https://antigravity.google/docs/plans",
+    "date": "2026-12-23",
+    "kind": "vendor"
+  },
+  "experience": {
+    "name": "Experience, no test found",
+    "url": null,
+    "date": "2026-12-23",
+    "kind": "experience"
+  }
+}

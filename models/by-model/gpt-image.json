@@ -1,0 +1,26 @@
+{
+  "provider": "codex",
+  "name": "GPT Image",
+  "cli": null,
+  "size": "tool",
+  "good": "Creating and changing images",
+  "bad": "",
+  "efforts": [],
+  "effort": "",
+  "usage": "An image uses 3 to 5 times as much of the limit as a turn without one.",
+  "price": null,
+  "plans": [
+    "plus",
+    "pro",
+    "prolite",
+    "business",
+    "team",
+    "enterprise",
+    "edu"
+  ],
+  "needs": "ChatGPT Plus",
+  "sources": [
+    "aa-images",
+    "codex-plans"
+  ]
+}

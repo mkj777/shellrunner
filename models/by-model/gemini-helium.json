@@ -1,0 +1,27 @@
+{
+  "provider": "antigravity",
+  "name": "Gemini Helium",
+  "cli": "gemini-helium",
+  "size": "fast",
+  "good": "Clear changes to code, looking things up, many tasks side by side",
+  "bad": "Open, hard tasks: Neon is stronger there",
+  "efforts": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+  ],
+  "effort": "medium for code, low for looking things up. Its default is high.",
+  "usage": "Google names no numbers. Three quarters of the price of Sonnet.",
+  "price": [
+    1.5,
+    7.5
+  ],
+  "plans": null,
+  "needs": "",
+  "sources": [
+    "google-helium",
+    "agy-models",
+    "agy-plans"
+  ]
+}

@@ -1,0 +1,56 @@
+[
+  {
+    "id": "gpt-5-5",
+    "cli": "gpt-5.5",
+    "provider": "codex",
+    "name": "GPT-5.5",
+    "since": "2026-10-14",
+    "instead": "gpt-6-2-sol",
+    "source": "codex-models"
+  },
+  {
+    "id": "gpt-5-4",
+    "cli": "gpt-5.4",
+    "provider": "codex",
+    "name": "GPT-5.4",
+    "since": "2026-08-31",
+    "instead": "gpt-6-2-sol",
+    "source": "codex-models"
+  },
+  {
+    "id": "gpt-5-4-mini",
+    "cli": "gpt-5.4-mini",
+    "provider": "codex",
+    "name": "GPT-5.4-mini",
+    "since": "2026-08-31",
+    "instead": "gpt-6-luna",
+    "source": "codex-models"
+  },
+  {
+    "id": "gpt-5-3-codex-spark",
+    "cli": "gpt-5.3-codex-spark",
+    "provider": "codex",
+    "name": "GPT-5.3-Codex-Spark",
+    "since": "2026-09-14",
+    "instead": "gpt-6-luna",
+    "source": "codex-models"
+  },
+  {
+    "id": "claude-opus-4-1",
+    "cli": "claude-opus-4-1",
+    "provider": "claude",
+    "name": "Opus 4.1",
+    "since": null,
+    "instead": "opus-5-6",
+    "source": "claude-models"
+  },
+  {
+    "id": "claude-sonnet-4-5",
+    "cli": "claude-sonnet-4-5",
+    "provider": "claude",
+    "name": "Sonnet 4.5",
+    "since": null,
+    "instead": "sonnet-5-6",
+    "source": "claude-models"
+  }
+]

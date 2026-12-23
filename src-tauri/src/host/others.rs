@@ -68,7 +68,7 @@ fn valid_effort(e: &str) -> bool {
     ["low", "medium", "high", "xhigh", "max"].contains(&e)
 }
 
-pub(super) fn valid_model(m: &str) -> bool {
+pub(crate) fn valid_model(m: &str) -> bool {
     (1..=40).contains(&m.len())
         && !m.starts_with('-')
         && m.chars()
@@ -79,11 +79,11 @@ pub(super) fn valid_model(m: &str) -> bool {
 pub(super) struct Start {
     message: Message,
     /// Claude, Codex or Antigravity.
-    kind: &'static str,
+    pub(super) kind: &'static str,
     pub(super) folder: String,
     pub(super) worktree: Option<String>,
     name: Option<String>,
-    model: String,
+    pub(super) model: String,
     effort: String,
     account: String,
     tools: Vec<String>,
@@ -671,6 +671,7 @@ impl Core {
         self.runtime.spawn_blocking(move || {
             let made = prepare.run();
             let _ = tx.send(Msg::Run(Box::new(move |core| {
+                let made = made.map_err(|e| core.guide.explain(start.kind, &start.model, e));
                 let result = made.and_then(|made| core.launch_start(start, made));
                 core.answer(client, request, result);
             })));
@@ -732,6 +733,9 @@ impl Core {
             Some(m) if valid_model(m) => m,
             Some(m) => return Err(format!("{m:?} is not a model name")),
         };
+        if let Some(gone) = self.guide.refuses(model) {
+            return Err(gone);
+        }
         let effort = match params["effort"].as_str().map(str::trim) {
             None | Some("") => "medium",
             Some("default") => "",
