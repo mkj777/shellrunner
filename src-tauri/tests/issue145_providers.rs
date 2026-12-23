@@ -96,7 +96,10 @@ async fn runs(c: &mut Client, tab: &str, kind: &str) {
     .await;
 }
 
-fn call_of(h: &Host, tab: &str) -> (Value, Vec<String>) {
+async fn call_of(h: &Host, tab: &str) -> (Value, Vec<String>) {
+    // The process is found before the stand-in has noted how it was started.
+    let noted = || !h.agent_calls(tab).is_empty();
+    assert!(eventually(30, noted).await, "it noted no start");
     let calls = h.agent_calls(tab);
     assert_eq!(calls.len(), 1, "{calls:#?}");
     let args = serde_json::from_value(calls[0]["args"].clone()).unwrap();
@@ -132,7 +135,7 @@ async fn agents_of_all_three_providers_start_below_the_session_that_asked() {
             "model": "gpt-6-luna", "effort": "high"}),
     );
     runs(&mut c, &codex, "codex").await;
-    let (_, args) = call_of(&h, &codex);
+    let (_, args) = call_of(&h, &codex).await;
     let line = args.join(" ");
     for part in [
         "--no-daemon",
@@ -154,7 +157,7 @@ async fn agents_of_all_three_providers_start_below_the_session_that_asked() {
             "model": "gemini-carbon", "effort": "low"}),
     );
     runs(&mut c, &agy, "antigravity").await;
-    let (_, args) = call_of(&h, &agy);
+    let (_, args) = call_of(&h, &agy).await;
     let line = args.join(" ");
     assert!(
         line.starts_with("--no-server --mode auto --settings "),
@@ -231,7 +234,7 @@ async fn their_row_shows_the_pull_request_of_their_worktree() {
             "worktree": format!("feat/{kind}")});
         let tab = started(&h, &by, args);
         runs(&mut c, &tab, kind).await;
-        let (call, _) = call_of(&h, &tab);
+        let (call, _) = call_of(&h, &tab).await;
         assert_eq!(
             branch(call["cwd"].as_str().unwrap()),
             format!("feat/{kind}")
@@ -347,7 +350,7 @@ async fn a_task_is_worked_on_by_codex_and_antigravity_in_a_worktree_of_its_own()
         let t = task_until(&mut c, title, "an agent", |t| t["agent"].is_string()).await;
         let tab = t["agent"].as_str().unwrap().to_string();
         runs(&mut c, &tab, kind).await;
-        let (call, args) = call_of(&h, &tab);
+        let (call, args) = call_of(&h, &tab).await;
         assert!(branch(call["cwd"].as_str().unwrap()).starts_with("task/"));
         assert!(task_of(args.last().unwrap()).contains(TASK));
         let done =
@@ -386,7 +389,7 @@ async fn a_codex_agent_starts_on_another_computer_of_the_group() {
     let id = started(&ha, &by, args);
     let tab = id.split_once('/').unwrap().1.to_string();
     runs(&mut b, &tab, "codex").await;
-    let (_, args) = call_of(&hb, &tab);
+    let (_, args) = call_of(&hb, &tab).await;
     assert!(args.join(" ").contains("--no-daemon"));
     let args =
         json!({"computer": there, "folder": hb.work(), "task": "no", "provider": "antigravity"});
