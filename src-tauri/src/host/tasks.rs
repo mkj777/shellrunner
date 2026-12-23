@@ -15,6 +15,8 @@ use crate::model::DESKTOP;
 const KEPT: usize = 200;
 pub(super) const TITLE: usize = 40;
 const SENTENCES: usize = 5;
+/// Comes before the account in the answer to `start_task`, if one was named.
+pub(super) const ON_ACCOUNT: &str = " with the account ";
 
 pub(super) const WORKING: &str = "working";
 /// The state of earlier versions while shellrunner watched a pull request; read as done here,
@@ -93,8 +95,9 @@ pub struct Task {
     pub earlier: String,
     /// What the user added before its agent was there.
     pub additions: Vec<String>,
-    /// The agent's conversation and account, to resume it once its terminal is closed.
+    /// The agent's conversation, to resume it once its terminal is closed.
     pub conversation: Option<crate::model::Agent>,
+    /// The account named for its agent, and once its terminal is closed the one it ran on.
     pub account: String,
     /// Whether the terminal of its agent was closed for good.
     pub closed: bool,
@@ -512,7 +515,8 @@ impl Core {
         };
         let params = json!({"folder": folder, "worktree": branch, "model": t.model,
             "effort": t.effort.as_deref().unwrap_or("default"),
-            "name": t.title, "profile": "lite", "mcp": t.mcp, "skills": t.skills});
+            "name": t.title, "profile": "lite", "mcp": t.mcp, "skills": t.skills,
+            "account": t.account});
         let name = match t.from.as_str() {
             _ if t.helping.is_some() => {
                 let h = t.helping.as_ref();
@@ -605,6 +609,10 @@ impl Core {
             e if e.is_empty() => "medium".to_string(),
             e => e,
         };
+        let account = match text(&args["account"], 80) {
+            name if name.is_empty() => name,
+            name => self.account_for(&name)?,
+        };
         let (follows, earlier) = match text(&args["follows"], 200) {
             f if f.is_empty() => (None, String::new()),
             f => {
@@ -632,6 +640,7 @@ impl Core {
             earlier,
             skills: list("skills"),
             mcp: list("mcp"),
+            account,
             at: now,
             changed: now,
             ..Task::default()
@@ -756,6 +765,12 @@ impl Core {
             t.short_project(),
             capital(&t.model)
         );
+        if !t.account.is_empty() {
+            said.push_str(&format!(
+                "{ON_ACCOUNT}{}",
+                self.settings.name_of(&t.account)
+            ));
+        }
         if trust {
             said.push_str(", once you confirm in its terminal that Claude may trust the folder");
         }

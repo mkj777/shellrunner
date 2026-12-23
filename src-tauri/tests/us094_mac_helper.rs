@@ -181,6 +181,19 @@ async fn a_task_for_another_computer_runs_there_and_a_wrong_computer_says_so() {
             "computer": "No such computer"}),
     );
     assert!(error && said.contains("There is no computer"), "{said}");
+
+    for (account, answer) in [
+        ("Claude 1", "with the account Claude 1."),
+        ("Claude 9", "no Claude account called \"Claude 9\""),
+    ] {
+        let (said, _) = from_desktop(
+            &ha,
+            "start_task",
+            json!({"title": format!("On {account}"), "task": "Do it.", "project": "o/app",
+                "computer": name, "account": account}),
+        );
+        assert!(said.contains(answer), "{said}");
+    }
 }
 
 #[tokio::test]
