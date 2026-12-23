@@ -30,6 +30,7 @@ mod paths;
 pub mod peers;
 mod proc;
 pub mod proto;
+mod pty;
 mod recent;
 mod repo;
 mod screen;
