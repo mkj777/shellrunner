@@ -93,7 +93,7 @@ protocol changes does the window ask to restart everything. A keeper without ter
 without a host ends after 60 seconds. The host ends itself after the same time when no window or
 phone is connected, no terminal runs and neither remote control, a group nor start at login is on.
 `shellrunner status`, `restart-host` and `quit` show, restart and end both from the command line,
-the settings show them under General, Advanced, where the keeper's button "Restart everything" asks what ends and starts the app again. A host that ends
+the settings under Advanced. The user knows two restarts: "Restart window" ends the host and starts the app again, whose new window starts the host from its own program (`restartWindow`), so both come from the installed version and only the keeper may be older; "Restart everything" asks what ends and replaces the keeper too. With an update downloaded both buttons open the question of the update, and with a keeper of another protocol only the second is there. A host that ends
 saves what its screens show (`state/screens.json`, deleted when read); the next one starts from that
 and adds only the keeper's output that came after. Without it (the host crashed) the kept output is
 replayed at the last size.

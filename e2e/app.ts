@@ -30,6 +30,8 @@ export class App {
   home = join(this.root, "home");
   work = join(this.root, "work");
   page!: Page;
+  /** The program the window is started from. */
+  exe = EXE;
   private bin = join(this.root, "bin");
   private process: ChildProcess | null = null;
   private browser: Browser | null = null;
@@ -104,7 +106,7 @@ export class App {
     });
     // The window inherits a lower priority, as when it is started from a terminal of shellrunner.
     setPriority(constants.priority.PRIORITY_BELOW_NORMAL);
-    this.process = spawn(EXE, args, { env, stdio: ["ignore", "pipe", "pipe"] });
+    this.process = spawn(this.exe, args, { env, stdio: ["ignore", "pipe", "pipe"] });
     setPriority(constants.priority.PRIORITY_NORMAL);
     let output = "";
     for (const stream of [this.process.stdout, this.process.stderr]) stream!.on("data", (d) => (output += d));

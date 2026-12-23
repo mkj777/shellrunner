@@ -245,3 +245,42 @@ async fn the_host_counts_what_a_quit_would_end() {
     assert_eq!(one["working"], 0, "{one:#}");
     assert_eq!(one["agents"], json!([]), "{one:#}");
 }
+
+/// What "Restart window" does behind the window, after an update installed another version.
+#[tokio::test]
+async fn only_the_keeper_is_left_of_the_old_version() {
+    let h = Host::dirs();
+    h.claude_account(".claude");
+    let old = h.other_version();
+    h.cli_of(&old, &["restart-host"]);
+    let helper = h.data().join("agent-dev/shellrunner-agent.exe");
+    let is = |program: &std::path::Path| {
+        std::fs::read(&helper).is_ok_and(|now| now == std::fs::read(program).unwrap())
+    };
+    let (tab, pid, before) = {
+        let mut c = h.connect().await;
+        c.request("setup.consent", json!({})).await.unwrap();
+        assert!(eventually(30, || is(&old)).await, "the old helper is there");
+        let (tab, pid) = marked_workspace(&h, &mut c).await;
+        let before = c.request("background.status", json!({})).await.unwrap();
+        (tab, pid, before)
+    };
+    let own = json!(env!("CARGO_PKG_VERSION"));
+    assert_ne!(before["host"]["version"], own);
+    assert_ne!(before["keeper"]["version"], own);
+
+    h.cli(&["restart-host"]);
+    let mut c = h.connect().await;
+    let after = c.request("background.status", json!({})).await.unwrap();
+    assert_eq!(after["host"]["version"], own);
+    assert_eq!(after["keeper"]["version"], before["keeper"]["version"]);
+    assert_eq!(after["keeper"]["pid"], before["keeper"]["pid"]);
+    assert_eq!(after["error"], json!(null));
+    assert!(
+        eventually(30, || is(EXE.as_ref())).await,
+        "new agents get the new helper"
+    );
+    assert_eq!(shell_pid(&mut c, &tab).await, pid, "the same shell");
+    type_line(&mut c, &tab, show_kept()).await;
+    expect_text(&mut c, &tab, "got=kept-value").await;
+}

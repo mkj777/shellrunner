@@ -32,7 +32,7 @@ export function Runway({ label, value, level }: { label: string; value: number; 
   );
 }
 
-/** Marks a closed part that holds a warning. */
+/** Marks a closed tab that holds a warning. */
 export const WarningDot = () => (
   <span data-warns className="inline-flex items-center">
     <StatusDot tone="warn" />

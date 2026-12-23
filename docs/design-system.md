@@ -33,7 +33,7 @@ removes the default colors, fonts, sizes, radii and shadows, so only these names
 | Surfaces | `canvas` (terminal), `chrome` (bars, sidebar, dialogs), `overlay` (menus, tooltips), `field` (inputs), `hover`, `selected`, `track`, `scrim` |
 | Lines | `line`, `line-strong`, `line-hover` |
 | Text | `ink`, `ink-secondary`, `ink-muted`, `ink-faint` |
-| States | `accent`, `ok`, `warn`, `danger`, `claude`, `close`; the two sides of a diff `diff-here`, `diff-there` |
+| States | `accent`, `ok`, `warn`, `danger`, `claude`, `close`; the two sides of a diff `diff-here`, `diff-there`; who does a step `flow-you`, `flow-agents`, `flow-shellrunner`, `flow-github` |
 | Type | `micro` 10.5, `xs` 11.5, `sm` 12.5, `base` 13, `lg` 14, `title` 16 px; `font-sans`, `font-mono` |
 | Radii | `xs` 2, `sm` 4, `md` 6, `window` 12 px |
 | Sizes | `titlebar` 36, `tabbar` 32, `control` 28, `control-sm` 24 px; a pane tab is 200 px and shrinks only in a full pane |
@@ -59,7 +59,6 @@ the wrappers in `src/ui`, never Base UI directly.
 | `Tip`, `TooltipProvider` | `top`, `bottom`, `left`, `right` | Tooltip |
 | `InfoMark` | explains a row when pointed at or focused; also the description for screen readers | Tooltip |
 | `SideTabs` | sections on the left, with `WarningDot` | Tabs |
-| `Disclosure` | closed at first, with `WarningDot` | Collapsible |
 | `TextField` | with or without a trailing button | Input |
 | `RenameInput` | rename in place | Input |
 | `SettingRow`, `SectionLabel`, `StatusDot`, `WarningDot`, `Warning`, `Badge`, `Kbd`, `Runway` | presentation only | plain elements |
@@ -88,10 +87,12 @@ cursor bar, keyboard focus is a lime outline (`focus-ring`), disabled is faded a
   by 1 px lines. No cards. Rows span the whole width.
   Every workspace and detached row has a second, muted line with its repository or "No repository".
   Dragging a workspace shows a 2 px accent line where it lands.
-- **Settings:** a dialog (`h-125 w-170`) with the tabs General, Accounts, Agents and Devices on the left. One `SettingRow`
-  of 40 px per setting, rows separated by lines, no cards. Values stand muted beside the name, explanations only at the
-  `InfoMark`, warnings always in `warn` under the name. General ends with two closed `Disclosure`s, Keyboard shortcuts and
-  Advanced. A tab or `Disclosure` that holds a warning carries a `WarningDot`; which do is decided in `domain/settings.ts`.
+- **Settings:** a dialog (`h-160 w-212`) with the tabs General, Accounts & agents, Devices, Keyboard shortcuts, Workflow and
+  Advanced on the left. One `SettingRow` of 40 px per setting, rows separated by lines, no cards; a tab with two subjects gives
+  each a `SectionLabel`. Values stand muted beside the name, explanations only at the `InfoMark`, warnings always in `warn` under
+  the name. A tab that holds a warning carries a `WarningDot`; which do is decided in `domain/settings.ts`.
+- **Workflow:** drawn from the one list in `domain/workflow.ts`. The colors `flow-you`, `flow-agents`, `flow-shellrunner` and
+  `flow-github` say who does a step, and the name always stands beside it. Dashed lines lead back to an earlier step.
 - **Window:** 12 px radius, 1 px border; maximized without either.
 
 ## Comparison

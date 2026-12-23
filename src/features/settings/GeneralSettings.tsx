@@ -2,7 +2,6 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { open as pickPath } from "@tauri-apps/plugin-dialog";
 import { Copy, FolderOpen } from "lucide";
 import { setPreferences } from "../../app/commands";
-import { SHORTCUTS } from "../../app/shortcuts";
 import { showError, useApp } from "../../app/store";
 import { checkNow, installNow } from "../../app/updates";
 import { threadChoices } from "../../domain/cpu";
@@ -10,9 +9,7 @@ import { missingPowerShell, type SettingsStatus } from "../../domain/settings";
 import { call } from "../../infra/host";
 import { isMac } from "../../infra/platform";
 import { Button, IconButton } from "../../ui/Button";
-import { Disclosure } from "../../ui/Disclosure";
 import { Kbd, SettingRow, Warning } from "../../ui/Parts";
-import { AdvancedSettings } from "./AdvancedSettings";
 import { Select } from "../../ui/Select";
 import { Switch } from "../../ui/Switch";
 import { TextField } from "../../ui/TextField";
@@ -54,22 +51,7 @@ function PowerShellNotice({ install }: { install: string }) {
   );
 }
 
-function Shortcuts() {
-  return (
-    <dl className="m-0 divide-y divide-line">
-      {SHORTCUTS.map(([keys, what]) => (
-        <div key={keys} className="flex items-center justify-between gap-4 py-1.5">
-          <dt>{what}</dt>
-          <dd className="m-0">
-            <Kbd>{keys}</Kbd>
-          </dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-export function GeneralSettings({ status, advancedWarns }: { status: SettingsStatus; advancedWarns: boolean }) {
+export function GeneralSettings({ status }: { status: SettingsStatus }) {
   const { host, preferences, update } = useApp();
   if (!host) return null;
   const { startDir, autostart } = host.settings;
@@ -116,14 +98,6 @@ export function GeneralSettings({ status, advancedWarns }: { status: SettingsSta
             <Button onClick={checkNow}>Check for updates</Button>
           )}
         </SettingRow>
-      </div>
-      <div className="divide-y divide-line border-t border-line">
-        <Disclosure title="Keyboard shortcuts">
-          <Shortcuts />
-        </Disclosure>
-        <Disclosure title="Advanced" warns={advancedWarns}>
-          <AdvancedSettings background={status.background} />
-        </Disclosure>
       </div>
     </>
   );

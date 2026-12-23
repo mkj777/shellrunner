@@ -70,6 +70,10 @@
   --danger: var(--coral-400);
   --danger-ink: var(--graphite-950);
   --claude: var(--clay-400);
+  --flow-you: var(--accent);
+  --flow-agents: var(--claude);
+  --flow-shellrunner: var(--ansi-cyan);
+  --flow-github: var(--ink-secondary);
   --close: var(--red-700);
   --close-ink: var(--white);
 
@@ -124,6 +128,10 @@
   --color-danger: var(--danger);
   --color-danger-ink: var(--danger-ink);
   --color-claude: var(--claude);
+  --color-flow-you: var(--flow-you);
+  --color-flow-agents: var(--flow-agents);
+  --color-flow-shellrunner: var(--flow-shellrunner);
+  --color-flow-github: var(--flow-github);
   --color-close: var(--close);
   --color-close-ink: var(--close-ink);
 
