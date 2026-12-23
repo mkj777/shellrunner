@@ -26,7 +26,7 @@ const TYPING: [&str; 2] = ["term.input", "term.send"];
 const USER: [&str; 3] = ["calls.decide", "group.invite", "group.join"];
 
 /// What a paired phone may do.
-const REMOTE: [&str; 40] = [
+const REMOTE: [&str; 42] = [
     "hello",
     "state",
     "term.attach",
@@ -59,11 +59,13 @@ const REMOTE: [&str; 40] = [
     "peer.agents",
     "peer.deliver",
     "peer.start",
+    "peer.start_with_provider",
     "peer.transcript",
     "peer.control",
     "peer.subscribe",
     "peer.tasks",
     "peer.task",
+    "peer.task_with_provider",
     "peer.helper",
     "peer.helper_result",
     "calls.decide",
@@ -181,10 +183,11 @@ impl Core {
         if !remote && method == "load.get" {
             return self.load(client, message);
         }
-        if remote && greeted && method == "peer.start" {
+        if remote && greeted && matches!(method.as_str(), "peer.start" | "peer.start_with_provider")
+        {
             return self.start_for_peer(client, message);
         }
-        if remote && greeted && method == "peer.task" {
+        if remote && greeted && matches!(method.as_str(), "peer.task" | "peer.task_with_provider") {
             return self.task_for_peer(client, message);
         }
         if remote && greeted && method == "peer.helper" {
@@ -198,7 +201,7 @@ impl Core {
             && (!REMOTE.contains(&method.as_str())
                 || method == "term.resize" && !self.is_computer(client))
         {
-            Err("Only the computer itself may do this".into())
+            Err(super::providers::UNKNOWN_THERE.into())
         } else {
             self.call(client, &method, params)
         };

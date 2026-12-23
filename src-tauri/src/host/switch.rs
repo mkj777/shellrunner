@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use super::agents::{account_of_kind, session_folder};
+use super::agents::{account_of_kind, agent_name, session_folder};
 use super::Core;
 use crate::accounts::Account;
 use crate::bus::{self, PaneState};
@@ -40,7 +40,7 @@ impl Core {
     }
 
     /// Until when an account is at its limit, by its usage or by an agent that ran into it.
-    fn full_account(&self, id: &str, now: f64) -> Option<f64> {
+    pub(super) fn full_account(&self, id: &str, now: f64) -> Option<f64> {
         let usage = self.usage.by_account.get(id);
         let met = self.exhausted.get(id).copied().filter(|until| *until > now);
         met.or_else(|| usage.and_then(|u| crate::limits::full_until(u, now)))
@@ -48,10 +48,18 @@ impl Core {
 
     /// The id of the account somebody named, or why nothing can run there. A named account counts
     /// as the user's own choice: neither the reserve nor "takes over" hold it back.
-    pub(super) fn named_account(&self, name: &str, claude: bool) -> Result<String, String> {
-        let fits = |a: &&Account| !claude || a.kind == "claude";
-        let kind = if claude { "Claude account" } else { "account" };
-        let Some(account) = self.account_named(name).filter(fits) else {
+    pub(super) fn named_account(&self, name: &str, kind: Option<&str>) -> Result<String, String> {
+        let fits = |a: &&Account| kind.is_none_or(|kind| a.kind == kind);
+        let named = self.account_named(name);
+        if let (Some("claude"), Some(other)) = (kind, named.filter(|a| !fits(a))) {
+            return Err(format!(
+                "There is no Claude account called \"{}\": it is one of {}, so pass provider {} with it.",
+                name.trim(),
+                agent_name(other.kind),
+                other.kind
+            ));
+        }
+        let Some(account) = named.filter(fits) else {
             let names: Vec<String> = self
                 .visible_accounts()
                 .filter(fits)
@@ -62,6 +70,8 @@ impl Core {
                 1 => format!(" The only one is {}.", names[0]),
                 _ => format!(" There are {}.", listed(&names)),
             };
+            let kind = kind.map(|kind| format!("{} account", agent_name(kind)));
+            let kind = kind.as_deref().unwrap_or("account");
             return Err(format!(
                 "There is no {kind} called \"{}\".{known}",
                 name.trim()
@@ -94,7 +104,7 @@ impl Core {
             name if self.account_named(name).is_some_and(|a| a.id == from) => {
                 return Err(format!("The agent already runs on {from_name}."));
             }
-            name => self.named_account(name, false).map_err(stays)?,
+            name => self.named_account(name, None).map_err(stays)?,
         };
         if let Some(h) = self.terms.get(tab).and_then(|t| t.handover.as_ref()) {
             return Err(format!(

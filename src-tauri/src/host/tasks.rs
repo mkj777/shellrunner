@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use super::github::{self, Stand};
+use super::providers::{provider, worker};
 use super::task_close::TIDY_TRIES;
 use super::task_helper::{Helping, Sent};
 use super::{state_file, Core, Msg};
@@ -79,6 +80,8 @@ pub struct Task {
     pub by: String,
     /// The pane that gave it, or `claude-desktop`.
     pub from: String,
+    /// `codex` or `antigravity`; empty for Claude.
+    pub provider: String,
     pub model: String,
     pub effort: Option<String>,
     pub follows: Option<String>,
@@ -285,13 +288,6 @@ fn sentences(text: &str) -> usize {
         })
         .count()
         .max(1)
-}
-
-fn capital(word: &str) -> String {
-    let mut c = word.chars();
-    c.next()
-        .map(|f| f.to_uppercase().chain(c).collect())
-        .unwrap_or_default()
 }
 
 /// Who asks about a task, as the host found it.
@@ -515,7 +511,7 @@ impl Core {
         };
         let params = json!({"folder": folder, "worktree": branch, "model": t.model,
             "effort": t.effort.as_deref().unwrap_or("default"),
-            "name": t.title, "profile": "lite", "mcp": t.mcp, "skills": t.skills,
+            "provider": t.provider, "name": t.title, "profile": "lite", "mcp": t.mcp, "skills": t.skills,
             "account": t.account});
         let name = match t.from.as_str() {
             _ if t.helping.is_some() => {
@@ -601,17 +597,18 @@ impl Core {
                 .filter(|v| !v.is_empty())
                 .collect()
         };
-        let model = match text(&args["model"], 40) {
-            m if m.is_empty() => "sonnet".to_string(),
-            m => m,
+        let provider = Some(provider(args)?).filter(|p| *p != "claude");
+        let or = |key: &str, longest: usize, default: &str| match text(&args[key], longest) {
+            none if none.is_empty() && provider.is_none() => default.to_string(),
+            chosen => chosen,
         };
-        let effort = match text(&args["effort"], 20) {
-            e if e.is_empty() => "medium".to_string(),
-            e => e,
-        };
+        let (model, effort) = (or("model", 40, "sonnet"), or("effort", 20, "medium"));
         let account = match text(&args["account"], 80) {
             name if name.is_empty() => name,
-            name => self.account_for(&name)?,
+            name => match provider {
+                Some(kind) => self.account_with(kind, &name)?,
+                None => self.account_for(&name)?,
+            },
         };
         let (follows, earlier) = match text(&args["follows"], 200) {
             f if f.is_empty() => (None, String::new()),
@@ -634,8 +631,9 @@ impl Core {
             state: WORKING.into(),
             by: asker.by,
             from: asker.from,
+            provider: provider.unwrap_or_default().into(),
             model,
-            effort: Some(effort),
+            effort: Some(effort).filter(|e| !e.is_empty()),
             follows,
             earlier,
             skills: list("skills"),
@@ -664,28 +662,21 @@ impl Core {
         };
         start.task = Some(id.to_string());
         start.helper = task.helping.is_some();
-        let helping = start.helper;
         self.tasks.starting.insert(id.to_string());
-        let Some(branch) = start.worktree.clone() else {
+        let Some(prepare) = start.prepare() else {
             let launched = self.launch_start(start, None);
             return self.started(id, launched, None, reply);
         };
-        let folder = start.folder.clone();
         let (tx, id) = (self.tx.clone(), id.to_string());
         self.runtime.spawn_blocking(move || {
-            let made = match helping {
-                true => crate::worktree::add_branch(&folder, &branch),
-                false => crate::worktree::add(&folder, &branch),
-            };
+            let made = prepare.run();
             let _ = tx.send(Msg::Run(Box::new(move |core| {
-                let base = made
-                    .as_ref()
-                    .ok()
-                    .map(|m| (m.path.clone(), m.commit.clone()));
+                let base = made.as_ref().ok().and_then(Option::as_ref);
+                let base = base.map(|m| (m.path.clone(), m.commit.clone()));
                 if core.stopped_while_starting(&id, &base) {
                     return;
                 }
-                let launched = made.and_then(|made| core.launch_start(start, Some(made)));
+                let launched = made.and_then(|made| core.launch_start(start, made));
                 core.started(&id, launched, base, reply);
             })));
         });
@@ -763,7 +754,7 @@ impl Core {
             "The task \"{}\" is starting in {} on {}",
             t.title,
             t.short_project(),
-            capital(&t.model)
+            worker(&t.provider, &t.model)
         );
         if !t.account.is_empty() {
             said.push_str(&format!(
@@ -772,7 +763,10 @@ impl Core {
             ));
         }
         if trust {
-            said.push_str(", once you confirm in its terminal that Claude may trust the folder");
+            let name = super::agents::agent_name(&t.provider);
+            said.push_str(&format!(
+                ", once you confirm in its terminal that {name} may trust the folder"
+            ));
         }
         said.push('.');
         said
@@ -810,7 +804,9 @@ impl Core {
                 json!({"id": t.id, "title": t.title, "project": t.short_project(),
                     "repository": t.project, "state": t.state, "task": t.text,
                     "question": t.question, "result": t.result, "last_answer": t.last_answer,
-                    "pull_request": t.pull_request, "by": t.by, "model": t.model,
+                    "pull_request": t.pull_request, "by": t.by,
+                    "provider": if t.provider.is_empty() { "claude" } else { &t.provider },
+                    "model": t.model,
                     "effort": t.effort, "follows": t.follows, "note": t.note, "error": t.error,
                     "agent": t.agent, "closed": t.closed, "branch": t.branch,
                     "worktree": t.worktree, "skills": t.skills, "mcp": t.mcp,

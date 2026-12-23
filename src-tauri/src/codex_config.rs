@@ -72,15 +72,21 @@ fn stays(prefix: &str, name: &str, value: &Value, all: &Value) -> Option<&'stati
     }
 }
 
+/// The whole config, empty without a file; `None` if it cannot be read as TOML.
+pub fn read(path: &Path) -> Option<Value> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => {
+            let document: DocumentMut = text.trim_start_matches('\u{feff}').parse().ok()?;
+            Some(object(document.as_table()))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(Value::Object(Map::new())),
+        Err(_) => None,
+    }
+}
+
 /// The entries of the synced tables; `None` if the file cannot be read as TOML.
 pub fn entries(path: &Path) -> Option<Vec<Entry>> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(Vec::new()),
-        Err(_) => return None,
-    };
-    let document: DocumentMut = text.trim_start_matches('\u{feff}').parse().ok()?;
-    let all = object(document.as_table());
+    let all = read(path)?;
     let mut out = Vec::new();
     for (prefix, table) in TABLES {
         for (name, found) in all[table].as_object().into_iter().flatten() {

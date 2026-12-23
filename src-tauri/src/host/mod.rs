@@ -15,6 +15,7 @@ mod handoff;
 mod inbox;
 mod others;
 mod peers;
+mod providers;
 mod pull_requests;
 mod reconnect;
 pub(crate) use peers::system_name;

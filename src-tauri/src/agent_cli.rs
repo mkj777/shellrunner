@@ -218,6 +218,9 @@ fn hook() -> i32 {
         .map(str::to_owned)
         .or(st.model);
     st.kind = None;
+    if st.chosen_for.take().is_some() {
+        st.effort = None;
+    }
     st.at = now();
 
     let socket = env("CLAUDE_CODE_MESSAGING_SOCKET").map(|socket| bus::InboxSocket {
@@ -329,8 +332,8 @@ that and an agent runs on a Mac, you are free to ask it to build and test for yo
 What auto mode blocks is shown to the user in shellrunner by itself: do not work around it, you are \
 told when the user said yes to make that call again.";
 
-const START_AGENT: &str = " With start_agent you open a new Claude session yourself, here or on \
-another computer, and give it its task.";
+const START_AGENT: &str = " With start_agent you open a new Claude, Codex or Antigravity session \
+yourself, here or on another computer, and give it its task.";
 
 const START_TASK: &str = " With start_task you hand out a task for the user: shellrunner starts \
 one agent for it, which works up to the pull request, and keeps it in the list that tasks reads. \
@@ -447,11 +450,12 @@ fn task_tools() -> Value {
                     "project": {"type": "string", "description": "Name of the project, or its folder"},
                     "computer": {"type": "string", "description": "Name of another computer of the user that should run the task, for example the Mac for macOS or iOS work; this computer by default. The task is handed to that computer and shows in the same list."},
                     "follows": {"type": "string", "description": "Title of an earlier task this one continues. Its agent is given that task's result, decisions and pull request, not its conversation."},
-                    "skills": {"type": "array", "items": {"type": "string"}, "description": "Names of skills in a skills folder that the task needs, e.g. tdd; the agent has only these. Letters, digits, dots, dashes and underscores."},
+                    "skills": {"type": "array", "items": {"type": "string"}, "description": "Names of skills in a skills folder that the task needs, e.g. tdd; the agent has only these. Letters, digits, dots, dashes and underscores. Only for claude."},
                     "mcp": {"type": "array", "items": {"type": "string"}, "description": "Further MCP servers from the account's own config that the task needs, e.g. firecrawl"},
-                    "model": {"type": "string", "description": "The model of its agent, e.g. opus, sonnet or haiku (default sonnet)"},
-                    "effort": {"type": "string", "description": "low, medium (default), high, xhigh or max"},
-                    "account": {"type": "string", "description": "Claude account its agent runs on, by its name in account_limits, e.g. \"Claude 2\"; with computer, an account there. Pass it when the user names one, or when one should carry the task. A full or unknown one is refused and nothing starts. Default: shellrunner takes the one with the most room"},
+                    "provider": {"type": "string", "enum": ["claude", "codex", "antigravity"], "description": "Whose agent works on it: claude (default), codex or antigravity. Pass another than claude only when the user wants it. Codex and Antigravity work under their own automatic check in a sandbox"},
+                    "model": {"type": "string", "description": "The model of its agent, e.g. opus, sonnet or haiku (default sonnet); for codex and antigravity a model of theirs (default: the one set there)"},
+                    "effort": {"type": "string", "description": "low, medium (default), high, xhigh or max; for codex and antigravity one their model has (default: the one set there), for antigravity only together with model"},
+                    "account": {"type": "string", "description": "Account of that provider its agent runs on, by its name in account_limits, e.g. \"Claude 2\"; with computer, an account there. Pass it when the user names one, or when one should carry the task. A full or unknown one is refused and nothing starts. Default: shellrunner takes the one with the most room"},
                     "worktree": {"type": "boolean", "description": "false for work that changes nothing, such as a lookup: the agent then works in the project's folder without a branch. Default true"}
                 },
                 "required": ["title", "task", "project"]
@@ -585,19 +589,20 @@ fn agent_tools() -> Value {
         },
         {
             "name": "start_agent",
-            "description": "Opens a new Claude Code session that starts working on a task at once, on this computer or another one of the user's group, and returns its id for send_message. Put everything it needs into the task: it does not see your conversation.",
+            "description": "Opens a new Claude Code session, or one of Codex or Antigravity with provider, that starts working on a task at once, on this computer or another one of the user's group, and returns its id for send_message. Put everything it needs into the task: it does not see your conversation.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "task": {"type": "string", "description": "Complete instructions for the new agent"},
                     "computer": {"type": "string", "description": "Computer name from list_agents (default: this one)"},
                     "folder": {"type": "string", "description": "Folder to work in, on that computer (default on this one: your folder; needed for another)"},
-                    "account": {"type": "string", "description": "Claude account, e.g. \"Claude 2\" (default: an account other than the main one, the one with the most room); a full or unknown one is refused"},
-                    "model": {"type": "string", "description": "sonnet (default) or haiku for light and research tasks; opus only if the user asked for it"},
-                    "effort": {"type": "string", "description": "low, medium (default), high, xhigh or max"},
+                    "provider": {"type": "string", "enum": ["claude", "codex", "antigravity"], "description": "claude (default), codex or antigravity. Codex and Antigravity show up, take messages and are steered like a Claude; they work in a sandbox under their own automatic check, so they may do no more than a Claude started here"},
+                    "account": {"type": "string", "description": "Account of that provider, e.g. \"Claude 2\" (default: an account other than the main one, the one with the most room); a full or unknown one is refused"},
+                    "model": {"type": "string", "description": "sonnet (default) or haiku for light and research tasks; opus only if the user asked for it. For codex and antigravity a model of theirs (default: the one set there); an unknown one is refused"},
+                    "effort": {"type": "string", "description": "low, medium (default), high, xhigh or max; for codex and antigravity one their model has, for antigravity only together with model"},
                     "profile": {"type": "string", "enum": ["lite", "full"], "description": "lite (default): only the shellrunner MCP server plus those named in mcp, no plugin MCP servers; full: everything the account has"},
                     "mcp": {"type": "array", "items": {"type": "string"}, "description": "For lite: names of further MCP servers from the account's own config, e.g. firecrawl"},
-                    "tools": {"type": "array", "items": {"type": "string"}, "description": "For lite: limits the built-in tools (claude --tools), e.g. [\"Read\", \"Grep\", \"Bash\"]"},
+                    "tools": {"type": "array", "items": {"type": "string"}, "description": "For lite and claude only: limits the built-in tools (claude --tools), e.g. [\"Read\", \"Grep\", \"Bash\"]"},
                     "name": {"type": "string", "description": "Name of the new workspace"},
                     "worktree": {"type": "string", "description": "A new branch name: the agent then works in its own git worktree of the folder's repository on that new branch, next to the repository, so it cannot disturb the work there. It starts from the remote's current default branch; the answer names the commit (base) and says in note if the remote could not be reached. It fails if the branch or the worktree folder exists; nothing is ever overwritten or deleted."}
                 },
@@ -736,9 +741,13 @@ fn codex_caller(agents: &[PaneState], meta: &Value, own: &str) -> Option<String>
         .filter(|a| a.kind.as_deref() == Some("codex") && a.status != "asleep")
         .collect();
     let of_session = |a: &&&PaneState| a.session_id.as_deref().is_some_and(|s| ids.contains(&s));
+    // One that was started runs in a process of its own, so the variables are right.
+    let started =
+        |a: &&&PaneState| a.pane == own && a.chosen_for.is_some() && a.session_id.is_none();
     running
         .iter()
         .find(of_session)
+        .or_else(|| running.iter().find(started))
         .or(match &running[..] {
             [only] if only.session_id.is_none() => Some(only),
             _ => None,
@@ -1030,7 +1039,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                 "agents.start",
                 json!({"computer": computer, "folder": folder, "here": here,
                     "account": arg("account"), "name": arg("name"), "worktree": arg("worktree"),
-                    "model": arg("model"), "effort": arg("effort"),
+                    "model": arg("model"), "effort": arg("effort"), "provider": args["provider"],
                     "profile": arg("profile"), "mcp": args["mcp"], "tools": args["tools"],
                     "level": args["level"],
                     "message": message(task)}),
@@ -1210,6 +1219,7 @@ pub(crate) fn describe(
         "claude" => Some(bus::account_name(a.account.as_deref())),
         _ => None,
     };
+    let own = a.chosen_for.as_deref().unwrap_or("claude") == kind;
     json!({
         "id": a.pane,
         "kind": kind,
@@ -1223,9 +1233,9 @@ pub(crate) fn describe(
         "for_seconds": a.since.map(|t| (now() - t).max(0.0) as u64),
         "last_prompt": a.last_prompt,
         "started_by": a.started_by,
-        "profile": a.profile.as_ref().filter(|_| kind == "claude"),
-        "model": a.model.as_ref().filter(|_| kind == "claude"),
-        "effort": a.effort.as_ref().filter(|_| kind == "claude"),
+        "profile": a.profile.as_ref().filter(|_| own),
+        "model": a.model.as_ref().filter(|_| own),
+        "effort": a.effort.as_ref().filter(|_| own),
     })
 }
 
@@ -1335,6 +1345,14 @@ pub(crate) fn last_turn(path: &std::path::Path) -> (Option<String>, Option<Strin
         } else if typed_by_user(body) {
             prompt = Some(truncate(body, 600));
         }
+    }
+    if answer.is_none() && prompt.is_none() {
+        let items = crate::chat::read(path);
+        let last = |role: &str, ok: fn(&str) -> bool| {
+            let item = items.iter().rev().find(|i| i.role == role && ok(&i.text));
+            item.map(|i| truncate(&i.text, 600))
+        };
+        return (last("agent", |_| true), last("user", typed_by_user));
     }
     (answer, prompt)
 }
