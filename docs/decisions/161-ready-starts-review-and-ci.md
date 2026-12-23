@@ -6,3 +6,5 @@
 Why: the draft is what an agent hands to the user, who may still want changes. And every label started the whole CI again for the same commit and cancelled the run before it, which with `auto-merge` stopped the very merge it asked for (#202).
 
 Changes in the entry of 2026-12-19 in the archive about the two tiers of tests: the label `full-ci` does not start the full run at once any more, it counts from the next push or "ready for review" on. By hand it starts at any time.
+
+Replaces the entry of 2026-12-21 in the archive that the review also starts when a pull request is opened directly as ready (issue #96).
