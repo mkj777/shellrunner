@@ -74,6 +74,11 @@ impl Input {
         }
     }
 
+    /// Whether the user pressed no key in the last `secs` seconds.
+    pub fn is_quiet(&self, now: f64, secs: f64) -> bool {
+        now - self.last >= secs
+    }
+
     pub fn has_draft(&self) -> bool {
         self.draft
     }

@@ -1,6 +1,7 @@
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
+use super::title::Sign;
 use super::Core;
 use crate::bus::{self, PaneState};
 use crate::input::CODEX_ENTER_AFTER;
@@ -284,13 +285,16 @@ impl Core {
             let Some(term) = self.terms.get_mut(&tab) else {
                 continue;
             };
-            if pane.kind.is_none() && pane.status == "working" && term.handover.is_none() {
+            let in_turn = matches!(pane.status.as_str(), "working" | "asking");
+            if pane.kind.is_none() && in_turn && term.handover.is_none() {
                 let stopped = pane
                     .transcript
                     .as_deref()
                     .is_some_and(|t| changed_since(t, pane.at) && interrupted(t));
                 if stopped {
                     pane.status = "idle".into();
+                    pane.asks = None;
+                    pane.since = Some(now);
                     pane.at = now;
                     let _ = self.bus.save_pane(&pane);
                     term.status = pane.status.clone();
@@ -298,6 +302,7 @@ impl Core {
                     self.state_dirty = true;
                 }
             }
+            self.follow_title(&tab, &mut pane, now);
             self.follow_reports(&tab, &mut pane, now);
             self.apply(&tab, pane, now);
         }
@@ -1043,7 +1048,7 @@ impl Core {
                             "\x1b[A"
                         });
                     }
-                    let done = term.spinner
+                    let done = term.sign == Sign::Works
                         || (handover.quiet && !ended && !ask && !copy)
                         || (!seen && !ask && !copy && now - since > 20.0)
                         || now - since > 90.0;

@@ -536,6 +536,33 @@ while ($true) {
   if ($line -eq 'limit') { hook 'StopFailure' @{ error = 'rate_limit' } | Out-Null; Write-Host 'LIMIT HIT'; continue }
   $ctx = hook 'UserPromptSubmit' @{ prompt = $line }
   if ($ctx) { Add-Content ($log + '.prompts') $ctx }
+  if ($line -like 'title *') {
+    # Shows in its title what the real one does, while its hooks miss the end of a turn.
+    $title = { param($sign) Write-Host -NoNewline "$([char]27)]0;$sign Fake$([char]7)" }
+    & $title ([char]0x25D0)
+    Start-Sleep -Milliseconds 1200
+    if ($line -eq 'title crash') { return }
+    if ($line -eq 'title helper') {
+      $task = @{ id = 'a1'; type = 'subagent'; status = 'running' }
+      hook 'Stop' @{ background_tasks = @($task) } | Out-Null
+      box
+      Start-Sleep -Seconds 6
+      hook 'Stop' @{ background_tasks = @() } | Out-Null
+    }
+    if ($line -eq 'title compact') {
+      hook 'SessionStart' @{ source = 'compact' } | Out-Null
+      Start-Sleep -Seconds 6
+      hook 'Stop' @{} | Out-Null
+    }
+    if ($line -eq 'title early') {
+      hook 'Stop' @{} | Out-Null
+      Start-Sleep -Seconds 6
+    }
+    & $title ([char]0x2733)
+    Write-Host "SHOWN: $line"
+    box
+    continue
+  }
   if ($line -eq 'interrupted') {
     Start-Sleep -Milliseconds 700
     Add-Content $transcript '{"type":"user","message":{"content":"[Request interrupted by user]"}}'

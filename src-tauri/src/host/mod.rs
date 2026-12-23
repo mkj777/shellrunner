@@ -34,6 +34,7 @@ mod task_helper;
 mod task_say;
 mod task_steer;
 pub(crate) mod tasks;
+mod title;
 mod usage;
 
 use serde_json::{json, Value};
@@ -52,6 +53,7 @@ use crate::proto::Frame;
 use crate::screen::{Screen, Signal};
 use crate::settings::Settings;
 use crate::term::{PtyEvent, Spawn};
+use title::Sign;
 use usage::Asked;
 
 const COLS: u16 = 80;
@@ -113,8 +115,11 @@ struct Term {
     tail: Vec<u8>,
     input: Input,
     ready: bool,
-    spinner: bool,
-    claude_title: bool,
+    /// What the title says, and since when.
+    sign: Sign,
+    sign_at: f64,
+    /// When the shell showed its prompt last, unless a Claude has shown itself since.
+    shell_at: Option<f64>,
     reports: reports::Reports,
     status: String,
     status_at: f64,
@@ -149,8 +154,9 @@ impl Term {
             tail: Vec::new(),
             input: Input::default(),
             ready: false,
-            spinner: false,
-            claude_title: false,
+            sign: Sign::None,
+            sign_at: 0.0,
+            shell_at: None,
             reports: Default::default(),
             status: String::new(),
             status_at: 0.0,
@@ -206,7 +212,7 @@ impl Term {
 
     /// Whether its agent works. The title only counts where the program does not report itself.
     fn works(&self) -> bool {
-        self.spinner && self.reports.app().is_none() || self.status == "working"
+        self.sign == Sign::Works && self.reports.app().is_none() || self.status == "working"
     }
 
     fn busy(&self) -> bool {
@@ -519,6 +525,7 @@ impl Core {
         let saved = self.screens.remove(id);
         if let Some(saved) = &saved {
             term.reports = saved.reports.clone();
+            term.shell_at = saved.shell_at;
         }
         let restored = saved.and_then(|s| s.restore(&held.replay));
         // Nobody has answered what a program asked after the last host ended, or right at the end.
@@ -557,7 +564,13 @@ impl Core {
                 signal,
                 Signal::Cwd(_) | Signal::Title(_) | Signal::Report(_)
             ) {
+                let claude = self.terms.get(id).is_some_and(|t| t.sign != Sign::None);
+                let prompt = matches!(signal, Signal::Cwd(_));
                 self.signal(id, signal);
+                // This prompt may be the one before the Claude that runs.
+                if let Some(term) = self.terms.get_mut(id).filter(|_| prompt && !claude) {
+                    term.shell_at = None;
+                }
             }
         }
     }
@@ -963,6 +976,11 @@ impl Core {
                     handover.shell_returned();
                 }
                 let now = bus::now();
+                term.shell_at = Some(now);
+                if term.sign != Sign::None {
+                    term.sign = Sign::None;
+                    self.state_dirty = true;
+                }
                 if self.noted.0 != cwd || now - self.noted.1 > 60.0 {
                     self.noted = (cwd.clone(), now);
                     self.note_folder(cwd.clone());
@@ -982,14 +1000,18 @@ impl Core {
                 }
             }
             Signal::Title(raw) => {
-                let was = term.spinner;
-                term.claude_title = raw.starts_with(|c: char| {
-                    ('\u{2800}'..='\u{28ff}').contains(&c) || "✳✻✽✶✢".contains(c)
-                });
-                term.spinner = raw.starts_with(|c: char| ('\u{2800}'..='\u{28ff}').contains(&c));
-                let flipped = was != term.spinner;
-                let done =
-                    was && !term.spinner && term.status.is_empty() && term.reports.app().is_none();
+                let was = std::mem::replace(&mut term.sign, Sign::of(&raw));
+                let flipped = was != term.sign;
+                if flipped {
+                    term.sign_at = bus::now();
+                }
+                if term.sign != Sign::None {
+                    term.shell_at = None;
+                }
+                let done = was == Sign::Works
+                    && flipped
+                    && term.status.is_empty()
+                    && term.reports.app().is_none();
                 let title = model::clean_title(&raw);
                 if self.layout.tabs.get(tab).is_some_and(|t| t.title != title) {
                     if let Some(t) = self.layout.tabs.get_mut(tab) {

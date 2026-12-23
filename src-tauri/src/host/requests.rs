@@ -1,6 +1,7 @@
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
+use super::title::Sign;
 use super::{Core, Watched};
 use crate::bus;
 use crate::model::{Dir, Kind, Node, Tab};
@@ -337,7 +338,7 @@ impl Core {
                     .as_ref()
                     .map(|a| a.kind.as_str())
                     .or_else(|| {
-                        let titled = term.is_some_and(|x| x.claude_title);
+                        let titled = term.is_some_and(|x| x.sign != Sign::None);
                         (titled && bus::kind_of(&t.account) == "claude").then_some("claude")
                     });
                 let state = json!({
