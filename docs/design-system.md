@@ -62,7 +62,7 @@ the wrappers in `src/ui`, never Base UI directly.
 | `TextField` | with or without a trailing button | Input |
 | `RenameInput` | rename in place | Input |
 | `SettingRow`, `SectionLabel`, `StatusDot`, `WarningDot`, `Warning`, `Badge`, `Kbd`, `Runway` | presentation only | plain elements |
-| `ProviderIcon` | `claude`, `codex`, `opencode`, `antigravity`, `copilot`, `cursor`, `pi`, `hermes` | SVG, `hermes` PNG |
+| `ProviderIcon` | `claude`, `codex`, `opencode`, `antigravity`, `copilot`, `cursor`, `pi`, `hermes`; `plain` in the color of the text | SVG, `hermes` PNG |
 
 States, the same everywhere: hover raises the surface (`hover`), selected is `selected` plus the
 cursor bar, keyboard focus is a lime outline (`focus-ring`), disabled is faded and takes no input.
@@ -72,7 +72,7 @@ cursor bar, keyboard focus is a lime outline (`focus-ring`), disabled is faded a
 - **Launcher:** the plus button lays a centred list over the workspace area: a plain terminal (chosen first), a folder, then recent GitHub projects with the GitHub mark, other projects and folders.
 - **Held prompt:** a small raised pill at the top right of the terminal: when the prompt is sent, `Send now` and a quiet `Cancel`; the terminal itself is not covered, so the text in its input stays readable.
 - **Switching accounts:** only the switching terminal is covered, fading in: the brand mark with a blinking cursor, the account's name and a thin accent bar running; still with reduced motion.
-- **Limits:** a band on the slightly darker `canvas` surface at the sidebar's top, edge to edge, no card. Closed it has one line for every account that is not hidden: mark, name and its use of both limits in two columns, headed `5h` and `7d` in the title line; an account with only a monthly limit shows it as `30d 41%`. Before them, in `danger`, stands only the moment its 7-day limit will be used up (`Thu 07:46`, on a narrow sidebar `Thu`). On hover or keyboard focus the same band grows over the list and each line unfolds one bar per limit with percent and, muted, the time to reset (`in 2h 19m`; without `in` on a narrow sidebar). Where there is no reset it says why: `unused`, `expired`, `loading` or `no data`. An expired login shows `token expired` in `warn` beside the name. A failed fetch, and after ten minutes the age of the values, stand in a faint line under the bars. The tooltip is only `Click to refresh` or `Token expired`. Below the accounts, only while open, a thin line and one row: a muted `Installed` and at the right the mark of each agent CLI found on this computer, 12 px and all in white; its tooltip is name and version. Without any the row is missing.
+- **Limits:** a band on the slightly darker `canvas` surface at the sidebar's top, edge to edge, no card. Closed it has one line for every account that is not hidden: mark, name and its use of both limits in two columns, headed `5h` and `7d` in the title line; an account with only a monthly limit shows it as `30d 41%`. Before them, in `danger`, stands only the moment its 7-day limit will be used up (`Thu 07:46`, on a narrow sidebar `Thu`). On hover or keyboard focus the same band grows over the list and each line unfolds one bar per limit with percent and, muted, the time to reset (`in 2h 19m`; without `in` on a narrow sidebar). Where there is no reset it says why: `unused`, `expired`, `loading` or `no data`. An expired login shows `token expired` in `warn` beside the name. A failed fetch, and after ten minutes the age of the values, stand in a faint line under the bars. The tooltip is only `Click to refresh` or `Token expired`. Below the accounts, only while open, a thin line and one row: a muted `Installed` and at the right the mark of each agent CLI found on this computer, 12 px and quieter than the limits above at 70 % opacity, Codex and Antigravity in color and the others in white; its tooltip is name and version. Without any the row is missing.
 - **Sidebar bar:** at the bottom, settings and the coffee switch together on the left, `md` on every platform; the load on the right.
 - **Load:** at the right end of the sidebar bar in mono `micro`, muted: `CPU 34%` and `MEM 61%`, side by side, on a narrow sidebar one over the other. Only the color says that it gets tight: `warn` from 85 % CPU and 80 % memory, `danger` from 95 % and 90 %, each only after 10 seconds in a row and gone again after as long. The tooltip is one table: computer, terminals and, muted, the three workspaces that need the most, then the free space of the projects' drive under a line, `warn` from 30 GB down, `danger` from 10 GB. A value that cannot be read is a dash or missing.
 - **Workspace row:** top right, how long ago it was worked in (`now`, `5m`, `3h`, `2d`); after a day the row dims to `opacity-45` and rises to `opacity-80` when pointed at or focused, unless it is selected, working or waiting.
@@ -117,8 +117,10 @@ A view that compares two things and changes them follows these rules:
 
 [Lucide](https://lucide.dev) through `ui/Icon.tsx`, stroke width in real pixels. The only others are
 the BrandMark and the Claude and Codex icons from
-[LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT); the marks belong to Anthropic and
-OpenAI and only name their accounts and terminals.
+[LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT) and the Antigravity icon from
+[antigravity.google](https://antigravity.google/favicon.svg), without its round background; the marks
+belong to Anthropic, OpenAI and Google and only name their accounts and terminals. Claude, Codex and
+Antigravity stand in their own colors everywhere but in the rows of opened agents.
 
 ## iPhone
 

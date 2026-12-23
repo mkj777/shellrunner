@@ -2,7 +2,7 @@ import { ChevronDown, Gauge } from "lucide";
 import { request } from "../../app/commands";
 import { openDialog, useApp } from "../../app/store";
 import { ago, hitAt, level, resetIn } from "../../domain/limits";
-import type { Account, Cli, Usage, UsageWindow } from "../../domain/types";
+import type { Account, Cli, CliKind, Usage, UsageWindow } from "../../domain/types";
 import { Button } from "../../ui/Button";
 import { NAMES, ProviderIcon } from "../../ui/brand/ProviderIcon";
 import { cn } from "../../ui/cn";
@@ -16,6 +16,7 @@ const OPEN_ONLY = "hidden group-hover:inline group-has-[:focus-visible]:inline";
 const CLOSED_ONLY = "group-hover:hidden group-has-[:focus-visible]:hidden";
 /** One limit of the closed line, wide enough for "100%". */
 const COLUMN = "min-w-[4ch]";
+const COLORED: CliKind[] = ["codex", "antigravity"];
 const STALE = 10 * 60_000;
 // Heights of the closed limits, which the list below keeps free.
 const [HEADER, ROW, OVERLAP] = [36, 28, 8];
@@ -143,7 +144,7 @@ function Installed({ clis }: { clis: Cli[] }) {
               return (
                 <Tip key={kind} label={name}>
                   <span tabIndex={0} role="img" aria-label={name} data-cli={kind} className="inline-flex rounded-xs focus-ring">
-                    <ProviderIcon provider={kind} size={12} className="brightness-0 invert" />
+                    <ProviderIcon provider={kind} size={12} className={cn("opacity-70", !COLORED.includes(kind) && "brightness-0 invert")} />
                   </span>
                 </Tip>
               );
