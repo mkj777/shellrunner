@@ -283,9 +283,7 @@ async fn a_session_the_user_opened_closes_resting_agents_of_other_sessions() {
     let [one, two, three, busy] = &started[..] else {
         unreachable!()
     };
-    c.request("tab.close", json!({"tab": gone, "force": true}))
-        .await
-        .unwrap();
+    leave(&mut c, &gone).await;
     let act = |h: &Host, by: &str, agent: &str, action: &str| {
         h.tool(
             by,

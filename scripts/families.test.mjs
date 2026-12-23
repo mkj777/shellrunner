@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bySession, desktopSession, families, otherRepos, pullRequestName, underDesktop } from "../src/domain/families.ts";
+import { bySession, closingWith, desktopSession, families, otherRepos, othersOf, pullRequestName, underDesktop } from "../src/domain/families.ts";
 import { agentsIn } from "../src/domain/layout.ts";
 
 const ws = (id, parent, extra = {}) => ({ id, name: "same", parent, ...extra });
@@ -12,6 +12,24 @@ test("opened agents stand under their session, also over several levels and with
 
 test("an agent whose session is closed or not listed stands on its own", () => {
   assert.deepEqual(shape(families([ws("own"), ws("one", "gone"), ws("deep", "one")])), ["own", ["one", ["deep"]]]);
+});
+
+const busy = { busy: true };
+const two = [ws("lead", null, busy), ws("one", "lead"), ws("deep", "one", busy), ws("two", "lead"), ws("own"), ws("its", "own", busy)];
+
+test("a workspace closes with its subagents over all levels, and with no others", () => {
+  assert.deepEqual(closingWith(two, "lead"), { subagents: 3, working: 1, itself: true });
+  assert.deepEqual(closingWith(two, "one"), { subagents: 1, working: 1, itself: false });
+  assert.deepEqual(closingWith(two, "own"), { subagents: 1, working: 1, itself: false });
+  assert.deepEqual(closingWith(two, "two"), { subagents: 0, working: 0, itself: false });
+  assert.deepEqual(closingWith(two, "gone"), { subagents: 0, working: 0, itself: false });
+});
+
+test("closing the others takes no session along that the one left or a pinned one stands under", () => {
+  const others = (list, id) => othersOf(list, id).map((w) => w.id);
+  assert.deepEqual(others(two, "deep"), ["two", "own", "its"]);
+  assert.deepEqual(others(two, "own"), ["lead", "one", "deep", "two", "its"]);
+  assert.deepEqual(others([ws("lead"), ws("one", "lead", { pinned: true }), ws("own")], "own"), []);
 });
 
 test("only repositories the session is not in are named", () => {

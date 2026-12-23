@@ -6,6 +6,7 @@ mod brief;
 mod calls;
 mod chats;
 mod clis;
+mod close;
 #[cfg(test)]
 mod codex_flow;
 mod desktop;

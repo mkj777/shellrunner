@@ -294,9 +294,7 @@ async fn an_opened_agent_stays_with_its_session_over_names_and_restarts() {
     let mut c = h.connect().await;
     as_expected(&state(&mut c).await);
 
-    c.request("workspace.close", json!({"workspace": lead, "force": true}))
-        .await
-        .unwrap();
+    leave(&mut c, &a).await;
     let s = state(&mut c).await;
     assert_eq!(s["workspaces"].as_array().unwrap().len(), 2);
     assert!(ws(&s, &opened)["parent"].is_null());

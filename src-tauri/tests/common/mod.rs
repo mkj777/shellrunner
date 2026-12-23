@@ -910,3 +910,11 @@ pub async fn shell_pid(c: &mut Client, tab: &str) -> u64 {
         .as_u64()
         .unwrap()
 }
+
+/// The session ends by itself: Claude first, then its shell.
+pub async fn leave(c: &mut Client, tab: &str) {
+    type_line(c, tab, "/exit").await;
+    until(c, "its Claude ended", |s| s["tabs"][tab]["agent"].is_null()).await;
+    type_line(c, tab, "exit").await;
+    until(c, "its workspace is gone", |s| s["tabs"].get(tab).is_none()).await;
+}

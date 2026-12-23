@@ -13,6 +13,7 @@ import { Sidebar } from "./features/sidebar/Sidebar";
 import { UpdateDialog } from "./features/updates/UpdateDialog";
 import { ResizeEdges, TitleBar } from "./features/window/WindowFrame";
 import { Stages } from "./features/workspaces/Stages";
+import { CloseDialog } from "./features/workspaces/CloseDialog";
 import { views } from "./features/workspaces/views";
 import { isMac } from "./infra/platform";
 import { Button } from "./ui/Button";
@@ -32,6 +33,8 @@ function DialogHost() {
       return <CallsDialog />;
     case "update":
       return <UpdateDialog offer={dialog.offer} info={dialog.info} answer={dialog.answer} />;
+    case "close":
+      return <CloseDialog name={dialog.name} closing={dialog.closing} answer={dialog.answer} />;
     case "account":
       return <AddAccountDialog />;
     case "compare":

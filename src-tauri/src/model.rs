@@ -597,6 +597,20 @@ impl Layout {
             .collect()
     }
 
+    /// A workspace and all that stand under it, over any number of levels, itself last.
+    pub fn family(&self, ws: &str) -> Vec<String> {
+        let parents = self.parents();
+        let mut all = vec![ws.to_string()];
+        let mut at = 0;
+        while let Some(up) = all.get(at).cloned() {
+            let below = parents.iter().filter(|(_, parent)| **parent == up);
+            all.extend(below.map(|(ws, _)| ws.clone()));
+            at += 1;
+        }
+        all.reverse();
+        all
+    }
+
     /// Puts every workspace behind the one that opened it, and the pinned ones first among those
     /// that stand together. What the Claude desktop app opened comes last.
     pub fn gather(&mut self) {

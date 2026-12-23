@@ -26,6 +26,30 @@ export function bySession(list: Workspace[]): { own: Family[]; desktop: Family[]
   return { own: all.filter((f) => !f.ws.desktop), desktop: all.filter((f) => f.ws.desktop) };
 }
 
+/** What closes with a workspace: how many subagents, how many of them work, and whether it works itself. */
+export interface Closing {
+  subagents: number;
+  working: number;
+  itself: boolean;
+}
+
+const below = (family: Family): Family[] => family.opened.flatMap((f) => [f, ...below(f)]);
+
+export function closingWith(list: Workspace[], id: string): Closing {
+  const family = families(list).flatMap((f) => [f, ...below(f)]).find((f) => f.ws.id === id);
+  const subagents = family ? below(family) : [];
+  return { subagents: subagents.length, working: subagents.filter((f) => f.ws.busy).length, itself: !!family?.ws.busy };
+}
+
+/** What "Close others" closes: all but `id` and the pinned ones, and no session one of these stands under. */
+export function othersOf(list: Workspace[], id: string): Workspace[] {
+  const stays = (f: Family) => f.ws.id === id || f.ws.pinned;
+  return families(list)
+    .flatMap((f) => [f, ...below(f)])
+    .filter((f) => !stays(f) && !below(f).some(stays))
+    .map((f) => f.ws);
+}
+
 /** Whether a workspace stands under "Desktop Session", itself or through the session that started it. */
 export function underDesktop(list: Workspace[], id: string): boolean {
   const holds = (f: Family): boolean => f.ws.id === id || f.opened.some(holds);

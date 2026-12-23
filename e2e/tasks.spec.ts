@@ -101,3 +101,26 @@ test("the desktop session goes with its last agent", async () => {
   await expect(desktop()).toHaveCount(0);
   await expect(row("lead")).toBeVisible();
 });
+
+test("a session closes with its agent, and the question says how many go along", async () => {
+  await app.call("workspace.create", { cwd: app.work, name: "Other" });
+  await row("one").click();
+  await app.expectScreen("pone", ">");
+  await app.type('$Host.UI.RawUI.WindowTitle = "$([char]0x25D0) review"');
+  await expect.poll(async () => (await app.state()).tabs.pone.busy).toBe(true);
+  const close = async () => {
+    await row("lead").hover();
+    await row("lead").getByRole("button", { name: "Close" }).click();
+  };
+  await close();
+  await expect(dialog()).toContainText("1 subagent");
+  await expect(dialog()).toContainText("1 still working");
+  await dialog().getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog()).toHaveCount(0);
+  await expect(row("one")).toBeVisible();
+  await close();
+  await dialog().getByRole("button", { name: "Close all" }).click();
+  await expect(row("lead")).toHaveCount(0);
+  await expect(row("one")).toHaveCount(0);
+  await expect(page().locator("[data-ws]")).toHaveCount(1);
+});
