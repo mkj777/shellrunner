@@ -1,5 +1,5 @@
-//! What the next agent is told when a task goes on in a new conversation: from Claude Code to
-//! Codex, from Codex to Claude Code or from one Codex account to another.
+//! What the next agent is told when a task goes on in a new conversation, as Codex or Antigravity
+//! is on either side.
 
 use std::path::Path;
 
@@ -35,9 +35,10 @@ pub(super) fn prompt(pane: &PaneState, from: &str, reason: &str) -> String {
         .filter(|p| crate::agent_cli::typed_by_user(p))
         .or_else(|| pane.last_prompt.clone())
         .filter(|p| first.as_ref().is_none_or(|f| !f.starts_with(p.as_str())));
+    let article = if from.starts_with('A') { "an" } else { "a" };
     let folder = pane.cwd.as_deref().unwrap_or("this folder");
     format!(
-        "[shellrunner] You take over a task from a {from} agent ({reason}). You work in the same \
+        "[shellrunner] You take over a task from {article} {from} agent ({reason}). You work in the same \
          folder: {folder}.{}{}{}{} The whole conversation is in the JSONL transcript {transcript}: \
          its beginning holds the task, its end where the work stopped. Read the end of it and look \
          at the changes in the folder, then go on with the task without starting over.",

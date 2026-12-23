@@ -421,6 +421,61 @@ fn write_codex(block: &str, log: &mut Vec<String>) {
     }
 }
 
+/// Registers shellrunner's MCP server with Antigravity, or takes it out where `helper` is none.
+fn write_antigravity(helper: Option<&Path>, log: &mut Vec<String>) {
+    use crate::antigravity::{home, is_set_up, mcp_config};
+    let Some(home) = home().filter(|h| is_set_up(h)) else {
+        return;
+    };
+    let done = merge_antigravity(&mcp_config(&home), helper);
+    let what = match helper {
+        Some(_) => "MCP server registered",
+        None => "MCP server removed",
+    };
+    note("Antigravity", done, what, log);
+}
+
+fn merge_antigravity(file: &Path, helper: Option<&Path>) -> Result<bool, String> {
+    let Some(helper) = helper else {
+        return match std::fs::read_to_string(file) {
+            Ok(text) if text.contains("shellrunner") => update_obj(file, false, |v| {
+                let Some(servers) = v.get_mut("mcpServers").and_then(Value::as_object_mut) else {
+                    return false;
+                };
+                servers.shift_remove("shellrunner").is_some()
+            }),
+            _ => Ok(false),
+        };
+    };
+    // The CLI creates the file empty.
+    if std::fs::read(file).is_ok_and(|text| text.trim_ascii().is_empty()) {
+        std::fs::write(file, "{}\n").map_err(|e| e.to_string())?;
+    }
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let command = json!(helper.to_string_lossy());
+    update_obj(file, true, |v| {
+        let Some(obj) = v.as_object_mut() else {
+            return false;
+        };
+        let servers = obj.entry("mcpServers").or_insert_with(|| json!({}));
+        let Some(servers) = servers.as_object_mut() else {
+            return false;
+        };
+        let server = servers.entry("shellrunner").or_insert_with(|| json!({}));
+        if server["command"] == command && server["args"] == json!(["agent", "mcp"]) {
+            return false;
+        }
+        let Some(server) = server.as_object_mut() else {
+            return false;
+        };
+        server.insert("command".into(), command.clone());
+        server.insert("args".into(), json!(["agent", "mcp"]));
+        true
+    })
+}
+
 /// Copies files from `src` that `dst` lacks, or that are newer and not shorter.
 fn merge_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dst)?;
@@ -590,6 +645,10 @@ pub fn signature() -> Vec<(String, bool)> {
     accounts()
         .into_iter()
         .map(|(name, dir)| (name, dir.join(".claude.json").is_file()))
+        .chain(crate::antigravity::home().map(|home| {
+            let there = crate::antigravity::is_set_up(&home);
+            (crate::antigravity::ID.to_string(), there)
+        }))
         .collect()
 }
 
@@ -861,6 +920,7 @@ fn apply(allow_tools: bool) -> Vec<String> {
     }
     share(&accounts, &mut log);
     write_codex(&codex_mcp_block(&helper), &mut log);
+    write_antigravity(Some(&helper), &mut log);
     write_opencode(Some(OPENCODE_PLUGIN), &mut log);
     log
 }
@@ -1130,6 +1190,7 @@ pub fn remove() -> Vec<String> {
     }
     unshare(&accounts, &mut log);
     write_codex("", &mut log);
+    write_antigravity(None, &mut log);
     write_opencode(None, &mut log);
     log
 }
@@ -1155,6 +1216,12 @@ pub fn changes() -> Vec<String> {
         out.push(format!(
             "{}: add shellrunner's MCP server",
             dir.join("config.toml").display()
+        ));
+    }
+    if let Some(home) = crate::antigravity::home().filter(|h| crate::antigravity::is_set_up(h)) {
+        out.push(format!(
+            "{}: add shellrunner's MCP server",
+            crate::antigravity::mcp_config(&home).display()
         ));
     }
     if let Some(config) = opencode_dir().filter(|d| d.is_dir()) {
@@ -1439,6 +1506,40 @@ mod tests {
         assert!(allow(&mut s, false));
         assert_eq!(s["hooks"]["Stop"].as_array().unwrap().len(), 1);
         assert!(s["hooks"]["SessionStart"].is_null());
+    }
+
+    #[test]
+    fn antigravity_keeps_its_other_servers() {
+        let dir = std::env::temp_dir().join(format!("sr-agy-mcp-{}", bus::unique()));
+        let file = dir.join("config").join("mcp_config.json");
+        let read = || bus::read_json::<Value>(&file).unwrap();
+        let helper = Path::new("/a/shellrunner-agent");
+        assert_eq!(merge_antigravity(&file, None), Ok(false));
+        assert!(!file.exists());
+        assert_eq!(merge_antigravity(&file, Some(helper)), Ok(true));
+        std::fs::write(&file, "").unwrap();
+        assert_eq!(merge_antigravity(&file, Some(helper)), Ok(true));
+        assert_eq!(merge_antigravity(&file, Some(helper)), Ok(false));
+        assert_eq!(read()["mcpServers"]["shellrunner"]["args"][1], "mcp");
+        let own = json!({"theme": 1, "mcpServers": {
+            "docs": {"serverUrl": "https://example.com"},
+            "shellrunner": {"command": "/old", "disabledTools": ["x"]},
+            "notes": {"command": "notes"}}});
+        bus::write_json(&file, &own).unwrap();
+        assert_eq!(merge_antigravity(&file, Some(helper)), Ok(true));
+        let ours = &read()["mcpServers"]["shellrunner"];
+        assert_eq!(ours["command"], "/a/shellrunner-agent");
+        assert_eq!(ours["disabledTools"], json!(["x"]));
+        assert_eq!(merge_antigravity(&file, None), Ok(true));
+        assert_eq!(
+            read(),
+            json!({"theme": 1, "mcpServers": {
+                "docs": {"serverUrl": "https://example.com"}, "notes": {"command": "notes"}}})
+        );
+        std::fs::write(&file, "{ broken").unwrap();
+        assert!(merge_antigravity(&file, Some(helper)).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ broken");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
