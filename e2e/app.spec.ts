@@ -587,13 +587,14 @@ test("every tab of the settings is one click away, and an info mark explains its
   await expect(dialog().getByRole("tab")).toHaveText([/General/, /Accounts & agents/, /Devices/, /Keyboard shortcuts/, /Workflow/, /Advanced/]);
   await expect(dialog().getByRole("tab", { name: "General" })).toBeFocused();
   await expect(dialog().locator("[data-mcp]")).toHaveCount(0);
+  await expect(dialog().locator("[data-background]")).toContainText("shellrunner UI");
+  await expect(dialog().locator("[data-background]")).toContainText("Terminal keeper");
   await settingsTab("Keyboard shortcuts");
   await expect(dialog().getByText("Ctrl+,", { exact: true })).toBeVisible();
   await settingsTab("Workflow");
   await expect(dialog().getByRole("listitem").and(page().locator('[data-step="idea"]'))).toContainText("You");
   await settingsTab("Advanced");
-  await expect(dialog().locator("[data-background]")).not.toContainText("Session host");
-  await expect(dialog().locator("[data-background]")).toContainText("Terminal keeper");
+  await expect(dialog().locator("[data-background]")).toHaveCount(0);
   const info = dialog().getByRole("button", { name: "About Lean terminals" });
   await expect(info).toHaveAccessibleDescription(/shared ones only/);
   await info.hover();

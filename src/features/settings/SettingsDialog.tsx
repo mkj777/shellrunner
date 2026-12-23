@@ -35,7 +35,7 @@ export function SettingsDialog() {
           { id: "devices", name: "Devices", icon: MonitorSmartphone, warns: warns.devices, content: <DeviceSettings tailscale={status.tailscale} /> },
           { id: "shortcuts", name: "Keyboard shortcuts", icon: Keyboard, content: <ShortcutSettings /> },
           { id: "workflow", name: "Workflow", icon: Waypoints, content: <WorkflowSettings /> },
-          { id: "advanced", name: "Advanced", icon: Wrench, warns: warns.advanced, content: <AdvancedSettings background={status.background} /> },
+          { id: "advanced", name: "Advanced", icon: Wrench, content: <AdvancedSettings /> },
         ]}
       />
     </Dialog>
