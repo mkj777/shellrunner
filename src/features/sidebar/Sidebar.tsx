@@ -245,7 +245,6 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
           <Subtext repos={ws.repos ?? []} />
         </span>
       </Name>
-      <Agents ws={ws} />
       {pr && (
         <Tip label={pullRequestName(pr)} side="right">
           <PullRequestLink pr={pr} />
