@@ -311,8 +311,8 @@ function OpenedRow({ ws, session, level, digits, onDrag }: { ws: Workspace; sess
             {ws.name}
           </span>
         </Name>
-        <Agents ws={ws} />
         {repo && <span className="max-w-[35%] shrink-0 truncate font-mono text-micro font-normal text-ink-muted">{repo}</span>}
+        <Agents ws={ws} />
         {ws.used && (
           <span data-used className={cn("shrink-0 font-mono text-micro font-normal text-ink-faint", pr && !ws.pinned && GIVES_WAY)}>
             {age(ws.used)}
