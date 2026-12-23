@@ -35,6 +35,8 @@ test("only what the Claude desktop app started, directly or further down, is und
 test("a pull request is named with what the user can do with it", () => {
   assert.equal(pullRequestName({ number: 126, url: "", draft: false }), "Pull request #126, ready for review");
   assert.equal(pullRequestName({ number: 126, url: "", draft: true }), "Pull request #126, draft");
+  assert.equal(pullRequestName({ number: 126, url: "", draft: false, over: "merged", stays: "it is working" }), "Pull request #126, merged. Agent stays: it is working");
+  assert.equal(pullRequestName({ number: 126, url: "", draft: false, over: "closed" }), "Pull request #126, closed without a merge");
 });
 
 test("each computer has one desktop session, without a repository of its own", () => {

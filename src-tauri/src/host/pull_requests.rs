@@ -2,6 +2,7 @@
 //! closed their workspace closes. GitHub is asked only for agents that wait for that.
 
 use serde_json::Value;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use super::github::{self, Stand};
@@ -21,6 +22,10 @@ pub(super) struct Watch {
     /// When GitHub is asked next.
     at: f64,
     asking: bool,
+    /// Agents that went on after the merge: their pull request does not have all of their work.
+    ahead: HashSet<String>,
+    /// Why agents whose pull request is over are still there, by terminal.
+    stays: HashMap<String, &'static str>,
 }
 
 /// An agent that waits for its pull request.
@@ -33,6 +38,8 @@ struct Waiting {
     branch: String,
     /// When an agent without a task started.
     since: f64,
+    /// It has work that came after its pull request was over.
+    ahead: bool,
 }
 
 impl Waiting {
@@ -49,18 +56,26 @@ impl Waiting {
             self.branch = current;
         }
         let project = super::rights::project_of(&self.repo);
-        github::stand(&project, folder, &self.branch, |pr| {
-            self.task.is_some() || self.is_of_this_work(pr)
-        })
+        let (stand, ahead) = github::stand(
+            &project,
+            folder,
+            &self.branch,
+            |pr| self.task.is_some() || self.was_open_at_start(pr),
+            |pr| self.task.is_some() || self.is_covered_by(pr),
+        )?;
+        self.ahead = ahead;
+        Ok(stand)
     }
 
-    /// Whether a pull request that is over was still open when the agent started and has all of
-    /// its work: a branch name can be used again, and an agent can go on after a merge.
-    fn is_of_this_work(&self, pr: &Value) -> bool {
+    /// Whether a pull request that is over was still open when the agent started: a branch name
+    /// can be used again.
+    fn was_open_at_start(&self, pr: &Value) -> bool {
         let closed = pr["closedAt"].as_str().and_then(crate::limits::unix_time);
-        if closed.is_some_and(|at| at < self.since.floor()) {
-            return false;
-        }
+        closed.is_none_or(|at| at >= self.since.floor())
+    }
+
+    /// Whether a pull request has all the agent's work: it can go on after a merge.
+    fn is_covered_by(&self, pr: &Value) -> bool {
         pr["headRefOid"].as_str().is_some_and(|head| {
             crate::worktree::is_covered(&self.repo, &self.worktree, &self.branch, head)
         })
@@ -94,6 +109,10 @@ impl Core {
                 }
                 for (waiting, stand) in answers {
                     core.note_pull_request(&waiting.tab, &stand);
+                    match waiting.ahead {
+                        true => core.watch.ahead.insert(waiting.tab.clone()),
+                        false => core.watch.ahead.remove(&waiting.tab),
+                    };
                     match &waiting.task {
                         Some(id) => core.task_stands(id, stand),
                         None => core.agent_stands(&waiting, stand),
@@ -113,30 +132,33 @@ impl Core {
                 worktree: t.worktree.clone()?,
                 branch: t.branch.clone()?,
                 since: 0.0,
+                ahead: false,
             })
         });
         let agents = self.layout.tabs.iter().filter_map(|(tab, t)| {
             let own = t.own_tree.as_ref()?;
-            self.may_leave(tab).then(|| Waiting {
+            let known = t.agent.is_some() && t.pull_request.is_some();
+            (known || self.may_leave(tab)).then(|| Waiting {
                 task: None,
                 tab: tab.clone(),
                 repo: own.repo.clone(),
                 worktree: own.path.clone(),
                 branch: own.branch.clone(),
                 since: own.at,
+                ahead: false,
             })
         });
         tasks.chain(agents).collect()
     }
 
-    /// Keeps the open pull request of the agent in `tab` for its row in the sidebar.
+    /// Keeps the pull request of the agent in `tab` for its row in the sidebar.
     pub(super) fn note_pull_request(&mut self, tab: &str, stand: &Stand) {
         let Some(t) = self.layout.tabs.get_mut(tab) else {
             return;
         };
-        let open = stand.open().filter(|_| t.agent.is_some());
-        if t.pull_request != open {
-            t.pull_request = open;
+        let shown = stand.shown().filter(|_| t.agent.is_some());
+        if t.pull_request != shown {
+            t.pull_request = shown;
             self.changed();
         }
     }
@@ -160,7 +182,7 @@ impl Core {
 
     fn agent_stands(&mut self, agent: &Waiting, stand: Stand) {
         let tab = agent.tab.as_str();
-        if !self.may_leave(tab) || self.looked_at(tab) {
+        if agent.ahead || !self.may_leave(tab) || self.looked_at(tab) {
             return;
         }
         match stand {
@@ -236,31 +258,69 @@ impl Core {
             .is_some_and(|w| w.pinned)
     }
 
-    /// Whether closing `tab` cuts nothing off: no turn, question, draft, message or held call, and
-    /// no other terminal in the worktree of its agent.
+    /// Whether closing `tab` cuts nothing off.
     pub(super) fn may_close(&self, tab: &str) -> bool {
-        let Some(t) = self.layout.tabs.get(tab) else {
-            return true;
-        };
+        self.held_by(tab).is_none()
+    }
+
+    /// What closing `tab` would cut off: a turn, question, draft, message, held call or another
+    /// terminal in the worktree of its agent.
+    fn held_by(&self, tab: &str) -> Option<&'static str> {
+        let t = self.layout.tabs.get(tab)?;
         let worktree = t
             .own_tree
             .as_ref()
             .map(|own| own.path.as_str())
             .or_else(|| self.task_tab(tab)?.worktree.as_deref());
         if worktree.is_some_and(|w| self.others_in(w, tab)) {
-            return false;
+            return Some("another terminal is in its worktree");
         }
         let coming = self.held_events.iter().any(|(to, ..)| to == tab);
         if t.agent.is_some() && (coming || self.bus.has_messages(tab)) {
-            return false;
+            return Some("a message waits for it");
         }
-        let asks = |s: &str| matches!(s, "working" | "asking");
-        self.terms.get(tab).is_none_or(|term| {
-            !term.busy()
-                && Self::may_sleep(term)
-                && !self.holds_call(tab)
-                && !self.bus.pane(tab).is_some_and(|p| asks(&p.status))
-        })
+        let term = self.terms.get(tab)?;
+        let said = self.bus.pane(tab).map(|p| p.status).unwrap_or_default();
+        if self.holds_call(tab) || term.status == "asking" || said == "asking" {
+            return Some("it waits for your answer");
+        }
+        if term.busy() || said == "working" {
+            return Some("it is working");
+        }
+        if Self::has_text(term) {
+            return Some("unsent text is in its input");
+        }
+        (!Self::may_sleep(term)).then_some("something is still being typed into it")
+    }
+
+    /// Why an agent stays although its pull request is over, as the window shows it.
+    pub(super) fn stays(&self, tab: &str) -> Option<&'static str> {
+        self.watch.stays.get(tab).copied()
+    }
+
+    /// Looks again why agents whose pull request is over are still there.
+    pub(super) fn watch_stays(&mut self) {
+        let over =
+            |t: &crate::model::Tab| t.pull_request.as_ref().is_some_and(|p| p.over.is_some());
+        let tabs = self.layout.tabs.iter().filter(|(_, t)| over(t));
+        let stays: HashMap<String, &'static str> = tabs
+            .filter_map(|(tab, _)| Some((tab.clone(), self.why_it_stays(tab)?)))
+            .collect();
+        if stays != self.watch.stays {
+            self.watch.stays = stays;
+            self.state_dirty = true;
+        }
+    }
+
+    fn why_it_stays(&self, tab: &str) -> Option<&'static str> {
+        if self.is_pinned(tab) {
+            return Some("its workspace is pinned");
+        }
+        let ahead = self.watch.ahead.contains(tab);
+        let looked_at = self.task_tab(tab).is_none() && self.looked_at(tab);
+        self.held_by(tab)
+            .or(ahead.then_some("it has work that came after its pull request"))
+            .or(looked_at.then_some("you are looking at it"))
     }
 
     /// Whether a terminal other than `tab` is in `folder`.

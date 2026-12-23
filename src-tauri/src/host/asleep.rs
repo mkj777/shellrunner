@@ -39,9 +39,14 @@ impl Core {
         }
     }
 
+    /// Whether text of the user stands in the terminal's input.
+    pub(super) fn has_text(term: &Term) -> bool {
+        term.input.holds_text(bus::now(), term.screen.input_empty())
+    }
+
     /// Whether putting the terminal to sleep loses no input: no draft, queued prompt or handover.
     pub(super) fn may_sleep(term: &Term) -> bool {
-        !term.input.has_draft() && term.input.waiting().is_none() && term.handover.is_none()
+        !Self::has_text(term) && term.input.waiting().is_none() && term.handover.is_none()
     }
 
     /// Whether an agent can be put to sleep right now without losing anything.

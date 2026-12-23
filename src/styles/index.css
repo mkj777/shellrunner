@@ -83,11 +83,12 @@
   background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 4%, transparent) 35%, color-mix(in srgb, var(--accent) 17%, transparent) 72%, transparent);
 }
 
-/* Whole segments only; it ends inside a gap, so no sliver of the next one shows at fractional scaling. */
+/* Ten boxes of whole pixels, so all have one size; what is left over stays free at the end. */
 @utility runway {
-  width: calc(round(down, 100% + var(--spacing-segment-gap), var(--spacing-segment)) - var(--spacing-segment-gap) / 2);
+  display: grid;
+  grid-template-columns: repeat(10, round(down, (100% - 9 * var(--spacing-segment-gap)) / 10, 1px));
+  column-gap: var(--spacing-segment-gap);
   height: 4px;
-  mask: repeating-linear-gradient(90deg, #000 0 calc(var(--spacing-segment) - var(--spacing-segment-gap)), transparent 0 var(--spacing-segment));
 }
 
 @utility label-mono {
