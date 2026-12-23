@@ -4,7 +4,7 @@ import type { SettingsStatus } from "../../domain/settings";
 import type { DesktopStatus, SetupStatus } from "../../domain/types";
 import { call } from "../../infra/host";
 import { Button } from "../../ui/Button";
-import { SettingRow } from "../../ui/Parts";
+import { SectionLabel, SettingRow } from "../../ui/Parts";
 
 const failed = (e: unknown) => showError(String(e));
 
@@ -91,7 +91,8 @@ interface Props {
 }
 
 export const AgentSettings = ({ status, update, readSetup }: Props) => (
-  <div className="divide-y divide-line">
+  <div className="mt-4 divide-y divide-line">
+    <SectionLabel className="flex min-h-8 items-center">Agents</SectionLabel>
     <SetupRow status={status.setup} readSetup={readSetup} />
     <DesktopRow status={status.desktop} onChange={(desktop) => update({ desktop })} />
   </div>

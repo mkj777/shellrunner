@@ -5,7 +5,7 @@ import { Button } from "../../ui/Button";
 import { ProviderIcon } from "../../ui/brand/ProviderIcon";
 import { Select } from "../../ui/Select";
 import { Switch } from "../../ui/Switch";
-import { SettingRow } from "../../ui/Parts";
+import { SectionLabel, SettingRow } from "../../ui/Parts";
 import { TextField } from "../../ui/TextField";
 import { InfoMark } from "../../ui/Tooltip";
 
@@ -47,7 +47,7 @@ export function AccountSettings() {
       {host.accounts.length ? (
         <div className="divide-y divide-line">
           <div className={`${COLUMNS} min-h-8`}>
-            <span className="label-mono">Account</span>
+            <SectionLabel>Accounts</SectionLabel>
             <span className="label-mono text-center">Sidebar</span>
             <span className="flex items-center justify-center gap-1 whitespace-nowrap">
               <span className="label-mono">Takes over</span>
@@ -59,7 +59,10 @@ export function AccountSettings() {
           ))}
         </div>
       ) : (
-        <p className="m-0 text-ink-muted">No account yet.</p>
+        <>
+          <SectionLabel className="flex min-h-8 items-center">Accounts</SectionLabel>
+          <p className="m-0 pb-2 text-ink-muted">No account yet.</p>
+        </>
       )}
       <div className="flex justify-end border-t border-line py-2">
         <Button size="sm" onClick={() => openDialog({ kind: "account" })}>

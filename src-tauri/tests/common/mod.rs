@@ -71,7 +71,11 @@ impl Host {
     }
 
     fn command(&self) -> Command {
-        let mut cmd = Command::new(EXE);
+        self.command_of(EXE.as_ref())
+    }
+
+    fn command_of(&self, program: &std::path::Path) -> Command {
+        let mut cmd = Command::new(program);
         let path = std::env::var_os("PATH").unwrap_or_default();
         let mut paths = vec![self.bin()];
         paths.extend(std::env::split_paths(&path));
@@ -175,8 +179,33 @@ impl Host {
 
     /// Runs a command of the program, such as `status`, and returns what it printed.
     pub fn cli(&self, args: &[&str]) -> String {
-        let out = self.command().args(args).output().unwrap();
+        self.cli_of(EXE.as_ref(), args)
+    }
+
+    /// The same with another program, such as the one of an older version.
+    pub fn cli_of(&self, program: &std::path::Path, args: &[&str]) -> String {
+        let out = self.command_of(program).args(args).output().unwrap();
         String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    /// This program with the version 0.0.9 written into it instead of 0.0.0, addresses left alone.
+    pub fn other_version(&self) -> PathBuf {
+        let mut program = std::fs::read(EXE).unwrap();
+        let own = env!("CARGO_PKG_VERSION").as_bytes();
+        let found: Vec<usize> = program
+            .windows(own.len())
+            .enumerate()
+            .filter(|(_, part)| *part == own)
+            .map(|(at, _)| at)
+            .filter(|at| program[at - 1] != b'.' && program.get(at + own.len()) != Some(&b'.'))
+            .collect();
+        assert!(!found.is_empty());
+        for at in found {
+            program[at + own.len() - 1] = b'9';
+        }
+        let path = self.root.join("other-version.exe");
+        std::fs::write(&path, program).unwrap();
+        path
     }
 
     /// Runs the agent helper (hook or MCP server) as a pane would.
