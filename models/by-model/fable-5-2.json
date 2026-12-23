@@ -21,6 +21,7 @@
   "plans": [
     "max",
     "ultra",
+    "team-premium",
     "enterprise"
   ],
   "needs": "Claude Max or Ultra",

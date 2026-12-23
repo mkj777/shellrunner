@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, readdirSync, mkdirSync, rmSync, writeFileSync, realpathSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, mkdirSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { join } from "node:path";
 import { App, Computer, EXE } from "./app";
@@ -586,7 +586,10 @@ test("the model overview names a model per task, and a change of one's own can b
   await page().getByRole("button", { name: "Settings" }).click();
   await settingsTab("Models");
   const review = dialog().locator('[data-model-row="review"]');
-  await expect(review).toContainText("Opus 5.6");
+  const catalog = JSON.parse(readFileSync("models/catalog.json", "utf8"));
+  const picks: { model: string }[] = catalog.tasks.find((t: { id: string }) => t.id === "review").picks;
+  const names: string[] = picks.map((p) => catalog.models.find((m: { id: string }) => m.id === p.model).name);
+  await expect(review).toContainText(new RegExp(names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")));
   await review.getByRole("button", { name: "Review" }).click();
   await review.getByRole("button", { name: "Change for me" }).click();
   await review.getByLabel("Note").fill("Mine");

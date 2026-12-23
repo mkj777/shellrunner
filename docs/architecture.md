@@ -298,7 +298,8 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
     future, a wrong reference, a name with more than words in it or hidden characters; what is refused or older than the known one
     changes nothing. The last good state is kept in `models.json` in the data folder, and the shipped one counts if it is newer.
     After 60 days a state is called old. `SHELLRUNNER_MODELS_URL` names another address; an isolated host asks nobody without it.
-  - **What runs here:** Codex' `models_cache.json` and `agy models` say it with the efforts of the account; for Claude the plan does.
+  - **What runs here:** Codex' `models_cache.json` and `agy models` say it with the efforts of the account; for Claude the plan does,
+    with Team Premium told apart from Team Standard by the tier in the login. The plan alone never takes away a model the user chose.
     An effort an account lacks is lowered to the next one it has. `has_room` decides what agents are told, so order, reserve and
     limits stay as they are.
   - **For agents:** at `tools/list` the helper asks `models.brief` and puts the line behind the description of `model` in

@@ -249,7 +249,7 @@ fn nearest(wanted: &str, have: &[String]) -> String {
     let below = known.iter().rev().find(|e| rank(e) <= rank(wanted));
     below
         .or(known.first())
-        .map_or(wanted.into(), |e| e.to_string())
+        .map_or_else(String::new, |e| e.to_string())
 }
 
 /// What can be recommended for a task, resolved for the accounts here.
@@ -288,7 +288,7 @@ impl Catalog {
     }
 
     /// The efforts a model has on an account, or why it does not run there.
-    fn runs(&self, m: &Model, here: &Here) -> Result<Vec<String>, String> {
+    fn runs(&self, m: &Model, here: &Here, any_plan: bool) -> Result<Vec<String>, String> {
         if !here.installed {
             return Err(format!(
                 "{} is not installed",
@@ -309,6 +309,7 @@ impl Catalog {
         }
         match (&m.plans, &here.plan) {
             (None, _) => Ok(m.efforts.clone()),
+            _ if any_plan => Ok(m.efforts.clone()),
             (Some(plans), Some(plan)) if plans.contains(plan) => Ok(m.efforts.clone()),
             _ => Err(needs()),
         }
@@ -329,8 +330,11 @@ impl Catalog {
         };
         let mut why = None;
         let mut efforts: Option<Vec<String>> = None;
-        for account in here.iter().filter(|a| a.kind == m.provider) {
-            match self.runs(m, account) {
+        let of_kind = || here.iter().filter(|a| a.kind == m.provider);
+        // A plan may still have the model, with usage credits say: the user's own pick stays.
+        let any_plan = own && !of_kind().any(|a| self.runs(m, a, false).is_ok());
+        for account in of_kind() {
+            match self.runs(m, account, any_plan) {
                 Ok(has) => {
                     choice.accounts.push(account.name.clone());
                     if account.room {
@@ -807,6 +811,29 @@ mod tests {
         let silent = brief(&[account("Antigravity", "antigravity", None, None)]);
         assert!(!silent.contains("gemini"), "nothing is known yet: {silent}");
         assert_eq!(brief(&[]), "");
+    }
+
+    #[test]
+    fn a_plan_does_not_take_away_what_the_user_chose() {
+        let c = shipped();
+        let pro = account("Work", "claude", Some("pro"), None);
+        let premium = account("Team", "claude", Some("team-premium"), None);
+        let mine = BTreeMap::from([("build".to_string(), own("fable-5-2", "high"))]);
+        let brief = c.brief(&mine, std::slice::from_ref(&pro), today());
+        assert!(brief.contains("fable high: features"), "{brief}");
+        let brief = c.brief(&mine, &[pro, premium], today());
+        assert!(
+            brief.contains("fable high (account \"Team\"): features"),
+            "{brief}"
+        );
+    }
+
+    #[test]
+    fn a_model_listed_without_efforts_is_suggested_without_one() {
+        let list: &[(&str, &[&str])] = &[("gemini-helium", &[])];
+        let here = [account("Google", "antigravity", None, Some(list))];
+        let brief = shipped().brief(&BTreeMap::new(), &here, today());
+        assert!(brief.contains("antigravity gemini-helium: "), "{brief}");
     }
 
     #[test]

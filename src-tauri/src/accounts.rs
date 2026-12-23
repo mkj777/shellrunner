@@ -107,6 +107,7 @@ fn keychain(_: &Path, _: bool) -> Option<String> {
 #[derive(Clone, Default)]
 struct Login {
     subscription: Option<String>,
+    tier: Option<String>,
     owner: Option<String>,
 }
 
@@ -130,6 +131,9 @@ fn read_login(config_dir: &Path) -> Result<(Value, Login), String> {
     let credentials = read_credentials(config_dir)?;
     let login = Login {
         subscription: credentials["claudeAiOauth"]["subscriptionType"]
+            .as_str()
+            .map(str::to_owned),
+        tier: credentials["claudeAiOauth"]["rateLimitTier"]
             .as_str()
             .map(str::to_owned),
         owner: owner_of(&credentials),
@@ -157,6 +161,15 @@ fn login(config_dir: &Path) -> Login {
         }
     }
     read_login(config_dir).map(|l| l.1).unwrap_or_default()
+}
+
+/// The plan of an account as the model overview names it: the two Team seats differ only in tier.
+pub(crate) fn plan(config_dir: &Path) -> Option<String> {
+    let login = login(config_dir);
+    match (login.subscription.as_deref(), login.tier.as_deref()) {
+        (Some("team"), Some("default_claude_max_5x")) => Some("team-premium".into()),
+        _ => login.subscription,
+    }
 }
 
 pub(crate) fn is_config_dir(name: &str) -> bool {

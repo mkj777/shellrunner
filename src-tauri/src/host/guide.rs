@@ -200,7 +200,7 @@ impl Core {
             name: self.settings.name_of(&a.id),
             kind: a.kind,
             plan: match a.kind {
-                "claude" => a.subscription.clone(),
+                "claude" => crate::accounts::plan(&a.config_dir),
                 _ => self
                     .usage
                     .by_account

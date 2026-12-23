@@ -10,6 +10,7 @@
   "usage": "An image uses 3 to 5 times as much of the limit as a turn without one.",
   "price": null,
   "plans": [
+    "go",
     "plus",
     "pro",
     "prolite",
@@ -18,7 +19,7 @@
     "enterprise",
     "edu"
   ],
-  "needs": "ChatGPT Plus",
+  "needs": "ChatGPT Go",
   "sources": [
     "aa-images",
     "codex-plans"
