@@ -482,8 +482,11 @@ impl Core {
             return Some("its workspace is pinned");
         }
         let ahead = self.watch.ahead.contains(tab);
-        let looked_at = self.task_tab(tab).is_none() && self.looked_at(tab);
+        let task = self.task_tab(tab);
+        let open = task.is_some_and(Task::open);
+        let looked_at = task.is_none() && self.looked_at(tab);
         self.held_by(tab)
+            .or(open.then_some("its task is not handed in yet"))
             .or(ahead.then_some("it has work that came after its pull request"))
             .or(looked_at.then_some("you are looking at it"))
     }
@@ -667,6 +670,18 @@ mod tests {
         }
         let task = &stage.core.tasks.list[0];
         assert!(task.open() && !task.waits && task.pull_request.is_none());
+        stage.core.terms.get_mut(&tab).unwrap().status = "idle".into();
+        let pane = PaneState {
+            pane: tab.clone(),
+            status: "idle".into(),
+            ..PaneState::default()
+        };
+        stage.core.bus.save_pane(&pane).unwrap();
+        stage.core.watch_stays();
+        assert_eq!(
+            stage.core.stays(&tab),
+            Some("its task is not handed in yet")
+        );
     }
 
     #[test]
