@@ -640,7 +640,9 @@ The review, the fixer and their rules are in [mkj777/claude-review](https://gith
 shared by several repositories. `.github/workflows/claude-review.yml` calls them from there and says
 when a review starts: once, when a pull request is marked ready for review or opened as ready, and
 again only with the label `review-again`. A review only comments. If it finds something, one fixer
-corrects it, and its changes are tested before they are pushed. Nothing merges: the user merges.
+corrects it, and its changes are tested before they are pushed. With the label `auto-merge`, which only
+the user sets, the pull request is then merged once every check of its last commit is green; it is not
+if a finding is left, the fixer changed more than asked or the review failed. Without it the user merges.
 
 What this repository adds is in the same file: the fixer's changes are tested on Windows, where most
 integration tests run, with `scripts/check.sh`, with changes in `src-tauri/` also with all Rust tests
