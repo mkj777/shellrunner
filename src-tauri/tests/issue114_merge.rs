@@ -187,6 +187,12 @@ async fn an_agent_of_start_agent_closes_with_its_merge_but_never_while_it_is_nee
     assert!(state(&mut c).await["tabs"].get(&tab).is_some());
     assert!(worktree.is_dir());
 
+    on_github(&h, "OPEN", &head);
+    until(&mut c, "it is open again", |s| {
+        let shown = row(s, &tab);
+        shown["number"] == 7 && shown["over"].is_null()
+    })
+    .await;
     type_line(&mut c, &tab, "work on").await;
     let draft = json!({"tab": tab, "data": "not sent yet", "user": true});
     c.request("term.input", draft).await.unwrap();
@@ -195,13 +201,18 @@ async fn an_agent_of_start_agent_closes_with_its_merge_but_never_while_it_is_nee
     let seen = text(&mut c, &tab).await;
     let session = seen.split("READY ").nth(1).unwrap();
     let session: String = session.chars().take(36).collect();
+    let pane = h.data().join(format!("bus-dev/panes/{tab}.json"));
+    let pane: Value = serde_json::from_slice(&std::fs::read(pane).unwrap()).unwrap();
+    let transcript = pane["transcript"].as_str().unwrap();
+    let start = json!({"type": "user", "cwd": worktree}).to_string() + "\n";
+    std::fs::write(transcript, start).unwrap();
     let below = json!({"hook_event_name": "Stop", "session_id": session,
         "cwd": worktree.join("sub")});
     h.helper(&["hook"], &tab, &below.to_string());
     tokio::time::sleep(Duration::from_secs(14)).await;
     assert!(state(&mut c).await["tabs"].get(&tab).is_some());
 
-    type_line(&mut c, &tab, "").await;
+    on_github(&h, "MERGED", &head);
     closed(&mut c, &tab).await;
     gone(&worktree).await;
     let t = task_until(&mut c, "apart", "on the list", |t| t["closed"] == true).await;
@@ -324,7 +335,7 @@ fn row(s: &Value, tab: &str) -> Value {
         .map_or(Value::Null, |w| w["pullRequest"].clone())
 }
 
-/// Opens a sleeping agent, stops a turn in it and leaves its input empty again after a few keys.
+/// Opens a sleeping agent, stops a turn in it and types a few keys that it deletes again.
 async fn looked_into(c: &mut Client, tab: &str) {
     c.request("term.attach", json!({"tab": tab})).await.unwrap();
     idle(c, tab).await;
@@ -342,7 +353,7 @@ async fn looked_into(c: &mut Client, tab: &str) {
 }
 
 #[tokio::test]
-async fn an_agent_the_user_looked_into_after_handing_in_still_goes_with_the_merge() {
+async fn an_agent_the_user_looked_into_goes_with_the_merge_also_with_text_in_its_input() {
     let (h, mut c, repo) = quick().await;
     let (_, mine) = workspace(&h, &mut c).await;
     let (tab, worktree) = handed_in(&h, &mut c, "Snooze", &repo).await;
@@ -353,12 +364,6 @@ async fn an_agent_the_user_looked_into_after_handing_in_still_goes_with_the_merg
     let head = git(&worktree, &["rev-parse", "HEAD"]);
     squash(&h);
     on_github(&h, "MERGED", &head);
-    let stays = json!({"number": 7, "url": URL, "draft": false, "over": "merged",
-        "stays": "unsent text is in its input"});
-    until(&mut c, "the row says why", |s| row(s, &tab) == stays).await;
-    c.request("term.input", text("\u{7f}\u{7f}\u{7f}\u{7f}"))
-        .await
-        .unwrap();
     closed(&mut c, &tab).await;
     gone(&worktree).await;
 }
