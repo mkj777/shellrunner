@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::github;
-use super::pull_requests::RESTED;
+use super::pull_requests::{RESTED, SELDOM};
 use super::{Core, Msg};
 use crate::bus;
 use crate::worktree::Stays;
@@ -130,7 +130,7 @@ impl Core {
     }
 
     fn retired(&mut self, id: &str, kept: Result<(), Stays>) {
-        let again = bus::now() + crate::paths::pull_request_secs();
+        let again = bus::now() + crate::paths::pull_request_secs() * SELDOM;
         self.tasks.tidy_at.insert(id.to_string(), again);
         let Some(t) = self.task_mut(id) else { return };
         let why = match kept {

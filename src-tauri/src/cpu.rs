@@ -254,7 +254,7 @@ mod system {
     }
 
     /// Whether a process is the child of the other one, by when they started.
-    fn follows() -> impl Fn(u32, u32) -> bool {
+    pub(super) fn follows() -> impl Fn(u32, u32) -> bool {
         let known = RefCell::new(HashMap::new());
         let since = move |pid| {
             *known
@@ -569,7 +569,7 @@ mod tests {
         let ids = [shells[0].id(), shells[1].id()];
         let below = || {
             let procs = crate::bus::processes();
-            let all = members(&procs, &[ids[0]], |_| false, |_, _| true);
+            let all = members(&procs, &[ids[0]], |_| false, super::system::follows());
             all.into_iter()
                 .filter(|pid| *pid != ids[0])
                 .collect::<Vec<_>>()

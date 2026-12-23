@@ -1,34 +1,53 @@
 //! Agents whose work is in a pull request: they sleep while it is open, and once it is merged or
-//! closed their workspace closes. GitHub is asked only for agents that wait for that.
+//! closed their workspace closes. GitHub is asked about all of them in one question, often only
+//! while an answer may change what the sidebar shows.
 
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
-use super::github::{self, Stand};
+use super::github::{self, Branch, Quota, Stand, Trouble};
 use super::tasks::{text, Outcome, Task, DONE, TITLE};
 use super::{Core, Msg};
 use crate::bus;
+use crate::model::PullRequest;
 
 /// Seconds an agent that handed in is idle before it sleeps, so that no message on its way is lost.
 pub(super) const RESTED: f64 = 10.0;
 /// The same for an agent of `start_agent`, which hands nothing in: it may still wait for its checks.
 const RESTED_LONG: f64 = 1800.0;
-/// How many times longer the next question waits after GitHub could not be asked.
-const AFTER_TROUBLE: f64 = 5.0;
+/// How many times longer the next question waits if no agent is about to need the answer.
+pub(super) const SELDOM: f64 = 12.0;
+/// The same at most, after GitHub could not be asked several times.
+const AFTER_TROUBLE: f64 = 60.0;
+/// Seconds an agent may be done with its turn and still have a new pull request.
+const JUST_WORKED: f64 = 60.0;
 
 #[derive(Default)]
 pub(super) struct Watch {
     /// When GitHub is asked next.
     at: f64,
+    /// When it is asked also if nobody is about to need the answer.
+    seldom_at: f64,
     asking: bool,
+    /// How often in a row GitHub could not be asked.
+    failed: i32,
+    covered: HashMap<String, Covered>,
     /// Agents that went on after the merge: their pull request does not have all of their work.
     ahead: HashSet<String>,
     /// Why agents whose pull request is over are still there, by terminal.
     stays: HashMap<String, &'static str>,
 }
 
-/// An agent that waits for its pull request.
+/// Which heads of pull requests have all the work of an agent, as finding out starts git.
+#[derive(Default, Clone)]
+struct Covered {
+    at: f64,
+    heads: HashMap<String, bool>,
+}
+
+/// An agent whose branch has a pull request or may get one.
 struct Waiting {
     /// The task, or the terminal of an agent without one.
     task: Option<String>,
@@ -38,15 +57,29 @@ struct Waiting {
     branch: String,
     /// When an agent without a task started.
     since: f64,
+    /// Whether the answer may put the agent to sleep or close it, and is not only shown.
+    decides: bool,
+    /// Whether a pull request of it is known.
+    known: bool,
+    /// Whether the answer is wanted as soon as possible.
+    soon: bool,
+    covered: Covered,
     /// It has work that came after its pull request was over.
     ahead: bool,
 }
 
+/// What a round of questions came to.
+struct Round {
+    answers: Vec<(Waiting, Stand)>,
+    quota: Option<Quota>,
+    /// Why there is no answer at all.
+    trouble: Option<Trouble>,
+}
+
 impl Waiting {
-    /// What became of the pull request, leaving in `branch` the one that was asked about.
-    fn ask(&mut self) -> Result<Stand, github::Trouble> {
+    /// Its project, leaving in `branch` the one that is asked about.
+    fn place(&mut self) -> Branch {
         let here = Path::new(&self.worktree).is_dir();
-        let folder = if here { &self.worktree } else { &self.repo };
         // Without a task nothing holds an agent to the branch it started on.
         let current = match (&self.task, here) {
             (None, true) => crate::worktree::current_branch(&self.worktree),
@@ -55,16 +88,28 @@ impl Waiting {
         if let Some(current) = current {
             self.branch = current;
         }
-        let project = super::rights::project_of(&self.repo);
+        (super::rights::project_of(&self.repo), self.branch.clone())
+    }
+
+    /// What became of its pull requests in `list`.
+    fn judge(&mut self, list: Vec<Value>, keep: f64) -> Stand {
+        let now = bus::now();
+        let mut covered = std::mem::take(&mut self.covered);
+        if now - covered.at >= keep {
+            covered = Covered {
+                at: now,
+                ..Covered::default()
+            };
+        }
+        let covered = RefCell::new(covered);
         let (stand, ahead) = github::stand(
-            &project,
-            folder,
-            &self.branch,
+            list,
             |pr| self.task.is_some() || self.was_open_at_start(pr),
-            |pr| self.task.is_some() || self.is_covered_by(pr),
-        )?;
+            |pr| self.task.is_some() || self.is_covered_by(pr, &covered),
+        );
+        self.covered = covered.into_inner();
         self.ahead = ahead;
-        Ok(stand)
+        stand
     }
 
     /// Whether a pull request that is over was still open when the agent started: a branch name
@@ -74,17 +119,92 @@ impl Waiting {
         closed.is_none_or(|at| at >= self.since.floor())
     }
 
-    /// Whether a pull request has all the agent's work: it can go on after a merge.
-    fn is_covered_by(&self, pr: &Value) -> bool {
-        pr["headRefOid"].as_str().is_some_and(|head| {
-            crate::worktree::is_covered(&self.repo, &self.worktree, &self.branch, head)
-        })
+    /// Whether a pull request has all the agent's work: it can go on after a merge. An agent is
+    /// never closed on a remembered answer.
+    fn is_covered_by(&self, pr: &Value, known: &RefCell<Covered>) -> bool {
+        let Some(head) = pr["headRefOid"].as_str() else {
+            return false;
+        };
+        let before = known.borrow().heads.get(head).copied();
+        if let Some(before) = before.filter(|covered| !covered || !self.decides) {
+            return before;
+        }
+        let covered = crate::worktree::is_covered(&self.repo, &self.worktree, &self.branch, head);
+        known.borrow_mut().heads.insert(head.to_string(), covered);
+        covered
+    }
+}
+
+/// Asks about all agents at once. A project that is not on github.com has to be asked about branch
+/// by branch, so that is done only if `all` is set and for agents that rest or have a pull request.
+fn ask(waiting: Vec<Waiting>, all: bool, keep: f64) -> Round {
+    let mut together = Vec::new();
+    let mut alone = Vec::new();
+    for mut w in waiting {
+        let place = w.place();
+        match github::repository(&place.0) {
+            Some(_) => together.push((w, place)),
+            None if all && (w.decides || w.known) => alone.push((w, place)),
+            None => {}
+        }
+    }
+    let mut round = Round {
+        answers: Vec::new(),
+        quota: None,
+        trouble: None,
+    };
+    let branches: BTreeSet<Branch> = together.iter().map(|(_, place)| place.clone()).collect();
+    if !branches.is_empty() {
+        let branches: Vec<Branch> = branches.into_iter().collect();
+        match github::pull_requests_of(&branches) {
+            Ok((lists, quota)) => {
+                round.quota = quota;
+                for (mut w, place) in together {
+                    if let Some(list) = lists.get(&place) {
+                        let stand = w.judge(list.clone(), keep);
+                        round.answers.push((w, stand));
+                    }
+                }
+            }
+            Err(trouble) => round.trouble = Some(trouble),
+        }
+    }
+    for (mut w, (project, branch)) in alone {
+        let here = Path::new(&w.worktree).is_dir();
+        let folder = if here { &w.worktree } else { &w.repo };
+        if let Ok(list) = github::pull_requests(&project, folder, &branch) {
+            let stand = w.judge(list, keep);
+            round.answers.push((w, stand));
+        }
+    }
+    round
+}
+
+/// Seconds until the next question, which grow as the quota runs out: the agents need it too.
+fn pause(quota: Option<Quota>, every: f64, now: f64) -> f64 {
+    let Some(quota) = quota.filter(|q| q.limit > 0.0) else {
+        return every;
+    };
+    let until_full = (quota.resets - now).max(every);
+    match quota.left / quota.limit {
+        left if left >= 0.25 => every,
+        left if left >= 0.1 => (every * 6.0).min(until_full),
+        left if left >= 0.02 => (every * 30.0).min(until_full),
+        _ => until_full,
+    }
+}
+
+/// Seconds until GitHub is asked again after it could not be asked `failed` times in a row.
+fn retry(trouble: &Trouble, failed: i32, every: f64) -> f64 {
+    match trouble.lasting {
+        true => every * AFTER_TROUBLE,
+        false => every * 2f64.powi(failed.min(10)).min(AFTER_TROUBLE),
     }
 }
 
 impl Core {
-    /// Asks what became of the pull requests agents wait for. Says nothing if GitHub does not
-    /// answer, and then asks less often.
+    /// Asks what became of the pull requests of agents. Says nothing if GitHub does not answer, and
+    /// then asks less often.
     pub(super) fn watch_pull_requests(&mut self, now: f64) {
         if self.watch.asking || now < self.watch.at {
             return;
@@ -92,63 +212,108 @@ impl Core {
         let every = crate::paths::pull_request_secs();
         self.watch.at = now + every;
         let waiting = self.waiting();
-        if waiting.is_empty() {
+        let all = now >= self.watch.seldom_at;
+        if waiting.is_empty() || !all && !waiting.iter().any(|w| w.soon) {
             return;
+        }
+        if all {
+            self.watch.seldom_at = now + every * SELDOM;
         }
         self.watch.asking = true;
         let tx = self.tx.clone();
         self.runtime.spawn_blocking(move || {
-            let answers: Vec<(Waiting, Stand)> = waiting
-                .into_iter()
-                .filter_map(|mut w| w.ask().ok().map(|stand| (w, stand)))
-                .collect();
+            let round = ask(waiting, all, every * SELDOM);
             let _ = tx.send(Msg::Run(Box::new(move |core| {
-                core.watch.asking = false;
-                if answers.is_empty() {
-                    core.watch.at = bus::now() + every * AFTER_TROUBLE;
-                }
-                for (waiting, stand) in answers {
-                    core.note_pull_request(&waiting.tab, &stand);
-                    match waiting.ahead {
-                        true => core.watch.ahead.insert(waiting.tab.clone()),
-                        false => core.watch.ahead.remove(&waiting.tab),
-                    };
-                    match &waiting.task {
-                        Some(id) => core.task_stands(id, stand),
-                        None => core.agent_stands(&waiting, stand),
-                    }
-                }
+                core.pull_requests_stand(round, now)
             })));
         });
     }
 
+    /// Takes the answers to the question asked at `asked`.
+    fn pull_requests_stand(&mut self, round: Round, asked: f64) {
+        let every = crate::paths::pull_request_secs();
+        self.watch.asking = false;
+        self.watch.failed = match round.trouble {
+            Some(_) => self.watch.failed.saturating_add(1),
+            None => 0,
+        };
+        self.watch.at = match &round.trouble {
+            Some(trouble) => bus::now() + retry(trouble, self.watch.failed, every),
+            None => asked + pause(round.quota, every, asked),
+        };
+        for (mut waiting, stand) in round.answers {
+            self.note_pull_request(&waiting.tab, &stand);
+            let covered = std::mem::take(&mut waiting.covered);
+            if !covered.heads.is_empty() {
+                self.watch.covered.insert(waiting.tab.clone(), covered);
+            }
+            match waiting.ahead {
+                true => self.watch.ahead.insert(waiting.tab.clone()),
+                false => self.watch.ahead.remove(&waiting.tab),
+            };
+            if !waiting.decides {
+                continue;
+            }
+            match &waiting.task {
+                Some(id) => self.task_stands(id, stand),
+                None => self.agent_stands(&waiting, stand),
+            }
+        }
+        let tabs = &self.layout.tabs;
+        self.watch.covered.retain(|tab, _| tabs.contains_key(tab));
+    }
+
     fn waiting(&self) -> Vec<Waiting> {
-        let tasks = self.tasks.list.iter().filter(|t| t.waits_for_merge());
+        let runs = |tab: &str| self.layout.tabs.get(tab).is_some_and(|t| t.agent.is_some());
+        let tasks = self.tasks.list.iter().filter(|t| t.helping.is_none());
         let tasks = tasks.filter_map(|t| {
+            let tab = t.agent.clone()?;
+            let decides = t.waits_for_merge();
+            (decides || !t.closed && runs(&tab)).then_some(())?;
             Some(Waiting {
                 task: Some(t.id.clone()),
-                tab: t.agent.clone()?,
                 repo: t.folder.clone(),
                 worktree: t.worktree.clone()?,
                 branch: t.branch.clone()?,
                 since: 0.0,
+                decides,
+                known: self.shown(&tab).is_some(),
+                soon: decides || self.may_change_soon(&tab),
+                covered: Covered::default(),
                 ahead: false,
+                tab,
             })
         });
         let agents = self.layout.tabs.iter().filter_map(|(tab, t)| {
-            let own = t.own_tree.as_ref()?;
-            let known = t.agent.is_some() && t.pull_request.is_some();
-            (known || self.may_leave(tab)).then(|| Waiting {
+            let own = t.own_tree.as_ref().filter(|_| t.agent.is_some())?;
+            Some(Waiting {
                 task: None,
                 tab: tab.clone(),
                 repo: own.repo.clone(),
                 worktree: own.path.clone(),
                 branch: own.branch.clone(),
                 since: own.at,
+                decides: self.may_leave(tab),
+                known: t.pull_request.is_some(),
+                soon: self.may_change_soon(tab),
+                covered: self.watch.covered.get(tab).cloned().unwrap_or_default(),
                 ahead: false,
             })
         });
         tasks.chain(agents).collect()
+    }
+
+    fn shown(&self, tab: &str) -> Option<&PullRequest> {
+        self.layout.tabs.get(tab)?.pull_request.as_ref()
+    }
+
+    /// Whether the pull request of the agent in `tab` may look different any moment: it is open, or
+    /// the agent works or just did and may have opened one.
+    fn may_change_soon(&self, tab: &str) -> bool {
+        let open = self.shown(tab).is_some_and(|pr| pr.over.is_none());
+        let works = self.terms.get(tab).is_some_and(|t| t.busy())
+            || self.bus.pane(tab).is_some_and(|p| p.status == "working");
+        open || works || !self.rested(tab, JUST_WORKED)
     }
 
     /// Keeps the pull request of the agent in `tab` for its row in the sidebar.
@@ -317,8 +482,11 @@ impl Core {
             return Some("its workspace is pinned");
         }
         let ahead = self.watch.ahead.contains(tab);
-        let looked_at = self.task_tab(tab).is_none() && self.looked_at(tab);
+        let task = self.task_tab(tab);
+        let open = task.is_some_and(Task::open);
+        let looked_at = task.is_none() && self.looked_at(tab);
         self.held_by(tab)
+            .or(open.then_some("its task is not handed in yet"))
             .or(ahead.then_some("it has work that came after its pull request"))
             .or(looked_at.then_some("you are looking at it"))
     }
@@ -347,5 +515,211 @@ impl Core {
                 .clients
                 .values()
                 .any(|c| c.chat.as_ref().is_some_and(|chat| chat.tab == tab))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bus::PaneState;
+    use crate::host::Term;
+    use crate::model::{Agent, OwnTree, Tab};
+    use serde_json::json;
+
+    struct Stage {
+        core: Core,
+        root: std::path::PathBuf,
+        _messages: std::sync::mpsc::Receiver<Msg>,
+        _runtime: tokio::runtime::Runtime,
+    }
+
+    impl Drop for Stage {
+        fn drop(&mut self) {
+            crate::paths::TEST_ROOT.set(None);
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    impl Stage {
+        fn new() -> Stage {
+            let root = std::env::temp_dir().join(format!("sr-pulls-{}", bus::unique()));
+            crate::paths::TEST_ROOT.set(Some(root.clone()));
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap();
+            let (tx, _messages) = std::sync::mpsc::channel();
+            let core = Core::new(tx, runtime.handle().clone());
+            Stage {
+                core,
+                root,
+                _messages,
+                _runtime: runtime,
+            }
+        }
+
+        /// An agent of `start_agent` with a worktree, in `status` for `secs` seconds.
+        fn agent(&mut self, status: &str, secs: f64) -> String {
+            let own_tree = OwnTree {
+                repo: "repo".into(),
+                path: self.root.join("tree").to_string_lossy().into_owned(),
+                branch: "fix".into(),
+                at: 0.0,
+            };
+            let tab = Tab {
+                agent: Some(Agent::default()),
+                own_tree: Some(own_tree),
+                ..Tab::default()
+            };
+            let (_, tab) = self.core.layout.create_workspace(tab, ".claude");
+            let mut term = Term::new();
+            term.status = status.into();
+            term.status_at = bus::now() - secs;
+            self.core.terms.insert(tab.clone(), term);
+            let pane = PaneState {
+                pane: tab.clone(),
+                status: status.into(),
+                at: bus::now() - secs,
+                ..PaneState::default()
+            };
+            self.core.bus.save_pane(&pane).unwrap();
+            tab
+        }
+
+        fn soon(&self) -> Vec<bool> {
+            self.core.waiting().iter().map(|w| w.soon).collect()
+        }
+
+        /// Hands the host the answer that every agent's pull request stands at `stand`.
+        fn answer(&mut self, stand: &Stand) {
+            let waiting = self.core.waiting().into_iter();
+            let round = Round {
+                answers: waiting.map(|w| (w, stand.clone())).collect(),
+                quota: None,
+                trouble: None,
+            };
+            self.core.pull_requests_stand(round, bus::now());
+        }
+    }
+
+    fn shown(over: Option<&str>) -> Option<PullRequest> {
+        Some(PullRequest {
+            number: 7,
+            url: "u".into(),
+            draft: over.is_none(),
+            over: over.map(Into::into),
+        })
+    }
+
+    fn draft() -> Stand {
+        Stand::Open {
+            pr: json!({"number": 7, "url": "u"}),
+            draft: true,
+        }
+    }
+
+    fn merged() -> Stand {
+        Stand::Over {
+            pr: json!({"number": 7, "url": "u"}),
+            merged: true,
+        }
+    }
+
+    #[test]
+    fn a_working_agent_shows_its_pull_request_and_is_neither_closed_nor_put_to_sleep() {
+        let mut stage = Stage::new();
+        let tab = stage.agent("working", 7200.0);
+        assert!(!stage.core.waiting()[0].decides);
+        for (stand, over) in [(draft(), None), (merged(), Some("merged"))] {
+            stage.answer(&stand);
+            assert_eq!(stage.core.layout.tabs[&tab].pull_request, shown(over));
+            assert!(stage.core.terms.contains_key(&tab));
+        }
+        assert!(stage.core.tasks.list.is_empty());
+    }
+
+    #[test]
+    fn a_resting_agent_closes_once_its_pull_request_is_merged() {
+        let mut stage = Stage::new();
+        let tab = stage.agent("idle", 7200.0);
+        stage.answer(&draft());
+        assert!(stage.core.layout.tabs.contains_key(&tab));
+        stage.answer(&merged());
+        assert!(!stage.core.layout.tabs.contains_key(&tab));
+        assert_eq!(stage.core.tasks.list.len(), 1);
+    }
+
+    #[test]
+    fn an_open_task_shows_its_pull_request_and_stays_open() {
+        let mut stage = Stage::new();
+        let tab = stage.agent("working", 0.0);
+        let own = stage.core.layout.tabs.get_mut(&tab).unwrap();
+        let tree = own.own_tree.take().unwrap();
+        stage.core.tasks.list.push(Task {
+            id: "T1".into(),
+            state: super::super::tasks::WORKING.into(),
+            agent: Some(tab.clone()),
+            folder: tree.repo,
+            worktree: Some(tree.path),
+            branch: Some(tree.branch),
+            ..Task::default()
+        });
+        assert_eq!(stage.soon(), [true]);
+        for (stand, over) in [(draft(), None), (merged(), Some("merged"))] {
+            stage.answer(&stand);
+            assert_eq!(stage.core.layout.tabs[&tab].pull_request, shown(over));
+        }
+        let task = &stage.core.tasks.list[0];
+        assert!(task.open() && !task.waits && task.pull_request.is_none());
+        stage.core.terms.get_mut(&tab).unwrap().status = "idle".into();
+        let pane = PaneState {
+            pane: tab.clone(),
+            status: "idle".into(),
+            ..PaneState::default()
+        };
+        stage.core.bus.save_pane(&pane).unwrap();
+        stage.core.watch_stays();
+        assert_eq!(
+            stage.core.stays(&tab),
+            Some("its task is not handed in yet")
+        );
+    }
+
+    #[test]
+    fn github_is_asked_often_only_while_something_may_change() {
+        let mut stage = Stage::new();
+        assert!(stage.soon().is_empty());
+        let tab = stage.agent("idle", 7200.0);
+        assert_eq!(stage.soon(), [false]);
+        for (over, soon) in [(None, true), (Some("merged"), false)] {
+            stage.core.layout.tabs.get_mut(&tab).unwrap().pull_request = shown(over);
+            assert_eq!(stage.soon(), [soon]);
+        }
+        stage.agent("idle", 20.0);
+        stage.agent("working", 7200.0);
+        assert_eq!(stage.soon().iter().filter(|soon| **soon).count(), 2);
+    }
+
+    #[test]
+    fn github_is_asked_less_often_when_the_quota_runs_out_or_it_does_not_answer() {
+        let left = |left: f64| {
+            let quota = Quota {
+                left,
+                limit: 5000.0,
+                resets: 2000.0,
+            };
+            pause(Some(quota), 10.0, 0.0)
+        };
+        assert_eq!(
+            [4000.0, 1000.0, 300.0, 50.0].map(left),
+            [10.0, 60.0, 300.0, 2000.0]
+        );
+        assert_eq!(pause(None, 10.0, 0.0), 10.0);
+        let trouble = |lasting| Trouble {
+            said: String::new(),
+            lasting,
+        };
+        let waits = [1, 2, 3, 9].map(|failed| retry(&trouble(false), failed, 10.0));
+        assert_eq!(waits, [20.0, 40.0, 80.0, 600.0]);
+        assert_eq!(retry(&trouble(true), 1, 10.0), 600.0);
     }
 }
