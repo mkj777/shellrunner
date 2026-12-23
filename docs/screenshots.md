@@ -46,6 +46,8 @@ export default function change(data) {
 - `answers`: answers of the host by method.
 - `shots`: one picture per entry. Its function gets the Playwright page and brings the window there; `null` leaves it as it opens.
 
+Your own sample data file should not be included in the commit.
+
 In the page, `window.__state({ accounts: [...] })` sends a changed part of `state` as the host does, and
 `window.__sent` holds what the app sent to the host.
 
