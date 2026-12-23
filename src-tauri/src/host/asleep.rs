@@ -127,7 +127,8 @@ impl Core {
             now - t.started < COMES_UP_WITHIN
                 && self.layout.tabs.get(tab).is_some_and(|l| l.agent.is_some())
         });
-        if coming && !self.is_up(tab) {
+        let starting = self.terms.get(tab).is_some_and(|t| t.starting);
+        if (coming || starting) && !self.is_up(tab) {
             self.held_events
                 .push((tab.to_string(), ev, now + COMES_UP_WITHIN));
         } else if self.terms.contains_key(tab) {
@@ -146,7 +147,8 @@ impl Core {
                 }
                 continue;
             }
-            if self.is_up(&tab) || now >= until {
+            let starting = self.terms.get(&tab).is_some_and(|t| t.starting);
+            if self.is_up(&tab) || !starting && now >= until {
                 self.message(&tab, &ev);
             } else {
                 self.held_events.push((tab, ev, until));

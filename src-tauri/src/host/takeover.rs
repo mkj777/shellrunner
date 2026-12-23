@@ -24,8 +24,9 @@ fn quoted(label: &str, text: Option<String>) -> String {
 pub(super) fn prompt(pane: &PaneState, from: &str, reason: &str) -> String {
     let transcript = pane.transcript.as_deref().unwrap_or("");
     let path = Path::new(transcript);
-    let first =
-        crate::chat::first_prompt(path).filter(|p| !p.starts_with("[shellrunner] New task"));
+    let first = crate::chat::first_prompt(path).filter(|p| {
+        !p.starts_with("[shellrunner] New task") || p.contains(super::providers::IN_FILE)
+    });
     let items = crate::chat::read(path);
     let last_of = |role: &str| {
         let last = items.iter().rev().find(|i| i.role == role);
@@ -116,6 +117,14 @@ mod tests {
         assert!(said.contains("began with: «Fix the login»"));
         assert!(said.contains("said was: «The test is red.»"));
         assert!(!said.contains("last request") && !said.contains("note for you"));
+    }
+
+    #[test]
+    fn a_task_in_a_file_is_named_again() {
+        let task = "[shellrunner] New task from Lead. It stands in the file /x.md: read it.";
+        assert!(told(&[codex("user", task)], None).contains("in the file /x.md"));
+        let task = "[shellrunner] New task from Lead.";
+        assert!(!told(&[codex("user", task)], None).contains("began with"));
     }
 
     #[test]

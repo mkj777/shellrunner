@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::time::Duration;
 
+use super::providers::{method_for, too_old};
 use super::tasks::{text, Asker, Outcome, Task, DONE, NEEDS_YOU, ON_ACCOUNT, STOPPED, WORKING};
 use super::{Core, Msg};
 use crate::bus;
@@ -208,10 +209,12 @@ impl Core {
         }
         let here = self.computer_name();
         let by = format!("{} on {here}", asker.by);
-        let answer = link.request(
-            "peer.task",
-            json!({"args": args, "from": asker.from, "by": by}),
-        );
+        let method = match method_for("peer.task", &args) {
+            Ok(method) => method,
+            Err(e) => return self.answer(client, request, Err(e)),
+        };
+        let asked = json!({"provider": args["provider"]});
+        let answer = link.request(method, json!({"args": args, "from": asker.from, "by": by}));
         let (tx, name) = (self.tx.clone(), self.member_name(&peer));
         self.runtime.spawn(async move {
             let result = tokio::time::timeout(ANSWER_WITHIN, answer)
@@ -219,7 +222,7 @@ impl Core {
                 .ok()
                 .and_then(Result::ok)
                 .unwrap_or_else(|| Err(format!("{name} did not answer")))
-                .map_err(|e| format!("{name}: {e}"))
+                .map_err(|e| format!("{name}: {}", too_old(e, &asked)))
                 .map(|said| match said.as_str() {
                     // Versions that know no account take one themselves and do not name it.
                     Some(s) if account && !s.contains(ON_ACCOUNT) => json!(format!(

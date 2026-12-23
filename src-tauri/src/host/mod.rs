@@ -15,6 +15,9 @@ mod handoff;
 mod inbox;
 mod others;
 mod peers;
+mod providers;
+#[cfg(test)]
+mod providers_flow;
 mod pull_requests;
 mod reconnect;
 pub(crate) use peers::system_name;
@@ -117,6 +120,8 @@ struct Term {
     status_at: f64,
     waiting: bool,
     started: f64,
+    /// Its Codex or Antigravity was started and its process is not found yet.
+    starting: bool,
     exit_at: Option<f64>,
     agent_ends_at: Option<f64>,
     resume: bool,
@@ -151,6 +156,7 @@ impl Term {
             status_at: 0.0,
             waiting: false,
             started: bus::now(),
+            starting: false,
             exit_at: None,
             agent_ends_at: None,
             resume: false,
@@ -736,6 +742,7 @@ impl Core {
         self.keep_conversation(id);
         self.drop_calls(id);
         self.task_agent_gone(id);
+        providers::forget(id);
         self.layout.remove_tab(id, &self.home);
         self.forget_term(id);
         self.changed();

@@ -47,6 +47,8 @@ pub struct PaneState {
     pub model: Option<String>,
     /// The effort shellrunner started or set; Claude does not report it.
     pub effort: Option<String>,
+    /// The kind of agent `model` and `effort` were chosen for, if it is not Claude.
+    pub chosen_for: Option<String>,
     /// The workspace of the agent that started this one with `start_agent`.
     pub started_by: Option<String>,
     /// The pane of the agent that started this one.
@@ -56,6 +58,8 @@ pub struct PaneState {
     /// The MCP config file of a lean agent, and its `--tools`, kept for a resume or takeover.
     pub mcp_config: Option<String>,
     pub tools: Option<String>,
+    /// The MCP servers a light Codex or Antigravity agent keeps on besides shellrunner's.
+    pub mcp: Vec<String>,
     /// The skills a light agent keeps on; every other one is off.
     pub skills: Vec<String>,
     /// The task this agent was started for.

@@ -61,7 +61,7 @@ impl Handover {
     }
 }
 
-fn agent_name(kind: &str) -> &'static str {
+pub(super) fn agent_name(kind: &str) -> &'static str {
     match kind {
         "codex" => "Codex",
         "antigravity" => "Antigravity",
@@ -195,7 +195,8 @@ fn light(plugins: &[String], skills: &[String], named: &[String]) -> serde_json:
 pub(super) fn chosen_flags(pane: &PaneState) -> Vec<String> {
     let mut flags = Vec::new();
     for (flag, value) in [("--model", &pane.model), ("--effort", &pane.effort)] {
-        if let Some(v) = value.as_deref().filter(|v| !v.is_empty()) {
+        let own = pane.chosen_for.is_none();
+        if let Some(v) = value.as_deref().filter(|v| own && !v.is_empty()) {
             flags.extend([flag.to_string(), v.to_string()]);
         }
     }
@@ -213,7 +214,7 @@ pub(super) fn chosen_flags(pane: &PaneState) -> Vec<String> {
     if let Some(tools) = pane.tools.as_deref().filter(|t| !t.is_empty()) {
         flags.extend(["--tools".into(), tools.into()]);
     }
-    if pane.starter.is_some() || pane.task.is_some() {
+    if super::providers::was_handed_out(pane) {
         flags.extend(["--permission-mode".into(), "auto".into()]);
     }
     flags
@@ -334,6 +335,7 @@ impl Core {
             return;
         }
         term.agent_ends_at = None;
+        term.starting = false;
         let has_run = !no_hooks || term.reports.app().is_none() || term.reports.has_run();
         let account = account_of_kind(pane.kind.as_deref(), pane.account.as_deref());
         let Some(t) = self.layout.tabs.get_mut(tab) else {
@@ -479,6 +481,12 @@ impl Core {
         self.unhook_calls(tab);
         let held = match agent.kind.as_str() {
             "claude" => self.light_args(tab),
+            kind if bus::no_hooks(Some(kind)) => {
+                let account = account_of_kind(Some(kind), agent.config_dir.as_deref());
+                let pane = self.bus.pane(tab).unwrap_or_default();
+                let folder = agent.cwd.as_deref().unwrap_or("");
+                self.start_args(tab, kind, &account, &pane, folder)
+            }
             _ => Ok(Vec::new()),
         };
         let Some(term) = self.terms.get_mut(tab) else {
@@ -728,7 +736,7 @@ impl Core {
         let mut claude = self.visible_accounts().filter(|a| a.kind == "claude");
         if !name.is_empty() {
             return self
-                .named_account(name, true)
+                .named_account(name, Some("claude"))
                 .map_err(|e| format!("{e} Nothing was started."));
         }
         let picked = self.pick("", bus::now(), true);
@@ -758,7 +766,7 @@ impl Core {
     }
 
     /// Whether the main account is above its reserve in both windows; other accounts always are.
-    fn above_reserve(&self, id: &str, now: f64) -> bool {
+    pub(super) fn above_reserve(&self, id: &str, now: f64) -> bool {
         if id != self.settings.main_account {
             return true;
         }
@@ -774,37 +782,30 @@ impl Core {
             .all(|used| used < left)
     }
 
+    /// Which of two accounts of one provider is taken first: the main one last, else by its room.
+    pub(super) fn before(&self, a: &str, b: &str, now: f64) -> std::cmp::Ordering {
+        let main = |id: &str| id == self.settings.main_account;
+        let used = |id: &str| {
+            let usage = self.usage.by_account.get(id);
+            let window = usage.and_then(|u| u.as_of(now).five_hour);
+            window.and_then(|w| w.utilization).unwrap_or(50.0)
+        };
+        main(a).cmp(&main(b)).then(used(a).total_cmp(&used(b)))
+    }
+
     /// The allowed account with the most room: other Claude accounts, then the main one while it
     /// keeps its reserve, then Codex and last Antigravity where they may take over.
     pub(super) fn pick(&self, from: &str, now: f64, others: bool) -> Option<String> {
-        let used = |id: &str| {
-            self.usage
-                .by_account
-                .get(id)
-                .and_then(|u| u.as_of(now).five_hour)
-                .and_then(|w| w.utilization)
-                .unwrap_or(50.0)
-        };
         self.visible_accounts()
             .filter(|a| a.id != from && self.settings.takes_over(&a.id))
             .filter(|a| others || a.kind == "claude")
-            .filter(|a| self.above_reserve(&a.id, now))
-            .filter(|a| self.exhausted.get(&a.id).is_none_or(|until| *until < now))
-            .filter(|a| {
-                self.usage
-                    .by_account
-                    .get(&a.id)
-                    .and_then(|u| crate::limits::full_until(u, now))
-                    .is_none()
-            })
+            .filter(|a| self.has_room(a, now))
             .min_by(|a, b| {
-                let main = |id: &str| id == self.settings.main_account;
                 let turn = |kind: &str| ["claude", "codex"].iter().position(|k| *k == kind);
                 let turn = |kind: &str| turn(kind).unwrap_or(2);
                 turn(a.kind)
                     .cmp(&turn(b.kind))
-                    .then(main(&a.id).cmp(&main(&b.id)))
-                    .then(used(&a.id).total_cmp(&used(&b.id)))
+                    .then(self.before(&a.id, &b.id, now))
             })
             .map(|a| a.id.clone())
     }
@@ -1106,23 +1107,23 @@ impl Core {
             .take()
             .map(|n| format!(" Its note: {n}"))
             .unwrap_or_default();
-        let (var, dir, argv) = if to_kind == "codex" {
-            let dir = crate::paths::home()
-                .map(|h| h.join(&to))
-                .filter(|_| to != ".codex")
-                .map(|d| d.to_string_lossy().into_owned());
-            pane.kind = Some("codex".into());
-            pane.account = dir.clone();
-            ("CODEX_HOME", dir, vec!["codex".to_string(), told])
-        } else if to_kind == "antigravity" {
-            pane.kind = Some("antigravity".into());
-            pane.account = None;
-            (
-                crate::antigravity::REPORTS,
-                Some("on".into()),
-                vec!["agy".to_string(), "-i".into(), told],
-            )
+        let (var, dir, argv) = if to_kind != "claude" {
+            let folder = pane.cwd.clone().unwrap_or_default();
+            let held = match self.start_args(tab, to_kind, &to, &pane, &folder) {
+                Ok(held) => held,
+                Err(e) => return self.end_handover(tab, Some(&e)),
+            };
+            let (var, value, mut argv) = self.program(to_kind, &to);
+            pane.kind = Some(to_kind.into());
+            pane.account = value.clone().filter(|_| to_kind == "codex");
+            argv.extend(held);
+            argv.extend((to_kind == "antigravity").then(|| "-i".to_string()));
+            argv.push(told);
+            (var, value, argv)
         } else if no_hooks {
+            if let Err(e) = self.lighten(tab, &to, &mut pane) {
+                return self.end_handover(tab, Some(&e));
+            }
             if let Some(cwd) = pane.cwd.as_deref() {
                 self.share_trust(&to, cwd);
             }

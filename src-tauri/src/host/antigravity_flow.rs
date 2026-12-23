@@ -12,7 +12,8 @@ use crate::bus::PaneState;
 const ONE: &str = "4e239735-23d9-4c07-8887-81641ee4a515";
 const TWO: &str = "55712caf-db10-4ed5-bcda-58006a300701";
 const FULL: &str = "RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 2h0m0s.";
-const PLACEHOLDER: &str = "\x1b[38;2;154;160;166mAuto mode: edits & safe commands\x1b[0m";
+pub(super) const PLACEHOLDER: &str =
+    "\x1b[38;2;154;160;166mAuto mode: edits & safe commands\x1b[0m";
 
 fn stage(accounts: &[&str]) -> Stage {
     let mut s = Stage::new(accounts);
@@ -29,7 +30,7 @@ fn write(s: &Stage, id: &str, more: &[Value]) {
 }
 
 /// Lets a turn begin whose session is known.
-fn works(s: &mut Stage) {
+pub(super) fn works(s: &mut Stage) {
     s.report("working");
     write(s, ONE, &[]);
     s.look_until(|pane| pane.session_id.is_some());
@@ -46,7 +47,7 @@ fn ends(s: &mut Stage, state: &str, last: Value) {
     s.report(state);
 }
 
-fn full(s: &mut Stage) {
+pub(super) fn full(s: &mut Stage) {
     works(s);
     ends(s, "error", said(bus::now(), "ERROR_MESSAGE", FULL));
 }

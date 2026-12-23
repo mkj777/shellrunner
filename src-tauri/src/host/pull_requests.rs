@@ -394,6 +394,7 @@ impl Core {
             }),
             by: format!("agent {}", started_by.unwrap_or_default()),
             from: pane.starter.unwrap_or_default(),
+            provider: pane.kind.unwrap_or_default(),
             model: pane.model.unwrap_or_default(),
             effort: pane.effort,
             at: now,

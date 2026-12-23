@@ -305,6 +305,78 @@ Set-Content $out "Done: $task"
         .unwrap();
     }
 
+    /// Puts stand-ins for the terminals of Codex and Antigravity on the PATH. Each runs as a
+    /// process of the real name, reports like it, logs how it was started, keeps the lines typed
+    /// into it and leaves on `/exit`.
+    pub fn fake_agents(&self, kinds: &[&str]) {
+        let place = self.bin().join("stand-in");
+        std::fs::create_dir_all(&place).unwrap();
+        std::fs::write(
+            place.join("agent.ps1"),
+            r#"$kind, $rest = $args
+$call = [ordered]@{ kind = $kind; pane = $env:SHELLRUNNER_PANE; home = $env:CODEX_HOME
+  cwd = (Get-Location).Path; args = @($rest) }
+Add-Content (Join-Path $PSScriptRoot 'calls.jsonl') ($call | ConvertTo-Json -Compress)
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$esc = [char]27
+$rule = [string][char]0x2500 * 40
+while ($true) {
+  Write-Host -NoNewline "$esc]7501;state=idle:app=$kind$esc\$esc[2J$esc[H$rule`r`n$([char]0x203a) $esc[9;1H$rule$esc[2;3H"
+  $line = [Console]::ReadLine()
+  if ($null -eq $line -or $line -eq '/exit') { exit }
+  Add-Content (Join-Path $PSScriptRoot 'typed.txt') "$env:SHELLRUNNER_PANE $line"
+}
+"#,
+        )
+        .unwrap();
+        std::fs::write(
+            place.join("models.txt"),
+            "gemini-carbon-low\tCarbon (Low)\ngemini-carbon-high\tCarbon (High)\n",
+        )
+        .unwrap();
+        let shell = std::env::var("ComSpec").unwrap();
+        for kind in kinds {
+            let name = if *kind == "codex" { "codex" } else { "agy" };
+            std::fs::copy(&shell, place.join(format!("{name}.exe"))).unwrap();
+            let start = format!(
+                "@if \"%~1\"==\"models\" (type \"%~dp0stand-in\\models.txt\" & exit /b)\r\n\
+                 @\"%~dp0stand-in\\{name}.exe\" /d /c pwsh -NoProfile -File \"%~dp0stand-in\\agent.ps1\" {kind} %*\r\n"
+            );
+            std::fs::write(self.bin().join(format!("{name}.cmd")), start).unwrap();
+        }
+    }
+
+    /// How the stand-ins of `fake_agents` were started in a terminal.
+    pub fn agent_calls(&self, pane: &str) -> Vec<Value> {
+        let log = self.bin().join("stand-in").join("calls.jsonl");
+        let log = std::fs::read_to_string(log).unwrap_or_default();
+        let calls = log.lines().filter_map(|l| serde_json::from_str(l).ok());
+        calls.filter(|c: &Value| c["pane"] == pane).collect()
+    }
+
+    /// What was typed into the stand-ins of `fake_agents`.
+    pub fn typed_to_agents(&self) -> String {
+        let typed = std::fs::read(self.bin().join("stand-in").join("typed.txt"));
+        String::from_utf8_lossy(&typed.unwrap_or_default()).into_owned()
+    }
+
+    /// Leaves only the stand-ins and what Windows, PowerShell and Git need on the PATH, so that no
+    /// agent CLI of this computer is found.
+    pub fn only_own_programs(&mut self) {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let agents = ["claude", "codex", "agy"];
+        let has = |dir: &PathBuf| {
+            agents.iter().any(|name| {
+                ["exe", "cmd"]
+                    .iter()
+                    .any(|end| dir.join(format!("{name}.{end}")).exists())
+            })
+        };
+        let rest = std::env::split_paths(&path).filter(|dir| !has(dir));
+        let all = std::env::join_paths(std::iter::once(self.bin()).chain(rest)).unwrap();
+        self.set_env("PATH", &all.to_string_lossy());
+    }
+
     /// Creates a Claude account folder that is logged in.
     pub fn claude_account(&self, dir: &str) -> PathBuf {
         let p = self.home().join(dir);

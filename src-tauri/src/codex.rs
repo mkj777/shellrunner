@@ -42,7 +42,7 @@ pub fn codex_exe() -> Option<PathBuf> {
     };
     crate::shells::first_on_path(names).or_else(|| {
         dirs::data_local_dir()
-            .filter(|_| cfg!(windows))
+            .filter(|_| cfg!(windows) && !crate::paths::is_isolated())
             .map(|d| d.join(r"Programs\OpenAI\Codex\bin\codex.exe"))
             .filter(|p| p.is_file())
     })

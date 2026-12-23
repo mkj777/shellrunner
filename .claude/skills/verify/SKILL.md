@@ -23,6 +23,8 @@ Write `src-tauri/tests/zz_try.rs`, run it with `cargo test --test zz_try -- --no
   then `run()` and `connect()`.
 - `workspace`, `type_line`, `expect_text` and `state` work the terminal; `h.tool(&tab, "list_agents", …)` calls a tool as the
   agent in it; `h.reboot()` and `h.run()` are a restart. Afterwards `term.attach` wakes a sleeping agent.
+- `fake_agents(&["codex", "antigravity"])` puts stand-ins for the terminals of Codex and Antigravity on the PATH; `agent_calls`
+  shows how they were started. With `only_own_programs()` first, the real ones are never found.
 - The fake Claude knows lines such as `limit`, `permission` and `work …`. A handover blocks the next one for about 20 seconds.
 - Set `SHELLRUNNER_USAGE_URL` to `http://127.0.0.1:1/`, or the made-up login is sent to the real server.
 
@@ -32,6 +34,10 @@ Each prompt uses the user's quota: few and tiny ones, on the smallest model. Giv
 For `agy` set `USERPROFILE` and `HOME` to `h.home()`; with the empty file `.gemini/antigravity-unified-session`, which
 `antigravity_account` writes, it finds the login in the system's keyring. Never run `agy logout` there, it would sign the user
 out. Without `antigravity-cli/cache/onboarding.json` it starts with its welcome screens.
+
+For a whole turn of `codex` without quota: a home `.codex-<name>` with a made-up `auth.json`, and in its `config.toml` a
+`model_provider` with `wire_api = "responses"` whose `base_url` is a small server of yours. Its tools are called through `exec`.
+shellrunner's tools reach the test host only with `SHELLRUNNER_DATA` and `SHELLRUNNER_HOME` in `env_vars` of `mcp_servers.shellrunner`.
 
 ## At the end
 

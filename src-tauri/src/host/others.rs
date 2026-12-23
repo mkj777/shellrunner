@@ -6,13 +6,14 @@ use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::time::Duration;
 
+use super::providers::{self, listed, method_for, provider, too_old, Other, Prepare};
 use super::{Core, Msg};
 use crate::bus::{self, Message, SYSTEM};
 
 use crate::model::DESKTOP;
 
 /// How the first prompt of a started agent begins.
-const NEW_TASK: &str = "[shellrunner] New task from";
+pub(super) const NEW_TASK: &str = "[shellrunner] New task from";
 
 /// The longest message another computer can put into a terminal here.
 const LONGEST: usize = 20_000;
@@ -67,7 +68,7 @@ fn valid_effort(e: &str) -> bool {
     ["low", "medium", "high", "xhigh", "max"].contains(&e)
 }
 
-fn valid_model(m: &str) -> bool {
+pub(super) fn valid_model(m: &str) -> bool {
     (1..=40).contains(&m.len())
         && !m.starts_with('-')
         && m.chars()
@@ -77,6 +78,8 @@ fn valid_model(m: &str) -> bool {
 /// An agent that may be started, with everything checked that can be refused.
 pub(super) struct Start {
     message: Message,
+    /// Claude, Codex or Antigravity.
+    kind: &'static str,
     pub(super) folder: String,
     pub(super) worktree: Option<String>,
     name: Option<String>,
@@ -85,12 +88,29 @@ pub(super) struct Start {
     account: String,
     tools: Vec<String>,
     skills: Vec<String>,
-    /// The MCP servers of a lean agent.
+    /// The MCP servers of a lean Claude.
     servers: Option<Value>,
+    /// The MCP servers a light Codex or Antigravity keeps.
+    mcp: Vec<String>,
+    lite: bool,
     /// The task it is started for.
     pub(super) task: Option<String>,
     /// Whether that task is a helper's part of a task of another computer.
     pub(super) helper: bool,
+}
+
+impl Start {
+    /// What has to be done off the host's loop before it is launched, if anything.
+    pub(super) fn prepare(&self) -> Option<Prepare> {
+        let asks = self.kind == "antigravity" && !self.model.is_empty();
+        let model = asks.then(|| (self.model.clone(), self.effort.clone()));
+        (self.worktree.is_some() || model.is_some()).then(|| Prepare {
+            folder: self.folder.clone(),
+            branch: self.worktree.clone(),
+            existing: self.helper,
+            model,
+        })
+    }
 }
 
 impl Core {
@@ -372,7 +392,12 @@ impl Core {
             None | Some("") => 20,
             Some(_) => 90,
         };
-        let answer = link.request("peer.start", params);
+        let method = match method_for("peer.start", &params) {
+            Ok(method) => method,
+            Err(e) => return self.answer(client, request, Err(e)),
+        };
+        let asked = json!({"provider": params["provider"]});
+        let answer = link.request(method, params);
         let tx = self.tx.clone();
         self.runtime.spawn(async move {
             let result = tokio::time::timeout(Duration::from_secs(within), answer)
@@ -380,7 +405,7 @@ impl Core {
                 .ok()
                 .and_then(Result::ok)
                 .unwrap_or_else(|| Err("That computer is not reachable".into()))
-                .map_err(older)
+                .map_err(|e| too_old(older(e), &asked))
                 .map(|mut started| {
                     let id = started["id"].as_str().unwrap_or("");
                     started["id"] = json!(format!("@{peer}/{id}"));
@@ -638,16 +663,15 @@ impl Core {
             Ok(start) => start,
             Err(e) => return self.answer(client, request, Err(e)),
         };
-        let Some(branch) = start.worktree.clone() else {
+        let Some(prepare) = start.prepare() else {
             let result = self.launch_start(start, None);
             return self.answer(client, request, result);
         };
-        let folder = start.folder.clone();
         let tx = self.tx.clone();
         self.runtime.spawn_blocking(move || {
-            let made = crate::worktree::add(&folder, &branch);
+            let made = prepare.run();
             let _ = tx.send(Msg::Run(Box::new(move |core| {
-                let result = made.and_then(|made| core.launch_start(start, Some(made)));
+                let result = made.and_then(|made| core.launch_start(start, made));
                 core.answer(client, request, result);
             })));
         });
@@ -672,6 +696,37 @@ impl Core {
         if folder.is_empty() || !std::path::Path::new(&folder).is_dir() {
             return Err(format!("There is no folder {folder:?} on {here}"));
         }
+        let filled = |key: &str| {
+            let value = params[key].as_str().map(str::trim);
+            value.filter(|v| !v.is_empty()).map(str::to_owned)
+        };
+        let kind = provider(params)?;
+        if kind != "claude" {
+            let Other {
+                model,
+                effort,
+                account,
+                mcp,
+                lite,
+            } = self.plan_other(kind, params, &folder)?;
+            return Ok(Start {
+                message,
+                kind,
+                folder,
+                worktree: filled("worktree"),
+                name: filled("name"),
+                model,
+                effort,
+                account,
+                tools: Vec::new(),
+                skills: Vec::new(),
+                servers: None,
+                mcp,
+                lite,
+                task: None,
+                helper: false,
+            });
+        }
         let model = match params["model"].as_str().map(str::trim) {
             None | Some("") => "sonnet",
             Some(m) if valid_model(m) => m,
@@ -693,29 +748,12 @@ impl Core {
             Some("full") => false,
             Some(p) => return Err(format!("{p:?} is not a profile: use lite or full")),
         };
-        let list = |key: &str, ok: fn(&str) -> bool| -> Result<Vec<String>, String> {
-            let mut out = Vec::new();
-            for v in params[key].as_array().into_iter().flatten() {
-                let v = v.as_str().unwrap_or("").trim();
-                if v.is_empty() || v.len() > 80 || !ok(v) {
-                    return Err(format!("{v:?} is not allowed in {key}"));
-                }
-                out.push(v.to_string());
-            }
-            Ok(out)
-        };
-        let mcp = list("mcp", |v| {
-            v.chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_');
+        let mcp = listed(params, "mcp", plain)?;
+        let mut tools = listed(params, "tools", |c| {
+            c.is_ascii_alphanumeric() || "_-:*().@/".contains(c)
         })?;
-        let mut tools = list("tools", |v| {
-            v.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "_-:*().@/".contains(c))
-        })?;
-        let skills = list("skills", |v| {
-            v.chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
-        })?;
+        let skills = listed(params, "skills", plain)?;
         if !lite && (!mcp.is_empty() || !tools.is_empty() || !skills.is_empty()) {
             return Err("mcp, tools and skills only apply to the lite profile".into());
         }
@@ -731,10 +769,6 @@ impl Core {
         } else {
             None
         };
-        let filled = |key: &str| {
-            let value = params[key].as_str().map(str::trim);
-            value.filter(|v| !v.is_empty()).map(str::to_owned)
-        };
         let worktree = filled("worktree");
         if worktree.is_some() && !self.share_trust(&account, &folder) {
             return Err(format!(
@@ -743,6 +777,7 @@ impl Core {
         }
         Ok(Start {
             message,
+            kind,
             folder,
             worktree,
             name: filled("name"),
@@ -752,12 +787,15 @@ impl Core {
             tools,
             skills,
             servers,
+            mcp,
+            lite,
             task: None,
             helper: false,
         })
     }
 
-    /// Opens a workspace with a new Claude that finds its task in its inbox.
+    /// Opens a workspace with a new agent: a Claude finds its task in its inbox, any other in a
+    /// file its first prompt names.
     pub(super) fn launch_start(
         &mut self,
         start: Start,
@@ -766,6 +804,7 @@ impl Core {
         let here = self.computer_name();
         let Start {
             mut message,
+            kind,
             folder,
             worktree,
             name,
@@ -775,13 +814,15 @@ impl Core {
             tools,
             skills,
             servers,
+            mcp,
+            lite,
             task,
             helper,
-            ..
         } = start;
+        let claude = kind == "claude";
         let folder = made.as_ref().map_or(folder, |m| m.path.clone());
         let created = self.create_workspace(&json!({
-            "account": account,
+            "account": if claude { account.clone() } else { self.default_account() },
             "cwd": folder,
             "name": name,
         }))?;
@@ -792,6 +833,7 @@ impl Core {
             .or_else(|| self.workspace_name_of(&message.from))
             .unwrap_or_else(|| "another agent".into());
         if let Some(t) = self.layout.tabs.get_mut(&tab) {
+            t.account = account.clone();
             t.started_by = Some(from.clone());
             t.own_tree = made
                 .as_ref()
@@ -813,47 +855,62 @@ impl Core {
         }
         let mut pane = self.bus.pane(&tab).unwrap_or_default();
         pane.pane = tab.clone();
-        pane.profile = Some(if servers.is_some() { "lite" } else { "full" }.into());
+        pane.profile = Some(if lite { "lite" } else { "full" }.into());
         pane.skills = skills;
+        if !claude {
+            // Known as ended until its process is found, like one that takes over.
+            pane.kind = Some(kind.into());
+            pane.chosen_for = Some(kind.into());
+            pane.status = "ended".into();
+        }
+        pane.mcp = mcp;
         let _ = self.bus.save_pane(&pane);
-        let light = self.light_args(&tab)?;
-        self.bus.send(&tab, &message).map_err(|e| e.to_string())?;
+        let mut light = Vec::new();
+        if claude {
+            light = self.light_args(&tab)?;
+            self.bus.send(&tab, &message).map_err(|e| e.to_string())?;
+        }
         let mut pane = self.bus.pane(&tab).unwrap_or_default();
         pane.pane = tab.clone();
-        pane.model = Some(model.clone());
+        pane.model = Some(model.clone()).filter(|m| !m.is_empty());
         pane.effort = Some(effort.clone()).filter(|e| !e.is_empty());
         pane.task = task;
         pane.helper = helper;
         pane.started_by = Some(from.clone());
-        pane.profile = Some(if servers.is_some() { "lite" } else { "full" }.into());
         if let Some(servers) = &servers {
-            let file = crate::paths::data_dir()
-                .join("mcp")
-                .join(format!("{tab}.json"));
-            std::fs::create_dir_all(file.parent().unwrap_or(&file)).map_err(|e| e.to_string())?;
-            crate::mcp::write_private(&file, &servers.to_string()).map_err(|e| e.to_string())?;
-            pane.mcp_config = Some(file.to_string_lossy().into_owned());
+            pane.mcp_config = Some(providers::write_servers(&tab, servers)?);
             pane.tools = Some(tools.join(",")).filter(|t| !t.is_empty());
         }
         pane.starter = Some(message.from.clone());
         let _ = self.bus.save_pane(&pane);
-        let trusted = self.share_trust(&account, &folder);
-        let mut argv = vec!["claude".to_string(), format!("{NEW_TASK} {from}.")];
-        argv.extend(super::agents::chosen_flags(&pane));
-        argv.extend(light);
-        let line = crate::term::command_line(
-            cfg!(windows),
-            None,
-            "CLAUDE_CONFIG_DIR",
-            self.config_dir(&account).as_deref(),
-            &argv,
-        );
+        let trusted = match claude {
+            true => self.share_trust(&account, &folder),
+            false => self.trusts(kind, &account, &folder),
+        };
+        let (var, value, argv) = match claude {
+            true => {
+                let mut argv = vec!["claude".to_string(), format!("{NEW_TASK} {from}.")];
+                argv.extend(super::agents::chosen_flags(&pane));
+                argv.extend(light);
+                ("CLAUDE_CONFIG_DIR", self.config_dir(&account), argv)
+            }
+            false => match self.first_line(&tab, kind, &account, &pane, &folder, &message) {
+                Ok(line) => line,
+                Err(e) => {
+                    self.drop_tab(&tab);
+                    self.save();
+                    return Err(e);
+                }
+            },
+        };
+        let line = crate::term::command_line(cfg!(windows), None, var, value.as_deref(), &argv);
         let term = self
             .terms
             .get_mut(&tab)
             .ok_or("The terminal did not start")?;
         term.write(&line);
         term.enters.push(bus::now() + 0.2);
+        term.starting = !claude;
         let mut started = json!({"id": tab, "computer": here});
         let mut notes = Vec::new();
         if let Some(made) = made {
@@ -865,7 +922,8 @@ impl Core {
             term.waiting = true;
             self.state_dirty = true;
             notes.push(format!(
-                "Claude first asks on {here} whether it may trust the folder; the task starts once that is answered."
+                "{} first asks on {here} whether it may trust the folder; the task starts once that is answered.",
+                super::agents::agent_name(kind)
             ));
         }
         if !notes.is_empty() {
@@ -996,7 +1054,7 @@ impl Core {
         let text = |key: &str| line(params[key].as_str().unwrap_or(""));
         let asked = json!({"folder": text("folder"), "account": text("account"),
             "name": text("name"), "worktree": text("worktree"),
-            "model": text("model"), "effort": text("effort"),
+            "model": text("model"), "effort": text("effort"), "provider": text("provider"),
             "profile": text("profile"), "mcp": params["mcp"], "tools": params["tools"]});
         self.start_agent(client, request, &asked, message);
     }

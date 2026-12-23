@@ -76,6 +76,24 @@ pub fn project(cwd: &Path) -> Option<(PathBuf, Option<String>)> {
     Some((root.to_path_buf(), look(root)))
 }
 
+/// The main checkout of the repository `dir` is in. A worktree counts only if the repository knows
+/// it, so that no folder can pose as one.
+pub fn main_checkout(dir: &Path) -> Option<PathBuf> {
+    let root = dir.ancestors().find(|dir| dir.join(".git").exists())?;
+    let dot = root.join(".git");
+    if dot.is_dir() {
+        return Some(root.to_path_buf());
+    }
+    let own = own_git_dir(root)?;
+    let back = std::fs::read_to_string(own.join("gitdir")).ok()?;
+    let real = |path: &Path| std::fs::canonicalize(path).ok();
+    if real(&own.join(back.trim()))? != real(&dot)? {
+        return None;
+    }
+    let common = own.ancestors().nth(2)?;
+    (common.file_name()? == ".git").then(|| common.parent().map(Path::to_path_buf))?
+}
+
 /// The branch checked out in the working copy at `dir`, without starting git; `Some(None)` is a
 /// commit without a branch, and `None` says that git has to be asked.
 pub fn checked_out(dir: &Path) -> Option<Option<String>> {

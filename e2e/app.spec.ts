@@ -511,7 +511,8 @@ process.stdin.on("data", (line) => String(line).trim().split(" ").forEach((state
     await app.type(`& '${program}' '${script}'`);
     await app.expectScreen(tab, `on ${exe} is ready`);
     await expect.poll(async () => (await app.state()).tabs[tab].agent, { timeout: 15_000 }).toBe(agent);
-    await expect(item(title).locator(`[data-provider="${agent}"]`)).toBeVisible();
+    await expect(tabs().locator(`[data-provider="${agent}"]`)).toBeVisible();
+    await expect(item(title).locator("[data-provider]")).toHaveCount(0);
     const working = item(title).locator("[data-sweep]");
     const badge = item(title).locator("[data-badge]");
     await app.type("working blocked:kind=permission");
