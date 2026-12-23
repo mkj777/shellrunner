@@ -316,3 +316,41 @@ async fn without_an_answer_from_github_nothing_happens_and_nobody_is_told() {
     assert!(worktree.is_dir());
     assert!(!h.log().contains("network"), "{}", h.log());
 }
+
+/// The pull request in the row of the workspace that holds `tab`.
+fn row(s: &Value, tab: &str) -> Value {
+    let mut all = s["workspaces"].as_array().unwrap().iter();
+    all.find(|w| w["root"].to_string().contains(tab))
+        .map_or(Value::Null, |w| w["pullRequest"].clone())
+}
+
+/// Opens a sleeping agent, stops a turn in it and leaves its input empty again after a few keys.
+async fn looked_into(c: &mut Client, tab: &str) {
+    c.request("term.attach", json!({"tab": tab})).await.unwrap();
+    idle(c, tab).await;
+    expect_box_after(c, tab, "READY").await;
+    type_line(c, tab, "interrupted").await;
+    until(c, "the turn is stopped", |s| {
+        s["tabs"][tab]["status"] == "working"
+    })
+    .await;
+    idle(c, tab).await;
+    for key in ["n", "o", "\u{7f}", "\u{7f}"] {
+        let input = json!({"tab": tab, "data": key, "user": true});
+        c.request("term.input", input).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn an_agent_the_user_looked_into_after_handing_in_still_goes_with_the_merge() {
+    let (h, mut c, repo) = quick().await;
+    let (_, mine) = workspace(&h, &mut c).await;
+    let (tab, worktree) = handed_in(&h, &mut c, "Snooze", &repo).await;
+    asleep(&h, &mine).await;
+    looked_into(&mut c, &tab).await;
+    let head = git(&worktree, &["rev-parse", "HEAD"]);
+    squash(&h);
+    on_github(&h, "MERGED", &head);
+    closed(&mut c, &tab).await;
+    gone(&worktree).await;
+}
