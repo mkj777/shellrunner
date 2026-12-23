@@ -110,7 +110,7 @@ function AccountRow({ account, usage }: { account: Account; usage?: Usage }) {
           <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
             <span className="truncate">{account.name}</span>
             {plan && (
-              <span data-plan className={cn("shrink-0 text-xs text-ink-faint capitalize", OPEN_ONLY)}>
+              <span data-plan className="hidden shrink-0 text-xs text-ink-faint capitalize @min-[240px]:group-hover:inline @min-[240px]:group-has-[:focus-visible]:inline">
                 {plan}
               </span>
             )}
