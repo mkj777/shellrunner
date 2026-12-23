@@ -204,11 +204,11 @@ function PullRequestLink({ pr, ...props }: { pr: PullRequest } & React.Component
   );
 }
 
-/** Stands in the place of a pull request while there is none. */
-function NoPullRequest() {
+/** Stands in the place of a pull request while there is none, as wide as its sign and number. */
+function NoPullRequest({ digits }: { digits: number }) {
   return (
-    <span data-no-pull-request role="img" aria-label="No pull request" className="self-center text-ink-faint opacity-60">
-      <Icon node={GitPullRequest} size={12} />
+    <span data-no-pull-request role="img" aria-label="No pull request" className="flex shrink-0 items-center gap-0.5 self-center font-normal text-ink-faint opacity-60">
+      <Icon node={GitPullRequest} size={12} />#{"–".repeat(digits)}
     </span>
   );
 }
@@ -308,7 +308,7 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
       >
         {ws.busy && <Sweep />}
         <span data-pull-request-column className="flex shrink-0 font-mono text-micro" style={{ width: `calc(${14 + indent(level)}px + ${digits + 1}ch)` }}>
-          {pr ? <PullRequestLink pr={pr} /> : <NoPullRequest />}
+          {pr ? <PullRequestLink pr={pr} /> : <NoPullRequest digits={digits} />}
         </span>
         <Name ws={ws} className="text-xs">
           <span data-ws-name className="min-w-0 flex-1 truncate">
