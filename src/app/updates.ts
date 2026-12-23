@@ -1,10 +1,11 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
-import { asksAgain, keeperCompatible, restartEverythingText, restartSteps } from "../domain/lifecycle";
+import { asksAgain, restartSteps } from "../domain/lifecycle";
+import { offerOf, type Announced } from "../domain/update";
 import { isMac } from "../infra/platform";
-import { endBackground, hostInfo, keeperProtocol, resumeAfterFailedEnd, showAfterRestart } from "./session";
-import { app, changed, choose, dialogsClosed } from "./store";
+import { endBackground, hostInfo, resumeAfterFailedEnd, runningKeeper, showAfterRestart } from "./session";
+import { app, askInstall, changed, dialogsClosed } from "./store";
 
 const LATER = "shellrunner.update.later";
 const SIX_HOURS = 6 * 60 * 60 * 1000;
@@ -84,7 +85,7 @@ async function download(update: Update) {
   app.update.ready = true;
 }
 
-/** Downloads the update found and asks how to restart once `free` resolves; a later call replaces one that still waits. */
+/** Downloads the update found and asks to install it once `free` resolves; a later call replaces one that still waits. */
 async function installUpdate(free: () => Promise<void>) {
   if (!found || app.update.installing) return;
   const update = found;
@@ -93,7 +94,7 @@ async function installUpdate(free: () => Promise<void>) {
   try {
     await busy(() => download(update));
     await free();
-    if (turn === turns) await busy(() => askRestart(update));
+    if (turn === turns) await busy(() => askInstallNow(update));
   } catch (err) {
     status(`Update failed: ${err}`);
   }
@@ -101,25 +102,31 @@ async function installUpdate(free: () => Promise<void>) {
 
 export const installNow = () => installUpdate(() => dialogsClosed("settings"));
 
-/** Offers to restart into the downloaded version; closing the question means later. */
-async function askRestart(update: Update) {
-  const [info, running] = await Promise.all([hostInfo(), keeperProtocol()]);
-  const everything = restartEverythingText(info);
-  const stays = keeperCompatible(running, (update.rawJson as { keeper_protocol?: unknown }).keeper_protocol);
+async function currentOffer(update: Update) {
+  return offerOf(update.version, update.rawJson as Announced, app.update.current || update.currentVersion, await runningKeeper());
+}
+
+/** Looks again what the update found would do to the terminals that run now. */
+export async function refreshOffer() {
+  const update = found;
+  if (!update) return;
+  const offer = await currentOffer(update);
+  if (update !== found) return;
+  app.update.offer = offer;
+  changed();
+}
+
+/** Asks to install the downloaded version; closing the question means later. */
+async function askInstallNow(update: Update) {
+  const [info, offer] = await Promise.all([hostInfo(), currentOffer(update)]);
+  app.update.offer = offer;
   localStorage.setItem(LATER, update.version);
-  const pick = stays
-    ? await choose(`Restart for ${update.version}?`, `Restart window keeps every terminal and agent running. Restart everything also replaces the terminal keeper. ${everything}`, "Restart window", "Restart everything")
-    : await choose(
-        `Restart for ${update.version}?`,
-        `The terminal keeper of ${update.version} cannot take over the running one, so terminals cannot stay. ${everything}`,
-        "Later",
-        "Restart everything",
-      );
-  if (!pick || (!stays && pick === 1)) return;
+  const pick = await askInstall(offer, info);
+  if (!pick) return;
   showAfterRestart(true);
   let ended = false;
   try {
-    for (const step of restartSteps(pick === 2, isMac)) {
+    for (const step of restartSteps(pick === "everything", isMac)) {
       if (step === "end") {
         ended = true;
         await endBackground();

@@ -28,7 +28,7 @@ function BackgroundRows({ status }: { status: BackgroundStatus }) {
     <div data-background className="divide-y divide-line">
       <SettingRow
         title="shellrunner"
-        info="Restart window starts the window and what runs behind it again, in the newest version. Every terminal and agent keeps running."
+        info="Restart window starts the app again. Every terminal and agent keeps running."
         value={`${host.version} \u00b7 pid ${host.pid} \u00b7 since ${when(host.since)}${host.stays ? ` \u00b7 stays because ${host.stays}` : ""}`}
       >
         {!isOutdated(status) && (
@@ -39,11 +39,11 @@ function BackgroundRows({ status }: { status: BackgroundStatus }) {
       </SettingRow>
       <SettingRow
         title="Terminal keeper"
-        info="Holds the terminals, so it stays when the window restarts and can be older. Restart everything replaces it too: terminals end, agents are resumed."
+        info="Holds your terminals and can be older than the app. Restart everything replaces it: terminals end, agents continue their sessions."
         value={!problem && `${keeper?.version} \u00b7 pid ${keeper?.pid} \u00b7 ${count(keeper?.terminals?.length ?? 0, "terminal")}, ${count(host.agents, "agent")}`}
         warning={problem}
       >
-        <Button size="sm" disabled={busy} onClick={ready ? installNow : restartEverything}>
+        <Button size="sm" disabled={busy} onClick={restartEverything}>
           Restart everything
         </Button>
       </SettingRow>

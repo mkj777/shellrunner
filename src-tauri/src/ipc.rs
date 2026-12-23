@@ -114,6 +114,30 @@ mod platform {
         (ok != 0 && pid != 0).then_some(pid)
     }
 
+    /// Opens a pipe and names the process that serves it. A pipe that stays busy is an error of its
+    /// own (`super::is_busy`), as its process is there and does not let anybody in.
+    pub async fn reach(name: &str) -> std::io::Result<(Box<dyn Stream>, Option<u32>)> {
+        use std::os::windows::io::AsRawHandle;
+        let mut tries = 0;
+        let pipe = loop {
+            match tokio::net::windows::named_pipe::ClientOptions::new().open(name) {
+                Err(e) if super::is_busy(&e) && tries < 20 => {
+                    tries += 1;
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+                other => break other?,
+            }
+        };
+        let mut pid = 0;
+        let ok = unsafe {
+            windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId(
+                pipe.as_raw_handle(),
+                &mut pid,
+            )
+        };
+        Ok((Box::new(pipe), (ok != 0 && pid != 0).then_some(pid)))
+    }
+
     pub async fn serve(
         listener: Listener,
         on: impl Fn(Box<dyn Stream>, Option<u32>) + Send + 'static,
@@ -155,6 +179,14 @@ mod platform {
         Ok(Listener(listener))
     }
 
+    /// Opens a socket and names the process that serves it.
+    pub async fn reach(path: &str) -> std::io::Result<(Box<dyn Stream>, Option<u32>)> {
+        let stream = tokio::net::UnixStream::connect(path).await?;
+        let pid = stream.peer_cred().ok().and_then(|c| c.pid());
+        let pid = pid.and_then(|p| u32::try_from(p).ok());
+        Ok((Box::new(stream), pid))
+    }
+
     pub async fn serve(
         listener: Listener,
         on: impl Fn(Box<dyn Stream>, Option<u32>) + Send + 'static,
@@ -175,7 +207,12 @@ mod platform {
     }
 }
 
-pub use platform::{bind, serve, Listener};
+pub use platform::{bind, reach, serve, Listener};
+
+/// Whether a process serves the endpoint but takes no more connections.
+pub fn is_busy(e: &std::io::Error) -> bool {
+    cfg!(windows) && e.raw_os_error() == Some(231)
+}
 
 #[cfg(all(test, windows))]
 mod tests {

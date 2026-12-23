@@ -54,7 +54,7 @@ pub fn start_keeper() -> Result<(), String> {
 fn start(mode: &str, copy: PathBuf) -> Result<(), String> {
     let mut program = copy;
     if let Err(e) = crate::install::copy_program(&program) {
-        eprintln!("shellrunner: could not copy the {mode}: {e}");
+        crate::log::note(&format!("could not copy the {mode}: {e}"));
         if !program.is_file() {
             program = std::env::current_exe().map_err(|e| e.to_string())?;
         }

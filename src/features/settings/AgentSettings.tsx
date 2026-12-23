@@ -54,7 +54,7 @@ function SetupRow({ status, readSetup }: { status: SetupStatus | null; readSetup
   const setUp = () => call<SetupStatus>("setup.status").then((s) => openDialog({ kind: "setup", status: s, onSkip: () => {} }));
   const again = () => call("setup.consent").then(readSetup, failed);
   const remove = async () => {
-    if (await ask("Remove the setup?", "Agents can no longer report, hand over or talk to each other until you set shellrunner up again. Your files stay.", "Remove")) await call("setup.remove").catch(failed);
+    if (await ask("Remove the setup?", "Agents stop reporting, handing over and messaging each other. Your files stay.", "Remove")) await call("setup.remove").catch(failed);
   };
   const missing = status?.consented ? status.missing : [];
   const unset = !!status && !status.consented;

@@ -6,7 +6,8 @@ import { withPeerWorkspaces } from "../domain/layout";
 import { quitQuestion, restartEverythingText, type HostInfo } from "../domain/lifecycle";
 import { isOutdated } from "../domain/settings";
 import type { BackgroundStatus, SetupStatus, State } from "../domain/types";
-import { call, connect, hostEnded, PROTOCOL } from "../infra/host";
+import type { Keeper } from "../domain/update";
+import { call, callWithin, connect, hostEnded, NO_ANSWER, PROTOCOL } from "../infra/host";
 import { isMac } from "../infra/platform";
 import { migrate } from "../infra/migrate";
 import { applyWanted, focus, newWorkspace, ownWorkspaces, shownThere } from "./commands";
@@ -30,6 +31,7 @@ let reconnecting = false;
 let restarting = false;
 
 function adopt(next: State) {
+  if (app.host?.stuck && !next.stuck) terminals.reset();
   app.host = withPeerWorkspaces(next, shownThere);
   terminals.prune();
   const list = app.host.workspaces;
@@ -68,46 +70,114 @@ function onEvent(name: string, data: any) {
   }
 }
 
+function setLink(link: typeof app.link) {
+  if (app.link === link) return;
+  app.link = link;
+  changed();
+}
+
+/** After this the user is offered a new host; a host that only starts slowly still gets its answer in. */
+const HELLO_WITHIN = 12_000;
+const ALIVE_EVERY = 5_000;
+
+/** Asks the host for a sign of life; any answer is one, also that it does not know the question. */
+async function lookAlive() {
+  if (app.link === "connecting" || reconnecting || tryAgain) return;
+  const silent = await callWithin(ALIVE_EVERY, "ping").then(
+    () => false,
+    (e) => e === NO_ANSWER,
+  );
+  if (!reconnecting && !tryAgain) setLink(silent ? "silent" : "ready");
+}
+
+/** Goes on with a connection that failed or still waits, once the user asks for it. */
+let tryAgain: (() => void) | null = null;
+/** The ending of a silent host that the user asked for and no new connection has followed yet. */
+let replacing: Promise<void> | null = null;
+
+async function hostFailed() {
+  if (!replacing) {
+    setLink("silent");
+    await new Promise<void>((go) => (tryAgain = go));
+    tryAgain = null;
+  }
+  await replacing;
+  replacing = null;
+  setLink("connecting");
+}
+
+/** Ends a host that does not answer and connects to a new one. The terminals are not its own, so they stay. */
+export async function replaceSilentHost() {
+  const waits = tryAgain;
+  setLink("connecting");
+  replacing = invoke("end_by_force", { everything: false })
+    .catch(() => {})
+    .then(() => waits?.());
+  await replacing;
+}
+
+/** Waits for the answer to `hello` however long the host takes to start, unless the user gives up on it. */
+async function greet() {
+  const late = setTimeout(() => setLink("silent"), HELLO_WITHIN);
+  const givenUp = new Promise<never>((_, no) => (tryAgain = () => no(NO_ANSWER)));
+  try {
+    return await Promise.race([call<{ version: string }>("hello", { protocol: PROTOCOL, client: "window" }), givenUp]);
+  } finally {
+    clearTimeout(late);
+    tryAgain = null;
+  }
+}
+
 async function link(): Promise<{ version: string }> {
   await connect({ event: onEvent, output: (tab, data) => terminals.output(tab, data) });
-  const hello = await call<{ version: string }>("hello", { protocol: PROTOCOL, client: "window" });
+  const hello = await greet();
+  replacing = null;
+  setLink("ready");
   terminals.reset();
   focus.reported = undefined;
   return hello;
 }
 
 async function load() {
-  adopt(await call<State>("state"));
+  adopt(await callWithin<State>(HELLO_WITHIN, "state"));
   changed();
 }
 
 async function restartHost() {
-  await call("host.shutdown").catch(() => {});
-  await hostEnded();
+  await callWithin(ALIVE_EVERY, "host.shutdown").catch(() => {});
+  if (!(await hostEnded())) await invoke("end_by_force", { everything: false }).catch(() => {});
 }
 
 async function reconnect() {
   if (reconnecting) return;
   reconnecting = true;
+  setLink("connecting");
   await new Promise((r) => setTimeout(r, 1000));
   try {
     await link();
     await load();
     reconnecting = false;
-  } catch (e) {
+  } catch {
+    await hostFailed();
     reconnecting = false;
-    if (await ask("Connection lost", String(e), "Try again")) reconnect();
+    reconnect();
   }
 }
 
 /** Connects, replacing a session host of another version. */
 async function connectHost(): Promise<boolean> {
   let version = "";
+  // Until this is connected, a lost connection is retried here and not by `reconnect`.
+  reconnecting = true;
   try {
     version = (await link()).version;
   } catch (e) {
-    if (!String(e).includes("update")) return (await ask("No connection", String(e), "Try again")) && connectHost();
+    if (!String(e).includes("update")) {
+      await hostFailed();
+      return connectHost();
+    }
   }
+  reconnecting = false;
   const own = await invoke<string>("host_version").catch(() => version);
   if (version !== own && !restarted && (await mayReplaceHost())) {
     restarted = true;
@@ -127,29 +197,28 @@ let restarted = false;
 /** A host that knows no terminal keeper holds the terminals itself, so only then the user decides. */
 async function mayReplaceHost(): Promise<boolean> {
   if (await call("background.status").then(() => true, () => false)) return true;
-  const { agents } = await call<{ agents: string[] }>("host.info").catch(() => ({ agents: [] as string[] }));
-  const list = agents.length ? ` Agents that were open are resumed: ${agents.join(", ")}.` : "";
-  return ask("Restart everything?", `What runs in the background is from another version. Every terminal ends.${list}`, "Restart everything", "Later");
+  return ask("Restart everything?", `Another version still runs in the background. ${restartEverythingText(null)}`, "Restart everything", "Later");
 }
 
 /** The terminal keeper of another version cannot be replaced without ending terminals, so only then the user decides. */
 async function offerKeeperRestart() {
   if (!isOutdated(await call<BackgroundStatus>("background.status").catch(() => null))) return;
-  const text = `The terminal keeper is from another version. ${restartEverythingText(await hostInfo())}`;
+  const text = `Your terminals run in another version. ${restartEverythingText(await hostInfo())}`;
   if (await ask("Restart everything?", text, "Restart everything", "Later")) await endAndRestart();
 }
 
 /** What runs, or null when the host cannot be asked. */
-export const hostInfo = () => call<HostInfo>("host.info").catch(() => null);
+export const hostInfo = () => callWithin<HostInfo>(ALIVE_EVERY, "host.info").catch(() => null);
 
-export const keeperProtocol = () => call<{ keeper?: { protocol?: number } }>("background.status").then((s) => s.keeper?.protocol, () => undefined);
+/** The keeper that holds the terminals now, or null when it does not say what it is. */
+export const runningKeeper = () => callWithin<{ keeper?: Keeper | null }>(ALIVE_EVERY, "background.status").then((s) => s.keeper ?? null, () => null);
 
 /** Ends terminals, keeper and session host; the window is left to the caller. */
 export async function endBackground() {
   reconnecting = true;
   restarting = true;
-  await call("background.quit").catch(() => {});
-  await hostEnded();
+  await callWithin(ALIVE_EVERY, "background.quit").catch(() => {});
+  if (!(await hostEnded())) await invoke("end_by_force", { everything: true }).catch(() => {});
 }
 
 const SHOW = "shellrunner.show";
@@ -217,7 +286,7 @@ export async function restartEverything() {
 
 async function quitNow() {
   reconnecting = true;
-  await call("background.quit").catch(() => {});
+  await callWithin(ALIVE_EVERY, "background.quit").catch(() => invoke("end_by_force", { everything: true }).catch(() => {}));
   await invoke("exit_app");
 }
 
@@ -248,6 +317,7 @@ export async function startSession(sink: Terminals) {
     showAfterRestart(false);
     await showWindow().catch(() => {});
   }
+  setInterval(lookAlive, ALIVE_EVERY);
   await invoke("browser_close_all").catch(() => {});
   if (await connectHost()) await migrate(!app.host?.workspaces.length).catch(() => {});
   await load().catch(() => {});

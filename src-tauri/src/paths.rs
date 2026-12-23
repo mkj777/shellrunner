@@ -1,6 +1,15 @@
 use std::path::PathBuf;
 
-const SUFFIX: &str = if cfg!(debug_assertions) { "-dev" } else { "" };
+/// Development builds keep folders of their own. A test may ask for those of a released version, to
+/// go on from one.
+fn suffix() -> &'static str {
+    let released = is_isolated() && std::env::var_os("SHELLRUNNER_RELEASE_FOLDERS").is_some();
+    if cfg!(debug_assertions) && !released {
+        "-dev"
+    } else {
+        ""
+    }
+}
 
 #[cfg(test)]
 thread_local! {
@@ -39,17 +48,17 @@ pub fn home() -> Option<PathBuf> {
 
 /// The file in which the window app notes where it is installed, for the start at login.
 pub fn app_file() -> PathBuf {
-    data_dir().join(format!("app-path{SUFFIX}.txt"))
+    data_dir().join(format!("app-path{}.txt", suffix()))
 }
 
 /// Where the copy of the program that the host runs from is kept.
 pub fn host_dir() -> PathBuf {
-    data_dir().join(format!("host{SUFFIX}"))
+    data_dir().join(format!("host{}", suffix()))
 }
 
 /// Where the helper that the accounts' hooks and MCP entry point to is kept.
 pub fn agent_dir() -> PathBuf {
-    data_dir().join(format!("agent{SUFFIX}"))
+    data_dir().join(format!("agent{}", suffix()))
 }
 
 /// A development build outside a test: it must leave the real accounts alone.
@@ -58,11 +67,11 @@ pub fn is_dev_on_real_accounts() -> bool {
 }
 
 pub fn state_dir() -> PathBuf {
-    data_dir().join(format!("state{SUFFIX}"))
+    data_dir().join(format!("state{}", suffix()))
 }
 
 pub fn bus_dir() -> PathBuf {
-    data_dir().join(format!("bus{SUFFIX}"))
+    data_dir().join(format!("bus{}", suffix()))
 }
 
 fn endpoint_of(kind: &str) -> String {
@@ -92,7 +101,12 @@ pub fn keeper_endpoint() -> String {
 
 /// Where the copy of the program that the keeper runs from is kept.
 pub fn keeper_dir() -> PathBuf {
-    data_dir().join(format!("keeper{SUFFIX}"))
+    data_dir().join(format!("keeper{}", suffix()))
+}
+
+/// Where the background processes keep their logs.
+pub fn log_dir() -> PathBuf {
+    data_dir().join(format!("logs{}", suffix()))
 }
 
 /// Seconds between two questions about the pull requests agents wait for.

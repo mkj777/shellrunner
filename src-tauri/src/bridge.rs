@@ -38,6 +38,16 @@ pub fn exit_app(app: tauri::AppHandle, webview: tauri::Webview) -> Result<(), St
     Ok(())
 }
 
+/// Ends the session host although it does not answer, and with `everything` the terminals too.
+#[tauri::command]
+pub async fn end_by_force(webview: tauri::Webview, everything: bool) -> Result<(), String> {
+    if webview.label() != "main" {
+        return Err("Not allowed".into());
+    }
+    crate::ending::by_force(everything).await;
+    Ok(())
+}
+
 /// Starts the window's program again.
 #[tauri::command]
 pub fn restart_app(app: tauri::AppHandle, webview: tauri::Webview) -> Result<(), String> {

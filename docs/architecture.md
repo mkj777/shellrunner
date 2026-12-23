@@ -43,7 +43,8 @@ the helper, `endpoint` prints the pipe or socket name.
 | `firewall.rs` | Windows: the one inbound rule for remote control, created once through UAC. |
 | `tray.rs` | Windows: the tray icon where a closed window waits; the start at login lands in the same state. Its menu entry "Quit shellrunner" asks the window to quit. |
 | `window.rs`, `sleep.rs` | Windows: the hold the host keeps on computer and screen while the switch is on. macOS: the menu with Cmd+W for tabs; the switch that keeps the MacBook awake with its lid closed and its screen on (`pmset disablesleep` plus a detached `caffeinate -d -i`; it is the only thing that keeps a Mac awake, and an older caffeinate with fewer options is replaced). |
-| `term.rs` | A terminal: PowerShell (7, else 5) or a zsh login shell, with the variables of its account and the folder tracking. |
+| `pty.rs` | A terminal: PowerShell (7, else 5) or a zsh login shell, with the variables of its account and the folder tracking. |
+| `term.rs` | The lines the host types into a terminal, quoted for its shell. |
 | `screen.rs` | Headless terminal emulator and scrollback, to redraw a terminal on attach. |
 | `input.rs` | Tracks unsent input; the only way the host types lines by itself. |
 | `model.rs` | Workspaces, split panes, tabs and detached tabs. |
@@ -51,6 +52,8 @@ the helper, `endpoint` prints the pipe or socket name.
 | `limits.rs` | Request budget, reset times, weekly forecast. |
 | `cpu.rs` | The CPU limit that all terminals share, and which processes belong to which terminal. |
 | `load.rs` | How busy the computer is and what each workspace needs of it. |
+| `log.rs` | The small log files of host and keeper. |
+| `ending.rs` | Ends a host or keeper that does not answer. |
 | `settings.rs`, `paths.rs` | Settings kept by the host; data and home folders. |
 | `accounts.rs`, `codex.rs`, `antigravity.rs` | Claude Code, Codex and Antigravity accounts, their limits and sessions, Codex tasks. |
 | `bus.rs`, `agent_cli.rs` | Files shared with the helper; hook and MCP server. |
@@ -94,13 +97,34 @@ protocol changes does the window ask to restart everything. A keeper without ter
 without a host ends after 60 seconds. The host ends itself after the same time when no window or
 phone is connected, no terminal runs and neither remote control, a group nor start at login is on.
 `shellrunner status`, `restart-host` and `quit` show, restart and end both from the command line,
-the settings under Advanced. The user knows two restarts: "Restart window" ends the host and starts the app again, whose new window starts the host from its own program (`restartWindow`), so both come from the installed version and only the keeper may be older; "Restart everything" asks what ends and replaces the keeper too. With an update downloaded both buttons open the question of the update, and with a keeper of another protocol only the second is there. A host that ends
+the settings under Advanced. The user knows two restarts: "Restart window" ends the host and starts the app again, whose new window starts the host from its own program (`restartWindow`), so both come from the installed version and only the keeper may be older; "Restart everything" asks what ends and replaces the keeper too. With an update downloaded "Restart window" opens the question of the update, and with a keeper of another protocol only the second button is there. A host that ends
 saves what its screens show (`state/screens.json`, deleted when read); the next one starts from that
 and adds only the keeper's output that came after. Without it (the host crashed) the kept output is
 replayed at the last size.
 When the connection to the keeper breaks, the host says nothing about the terminals: it connects again (`host/reconnect.rs`),
 takes back those the keeper still holds and adds the output it missed. If the keeper itself is gone, the shells are too:
 agents go to sleep and other terminals get a new shell. Only an end the keeper reports for a shell closes its tab.
+
+**A console that hangs:** resizing and closing a console writes into a pipe the console has to read, so both can
+block. Each terminal therefore has its own thread for them (`look_after` in `pty.rs`), which only sets the
+latest size, and the keeper starts shells outside its lock: one console never holds up the others.
+
+**A keeper that does not answer:** the host waits 4 seconds for an answer (15 for a new shell). After that the keeper
+counts as silent: every request fails at once with `SILENT`, the host keeps running, answers windows, reports
+`stuck` in its state and in `host.info` and asks the keeper without blocking whether it is back (`tick_stuck`).
+Then it takes the terminals over as after a broken connection. It never ends such a keeper by itself. The keepers of
+older releases can still hang this way.
+
+**The window without a host:** the window asks its host every 5 seconds (`ping`). `app.link` is `connecting`, `ready` or
+`silent`, and the dot of the own computer is on only when it is `ready`. A host answers `hello` only once it has started,
+so after 12 seconds without an answer the link is `silent` but the window goes on waiting and connects when the answer
+comes. `Trouble.tsx` covers the terminals when the host
+does not answer or reports `stuck`. "Restart everything" there first asks the host; if that fails, `end_by_force`
+(`ending.rs`) ends host and keeper. It only ends processes that run from this data folder or that own its pipe.
+
+**Logs** (`log.rs`): host and keeper note starts, ends, connections and slow steps in `<data>/logs/host.log` and `keeper.log`,
+with process id and version. At 256 KB a file becomes `*.1.log` and replaces the one before. Terminal output, input,
+messages and credentials never go in.
 
 **CPU limit** (`cpu.rs`): the host gives every shell the limit right after the keeper started it, and
 what runs in the terminal inherits it. The keeper has no part in it and is not limited itself, so terminal output
@@ -575,6 +599,9 @@ expire the build in TestFlight; testers can install the previous one.
 - `pnpm e2e`: Playwright drives the dev build over the WebView's debug port, with the same
   isolation. It opens shellrunner windows, so it runs in CI and locally only with `SHELLRUNNER_E2E=1`. Tests titled `@extended` (redraw and pixel checks, display variants) and Rust tests with `#[ignore = "extended"]` (the full-screen redraw on attach) are the extended tier: `cargo test -- --include-ignored` and `pnpm e2e:full` run it, the plain commands do not.
 
+  `e2e/released.spec.ts` updates from the last release: the CI unpacks its installer without running it and names the
+  program in `SHELLRUNNER_RELEASED`. Its real host and keeper run several terminals before the new window opens.
+
 - `pnpm shots`: takes pictures of the window in a headless browser, see `docs/screenshots.md`. CI runs it as a test of the tool itself.
 - `swift test` in `ios/Kit`: the phone's core against real debug hosts over loopback.
 - `ios/test.sh`: the iOS app in the simulator against a real debug host. It runs on the Mac, not in CI; CI only builds the app and its UI tests.
@@ -582,7 +609,8 @@ expire the build in TestFlight; testers can install the previous one.
 Debug builds take these variables for tests: `SHELLRUNNER_DATA`, `SHELLRUNNER_HOME`,
 `SHELLRUNNER_NO_PROFILE`, `SHELLRUNNER_REMOTE_BIND`, `SHELLRUNNER_USAGE_URL`,
 `SHELLRUNNER_CODEX_USAGE_URL`, `SHELLRUNNER_ANTIGRAVITY_USAGE` (a file in place of the answer of `agy usage`),
-`SHELLRUNNER_TAILSCALE` (`off` or `missing`).
+`SHELLRUNNER_TAILSCALE` (`off` or `missing`), `SHELLRUNNER_RELEASE_FOLDERS` (the folder names of a release, so that it finds the
+host and keeper of one; only together with `SHELLRUNNER_DATA`).
 
 ## Code review
 
@@ -662,21 +690,35 @@ work, `agents` = every agent) and asks "Quit shellrunner?" with Quit and Cancel 
 `working` is not zero (`domain/lifecycle.ts`); otherwise it ends keeper, host and window at once.
 
 An update is downloaded first (`Update.download`), then the window asks, because the installer of
-Windows ends the app as soon as it runs. "Restart window" installs and relaunches; the new window finds
-a host of another version and replaces it while the keeper keeps the terminals (`connectHost`).
-"Restart everything" first sends `background.quit`. It is offered together with "Restart window" only
-if `keeper_protocol` in the release's `latest.json` (written by `scripts/latest-json.mjs` from
-`PROTOCOL` in `keeper.rs`) equals the `protocol` of the running keeper in `background.status`; a release
-without the field counts as not compatible, and the buttons are "Later" and "Restart everything".
+Windows ends the app as soon as it runs. What it offers is decided in `domain/update.ts` (`offerOf`) from the
+release's `latest.json`, the version of the app and the keeper that runs now, which can be older:
+
+| `terminals` | When | Buttons |
+| --- | --- | --- |
+| `stay` | same protocol, no release since the running keeper changed it | Later, Install |
+| `partly` | same protocol, but the keeper changed, or the release does not say | Restart everything, Install |
+| `end` | `keeper_protocol` is missing or differs from the running keeper's | Later, End and install |
+| `unknown` | the running keeper says nothing | Later, End and install |
+
+"Install" installs and relaunches; the new window finds a host of another version and replaces it while the keeper
+keeps the terminals (`connectHost`). The two others first send `background.quit`. The hint in the sidebar shows the
+same offer before the click and looks again whenever the connection to the host changes (`refreshOffer`).
+
+`latest.json` gets its `releases` from `scripts/releases.mjs`: for each of the last 20 versions the notes for the app and
+for the terminals, and whether the keeper is another one. A note is the title of a merged pull request that starts
+with `feat`, `fix` or `perf`, so these titles are read by users. Which part it belongs to follows from the files it touches: the
+keeper is `keeper/server.rs`, `pty.rs`, `ipc.rs`, `proto.rs`, `shells.rs` and the version of `portable-pty`. A test fails when the
+keeper uses a file that is not on that list.
+
 The version is stored as soon as the question opens (`shellrunner.update.later`). Closing the question means
-later: the download stays, and General and the sidebar offer "Restart". When the next start finds that
+later: the download stays, and General and the sidebar still offer "Install". When the next start finds that
 version again it asks once more (`returnToUpdate`), but only after `startSession` is done, the session is
 connected and no dialog is open. A question the user asked for waits for every dialog except the settings.
 A failed install after the background processes ended connects the window to a new host
 (`resumeAfterFailedEnd`). A restart hands on the arguments of the old start, also `--hidden`, so the old
 window leaves the note `shellrunner.show` and the new one shows itself.
 
-A dialog that opens over a question (`confirm`, `choice`, `setup`) does not answer it: `openDialog` keeps
+A dialog that opens over a question (`confirm`, `update`, `setup`) does not answer it: `openDialog` keeps
 the question and it comes back when the dialog on top is closed. When the host closes the connection, every
 open request fails at once and new ones are refused until the next `connect` (`infra/host.ts`), so quitting
 also works without a host; what waits for a host to stop waits for that moment (`hostEnded`).

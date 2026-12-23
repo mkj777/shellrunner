@@ -28,13 +28,13 @@ function Entry({ held }: { held: HeldCall }) {
       {held.reason && <p className="mt-2 mb-0 text-sm [overflow-wrap:anywhere] select-text">Reason: {held.reason}</p>}
       {held.about && <p className="mt-2 mb-0 text-sm [overflow-wrap:anywhere] text-ink-muted select-text">The agent says: {held.about}</p>}
       <pre className="my-2 rounded-xs bg-field px-2 py-1 font-mono text-xs [overflow-wrap:anywhere] whitespace-pre-wrap select-text">{held.call}</pre>
-      {held.cut && <p className="mt-0 mb-2 text-sm text-ink-muted">Too long to be shown in full, so it can only be allowed in the terminal.</p>}
-      <div className="flex gap-2">
-        <Button size="sm" variant="primary" disabled={busy || held.cut} onClick={() => decide(true)}>
-          Approve once
-        </Button>
-        <Button size="sm" disabled={busy} onClick={() => decide(false)}>
+      {held.cut && <p className="mt-0 mb-2 text-sm text-ink-muted">Too long to show in full. Allow it in the terminal.</p>}
+      <div className="grid grid-cols-2 gap-2">
+        <Button disabled={busy} onClick={() => decide(false)}>
           Deny
+        </Button>
+        <Button variant="primary" disabled={busy || held.cut} onClick={() => decide(true)}>
+          Approve once
         </Button>
       </div>
     </li>

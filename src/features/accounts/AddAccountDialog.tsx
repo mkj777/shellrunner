@@ -52,16 +52,16 @@ export function AddAccountDialog() {
         <p className="mt-3 mb-4 text-sm text-ink-muted">
           {kind === "codex" ? (
             <>
-              Opens a workspace and runs <Kbd>codex login</Kbd>. Takes tasks from Claude.
+              Opens a workspace that runs <Kbd>codex login</Kbd>.
             </>
           ) : (
             <>
-              Opens a workspace with Claude Code. Log in with <Kbd>/login</Kbd> if it does not ask.
+              Opens a workspace with Claude Code. Type <Kbd>/login</Kbd> if it does not ask.
             </>
           )}
         </p>
         <label htmlFor="account-name" className="mb-1.5 block text-sm font-semibold">
-          Name this account in shellrunner
+          Name
         </label>
         <TextField
           ref={input}
@@ -73,7 +73,7 @@ export function AddAccountDialog() {
           onChange={(e) => setName(e.currentTarget.value)}
           onKeyDown={(e) => e.key === "Enter" && create()}
         />
-        <p className="mt-1.5 mb-0 text-xs text-ink-muted">Only a label to tell your accounts apart, not your username or email.</p>
+        <p className="mt-1.5 mb-0 text-xs text-ink-muted">Only a label, not your username or email.</p>
         {error && <p className="mt-2 mb-0 text-sm text-danger">{error}</p>}
       </DialogBody>
       <DialogActions>

@@ -92,7 +92,7 @@ export function GeneralSettings({ status }: { status: SettingsStatus }) {
         <SettingRow title="Version" value={update.status ?? update.current}>
           {update.version ? (
             <Button variant="primary" disabled={update.installing} onClick={installNow}>
-              {update.ready ? `Restart for ${update.version}` : `Install ${update.version}`}
+              Install {update.version}
             </Button>
           ) : (
             <Button onClick={checkNow}>Check for updates</Button>

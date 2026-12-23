@@ -1,30 +1,86 @@
-//! The connection to the keeper broke: the host connects again and takes its terminals back.
+//! The connection to the keeper broke or the keeper hangs: the host connects again and takes its terminals back.
 
 use super::*;
 
 /// Seconds between two tries to reach the keeper.
 const AGAIN: f64 = 5.0;
+/// Rounds of the host between two looks at whether the keeper still answers.
+const LOOK: u64 = 20;
 
 impl Core {
-    /// Connects again once a terminal lost the keeper, after the output that already came.
+    /// The keeper cannot be used. One that hangs may still hold every terminal.
+    pub(super) fn keeper_failed(&mut self, error: String) {
+        let silent = error == crate::keeper::SILENT;
+        if silent && !self.stuck {
+            crate::log::note("waits for the terminal keeper");
+        }
+        self.stuck |= silent;
+        self.keeper_error = Some(error);
+        self.state_dirty = true;
+    }
+
+    /// Notices a keeper that hangs, and connects again once it answers or once a terminal lost it,
+    /// after the output that already came.
     pub(super) fn watch_keeper(&mut self, now: f64) {
+        if self.ticks.is_multiple_of(LOOK) && crate::keeper::watch() && !self.stuck {
+            self.keeper_failed(crate::keeper::SILENT.into());
+        }
         let lost = |t: &Term| t.pty.as_ref().is_some_and(Pty::lost);
-        if now < self.reconnect_at || !self.terms.values().any(lost) {
+        let back = self.stuck && !crate::keeper::is_silent();
+        if now < self.reconnect_at || !back && !self.terms.values().any(lost) {
             return;
         }
         self.reconnect_at = now + AGAIN;
         let _ = self.tx.send(Msg::Run(Box::new(Core::reconnect)));
     }
 
+    /// What goes on while the keeper hangs. Agents and tasks wait, as nobody knows how they are.
+    pub(super) fn tick_stuck(&mut self) {
+        self.tell_changes();
+    }
+
+    /// Opens every terminal of the layout that neither runs here nor sleeps, and ends what the
+    /// keeper holds without a tab. Stops where the keeper stops to answer.
+    pub(super) fn open_missing(&mut self) {
+        let missing = self.layout.tabs.iter().filter(|(id, t)| {
+            t.kind == Kind::Term && !self.terms.contains_key(*id) && !self.asleep.contains(*id)
+        });
+        let missing: Vec<(String, Tab)> = missing.map(|(id, t)| (id.clone(), t.clone())).collect();
+        for (id, tab) in missing {
+            if self.stuck {
+                return;
+            }
+            if asleep::sleeps_at_start(&tab, self.held.get(&id).copied()) {
+                self.put_to_sleep(&id);
+            } else {
+                self.open_term(&id, tab.agent.is_some());
+                self.show_anew(&id);
+            }
+        }
+        if self.stuck {
+            return;
+        }
+        for (stray, _) in std::mem::take(&mut self.held) {
+            if let Ok(link) = crate::keeper::link() {
+                let _ = link.request("kill", json!({"tab": stray}));
+            }
+        }
+        self.sync_live();
+    }
+
     fn reconnect(&mut self) {
         let held = match crate::keeper::held() {
             Ok(held) => held,
             Err(e) => {
-                self.keeper_error = Some(e);
+                self.keeper_failed(e);
                 self.reconnect_at = bus::now() + AGAIN;
                 return;
             }
         };
+        if self.stuck {
+            crate::log::note("the terminal keeper answers again");
+        }
+        self.stuck = false;
         self.keeper_error = None;
         let lost = self.terms.iter();
         let lost: Vec<String> = lost
@@ -38,12 +94,9 @@ impl Core {
                 self.start_again(tab);
             }
         }
-        for stray in held.keys().filter(|tab| !self.terms.contains_key(*tab)) {
-            if let Ok(link) = crate::keeper::link() {
-                let _ = link.request("kill", json!({"tab": stray}));
-            }
-        }
-        self.sync_live();
+        let new = |tab: &String| !self.terms.contains_key(tab);
+        self.held = held.into_iter().filter(|(tab, _)| new(tab)).collect();
+        self.open_missing();
         self.state_dirty = true;
     }
 

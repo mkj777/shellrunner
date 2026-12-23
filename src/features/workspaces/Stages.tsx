@@ -17,6 +17,7 @@ import { BrowserBar } from "../browser/BrowserBar";
 import { syncBrowsers } from "../browser/BrowserView";
 import { Launcher } from "./Launcher";
 import { tabMenu } from "./menus";
+import { Trouble } from "./Trouble";
 import { pruneViews, viewFor, views } from "./views";
 
 export function Stages() {
@@ -29,6 +30,7 @@ export function Stages() {
           <Branch key={ws.root.id} ws={ws} node={ws.root} />
         </div>
       ))}
+      <Trouble />
       {launcher && <Launcher />}
       {[...views].map(([tab, view]) => (view.kind === "browser" ? createPortal(<BrowserBar view={view} onClose={() => closeTab(tab)} />, view.bar, tab) : null))}
     </div>

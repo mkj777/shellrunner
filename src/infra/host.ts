@@ -14,14 +14,22 @@ let ended = Promise.resolve();
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** Waits for a host that was told to stop: until it closes the connection, at most 10 seconds. */
-export async function hostEnded() {
-  await Promise.all([sleep(800), Promise.race([ended, sleep(10_000)])]);
+/** Waits for a host that was told to stop: until it closes the connection, at most 10 seconds. Says whether it did. */
+export async function hostEnded(): Promise<boolean> {
+  const [, gone] = await Promise.all([sleep(800), Promise.race([ended.then(() => true), sleep(10_000).then(() => false)])]);
+  return gone;
 }
+
+export const NO_ANSWER = "The session host does not answer";
 
 function failWaiting() {
   for (const w of waiting.values()) w.fail("The connection to the session host was lost");
   waiting.clear();
+}
+
+/** The same, but gives up after `ms`. */
+export function callWithin<T = any>(ms: number, method: string, params: object = {}): Promise<T> {
+  return Promise.race([call<T>(method, params), sleep(ms).then(() => Promise.reject(NO_ANSWER))]);
 }
 
 /** Sends a request to the session host and waits for its answer. */

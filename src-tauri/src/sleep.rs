@@ -140,7 +140,7 @@ pub fn hold() -> Hold {
         unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
     });
     if held.recv() != Ok(true) {
-        eprintln!("shellrunner: Windows does not keep the computer awake");
+        crate::log::note("Windows does not keep the computer awake");
     }
     Hold { _stop: stop }
 }

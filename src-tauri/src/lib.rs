@@ -11,6 +11,7 @@ mod clis;
 mod codex;
 mod codex_config;
 mod cpu;
+mod ending;
 #[cfg(windows)]
 mod firewall;
 mod host;
@@ -22,12 +23,14 @@ mod ipc;
 mod keeper;
 mod limits;
 mod load;
+mod log;
 mod mcp;
 mod model;
 mod paths;
 pub mod peers;
 mod proc;
 pub mod proto;
+mod pty;
 mod recent;
 mod repo;
 mod screen;
@@ -83,6 +86,7 @@ pub fn run() {
             bridge::host_send,
             bridge::host_version,
             bridge::exit_app,
+            bridge::end_by_force,
             bridge::restart_app,
             browser::browser_open,
             browser::browser_bounds,

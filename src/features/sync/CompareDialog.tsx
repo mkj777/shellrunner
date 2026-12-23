@@ -9,7 +9,7 @@ import { ProviderIcon } from "../../ui/brand/ProviderIcon";
 import { Choice } from "../../ui/Choice";
 import { Checkbox } from "../../ui/Checkbox";
 import { cn } from "../../ui/cn";
-import { Dialog } from "../../ui/Dialog";
+import { Dialog, DialogActions } from "../../ui/Dialog";
 import { SectionLabel } from "../../ui/Parts";
 import { Select } from "../../ui/Select";
 import { TextField } from "../../ui/TextField";
@@ -331,17 +331,19 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
           </>
         )}
       </div>
-      <footer className="flex shrink-0 items-center gap-3 border-t border-line px-3 py-2.5">
-        <span data-summary className={cn("min-w-0 flex-1 text-sm", deletes ? "text-danger" : "text-ink-muted")}>
+      <footer className="shrink-0 border-t border-line pt-3">
+        <p data-summary className={cn("mx-5 mt-0 mb-2 text-sm", deletes ? "text-danger" : "text-ink-muted")}>
           {summary}
-        </span>
-        <Button onClick={closeDialog}>Close</Button>
-        <Button disabled={!compared || busy || !everything.size} onClick={() => apply(everything)}>
-          Apply all ({changes(everything)})
-        </Button>
-        <Button variant="primary" disabled={!compared || busy || !chosen.length} onClick={() => apply(picked)}>
-          Apply selected ({changes(picked)})
-        </Button>
+        </p>
+        <DialogActions>
+          <Button onClick={closeDialog}>Close</Button>
+          <Button disabled={!compared || busy || !everything.size} onClick={() => apply(everything)}>
+            Apply all ({changes(everything)})
+          </Button>
+          <Button variant="primary" disabled={!compared || busy || !chosen.length} onClick={() => apply(picked)}>
+            Apply selected ({changes(picked)})
+          </Button>
+        </DialogActions>
       </footer>
     </Dialog>
   );

@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from "react";
 import type { IconNode } from "lucide";
+import type { HostInfo } from "../domain/lifecycle";
 import type { SetupStatus, State } from "../domain/types";
+import type { Offer } from "../domain/update";
 import { loadPlace, loadPreferences, savePlace } from "../infra/preferences";
 
 export type MenuEntry =
@@ -16,7 +18,7 @@ export interface Menu {
 export type Dialog =
   | { kind: "confirm"; title: string; text: string; ok: string; cancel: string; answer: (yes: boolean) => void }
   | { kind: "error"; text: string }
-  | { kind: "choice"; title: string; text: string; first: string; second: string; answer: (pick: 1 | 2 | null) => void }
+  | { kind: "update"; offer: Offer; info: HostInfo | null; answer: (pick: "app" | "everything" | null) => void }
   | { kind: "settings" }
   | { kind: "calls" }
   | { kind: "compare"; peer?: string; connected?: string }
@@ -25,8 +27,12 @@ export type Dialog =
   | { kind: "welcome" }
   | { kind: "pair"; address: string; code: string; qr: string; connected?: string };
 
+/** How the session host is doing, as seen from here. */
+export type Link = "connecting" | "ready" | "silent";
+
 export const app = {
   host: null as State | null,
+  link: "connecting" as Link,
   place: loadPlace(),
   preferences: loadPreferences(),
   menu: null as Menu | null,
@@ -35,7 +41,7 @@ export const app = {
   maximized: false,
   /** Whether the choice of where a new workspace starts is shown. */
   launcher: false,
-  update: { version: null as string | null, current: "", status: null as string | null, installing: false, ready: false },
+  update: { version: null as string | null, current: "", status: null as string | null, installing: false, ready: false, offer: null as Offer | null },
 };
 
 const listeners = new Set<() => void>();
@@ -73,7 +79,7 @@ export const keepPlace = () => savePlace(app.place);
 
 /** Questions another dialog was opened over; each comes back once that one is closed. */
 const covered: Dialog[] = [];
-const QUESTIONS: Dialog["kind"][] = ["confirm", "choice", "setup"];
+const QUESTIONS: Dialog["kind"][] = ["confirm", "update", "setup"];
 
 export function openDialog(dialog: Dialog) {
   if (app.dialog && QUESTIONS.includes(app.dialog.kind)) covered.push(app.dialog);
@@ -110,7 +116,7 @@ export function dialogsClosed(except?: Dialog["kind"]): Promise<void> {
 
 function dismiss(dialog: Dialog | null) {
   if (dialog?.kind === "confirm") dialog.answer(false);
-  if (dialog?.kind === "choice") dialog.answer(null);
+  if (dialog?.kind === "update") dialog.answer(null);
   if (dialog?.kind === "setup") dialog.onSkip();
 }
 
@@ -119,9 +125,9 @@ export function ask(title: string, text: string, ok: string, cancel = "Cancel"):
   return new Promise((resolve) => openDialog({ kind: "confirm", title, text, ok, cancel, answer: resolve }));
 }
 
-/** Offers two ways forward; the first is the one that loses nothing, and closing the question picks neither. */
-export function choose(title: string, text: string, first: string, second: string): Promise<1 | 2 | null> {
-  return new Promise((resolve) => openDialog({ kind: "choice", title, text, first, second, answer: resolve }));
+/** Asks whether to install an update; closing the question picks nothing. */
+export function askInstall(offer: Offer, info: HostInfo | null): Promise<"app" | "everything" | null> {
+  return new Promise((resolve) => openDialog({ kind: "update", offer, info, answer: resolve }));
 }
 
 export const showError = (text: string) => openDialog({ kind: "error", text });

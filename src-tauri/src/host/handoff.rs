@@ -36,6 +36,14 @@ pub(super) fn after<'a>(tail: &[u8], replay: &'a [u8]) -> Option<&'a [u8]> {
     Some(&replay[at..])
 }
 
+/// Whether the output ends with a question to the terminal, such as for the cursor's place. A
+/// Windows console asks one at its start and takes no new size before it has the answer.
+pub(super) fn ends_with_question(replay: &[u8]) -> bool {
+    [&b"\x1b[6n"[..], b"\x1b[c", b"\x1b[0c"]
+        .iter()
+        .any(|q| replay.ends_with(q))
+}
+
 /// Reads what the last host left, once.
 pub(super) fn take() -> HashMap<String, Saved> {
     let path = state_file(FILE);
