@@ -19,7 +19,7 @@ import {
 import { app, changed, keepPlace, useApp } from "../../app/store";
 import { installNow } from "../../app/updates";
 import { bySession, desktopSession, otherRepos, pullRequestName, type Family, type Session } from "../../domain/families";
-import { focusedPane, otherAgents } from "../../domain/layout";
+import { agentsIn, focusedPane } from "../../domain/layout";
 import { age, when } from "../../domain/limits";
 import type { Peer, PullRequest, Workspace } from "../../domain/types";
 import { Button, IconButton } from "../../ui/Button";
@@ -227,8 +227,8 @@ function CloseWorkspace({ ws }: { ws: Workspace }) {
 const Sweep = () => <span data-sweep role="img" aria-label="Working" className="runner motion-safe:animate-runner" />;
 const HOLDS_SWEEP = "relative isolate overflow-hidden";
 
-/** Whose agents work here, where it is not Claude. */
-const Agents = ({ ws }: { ws: Workspace }) => otherAgents(ws.root, app.host?.tabs ?? {}).map((agent) => <ProviderIcon key={agent} provider={agent} size={12} className="text-ink-muted" />);
+/** Whose agents work here. */
+const Agents = ({ ws }: { ws: Workspace }) => agentsIn(ws.root, app.host?.tabs ?? {}).map((agent) => <ProviderIcon key={agent} provider={agent} size={12} className="text-ink-muted" />);
 
 function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
   const { place } = useApp();
@@ -313,11 +313,6 @@ function OpenedRow({ ws, session, level, digits, onDrag }: { ws: Workspace; sess
         </Name>
         {repo && <span className="max-w-[35%] shrink-0 truncate font-mono text-micro font-normal text-ink-muted">{repo}</span>}
         <Agents ws={ws} />
-        {ws.used && (
-          <span data-used className={cn("shrink-0 font-mono text-micro font-normal text-ink-faint", pr && !ws.pinned && GIVES_WAY)}>
-            {age(ws.used)}
-          </span>
-        )}
         {ws.pinned && <Pinned />}
         {ws.waiting > 0 && <Badge>{ws.waiting}</Badge>}
         {!ws.pinned && <CloseWorkspace ws={ws} />}
