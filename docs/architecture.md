@@ -116,7 +116,9 @@ Then it takes the terminals over as after a broken connection. It never ends suc
 older releases can still hang this way.
 
 **The window without a host:** the window asks its host every 5 seconds (`ping`). `app.link` is `connecting`, `ready` or
-`silent`, and the dot of the own computer is on only when it is `ready`. `Trouble.tsx` covers the terminals when the host
+`silent`, and the dot of the own computer is on only when it is `ready`. A host answers `hello` only once it has started,
+so after 12 seconds without an answer the link is `silent` but the window goes on waiting and connects when the answer
+comes. `Trouble.tsx` covers the terminals when the host
 does not answer or reports `stuck`. "Restart everything" there first asks the host; if that fails, `end_by_force`
 (`ending.rs`) ends host and keeper. It only ends processes that run from this data folder or that own its pipe.
 

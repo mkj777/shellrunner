@@ -33,7 +33,7 @@ export function releases(tag, cwd) {
       const [commit, body] = merge.split("\x1f");
       return { title: body.split("\n")[0], files: lines(git("diff", "--name-only", `${commit}^1`, commit)) };
     });
-    const touched = lines(git("diff", "--name-only", from, to, "--", ...KEEPER)).length > 0;
+    const touched = lines(git("diff", "--name-only", from, to, "--", ...KEEPER.map((f) => `:/${f}`))).length > 0;
     return release(to.slice(1), pulls, touched || pty(from) !== pty(to));
   });
 }

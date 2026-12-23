@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { costOf, endOf, offerOf, shorten } from "../src/domain/update.ts";
-import { asText, KEEPER, note, release } from "./releases.mjs";
+import { asText, KEEPER, note, release, releases } from "./releases.mjs";
 
 const made = (version, app, terminals = [], keeper = terminals.length > 0) => ({ version, app, terminals, keeper });
 const HISTORY = [made("1.3.0", ["C"]), made("1.2.0", ["B"], ["Faster shells"]), made("1.1.0", ["A"]), made("1.0.0", ["First"])];
@@ -82,6 +85,24 @@ test("a release sorts its pull requests by what they touch", () => {
   const made = release("1.0.0", pulls, true);
   assert.deepEqual(made, { version: "1.0.0", app: ["New sidebar", "One stalled terminal"], terminals: ["Shells start faster", "One stalled terminal"], keeper: true });
   assert.equal(asText(made), "- New sidebar\n- One stalled terminal\n- Shells start faster");
+});
+
+test("the history sees a change of the keeper also when read from a folder below the root", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "shellrunner-releases-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", ...args], { cwd: root });
+  const commit = (version, file, text) => {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), text);
+    git("add", "-A");
+    git("commit", "-qm", version);
+    git("tag", version);
+  };
+  git("init", "-q");
+  commit("v1.0.0", "src-tauri/Cargo.lock", 'name = "portable-pty"\nversion = "1.0.0"\n');
+  commit("v1.1.0", KEEPER[0], "new");
+  commit("v1.2.0", "scripts/other.mjs", "new");
+  assert.deepEqual(releases("v1.2.0", join(root, "scripts")).map((r) => [r.version, r.keeper]), [["1.2.0", false], ["1.1.0", true]]);
 });
 
 /** Parts of the program that the keeper uses for names, times and notes, not for what it does with a terminal. */

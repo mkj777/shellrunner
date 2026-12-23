@@ -76,7 +76,7 @@ function setLink(link: typeof app.link) {
   changed();
 }
 
-/** Longer than the host itself waits for the terminals. */
+/** After this the user is offered a new host; a host that only starts slowly still gets its answer in. */
 const HELLO_WITHIN = 12_000;
 const ALIVE_EVERY = 5_000;
 
@@ -90,26 +90,48 @@ async function lookAlive() {
   if (!reconnecting && !tryAgain) setLink(silent ? "silent" : "ready");
 }
 
-/** Goes on with a connection that failed, once the user asks for it. */
+/** Goes on with a connection that failed or still waits, once the user asks for it. */
 let tryAgain: (() => void) | null = null;
+/** The ending of a silent host that the user asked for and no new connection has followed yet. */
+let replacing: Promise<void> | null = null;
 
 async function hostFailed() {
-  setLink("silent");
-  await new Promise<void>((go) => (tryAgain = go));
-  tryAgain = null;
+  if (!replacing) {
+    setLink("silent");
+    await new Promise<void>((go) => (tryAgain = go));
+    tryAgain = null;
+  }
+  await replacing;
+  replacing = null;
   setLink("connecting");
 }
 
 /** Ends a host that does not answer and connects to a new one. The terminals are not its own, so they stay. */
 export async function replaceSilentHost() {
+  const waits = tryAgain;
   setLink("connecting");
-  await invoke("end_by_force", { everything: false }).catch(() => {});
-  tryAgain?.();
+  replacing = invoke("end_by_force", { everything: false })
+    .catch(() => {})
+    .then(() => waits?.());
+  await replacing;
+}
+
+/** Waits for the answer to `hello` however long the host takes to start, unless the user gives up on it. */
+async function greet() {
+  const late = setTimeout(() => setLink("silent"), HELLO_WITHIN);
+  const givenUp = new Promise<never>((_, no) => (tryAgain = () => no(NO_ANSWER)));
+  try {
+    return await Promise.race([call<{ version: string }>("hello", { protocol: PROTOCOL, client: "window" }), givenUp]);
+  } finally {
+    clearTimeout(late);
+    tryAgain = null;
+  }
 }
 
 async function link(): Promise<{ version: string }> {
   await connect({ event: onEvent, output: (tab, data) => terminals.output(tab, data) });
-  const hello = await callWithin<{ version: string }>(HELLO_WITHIN, "hello", { protocol: PROTOCOL, client: "window" });
+  const hello = await greet();
+  replacing = null;
   setLink("ready");
   terminals.reset();
   focus.reported = undefined;
@@ -145,6 +167,8 @@ async function reconnect() {
 /** Connects, replacing a session host of another version. */
 async function connectHost(): Promise<boolean> {
   let version = "";
+  // Until this is connected, a lost connection is retried here and not by `reconnect`.
+  reconnecting = true;
   try {
     version = (await link()).version;
   } catch (e) {
@@ -153,6 +177,7 @@ async function connectHost(): Promise<boolean> {
       return connectHost();
     }
   }
+  reconnecting = false;
   const own = await invoke<string>("host_version").catch(() => version);
   if (version !== own && !restarted && (await mayReplaceHost())) {
     restarted = true;
