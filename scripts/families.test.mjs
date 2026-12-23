@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bySession, desktopSession, families, otherRepos, pullRequestName, underDesktop } from "../src/domain/families.ts";
+import { bySession, desktopSession, families, numberWidth, otherRepos, pullRequestName, underDesktop } from "../src/domain/families.ts";
 import { agentsIn } from "../src/domain/layout.ts";
 
 const ws = (id, parent, extra = {}) => ({ id, name: "same", parent, ...extra });
@@ -19,6 +19,13 @@ test("only repositories the session is not in are named", () => {
   assert.equal(otherRepos(ws("one", "lead", { repos: ["max/app"] }), lead), "");
   assert.equal(otherRepos(ws("one", "lead", { repos: ["max/app", "max/site"] }), lead), "site");
   assert.equal(otherRepos(ws("one", "lead"), ws("lead")), "");
+});
+
+test("there is room for the longest number of a pull request, and for three digits before the first", () => {
+  const pr = (number) => ({ pullRequest: { number, url: "", draft: true } });
+  assert.equal(numberWidth([]), 3);
+  assert.equal(numberWidth([ws("lead"), ws("one", "lead", pr(8))]), 3);
+  assert.equal(numberWidth([ws("one", "lead", pr(8)), ws("two", "lead", pr(1204)), ws("three", "lead", { pullRequest: null })]), 4);
 });
 
 test("what the Claude desktop app started stands apart, with what those agents opened", () => {

@@ -84,6 +84,28 @@ test("an agent's row shows its pull request and opens it without going to the wo
   }
 });
 
+test("an agent without a pull request has a sign in its place, and its name stands where the others do", async () => {
+  const lines = { one: row("one").locator("[data-pull-request]"), two: row("two").locator("[data-pull-request]") };
+  const sign = row("two").getByRole("img", { name: "No pull request" });
+  const left = async (id: string) => (await row(id).locator("[data-ws-name]").boundingBox())!.x;
+  const before = await left("two");
+  await expect(row("lead").locator("[data-no-pull-request]")).toHaveCount(0);
+  await expect(lines.one).toHaveCount(1);
+  // A state the host sends meanwhile puts the pull request back.
+  await expect(async () => {
+    await page().evaluate(() => {
+      (window as any).__shellrunnerTest.state().workspaces.find((w: { id: string }) => w.id === "two").pullRequest = null;
+    });
+    await row("lead").click();
+    await row("one").click();
+    await expect(sign).toBeVisible({ timeout: 2_000 });
+    await expect(lines.two).toHaveCount(0, { timeout: 2_000 });
+    expect(await left("two")).toBe(before);
+    expect(await left("one")).toBe(before);
+  }).toPass();
+  await row("lead").click();
+});
+
 test("a click on the desktop session folds its agents and keeps the number of open questions", async () => {
   const head = desktop().getByRole("button", { name: /Desktop Session/ });
   await head.click();

@@ -40,6 +40,9 @@ export function pullRequestName(pr: PullRequest): string {
   return `Pull request #${pr.number}, ${stand}${pr.stays ? `. Agent stays: ${pr.stays}` : ""}`;
 }
 
+/** How many digits of a pull request the sidebar keeps room for: all it shows, and three before there is one, so that names stay where they are. */
+export const numberWidth = (list: Workspace[]): number => Math.max(3, ...list.map((ws) => `${ws.pullRequest?.number ?? ""}`.length));
+
 /** The repositories of an opened workspace that its session is not in, without their owners. */
 export function otherRepos(ws: Workspace, session: Session): string {
   return (ws.repos ?? [])
