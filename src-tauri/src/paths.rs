@@ -101,7 +101,7 @@ pub fn pull_request_secs() -> f64 {
         .ok()
         .filter(|_| cfg!(debug_assertions))
         .and_then(|v| v.parse().ok())
-        .unwrap_or(120.0)
+        .unwrap_or(10.0)
 }
 
 /// Seconds without anything to do after which a background process ends itself.

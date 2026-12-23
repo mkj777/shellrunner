@@ -255,6 +255,9 @@ fn in_use(path: &str) -> bool {
 
 /// The branch checked out in a worktree.
 pub fn current_branch(path: &str) -> Option<String> {
+    if let Some(noted) = crate::repo::checked_out(std::path::Path::new(path)) {
+        return noted;
+    }
     Git { folder: path }.ask(&["symbolic-ref", "--short", "-q", "HEAD"])
 }
 
