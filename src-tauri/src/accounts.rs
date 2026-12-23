@@ -197,7 +197,7 @@ pub(crate) fn scan(home: &Path) -> Vec<(String, PathBuf)> {
     out
 }
 
-/// Every logged-in Claude and Codex account.
+/// Every logged-in Claude and Codex account and the one of Antigravity.
 pub fn list() -> Vec<Account> {
     let Some(home) = crate::paths::home() else {
         return Vec::new();
@@ -223,7 +223,15 @@ pub fn list() -> Vec<Account> {
             id,
             config_dir,
         });
-    claude.chain(codex).collect()
+    let antigravity = crate::antigravity::account().map(|config_dir| Account {
+        id: crate::antigravity::ID.into(),
+        kind: "antigravity",
+        config_dir,
+        is_default: false,
+        subscription: None,
+        owner: None,
+    });
+    claude.chain(codex).chain(antigravity).collect()
 }
 
 fn url() -> String {

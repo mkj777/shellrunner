@@ -13,7 +13,7 @@ export interface Usage {
   loading: boolean;
 }
 
-export type Provider = "claude" | "codex";
+export type Provider = "claude" | "codex" | "antigravity";
 /** A project or folder a terminal of this computer has worked in. */
 export interface Recent {
   path: string;
@@ -27,7 +27,7 @@ export interface Recent {
 export type AgentKind = Provider | "opencode";
 
 /** An agent CLI that is recognized when it is installed; not all of them are agents shellrunner works with. */
-export type CliKind = AgentKind | "antigravity" | "copilot" | "cursor" | "pi" | "hermes";
+export type CliKind = AgentKind | "copilot" | "cursor" | "pi" | "hermes";
 
 export interface Cli {
   kind: CliKind;
@@ -70,6 +70,8 @@ export interface Tab {
   /** Other tabs the same caller asked to close at about the same time: one question for all. */
   closeWith?: string[];
   sleepAsked?: number | null;
+  /** The account another agent asks to move it to. */
+  switchAsked?: string | null;
   /** The workspace of the agent that started it. */
   startedBy?: string | null;
   size: [number, number] | null;

@@ -10,12 +10,14 @@ use crate::bus::PaneState;
 use crate::limits::{Usage, Window};
 
 const SESSION: &str = "01a29dc2-8b3b-7572-a6e9-12fc17e9951b";
-const TAB: &str = "p-test";
+pub(super) const TAB: &str = "p-test";
 
-struct Stage {
-    core: Core,
+pub(super) struct Stage {
+    pub(super) core: Core,
     messages: Receiver<Msg>,
-    root: PathBuf,
+    pub(super) root: PathBuf,
+    /// Who reports.
+    pub(super) app: &'static str,
     _runtime: tokio::runtime::Runtime,
 }
 
@@ -29,12 +31,16 @@ impl Drop for Stage {
 fn account(home: &Path, id: &str) -> Account {
     let dir = home.join(id);
     std::fs::create_dir_all(&dir).unwrap();
-    let codex = id.starts_with(".codex");
-    let file = if codex { "auth.json" } else { ".claude.json" };
+    let kind = bus::kind_of(id);
+    let file = if kind == "codex" {
+        "auth.json"
+    } else {
+        ".claude.json"
+    };
     std::fs::write(dir.join(file), "{}").unwrap();
     Account {
         id: id.into(),
-        kind: if codex { "codex" } else { "claude" },
+        kind,
         config_dir: dir,
         is_default: id == ".claude" || id == ".codex",
         subscription: None,
@@ -43,7 +49,7 @@ fn account(home: &Path, id: &str) -> Account {
 }
 
 impl Stage {
-    fn new(accounts: &[&str]) -> Stage {
+    pub(super) fn new(accounts: &[&str]) -> Stage {
         let root = std::env::temp_dir().join(format!("sr-flow-{}", bus::unique()));
         crate::paths::TEST_ROOT.set(Some(root.clone()));
         let home = crate::paths::home().unwrap();
@@ -67,15 +73,16 @@ impl Stage {
             core,
             messages,
             root,
+            app: "codex",
             _runtime: runtime,
         }
     }
 
-    fn cwd(&self) -> String {
+    pub(super) fn cwd(&self) -> String {
         self.root.join("shop").to_string_lossy().into_owned()
     }
 
-    fn put(&self, kind: Option<&str>, status: &str) {
+    pub(super) fn put(&self, kind: Option<&str>, status: &str) {
         let state = PaneState {
             pane: TAB.into(),
             kind: kind.map(Into::into),
@@ -87,21 +94,21 @@ impl Stage {
         self.core.bus.save_pane(&state).unwrap();
     }
 
-    fn pane(&self) -> PaneState {
+    pub(super) fn pane(&self) -> PaneState {
         self.core.bus.pane(TAB).unwrap_or_default()
     }
 
-    fn term(&self) -> &Term {
+    pub(super) fn term(&self) -> &Term {
         &self.core.terms[TAB]
     }
 
-    fn report(&mut self, fields: &str) {
-        let text = format!("\x1b]7501;state={fields}:app=codex\x1b\\");
+    pub(super) fn report(&mut self, fields: &str) {
+        let text = format!("\x1b]7501;state={fields}:app={}\x1b\\", self.app);
         self.core.output(TAB, text.as_bytes());
         self.core.watch_agents(bus::now());
     }
 
-    fn shows(&mut self, above: &str, input: &str) {
+    pub(super) fn shows(&mut self, above: &str, input: &str) {
         let rule = "─".repeat(60);
         let text = format!("\x1b[2J\x1b[H{above}\r\n{rule}\r\n› {input}\r\n{rule}\r\n  status");
         self.core.output(TAB, text.as_bytes());
@@ -132,9 +139,14 @@ impl Stage {
             text.join("\n"),
         )
         .unwrap();
+        self.look_until(|pane| pane.session_id.is_some());
+    }
+
+    /// Lets the host look for the session of the running turn.
+    pub(super) fn look_until(&mut self, found: impl Fn(&PaneState) -> bool) {
         for _ in 0..10 {
             self.core.watch_agents(bus::now());
-            if self.pane().session_id.is_some() {
+            if found(&self.pane()) {
                 return;
             }
             if let Ok(message) = self.messages.recv_timeout(Duration::from_secs(5)) {
@@ -143,7 +155,7 @@ impl Stage {
         }
     }
 
-    fn uses(&mut self, account: &str, percent: f64) {
+    pub(super) fn uses(&mut self, account: &str, percent: f64) {
         let usage = Usage {
             five_hour: Some(Window {
                 utilization: Some(percent),
@@ -155,7 +167,7 @@ impl Stage {
     }
 
     /// Lets time pass for the handover and returns what was typed meanwhile.
-    fn wait(&mut self, seconds: f64) -> String {
+    pub(super) fn wait(&mut self, seconds: f64) -> String {
         self.term().written.borrow_mut().clear();
         let start = bus::now();
         for step in 0..=(seconds * 10.0) as u32 {
@@ -382,14 +394,13 @@ fn a_session_in_the_default_home_leaves_the_other_account() {
     assert_eq!(folder(&s), None);
 }
 
-/// A Claude at its full limit, with only Codex free.
-fn full_claude(codex_takes_over: bool) -> Stage {
-    let mut s = Stage::new(&[".claude", ".claude2", ".codex"]);
+/// A Claude at its full limit, with only the account `other` free.
+pub(super) fn full_claude(other: &str, takes_over: Option<bool>) -> Stage {
+    let mut s = Stage::new(&[".claude", ".claude2", other]);
     s.uses(".claude2", 100.0);
-    s.core
-        .settings
-        .takes_over
-        .insert(".codex".into(), codex_takes_over);
+    if let Some(on) = takes_over {
+        s.core.settings.takes_over.insert(other.into(), on);
+    }
     let transcript = s.root.join(format!("{SESSION}.jsonl"));
     let line = |kind: &str, text: &str| json!({"type": kind, "message": {"content": text}});
     let lines = [
@@ -412,7 +423,7 @@ fn full_claude(codex_takes_over: bool) -> Stage {
 
 #[test]
 fn a_full_claude_goes_on_with_codex_where_the_user_allows_it() {
-    let mut s = full_claude(true);
+    let mut s = full_claude(".codex", Some(true));
     assert_eq!(s.wait(4.0), "/exit\r");
     s.put(None, "ended");
     let typed = s.wait(3.0);
@@ -434,20 +445,88 @@ fn a_full_claude_goes_on_with_codex_where_the_user_allows_it() {
 
 #[test]
 fn a_claude_that_knows_no_exit_is_ended_by_ctrl_c() {
-    let mut s = full_claude(true);
+    let mut s = full_claude(".codex", Some(true));
     assert_eq!(s.wait(4.0), "/exit\r");
     assert_eq!(s.wait(22.0), "\x03\x03\x03\x03");
     assert!(s.term().handover.is_none(), "it gives up in the end");
 
-    let mut s = full_claude(true);
+    let mut s = full_claude(".codex", Some(true));
     assert_eq!(s.wait(10.0), "/exit\r\x03\x03");
     s.put(None, "ended");
     assert!(s.wait(3.0).contains("You take over a task"));
 }
 
+/// A Claude in the middle of a turn that somebody asked to move to `.claude2`.
+fn moving_claude() -> Stage {
+    let mut s = Stage::new(&[".claude", ".claude2", ".claude3"]);
+    s.put(None, "working");
+    let state = PaneState {
+        session_id: Some(SESSION.into()),
+        ..s.pane()
+    };
+    s.core.bus.save_pane(&state).unwrap();
+    let tab = s.core.layout.tabs.get_mut(TAB).unwrap();
+    tab.agent = Some(crate::model::Agent::default());
+    let asked = json!({"action": "switch", "account": "Claude 2", "caller": "desktop"});
+    let said = s.core.switch_agent(TAB, &asked, false).unwrap();
+    assert!(said.to_string().contains("once its turn has ended"));
+    s
+}
+
+#[test]
+fn a_move_waits_for_a_turn_of_hours_and_leaves_no_command_behind() {
+    let mut s = moving_claude();
+    assert_eq!(s.wait(3.0 * 3600.0), "");
+    let typed = &mut s.core.terms.get_mut(TAB).unwrap().typed;
+    typed.push((bus::now() + 1.0, "/model haiku".into()));
+    s.put(None, "idle");
+    assert_eq!(s.wait(4.0), "/exit\r");
+    s.put(None, "ended");
+    let typed = s.wait(3.0);
+    assert!(typed.contains("--resume") && typed.contains(".claude2"));
+    assert!(!typed.contains("[shellrunner]"), "{typed}");
+}
+
+#[test]
+fn a_turn_that_begins_before_the_exit_is_not_cut_off() {
+    let mut s = moving_claude();
+    s.put(None, "idle");
+    assert_eq!(s.wait(1.0), "");
+    s.put(None, "working");
+    assert_eq!(s.wait(60.0), "");
+}
+
+#[test]
+fn a_move_is_off_when_its_account_filled_up_meanwhile() {
+    let mut s = moving_claude();
+    s.uses(".claude2", 100.0);
+    s.put(None, "idle");
+    assert_eq!(s.wait(10.0), "");
+    assert!(s.term().handover.is_none());
+}
+
+#[test]
+fn a_limit_before_the_move_goes_on_with_the_work() {
+    for (full, there) in [(false, ".claude2"), (true, ".claude3")] {
+        let mut s = moving_claude();
+        s.uses(".claude3", 90.0);
+        if full {
+            s.uses(".claude2", 100.0);
+        }
+        s.put(None, "limit");
+        let event = serde_json::to_value(s.pane()).unwrap();
+        s.core.begin_handover(TAB, &event, true);
+        assert_eq!(s.wait(4.0), "/exit\r");
+        s.put(None, "ended");
+        let typed = s.wait(3.0);
+        assert!(typed.contains(there), "{typed}");
+        assert!(typed.contains("reached its usage limit"), "{typed}");
+    }
+}
+
 #[test]
 fn a_full_claude_stays_when_codex_may_not_take_over() {
-    let mut s = full_claude(false);
+    let mut s = full_claude(".codex", Some(false));
     assert!(s.term().handover.is_none());
     assert_eq!(s.wait(5.0), "");
 }

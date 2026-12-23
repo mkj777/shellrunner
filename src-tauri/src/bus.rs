@@ -190,8 +190,9 @@ impl Bus {
         Some(claudes >= 2)
     }
 
-    /// Marks panes with a running Codex as Codex agents, and those whose Codex ended as ended.
-    pub fn scan_codex(&self) {
+    /// Marks panes with a running Codex or Antigravity as such agents, and those in which it ended
+    /// as ended.
+    pub fn scan_agents(&self) {
         let Some(pids) =
             read_json::<std::collections::HashMap<String, u32>>(&self.dir.join("pids.json"))
         else {
@@ -204,7 +205,6 @@ impl Bus {
             if !live.contains(&pane) {
                 continue;
             }
-            let codex = runs_below(&procs, shell, CODEX_EXE);
             let st = self.pane(&pane);
             if let Some(mut gone) = st.clone().filter(|p| {
                 p.kind.as_deref() == Some("opencode")
@@ -216,15 +216,23 @@ impl Bus {
                 continue;
             }
             let alive = st.as_ref().is_some_and(|p| p.status != "ended");
-            let is_codex = st
+            let known = st
                 .as_ref()
-                .is_some_and(|p| p.kind.as_deref() == Some("codex"));
-            if codex && !alive {
+                .and_then(|p| p.kind.clone())
+                .filter(|kind| no_hooks(Some(kind)));
+            let running = PROGRAMS
+                .iter()
+                .filter(|(_, exe)| runs_below(&procs, shell, exe))
+                .map(|(kind, _)| *kind)
+                .min_by_key(|kind| known.as_deref() != Some(kind));
+            if let Some(kind) = running.filter(|_| !alive) {
                 // What a handover left here goes on with the task, all but its session.
-                let left = st.filter(|_| is_codex).unwrap_or_default();
+                let left = st
+                    .filter(|_| known.as_deref() == Some(kind))
+                    .unwrap_or_default();
                 let _ = self.save_pane(&PaneState {
                     pane: pane.clone(),
-                    kind: Some("codex".into()),
+                    kind: Some(kind.into()),
                     status: "idle".into(),
                     cwd: names
                         .get(&pane)
@@ -239,7 +247,7 @@ impl Bus {
                     pid: None,
                     ..left
                 });
-            } else if !codex && alive && is_codex {
+            } else if alive && known.is_some() && running != known.as_deref() {
                 if let Some(mut st) = st {
                     st.status = "ended".into();
                     let _ = self.save_pane(&st);
@@ -278,7 +286,10 @@ impl Bus {
     /// Puts a message into the receiver's inbox and writes an event for the app.
     pub fn send(&self, to: &str, msg: &Message) -> std::io::Result<()> {
         let target = self.pane(to).unwrap_or_default();
-        let typed = matches!(target.kind.as_deref(), Some("codex" | "opencode"));
+        let typed = matches!(
+            target.kind.as_deref(),
+            Some("codex" | "antigravity" | "opencode")
+        );
         if !typed {
             write_json(
                 &self
@@ -612,7 +623,36 @@ pub fn ancestors() -> Vec<(u32, String)> {
     out
 }
 
-const CODEX_EXE: &str = if cfg!(windows) { "codex.exe" } else { "codex" };
+/// The agents that are known by their process, with its name.
+const PROGRAMS: [(&str, &str); 2] = if cfg!(windows) {
+    [("codex", "codex.exe"), ("antigravity", "agy.exe")]
+} else {
+    [("codex", "codex"), ("antigravity", "agy")]
+};
+
+/// Whether an agent of that kind has no hooks of shellrunner: what it does is known from its
+/// process, what it reports to the terminal and its session files.
+pub fn no_hooks(kind: Option<&str>) -> bool {
+    PROGRAMS.iter().any(|(known, _)| kind == Some(known))
+}
+
+/// The kind of agent an account is for, by the name of its folder.
+pub fn kind_of(account: &str) -> &'static str {
+    match account {
+        crate::antigravity::ID => "antigravity",
+        id if id.starts_with(".codex") => "codex",
+        _ => "claude",
+    }
+}
+
+/// The folder of the account an agent of that kind runs on unless told otherwise.
+pub fn default_account(kind: Option<&str>) -> &'static str {
+    match kind {
+        Some("codex") => ".codex",
+        Some("antigravity") => crate::antigravity::ID,
+        _ => ".claude",
+    }
+}
 
 fn is_helper(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
@@ -691,6 +731,9 @@ pub fn account_name(dir: Option<&str>) -> String {
         .rsplit(['/', '\\'])
         .next()
         .unwrap_or(".claude");
+    if base == crate::antigravity::ID {
+        return "Antigravity".into();
+    }
     if let Some(rest) = base.strip_prefix(".codex") {
         let rest = rest.trim_start_matches(['-', '_']);
         return if rest.is_empty() {
@@ -721,6 +764,7 @@ mod tests {
         assert_eq!(account_name(Some("/home/max/.claude-work/")), "Claude work");
         assert_eq!(account_name(Some(r"C:\Users\max\.codex")), "Codex");
         assert_eq!(account_name(Some(r"C:\Users\max\.codex-art")), "Codex art");
+        assert_eq!(account_name(Some("/home/max/.gemini")), "Antigravity");
     }
 
     #[test]

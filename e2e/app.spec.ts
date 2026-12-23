@@ -324,6 +324,21 @@ test("another agent asking to put a terminal to sleep needs the user's answer", 
   }).toPass();
 });
 
+test("another agent asking to move a terminal to another account needs the user's answer", async () => {
+  const tab = await app.focused();
+  await expect(page().locator("[data-switch-asked]")).toHaveCount(0);
+  await expect(async () => {
+    await page().evaluate((t) => {
+      (window as any).__shellrunnerTest.state().tabs[t].switchAsked = "Claude 2";
+    }, tab);
+    await items().last().click({ button: "right" });
+    await page().keyboard.press("Escape");
+    await expect(page().locator("[data-switch-asked]")).toContainText("Another agent asks to move this one to Claude 2");
+    await expect(page().locator("[data-switch-asked]").getByRole("button", { name: "Move" })).toBeVisible();
+    await expect(page().locator("[data-switch-asked]").getByRole("button", { name: "Stay" })).toBeVisible();
+  }).toPass();
+});
+
 test("a workspace names the GitHub repository it is in", async () => {
   const repo = join(app.root, "repo");
   mkdirSync(join(repo, ".git"), { recursive: true });
@@ -471,45 +486,51 @@ test("a terminal that rings in another workspace gets a red number", async () =>
   writeFileSync(stop, "");
 });
 
-test("Codex shows that it works, asks and is done like Claude", async () => {
-  // A program of that name that writes what Codex writes; each line typed into it is a state.
-  const codex = join(app.root, "codex.exe");
-  const script = join(app.root, "codex.mjs");
-  copyFileSync(process.execPath, codex);
-  writeFileSync(
-    script,
-    `const say = (state) => process.stdout.write("\\x1b]7501;state=" + state + ":app=codex\\x1b\\\\");
+for (const [agent, exe, name] of [
+  ["codex", "codex", "Codex"],
+  ["antigravity", "agy", "Antigravity"],
+]) {
+  test(`${name} shows that it works, asks and is done like Claude`, async () => {
+    // A program of that name that writes what the agent writes; each line typed into it is a state.
+    const program = join(app.root, `${exe}.exe`);
+    const script = join(app.root, `${exe}.mjs`);
+    copyFileSync(process.execPath, program);
+    writeFileSync(
+      script,
+      `const say = (state) => process.stdout.write("\\x1b]7501;state=" + state + ":app=${agent}\\x1b\\\\");
 say("idle");
-console.log("codex is ready");
+console.log(process.env.AGY_CLI_OSC7501 + " ${exe} is ready");
 process.stdin.on("data", (line) => String(line).trim().split(" ").forEach((state, i) => setTimeout(say, i * 4000, state)));
 `,
-  );
-  const tab = await newWorkspace();
-  const name = "Draw the icon";
-  const { id } = (await app.state()).workspaces.find((w: any) => JSON.stringify(w.root).includes(`"${tab}"`));
-  await app.call("workspace.rename", { workspace: id, name });
-  await app.expectScreen(tab, ">");
-  await app.type(`& '${codex}' '${script}'`);
-  await app.expectScreen(tab, "codex is ready");
-  await expect.poll(async () => (await app.state()).tabs[tab].agent, { timeout: 15_000 }).toBe("codex");
-  const working = item(name).locator("[data-sweep]");
-  const badge = item(name).locator("[data-badge]");
-  await app.type("working blocked:kind=permission");
-  await expect(working).toBeVisible({ timeout: 10_000 });
-  await item("Project").click();
-  await expect(badge).toHaveText("1", { timeout: 10_000 });
-  await expect.poll(async () => (await app.state()).tabs[tab].status).toBe("asking");
-  await item(name).click();
-  await expect(badge).toHaveCount(0);
-  await page().locator(`.term[data-tab="${tab}"]`).click();
-  await expect.poll(() => app.focused()).toBe(tab);
-  await app.type("working done");
-  await expect.poll(async () => (await app.state()).tabs[tab].status, { timeout: 10_000 }).toBe("working");
-  await item("Project").click();
-  await expect(badge).toHaveText("1", { timeout: 10_000 });
-  await expect(working).toHaveCount(0);
-  await app.call("workspace.close", { workspace: id });
-});
+    );
+    const tab = await newWorkspace();
+    const title = `Draw the icon with ${name}`;
+    const { id } = (await app.state()).workspaces.find((w: any) => JSON.stringify(w.root).includes(`"${tab}"`));
+    await app.call("workspace.rename", { workspace: id, name: title });
+    await app.expectScreen(tab, ">");
+    await app.type(`& '${program}' '${script}'`);
+    await app.expectScreen(tab, `on ${exe} is ready`);
+    await expect.poll(async () => (await app.state()).tabs[tab].agent, { timeout: 15_000 }).toBe(agent);
+    await expect(item(title).locator(`[data-provider="${agent}"]`)).toBeVisible();
+    const working = item(title).locator("[data-sweep]");
+    const badge = item(title).locator("[data-badge]");
+    await app.type("working blocked:kind=permission");
+    await expect(working).toBeVisible({ timeout: 10_000 });
+    await item("Project").click();
+    await expect(badge).toHaveText("1", { timeout: 10_000 });
+    await expect.poll(async () => (await app.state()).tabs[tab].status).toBe("asking");
+    await item(title).click();
+    await expect(badge).toHaveCount(0);
+    await page().locator(`.term[data-tab="${tab}"]`).click();
+    await expect.poll(() => app.focused()).toBe(tab);
+    await app.type("working done");
+    await expect.poll(async () => (await app.state()).tabs[tab].status, { timeout: 10_000 }).toBe("working");
+    await item("Project").click();
+    await expect(badge).toHaveText("1", { timeout: 10_000 });
+    await expect(working).toHaveCount(0);
+    await app.call("workspace.close", { workspace: id });
+  });
+}
 
 test("accounts can be renamed, hidden and added", async () => {
   await page().getByRole("button", { name: "Settings" }).click();

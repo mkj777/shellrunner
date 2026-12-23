@@ -517,7 +517,7 @@ impl Screen {
             .collect()
     }
 
-    /// Whether Claude's input box holds no typed text, or `None` if no box shows.
+    /// Whether the agent's input box holds no typed text, or `None` if no box shows.
     /// Suggestions and placeholders are drawn faint or grey and do not count.
     pub fn input_empty(&self) -> Option<bool> {
         let screen = self.parser.screen();
@@ -526,6 +526,11 @@ impl Screen {
         let rule = |i: &usize| rows[*i].trim_start().starts_with("───");
         let bottom = (0..rows.len()).rev().find(rule)?;
         let top = (0..bottom).rev().find(rule)?;
+        // A shorter rule belongs to what was said, not to the box.
+        let ends = |row: usize| rows[row].trim_end().chars().count();
+        if ends(top) < ends(bottom) {
+            return None;
+        }
         let first = rows.get(top + 1).filter(|_| top + 1 < bottom)?;
         if !first.starts_with(['❯', '>', '›']) {
             return None;

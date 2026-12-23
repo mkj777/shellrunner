@@ -26,6 +26,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `host/chats.rs` | The conversation a client reads, pushed when it changes. |
 | `host/requests.rs` | The methods of the protocol and what another device of the group may call. |
 | `host/agents.rs` | Agent status, waiting marks, messages, handover, resume after a restart. |
+| `host/switch.rs` | Accounts somebody names: for a task, for the own session, for another agent; the question to the user. |
 | `host/asleep.rs` | Agents that are not running: put to sleep at start and when idle for 4 hours, woken by a click, a message or remote access. |
 | `host/pull_requests.rs`, `host/github.rs` | What became of the pull requests agents wait for, asked through `gh`; an agent sleeps until its own is merged or closed. |
 | `clis.rs`, `host/clis.rs` | Which agent CLIs are installed here, looked up again every 30 seconds while a window is open. |
@@ -46,12 +47,12 @@ the helper, `endpoint` prints the pipe or socket name.
 | `screen.rs` | Headless terminal emulator and scrollback, to redraw a terminal on attach. |
 | `input.rs` | Tracks unsent input; the only way the host types lines by itself. |
 | `model.rs` | Workspaces, split panes, tabs and detached tabs. |
-| `chat.rs` | Turns Claude Code and Codex session files into chat messages and reads questions off the screen. |
+| `chat.rs` | Turns Claude Code, Codex and Antigravity session files into chat messages and reads questions off the screen. |
 | `limits.rs` | Request budget, reset times, weekly forecast. |
 | `cpu.rs` | The CPU limit that all terminals share, and which processes belong to which terminal. |
 | `load.rs` | How busy the computer is and what each workspace needs of it. |
 | `settings.rs`, `paths.rs` | Settings kept by the host; data and home folders. |
-| `accounts.rs`, `codex.rs` | Claude Code and Codex accounts, their limits, Codex tasks. |
+| `accounts.rs`, `codex.rs`, `antigravity.rs` | Claude Code, Codex and Antigravity accounts, their limits and sessions, Codex tasks. |
 | `bus.rs`, `agent_cli.rs` | Files shared with the helper; hook and MCP server. |
 | `install.rs` | What shellrunner adds to account folders, and removes again. |
 | `browser.rs`, `shells.rs` | Embedded browser WebViews; finding programs. |
@@ -156,7 +157,7 @@ repository, in `recent.json`; `recent.list` gives those that still exist.
 reboot or a host restart plain terminals start in their folder; a terminal with an agent is not started but
 sleeps (visible in `list_agents` as `asleep`, with layout, session and transcript kept). It is resumed when a
 window focuses or attaches it, something types into it, or an agent sends it a message (the message waits
-until the agent is up). Then the host types `claude --resume <id>`, `codex resume <id>` or `opencode --session <id>` without a prompt, with the same
+until the agent is up). Then the host types `claude --resume <id>`, `codex resume <id>`, `agy --conversation <id>` or `opencode --session <id>` without a prompt, with the same
 account. An idle agent that nobody watches goes back to sleep after 4 hours. A client
 that shows the terminal of an agent stays attached while that agent is put to sleep, and gets the new
 screen when it wakes. If the folder or transcript
@@ -171,7 +172,7 @@ the title spinner stops and on bell, OSC 9 or OSC 777, unless a window is lookin
 Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus folder).
 
 - **Setup** happens only after the user agreed: hooks in every Claude account's `settings.json`, the
-  MCP server `shellrunner` in every Claude account and Codex home, optionally the permission for its
+  MCP server `shellrunner` in every Claude account, Codex home and in Antigravity (`~/.gemini/config/mcp_config.json`), optionally the permission for its
   tools, and shared session folders (below). A file that cannot be read is left alone.
 - **The Claude desktop app** (`host/desktop.rs`, `install.rs`): after the consent (`consented`) the host writes shellrunner's entry into the folder the app reads (Windows Store `Claude-Data\<package>`, else `%APPDATA%\Claude`, on macOS Application Support; every other entry stays and an invalid file is left alone) at start and every 15 seconds, with the helper copied to `agent_dir()`. `desktop.status` answers `absent`, `off`, `disconnected`, `failing` (with a reason), `waiting` or `connected`; `connected` needs `settings.desktop.seen`, set when the app's helper says `desktop.hello` at `initialize`. `desktop.remove` (Disconnect) sets `disconnected` and removes the entry until `desktop.add` (Connect). The consent at first start carries `desktop`; `setup.status` also gives `missing` (accounts whose hooks or MCP entry are absent) for "Set up again". The old `chef.chat` switch is read once by `Settings::migrated`; the rest of an old `chef` entry is ignored, and `forget_chef` saves the settings once without it.
 - **Shared sessions:** `projects` (transcripts), `file-history` (rewind), `tasks`, `plans` and
@@ -201,6 +202,18 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   - **A full limit** stands in the session file as the error of the ended turn (`codex_error_info`
     `usage_limit_exceeded` and the spend limits); the status is then `limit` until the next turn.
   - A Codex without `OSC 7501` (before 0.163) shows working by its title only, as before.
+- **Antigravity** (`agy`, `antigravity.rs`) goes the same way as Codex: found by its process, its state from `OSC 7501`,
+  its turns placed and judged by `host/reports.rs`. `bus::no_hooks` names the agents this holds for. What differs:
+  - It reports only in a terminal that answers its query, which does not reach it under Windows, or with
+    `AGY_CLI_OSC7501=on`. Every terminal gets that variable, and so does the line that resumes or starts it. At every start it
+    reports for a moment that it needs a login (`blocked`, `kind=auth`), which counts after 5 seconds.
+  - **Its session** is `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`. The folder does not stand
+    in it, but in `cache/last_conversations.json` (the latest session per folder) and `history.jsonl` (typed prompts). A
+    session whose folder is in neither counts for every folder, so that it leaves the turn open instead of being mistaken.
+  - **A full limit** is an `ERROR_MESSAGE` step that says so (`Individual quota reached. Resets in …`, which also gives the
+    time). `RESOURCE_EXHAUSTED` alone also comes when Google is busy; then the limits decide, which are fetched after each
+    turn. A menu it shows at the limit is closed with `Esc`.
+  - There is one account, `~/.gemini`, shown once someone signed in. Its folder is shared with the Antigravity app.
 - **OpenCode:** the setup puts a TUI plugin (`assets/opencode-tui.ts`) into
   `~/.config/opencode/plugins/shellrunner`. It runs in the terminal's own process and writes the
   session, folder, process id and state (idle, working, asking) to the bus. It stays silent without
@@ -215,9 +228,9 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   Without a socket, a working Claude gets a message at the end of its turn, an idle one is woken at once
   by a typed line and its hooks bring the message. Whether its input is empty is read from the
   input box on the terminal's screen, where faint and grey text is a suggestion; without such a box,
-  as with an open menu, nothing is typed. Text typed and not sent keeps the line waiting. Codex gets
-  the whole message typed, by the same rule: only into its empty input box (marked `›`, between two
-  rules), never into an approval, and not within 15 seconds of the last keystroke. The Enter after a
+  as with an open menu, nothing is typed. Text typed and not sent keeps the line waiting. Codex and Antigravity get
+  the whole message typed, by the same rule: only into its empty input box (marked `›` or `>`, between two
+  rules of the same width), never into an approval, and not within 15 seconds of the last keystroke. The Enter after a
   typed line waits while no input box shows. Codex takes an Enter less than about a second after typed text for a new
   line, so it gets it after 1.2 seconds and again while the line still stands in the box.
 - **Sender:** messages and tasks of `start_agent` go through the host, also on the
@@ -235,7 +248,7 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   `hand_over`, `codex_start`, `codex_result`, `agent_details`, `account_limits`,
   `control_agent`. There is no `subscribe`: nobody waits for another agent, and `agents.subscribe` and
   `peer.subscribe` answer that subscriptions are gone.
-- **Orchestration:** the `Notification` hook, or the report of Codex, sets a pane to `asking` with `asks` (permission, question) and
+- **Orchestration:** the `Notification` hook, or the report of Codex or Antigravity, sets a pane to `asking` with `asks` (permission, question) and
   every status change carries `since`. `control_agent` goes through
   `agents.control` / `peer.control`; closing only sets `closeAsked`, the window's Close button does it.
   `start_agent` with `worktree` (`worktree.rs`) asks `origin` for its default branch, runs `git fetch origin` and then
@@ -245,10 +258,10 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   branch and commit. An existing branch or folder is refused before anything is fetched.
   Started with `SHELLRUNNER_DESKTOP=1` (the entry the settings add to the Claude desktop app) it needs no terminal, is the pane `claude-desktop` and has no `hand_over`.
 - **Limits for agents:** `host/brief.rs` builds one line per account (percent used and time to reset of the 5-hour and weekly window, when the week runs out at this pace) for the `limits.brief` request. The agent hook puts it into the context at `SessionStart` and at `UserPromptSubmit` only when its key changed (a threshold of 50/75/90/100 %, a reset, a forecast); the key is kept in the pane state. `account_limits` called from the Claude desktop app answers with sentences meant to be read aloud, from anyone else with the full JSON. Neither shows a token.
-- **Account order:** settings `main_account` and `reserve` (default 25 %). `pick` takes the account with the most room among the others, the main account only while it is below `100 - reserve` percent in the 5-hour and the weekly window, and Codex last, only where the user turned "takes over" on. `account_for` applies the same order to `start_agent` without an account.
+- **Account order:** settings `main_account` and `reserve` (default 25 %). `pick` takes the account with the most room among the others, the main account only while it is below `100 - reserve` percent in the 5-hour and the weekly window, then Codex and last Antigravity, both only where the user turned "takes over" on. `account_for` applies the same order to `start_agent` without an account.
 - **Limits for agents:** `host/brief.rs` makes one line (about 30 tokens per account) and a key from the usage buckets; the
   hook adds the line at `SessionStart` and before a prompt only when the key differs from `limits_key` in the pane's state.
-  `pick` orders other Claude accounts, then the main one (only above `reserve` in both windows), then Codex.
+  `pick` orders other Claude accounts, then the main one (only above `reserve` in both windows), then Codex, then Antigravity.
 - **Model and effort:** the pane state carries `model` (the hook's `model` field, or what shellrunner set) and `effort` (only what shellrunner started or set); `list_agents` shows both for Claude agents. `control_agent` with `set` types `/model` and `/effort` through `Term.typed` at once into an idle agent, or keeps them in `Term.later` until the turn ends. Resume and takeover add `--model`/`--effort` to the `claude --resume` line. `close` drops the tab and kills its terminal, which frees the agent's memory, only when the caller may (`may_close_at_once`) and the agent rests. Who may: the Claude desktop app; the agent that started the tab (`starter` in its pane state, which the host wrote from the starter's process chain or the signed group link); and a session the user opened, for every tab that was started by another agent or the desktop app (`started_by` of the tab in the layout, which only the host writes and which survives a restart, a resume, a takeover and the end of the starter), unless the user pinned its workspace or made it a workspace of their own (the task record that says so is kept as long as the tab). A session counts as the user's when neither its tab nor its pane state names a starter, it has no task, and its transcript does not begin with the prompt of a started agent; the last one catches agents from before 0.5.0, for which no starter was noted. An agent rests when it is asleep, or idle with no draft, queued prompt, handover or waiting message. The caller comes from the helper's process chain, never from an argument or a name. Everyone else, and any close of a working agent, asks the user. Close requests of one caller within 10 seconds (`CLOSE_BATCH`) are one question: the tab state carries `closeWith`, the other tabs of that request, one notification is sent, and the window's Close or Keep (`term.closeask` with `all`) answers all of them. `sleep` follows the same caller rule and only acts at once while the agent is idle with no draft, queued prompt, handover or waiting message (otherwise the user is asked): it puts the agent to sleep through the existing sleep logic (terminal killed, pane state `asleep`), everyone else sets `sleepAsked` and the window offers Sleep or Keep awake (`term.sleepask`). `close` and `sleep` treat a sleeping agent like a waking one: close at once under the same caller rule or ask, and the question lives in `Core.close_asked`, not in the terminal, so asking, "Keep" and "Close" never start the process; sleep on a sleeper says it sleeps already. A message for a sleeping agent wakes it and waits in `held_events` until the agent reports in; then `message` hands it to the inbox socket (the socket left from before the sleep is removed at wake, so a message never goes to a dead one) or, without one, nudges the agent to read it.
 - **Lean agents:** `start_agent` takes `profile` (`lite` by default, or `full`), `mcp` and `tools`. A lite agent runs with `--strict-mcp-config --mcp-config <file>`: the file (`mcp/<tab>.json` in the data folder) holds the shellrunner server and the servers named in `mcp`, copied from the account's own `.claude.json`, so plugin servers are left out; `tools` goes to `--tools`. The prompt of a handover comes last on its command line, after `--` (`term::push_prompt`), and the shell wrappers pass the file as `--mcp-config=<file>`, as both options take several values and would otherwise read the prompt as one; `start_agent` puts its prompt at the start of the command line. The file and the tools are kept in the pane state and put on every resume and takeover (`chosen_flags`). `--bare` is not used.
 - **Shared MCP servers and lean terminals:** `mcp.rs` runs a stdio server of the account's config once (`mcp.share` in settings) and serves it to all sessions as HTTP MCP on `127.0.0.1` (port and secret in `mcp/hub.json`, the same port is tried again after a restart). The host starts the process on the first request, answers `initialize` from one handshake, gives each forwarded request its own id and drops server-to-session requests and notifications. Lean configs (`start_agent` lite and, with the setting `mcp.lean`, every terminal through the `claude` function of the shell start-up and `SHELLRUNNER_MCP_CONFIG`) point at that copy. Entries that start a server themselves use `node <installed script>` instead of `npx` when the package is installed.
@@ -259,18 +272,30 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   from the proven device id, strips control characters, puts the message into its own bus and
   refuses both while "Agents of other computers" is off. Nothing is queued for a computer that is
   away, and nothing is passed on to a third one.
+- **Named accounts** (`host/switch.rs`): `start_task` and `start_agent` take `account`, `hand_over` moves the own session
+  (`agents.handover`) and `control_agent` with `switch` another one, also on another computer. `named_account` finds the
+  account by its name or folder and refuses an unknown or full one, so nothing starts and an agent stays; neither the
+  reserve nor "takes over" hold a named account back. Who may move an agent at once is who may close it (`may_steer`),
+  whether it rests or works; for all others, and between computers, the account waits in `switch_asked`, the tab state
+  carries `switchAsked`, and the window offers Move or Stay (`term.switchask`). The move is the handover below without a
+  deadline for the turn: `working` and `asking` hold it, a turn that begins before `/exit` holds it again, and an account
+  that filled up meanwhile ends it. If the agent runs into its limit while it waits, it goes on like at any limit. An
+  agent that others moved is resumed without a prompt (`Handover.quiet`), as its turn was over, and is nudged only for
+  messages that came meanwhile; one that handed itself over is told to go on. A sleeping Claude is not started: its tab
+  gets the new account, folder trust and session owner, and it wakes there. Where Codex or Antigravity is on either side, a sleeping agent
+  has to be woken first. A `start_task` for a computer whose version knows no `account` says so in its answer.
 - **Handover:** the account the agent named, or the visible one with the lowest 5-hour use that may
-  take over and is not full, Claude before Codex. The host waits until unsent input is sent or
+  take over and is not full, Claude before Codex before Antigravity. The host waits until unsent input is sent or
   cleared (30 minutes) and the turn is over, and types `/exit`. A Claude that is still there after 6 seconds
   gets Ctrl+C twice, which needs no commands, and once more after another 6 seconds, as Claude Code first asks
   about background work. Then the host types
   `claude --resume <id> '<prompt>'` with the other account and answers Claude Code's question about
   the session of another account, which it avoids by appending a `session-owner` record for the target account to the transcript. Before that it marks the folder as trusted for that account if the
   previous one trusts it; otherwise Claude Code's trust question stays on screen, the terminal is
-  marked as waiting and the handover goes on once the user answered. From Claude to Codex, from Codex to
-  Claude and between Codex accounts a new conversation starts (`host/takeover.rs`): its prompt holds the first and the
-  last request, the last answer, the note, the folder and the path of the transcript. A full Codex starts it by
-  itself, like a full Claude. Codex is only ended when its input box shows and is empty: text in it, prompts in its
+  marked as waiting and the handover goes on once the user answered. Where Codex or Antigravity is on either side
+  a new conversation starts (`host/takeover.rs`): its prompt holds the first and the
+  last request, the last answer, the note, the folder and the path of the transcript. A full Codex or Antigravity starts it by
+  itself, like a full Claude. Either is only ended when its input box shows and is empty: text in it, prompts in its
   own queue and an open approval hold the handover, and `Esc` closes the notice it shows at a full limit. Messages not
   yet typed into it go into the prompt. The task, starter and profile of the terminal stay with it.
 - **Codex tasks:** `codex_start` runs `codex exec` in the background with the task on stdin;
@@ -345,7 +370,7 @@ The chat (the Claude desktop app, or a session the user opened) hands out tasks;
 
 - **Book:** `host/tasks.rs` keeps `<data>/tasks.json`: id `T<n>`, title (at most 40 characters), task text, project (`owner/repo` or the folder) and its root folder, computer, state (`working`, `needs you`, `done`, `stopped`), agent tab, branch, worktree and the commit it started at, pull request, question (from `ask_user`, or "ended without a result" with the agent's last answer), result (summary, what the agent decided, how it checked), who gave it (`by`, `from`), model, effort, `follows`, `skills`, `mcp`. Only the host changes a state. The last 200 are kept, open ones never dropped. A task of an earlier version in `checking`, or in `needs you` with a question about its pull request (`pull request`, `gh`), is read as `done`, and fields of earlier versions (kind, level, yes, release) are ignored. As the file lives in the data folder, the list survives a restart of window, host and keeper, an update and an account switch.
 - **Model and effort:** whoever hands out the task passes `model` and `effort` (default Sonnet on medium); shellrunner has no table of its own. With `worktree` (default) the agent works in a new worktree on `task/<title>-<id>` (`worktree::add`, from the default branch of `origin`); `worktree: false` runs it in the project's folder without a branch. The agent is started through `plan_start` and `launch_start` of `start_agent` with profile lite and permission mode auto; its pane state carries `task`.
-- **Handing out:** `start_task` (MCP) asks the host `tasks.start`. The project is a folder or a name among the recent projects (git and GitHub entries, grouped by repository, the main checkout before a worktree); an unknown or ambiguous name lists the candidates and starts nothing. `computer` names another computer of the group: the host sends it to that computer as `peer.task`, which hands it out there like any task (see Across computers). The answer is one sentence without id, path or link; for a task with a worktree it comes before the worktree is made, as that waits for the remote longer than a client waits. `note` on a task names no folder; why a start failed is in `error`, which the Claude desktop app never gets.
+- **Handing out:** `start_task` (MCP) asks the host `tasks.start`. `account` names the Claude account of the agent (see Named accounts; `account` of the task, and the answer says it), without it `account_for` picks. The project is a folder or a name among the recent projects (git and GitHub entries, grouped by repository, the main checkout before a worktree); an unknown or ambiguous name lists the candidates and starts nothing. `computer` names another computer of the group: the host sends it to that computer as `peer.task`, which hands it out there like any task (see Across computers). The answer is one sentence without id, path or link; for a task with a worktree it comes before the worktree is made, as that waits for the remote longer than a client waits. `note` on a task names no folder; why a start failed is in `error`, which the Claude desktop app never gets.
 - **Task agents:** the helper knows its role from the pane state (`Role` in `agent_cli.rs`). A task agent is offered only `finish_task`, `ask_user`, `start_helper`, `account_limits`, `read_messages` and `hand_over`; any other call is refused by the helper, and the host refuses `agents.send`, `agents.start` and `agents.control` from it. Messages reach it under "Messages from shellrunner". Its task text ends with the rules of R4 to R8: push the branch, open the pull request, hand in; the user reviews and merges. The Claude desktop app and sessions the user opened get `start_task`, `tasks`, `answer_task`, `add_note`, `stop_task` and `open_task` instead of `start_agent`; agents another agent started keep `start_agent` and get none of these. `start_agent` stays callable for sessions the user opened and the desktop app without being offered.
 - **Handing in:** `finish_task` (summary of at most five sentences, decided, verified) is taken while the task is `working` or `needs you`, and sets it `done`; for a task with a branch the host notes the pull request of that branch if `gh` finds one (`gh pr list --head`, off the loop, without those of forks). While it is open, or if GitHub could not be asked, the task `waits` (see Closing). shellrunner does not review or merge it. `ask_user` (one question, at most three options) sets `needs you`, and its answer tells the agent to end the turn with the question and its numbered options as its message (`to_write`), as the user reads and answers it in that terminal; the next turn of the agent, also one the user typed, sets `working` again. A turn that ends while the task is `working` reminds the agent once, and the next such end sets `needs you` with "ended without a result". A task whose agent tab is closed is `stopped`.
 - **Reading:** `tasks` (MCP) and `tasks.list` (host protocol) take `project`, `state` and `task`. Sessions get the entries, open tasks first, at most 50. The Claude desktop app gets sentences from `host/task_say.rs`: what needs the user, what finished since it was last asked (`told` on the task, set only by an answer about everything), what runs; one task gives its whole result and the link of its pull request; at most 4,500 characters, without ids or folders. Online computers of the group answer `peer.tasks`, asked for 5 seconds; their finished tasks that were heard are kept in `tasks.json`. Reading starts nothing.
@@ -381,6 +406,11 @@ The access token is read from `.credentials.json` (Claude; on macOS else from th
 minutes pause after "too many requests". A failed request keeps the last values. A statusline may
 write `<config dir>/shellrunner-limits.json` (`{"at": <unix seconds>, "rate_limits": {…}}`), which
 the host reads as an extra source.
+
+Antigravity's login is never read. Its limits come from its own `agy usage --json`, which starts no conversation: when the
+user asks, after its turns, after a reset, once at first, and otherwise every 30 minutes and only while a session of it is there or it
+may take over. Shown are the two limits of the Gemini models; those for the Claude and GPT models it offers are separate and not
+shown. The answer names no login, so these limits are not shared between computers.
 
 **Between computers:** `limits.sync` carries the sender's clock, the logins it has and their limits with
 the time of the request; the answer carries the same. An account is a hash of the login's account and
@@ -551,7 +581,8 @@ expire the build in TestFlight; testers can install the previous one.
 
 Debug builds take these variables for tests: `SHELLRUNNER_DATA`, `SHELLRUNNER_HOME`,
 `SHELLRUNNER_NO_PROFILE`, `SHELLRUNNER_REMOTE_BIND`, `SHELLRUNNER_USAGE_URL`,
-`SHELLRUNNER_CODEX_USAGE_URL`, `SHELLRUNNER_TAILSCALE` (`off` or `missing`).
+`SHELLRUNNER_CODEX_USAGE_URL`, `SHELLRUNNER_ANTIGRAVITY_USAGE` (a file in place of the answer of `agy usage`),
+`SHELLRUNNER_TAILSCALE` (`off` or `missing`).
 
 ## Code review
 

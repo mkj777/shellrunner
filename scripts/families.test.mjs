@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bySession, desktopSession, families, otherRepos, pullRequestName, underDesktop } from "../src/domain/families.ts";
+import { otherAgents } from "../src/domain/layout.ts";
 
 const ws = (id, parent, extra = {}) => ({ id, name: "same", parent, ...extra });
 const shape = (list) => list.map((f) => (f.opened.length ? [f.ws.id, shape(f.opened)] : f.ws.id));
@@ -42,4 +43,12 @@ test("a pull request is named with what the user can do with it", () => {
 test("each computer has one desktop session, without a repository of its own", () => {
   assert.notEqual(desktopSession().id, desktopSession("mac").id);
   assert.equal(otherRepos(ws("task", null, { repos: ["max/app"] }), desktopSession()), "app");
+});
+
+test("a workspace names the agents in it that are not Claude, each once", () => {
+  const pane = (...tabs) => ({ type: "pane", id: "n", tabs, active: tabs[0] });
+  const root = { type: "split", a: pane("a", "b", "gone"), b: pane("c", "d", "e") };
+  const tabs = { a: { agent: "claude" }, b: { agent: "antigravity" }, c: { agent: null }, d: { agent: "codex" }, e: { agent: "antigravity" } };
+  assert.deepEqual(otherAgents(root, tabs), ["antigravity", "codex"]);
+  assert.deepEqual(otherAgents(pane("a", "c"), tabs), []);
 });

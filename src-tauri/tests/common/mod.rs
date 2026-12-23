@@ -329,6 +329,19 @@ Set-Content $out "Done: $task"
         p
     }
 
+    /// A signed-in Antigravity; its CLI answers `usage`, as the returned file for
+    /// `SHELLRUNNER_ANTIGRAVITY_USAGE` says.
+    pub fn antigravity_account(&self, usage: Value) -> PathBuf {
+        let p = self.home().join(".gemini");
+        std::fs::create_dir_all(p.join("antigravity-cli")).unwrap();
+        std::fs::create_dir_all(p.join("config")).unwrap();
+        std::fs::write(p.join("antigravity-unified-session"), "").unwrap();
+        std::fs::write(p.join("config").join("mcp_config.json"), "").unwrap();
+        let file = p.join("usage.json");
+        std::fs::write(&file, usage.to_string()).unwrap();
+        file
+    }
+
     /// Puts a stand-in for Claude Code on the host's PATH. It reports through the
     /// real hooks, logs its calls and exits on `/exit`. With the file `fake-claude-no-commands`
     /// in the home, or started with `--disable-slash-commands`, it knows no `/exit` and ends on

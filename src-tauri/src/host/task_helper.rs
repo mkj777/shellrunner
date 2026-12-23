@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::time::Duration;
 
-use super::tasks::{text, Asker, Outcome, Task, DONE, NEEDS_YOU, STOPPED, WORKING};
+use super::tasks::{text, Asker, Outcome, Task, DONE, NEEDS_YOU, ON_ACCOUNT, STOPPED, WORKING};
 use super::{Core, Msg};
 use crate::bus;
 
@@ -202,6 +202,7 @@ impl Core {
         }
         let mut args = p["args"].clone();
         args["computer"] = json!("");
+        let account = !text(&args["account"], 80).is_empty();
         if let Ok((_, project)) = self.find_project(args["project"].as_str().unwrap_or("")) {
             args["project"] = json!(project);
         }
@@ -218,7 +219,14 @@ impl Core {
                 .ok()
                 .and_then(Result::ok)
                 .unwrap_or_else(|| Err(format!("{name} did not answer")))
-                .map_err(|e| format!("{name}: {e}"));
+                .map_err(|e| format!("{name}: {e}"))
+                .map(|said| match said.as_str() {
+                    // Versions that know no account take one themselves and do not name it.
+                    Some(s) if account && !s.contains(ON_ACCOUNT) => json!(format!(
+                        "{s} {name} runs an older shellrunner, which chose the account itself."
+                    )),
+                    _ => said,
+                });
             let _ = tx.send(Msg::Run(Box::new(move |core| {
                 core.answer(client, request, result);
             })));

@@ -6,11 +6,11 @@ struct ProviderIcon: View {
     @ScaledMetric private var size = 15
 
     private var asset: String {
-        ["codex", "opencode"].contains(provider) ? provider : "claude"
+        ["codex", "antigravity", "opencode"].contains(provider) ? provider : "claude"
     }
 
     private var name: String {
-        ["codex": "Codex", "opencode": "OpenCode"][provider] ?? "Claude"
+        ["codex": "Codex", "antigravity": "Antigravity", "opencode": "OpenCode"][provider] ?? "Claude"
     }
 
     var body: some View {

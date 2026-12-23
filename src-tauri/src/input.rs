@@ -45,17 +45,17 @@ pub struct Input {
     enter_at: Option<f64>,
     /// The pending Enter belongs to a line typed into an input box that has to show.
     enter_boxed: bool,
-    /// The line goes to Codex.
-    codex: bool,
+    /// The line goes to an agent without hooks, such as Codex.
+    careful: bool,
     /// When to look whether the line was sent, and how many looks are left.
     look_at: Option<(f64, u8)>,
     free_at: f64,
 }
 
 /// Whether a line may only go into an input box the screen shows empty: Claude's wake
-/// line and anything for Codex, so that it never lands in a menu, a question or a draft.
+/// line and anything for an agent without hooks, so that it never lands in a menu, a question or a draft.
 pub fn needs_box(wake: bool, kind: Option<&str>) -> bool {
-    wake || kind == Some("codex")
+    wake || crate::bus::no_hooks(kind)
 }
 
 impl Input {
@@ -138,15 +138,15 @@ impl Input {
     }
 
     /// Removes the next line; `Some` is to be typed, followed by Enter.
-    pub fn take(&mut self, now: f64, boxed: bool, codex: bool) -> Option<String> {
+    pub fn take(&mut self, now: f64, boxed: bool, careful: bool) -> Option<String> {
         let next = self.queue.pop_front()?;
-        let wait = if codex {
+        let wait = if careful {
             CODEX_ENTER_AFTER
         } else {
             ENTER_AFTER
         };
         self.enter_at = Some(now + wait);
-        self.codex = codex;
+        self.careful = careful;
         self.enter_boxed = boxed;
         Some(next.line)
     }
@@ -159,11 +159,11 @@ impl Input {
         self.enter_at = None;
         self.free_at = now + NEXT_AFTER;
         self.draft = false;
-        self.look_at = self.codex.then_some((now + AGAIN_AFTER, AGAIN));
+        self.look_at = self.careful.then_some((now + AGAIN_AFTER, AGAIN));
         true
     }
 
-    /// Whether Codex needs Enter again, as the line still stands in its input box.
+    /// Whether the agent needs Enter again, as the line still stands in its input box.
     pub fn enter_again(&mut self, now: f64, empty: Option<bool>) -> bool {
         let Some((_, left)) = self.look_at.filter(|(at, _)| now >= *at) else {
             return false;
@@ -329,6 +329,7 @@ mod tests {
     #[test]
     fn codex_and_wake_lines_go_only_into_an_input_box() {
         assert!(needs_box(false, Some("codex")));
+        assert!(needs_box(false, Some("antigravity")));
         assert!(needs_box(true, None));
         assert!(!needs_box(false, Some("opencode")));
     }

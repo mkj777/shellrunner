@@ -40,6 +40,8 @@ fn tool(name: &str, input: &Value) -> Item {
         "cmd",
         "file_path",
         "path",
+        "CommandLine",
+        "Path",
         "pattern",
         "query",
         "url",
@@ -125,7 +127,43 @@ fn codex_line(e: &Value, out: &mut Vec<Item>) {
     }
 }
 
-/// The messages in Claude Code or Codex session lines.
+/// The prompt in the text Antigravity sends to its model.
+fn antigravity_prompt(text: &str) -> &str {
+    let inner = text.split_once("<USER_REQUEST>").map(|(_, rest)| rest);
+    inner
+        .and_then(|rest| rest.split_once("</USER_REQUEST>"))
+        .map_or(text, |(prompt, _)| prompt)
+}
+
+fn antigravity_line(e: &Value, out: &mut Vec<Item>) {
+    let text = e["content"].as_str().unwrap_or("");
+    match e["type"].as_str() {
+        Some("USER_INPUT") if e["source"] == "USER_EXPLICIT" => {
+            out.extend(item("user", antigravity_prompt(text)))
+        }
+        Some("PLANNER_RESPONSE") => {
+            out.extend(item("agent", text));
+            for call in e["tool_calls"].as_array().into_iter().flatten() {
+                let mut args = call["args"].clone();
+                // Each value is JSON of its own.
+                for value in args
+                    .as_object_mut()
+                    .into_iter()
+                    .flat_map(|a| a.values_mut())
+                {
+                    let plain = value.as_str().and_then(|s| serde_json::from_str(s).ok());
+                    if let Some(plain) = plain {
+                        *value = plain;
+                    }
+                }
+                out.push(tool(call["name"].as_str().unwrap_or("Tool"), &args));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The messages in the session lines of Claude Code, Codex or Antigravity.
 pub fn parse(lines: &str) -> Vec<Item> {
     let mut out = Vec::new();
     for line in lines.lines() {
@@ -134,6 +172,8 @@ pub fn parse(lines: &str) -> Vec<Item> {
         };
         if e.get("payload").is_some() {
             codex_line(&e, &mut out);
+        } else if e.get("step_index").is_some() {
+            antigravity_line(&e, &mut out);
         } else {
             claude_line(&e, &mut out);
         }
