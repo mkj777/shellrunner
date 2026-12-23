@@ -78,6 +78,15 @@ impl Input {
         self.draft
     }
 
+    /// Whether text stands in the input. `empty` is what the screen shows of it, if it shows one:
+    /// keys that took text back leave no trace in the keys, and a stopped turn may bring text back.
+    pub fn holds_text(&self, now: f64, empty: Option<bool>) -> bool {
+        match empty {
+            Some(empty) if now >= self.last + SETTLE => !empty,
+            _ => self.draft,
+        }
+    }
+
     pub fn queue(&mut self, line: &str, wake: bool, now: f64) {
         let line: String = line
             .chars()
@@ -202,6 +211,19 @@ mod tests {
         assert_eq!(i.ready(10.0, Some(false)), None);
         i.typed("half a sentence", 10.0);
         assert!(i.ready(20.0, Some(true)).is_some());
+    }
+
+    #[test]
+    fn text_that_was_taken_back_is_no_text_once_the_screen_shows_it() {
+        let mut i = Input::default();
+        i.typed("n", 100.0);
+        i.typed("\x7f", 100.0);
+        assert!(i.holds_text(100.0 + SETTLE / 2.0, Some(true)));
+        assert!(!i.holds_text(100.0 + SETTLE, Some(true)));
+        assert!(i.holds_text(100.0 + SETTLE, None));
+        i.typed("\r", 200.0);
+        assert!(i.holds_text(200.0 + SETTLE, Some(false)));
+        assert!(!i.holds_text(200.0 + SETTLE, None));
     }
 
     #[test]

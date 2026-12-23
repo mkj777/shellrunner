@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, CornerDownRight, GitPullRequest, GitPullRequestDraft, Monitor, PanelLeft, Pin, Plus, Settings, X } from "lucide";
+import { ChevronDown, ChevronRight, CornerDownRight, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Monitor, Pin, Plus, Settings, X } from "lucide";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
@@ -15,7 +15,6 @@ import {
   request,
   reveal,
   startRename,
-  toggleSidebar,
 } from "../../app/commands";
 import { app, changed, keepPlace, useApp } from "../../app/store";
 import { installNow } from "../../app/updates";
@@ -147,7 +146,7 @@ function rowActions(ws: Workspace, onDrag?: OnDrag) {
   };
 }
 
-const isStale = (ws: Workspace) => ws.id !== app.place.active && !ws.busy && !ws.waiting && (ws.pullRequest?.draft ?? true) && !!ws.used && Date.now() / 1000 - ws.used > 86_400;
+const isStale = (ws: Workspace) => ws.id !== app.place.active && !ws.busy && !ws.waiting && (!ws.pullRequest || ws.pullRequest.draft || !!ws.pullRequest.over) && !!ws.used && Date.now() / 1000 - ws.used > 86_400;
 const STALE = "opacity-45 hover:opacity-80 focus-within:opacity-80";
 
 /** The name of a workspace, or its input while it is renamed. */
@@ -175,16 +174,25 @@ function Pinned() {
   );
 }
 
+const PR_LOOK = {
+  draft: { icon: GitPullRequestDraft, tone: "font-normal text-ink-muted hover:text-ink" },
+  ready: { icon: GitPullRequest, tone: "font-bold text-ok" },
+  merged: { icon: GitMerge, tone: "font-normal text-warn" },
+  closed: { icon: GitPullRequestClosed, tone: "font-normal text-warn" },
+};
+
 /** Opens the pull request of a row's agent, without the row taking the click. */
 function PullRequestLink({ pr, ...props }: { pr: PullRequest } & React.ComponentProps<"button">) {
   const stop = (e: React.MouseEvent) => e.stopPropagation();
+  const look = pr.over ?? (pr.draft ? "draft" : "ready");
+  const { icon, tone } = PR_LOOK[look];
   return (
     <button
       {...props}
       type="button"
-      data-pull-request={pr.draft ? "draft" : "ready"}
+      data-pull-request={look}
       aria-label={pullRequestName(pr)}
-      className={cn("-mx-1 flex shrink-0 items-center gap-0.5 self-center rounded-xs px-1 py-0.5 font-mono text-micro focus-ring hover:bg-hover", pr.draft ? "font-normal text-ink-muted hover:text-ink" : "font-bold text-ok")}
+      className={cn("-mx-1 flex shrink-0 items-center gap-0.5 self-center rounded-xs px-1 py-0.5 font-mono text-micro focus-ring hover:bg-hover", tone)}
       onClick={(e) => {
         e.stopPropagation();
         void openUrl(pr.url);
@@ -192,7 +200,7 @@ function PullRequestLink({ pr, ...props }: { pr: PullRequest } & React.Component
       onDoubleClick={stop}
       onAuxClick={stop}
     >
-      <Icon node={pr.draft ? GitPullRequestDraft : GitPullRequest} size={12} />#{pr.number}
+      <Icon node={icon} size={12} />#{pr.number}
     </button>
   );
 }
@@ -214,13 +222,17 @@ function CloseWorkspace({ ws }: { ws: Workspace }) {
   );
 }
 
+/** The light that runs through the row of a working agent. */
+const Sweep = () => <span data-sweep role="img" aria-label="Working" className="runner motion-safe:animate-runner" />;
+const HOLDS_SWEEP = "relative isolate overflow-hidden";
+
 function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
   const { place } = useApp();
   const stale = isStale(ws);
   const pr = ws.pullRequest;
   return (
-    <Row {...rowActions(ws, onDrag)} active={ws.id === place.active} data-stale={stale || undefined} className={cn(stale && STALE, ws.busy && "relative isolate overflow-hidden")}>
-      {ws.busy && <span data-sweep role="img" aria-label="Working" className="runner motion-safe:animate-runner" />}
+    <Row {...rowActions(ws, onDrag)} active={ws.id === place.active} data-stale={stale || undefined} className={cn(stale && STALE, ws.busy && HOLDS_SWEEP)}>
+      {ws.busy && <Sweep />}
       <Name ws={ws} className="text-lg">
         <span className="flex min-w-0 flex-1 flex-col py-1">
           <span data-ws-name className="truncate text-lg">
@@ -254,16 +266,16 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
 }
 
 /** Deeper levels stay at the last indent, so names keep their room. */
-const INDENT = [0, 14, 26, 38];
+const INDENT = [0, 10, 22, 34];
 const indent = (level: number) => INDENT[Math.min(level, INDENT.length - 1)];
 
 /** A workspace another session opened: one short line under that session. */
-function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Session; level: number; onDrag?: OnDrag }) {
+function OpenedRow({ ws, session, level, digits, onDrag }: { ws: Workspace; session: Session; level: number; digits: number; onDrag?: OnDrag }) {
   const { place } = useApp();
   const stale = isStale(ws);
   const active = ws.id === place.active;
   const pr = ws.pullRequest;
-  const repo = place.sidebarWidth < NARROW + (pr ? PR_WIDTH : 0) ? "" : otherRepos(ws, session);
+  const repo = place.sidebarWidth < NARROW + (digits ? PR_WIDTH : 0) ? "" : otherRepos(ws, session);
   const about = (
     <>
       <div>{ws.name}</div>
@@ -280,15 +292,14 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
         short
         data-opened
         data-stale={stale || undefined}
-        style={{ paddingLeft: indent(level) + 10 }}
-        className={cn(!active && "text-ink-secondary", stale && STALE)}
+        style={{ paddingLeft: indent(digits ? 1 : level) }}
+        className={cn(!active && "text-ink-secondary", stale && STALE, ws.busy && HOLDS_SWEEP)}
       >
-        {ws.busy ? (
-          <span role="img" aria-label="Working" className="flex shrink-0">
-            <StatusDot tone="busy" />
+        {ws.busy && <Sweep />}
+        {digits > 0 && (
+          <span data-pull-request-column className="flex shrink-0 font-mono text-micro" style={{ width: `calc(${14 + indent(level) - indent(1)}px + ${digits + 1}ch)` }}>
+            {pr && <PullRequestLink pr={pr} />}
           </span>
-        ) : (
-          <StatusDot tone={ws.waiting ? "unread" : "off"} />
         )}
         <Name ws={ws} className="text-xs">
           <span data-ws-name className="min-w-0 flex-1 truncate">
@@ -296,7 +307,6 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
           </span>
         </Name>
         {repo && <span className="max-w-[35%] shrink-0 truncate font-mono text-micro font-normal text-ink-muted">{repo}</span>}
-        {pr && <PullRequestLink pr={pr} />}
         {ws.used && (
           <span data-used className={cn("shrink-0 font-mono text-micro font-normal text-ink-faint", pr && !ws.pinned && GIVES_WAY)}>
             {age(ws.used)}
@@ -310,8 +320,11 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
   );
 }
 
+/** The most digits a pull request has among agents of one session, whose names all start behind it; 0 without any. */
+const prDigits = (list: Family[]): number => Math.max(0, ...list.map(({ ws, opened }) => Math.max(ws.pullRequest ? `${ws.pullRequest.number}`.length : 0, prDigits(opened))));
+
 /** Workspaces that stand beside each other, each with what it opened under it. */
-function Families({ list, session, level = 0, drop, onDrop }: { list: Family[]; session?: Session; level?: number; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
+function Families({ list, session, level = 0, digits = 0, drop, onDrop }: { list: Family[]; session?: Session; level?: number; digits?: number; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
   const here = drop && drop.parent === session?.id ? drop : null;
   return (
     <>
@@ -322,11 +335,10 @@ function Families({ list, session, level = 0, drop, onDrop }: { list: Family[]; 
             {!session && i > 0 && list[i - 1].ws.pinned && !ws.pinned && <hr className="m-0 border-0 border-t border-line" />}
             {here?.before === ws.id && <DropLine />}
             <div data-family={ws.id} data-first={ws.pinned || undefined}>
-              {session ? <OpenedRow ws={ws} session={session} level={level} onDrag={onDrag} /> : <WorkspaceRow ws={ws} onDrag={onDrag} />}
+              {session ? <OpenedRow ws={ws} session={session} level={level} digits={digits} onDrag={onDrag} /> : <WorkspaceRow ws={ws} onDrag={onDrag} />}
               {opened.length > 0 && (
-                <div role="group" aria-label={`Started by ${ws.name}`} className="relative bg-canvas">
-                  <Families list={opened} session={ws} level={level + 1} drop={drop} onDrop={onDrop} />
-                  {level + 1 < INDENT.length && <i className="pointer-events-none absolute inset-y-0 w-px bg-line-strong" style={{ left: indent(level + 1) }} />}
+                <div role="group" aria-label={`Started by ${ws.name}`} className="bg-canvas">
+                  <Families list={opened} session={ws} level={level + 1} digits={session ? digits : prDigits(opened)} drop={drop} onDrop={onDrop} />
                 </div>
               )}
             </div>
@@ -359,9 +371,8 @@ function DesktopSession({ peer, list, drop, onDrop }: { peer?: string; list: Fam
         </button>
       </Tip>
       {!folded && (
-        <div role="group" aria-label={`Started by ${session.name}`} className="relative bg-canvas">
-          <Families list={list} session={session} level={1} drop={drop} onDrop={onDrop} />
-          <i className="pointer-events-none absolute inset-y-0 w-px bg-line-strong" style={{ left: indent(1) }} />
+        <div role="group" aria-label={`Started by ${session.name}`} className="bg-canvas">
+          <Families list={list} session={session} level={1} digits={prDigits(list)} drop={drop} onDrop={onDrop} />
         </div>
       )}
     </section>
@@ -533,7 +544,6 @@ function resize(e: React.PointerEvent<HTMLDivElement>) {
 
 export function Sidebar() {
   const { place } = useApp();
-  if (place.sidebarHidden) return null;
   return (
     <aside className="relative flex min-w-0 shrink-0 flex-col border-r border-line bg-chrome" style={{ width: place.sidebarWidth }}>
       {isMac && <div data-tauri-drag-region className="h-titlebar shrink-0 border-b border-line" />}
@@ -545,7 +555,6 @@ export function Sidebar() {
       <div data-sidebar-bar className="flex h-titlebar shrink-0 items-center gap-1 border-t border-line px-2">
         <IconButton label="Settings" icon={Settings} tipSide="top" onClick={() => openSettings()} />
         <SleepSwitch />
-        <IconButton label="Sidebar" icon={PanelLeft} tipSide="top" onClick={toggleSidebar} />
         <div className="@container flex min-w-0 flex-1 justify-end pr-1">
           <ComputerLoad />
         </div>

@@ -85,11 +85,15 @@ export type Node =
 
 export type Pane = Extract<Node, { type: "pane" }>;
 
-/** An open pull request, as GitHub last said. */
+/** The pull request of an agent, as GitHub last said. */
 export interface PullRequest {
   number: number;
   url: string;
   draft: boolean;
+  /** Set once it is over and the agent is still there. */
+  over?: "merged" | "closed";
+  /** Why the agent stays although it is over. */
+  stays?: string;
 }
 
 export interface Workspace {
@@ -111,7 +115,7 @@ export interface Workspace {
   peer?: string;
   /** Whether the Claude desktop app started its agent; it stands under "Desktop Session". */
   desktop?: boolean;
-  /** The open pull request its agent waits for. */
+  /** The pull request of its agent, open or over. */
   pullRequest?: PullRequest | null;
 }
 

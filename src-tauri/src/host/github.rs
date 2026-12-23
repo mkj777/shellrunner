@@ -1,12 +1,15 @@
 //! The pull requests of an agent's branch, asked through `gh`.
 
 use serde_json::{json, Value};
-use std::process::{Command, Stdio};
+use std::collections::HashMap;
+use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::model::PullRequest;
 
 const ANSWERS_WITHIN: Duration = Duration::from_secs(30);
+/// How many branches go into one question; GitHub counts up to that many as a single point.
+const AT_ONCE: usize = 90;
 
 /// Why `gh` gave no answer.
 #[derive(Debug, Clone, PartialEq)]
@@ -44,7 +47,16 @@ pub(super) fn gh() -> Command {
 }
 
 /// What `gh` prints, if it ends in time and succeeds.
-pub(super) fn output(mut cmd: Command, within: Duration) -> Result<String, Trouble> {
+pub(super) fn output(cmd: Command, within: Duration) -> Result<String, Trouble> {
+    let (status, out, err) = finished(cmd, within)?;
+    match status.success() {
+        true => Ok(out),
+        false => Err(trouble_of(status, &err)),
+    }
+}
+
+/// How `gh` ended and what it printed, if it ends in time.
+fn finished(mut cmd: Command, within: Duration) -> Result<(ExitStatus, String, String), Trouble> {
     use std::io::Read;
     let mut child = cmd
         .stdin(Stdio::null())
@@ -79,20 +91,21 @@ pub(super) fn output(mut cmd: Command, within: Duration) -> Result<String, Troub
             }
         }
     };
-    if status.success() {
-        return Ok(out.join().unwrap_or_default());
-    }
-    let said = err.join().unwrap_or_default();
+    let text = |of: std::thread::JoinHandle<String>| of.join().unwrap_or_default();
+    Ok((status, text(out), text(err)))
+}
+
+fn trouble_of(status: ExitStatus, said: &str) -> Trouble {
     let signed_out = ["gh auth login", "HTTP 401", "Bad credentials"]
         .iter()
         .any(|s| said.contains(s));
     if status.code() == Some(4) || signed_out {
-        return Err(Trouble::lasting("gh is not signed in"));
+        return Trouble::lasting("gh is not signed in");
     }
-    Err(Trouble::passing(format!(
+    Trouble::passing(format!(
         "gh failed: {}",
         said.chars().take(300).collect::<String>()
-    )))
+    ))
 }
 
 /// Owner and name of a project that is a GitHub repository.
@@ -105,6 +118,104 @@ pub(super) fn repository(project: &str) -> Option<(&str, &str)> {
     project
         .split_once('/')
         .filter(|(owner, name)| valid(owner) && valid(name))
+}
+
+/// A branch by the `owner/repo` it is in.
+pub(super) type Branch = (String, String);
+/// The pull requests of each branch.
+type Lists = HashMap<Branch, Vec<Value>>;
+
+/// What is left of the questions GitHub answers in an hour, to shellrunner and all agents together.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Quota {
+    pub left: f64,
+    pub limit: f64,
+    /// When it is full again, in seconds.
+    pub resets: f64,
+}
+
+/// One question about the pull requests of all `branches`, each with the number of its place.
+fn question(branches: &[Branch]) -> String {
+    let mut projects: Vec<(&str, Vec<String>)> = Vec::new();
+    for (i, (project, branch)) in branches.iter().enumerate() {
+        let part = format!(
+            "b{i}:pullRequests(headRefName:{},first:20,orderBy:{{field:CREATED_AT,direction:DESC}}){{nodes{{...p}}}}",
+            json!(branch)
+        );
+        match projects.iter_mut().find(|(known, _)| known == project) {
+            Some((_, parts)) => parts.push(part),
+            None => projects.push((project, vec![part])),
+        }
+    }
+    let asked = projects
+        .iter()
+        .enumerate()
+        .filter_map(|(i, (project, parts))| {
+            let (owner, name) = repository(project)?;
+            let parts = parts.join(" ");
+            Some(format!(
+                "r{i}:repository(owner:{},name:{}){{{parts}}}",
+                json!(owner),
+                json!(name)
+            ))
+        });
+    format!(
+        "query{{rateLimit{{limit remaining resetAt}} {}}} fragment p on PullRequest{{number url state isDraft headRefOid isCrossRepository closedAt}}",
+        asked.collect::<Vec<_>>().join(" ")
+    )
+}
+
+/// The pull requests by branch in an answer to `question`. A repository GitHub does not show to
+/// this user has none in it.
+fn answered(answer: &Value, branches: &[Branch]) -> Lists {
+    let repositories = answer["data"].as_object();
+    let lists = branches.iter().enumerate().filter_map(|(i, branch)| {
+        let key = format!("b{i}");
+        let mut of = repositories?.values().filter_map(|r| r.get(&key));
+        let nodes = of.next()?["nodes"].as_array()?;
+        Some((branch.clone(), own(nodes.clone())))
+    });
+    lists.collect()
+}
+
+fn quota_of(answer: &Value) -> Option<Quota> {
+    let said = &answer["data"]["rateLimit"];
+    Some(Quota {
+        left: said["remaining"].as_f64()?,
+        limit: said["limit"].as_f64()?,
+        resets: crate::limits::unix_time(said["resetAt"].as_str()?)?,
+    })
+}
+
+/// The pull requests of all `branches`, asked together, and what is left of the quota.
+pub(super) fn pull_requests_of(branches: &[Branch]) -> Result<(Lists, Option<Quota>), Trouble> {
+    let mut found = HashMap::new();
+    let mut quota = None;
+    for some in branches.chunks(AT_ONCE) {
+        let mut cmd = gh();
+        cmd.args(["api", "graphql", "--hostname", "github.com", "-f"])
+            .arg(format!("query={}", question(some)));
+        let (status, out, err) = finished(cmd, ANSWERS_WITHIN)?;
+        // `gh` fails when GitHub left out a single repository, and still prints the others.
+        let answer = serde_json::from_str::<Value>(&out)
+            .ok()
+            .filter(|a| a["data"].is_object());
+        let Some(answer) = answer else {
+            return Err(match status.success() {
+                true => Trouble::passing("gh gave no answer"),
+                false => trouble_of(status, &err),
+            });
+        };
+        found.extend(answered(&answer, some));
+        quota = quota_of(&answer).or(quota);
+    }
+    Ok((found, quota))
+}
+
+/// The pull requests that do not come from a fork, which may have a branch of the same name.
+fn own(mut list: Vec<Value>) -> Vec<Value> {
+    list.retain(|pr| pr["isCrossRepository"] != true);
+    list
 }
 
 /// What became of the pull requests of a branch.
@@ -123,22 +234,29 @@ pub(super) enum Stand {
 }
 
 impl Stand {
-    /// The pull request that is open.
-    pub(super) fn open(&self) -> Option<PullRequest> {
-        let Stand::Open { pr, draft } = self else {
-            return None;
+    /// The pull request as the row of its agent shows it.
+    pub(super) fn shown(&self) -> Option<PullRequest> {
+        let (pr, draft, over) = match self {
+            Stand::Missing => return None,
+            Stand::Open { pr, draft } => (pr, *draft, None),
+            Stand::Over { pr, merged: true } => (pr, false, Some("merged")),
+            Stand::Over { pr, .. } => (pr, false, Some("closed")),
         };
         Some(PullRequest {
             number: pr["number"].as_u64()?,
             url: pr["url"].as_str()?.to_string(),
-            draft: *draft,
+            draft,
+            over: over.map(Into::into),
         })
     }
 }
 
-/// The pull requests of `branch` in the project's own repository, the newest first. A fork may
-/// have a branch of the same name; its pull requests are left out.
-fn pull_requests(project: &str, folder: &str, branch: &str) -> Result<Vec<Value>, Trouble> {
+/// The pull requests of `branch` in the project's own repository, the newest first.
+pub(super) fn pull_requests(
+    project: &str,
+    folder: &str,
+    branch: &str,
+) -> Result<Vec<Value>, Trouble> {
     let mut cmd = gh();
     cmd.current_dir(folder)
         .args(["pr", "list", "--head", branch, "--state", "all"])
@@ -148,10 +266,8 @@ fn pull_requests(project: &str, folder: &str, branch: &str) -> Result<Vec<Value>
         cmd.args(["--repo", project]);
     }
     let found = output(cmd, ANSWERS_WITHIN)?;
-    let mut list: Vec<Value> =
-        serde_json::from_str(&found).map_err(|_| Trouble::passing("gh gave no list"))?;
-    list.retain(|pr| pr["isCrossRepository"] != true);
-    Ok(list)
+    let list = serde_json::from_str(&found).map_err(|_| Trouble::passing("gh gave no list"))?;
+    Ok(own(list))
 }
 
 fn stand_of(list: &[Value]) -> Stand {
@@ -172,16 +288,31 @@ fn stand_of(list: &[Value]) -> Stand {
     }
 }
 
-/// What became of the pull requests of `branch`. One that is over is left out unless `counts`.
+/// Where the pull requests stand, and whether the one that is over lacks some of the work. One that
+/// has all of it, as `covers` says, is chosen before one that does not.
+fn chosen(list: Vec<Value>, covers: impl Fn(&Value) -> bool) -> (Stand, bool) {
+    let (with_all, others): (Vec<Value>, Vec<Value>) = list
+        .into_iter()
+        .partition(|pr| pr["state"] == "OPEN" || covers(pr));
+    match stand_of(&with_all) {
+        Stand::Missing => {
+            let stand = stand_of(&others);
+            let ahead = stand != Stand::Missing;
+            (stand, ahead)
+        }
+        stand => (stand, false),
+    }
+}
+
+/// What became of the pull requests in `list`, and whether there is work that came after. One
+/// that is over is left out unless `counts`.
 pub(super) fn stand(
-    project: &str,
-    folder: &str,
-    branch: &str,
+    mut list: Vec<Value>,
     counts: impl Fn(&Value) -> bool,
-) -> Result<Stand, Trouble> {
-    let mut list = pull_requests(project, folder, branch)?;
+    covers: impl Fn(&Value) -> bool,
+) -> (Stand, bool) {
     list.retain(|pr| pr["state"] == "OPEN" || counts(pr));
-    Ok(stand_of(&list))
+    chosen(list, covers)
 }
 
 /// The heads of the merged pull requests of `branch`; none if GitHub could not be asked.
@@ -204,24 +335,74 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_an_open_pull_request_is_shown_and_says_whether_it_is_a_draft() {
+    fn a_row_shows_whether_its_pull_request_is_a_draft_or_over() {
         let pr = json!({"number": 7, "url": "u"});
-        for draft in [true, false] {
-            let shown = Stand::Open {
-                pr: pr.clone(),
+        let shown = |draft: bool, over: Option<&str>| {
+            Some(PullRequest {
+                number: 7,
+                url: "u".into(),
                 draft,
-            };
-            assert_eq!(
-                shown.open(),
-                Some(PullRequest {
-                    number: 7,
-                    url: "u".into(),
-                    draft
-                })
-            );
+                over: over.map(Into::into),
+            })
+        };
+        for draft in [true, false] {
+            let pr = pr.clone();
+            assert_eq!(Stand::Open { pr, draft }.shown(), shown(draft, None));
         }
-        assert_eq!(Stand::Over { pr, merged: true }.open(), None);
-        assert_eq!(Stand::Missing.open(), None);
+        for (merged, over) in [(true, "merged"), (false, "closed")] {
+            let pr = pr.clone();
+            assert_eq!(Stand::Over { pr, merged }.shown(), shown(false, Some(over)));
+        }
+        assert_eq!(Stand::Missing.shown(), None);
+    }
+
+    #[test]
+    fn all_branches_are_asked_about_in_one_question() {
+        let of = |project: &str, branch: &str| (project.to_string(), branch.to_string());
+        let branches = [
+            of("o/one", "a"),
+            of("o/two", "say \"hi\""),
+            of("o/one", "c"),
+            of("o/hidden", "d"),
+        ];
+        let asked = question(&branches);
+        assert_eq!(asked.matches(":repository(").count(), 3);
+        assert_eq!(asked.matches(":pullRequests(").count(), 4);
+        assert!(asked.contains(r#"b1:pullRequests(headRefName:"say \"hi\"","#));
+        assert!(!asked.contains('\n'));
+
+        let pr = |n: u32, fork: bool| json!({"number": n, "isCrossRepository": fork});
+        let answer = json!({"data": {
+            "rateLimit": {"limit": 5000, "remaining": 4000, "resetAt": "1970-01-01T00:01:00Z"},
+            "r0": {"b0": {"nodes": [pr(1, true), pr(2, false)]}, "b2": {"nodes": []}},
+            "r1": {"b1": {"nodes": [pr(3, false)]}},
+            "r2": null,
+        }, "errors": [{"type": "NOT_FOUND"}]});
+        let found = answered(&answer, &branches);
+        assert_eq!(found[&branches[0]], [pr(2, false)]);
+        assert_eq!(found[&branches[1]], [pr(3, false)]);
+        assert!(found[&branches[2]].is_empty());
+        assert!(!found.contains_key(&branches[3]));
+        let quota = quota_of(&answer).unwrap();
+        assert_eq!(
+            (quota.left, quota.limit, quota.resets),
+            (4000.0, 5000.0, 60.0)
+        );
+    }
+
+    #[test]
+    fn a_pull_request_with_all_the_work_is_chosen_before_one_without() {
+        let pr = |n: u32, state: &str| json!({"number": n, "url": "u", "state": state});
+        let over = |n: u32, merged: bool| Stand::Over {
+            pr: json!({"number": n, "url": "u"}),
+            merged,
+        };
+        let list = vec![pr(2, "CLOSED"), pr(1, "MERGED")];
+        assert_eq!(
+            chosen(list.clone(), |pr| pr["number"] == 2),
+            (over(2, false), false)
+        );
+        assert_eq!(chosen(list, |_| false), (over(1, true), true));
     }
 
     #[test]

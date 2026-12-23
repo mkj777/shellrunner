@@ -42,13 +42,16 @@ pub struct OwnTree {
     pub at: f64,
 }
 
-/// The open pull request of an agent's branch, as GitHub last said.
+/// The pull request of an agent's branch, as GitHub last said.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
 pub struct PullRequest {
     pub number: u64,
     pub url: String,
     pub draft: bool,
+    /// `merged` or `closed` once it is over and its agent is still there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub over: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]

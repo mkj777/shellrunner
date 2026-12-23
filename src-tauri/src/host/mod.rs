@@ -1141,6 +1141,7 @@ impl Core {
         }
         if self.ticks.is_multiple_of(5) {
             self.close_finished_tasks();
+            self.watch_stays();
             self.tidy_worktrees(now);
         }
         if self.ticks.is_multiple_of(10) {
