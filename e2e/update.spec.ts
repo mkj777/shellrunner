@@ -65,7 +65,7 @@ test.afterAll(async () => {
 
 test("the question put off waits for the setup dialog, and no question answers another", async () => {
   await expect(dialog()).toContainText("What shellrunner changes");
-  const calls = await release();
+  const calls = await release(undefined, true);
   await page().evaluate(() => localStorage.setItem("shellrunner.update.later", "9.9.9"));
   await start();
   await expect(hint()).toContainText("shellrunner 9.9.9");
@@ -82,9 +82,9 @@ test("the question put off waits for the setup dialog, and no question answers a
   await expect(dialog().locator('[data-part="App"]')).toContainText("A calmer sidebar");
   await expect(dialog()).not.toContainText("Older news");
   await expect(dialog().locator('[data-part="Terminals"]')).toContainText("keeps running");
-  await expect(button("Later")).toBeVisible();
+  await expect(dialog().locator('[data-part="Terminals"]')).toContainText("Faster shells");
+  await expect(button("Restart everything")).toBeVisible();
   await expect(button("Install")).toBeFocused();
-  await expect(button("Restart everything")).toHaveCount(0);
   await page().keyboard.press("Escape");
   await expect(dialog()).toHaveCount(0);
   expect(await stored("shellrunner.update.later")).toBe("9.9.9");
@@ -95,7 +95,6 @@ test("a failed install leaves a working window and can be tried again", async ()
   const calls = await release("no space left", true);
   const before = await app.call("background.status");
   await hint().getByRole("button", { name: "Install" }).click();
-  await expect(dialog().locator('[data-part="Terminals"]')).toContainText("Faster shells");
   await button("Restart everything").click();
   await expect(page().getByText("Update failed: no space left")).toBeVisible({ timeout: 20_000 });
   expect(await calls()).toEqual(["install"]);
@@ -114,6 +113,8 @@ test("a window that started hidden shows itself after an update, and terminals s
   await expect.poll(keeperTerminal).toBeTruthy();
   const kept = await keeperTerminal();
   await start();
+  await expect(button("Later")).toBeVisible();
+  await expect(button("Restart everything")).toHaveCount(0);
   await button("Install").click();
   await app.restarted();
   await expect.poll(visible).toBe(true);

@@ -2,7 +2,7 @@
 
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender};
 
 pub enum PtyEvent {
@@ -185,7 +185,7 @@ claude() {
 #[cfg(windows)]
 fn search_path(system: Option<&std::ffi::OsStr>) -> std::ffi::OsString {
     let own = std::env::var_os("PATH").unwrap_or_default();
-    let mut paths: Vec<PathBuf> = std::env::split_paths(&own).collect();
+    let mut paths: Vec<std::path::PathBuf> = std::env::split_paths(&own).collect();
     for p in system.iter().flat_map(std::env::split_paths) {
         if !paths.contains(&p) {
             paths.push(p);
