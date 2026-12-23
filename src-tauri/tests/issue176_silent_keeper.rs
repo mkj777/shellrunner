@@ -34,7 +34,8 @@ fn halt(pid: u64, on: bool) {
     assert!(done.success());
 }
 
-/// Lets a keeper that was halted go on when the test ends, so that its host can end it.
+/// Lets a keeper that was halted go on when the test ends, so that its host can end it. Halt it only
+/// after its host ended: Unix ends a halted process whose parent goes.
 struct Halted(u64);
 
 impl Halted {
@@ -70,9 +71,10 @@ async fn a_new_host_says_that_the_keeper_hangs_and_takes_the_terminals_back_late
     let mut h = Host::start();
     let mut c = h.connect().await;
     let (tab, pid) = marked(&h, &mut c).await;
-    let keeper = Halted::new(keeper_pid(&mut c).await);
+    let keeper = keeper_pid(&mut c).await;
     drop(c);
     h.kill();
+    let keeper = Halted::new(keeper);
 
     h.run();
     let began = Instant::now();
@@ -122,9 +124,10 @@ async fn restarting_everything_ends_a_keeper_that_hangs() {
     let mut h = Host::start();
     let mut c = h.connect().await;
     let (tab, _) = marked(&h, &mut c).await;
-    let keeper = Halted::new(keeper_pid(&mut c).await);
+    let keeper = keeper_pid(&mut c).await;
     drop(c);
     h.kill();
+    let keeper = Halted::new(keeper);
     h.run();
     let mut c = h.connect().await;
     until(&mut c, "it hangs", |s| s["stuck"] == true).await;
@@ -196,6 +199,9 @@ async fn a_new_host_answers_what_a_terminal_asked_when_nobody_was_there() {
     let mut h = Host::start();
     let mut c = h.connect().await;
     let (_, tab) = workspace(&h, &mut c).await;
+    let layout = h.data().join("state-dev/layout.json");
+    let saved = || std::fs::read_to_string(&layout).is_ok_and(|l| l.contains(&tab));
+    assert!(eventually(10, saved).await, "the layout is saved");
     drop(c);
     h.kill();
     let mut k = Client::connect(&h.keeper_endpoint()).await.unwrap();
