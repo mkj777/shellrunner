@@ -72,6 +72,12 @@ impl Processes {
         chain
     }
 
+    /// The processes that one started itself.
+    pub fn children(&self, of: u32) -> Vec<u32> {
+        let is = |(pid, p): &(u32, &Process)| *pid != of && p.parent == of && self.is_child(p);
+        self.iter().filter(is).map(|(pid, _)| pid).collect()
+    }
+
     /// The `roots` and everything below them, without what is in `skip` and only below that.
     pub fn below(&self, roots: impl IntoIterator<Item = u32>, skip: &HashSet<u32>) -> HashSet<u32> {
         let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
@@ -268,6 +274,8 @@ mod tests {
             own.name
         );
         assert_eq!(own.started.is_some(), cfg!(windows));
+        #[cfg(windows)]
+        assert_eq!(own.started, crate::cpu::started(std::process::id()));
         assert!(!ancestors().is_empty(), "the test runner has a parent");
     }
 }

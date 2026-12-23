@@ -9,6 +9,7 @@ const env = { ...process.env };
 if (args[0] === "dev" && process.platform === "win32" && !env.WEBVIEW2_USER_DATA_FOLDER) {
   env.WEBVIEW2_USER_DATA_FOLDER = join(env.LOCALAPPDATA ?? "", "shellrunner-dev", "webview");
 }
+if (args[0] === "dev") env.SHELLRUNNER_OWNER = String(process.pid);
 if (args[0] === "build" || args[0] === "bundle") {
   const root = join(import.meta.dirname, "..");
   if (/^version = "0\.0\.0"/m.test(readFileSync(join(root, "src-tauri", "Cargo.toml"), "utf8"))) {

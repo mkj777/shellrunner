@@ -7,7 +7,7 @@ import { quitQuestion, restartEverythingText, type HostInfo } from "../domain/li
 import { isOutdated } from "../domain/settings";
 import type { BackgroundStatus, SetupStatus, State } from "../domain/types";
 import type { Keeper } from "../domain/update";
-import { call, callWithin, connect, hostEnded, NO_ANSWER, PROTOCOL } from "../infra/host";
+import { call, callWithin, connect, hostEnded, isConnected, LOST, NO_ANSWER, PROTOCOL } from "../infra/host";
 import { isMac } from "../infra/platform";
 import { migrate } from "../infra/migrate";
 import { applyWanted, focus, newWorkspace, ownWorkspaces, shownThere } from "./commands";
@@ -128,9 +128,23 @@ async function greet() {
   }
 }
 
+/** A host that is just ending still lets a window in but is gone before it answers; the next try finds or starts the one after it. */
+async function connectAndGreet(tries = 5): Promise<{ version: string }> {
+  let connected = false;
+  try {
+    await connect({ event: onEvent, output: (tab, data) => terminals.output(tab, data) });
+    connected = true;
+    return await greet();
+  } catch (e) {
+    const lost = e === LOST || (connected && !isConnected());
+    if (!lost || e === NO_ANSWER || !tries) throw e;
+  }
+  await new Promise((r) => setTimeout(r, 300));
+  return connectAndGreet(tries - 1);
+}
+
 async function link(): Promise<{ version: string }> {
-  await connect({ event: onEvent, output: (tab, data) => terminals.output(tab, data) });
-  const hello = await greet();
+  const hello = await connectAndGreet();
   replacing = null;
   setLink("ready");
   terminals.reset();
@@ -213,12 +227,12 @@ export const hostInfo = () => callWithin<HostInfo>(ALIVE_EVERY, "host.info").cat
 /** The keeper that holds the terminals now, or null when it does not say what it is. */
 export const runningKeeper = () => callWithin<{ keeper?: Keeper | null }>(ALIVE_EVERY, "background.status").then((s) => s.keeper ?? null, () => null);
 
-/** Ends terminals, keeper and session host; the window is left to the caller. */
-export async function endBackground() {
+/** Ends terminals, keeper and session host; the window is left to the caller. A host that just gave no answer is not asked again. */
+export async function endBackground(answers = true) {
   reconnecting = true;
   restarting = true;
-  await callWithin(ALIVE_EVERY, "background.quit").catch(() => {});
-  if (!(await hostEnded())) await invoke("end_by_force", { everything: true }).catch(() => {});
+  const told = answers && (await callWithin(ALIVE_EVERY, "background.quit").then(() => true, () => false));
+  if (!told || !(await hostEnded())) await invoke("end_by_force", { everything: true }).catch(() => {});
 }
 
 const SHOW = "shellrunner.show";
@@ -260,7 +274,7 @@ export async function quitShellrunner() {
       await showWindow().catch(() => {});
       if (!(await ask("Quit shellrunner?", question, "Quit"))) return;
     }
-    await quitNow();
+    await quitNow(info !== null);
   } finally {
     quitting = false;
   }
@@ -284,9 +298,10 @@ export async function restartEverything() {
   if (await ask("Restart everything?", restartEverythingText(await hostInfo()), "Restart everything")) await endAndRestart();
 }
 
-async function quitNow() {
-  reconnecting = true;
-  await callWithin(ALIVE_EVERY, "background.quit").catch(() => invoke("end_by_force", { everything: true }).catch(() => {}));
+/** The window goes at once; its program ends last, so that it can end what does not answer. */
+async function quitNow(answers: boolean) {
+  await getCurrentWindow().hide().catch(() => {});
+  await endBackground(answers);
   await invoke("exit_app");
 }
 

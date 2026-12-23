@@ -10,7 +10,7 @@ pub type Limit = Option<usize>;
 /// shellrunner's own processes; what runs below them is the business of that shellrunner.
 const OWN: [&str; 3] = ["shellrunner", "shellrunner-host", "shellrunner-keeper"];
 
-fn is_own(name: &str) -> bool {
+pub fn is_own(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     OWN.contains(&name.strip_suffix(".exe").unwrap_or(&name))
 }
@@ -37,9 +37,9 @@ pub fn change(keeper: Option<u32>, shells: &[u32], before: Limit, now: Limit) {
     system::group(keeper, shells);
 }
 
+pub use system::{begin, each, is_inside, threads, unhinder, Crew};
 #[cfg(windows)]
-pub use system::Handle;
-pub use system::{begin, each, is_inside, threads, unhinder};
+pub use system::{started, Handle};
 
 #[cfg(windows)]
 mod system {
@@ -222,7 +222,7 @@ mod system {
     }
 
     /// When a process started, which tells it apart from a later one with the same id.
-    fn started(pid: u32) -> Option<u64> {
+    pub fn started(pid: u32) -> Option<u64> {
         let process = Handle::process(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
         let mut times = [FILETIME::default(); 4];
         let [start, end, kernel, user] = &mut times;
@@ -256,6 +256,19 @@ mod system {
                     }
                 }
             }
+        }
+    }
+
+    /// The processes the system counts to the terminals of these keepers, also once those have ended.
+    pub struct Crew(Vec<Handle>);
+
+    impl Crew {
+        pub fn of(keepers: &[u32], _: &[u32]) -> Crew {
+            Crew(keepers.iter().filter_map(|keeper| job(*keeper)).collect())
+        }
+
+        pub fn pids(&self) -> HashSet<u32> {
+            self.0.iter().flat_map(inside).collect()
         }
     }
 
@@ -362,6 +375,45 @@ mod system {
 
     /// Nothing to prepare: a process names the session of its shell.
     pub(super) fn group(_: Option<u32>, _: &[u32]) {}
+
+    /// The processes the system counts to the terminals of these keepers, also once those have ended.
+    pub struct Crew(HashSet<u32>);
+
+    impl Crew {
+        pub fn of(_: &[u32], shells: &[u32]) -> Crew {
+            Crew(shells.iter().copied().collect())
+        }
+
+        /// Those of the sessions the shells lead, and those that left them but still carry what a
+        /// terminal of this data folder gave them.
+        pub fn pids(&self) -> HashSet<u32> {
+            let session = |pid: u32| unsafe { libc::getsid(pid as _) };
+            let ours = |pid: &u32| {
+                u32::try_from(session(*pid)).is_ok_and(|session| self.0.contains(&session))
+            };
+            let procs = Processes::now();
+            let inside = procs.iter().map(|(pid, _)| pid).filter(ours);
+            inside.chain(carrying(&crate::paths::bus_dir())).collect()
+        }
+    }
+
+    /// The processes with this folder as `SHELLRUNNER_BUS` in their environment.
+    fn carrying(bus: &std::path::Path) -> Vec<u32> {
+        let out = crate::proc::command("ps")
+            .args(["-axEww", "-o", "pid=,command="])
+            .output();
+        let text = out.map(|out| out.stdout).unwrap_or_default();
+        let mark = format!(" SHELLRUNNER_BUS={}", bus.display());
+        let carries = |line: &&str| {
+            let mut after = line.match_indices(&mark).map(|(at, _)| at + mark.len());
+            after.any(|end| line[end..].is_empty() || line[end..].starts_with(' '))
+        };
+        String::from_utf8_lossy(&text)
+            .lines()
+            .filter(carries)
+            .filter_map(|line| line.split_whitespace().next()?.parse().ok())
+            .collect()
+    }
 
     /// Whether the system counts a process to a terminal, whatever became of its parents.
     pub fn is_inside(_: Option<u32>, shell: u32, pid: u32) -> bool {

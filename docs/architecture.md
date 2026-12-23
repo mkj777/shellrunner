@@ -58,7 +58,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `load.rs` | How busy the computer is and what each workspace needs of it. |
 | `log.rs` | The small log files of host and keeper. |
 | `processes.rs` | All processes at one moment and who started whom, by process id and start time. |
-| `ending.rs` | Ends a host or keeper that does not answer. |
+| `ending.rs` | Ends everything this installation runs, also a host or keeper that does not answer. |
 | `settings.rs`, `paths.rs` | Settings kept by the host; data and home folders. |
 | `accounts.rs`, `codex.rs`, `antigravity.rs` | Claude Code, Codex and Antigravity accounts, their limits and sessions, Codex tasks. |
 | `bus.rs`, `agent_cli.rs` | Files shared with the helper; hook and MCP server. |
@@ -689,6 +689,21 @@ function, `quitShellrunner`, reached by the tray menu, Cmd+Q and the app menu th
 keeper stay. `quitShellrunner` reads `host.info` (`terminals` = live terminals that are not agents, `working` = agents that
 work, `agents` = every agent) and asks "Quit shellrunner?" with Quit and Cancel only if `terminals` or
 `working` is not zero (`domain/lifecycle.ts`); otherwise it ends keeper, host and window at once.
+
+**What a quit ends** (`Everything` in `ending.rs`): the window hides at once and exits last. Before the host tells the
+keeper to end, it notes what runs because of this installation: what host and keeper started, everything below that, and
+what the system counts to the terminals although its parent is gone, on Windows through their job object, on macOS through
+the session of the shell and `SHELLRUNNER_BUS` in the environment. All of it is known by process id and start time, never by
+name. What has not ended by itself 1.5 seconds after the terminals closed is ended by force. A program that has
+a window of its own, such as a browser or an editor, stays open with all it started, and so does another shellrunner, such as a
+development build. If the host does not answer, the window (`end_by_force`) or `shellrunner quit` does the same in its place.
+"Restart everything" and an update that ends the terminals go the same way. What stays on purpose is in
+`decisions/179-what-quit-leaves.md`.
+A window that is opened meanwhile meets a host that is still ending: it connects again when that one goes before it answers
+(`connectAndGreet`), and a new host waits up to 8 seconds for the address.
+
+**Development builds and tests:** debug builds take the process id in `SHELLRUNNER_OWNER` and quit everything once that process
+is gone, also when it was ended by force. The tests, the e2e tests and `pnpm tauri dev` set it to themselves.
 
 An update is downloaded first (`Update.download`), then the window asks, because the installer of
 Windows ends the app as soon as it runs. What it offers is decided in `domain/update.ts` (`offerOf`) from the

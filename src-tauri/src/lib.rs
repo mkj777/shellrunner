@@ -74,6 +74,7 @@ pub fn endpoint() -> String {
 
 pub fn run() {
     cpu::unhinder();
+    ending::with_owner(|| std::process::exit(0));
     #[cfg(target_os = "macos")]
     install::relink();
     let builder = tauri::Builder::default()
