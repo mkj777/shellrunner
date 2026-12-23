@@ -122,6 +122,8 @@ pub(super) fn repository(project: &str) -> Option<(&str, &str)> {
 
 /// A branch by the `owner/repo` it is in.
 pub(super) type Branch = (String, String);
+/// The pull requests of each branch.
+type Lists = HashMap<Branch, Vec<Value>>;
 
 /// What is left of the questions GitHub answers in an hour, to shellrunner and all agents together.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -165,7 +167,7 @@ fn question(branches: &[Branch]) -> String {
 
 /// The pull requests by branch in an answer to `question`. A repository GitHub does not show to
 /// this user has none in it.
-fn answered(answer: &Value, branches: &[Branch]) -> HashMap<Branch, Vec<Value>> {
+fn answered(answer: &Value, branches: &[Branch]) -> Lists {
     let repositories = answer["data"].as_object();
     let lists = branches.iter().enumerate().filter_map(|(i, branch)| {
         let key = format!("b{i}");
@@ -186,9 +188,7 @@ fn quota_of(answer: &Value) -> Option<Quota> {
 }
 
 /// The pull requests of all `branches`, asked together, and what is left of the quota.
-pub(super) fn pull_requests_of(
-    branches: &[Branch],
-) -> Result<(HashMap<Branch, Vec<Value>>, Option<Quota>), Trouble> {
+pub(super) fn pull_requests_of(branches: &[Branch]) -> Result<(Lists, Option<Quota>), Trouble> {
     let mut found = HashMap::new();
     let mut quota = None;
     for some in branches.chunks(AT_ONCE) {

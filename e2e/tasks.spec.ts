@@ -70,6 +70,10 @@ test("an agent's row shows its pull request and opens it without going to the wo
   await expect(ready).toHaveText("#7");
   await expect(row("two").getByRole("button", { name: "Pull request #8, draft" })).toHaveText("#8");
   await expect(row("lead").locator("[data-pull-request]")).toHaveCount(0);
+  for (const id of ["one", "two"]) {
+    const [sign, name] = await Promise.all(["[data-pull-request]", "[data-ws-name]"].map((part) => row(id).locator(part).boundingBox()));
+    expect(sign!.x + sign!.width).toBeLessThanOrEqual(name!.x);
+  }
   await row("lead").click();
   for (const open of [() => ready.click(), () => ready.press("Enter")]) {
     const asked = page().waitForResponse((r) => r.url().includes("opener") && r.request().method() === "POST");
