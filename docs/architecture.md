@@ -636,69 +636,17 @@ host and keeper of one; only together with `SHELLRUNNER_DATA`).
 
 ## Code review
 
-`.github/workflows/claude-review.yml` reviews a pull request once by itself, with the official
-`anthropics/claude-code-action` (pinned by SHA). Its shell logic is in `.github/scripts`. Agents open
-their pull request as a draft; marking it ready for review starts the workflow, and so does opening a
-pull request directly as ready. It never starts for a draft, a pull request from a fork or one of a
-bot, and never on a push.
+The review, the fixer and their rules are in [mkj777/claude-review](https://github.com/mkj777/claude-review),
+shared by several repositories. `.github/workflows/claude-review.yml` calls them from there and says
+when a review starts: once, when a pull request is marked ready for review or opened as ready, and
+again only with the label `review-again`. A review only comments. If it finds something, one fixer
+corrects it, and its changes are tested before they are pushed. Nothing merges: the user merges.
 
-The job `start` (`review-start.sh`, no model) decides whether a review runs, and on which commit: the
-head of the pull request at that moment. By itself none runs when a review of the bot with the marker
-`<!-- claude-review -->` exists. The user starts a further one with the label `review-again`, also on a
-draft; `start` takes the label off again, so it can be set anew, and refuses it from anyone without
-write access. The label uses the event `pull_request`, not `issue_comment` or `workflow_dispatch`: runs
-for forks get no secrets, and code of the pull request that runs in the workflow cannot write into the
-caches of `main`, which the release uses. GitHub starts no such run while the pull request has a
-conflict with its base. Setting any label also starts `ci.yml`.
-
-The job `review` (`claude-opus-5-6`, effort `high`) reads the repository and runs `git diff`,
-`git log` and `git show`; a fixed step publishes its findings as inline comments and one short summary
-(in the review body when GitHub rejects a line), without signature. Findings never make the job red;
-only a review that could not run does. Then `review-reason.sh` reads the reason from the messages the
-action leaves in `claude-execution-output.json`, and the job `report` comments it on the pull request
-with the way to start again (`review-report.sh`). A full limit is named only when the log says so (the
-text of the limit message, or a rejected `rate_limit_event` together with the error `rate_limit`), with
-its end if known; otherwise the comment says that the reason is not known. No text of the model reaches
-that comment. It also comes when the secret `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`) is missing.
-
-With findings, the job `fix` (`fixer.yml`) runs once (`claude-sonnet-5-6`, effort `medium`) on the
-reviewed commit, without `FIXER_TOKEN` and without stored credentials, lets the model edit files and hands
-on only its changes as a patch (data, at most 120000 characters in base64, about 90 KB, as Linux allows
-128 KiB for one environment variable; a larger one is not handed over). Only if the fixer finished, the step
-`Patch` runs `.github/scripts/fixer-patch.sh` (checked against a hash taken before the model ran):
-it runs in a clean shell and in a fresh repository that takes only the objects of the model's `.git`,
-so that nothing the model wrote into `.git/config`, `.gitattributes` or the environment files can
-run as a filter or a command. It leaves out the blocked paths of `lib.sh`: `.github/`, every
-`CLAUDE.md`, and in the root what `claude-code-action` restores from the base branch before the model
-starts (`.claude/`, `.mcp.json`, `.claude.json`, `.gitmodules`, `.ripgreprc`, `CLAUDE.local.md`,
-`AGENTS.md`, `.husky/`; the list follows `SENSITIVE_PATHS` of the pinned action) with its copies in
-`.claude-pr/`. Its second output, `left`, names the blocked files the fixer itself changed (a restored
-file only if it also differs from the base branch) and says whether the patch was too large.
-
-The job `test` (`fixer-test.yml`) then builds and tests the reviewed commit with the patch on Windows,
-where most integration tests run: `scripts/check.sh`, with changes in `src-tauri/` also all Rust tests
-(`cargo nextest run`, up to two retries), with changes only in the docs just the check of the decisions
-(`fixer-test.sh`). It runs code of the pull request and of the model, so it is a job of its own that is
-handed no secret and has a token that may only read, like the jobs of `ci.yml`. If the tests fail, the
-fixer gets one second turn with their output (`repair`), and its changes are tested again (`retest`).
-macOS code and the e2e tests are not covered there; the CI runs them after the push.
-
-The job `push` then runs `.github/scripts/fixer-push.sh` from a copy on a fresh runner
-without the model, with hooks off and no global or system git config. It does nothing unless the
-fixer finished and the tests passed with exactly this patch, refuses the default branch and protected branches, applies the patch to the reviewed
-commit, and refuses it as a whole, pushing nothing, if it touches a
-blocked path (names read NUL-separated, renames and deletions included), if the patch or any changed
-file contains a token, or if grep fails. Otherwise it commits `fix: address review findings`, pushes
-with the repository secret `FIXER_TOKEN`, only if the branch has not moved, and comments what
-was tested with which result, what was pushed, what was not and why, and what is still open. The fixer names the files of each change;
-one counts as pushed only if all of them are in the commit, otherwise its findings are open. The
-summary of the job `review` shows the findings, that of `push` the same text as the comment. `FIXER_TOKEN` is a fine-grained token
-for this repository only with `Contents: read and write` and nothing else; as no token can be
-kept off the default branch by its own rights, the default branch needs a rule that requires pull
-requests and does not let the token's owner bypass it. Its push runs the required checks of
-`ci.yml` but no review. Nothing merges: the user merges. `review.test.sh` tests when a
-review starts and what the comment on a failed one says, `fixer.test.sh` the way of a patch against a
-local remote and which job sees which secret; both run in the job `review-scripts` of `ci.yml`.
+What this repository adds is in the same file: the fixer's changes are tested on Windows, where most
+integration tests run, with `scripts/check.sh`, with changes in `src-tauri/` also with all Rust tests
+(`cargo nextest run`, up to two retries), and with changes only in the docs just with the check of the
+decisions. `.github/actions/setup` installs what they need. macOS code and the e2e tests are not
+covered there; the CI runs them after the push. Setting any label also starts `ci.yml`.
 
 ## Closing, quitting, updating
 
