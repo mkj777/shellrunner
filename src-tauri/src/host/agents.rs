@@ -335,6 +335,7 @@ impl Core {
             return;
         }
         term.agent_ends_at = None;
+        term.starting = false;
         let has_run = !no_hooks || term.reports.app().is_none() || term.reports.has_run();
         let account = account_of_kind(pane.kind.as_deref(), pane.account.as_deref());
         let Some(t) = self.layout.tabs.get_mut(tab) else {

@@ -220,8 +220,12 @@ impl Core {
             mcp,
             lite,
         };
+        let hold = self.hold(&other.mcp, lite);
         if kind == "codex" {
-            codex::args(&home, folder, &self.hold(&other.mcp, lite))?;
+            codex::args(&home, folder, &hold)?;
+        } else {
+            antigravity::session(&home, folder, &hold)?;
+            antigravity::args(&home)?;
         }
         Ok(other)
     }
@@ -356,7 +360,13 @@ impl Core {
         if !light || !was_handed_out(pane) {
             return Ok(());
         }
-        let servers = crate::install::lean_mcp_servers(account, &[], &self.settings.shared_mcp)?;
+        let shared = &self.settings.shared_mcp;
+        let has = |name: &&String| {
+            let one = std::slice::from_ref(*name);
+            crate::install::lean_mcp_servers(account, one, shared).is_ok()
+        };
+        let names: Vec<String> = pane.mcp.iter().filter(has).cloned().collect();
+        let servers = crate::install::lean_mcp_servers(account, &names, shared)?;
         pane.mcp_config = Some(write_servers(tab, &servers)?);
         pane.tools = Some(working_tools().join(","));
         Ok(())

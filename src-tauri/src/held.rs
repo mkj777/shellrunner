@@ -150,12 +150,27 @@ pub mod codex {
         let mut args = vec!["--no-daemon".to_string()];
         let mut set = |key: &str, value: &str| args.extend(["-c".into(), format!("{key}={value}")]);
         let servers = servers(home, folder)?;
+        let trusted = trusts(home, folder);
+        let user = read(&home.join("config.toml")).unwrap_or_default();
         for server in servers.iter().filter(|s| hold.is_off(s)) {
             let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
             if !server.chars().all(plain) {
                 return Err(format!(
                     "Codex's MCP server {server:?} cannot be switched off for one agent because of its name: start it with the profile full."
                 ));
+            }
+            // Codex reads no project config of an untrusted folder, and refuses a server
+            // that has neither a command nor a URL.
+            if !trusted && user["mcp_servers"][server.as_str()].is_null() {
+                let by_url = project_folders(folder)
+                    .into_iter()
+                    .filter_map(|dir| read(&dir.join(".codex").join("config.toml")))
+                    .any(|config| config["mcp_servers"][server.as_str()]["url"].is_string());
+                let (key, value) = match by_url {
+                    true => ("url", "\"http://localhost\""),
+                    false => ("command", "\"off\""),
+                };
+                set(&format!("mcp_servers.{server}.{key}"), value);
             }
             set(&format!("mcp_servers.{server}.enabled"), "false");
         }
@@ -449,6 +464,7 @@ mod tests {
         for part in [
             "--no-daemon",
             "mcp_servers.mail.enabled=false",
+            "mcp_servers.repo.command=\"off\"",
             "mcp_servers.repo.enabled=false",
             "--disable apps --disable plugins",
         ] {

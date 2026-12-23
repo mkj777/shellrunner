@@ -862,8 +862,8 @@ impl Core {
             pane.kind = Some(kind.into());
             pane.chosen_for = Some(kind.into());
             pane.status = "ended".into();
-            pane.mcp = mcp;
         }
+        pane.mcp = mcp;
         let _ = self.bus.save_pane(&pane);
         let mut light = Vec::new();
         if claude {
@@ -894,7 +894,14 @@ impl Core {
                 argv.extend(light);
                 ("CLAUDE_CONFIG_DIR", self.config_dir(&account), argv)
             }
-            false => self.first_line(&tab, kind, &account, &pane, &folder, &message)?,
+            false => match self.first_line(&tab, kind, &account, &pane, &folder, &message) {
+                Ok(line) => line,
+                Err(e) => {
+                    self.drop_tab(&tab);
+                    self.save();
+                    return Err(e);
+                }
+            },
         };
         let line = crate::term::command_line(cfg!(windows), None, var, value.as_deref(), &argv);
         let term = self
@@ -903,6 +910,7 @@ impl Core {
             .ok_or("The terminal did not start")?;
         term.write(&line);
         term.enters.push(bus::now() + 0.2);
+        term.starting = !claude;
         let mut started = json!({"id": tab, "computer": here});
         let mut notes = Vec::new();
         if let Some(made) = made {

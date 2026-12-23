@@ -142,3 +142,19 @@ fn an_account_with_room_is_taken_and_a_full_or_reserved_one_only_by_its_name() {
     let named = s.core.settings.name_of(".codex");
     assert!(of(&s, &named).is_err());
 }
+
+#[test]
+fn a_message_for_an_agent_that_is_still_starting_waits_for_it() {
+    let mut s = Stage::new(&[".codex"]);
+    s.put(Some("codex"), "ended");
+    s.core.terms.get_mut(TAB).unwrap().starting = true;
+    s.core.tell_agent(TAB, "one more thing");
+    s.core.bus_events();
+    s.core.deliver_held();
+    assert_eq!(s.core.held_events.len(), 1);
+    s.put(Some("codex"), "idle");
+    s.core.watch_agents(bus::now());
+    assert!(!s.term().starting);
+    s.core.deliver_held();
+    assert!(s.core.held_events.is_empty());
+}
