@@ -228,7 +228,7 @@ const Sweep = () => <span data-sweep role="img" aria-label="Working" className="
 const HOLDS_SWEEP = "relative isolate overflow-hidden";
 
 /** Whose agents work here. */
-const Agents = ({ ws }: { ws: Workspace }) => agentsIn(ws.root, app.host?.tabs ?? {}).map((agent) => <ProviderIcon key={agent} provider={agent} size={12} className="text-ink-muted" />);
+const Agents = ({ ws }: { ws: Workspace }) => agentsIn(ws.root, app.host?.tabs ?? {}).map((agent) => <ProviderIcon key={agent} provider={agent} size={12} className="text-ink-muted [&_path]:fill-current" />);
 
 function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
   const { place } = useApp();
