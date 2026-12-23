@@ -527,7 +527,11 @@ impl Screen {
         let bottom = (0..rows.len()).rev().find(rule)?;
         let top = (0..bottom).rev().find(rule)?;
         // A shorter rule belongs to what was said, not to the box.
-        let ends = |row: usize| rows[row].trim_end().chars().count();
+        let filled = |c: &vt100::Cell| !c.contents().trim().is_empty();
+        let ends = |row: usize| {
+            let mut cols = (0..cols).rev();
+            cols.find(|col| screen.cell(row as u16, *col).is_some_and(filled))
+        };
         if ends(top) < ends(bottom) {
             return None;
         }
@@ -536,15 +540,18 @@ impl Screen {
             return None;
         }
         let ghost = |c: &vt100::Cell| c.dim() || grey(c.fgcolor());
-        let filled = |c: &vt100::Cell| !c.contents().trim().is_empty();
         let typed = (top + 1..bottom).any(|row| {
             let at = |col: u16| screen.cell(row as u16, col);
             (0..cols).any(|col| {
                 let mark = row == top + 1 && col == 0;
                 !mark
                     && at(col).is_some_and(|c| {
-                        let before_ghost = at(col + 1).is_some_and(|n| filled(n) && ghost(n));
-                        filled(c) && !ghost(c) && !(c.inverse() && before_ghost)
+                        // The cursor stands on the first character of a suggestion.
+                        let before_ghost = || {
+                            let mut rest = (col + 1..cols).filter_map(at);
+                            rest.find(|n| filled(n)).is_some_and(ghost)
+                        };
+                        filled(c) && !ghost(c) && !(c.inverse() && before_ghost())
                     })
             })
         });
@@ -608,13 +615,15 @@ mod tests {
     }
 
     fn boxed(input: &str) -> Option<bool> {
+        titled(&format!("{} title ─", "─".repeat(40)), input)
+    }
+
+    fn titled(top: &str, input: &str) -> Option<bool> {
         let mut s = Screen::new(60, 12);
         let rule = "─".repeat(40);
         s.feed(
-            format!(
-                "● done\r\n\r\n{rule} title ─\r\n{input}\r\n{rule}\r\n  c1 5h 7d\r\n  auto mode on"
-            )
-            .as_bytes(),
+            format!("● done\r\n\r\n{top}\r\n{input}\r\n{rule}\r\n  c1 5h 7d\r\n  auto mode on")
+                .as_bytes(),
         );
         s.input_empty()
     }
@@ -659,6 +668,8 @@ mod tests {
             "❯ \x1b[38;5;244mrun the tests\x1b[0m",
             "❯ \x1b[38;2;153;153;153mrun the tests\x1b[0m",
             "❯ \x1b[90mrun the tests\x1b[0m",
+            "❯ \x1b[7mI\x1b[2m\x1b[27m want the tests\x1b[22m",
+            "❯ \x1b[7m👍\x1b[2m\x1b[27m merge\x1b[22m",
         ] {
             assert_eq!(boxed(ghost), Some(true), "{ghost:?}");
         }
@@ -674,9 +685,19 @@ mod tests {
             "❯ \x1b[38;2;255;255;255mwhite\x1b[0m",
             "❯ \r\n  second line",
             "❯ \x1b[7my\x1b[27m",
+            "❯ \x1b[7mI\x1b[27m want the tests",
+            "❯ /re\x1b[7mv\x1b[2m\x1b[27miew\x1b[22m",
         ] {
             assert_eq!(boxed(typed), Some(false), "{typed:?}");
         }
+    }
+
+    #[test]
+    fn an_input_is_seen_below_a_name_with_wide_characters() {
+        let top = format!("{} 🤖 中文 ─", "─".repeat(30));
+        assert_eq!(titled(&top, "❯ "), Some(true));
+        assert_eq!(titled(&top, "❯ x"), Some(false));
+        assert_eq!(titled(&"─".repeat(39), "❯ x"), None);
     }
 
     #[test]

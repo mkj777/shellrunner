@@ -43,7 +43,7 @@ export default function change(data) {
 - `state`: what the host sends, typed as `State` in `src/domain/types.ts`. `ws`, `account` and `usage` build its parts.
 - `place`: what the window remembers, such as the active workspace and the width of the sidebar.
 - `screens`: the text of each terminal by tab id (`p` and the workspace id), with ANSI colors; `*` is for all others.
-- `answers`: answers of the host by method.
+- `answers`: answers of the host by method; `{ refused: "…" }` is an error.
 - `shots`: one picture per entry. Its function gets the Playwright page and brings the window there; `null` leaves it as it opens.
 
 In the page, `window.__state({ accounts: [...] })` sends a changed part of `state` as the host does, and

@@ -295,7 +295,7 @@ impl Core {
                 since: own.at,
                 decides: self.may_leave(tab),
                 known: t.pull_request.is_some(),
-                soon: self.may_change_soon(tab),
+                soon: self.may_change_soon(tab) || self.may_close_soon(tab),
                 covered: self.watch.covered.get(tab).cloned().unwrap_or_default(),
                 ahead: false,
             })
@@ -314,6 +314,14 @@ impl Core {
         let works = self.terms.get(tab).is_some_and(|t| t.busy())
             || self.bus.pane(tab).is_some_and(|p| p.status == "working");
         open || works || !self.rested(tab, JUST_WORKED)
+    }
+
+    /// Whether nothing holds the agent in `tab` any more after its pull request was over.
+    fn may_close_soon(&self, tab: &str) -> bool {
+        self.shown(tab).is_some_and(|pr| pr.over.is_some())
+            && !self.watch.ahead.contains(tab)
+            && !self.looked_at(tab)
+            && self.may_leave(tab)
     }
 
     /// Keeps the pull request of the agent in `tab` for its row in the sidebar.
@@ -412,8 +420,15 @@ impl Core {
     /// the user did not take its workspace by pinning it or by opening something beside it.
     fn may_leave(&self, tab: &str) -> bool {
         let has_agent = self.layout.tabs.get(tab).is_some_and(|t| t.agent.is_some());
-        let idle = self.asleep.contains(tab) || self.is_resting(tab) && self.rested(tab, RESTED);
+        let rests = self.bus.pane(tab).is_some_and(|p| p.status == "idle");
+        let idle = self.asleep.contains(tab) || rests && self.rested(tab, RESTED);
         has_agent && !self.is_pinned(tab) && idle && self.may_close(tab)
+    }
+
+    /// Whether the pull request of the agent in `tab` is merged.
+    fn is_merged(&self, tab: &str) -> bool {
+        let pr = self.shown(tab);
+        pr.is_some_and(|pr| pr.over.as_deref() == Some("merged"))
     }
 
     /// Whether the user keeps the workspace of `tab` by pinning it.
@@ -453,10 +468,11 @@ impl Core {
         if term.busy() || said == "working" {
             return Some("it is working");
         }
-        if Self::has_text(term) {
+        if Self::has_text(term) && !self.is_merged(tab) {
             return Some("unsent text is in its input");
         }
-        (!Self::may_sleep(term)).then_some("something is still being typed into it")
+        let typing = term.input.waiting().is_some() || term.handover.is_some();
+        typing.then_some("something is still being typed into it")
     }
 
     /// Why an agent stays although its pull request is over, as the window shows it.
@@ -618,11 +634,15 @@ mod tests {
         }
     }
 
-    fn merged() -> Stand {
+    fn over(merged: bool) -> Stand {
         Stand::Over {
             pr: json!({"number": 7, "url": "u"}),
-            merged: true,
+            merged,
         }
+    }
+
+    fn merged() -> Stand {
+        over(true)
     }
 
     #[test]
@@ -647,6 +667,85 @@ mod tests {
         stage.answer(&merged());
         assert!(!stage.core.layout.tabs.contains_key(&tab));
         assert_eq!(stage.core.tasks.list.len(), 1);
+    }
+
+    #[test]
+    fn unsent_text_holds_an_agent_only_until_its_pull_request_is_merged() {
+        let mut stage = Stage::new();
+        let tab = stage.agent("idle", 7200.0);
+        let term = stage.core.terms.get_mut(&tab).unwrap();
+        term.input.typed("half a sentence", bus::now() - 60.0);
+        let ready = Stand::Open {
+            pr: json!({"number": 7, "url": "u"}),
+            draft: false,
+        };
+        for stand in [ready, over(false)] {
+            stage.answer(&stand);
+            stage.answer(&stand);
+            assert!(
+                stage.core.terms.contains_key(&tab),
+                "neither asleep nor closed"
+            );
+        }
+        stage.core.watch_stays();
+        let stays = stage.core.stays(&tab);
+        assert_eq!(stays, Some("unsent text is in its input"));
+
+        stage.answer(&merged());
+        assert_eq!(stage.soon(), [true], "the next question comes at once");
+        stage.answer(&merged());
+        assert!(!stage.core.layout.tabs.contains_key(&tab));
+        assert_eq!(stage.core.tasks.list.len(), 1);
+    }
+
+    #[test]
+    fn an_agent_that_works_or_asks_stays_after_the_merge() {
+        for status in ["working", "asking"] {
+            let mut stage = Stage::new();
+            let tab = stage.agent(status, 7200.0);
+            for _ in 0..2 {
+                stage.answer(&merged());
+            }
+            assert!(stage.core.layout.tabs.contains_key(&tab), "{status}");
+        }
+    }
+
+    #[test]
+    fn a_suggestion_in_the_input_does_not_keep_an_agent_awake() {
+        let mut stage = Stage::new();
+        let tab = stage.agent("idle", 7200.0);
+        let rule = "─".repeat(40);
+        let suggestion = "❯ \x1b[7mI\x1b[2m\x1b[27m want it merged\x1b[22m";
+        let term = stage.core.terms.get_mut(&tab).unwrap();
+        term.screen
+            .feed(format!("{rule}\r\n{suggestion}\r\n{rule}").as_bytes());
+        assert!(stage.core.is_resting(&tab));
+    }
+
+    #[test]
+    fn a_task_handed_in_closes_after_the_merge_with_text_in_its_input() {
+        let mut stage = Stage::new();
+        let tab = stage.agent("idle", 7200.0);
+        let own = stage.core.layout.tabs.get_mut(&tab).unwrap();
+        let tree = own.own_tree.take().unwrap();
+        stage.core.tasks.list.push(Task {
+            id: "T1".into(),
+            state: DONE.into(),
+            waits: true,
+            agent: Some(tab.clone()),
+            folder: tree.repo,
+            worktree: Some(tree.path),
+            branch: Some(tree.branch),
+            ..Task::default()
+        });
+        let term = stage.core.terms.get_mut(&tab).unwrap();
+        term.input.typed("half a sentence", bus::now() - 60.0);
+        stage.answer(&draft());
+        stage.core.close_finished_tasks();
+        assert!(stage.core.terms.contains_key(&tab));
+        stage.answer(&merged());
+        stage.core.close_finished_tasks();
+        assert!(!stage.core.layout.tabs.contains_key(&tab));
     }
 
     #[test]
@@ -691,10 +790,12 @@ mod tests {
         assert!(stage.soon().is_empty());
         let tab = stage.agent("idle", 7200.0);
         assert_eq!(stage.soon(), [false]);
-        for (over, soon) in [(None, true), (Some("merged"), false)] {
+        for over in [None, Some("merged")] {
             stage.core.layout.tabs.get_mut(&tab).unwrap().pull_request = shown(over);
-            assert_eq!(stage.soon(), [soon]);
+            assert_eq!(stage.soon(), [true]);
         }
+        stage.core.watch.ahead.insert(tab.clone());
+        assert_eq!(stage.soon(), [false], "it went on after the merge");
         stage.agent("idle", 20.0);
         stage.agent("working", 7200.0);
         assert_eq!(stage.soon().iter().filter(|soon| **soon).count(), 2);

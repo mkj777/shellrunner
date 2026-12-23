@@ -19,6 +19,8 @@ pub(super) struct Saved {
     tail: Vec<u8>,
     #[serde(default)]
     pub(super) reports: super::reports::Reports,
+    #[serde(default)]
+    pub(super) shell_at: Option<f64>,
 }
 
 /// Keeps the end of the output a screen has seen.
@@ -58,7 +60,11 @@ impl Saved {
         let new = after(&self.tail, replay)?;
         let mut screen = Screen::local(self.cols, self.rows);
         let mut signals = screen.feed(self.snapshot.as_bytes());
-        signals.extend(screen.feed(new));
+        let came = screen.feed(new);
+        if self.shell_at.is_some() && !came.iter().any(|s| matches!(s, Signal::Cwd(_))) {
+            signals.retain(|s| !matches!(s, Signal::Title(_)));
+        }
+        signals.extend(came);
         Some((screen, signals))
     }
 }
@@ -77,6 +83,7 @@ impl Core {
                     snapshot: String::from_utf8_lossy(&term.screen.snapshot()).into_owned(),
                     tail: term.tail.clone(),
                     reports: term.reports.clone(),
+                    shell_at: term.shell_at,
                 };
                 (id, saved)
             })
@@ -99,6 +106,7 @@ mod tests {
             snapshot: String::from_utf8_lossy(&old.snapshot()).into_owned(),
             tail: Vec::new(),
             reports: Default::default(),
+            shell_at: None,
         };
         remember(&mut saved.tail, b"one\r\n");
         let (screen, _) = saved.restore(b"one\r\ntwo").unwrap();
@@ -107,5 +115,29 @@ mod tests {
         saved.tail.clear();
         let (screen, _) = saved.restore(b"two").unwrap();
         assert_eq!(screen.text(10), "one\ntwo");
+    }
+
+    #[test]
+    fn a_title_from_before_the_shell_came_back_is_not_read_again() {
+        let mut old = Screen::new(20, 4);
+        old.feed("\x1b]0;◐ Claude Code\x07".as_bytes());
+        let mut saved = Saved {
+            cols: 20,
+            rows: 4,
+            snapshot: String::from_utf8_lossy(&old.snapshot()).into_owned(),
+            tail: Vec::new(),
+            reports: Default::default(),
+            shell_at: None,
+        };
+        let titles = |saved: &Saved, replay: &str| {
+            let (_, signals) = saved.restore(replay.as_bytes()).unwrap();
+            let titles = signals.iter().filter(|s| matches!(s, Signal::Title(_)));
+            titles.count()
+        };
+        assert_eq!(titles(&saved, ""), 1);
+        saved.shell_at = Some(1.0);
+        assert_eq!(titles(&saved, ""), 0);
+        assert_eq!(titles(&saved, "\x1b]0;✳ Claude Code\x07"), 1);
+        assert_eq!(titles(&saved, "\x1b]9;9;\"C:\\work\"\x1b\\"), 1);
     }
 }

@@ -68,14 +68,14 @@ fn end_with(owner: u32, children: &[u32]) {
 }
 
 /// The terminals run in a keeper that a host without the shared job left behind, as after the
-/// update from 0.6.1.
+/// update from 0.6.1. Two workspaces have two subagents each.
 #[tokio::test]
-async fn closing_a_workspace_with_subagents_leaves_all_other_terminals_running() {
+async fn closing_a_workspace_closes_its_subagents_and_leaves_all_other_terminals_running() {
     let mut h = Host::start();
     let mut made = Vec::new();
     {
         let mut c = h.connect().await;
-        for _ in 0..4 {
+        for _ in 0..6 {
             made.push(workspace(&h, &mut c).await);
         }
         c.request("host.shutdown", json!({})).await.unwrap();
@@ -85,9 +85,9 @@ async fn closing_a_workspace_with_subagents_leaves_all_other_terminals_running()
     h.reboot();
     let mut saved: Value =
         serde_json::from_str(&std::fs::read_to_string(&layout).unwrap()).unwrap();
-    assert_eq!(saved["workspaces"].as_array().unwrap().len(), 4);
-    for subagent in [1, 2] {
-        saved["workspaces"][subagent]["starter"] = json!(made[0].1);
+    assert_eq!(saved["workspaces"].as_array().unwrap().len(), 6);
+    for (subagent, session) in [(1, 0), (2, 0), (4, 3), (5, 3)] {
+        saved["workspaces"][subagent]["starter"] = json!(made[session].1);
     }
     std::fs::write(&layout, saved.to_string()).unwrap();
 
@@ -145,13 +145,12 @@ async fn closing_a_workspace_with_subagents_leaves_all_other_terminals_running()
     );
     tokio::time::sleep(Duration::from_secs(2)).await;
     let s = state(&mut c).await;
-    assert!(s["tabs"][&made[0].1].is_null());
-    let left: Vec<bool> = made[1..]
+    let left: Vec<bool> = made
         .iter()
         .map(|(_, tab)| !s["tabs"][tab].is_null())
         .collect();
-    assert_eq!(left, [true; 3], "every other workspace stays");
-    for ((_, tab), shell) in made.iter().zip(&shells).skip(1) {
+    assert_eq!(left, [false, false, false, true, true, true]);
+    for ((_, tab), shell) in made.iter().zip(&shells).skip(3) {
         assert_eq!(shell_pid(&mut c, tab).await, u64::from(*shell));
         type_line(&mut c, tab, print_mark()).await;
         expect_text(&mut c, tab, "mark-2").await;

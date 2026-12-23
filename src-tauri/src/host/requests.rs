@@ -1,6 +1,7 @@
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
+use super::title::Sign;
 use super::{Core, Watched};
 use crate::bus;
 use crate::model::{Dir, Kind, Node, Tab};
@@ -337,7 +338,7 @@ impl Core {
                     .as_ref()
                     .map(|a| a.kind.as_str())
                     .or_else(|| {
-                        let titled = term.is_some_and(|x| x.claude_title);
+                        let titled = term.is_some_and(|x| x.sign != Sign::None);
                         (titled && bus::kind_of(&t.account) == "claude").then_some("claude")
                     });
                 let state = json!({
@@ -528,7 +529,7 @@ impl Core {
             .map(|p| p.2.to_string())
     }
 
-    fn working_agent(&self, tabs: &[String]) -> bool {
+    pub(super) fn working_agent(&self, tabs: &[String]) -> bool {
         tabs.iter().any(|t| {
             self.terms
                 .get(t)
@@ -747,14 +748,7 @@ impl Core {
                 ok
             }
             "workspace.close" => {
-                let ws = text(p, "workspace")?;
-                let tabs = self.layout.tabs_of(ws);
-                if !flag(p, "force") && self.working_agent(&tabs) {
-                    return Err("agent_running: an agent is still working there".into());
-                }
-                for t in tabs {
-                    self.drop_tab(&t);
-                }
+                self.close_workspace(text(p, "workspace")?, flag(p, "force"))?;
                 ok
             }
             "tab.new" => {
@@ -823,14 +817,7 @@ impl Core {
                 ok
             }
             "tab.close" => {
-                let id = text(p, "tab")?.to_string();
-                if !self.layout.tabs.contains_key(&id) {
-                    return Err("There is no such tab".into());
-                }
-                if !flag(p, "force") && self.working_agent(std::slice::from_ref(&id)) {
-                    return Err("agent_running: an agent is still working there".into());
-                }
-                self.drop_tab(&id);
+                self.close_tab(text(p, "tab")?, flag(p, "force"))?;
                 ok
             }
             "tab.detach" => {

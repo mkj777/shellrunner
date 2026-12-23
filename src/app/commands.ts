@@ -1,10 +1,10 @@
 import { open as pickPath } from "@tauri-apps/plugin-dialog";
-import { desktopSession, underDesktop } from "../domain/families";
-import { focusedPane, placeOf } from "../domain/layout";
+import { closingWith, desktopSession, underDesktop } from "../domain/families";
+import { focusedPane, panes, placeOf } from "../domain/layout";
 import type { Pane, Workspace } from "../domain/types";
 import { call } from "../infra/host";
 import { savePreferences, type Preferences } from "../infra/preferences";
-import { app, ask, changed, closeMenu, keepPlace, openDialog, showError } from "./store";
+import { app, ask, askClose, changed, closeMenu, keepPlace, openDialog, showError } from "./store";
 
 let wanted: { tab?: string; workspace?: string } | null = null;
 /** The tab shown per pane of another computer. */
@@ -33,18 +33,25 @@ export async function request<T = any>(method: string, params: object = {}): Pro
   }
 }
 
-/** Closes something, asking first if an agent works there. */
-async function close(method: "tab.close" | "workspace.close", params: object, what: string) {
+/** Closes something, asking first if an agent works there; `ws` is the workspace that goes with its subagents. */
+async function close(method: "tab.close" | "workspace.close", params: object, what: string, ws?: Workspace) {
   try {
     await call(method, params);
   } catch (e) {
     if (!String(e).startsWith("agent_running")) return showError(String(e));
-    if (await ask(`Close ${what}?`, "An agent is still working there.", "Close")) await request(method, { ...params, force: true });
+    const closing = ws && closingWith(listedWorkspaces(), ws.id);
+    const yes = ws && closing?.subagents ? askClose(ws.name, closing) : ask(`Close "${what}"?`, "An agent is still working there.", "Close");
+    if (await yes) await request(method, { ...params, force: true });
   }
 }
 
-export const closeTab = (tab: string) => close("tab.close", { tab }, `"${app.host?.tabs[tab]?.label ?? "tab"}"`);
-export const closeWorkspace = (ws: Workspace) => close("workspace.close", { workspace: ws.id }, `"${ws.name}"`);
+export function closeTab(tab: string) {
+  const ws = placeOf(app.host, tab)?.ws;
+  const last = ws && panes(ws.root).flatMap((pane) => pane.tabs).length === 1;
+  return close("tab.close", { tab }, app.host?.tabs[tab]?.label ?? "tab", last ? ws : undefined);
+}
+
+export const closeWorkspace = (ws: Workspace) => close("workspace.close", { workspace: ws.id }, ws.name, ws);
 
 export function openLauncher() {
   app.launcher = true;

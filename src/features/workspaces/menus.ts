@@ -14,6 +14,7 @@ import {
   startRename,
 } from "../../app/commands";
 import { app, openMenu, type MenuEntry } from "../../app/store";
+import { othersOf } from "../../domain/families";
 import { focusedPane, placeOf } from "../../domain/layout";
 import type { Workspace } from "../../domain/types";
 import { hint, isMac } from "../../infra/platform";
@@ -23,7 +24,7 @@ export function workspaceMenu(ws: Workspace) {
   const rename: MenuEntry = { text: "Rename", icon: Pencil, hint: ws.peer ? undefined : hint("Ctrl+⇧+R"), action: () => startRename("ws", ws.id) };
   const close: MenuEntry = { text: "Close", icon: X, danger: true, action: () => closeWorkspace(ws) };
   if (ws.peer) return openMenu([rename, close]);
-  const others = ownWorkspaces().filter((w) => w.id !== ws.id && !w.pinned);
+  const others = othersOf(ownWorkspaces(), ws.id);
   const accounts = claudeAccounts();
   openMenu([
     rename,

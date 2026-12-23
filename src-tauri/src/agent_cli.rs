@@ -85,6 +85,15 @@ pub(crate) fn typed_by_user(prompt: &str) -> bool {
         && !p.is_empty()
 }
 
+/// Whether Claude goes on by itself once a subagent it left in the background is done.
+fn waits_for_subagent(data: &Value) -> bool {
+    let tasks = data["background_tasks"].as_array();
+    tasks.is_some_and(|all| {
+        all.iter()
+            .any(|t| t["type"] == "subagent" && t["status"] == "running")
+    })
+}
+
 /// What a Claude notification says the agent waits for; none when it is only idle or unclear.
 fn notification_asks(data: &Value) -> Option<&'static str> {
     let kind = data["notification_type"].as_str().unwrap_or("");
@@ -248,7 +257,10 @@ fn hook() -> i32 {
     };
     match event {
         "SessionStart" => {
-            st.status = "idle".into();
+            // The context is also summarized in the middle of a turn.
+            if data["source"] != "compact" || st.status.is_empty() {
+                st.status = "idle".into();
+            }
             let fresh = matches!(data["source"].as_str(), None | Some("startup"));
             let msgs = if fresh {
                 bus.take_messages(&pane)
@@ -285,7 +297,8 @@ fn hook() -> i32 {
                 bus.take_messages(&pane)
             };
             if msgs.is_empty() {
-                st.status = "idle".into();
+                let goes_on = waits_for_subagent(&data);
+                st.status = if goes_on { "working" } else { "idle" }.into();
                 st.asks = None;
             } else {
                 st.status = "working".into();

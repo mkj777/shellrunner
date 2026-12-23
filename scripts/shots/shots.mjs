@@ -78,7 +78,7 @@ function fakeTauri({ state, screens, answers }) {
       const answered = method in answers || method in host;
       sent.push({ method, params, answered });
       const ok = method in answers ? answers[method] : (host[method]?.(params) ?? null);
-      setTimeout(() => send({ id, ok }));
+      setTimeout(() => send(ok?.refused ? { id, error: ok.refused } : { id, ok }));
     },
     host_version: () => "0.0.0",
     "plugin:app|version": () => "0.0.0",
