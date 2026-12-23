@@ -17,12 +17,11 @@ import {
   startRename,
 } from "../../app/commands";
 import { app, changed, keepPlace, useApp } from "../../app/store";
-import { installNow } from "../../app/updates";
 import { bySession, desktopSession, otherRepos, pullRequestName, type Family, type Session } from "../../domain/families";
 import { focusedPane, otherAgents } from "../../domain/layout";
 import { age, when } from "../../domain/limits";
 import type { Peer, PullRequest, Workspace } from "../../domain/types";
-import { Button, IconButton } from "../../ui/Button";
+import { IconButton } from "../../ui/Button";
 import { ProviderIcon } from "../../ui/brand/ProviderIcon";
 import { cn } from "../../ui/cn";
 import { Icon } from "../../ui/Icon";
@@ -33,6 +32,7 @@ import { isMac } from "../../infra/platform";
 import { SleepSwitch } from "./SleepSwitch";
 import { syncBrowsers } from "../browser/BrowserView";
 import { CallsBar } from "../calls/CallsDialog";
+import { UpdateBar } from "../updates/UpdateBar";
 import { listMenu, workspaceMenu } from "../workspaces/menus";
 import { AccountLimits } from "./AccountLimits";
 import { ComputerLoad } from "./ComputerLoad";
@@ -513,19 +513,6 @@ function Detached() {
           </Tip>
         );
       })}
-    </section>
-  );
-}
-
-function UpdateBar() {
-  const { update } = useApp();
-  if (!update.version) return null;
-  return (
-    <section className="flex shrink-0 items-center gap-2 border-t border-line py-2 pr-2 pl-3 text-sm">
-      <span className="min-w-0 flex-1 truncate">{update.status ?? `shellrunner ${update.version} is ${update.ready ? "ready" : "available"}`}</span>
-      <Button variant="primary" size="sm" disabled={update.installing} onClick={installNow}>
-        {update.ready ? "Restart" : "Install"}
-      </Button>
     </section>
   );
 }

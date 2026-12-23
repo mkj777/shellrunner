@@ -10,6 +10,7 @@ import { SetupDialog } from "./features/setup/SetupDialog";
 import { WelcomeDialog } from "./features/setup/WelcomeDialog";
 import { CompareDialog } from "./features/sync/CompareDialog";
 import { Sidebar } from "./features/sidebar/Sidebar";
+import { UpdateDialog } from "./features/updates/UpdateDialog";
 import { ResizeEdges, TitleBar } from "./features/window/WindowFrame";
 import { Stages } from "./features/workspaces/Stages";
 import { views } from "./features/workspaces/views";
@@ -29,25 +30,8 @@ function DialogHost() {
       return <SettingsDialog />;
     case "calls":
       return <CallsDialog />;
-    case "choice": {
-      const pick = (n: 1 | 2) => {
-        dialog.answer(n);
-        finishDialog();
-      };
-      return (
-        <Dialog title={dialog.title} onClose={closeDialog} initialFocus={ok}>
-          <DialogBody>
-            <p className="m-0">{dialog.text}</p>
-          </DialogBody>
-          <DialogActions>
-            <Button onClick={() => pick(2)}>{dialog.second}</Button>
-            <Button ref={ok} variant="primary" onClick={() => pick(1)}>
-              {dialog.first}
-            </Button>
-          </DialogActions>
-        </Dialog>
-      );
-    }
+    case "update":
+      return <UpdateDialog offer={dialog.offer} info={dialog.info} answer={dialog.answer} />;
     case "account":
       return <AddAccountDialog />;
     case "compare":

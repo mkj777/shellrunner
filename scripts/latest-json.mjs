@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { asText, releases } from "./releases.mjs";
 
 const [folder, repo, tag] = process.argv.slice(2);
 const bundles = [
@@ -20,4 +21,7 @@ for (const bundle of bundles) {
   for (const platform of bundle.platforms) platforms[platform] = { signature, url };
 }
 
-console.log(JSON.stringify({ version: tag.replace(/^v/, ""), notes: "", keeper_protocol: Number(keeper[1]), pub_date: new Date().toISOString(), platforms }, null, 2));
+const history = releases(tag, import.meta.dirname);
+const version = tag.replace(/^v/, "");
+if (history[0]?.version !== version) throw new Error(`The history of ${tag} is missing`);
+console.log(JSON.stringify({ version, notes: asText(history[0]), keeper_protocol: Number(keeper[1]), releases: history, pub_date: new Date().toISOString(), platforms }, null, 2));

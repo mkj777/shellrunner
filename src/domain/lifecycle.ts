@@ -10,24 +10,20 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 /** What would end, or null when nothing would be lost: idle and sleeping agents are resumed. */
 export function endingText(info: HostInfo): string | null {
-  if (info.stuck) return "Terminals that still run end.";
+  if (info.stuck) return "Your terminals end.";
   const parts: string[] = [];
-  if (info.terminals) parts.push(`${plural(info.terminals, "terminal")} ${info.terminals === 1 ? "ends" : "end"}`);
-  if (info.working) parts.push(`${plural(info.working, "agent")} ${info.working === 1 ? "is" : "are"} working`);
-  return parts.length ? `${parts.join(", ")}.` : null;
+  if (info.terminals) parts.push(`${plural(info.terminals, "terminal")} ${info.terminals === 1 ? "ends" : "end"}.`);
+  if (info.working) parts.push(`${plural(info.working, "agent")} ${info.working === 1 ? "is" : "are"} interrupted.`);
+  return parts.join(" ") || null;
 }
 
-export function quitQuestion(info: HostInfo): string | null {
-  const ending = endingText(info);
-  return ending && `${ending} Agents that were open are resumed next time.`;
-}
+export const quitQuestion = endingText;
 
-/** What "Restart everything" ends and which agents are resumed. */
+/** What "Restart everything" ends and how many agents are resumed. */
 export function restartEverythingText(info: HostInfo | null): string {
-  if (!info) return "The session host does not answer, so terminals that still run may end.";
-  const ending = endingText(info) ?? "No terminal ends.";
-  const resumed = info.agents.length ? ` Agents that were open are resumed: ${info.agents.join(", ")}.` : "";
-  return `${ending}${resumed}`;
+  if (!info || info.stuck) return "Your terminals end.";
+  const agents = info.agents.length;
+  return `${info.terminals ? `${plural(info.terminals, "terminal")} ${info.terminals === 1 ? "ends" : "end"}.` : "No terminal ends."}${agents ? ` ${plural(agents, "agent")} ${agents === 1 ? "continues its session" : "continue their sessions"}.` : ""}`;
 }
 
 export type Step = "install" | "end" | "relaunch";
@@ -40,8 +36,3 @@ export function restartSteps(endsKeeper: boolean, mac: boolean): Step[] {
 
 /** The question returns by itself when the version found is the one the user put off. */
 export const asksAgain = (later: string | null, found: string) => later === found;
-
-/** The terminal keeper of the new version works with the running one only if the release says so with the same protocol. */
-export function keeperCompatible(running: unknown, announced: unknown): boolean {
-  return typeof running === "number" && typeof announced === "number" && running === announced;
-}

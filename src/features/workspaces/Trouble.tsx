@@ -39,7 +39,7 @@ export function Trouble() {
         <>
           <div className="flex max-w-90 flex-col gap-1.5">
             <p className="m-0 text-lg font-semibold">shellrunner lost touch with your terminals</p>
-            <p className="m-0 text-balance text-ink-muted">They keep running while you connect again.</p>
+            <p className="m-0 text-balance text-ink-muted">Connecting again ends nothing that runs in them.</p>
           </div>
           <div className="flex gap-2">
             <Button onClick={() => restartEverything()}>Restart everything</Button>

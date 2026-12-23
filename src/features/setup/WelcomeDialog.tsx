@@ -22,7 +22,7 @@ export function WelcomeDialog() {
   return (
     <Dialog title="Hand out your first task" onClose={closeDialog} initialFocus={done} className="w-140">
       <DialogBody>
-        <p className="mt-0 mb-3 text-sm">shellrunner starts one agent per task on this computer. The agent brings it all the way to a reviewed, merged result.</p>
+        <p className="mt-0 mb-3 text-sm">shellrunner starts one agent per task, which takes it to a reviewed result.</p>
         <SectionLabel className="mb-1">Say to Claude</SectionLabel>
         <p data-welcome-example className="mt-0 mb-3 rounded-xs border border-line-strong bg-field px-2.5 py-1.5 text-sm select-text">
           {EXAMPLE}
@@ -32,10 +32,10 @@ export function WelcomeDialog() {
           <StatusDot tone={desktop.connected ? "ok" : "off"} />
           {desktop.text}
         </p>
-        <p className="mt-0 mb-2 text-sm text-ink-muted">This computer and the Claude desktop app must be running. To use it from your phone, open the chat once in the Claude desktop app on this computer and go on with it on the phone.</p>
+        <p className="mt-0 mb-2 text-sm text-ink-muted">This computer and the app must be running. Open the chat here once to go on with it on your phone.</p>
         {desktop.stands && (
           <p data-welcome-session className="mt-0 mb-0 text-sm text-ink-muted">
-            Without the Claude desktop app, the same works from a Claude session in shellrunner: open a workspace, start Claude there and say the same kind of sentence.
+            Without the Claude desktop app, say it to Claude in a workspace.
           </p>
         )}
       </DialogBody>

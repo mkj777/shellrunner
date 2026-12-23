@@ -39,7 +39,7 @@ async function close(method: "tab.close" | "workspace.close", params: object, wh
     await call(method, params);
   } catch (e) {
     if (!String(e).startsWith("agent_running")) return showError(String(e));
-    if (await ask(`Close ${what}?`, "An agent is still working there. Closing ends it.", "Close")) await request(method, { ...params, force: true });
+    if (await ask(`Close ${what}?`, "An agent is still working there.", "Close")) await request(method, { ...params, force: true });
   }
 }
 

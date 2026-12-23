@@ -6,6 +6,7 @@ import { withPeerWorkspaces } from "../domain/layout";
 import { quitQuestion, restartEverythingText, type HostInfo } from "../domain/lifecycle";
 import { isOutdated } from "../domain/settings";
 import type { BackgroundStatus, SetupStatus, State } from "../domain/types";
+import type { Keeper } from "../domain/update";
 import { call, callWithin, connect, hostEnded, NO_ANSWER, PROTOCOL } from "../infra/host";
 import { isMac } from "../infra/platform";
 import { migrate } from "../infra/migrate";
@@ -171,22 +172,21 @@ let restarted = false;
 /** A host that knows no terminal keeper holds the terminals itself, so only then the user decides. */
 async function mayReplaceHost(): Promise<boolean> {
   if (await call("background.status").then(() => true, () => false)) return true;
-  const { agents } = await call<{ agents: string[] }>("host.info").catch(() => ({ agents: [] as string[] }));
-  const list = agents.length ? ` Agents that were open are resumed: ${agents.join(", ")}.` : "";
-  return ask("Restart everything?", `What runs in the background is from another version. Every terminal ends.${list}`, "Restart everything", "Later");
+  return ask("Restart everything?", `Another version still runs in the background. ${restartEverythingText(null)}`, "Restart everything", "Later");
 }
 
 /** The terminal keeper of another version cannot be replaced without ending terminals, so only then the user decides. */
 async function offerKeeperRestart() {
   if (!isOutdated(await call<BackgroundStatus>("background.status").catch(() => null))) return;
-  const text = `The terminal keeper is from another version. ${restartEverythingText(await hostInfo())}`;
+  const text = `Your terminals run in another version. ${restartEverythingText(await hostInfo())}`;
   if (await ask("Restart everything?", text, "Restart everything", "Later")) await endAndRestart();
 }
 
 /** What runs, or null when the host cannot be asked. */
 export const hostInfo = () => callWithin<HostInfo>(ALIVE_EVERY, "host.info").catch(() => null);
 
-export const keeperProtocol = () => call<{ keeper?: { protocol?: number } }>("background.status").then((s) => s.keeper?.protocol, () => undefined);
+/** The keeper that holds the terminals now, or null when it does not say what it is. */
+export const runningKeeper = () => callWithin<{ keeper?: Keeper | null }>(ALIVE_EVERY, "background.status").then((s) => s.keeper ?? null, () => null);
 
 /** Ends terminals, keeper and session host; the window is left to the caller. */
 export async function endBackground() {

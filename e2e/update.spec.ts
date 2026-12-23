@@ -6,15 +6,16 @@ import { App, EXE } from "./app";
 const app = new App();
 const page = () => app.page;
 const dialog = () => page().locator("[data-dialog]");
+const hint = () => page().locator("[data-update]");
 const button = (name: string) => dialog().getByRole("button", { name, exact: true });
 const visible = () => page().evaluate(() => (window as any).__TAURI_INTERNALS__.invoke("plugin:window|is_visible", { label: "main" }));
 const stored = (key: string) => page().evaluate((k) => localStorage.getItem(k), key);
 
-/** Puts a release 9.9.9 in place of the updater; its install fails with `failure` if one is given. Returns what the updater was asked since. */
-async function release(failure?: string) {
+/** Puts a release 9.9.9 in place of the updater; its install fails with `failure` if one is given. `keeperIsNew` says whether it has another keeper. Returns what the updater was asked since. */
+async function release(failure?: string, keeperIsNew = false) {
   const { keeper } = await app.call("background.status");
   await page().evaluate(
-    ({ protocol, failure }) => {
+    ({ announced, failure }) => {
       const w = window as any;
       w.__updateCalls = [];
       w.__updateFails = failure;
@@ -23,7 +24,7 @@ async function release(failure?: string) {
         return {
           version: "9.9.9",
           currentVersion: "0.0.1",
-          rawJson: { keeper_protocol: protocol },
+          rawJson: announced,
           download: async () => void w.__updateCalls.push("download"),
           install: async () => {
             w.__updateCalls.push("install");
@@ -32,7 +33,16 @@ async function release(failure?: string) {
         };
       };
     },
-    { protocol: keeper.protocol, failure },
+    {
+      announced: {
+        keeper_protocol: keeper.protocol,
+        releases: [
+          { version: "9.9.9", app: ["A calmer sidebar"], terminals: keeperIsNew ? ["Faster shells"] : [], keeper: keeperIsNew },
+          { version: keeper.version, app: ["Older news"], terminals: [], keeper: false },
+        ],
+      },
+      failure,
+    },
   );
   return () => page().evaluate(() => (window as any).__updateCalls as string[]);
 }
@@ -58,7 +68,8 @@ test("the question put off waits for the setup dialog, and no question answers a
   const calls = await release();
   await page().evaluate(() => localStorage.setItem("shellrunner.update.later", "9.9.9"));
   await start();
-  await expect(page().getByText("shellrunner 9.9.9 is ready")).toBeVisible();
+  await expect(hint()).toContainText("shellrunner 9.9.9");
+  await expect(hint().locator('[data-part="Terminals"]')).toContainText("keeps running");
   await expect(dialog()).toContainText("What shellrunner changes");
   await expect.poll(terminal).toBeTruthy();
   for (let i = 0; i < 2; i++) await page().evaluate(() => (window as any).__TAURI_INTERNALS__.invoke("plugin:event|emit", { event: "quit" }));
@@ -67,9 +78,13 @@ test("the question put off waits for the setup dialog, and no question answers a
   await expect(dialog()).toContainText("What shellrunner changes");
   expect(await stored("shellrunner.setup.skipped")).toBeNull();
   await button("Not now").click();
-  await expect(dialog()).toContainText("Restart for 9.9.9?");
-  await expect(button("Restart window")).toBeVisible();
-  await expect(button("Restart everything")).toBeVisible();
+  await expect(dialog()).toContainText("Install 9.9.9?");
+  await expect(dialog().locator('[data-part="App"]')).toContainText("A calmer sidebar");
+  await expect(dialog()).not.toContainText("Older news");
+  await expect(dialog().locator('[data-part="Terminals"]')).toContainText("keeps running");
+  await expect(button("Later")).toBeVisible();
+  await expect(button("Install")).toBeFocused();
+  await expect(button("Restart everything")).toHaveCount(0);
   await page().keyboard.press("Escape");
   await expect(dialog()).toHaveCount(0);
   expect(await stored("shellrunner.update.later")).toBe("9.9.9");
@@ -77,20 +92,21 @@ test("the question put off waits for the setup dialog, and no question answers a
 });
 
 test("a failed install leaves a working window and can be tried again", async () => {
-  const calls = await release("no space left");
+  const calls = await release("no space left", true);
   const before = await app.call("background.status");
-  await page().getByRole("button", { name: "Restart", exact: true }).click();
+  await hint().getByRole("button", { name: "Install" }).click();
+  await expect(dialog().locator('[data-part="Terminals"]')).toContainText("Faster shells");
   await button("Restart everything").click();
   await expect(page().getByText("Update failed: no space left")).toBeVisible({ timeout: 20_000 });
   expect(await calls()).toEqual(["install"]);
   await expect.poll(() => app.call("background.status").then((s) => s.host.pid, () => before.host.pid), { timeout: 20_000 }).not.toBe(before.host.pid);
-  await page().getByRole("button", { name: "Restart", exact: true }).click();
-  await expect(dialog()).toContainText("Restart for 9.9.9?");
+  await hint().getByRole("button", { name: "Install" }).click();
+  await expect(dialog()).toContainText("Install 9.9.9?");
   await page().keyboard.press("Escape");
   expect(await stored("shellrunner.show")).toBeNull();
 });
 
-test("a window that started hidden shows itself after Restart window, and terminals stay", async () => {
+test("a window that started hidden shows itself after an update, and terminals stay", async () => {
   await app.closeWindow();
   await app.open(["--hidden"]);
   expect(await visible()).toBe(false);
@@ -98,7 +114,7 @@ test("a window that started hidden shows itself after Restart window, and termin
   await expect.poll(keeperTerminal).toBeTruthy();
   const kept = await keeperTerminal();
   await start();
-  await button("Restart window").click();
+  await button("Install").click();
   await app.restarted();
   await expect.poll(visible).toBe(true);
   expect((await keeperTerminal()).pid).toBe(kept.pid);
@@ -132,7 +148,7 @@ test("Restart window in the settings starts a new window and host and keeps the 
   expect((await keeperTerminal()).pid).toBe(kept.pid);
 });
 
-test("after an update Restart window leaves nothing of the old version but the keeper", async () => {
+test("an update leaves nothing of the old version but the keeper", async () => {
   const version = () => page().evaluate(() => (window as any).__TAURI_INTERNALS__.invoke("host_version"));
   const own = await version();
   const old = own.replace(/.$/, "9");
@@ -156,7 +172,7 @@ test("after an update Restart window leaves nothing of the old version but the k
   copyFileSync(EXE, app.exe);
   await release();
   await start();
-  await button("Restart window").click();
+  await button("Install").click();
   await app.restarted();
   await expect.poll(() => app.call("background.status").then((s) => s.host.version, () => ""), { timeout: 30_000 }).toBe(own);
   expect(await version()).toBe(own);

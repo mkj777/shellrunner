@@ -1,28 +1,26 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { asksAgain, keeperCompatible, restartSteps, quitQuestion, restartEverythingText } from "../src/domain/lifecycle.ts";
+import { asksAgain, restartSteps, quitQuestion, restartEverythingText } from "../src/domain/lifecycle.ts";
 
 const info = (terminals, working, agents = []) => ({ terminals, working, agents });
 
 test("quit asks only when a terminal process runs or an agent works", () => {
   assert.equal(quitQuestion(info(0, 0)), null);
   assert.equal(quitQuestion(info(0, 0, ["idle one", "sleeping one"])), null);
-  assert.match(quitQuestion(info(3, 0)), /^3 terminals end\./);
-  assert.match(quitQuestion(info(0, 1)), /^1 agent is working\./);
-  assert.match(quitQuestion(info(1, 2)), /^1 terminal ends, 2 agents are working\./);
+  assert.equal(quitQuestion(info(3, 0)), "3 terminals end.");
+  assert.equal(quitQuestion(info(0, 1)), "1 agent is interrupted.");
+  assert.equal(quitQuestion(info(1, 2)), "1 terminal ends. 2 agents are interrupted.");
 });
 
-test("restart everything names what ends and which agents resume", () => {
-  assert.match(restartEverythingText(null), /does not answer/);
+test("terminals that do not answer may still run, so quitting asks", () => {
+  assert.equal(quitQuestion({ ...info(0, 0), stuck: true }), "Your terminals end.");
+  assert.equal(restartEverythingText({ ...info(0, 0), stuck: true }), "Your terminals end.");
+});
+
+test("restart everything says what ends and how many agents go on", () => {
+  assert.equal(restartEverythingText(null), "Your terminals end.");
   assert.equal(restartEverythingText(info(0, 0)), "No terminal ends.");
-  assert.equal(restartEverythingText(info(2, 0, ["a", "b"])), "2 terminals end. Agents that were open are resumed: a, b.");
-});
-
-test("the keeper is compatible only with an announced, equal protocol", () => {
-  assert.equal(keeperCompatible(1, 1), true);
-  assert.equal(keeperCompatible(1, 2), false);
-  assert.equal(keeperCompatible(1, undefined), false);
-  assert.equal(keeperCompatible(undefined, 1), false);
+  assert.equal(restartEverythingText(info(2, 0, ["a", "b"])), "2 terminals end. 2 agents continue their sessions.");
 });
 
 test("a failed install on macOS leaves the background processes running", () => {

@@ -39,4 +39,5 @@ export function Dialog({ title, onClose, initialFocus, className, children }: Pr
 
 export const DialogBody = ({ children }: { children: ReactNode }) => <div className="min-h-0 overflow-y-auto px-5 py-4 scroll-thin">{children}</div>;
 
-export const DialogActions = ({ children }: { children: ReactNode }) => <div className="flex shrink-0 justify-end gap-2 border-t border-line px-5 py-3">{children}</div>;
+/** The buttons of a dialog, equally wide; together they fill its width. */
+export const DialogActions = ({ children }: { children: ReactNode }) => <div className="grid shrink-0 auto-cols-fr grid-flow-col gap-2 px-5 pt-1 pb-5">{children}</div>;
