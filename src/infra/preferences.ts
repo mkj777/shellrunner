@@ -5,7 +5,6 @@ export interface Preferences {
 }
 
 export interface Place {
-  sidebarHidden: boolean;
   sidebarWidth: number;
   active: string;
   focused: Record<string, string>;
@@ -34,7 +33,7 @@ export const savePreferences = (p: Preferences) => localStorage.setItem(KEY, JSO
 
 export function loadPlace(): Place {
   const saved = read(UI);
-  return { sidebarHidden: !!saved?.sidebarHidden, sidebarWidth: saved?.sidebarWidth ?? 270, active: saved?.active ?? "", focused: saved?.focused ?? {}, collapsed: saved?.collapsed ?? [] };
+  return { sidebarWidth: saved?.sidebarWidth ?? 270, active: saved?.active ?? "", focused: saved?.focused ?? {}, collapsed: saved?.collapsed ?? [] };
 }
 
 export const savePlace = (p: Place) => localStorage.setItem(UI, JSON.stringify(p));

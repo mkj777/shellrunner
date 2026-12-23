@@ -6,6 +6,9 @@ export function level(pct: number): Level {
   return "ok";
 }
 
+/** How many of the ten boxes of a bar are filled: one for every 10 %, and one as soon as anything is used. */
+export const boxes = (pct: number) => (pct > 0 ? Math.min(10, Math.max(1, Math.round(pct / 10))) : 0);
+
 export function ago(ts?: number | null): string {
   if (!ts) return "";
   const m = Math.floor((Date.now() - ts) / 60_000);
@@ -39,9 +42,12 @@ export function resetIn(iso: string | null): string {
 /** A moment given in seconds, as day and time. */
 export const when = (at: number) => new Date(at * 1000).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 
-/** When the 7-day limit will be used up, short enough to stand beside a name. */
-export function hitAt(at: number): string {
+/** When the 7-day limit will be used up, short enough to stand beside a name; `day` alone where even that is too long. */
+export function hitAt(at: number): { day: string; time: string } {
   const d = new Date(at * 1000);
   const sameDay = d.toDateString() === new Date().toDateString();
-  return d.toLocaleString("en-GB", { weekday: sameDay ? undefined : "short", hour: "2-digit", minute: "2-digit" }).replace(",", "");
+  return {
+    day: sameDay ? "" : d.toLocaleString("en-GB", { weekday: "short" }),
+    time: d.toLocaleString("en-GB", { hour: "2-digit", minute: "2-digit" }),
+  };
 }

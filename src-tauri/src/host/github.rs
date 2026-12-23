@@ -123,15 +123,19 @@ pub(super) enum Stand {
 }
 
 impl Stand {
-    /// The pull request that is open.
-    pub(super) fn open(&self) -> Option<PullRequest> {
-        let Stand::Open { pr, draft } = self else {
-            return None;
+    /// The pull request as the row of its agent shows it.
+    pub(super) fn shown(&self) -> Option<PullRequest> {
+        let (pr, draft, over) = match self {
+            Stand::Missing => return None,
+            Stand::Open { pr, draft } => (pr, *draft, None),
+            Stand::Over { pr, merged: true } => (pr, false, Some("merged")),
+            Stand::Over { pr, .. } => (pr, false, Some("closed")),
         };
         Some(PullRequest {
             number: pr["number"].as_u64()?,
             url: pr["url"].as_str()?.to_string(),
-            draft: *draft,
+            draft,
+            over: over.map(Into::into),
         })
     }
 }
@@ -172,16 +176,34 @@ fn stand_of(list: &[Value]) -> Stand {
     }
 }
 
-/// What became of the pull requests of `branch`. One that is over is left out unless `counts`.
+/// Where the pull requests stand, and whether the one that is over lacks some of the work. One that
+/// has all of it, as `covers` says, is chosen before one that does not.
+fn chosen(list: Vec<Value>, covers: impl Fn(&Value) -> bool) -> (Stand, bool) {
+    let (with_all, others): (Vec<Value>, Vec<Value>) = list
+        .into_iter()
+        .partition(|pr| pr["state"] == "OPEN" || covers(pr));
+    match stand_of(&with_all) {
+        Stand::Missing => {
+            let stand = stand_of(&others);
+            let ahead = stand != Stand::Missing;
+            (stand, ahead)
+        }
+        stand => (stand, false),
+    }
+}
+
+/// What became of the pull requests of `branch`, and whether there is work that came after. One
+/// that is over is left out unless `counts`.
 pub(super) fn stand(
     project: &str,
     folder: &str,
     branch: &str,
     counts: impl Fn(&Value) -> bool,
-) -> Result<Stand, Trouble> {
+    covers: impl Fn(&Value) -> bool,
+) -> Result<(Stand, bool), Trouble> {
     let mut list = pull_requests(project, folder, branch)?;
     list.retain(|pr| pr["state"] == "OPEN" || counts(pr));
-    Ok(stand_of(&list))
+    Ok(chosen(list, covers))
 }
 
 /// The heads of the merged pull requests of `branch`; none if GitHub could not be asked.
@@ -204,24 +226,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_an_open_pull_request_is_shown_and_says_whether_it_is_a_draft() {
+    fn a_row_shows_whether_its_pull_request_is_a_draft_or_over() {
         let pr = json!({"number": 7, "url": "u"});
-        for draft in [true, false] {
-            let shown = Stand::Open {
-                pr: pr.clone(),
+        let shown = |draft: bool, over: Option<&str>| {
+            Some(PullRequest {
+                number: 7,
+                url: "u".into(),
                 draft,
-            };
-            assert_eq!(
-                shown.open(),
-                Some(PullRequest {
-                    number: 7,
-                    url: "u".into(),
-                    draft
-                })
-            );
+                over: over.map(Into::into),
+            })
+        };
+        for draft in [true, false] {
+            let pr = pr.clone();
+            assert_eq!(Stand::Open { pr, draft }.shown(), shown(draft, None));
         }
-        assert_eq!(Stand::Over { pr, merged: true }.open(), None);
-        assert_eq!(Stand::Missing.open(), None);
+        for (merged, over) in [(true, "merged"), (false, "closed")] {
+            let pr = pr.clone();
+            assert_eq!(Stand::Over { pr, merged }.shown(), shown(false, Some(over)));
+        }
+        assert_eq!(Stand::Missing.shown(), None);
+    }
+
+    #[test]
+    fn a_pull_request_with_all_the_work_is_chosen_before_one_without() {
+        let pr = |n: u32, state: &str| json!({"number": n, "url": "u", "state": state});
+        let over = |n: u32, merged: bool| Stand::Over {
+            pr: json!({"number": n, "url": "u"}),
+            merged,
+        };
+        let list = vec![pr(2, "CLOSED"), pr(1, "MERGED")];
+        assert_eq!(
+            chosen(list.clone(), |pr| pr["number"] == 2),
+            (over(2, false), false)
+        );
+        assert_eq!(chosen(list, |_| false), (over(1, true), true));
     }
 
     #[test]

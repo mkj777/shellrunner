@@ -1,5 +1,5 @@
 import { isMac } from "../infra/platform";
-import { activate, activeWs, closeTab, cycleTab, cycleWorkspace, focusedTab, listedWorkspaces, newTabHere, newWorkspace, openSettings, pickFolder, split, startRename, toggleSidebar } from "./commands";
+import { activate, activeWs, closeTab, cycleTab, cycleWorkspace, focusedTab, listedWorkspaces, newTabHere, newWorkspace, openSettings, pickFolder, split, startRename } from "./commands";
 
 const MOD = isMac ? "⌘" : "Ctrl";
 
@@ -15,7 +15,6 @@ export const SHORTCUTS: [string, string][] = [
   [`${MOD}+1 … 9`, "Switch workspace"],
   [`${MOD}+Shift+↑ / ↓`, "Previous / next workspace"],
   [`${MOD}+Shift+R`, "Rename workspace"],
-  [`${MOD}+Shift+B`, "Toggle sidebar"],
   [`${MOD}+,`, "Settings"],
   [`${MOD}+Shift+C / V`, "Copy / paste"],
   [`${MOD}+click on link`, "Open in default browser"],
@@ -39,7 +38,6 @@ export function shortcutFor(e: KeyboardEvent): (() => void) | null {
         const tab = focusedTab();
         if (tab) closeTab(tab);
       },
-      b: () => toggleSidebar(),
       r: () => {
         const ws = activeWs();
         if (ws) startRename("ws", ws.id);

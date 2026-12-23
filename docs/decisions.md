@@ -15,7 +15,7 @@ This file is the archive of the decisions up to 2026-12-21 and takes no new line
 - 2026-12-06 Tauri permissions only for the main WebView, not for browser panes.
 - 2026-12-06 Reloading the UI ends old browsers. WSL terminals are attached again (see the tmux decision); shells without tmux end.
 - 2026-12-06 Commit messages in Conventional Commits format.
-- 2026-12-06 Sidebar top bar only has: toggle sidebar, new workspace, settings on the right. Bell, back/forward, help and refresh removed; keyboard shortcuts are listed in the settings.
+- [superseded 2026-12-23] 2026-12-06 Sidebar top bar only has: toggle sidebar, new workspace, settings on the right. Bell, back/forward, help and refresh removed; keyboard shortcuts are listed in the settings.
 - 2026-12-06 Waiting terminals are counted per terminal (done = the title spinner stops, needs an answer = bell/OSC 9/OSC 777) and shown as a red number on the workspace; cleared on focus or typing.
 - 2026-12-06 Settings (font size, notifications) stored in localStorage.
 - 2026-12-06 Limits cached; after a 429 no requests for ten minutes. Limits load on start, on click, and when Claude finishes a turn in a workspace of that account (at most once a minute); no periodic API refresh.

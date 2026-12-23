@@ -165,12 +165,6 @@ export function reportFocus() {
   call("focus", { tab }).catch(() => (focus.reported = undefined));
 }
 
-export function toggleSidebar() {
-  app.place.sidebarHidden = !app.place.sidebarHidden;
-  keepPlace();
-  changed();
-}
-
 export function openSettings() {
   openDialog({ kind: "settings" });
   reportFocus();
@@ -178,7 +172,6 @@ export function openSettings() {
 
 export function startRename(kind: "ws" | "tab", id: string) {
   if (kind === "ws") {
-    app.place.sidebarHidden = false;
     const peer = findWs(id)?.peer;
     fold(peer ?? "self", false);
     if (underDesktop(listedWorkspaces(), id)) fold(desktopSession(peer).id, false);

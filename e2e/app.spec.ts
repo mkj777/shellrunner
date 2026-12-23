@@ -42,8 +42,8 @@ test("a first start says what changes and touches nothing before consent", async
   expect(app.read(".claude", "settings.json")).toBe("");
   await page().getByRole("button", { name: "Settings" }).click();
   await expect(dialog()).not.toContainText("Agent tools");
-  await expect(dialog().getByRole("tab", { name: "Agents" }).locator("[data-warns]")).toBeVisible();
-  await settingsTab("Agents");
+  await expect(dialog().getByRole("tab", { name: "Accounts & agents" }).locator("[data-warns]")).toBeVisible();
+  await settingsTab("Accounts & agents");
   await expect(dialog()).toContainText("Agents cannot report yet");
   await dialog().getByRole("button", { name: "Set up" }).click();
   await dialog().getByRole("button", { name: "Apply changes" }).click();
@@ -56,7 +56,7 @@ test("the Claude desktop app is connected by itself and stays disconnected until
   mkdirSync(join(app.home, "Claude desktop"), { recursive: true });
   await expect.poll(() => app.read("Claude desktop", "claude_desktop_config.json"), { timeout: 40_000 }).toContain("SHELLRUNNER_DESKTOP");
   await page().getByRole("button", { name: "Settings" }).click();
-  await settingsTab("Agents");
+  await settingsTab("Accounts & agents");
   const row = dialog().locator("[data-desktop]");
   await expect(row).toContainText("Waiting for Claude");
   await row.getByRole("button", { name: "Disconnect" }).click();
@@ -139,14 +139,15 @@ test("every corner resizes the window, and the maximized one closes in its corne
   await expect(page().locator("#app")).not.toHaveClass(/maximized/);
 });
 
-test("a limit that is nearly reached shows while the limits are closed", async () => {
-  const peak = accounts().first().locator("[data-peak]");
+test("both limits show while the limits are closed", async () => {
+  const limit = (name: string) => accounts().first().locator(`[data-closed-limit="${name}"]`);
   const used = (pct: number) =>
     writeFileSync(join(app.home, ".claude", "shellrunner-limits.json"), JSON.stringify({ at: Date.now() / 1000, rate_limits: { five_hour: { used_percentage: pct, resets_at: 4070908800 }, seven_day: { used_percentage: 0, resets_at: 4071254400 } } }));
   await page().mouse.move(600, 300);
-  await expect(peak).not.toContainText("92%");
+  await expect(limit("5h").filter({ hasText: "92%" })).toHaveCount(0);
   used(92);
-  await expect(peak).toHaveText("5h 92%", { timeout: 30_000 });
+  await expect(limit("5h")).toHaveText("5h 92%", { timeout: 30_000 });
+  await expect(limit("7d")).toHaveText("7d 0%");
   await expect(accounts().first().locator("[data-detail]")).toBeHidden();
 });
 
@@ -512,7 +513,7 @@ process.stdin.on("data", (line) => String(line).trim().split(" ").forEach((state
 
 test("accounts can be renamed, hidden and added", async () => {
   await page().getByRole("button", { name: "Settings" }).click();
-  await settingsTab("Accounts");
+  await settingsTab("Accounts & agents");
   const name = dialog().getByRole("textbox", { name: "Name of .claude2" });
   await name.fill("Team");
   await name.press("Enter");
@@ -528,7 +529,7 @@ test("accounts can be renamed, hidden and added", async () => {
 
 test("a main account can be chosen and keeps a reserve", async () => {
   await page().getByRole("button", { name: "Settings" }).click();
-  await settingsTab("Accounts");
+  await settingsTab("Accounts & agents");
   await expect(dialog().getByRole("combobox", { name: "Reserve" })).toHaveCount(0);
   await dialog().getByRole("combobox", { name: "Main account" }).click();
   await page().getByRole("option", { name: "Claude 1" }).click();
@@ -545,7 +546,7 @@ test("a main account can be chosen and keeps a reserve", async () => {
 test("another Codex account is added and logs in with its own folder", async () => {
   const shown = await accounts().count();
   await page().getByRole("button", { name: "Settings" }).click();
-  await settingsTab("Accounts");
+  await settingsTab("Accounts & agents");
   await dialog().getByRole("button", { name: "Add account" }).click();
   await dialog().getByRole("textbox", { name: "Account name" }).fill("Drawing");
   await dialog().getByRole("button", { name: /Codex/ }).click();
@@ -559,15 +560,17 @@ test("another Codex account is added and logs in with its own folder", async () 
   await expect(accounts()).toHaveCount(shown + 1, { timeout: 30_000 });
 });
 
-test("the settings have four tabs, Advanced is closed and an info mark explains its row", async () => {
+test("every tab of the settings is one click away, and an info mark explains its row", async () => {
   await page().getByRole("button", { name: "Settings" }).click();
-  await expect(dialog().getByRole("tab")).toHaveText([/General/, /Accounts/, /Agents/, /Devices/]);
+  await expect(dialog().getByRole("tab")).toHaveText([/General/, /Accounts & agents/, /Devices/, /Keyboard shortcuts/, /Workflow/, /Advanced/]);
   await expect(dialog().getByRole("tab", { name: "General" })).toBeFocused();
   await expect(dialog().locator("[data-mcp]")).toHaveCount(0);
-  await dialog().getByRole("button", { name: "Keyboard shortcuts" }).click();
+  await settingsTab("Keyboard shortcuts");
   await expect(dialog().getByText("Ctrl+,", { exact: true })).toBeVisible();
-  await dialog().getByRole("button", { name: "Advanced" }).click();
-  await expect(dialog().locator("[data-background]")).toContainText("Session host");
+  await settingsTab("Workflow");
+  await expect(dialog().getByRole("listitem").and(page().locator('[data-step="idea"]'))).toContainText("You");
+  await settingsTab("Advanced");
+  await expect(dialog().locator("[data-background]")).not.toContainText("Session host");
   await expect(dialog().locator("[data-background]")).toContainText("Terminal keeper");
   const info = dialog().getByRole("button", { name: "About Lean terminals" });
   await expect(info).toHaveAccessibleDescription(/shared ones only/);
@@ -575,8 +578,8 @@ test("the settings have four tabs, Advanced is closed and an info mark explains 
   await expect(page().getByText("shared ones only").filter({ visible: true })).toBeVisible();
   await dialog().getByRole("tab", { name: "General" }).focus();
   await page().keyboard.press("ArrowDown");
-  await expect(dialog().getByRole("tabpanel", { name: "Accounts" })).toBeVisible();
-  await settingsTab("Agents");
+  await expect(dialog().getByRole("tabpanel", { name: "Accounts & agents" })).toBeVisible();
+  await settingsTab("Accounts & agents");
   await expect(dialog().locator("[data-approvals]")).toHaveCount(0);
   await dialog().getByRole("button", { name: "Close", exact: true }).click();
   await expect(dialog()).toHaveCount(0);
