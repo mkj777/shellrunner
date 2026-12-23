@@ -41,8 +41,7 @@ impl Core {
 
     /// Whether text of the user stands in the terminal's input.
     pub(super) fn has_text(term: &Term) -> bool {
-        term.input
-            .holds_text(bus::now(), term.screen.input_empty())
+        term.input.holds_text(bus::now(), term.screen.input_empty())
     }
 
     /// Whether putting the terminal to sleep loses no input: no draft, queued prompt or handover.

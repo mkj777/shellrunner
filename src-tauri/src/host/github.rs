@@ -123,15 +123,19 @@ pub(super) enum Stand {
 }
 
 impl Stand {
-    /// The pull request that is open.
-    pub(super) fn open(&self) -> Option<PullRequest> {
-        let Stand::Open { pr, draft } = self else {
-            return None;
+    /// The pull request as the row of its agent shows it.
+    pub(super) fn shown(&self) -> Option<PullRequest> {
+        let (pr, draft, over) = match self {
+            Stand::Missing => return None,
+            Stand::Open { pr, draft } => (pr, *draft, None),
+            Stand::Over { pr, merged: true } => (pr, false, Some("merged")),
+            Stand::Over { pr, .. } => (pr, false, Some("closed")),
         };
         Some(PullRequest {
             number: pr["number"].as_u64()?,
             url: pr["url"].as_str()?.to_string(),
-            draft: *draft,
+            draft,
+            over: over.map(Into::into),
         })
     }
 }
@@ -204,24 +208,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_an_open_pull_request_is_shown_and_says_whether_it_is_a_draft() {
+    fn a_row_shows_whether_its_pull_request_is_a_draft_or_over() {
         let pr = json!({"number": 7, "url": "u"});
-        for draft in [true, false] {
-            let shown = Stand::Open {
-                pr: pr.clone(),
+        let shown = |draft: bool, over: Option<&str>| {
+            Some(PullRequest {
+                number: 7,
+                url: "u".into(),
                 draft,
-            };
-            assert_eq!(
-                shown.open(),
-                Some(PullRequest {
-                    number: 7,
-                    url: "u".into(),
-                    draft
-                })
-            );
+                over: over.map(Into::into),
+            })
+        };
+        for draft in [true, false] {
+            let pr = pr.clone();
+            assert_eq!(Stand::Open { pr, draft }.shown(), shown(draft, None));
         }
-        assert_eq!(Stand::Over { pr, merged: true }.open(), None);
-        assert_eq!(Stand::Missing.open(), None);
+        for (merged, over) in [(true, "merged"), (false, "closed")] {
+            let pr = pr.clone();
+            assert_eq!(Stand::Over { pr, merged }.shown(), shown(false, Some(over)));
+        }
+        assert_eq!(Stand::Missing.shown(), None);
     }
 
     #[test]

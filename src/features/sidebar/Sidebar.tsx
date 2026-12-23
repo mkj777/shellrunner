@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, CornerDownRight, GitPullRequest, GitPullRequestDraft, Monitor, Pin, Plus, Settings, X } from "lucide";
+import { ChevronDown, ChevronRight, CornerDownRight, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Monitor, Pin, Plus, Settings, X } from "lucide";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
@@ -174,16 +174,25 @@ function Pinned() {
   );
 }
 
+const PR_LOOK = {
+  draft: { icon: GitPullRequestDraft, tone: "font-normal text-ink-muted hover:text-ink" },
+  ready: { icon: GitPullRequest, tone: "font-bold text-ok" },
+  merged: { icon: GitMerge, tone: "font-normal text-warn" },
+  closed: { icon: GitPullRequestClosed, tone: "font-normal text-warn" },
+};
+
 /** Opens the pull request of a row's agent, without the row taking the click. */
 function PullRequestLink({ pr, ...props }: { pr: PullRequest } & React.ComponentProps<"button">) {
   const stop = (e: React.MouseEvent) => e.stopPropagation();
+  const look = pr.over ?? (pr.draft ? "draft" : "ready");
+  const { icon, tone } = PR_LOOK[look];
   return (
     <button
       {...props}
       type="button"
-      data-pull-request={pr.draft ? "draft" : "ready"}
+      data-pull-request={look}
       aria-label={pullRequestName(pr)}
-      className={cn("-mx-1 flex shrink-0 items-center gap-0.5 self-center rounded-xs px-1 py-0.5 font-mono text-micro focus-ring hover:bg-hover", pr.draft ? "font-normal text-ink-muted hover:text-ink" : "font-bold text-ok")}
+      className={cn("-mx-1 flex shrink-0 items-center gap-0.5 self-center rounded-xs px-1 py-0.5 font-mono text-micro focus-ring hover:bg-hover", tone)}
       onClick={(e) => {
         e.stopPropagation();
         void openUrl(pr.url);
@@ -191,7 +200,7 @@ function PullRequestLink({ pr, ...props }: { pr: PullRequest } & React.Component
       onDoubleClick={stop}
       onAuxClick={stop}
     >
-      <Icon node={pr.draft ? GitPullRequestDraft : GitPullRequest} size={12} />#{pr.number}
+      <Icon node={icon} size={12} />#{pr.number}
     </button>
   );
 }

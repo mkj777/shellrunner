@@ -348,9 +348,45 @@ async fn an_agent_the_user_looked_into_after_handing_in_still_goes_with_the_merg
     let (tab, worktree) = handed_in(&h, &mut c, "Snooze", &repo).await;
     asleep(&h, &mine).await;
     looked_into(&mut c, &tab).await;
+    let text = |data: &str| json!({"tab": tab, "data": data, "user": true});
+    c.request("term.input", text("wait")).await.unwrap();
     let head = git(&worktree, &["rev-parse", "HEAD"]);
     squash(&h);
     on_github(&h, "MERGED", &head);
+    let stays = json!({"number": 7, "url": URL, "draft": false, "over": "merged",
+        "stays": "unsent text is in its input"});
+    until(&mut c, "the row says why", |s| row(s, &tab) == stays).await;
+    c.request("term.input", text("\u{7f}\u{7f}\u{7f}\u{7f}"))
+        .await
+        .unwrap();
     closed(&mut c, &tab).await;
     gone(&worktree).await;
+}
+
+#[tokio::test]
+async fn a_started_agent_that_stays_after_the_merge_says_why() {
+    let (h, mut c, repo) = quick().await;
+    let (_, mine) = workspace(&h, &mut c).await;
+    let (tab, worktree) = started(&h, &mut c, &mine, &repo, "apart").await;
+    let head = work_in(&worktree);
+    on_github(&h, "OPEN", &head);
+    until(&mut c, "it is shown", |s| row(s, &tab)["number"] == 7).await;
+    let says = |why: &'static str| {
+        let tab = tab.clone();
+        move |s: &Value| row(s, &tab)["over"] == "merged" && row(s, &tab)["stays"] == why
+    };
+
+    let pin = json!({"workspace": holding_id(&state(&mut c).await, &tab), "pinned": true});
+    c.request("workspace.pin", pin.clone()).await.unwrap();
+    git(&worktree, &["commit", "-q", "--allow-empty", "-m", "more"]);
+    on_github(&h, "MERGED", &head);
+    until(&mut c, "it is pinned", says("its workspace is pinned")).await;
+    let mut unpin = pin;
+    unpin["pinned"] = json!(false);
+    c.request("workspace.pin", unpin).await.unwrap();
+    let ahead = says("it has work that came after its pull request");
+    until(&mut c, "it went on", ahead).await;
+
+    on_github(&h, "MERGED", &git(&worktree, &["rev-parse", "HEAD"]));
+    closed(&mut c, &tab).await;
 }

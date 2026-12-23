@@ -32,8 +32,13 @@ export function underDesktop(list: Workspace[], id: string): boolean {
   return bySession(list).desktop.some(holds);
 }
 
-/** What a pull request is called, with what the user can do with it. */
-export const pullRequestName = (pr: PullRequest) => `Pull request #${pr.number}, ${pr.draft ? "draft" : "ready for review"}`;
+const OVER = { merged: "merged", closed: "closed without a merge" };
+
+/** What a pull request is called, with what the user can do with it, or why its agent is still there once it is over. */
+export function pullRequestName(pr: PullRequest): string {
+  const stand = pr.over ? OVER[pr.over] : pr.draft ? "draft" : "ready for review";
+  return `Pull request #${pr.number}, ${stand}${pr.stays ? `. Still open: ${pr.stays}` : ""}`;
+}
 
 /** The repositories of an opened workspace that its session is not in, without their owners. */
 export function otherRepos(ws: Workspace, session: Session): string {

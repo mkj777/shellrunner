@@ -394,10 +394,14 @@ impl Core {
                         .started_by
                         .clone())));
                 v["desktop"] = json!(w.by_desktop_app());
-                v["pullRequest"] =
-                    json!(mine
-                        .iter()
-                        .find_map(|t| self.layout.tabs.get(t)?.pull_request.as_ref()));
+                let with_pr = mine.iter().find_map(|t| {
+                    let pr = self.layout.tabs.get(t)?.pull_request.as_ref()?;
+                    Some((pr, self.stays(t)))
+                });
+                v["pullRequest"] = json!(with_pr.map(|(pr, _)| pr));
+                if let Some((_, Some(why))) = with_pr {
+                    v["pullRequest"]["stays"] = json!(why);
+                }
                 v["used"] = json!(mine
                     .iter()
                     .filter_map(|t| self.layout.tabs.get(t)?.used)
