@@ -805,6 +805,14 @@ impl Core {
             let term = core.terms.get(tab)?;
             Some(term.handover.as_ref()?.switching_to()?.to_string())
         };
+        let waits = |h: &Handover| matches!(h.phase, Phase::Draft { .. } | Phase::Turn { .. });
+        let pending = self.terms.get(tab).and_then(|t| t.handover.as_ref());
+        // The hook writes the status before its event is read.
+        if pending.is_some_and(|h| !h.limit && waits(h))
+            && self.bus.pane(tab).is_some_and(|p| p.status == "limit")
+        {
+            self.limit_before_switch(tab, now);
+        }
         let before = switching(self);
         self.advance_handover(tab, now);
         let after = switching(self);
@@ -838,6 +846,13 @@ impl Core {
             false => f64::INFINITY,
         };
         let in_turn = matches!(pane.status.as_str(), "working" | "asking");
+        let limit = handover.limit;
+        let stopped = || {
+            let working = pane.status == "working";
+            pane.transcript
+                .as_deref()
+                .is_some_and(|t| interrupted(t) && (limit || !working || changed_since(t, pane.at)))
+        };
         match handover.phase {
             Phase::Draft { until } => {
                 if !draft {
@@ -867,11 +882,8 @@ impl Core {
                     return;
                 }
                 let working = pane.status == "working";
-                let stopped = pane.transcript.as_deref().is_some_and(|t| {
-                    interrupted(t) && (handover.limit || !working || changed_since(t, pane.at))
-                });
                 let busy = working || in_turn && !handover.limit;
-                let over = !busy || stopped || now > until;
+                let over = !busy || stopped() || now > until;
                 if over {
                     handover.phase = Phase::Exit {
                         attempt: 0,
@@ -892,7 +904,7 @@ impl Core {
                     let busy = codex
                         && step < 2
                         && matches!(term.reports.status(now), Some(("working" | "asking", _)));
-                    let begun = !handover.limit && step < 2 && in_turn;
+                    let begun = !handover.limit && step < 2 && in_turn && !stopped();
                     handover.phase = match step {
                         _ if busy || begun => Phase::Turn { until: turn_until },
                         0 if draft && (!codex || attempt == 0 || term.input.has_draft()) => {

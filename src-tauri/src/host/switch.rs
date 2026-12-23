@@ -27,13 +27,16 @@ impl Core {
     /// The visible account of that name, as the user sees it or as its folder is called.
     pub(super) fn account_named(&self, name: &str) -> Option<&Account> {
         let name = name.trim().to_lowercase();
-        self.visible_accounts().find(|a| {
-            let id = a.id.to_lowercase();
-            self.settings.name_of(&a.id).to_lowercase() == name
-                || id == name
-                || id == format!(".{name}")
-                || bus::account_name(Some(&a.id)).to_lowercase() == name
-        })
+        self.visible_accounts()
+            .find(|a| self.settings.name_of(&a.id).to_lowercase() == name)
+            .or_else(|| {
+                self.visible_accounts().find(|a| {
+                    let id = a.id.to_lowercase();
+                    id == name
+                        || id == format!(".{name}")
+                        || bus::account_name(Some(&a.id)).to_lowercase() == name
+                })
+            })
     }
 
     /// Until when an account is at its limit, by its usage or by an agent that ran into it.
@@ -273,18 +276,21 @@ impl Core {
 
     /// The turn is over and the agent is about to be ended. Returns why it stays after all.
     pub(super) fn before_exit(&mut self, tab: &str, now: f64) -> Option<String> {
+        let h = self.terms.get(tab)?.handover.as_ref();
+        if let Some(h) = h.filter(|h| !h.limit) {
+            if self.full_account(&h.to, now).is_some() {
+                return Some(format!(
+                    "{} reached its usage limit in the meantime; the agent stays on {}.",
+                    self.settings.name_of(&h.to),
+                    self.settings.name_of(&h.from)
+                ));
+            }
+        }
         let term = self.terms.get_mut(tab)?;
         // The new start takes model and effort from the pane; typed now they would hit the shell.
         term.typed.clear();
         term.later.clear();
-        let h = term.handover.as_ref().filter(|h| !h.limit)?;
-        let (from, to) = (h.from.clone(), h.to.clone());
-        self.full_account(&to, now)?;
-        Some(format!(
-            "{} reached its usage limit in the meantime; the agent stays on {}.",
-            self.settings.name_of(&to),
-            self.settings.name_of(&from)
-        ))
+        None
     }
 
     /// Wakes an agent that came up without a prompt for the messages that arrived meanwhile.
