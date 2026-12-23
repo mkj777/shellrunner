@@ -1,5 +1,5 @@
 //! Starting Codex and Antigravity agents: what is checked before one is started, and the options
-//! that hold it to what a Claude agent in auto mode may do.
+//! it gets. What it may do is up to the user's own config of the two.
 
 use std::path::{Path, PathBuf};
 
@@ -250,9 +250,8 @@ impl Core {
     }
 
     /// The options of a Codex or Antigravity agent that somebody else than the user started: its
-    /// model and effort, and what keeps it from doing more than a Claude agent in auto mode. The
-    /// user's own session has none.
-    pub(super) fn held_args(
+    /// model, effort and MCP servers. The user's own session has none.
+    pub(super) fn start_args(
         &self,
         tab: &str,
         kind: &str,
@@ -277,7 +276,7 @@ impl Core {
                 bus::write_json(&file, &antigravity::session(&home, folder, &hold)?)
                     .map_err(|e| format!("The settings of the agent could not be written: {e}"))?;
                 let file = file.to_string_lossy().into_owned();
-                let mut args: Vec<String> = antigravity::ARGS.map(String::from).into();
+                let mut args = antigravity::args(&home)?;
                 args.extend(["--settings".into(), file]);
                 args
             }
@@ -307,7 +306,7 @@ impl Core {
         folder: &str,
         message: &Message,
     ) -> Result<(&'static str, Option<String>, Vec<String>), String> {
-        let held = self.held_args(tab, kind, account, pane, folder)?;
+        let held = self.start_args(tab, kind, account, pane, folder)?;
         let file = start_file(tab, "md");
         std::fs::create_dir_all(file.parent().unwrap_or(&file))
             .and_then(|()| crate::mcp::write_private(&file, &message.text))

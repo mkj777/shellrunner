@@ -1,5 +1,5 @@
-//! What holds a Codex or Antigravity agent that another agent started to what a Claude agent in
-//! auto mode may do, and what the two know about models, MCP servers and trusted folders.
+//! The options of a Codex or Antigravity agent that another agent started, and what the two know
+//! about models, MCP servers and trusted folders. What the agent may do is up to the user's config.
 
 use std::path::Path;
 
@@ -143,24 +143,12 @@ pub mod codex {
         ))
     }
 
-    /// The options that hold a session: writing only in its folder and without network, and
-    /// whatever needs more goes to Codex's own reviewer instead of past everyone. They stand above
-    /// the user's config, which may allow everything.
+    /// The options of a session: a process of its own and the MCP servers it gets. Sandbox,
+    /// network and approvals stay as the user's config has them.
     pub fn args(home: &Path, folder: &str, hold: &Hold) -> Result<Vec<String>, String> {
-        let mut args: Vec<String> = [
-            // One process of its own, so that shellrunner's tools know their terminal.
-            "--no-daemon",
-            "--sandbox",
-            "workspace-write",
-            "--ask-for-approval",
-            "on-request",
-        ]
-        .map(String::from)
-        .into();
+        // One process of its own, so that shellrunner's tools know their terminal.
+        let mut args = vec!["--no-daemon".to_string()];
         let mut set = |key: &str, value: &str| args.extend(["-c".into(), format!("{key}={value}")]);
-        set("approvals_reviewer", "\"auto_review\"");
-        set("sandbox_workspace_write.network_access", "false");
-        set("sandbox_workspace_write.writable_roots", "[]");
         let servers = servers(home, folder)?;
         for server in servers.iter().filter(|s| hold.is_off(s)) {
             let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
@@ -191,8 +179,6 @@ pub mod antigravity {
     use std::process::Stdio;
     use std::time::Duration;
 
-    /// Auto mode in a process of its own, so that shellrunner's tools know their terminal.
-    pub const ARGS: [&str; 3] = ["--mode", "auto", "--no-server"];
     const EFFORTS: [&str; 6] = ["none", "low", "medium", "high", "xhigh", "max"];
     const PATIENCE: Duration = Duration::from_secs(15);
 
@@ -339,9 +325,18 @@ pub mod antigravity {
         })
     }
 
-    /// The settings of one session, which `agy` puts above the user's and never saves. The user's
-    /// `always-proceed` would switch the sandbox off even in auto mode, and rules that allow
-    /// something would skip its check, so only those that ask or deny are kept.
+    /// The options before the settings: a process of its own, so that shellrunner's tools know their
+    /// terminal, and auto mode like a Claude agent, unless the user chose a mode.
+    pub fn args(home: &Path) -> Result<Vec<String>, String> {
+        let mut args = vec!["--no-server".to_string()];
+        if settings(home)?["agentMode"].is_null() {
+            args.extend(["--mode", "auto"].map(String::from));
+        }
+        Ok(args)
+    }
+
+    /// The settings of one session, which `agy` puts above the user's and never saves. Its lists of
+    /// rules replace the user's, so those are repeated.
     pub fn session(home: &Path, folder: &str, hold: &Hold) -> Result<Value, String> {
         let user = settings(home)?;
         let rules = |key: &str| {
@@ -352,10 +347,10 @@ pub mod antigravity {
         let servers = servers(home, folder)?;
         let off = servers.iter().filter(|s| hold.is_off(s));
         deny.extend(off.map(|server| json!(format!("mcp({server}/*)"))));
-        let allow: &[&str] = match hold.tools_allowed {
-            true => &["mcp(shellrunner/*)"],
-            false => &[],
-        };
+        let mut allow = rules("allow");
+        if hold.tools_allowed {
+            allow.push(json!("mcp(shellrunner/*)"));
+        }
         let mut trusted = trusted(&user);
         // `agy` compares the text, and git writes the folders of Windows with slashes.
         let own = match cfg!(windows) {
@@ -370,10 +365,6 @@ pub mod antigravity {
             }
         }
         Ok(json!({
-            "agentMode": "auto",
-            "toolPermission": "request-review",
-            "enableTerminalSandbox": true,
-            "allowNonWorkspaceAccess": false,
             "trustedWorkspaces": trusted,
             "permissions": {"allow": allow, "ask": rules("ask"), "deny": deny},
         }))
@@ -441,7 +432,7 @@ mod tests {
         [mcp_servers.docs]\ncommand = 'x'\n";
 
     #[test]
-    fn codex_is_held_whatever_the_users_config_allows() {
+    fn codex_gets_its_servers_and_keeps_the_rights_of_the_users_config() {
         let d = Dir::new();
         d.write("home/config.toml", LOOSE);
         d.write(
@@ -456,10 +447,7 @@ mod tests {
         let docs = ["docs".to_string()];
         let light = args(hold(&docs, true, false));
         for part in [
-            "--sandbox workspace-write --ask-for-approval on-request",
-            "approvals_reviewer=\"auto_review\"",
-            "network_access=false",
-            "writable_roots=[]",
+            "--no-daemon",
             "mcp_servers.mail.enabled=false",
             "mcp_servers.repo.enabled=false",
             "--disable apps --disable plugins",
@@ -472,7 +460,9 @@ mod tests {
             !full.contains("enabled=false") && !full.contains("--disable"),
             "{full}"
         );
-        assert!(full.contains("--sandbox workspace-write"), "{full}");
+        for rights in ["sandbox", "approval ", "approvals_reviewer", "network"] {
+            assert!(!light.contains(rights) && !full.contains(rights), "{full}");
+        }
         assert!(full.contains("shellrunner.default_tools_approval_mode=\"approve\""));
     }
 
@@ -491,7 +481,7 @@ mod tests {
     }
 
     #[test]
-    fn antigravity_is_held_whatever_the_users_settings_allow() {
+    fn antigravity_gets_its_servers_and_keeps_the_rights_of_the_users_settings() {
         let d = Dir::new();
         let user = json!({"toolPermission": "always-proceed", "model": "Gemini",
             "trustedWorkspaces": [d.path("shop")], "permissions": {
@@ -502,10 +492,9 @@ mod tests {
         let docs = ["docs".to_string()];
         let wt = d.path("shop-wt");
         let s = antigravity::session(&d.home(), &wt, &hold(&docs, true, false)).unwrap();
-        assert_eq!(s["toolPermission"], "request-review");
-        assert_eq!(s["agentMode"], "auto");
-        assert_eq!(s["enableTerminalSandbox"], true);
-        assert_eq!(s["permissions"]["allow"], json!([]));
+        let keys: Vec<&String> = s.as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["trustedWorkspaces", "permissions"], "no rights");
+        assert_eq!(s["permissions"]["allow"], json!(["command(*)"]));
         assert_eq!(s["permissions"]["ask"], json!(["command(git push)"]));
         assert_eq!(
             s["permissions"]["deny"],
@@ -517,7 +506,13 @@ mod tests {
         let same = antigravity::session(&d.home(), &slashes, &hold(&docs, true, false)).unwrap();
         assert_eq!(same["trustedWorkspaces"], s["trustedWorkspaces"]);
         let s = antigravity::session(&d.home(), &wt, &hold(&[], false, true)).unwrap();
-        assert_eq!(s["permissions"]["allow"], json!(["mcp(shellrunner/*)"]));
+        let allow = json!(["command(*)", "mcp(shellrunner/*)"]);
+        assert_eq!(s["permissions"]["allow"], allow);
+        let args = || antigravity::args(&d.home()).unwrap().join(" ");
+        assert_eq!(args(), "--no-server --mode auto");
+        let plan = json!({"agentMode": "plan"}).to_string();
+        d.write("home/antigravity-cli/settings.json", &plan);
+        assert_eq!(args(), "--no-server", "the user's own mode counts");
         assert_eq!(s["permissions"]["deny"], json!(["command(rm)"]));
         d.write("home/antigravity-cli/settings.json", "{broken");
         assert!(antigravity::session(&d.home(), &wt, &hold(&[], true, false)).is_err());

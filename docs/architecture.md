@@ -254,11 +254,12 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
     warns about an unknown model and takes another. Without `model` and `effort` the CLI's own default applies.
   - **The task** stands in `start/<tab>.md` in the state folder, which the first prompt names, as a command line keeps neither
     lines nor length. The file goes with the tab.
-  - **Codex** runs with `--no-daemon --sandbox workspace-write --ask-for-approval on-request` and `approvals_reviewer="auto_review"`,
-    network and further writable folders off. The options stand above the account's `config.toml`, which may allow everything.
-  - **Antigravity** runs with `--mode auto --no-server --settings start/<tab>.json`. That file counts for the session only: with the
-    user's `always-proceed` auto mode has no sandbox, so `toolPermission` is `request-review`; of the user's rules only those that
-    ask or deny are kept. A worktree is added to `trustedWorkspaces` if git knows it as one of a trusted repository.
+  - **Rights** are not set by shellrunner: sandbox, network and approvals are those of the account's `config.toml` and of Antigravity's
+    `settings.json`.
+  - **Codex** runs with `--no-daemon`.
+  - **Antigravity** runs with `--no-server --mode auto --settings start/<tab>.json`, without `--mode` if the user set an `agentMode`.
+    Auto mode brings Antigravity's sandbox unless the user's `toolPermission` is `always-proceed`. The file counts for the session only
+    and repeats the user's rules, as its lists replace them. A worktree is added to `trustedWorkspaces` if git knows it as one of a trusted repository.
   - **Lite** switches off every MCP server but shellrunner's and those in `mcp`, and Codex' apps and plugins.
   - `--no-daemon` and `--no-server` give each its own process, so its MCP helper knows its terminal by process chain and variables.
   - The pane state keeps `kind`, `chosen_for` (whose model and effort these are) and `mcp`. A resume and a takeover put the same

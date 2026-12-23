@@ -2,7 +2,7 @@
 
 An agent, or the user through the Claude app, may start a Codex or Antigravity agent in its own workspace, the same way as a Claude agent. Whoever names no provider gets Claude, as before. `codex_start` stays for single jobs such as images.
 
-Such an agent may do no more than a Claude agent started the same way, whatever the user's own config of Codex or Antigravity allows: it works in the sandbox, and what needs more goes to the automatic check of its provider. What a provider cannot do, or what cannot be held, is refused with a reason and not quietly allowed.
+shellrunner neither checks nor limits what such an agent may do. Sandbox, network and approvals are those the user set in Codex and Antigravity themselves, so that it is a full agent. This replaces the line of the issue that it may do no more than a Claude agent. What a provider cannot do is refused with a reason.
 
 Naming the provider is enough to use its accounts; the switch "takes over" only counts for sessions that move there by themselves. The reserve of the main account holds as for Claude.
 

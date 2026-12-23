@@ -484,7 +484,7 @@ impl Core {
                 let account = account_of_kind(Some(kind), agent.config_dir.as_deref());
                 let pane = self.bus.pane(tab).unwrap_or_default();
                 let folder = agent.cwd.as_deref().unwrap_or("");
-                self.held_args(tab, kind, &account, &pane, folder)
+                self.start_args(tab, kind, &account, &pane, folder)
             }
             _ => Ok(Vec::new()),
         };
@@ -1108,7 +1108,7 @@ impl Core {
             .unwrap_or_default();
         let (var, dir, argv) = if to_kind != "claude" {
             let folder = pane.cwd.clone().unwrap_or_default();
-            let held = match self.held_args(tab, to_kind, &to, &pane, &folder) {
+            let held = match self.start_args(tab, to_kind, &to, &pane, &folder) {
                 Ok(held) => held,
                 Err(e) => return self.end_handover(tab, Some(&e)),
             };

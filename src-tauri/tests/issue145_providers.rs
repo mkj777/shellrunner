@@ -135,8 +135,7 @@ async fn agents_of_all_three_providers_start_below_the_session_that_asked() {
     let (_, args) = call_of(&h, &codex);
     let line = args.join(" ");
     for part in [
-        "--sandbox workspace-write --ask-for-approval on-request",
-        "approvals_reviewer='auto_review'",
+        "--no-daemon",
         "mcp_servers.mail.enabled=false",
         "--model gpt-6-luna",
         "model_reasoning_effort='high'",
@@ -158,7 +157,7 @@ async fn agents_of_all_three_providers_start_below_the_session_that_asked() {
     let (_, args) = call_of(&h, &agy);
     let line = args.join(" ");
     assert!(
-        line.starts_with("--mode auto --no-server --settings "),
+        line.starts_with("--no-server --mode auto --settings "),
         "{line}"
     );
     assert!(
@@ -168,7 +167,7 @@ async fn agents_of_all_three_providers_start_below_the_session_that_asked() {
     assert!(task_of(args.last().unwrap()).contains(TASK));
     let settings: Value =
         serde_json::from_str(&std::fs::read_to_string(&args[4]).unwrap()).unwrap();
-    assert_eq!(settings["toolPermission"], "request-review");
+    assert!(settings["toolPermission"].is_null(), "{settings}");
     assert_eq!(settings["permissions"]["deny"], json!(["mcp(mail/*)"]));
 
     let s = state(&mut c).await;
@@ -388,7 +387,7 @@ async fn a_codex_agent_starts_on_another_computer_of_the_group() {
     let tab = id.split_once('/').unwrap().1.to_string();
     runs(&mut b, &tab, "codex").await;
     let (_, args) = call_of(&hb, &tab);
-    assert!(args.join(" ").contains("--sandbox workspace-write"));
+    assert!(args.join(" ").contains("--no-daemon"));
     let args =
         json!({"computer": there, "folder": hb.work(), "task": "no", "provider": "antigravity"});
     let said = ha.tool(&by, "start_agent", args);

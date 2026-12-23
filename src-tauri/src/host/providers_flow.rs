@@ -1,5 +1,5 @@
-//! Codex and Antigravity agents that another agent started: their account, and what still holds
-//! them after a restart or a takeover.
+//! Codex and Antigravity agents that another agent started: their account, and the options they
+//! keep after a restart or a takeover.
 
 use serde_json::json;
 
@@ -50,7 +50,7 @@ fn resumed(s: &mut Stage) -> String {
 }
 
 #[test]
-fn a_restart_holds_an_agent_that_was_started_and_leaves_the_users_own_alone() {
+fn a_restart_keeps_the_options_of_an_agent_that_was_started_and_leaves_the_users_own_alone() {
     let mut s = antigravity(&[ID]);
     works(&mut s);
     s.report("done");
@@ -93,7 +93,7 @@ fn a_claude_that_takes_over_stays_light_and_in_auto_mode_without_the_model() {
 }
 
 #[test]
-fn a_codex_that_takes_over_a_task_is_held_like_one_that_was_started() {
+fn a_codex_that_takes_over_a_task_starts_like_one_that_was_handed_out() {
     let mut s = full_claude(".codex", Some(true));
     write(
         ".codex",
@@ -109,16 +109,13 @@ fn a_codex_that_takes_over_a_task_is_held_like_one_that_was_started() {
     let mut typed = s.wait(4.0);
     s.put(None, "ended");
     typed.push_str(&s.wait(3.0));
-    for part in [
-        "codex",
-        "--sandbox",
-        "workspace-write",
-        "on-request",
-        "auto_review",
-    ] {
+    for part in ["codex", "--no-daemon", "--disable"] {
         assert!(typed.contains(part), "{part} is missing in {typed}");
     }
-    assert!(!typed.contains("opus"), "{typed}");
+    assert!(
+        !typed.contains("opus") && !typed.contains("sandbox"),
+        "{typed}"
+    );
 }
 
 #[test]
