@@ -1,7 +1,6 @@
 import { ALONGSIDE, WHO, type Who } from "../../domain/workflow";
 import { cn } from "../../ui/cn";
 import { SectionLabel } from "../../ui/Parts";
-import { WorkflowBoxes } from "./WorkflowBoxes";
 import { WorkflowGraph } from "./WorkflowGraph";
 import { WHO_DOT, WhoName } from "./WorkflowParts";
 
@@ -19,7 +18,7 @@ export const WorkflowSettings = () => (
         </li>
       ))}
     </ul>
-    {localStorage.getItem("workflow") === "boxes" ? <WorkflowBoxes /> : <WorkflowGraph />}
+    <WorkflowGraph />
     <SectionLabel className="mt-3 border-t border-line pt-3">At any time</SectionLabel>
     <ul className="m-0 list-none p-0 text-sm">
       {ALONGSIDE.map(({ who, text }) => (
