@@ -134,6 +134,7 @@ function PaneGroup({ ws, pane }: { ws: Workspace; pane: Pane }) {
         <Switching to={app.host?.tabs[pane.active]?.switching} />
         <CloseAsked tab={pane.active} asked={app.host?.tabs[pane.active]?.closeAsked} with={(app.host?.tabs[pane.active]?.closeWith ?? []).map((t) => app.host?.tabs[t]?.label ?? t)} />
         <SleepAsked tab={pane.active} asked={app.host?.tabs[pane.active]?.sleepAsked} />
+        <SwitchAsked tab={pane.active} to={app.host?.tabs[pane.active]?.switchAsked} />
       </div>
     </section>
   );
@@ -167,6 +168,22 @@ function SleepAsked({ tab, asked }: { tab: string; asked?: number | null }) {
       </Button>
       <Button size="sm" variant="quiet" onClick={() => request("term.sleepask", { tab })}>
         Keep awake
+      </Button>
+    </div>
+  );
+}
+
+/** Says that another agent asks to move this one to another account, and lets the user decide. */
+function SwitchAsked({ tab, to }: { tab: string; to?: string | null }) {
+  if (!to) return null;
+  return (
+    <div data-switch-asked role="alertdialog" aria-label="Move this agent to another account?" className="absolute top-2 left-3 layer-raised flex max-w-[calc(100%-1.5rem)] items-center gap-3 rounded-sm border border-line-strong bg-chrome py-1.5 pr-1.5 pl-3 text-sm shadow-lg motion-safe:animate-cover-in">
+      <span className="min-w-0 truncate">Another agent asks to move this one to {to}</span>
+      <Button size="sm" onClick={() => request("term.switchask", { tab, switch: true })}>
+        Move
+      </Button>
+      <Button size="sm" variant="quiet" onClick={() => request("term.switchask", { tab })}>
+        Stay
       </Button>
     </div>
   );

@@ -146,6 +146,7 @@ impl Core {
                 "agents.read",
                 "agents.start",
                 "agents.control",
+                "agents.handover",
             ]
             .contains(&method.as_str())
         {
@@ -349,6 +350,7 @@ impl Core {
                     "closeAsked": self.close_asked.get(id).map(|(at, _)| at),
                     "closeWith": self.close_batch(id),
                     "sleepAsked": term.and_then(|x| x.sleep_asked),
+                    "switchAsked": self.switch_asked.get(id).map(|to| self.settings.name_of(to)),
                     "startedBy": t.started_by,
                     "size": term.map(|x| x.screen.size()),
                 });
@@ -941,6 +943,7 @@ impl Core {
                 }
                 ok
             }
+            "term.switchask" => self.answer_switch(text(p, "tab")?, flag(p, "switch")),
             "term.send" => {
                 let tab = text(p, "tab")?;
                 let line = text(p, "text")?;

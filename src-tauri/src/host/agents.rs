@@ -34,11 +34,11 @@ pub enum Phase {
 }
 
 pub struct Handover {
-    from: String,
-    to: String,
-    limit: bool,
-    /// Starts the same session again on its account, to give it the rules of its level.
-    restart: bool,
+    pub(super) from: String,
+    pub(super) to: String,
+    pub(super) limit: bool,
+    /// Resumes the session without a prompt: another agent or the user moved it.
+    pub(super) quiet: bool,
     /// Claude shows a question only the user can answer.
     asks: bool,
     /// The shell showed its prompt again after the new Claude was started.
@@ -78,7 +78,7 @@ pub(super) fn account_of(dir: Option<&str>) -> String {
 }
 
 /// The account folder name an agent of that kind runs on.
-fn account_of_kind(kind: Option<&str>, dir: Option<&str>) -> String {
+pub(super) fn account_of_kind(kind: Option<&str>, dir: Option<&str>) -> String {
     match dir {
         None if kind == Some("codex") => ".codex".into(),
         _ => account_of(dir),
@@ -123,7 +123,7 @@ fn find_transcript(config_dirs: &[PathBuf], session: &str) -> Option<(PathBuf, P
 
 /// The folder a Claude session was started in.
 /// The project folder is named after it, with every other character replaced by a dash.
-fn session_folder(transcript: &Path) -> Option<String> {
+pub(super) fn session_folder(transcript: &Path) -> Option<String> {
     use std::io::BufRead;
     let project = transcript.parent()?.file_name()?.to_str()?;
     let file = std::io::BufReader::new(std::fs::File::open(transcript).ok()?);
@@ -634,6 +634,7 @@ impl Core {
                 .and_then(|u| crate::limits::full_until(u, now))
                 .unwrap_or(now + 1800.0);
             self.exhausted.insert(from.clone(), until);
+            self.limit_before_switch(tab, now);
         }
         let Some(term) = self.terms.get(tab) else {
             return;
@@ -644,15 +645,8 @@ impl Core {
         let draft = term.unsent(codex);
         let target = ev["target"].as_str().unwrap_or("").trim().to_lowercase();
         let named = (!limit && !target.is_empty()).then(|| {
-            self.visible_accounts()
-                .find(|a| {
-                    let id = a.id.to_lowercase();
-                    self.settings.name_of(&a.id).to_lowercase() == target
-                        || id == target
-                        || id == format!(".{target}")
-                        || bus::account_name(Some(&a.id)).to_lowercase() == target
-                })
-                .map(|a| a.id.clone())
+            let account = self.account_named(&target);
+            account.map(|a| a.id.clone())
         });
         let to = match named {
             Some(Some(id)) if id == from => {
@@ -700,7 +694,7 @@ impl Core {
                 from,
                 to,
                 limit,
-                restart: false,
+                quiet: false,
                 asks: false,
                 returned: false,
                 phase: Phase::Draft {
@@ -714,10 +708,9 @@ impl Core {
     pub(super) fn account_for(&self, name: &str) -> Result<String, String> {
         let mut claude = self.visible_accounts().filter(|a| a.kind != "codex");
         if !name.is_empty() {
-            return claude
-                .find(|a| a.id == name || self.settings.name_of(&a.id).eq_ignore_ascii_case(name))
-                .map(|a| a.id.clone())
-                .ok_or_else(|| format!("There is no Claude account {name:?}"));
+            return self
+                .named_account(name, true)
+                .map_err(|e| format!("{e} Nothing was started."));
         }
         let picked = self.pick("", bus::now(), true);
         let others: Vec<String> = self
@@ -796,14 +789,17 @@ impl Core {
     }
 
     fn end_handover(&mut self, tab: &str, error: Option<&str>) {
+        let mut quiet = false;
         if let Some(term) = self.terms.get_mut(tab) {
-            term.handover = None;
+            quiet = term.handover.take().is_some_and(|h| h.quiet);
             if error.is_none() {
                 term.agent_ends_at = term.agent_ends_at.map(|_| bus::now() + 30.0);
             }
         }
         if let Some(error) = error {
             self.notify(Some(tab), "Handover failed", error);
+        } else if quiet {
+            self.nudge_after_switch(tab);
         }
     }
 
@@ -814,7 +810,15 @@ impl Core {
         };
         let before = switching(self);
         self.advance_handover(tab, now);
-        if switching(self) != before {
+        let after = switching(self);
+        let leaves = |h: &Handover| matches!(h.phase, Phase::Exit { .. });
+        let term = self.terms.get(tab);
+        if before.is_none() && term.is_some_and(|t| t.handover.as_ref().is_some_and(leaves)) {
+            if let Some(why) = self.before_exit(tab, now) {
+                return self.end_handover(tab, Some(&why));
+            }
+        }
+        if after != before {
             self.state_dirty = true;
         }
     }
@@ -831,12 +835,16 @@ impl Core {
         let codex = pane.kind.as_deref() == Some("codex");
         let name = agent_name(pane.kind.as_deref().unwrap_or("claude"));
         let draft = term.unsent(codex);
+        // A move somebody asked for waits as long as the turn takes.
+        let turn_until = match handover.limit {
+            true => now + TURN_WAIT,
+            false => f64::INFINITY,
+        };
+        let in_turn = matches!(pane.status.as_str(), "working" | "asking");
         match handover.phase {
             Phase::Draft { until } => {
                 if !draft {
-                    handover.phase = Phase::Turn {
-                        until: now + TURN_WAIT,
-                    };
+                    handover.phase = Phase::Turn { until: turn_until };
                 } else if now > until {
                     return self.end_handover(
                         tab,
@@ -861,9 +869,12 @@ impl Core {
                     term.handover = Some(handover);
                     return;
                 }
-                let over = pane.status != "working"
-                    || pane.transcript.as_deref().is_some_and(interrupted)
-                    || now > until;
+                let working = pane.status == "working";
+                let stopped = pane.transcript.as_deref().is_some_and(|t| {
+                    interrupted(t) && (handover.limit || !working || changed_since(t, pane.at))
+                });
+                let busy = working || in_turn && !handover.limit;
+                let over = !busy || stopped || now > until;
                 if over {
                     handover.phase = Phase::Exit {
                         attempt: 0,
@@ -884,10 +895,9 @@ impl Core {
                     let busy = codex
                         && step < 2
                         && matches!(term.reports.status(now), Some(("working" | "asking", _)));
+                    let begun = !handover.limit && step < 2 && in_turn;
                     handover.phase = match step {
-                        _ if busy => Phase::Turn {
-                            until: now + TURN_WAIT,
-                        },
+                        _ if busy || begun => Phase::Turn { until: turn_until },
                         0 if draft && (!codex || attempt == 0 || term.input.has_draft()) => {
                             Phase::Draft {
                                 until: now + DRAFT_WAIT,
@@ -1001,6 +1011,7 @@ impl Core {
                         });
                     }
                     let done = term.spinner
+                        || (handover.quiet && !ended && !ask && !copy)
                         || (!seen && !ask && !copy && now - since > 20.0)
                         || now - since > 90.0;
                     if done {
@@ -1022,11 +1033,11 @@ impl Core {
 
     /// Resumes the session on the other account in the same shell.
     fn launch(&mut self, tab: &str, mut pane: PaneState, now: f64) {
-        let Some((from, to, limit, restart)) = self
+        let Some((from, to, limit, quiet)) = self
             .terms
             .get(tab)
             .and_then(|t| t.handover.as_ref())
-            .map(|h| (h.from.clone(), h.to.clone(), h.limit, h.restart))
+            .map(|h| (h.from.clone(), h.to.clone(), h.limit, h.quiet))
         else {
             return;
         };
@@ -1095,13 +1106,17 @@ impl Core {
                 "[shellrunner] This session continues on {to_name}: {reason}.{note} Pick up the task where it stopped."
             );
             self.unhook_calls(tab);
-            let mut argv = vec!["claude".to_string(), "--resume".into(), session];
+            let mut argv = vec!["claude".to_string()];
+            // Before its first prompt Claude has written nothing that could be resumed.
+            if started.is_none_or(Path::is_file) {
+                argv.extend(["--resume".into(), session]);
+            }
             argv.extend(chosen_flags(&pane));
             match self.light_args(tab) {
                 Ok(light) => argv.extend(light),
                 Err(e) => return self.end_handover(tab, Some(&e)),
             }
-            if !restart {
+            if !quiet {
                 crate::term::push_prompt(&mut argv, prompt);
             }
             ("CLAUDE_CONFIG_DIR", self.config_dir(&to), argv)

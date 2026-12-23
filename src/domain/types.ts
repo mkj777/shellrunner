@@ -70,6 +70,8 @@ export interface Tab {
   /** Other tabs the same caller asked to close at about the same time: one question for all. */
   closeWith?: string[];
   sleepAsked?: number | null;
+  /** The account another agent asks to move it to. */
+  switchAsked?: string | null;
   /** The workspace of the agent that started it. */
   startedBy?: string | null;
   size: [number, number] | null;
