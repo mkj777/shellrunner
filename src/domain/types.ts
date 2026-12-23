@@ -203,6 +203,8 @@ export interface State {
   remote: { enabled: boolean; address: string | null; error: string | null };
   settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; leanMcp: boolean; sharedMcp: string[]; mainAccount: string; reserve: number; cpuLimit: number | null; cpuAll: number };
   calls?: HeldCall[];
+  /** The terminals do not answer; they may still run. */
+  stuck?: boolean;
   home: string;
   /** The name of this computer. */
   computer?: string;

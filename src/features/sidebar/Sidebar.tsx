@@ -436,7 +436,7 @@ function PeerHeader({ peer, workspaces }: { peer: Peer; workspaces: Workspace[] 
 }
 
 function WorkspaceList() {
-  const { host, place } = useApp();
+  const { host, place, link } = useApp();
   const [drop, setDrop] = useState<Drop | null>(null);
   const own = host?.workspaces.filter((w) => !w.peer) ?? [];
   const [, setMinute] = useState(0);
@@ -455,7 +455,7 @@ function WorkspaceList() {
       }}
     >
       <div data-own-computer>
-        <ComputerRow id="self" name={host?.computer || "This computer"} online workspaces={own}>
+        <ComputerRow id="self" name={host?.computer || "This computer"} online={link === "ready"} workspaces={own}>
           <IconButton label="New workspace" icon={Plus} size="xs" tip={false} onClick={openLauncher} />
         </ComputerRow>
       </div>

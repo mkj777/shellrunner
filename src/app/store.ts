@@ -25,8 +25,12 @@ export type Dialog =
   | { kind: "welcome" }
   | { kind: "pair"; address: string; code: string; qr: string; connected?: string };
 
+/** How the session host is doing, as seen from here. */
+export type Link = "connecting" | "ready" | "silent";
+
 export const app = {
   host: null as State | null,
+  link: "connecting" as Link,
   place: loadPlace(),
   preferences: loadPreferences(),
   menu: null as Menu | null,

@@ -54,7 +54,7 @@ impl Core {
                     })));
                 }
                 Ok(false) => {}
-                Err(e) => eprintln!("shellrunner: Claude desktop app: {e}"),
+                Err(e) => crate::log::note(&format!("Claude desktop app: {e}")),
             }
         });
     }

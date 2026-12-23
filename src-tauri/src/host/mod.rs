@@ -253,6 +253,8 @@ pub struct Core {
     /// The terminals the keeper held when the host started.
     held: HashMap<String, bool>,
     keeper_error: Option<String>,
+    /// The keeper hangs: its terminals may still run, so nothing counts as ended until it answers.
+    stuck: bool,
     /// When to try next to reach the keeper after the connection broke.
     reconnect_at: f64,
     /// The screens the last host left.
@@ -327,6 +329,7 @@ impl Core {
             sent: HashMap::new(),
             held: HashMap::new(),
             keeper_error: None,
+            stuck: false,
             reconnect_at: 0.0,
             screens: handoff::take(),
             asleep: HashSet::new(),
@@ -344,37 +347,20 @@ impl Core {
         self.bus.clear_passes();
         match crate::keeper::connect(&self.runtime).and_then(|_| crate::keeper::held()) {
             Ok(held) => self.held = held,
-            Err(e) => self.keeper_error = Some(e),
+            Err(e) => self.keeper_failed(e),
         }
-        let tabs: Vec<(String, Tab)> = self
-            .layout
-            .tabs
-            .iter()
-            .filter(|(_, t)| t.kind == Kind::Term)
-            .map(|(id, t)| (id.clone(), t.clone()))
-            .collect();
-        for (id, tab) in tabs {
-            if asleep::sleeps_at_start(&tab, self.held.get(&id).copied()) {
-                self.put_to_sleep(&id);
-            } else {
-                self.open_term(&id, tab.agent.is_some());
-            }
+        self.open_missing();
+        if !self.stuck {
+            let limit = self.cpu_limit();
+            self.limit_terminals(limit);
         }
-        for (stray, _) in std::mem::take(&mut self.held) {
-            if let Ok(link) = crate::keeper::link() {
-                let _ = link.request("kill", json!({"tab": stray}));
-            }
-        }
-        self.sync_live();
-        let limit = self.cpu_limit();
-        self.limit_terminals(limit);
         if self.settings.consented {
             self.set_up = crate::install::signature();
             std::thread::spawn({
                 let allow = self.settings.allow_tools;
                 move || {
                     for line in crate::install::install(allow) {
-                        eprintln!("shellrunner: {line}");
+                        crate::log::note(&line);
                     }
                 }
             });
@@ -421,7 +407,7 @@ impl Core {
     fn apply_autostart(&self) {
         let program = crate::spawn::host_path();
         if let Err(e) = crate::autostart::set(&program, self.settings.autostart) {
-            eprintln!("shellrunner: autostart: {e}");
+            crate::log::note(&format!("autostart: {e}"));
         }
     }
 
@@ -440,6 +426,9 @@ impl Core {
         let held = self.held.remove(id);
         if held == Some(true) && self.adopt_term(id) {
             return;
+        }
+        if crate::keeper::is_silent() {
+            return self.keeper_failed(crate::keeper::SILENT.into());
         }
         if held.is_some() {
             if let Ok(link) = crate::keeper::link() {
@@ -490,6 +479,7 @@ impl Core {
                 }
                 term.pty = Some(pty);
             }
+            Err(e) if e == crate::keeper::SILENT => return self.keeper_failed(e),
             Err(e) => {
                 term.screen
                     .feed(format!("\r\n\x1b[31m{e}\x1b[0m\r\n").as_bytes());
@@ -524,7 +514,10 @@ impl Core {
         if let Some(saved) = &saved {
             term.reports = saved.reports.clone();
         }
-        let signals = match saved.and_then(|s| s.restore(&held.replay)) {
+        let restored = saved.and_then(|s| s.restore(&held.replay));
+        // Nobody has answered what a program asked after the last host ended, or right at the end.
+        let unanswered = restored.is_some() || handoff::ends_with_question(&held.replay);
+        let signals = match restored {
             Some((screen, signals)) => {
                 term.screen = screen;
                 term.screen.resize(held.cols, held.rows);
@@ -536,7 +529,10 @@ impl Core {
             }
         };
         handoff::remember(&mut term.tail, &held.replay);
-        term.screen.take_replies();
+        let replies = term.screen.take_replies();
+        if unanswered && !replies.is_empty() {
+            pty.write(&replies);
+        }
         term.pty = Some(pty);
         let full_screen = term.screen.alternate();
         self.terms.insert(id.to_string(), term);
@@ -672,7 +668,7 @@ impl Core {
                 crate::install::share_again()
             };
             for line in log {
-                eprintln!("shellrunner: {line}");
+                crate::log::note(&line);
             }
         });
     }
@@ -1125,6 +1121,9 @@ impl Core {
             self.stop = true;
         }
         self.watch_keeper(now);
+        if self.stuck {
+            return self.tick_stuck();
+        }
         let tabs: Vec<String> = self.terms.keys().cloned().collect();
         for tab in &tabs {
             self.type_queued(tab, now);
@@ -1196,6 +1195,11 @@ impl Core {
             self.retry_remote();
             self.state_dirty = true;
         }
+        self.tell_changes();
+    }
+
+    /// Saves and sends what changed.
+    fn tell_changes(&mut self) {
         if self.save_at.is_some_and(|at| Instant::now() >= at) {
             self.save();
         }
@@ -1251,7 +1255,14 @@ impl Core {
     }
 
     fn run(mut self, rx: Receiver<Msg>) {
+        let began = Instant::now();
         self.start();
+        crate::log::note(&format!(
+            "is ready after {} ms, {} terminals, {} agents asleep",
+            began.elapsed().as_millis(),
+            self.terms.len(),
+            self.asleep.len()
+        ));
         let mut next = Instant::now() + TICK;
         while !self.stop {
             match rx.recv_timeout(next.saturating_duration_since(Instant::now())) {
@@ -1260,11 +1271,18 @@ impl Core {
                 Err(RecvTimeoutError::Disconnected) => break,
             }
             if Instant::now() >= next {
+                let began = Instant::now();
                 self.tick();
+                crate::log::slow("a round of the host", began);
                 next = Instant::now() + TICK;
             }
         }
         self.save();
+        crate::log::note(if self.quit_all {
+            "ends and ends the terminals too"
+        } else {
+            "ends, the terminals stay"
+        });
         if self.quit_all {
             crate::keeper::quit();
         } else {
@@ -1276,6 +1294,7 @@ impl Core {
 /// Runs the session host until it is told to stop.
 pub fn run() -> i32 {
     crate::cpu::unhinder();
+    crate::log::open("host");
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -1283,7 +1302,7 @@ pub fn run() -> i32 {
     {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("shellrunner host: {e}");
+            crate::log::note(&format!("{e}"));
             return 1;
         }
     };
@@ -1295,7 +1314,7 @@ pub fn run() -> i32 {
     let listener = match listener {
         Ok(l) => l,
         Err(e) => {
-            eprintln!("shellrunner host: {e}");
+            crate::log::note(&format!("{e}"));
             return 1;
         }
     };

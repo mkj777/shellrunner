@@ -1,7 +1,7 @@
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Receiver, Sender};
 
 pub enum PtyEvent {
     Data(Vec<u8>),
@@ -9,7 +9,7 @@ pub enum PtyEvent {
 }
 
 pub struct LocalPty {
-    master: Box<dyn MasterPty + Send>,
+    sizes: Sender<(u16, u16)>,
     killer: Box<dyn ChildKiller + Send + Sync>,
     input: Sender<Vec<u8>>,
     pub pid: Option<u32>,
@@ -264,8 +264,11 @@ impl LocalPty {
             let code = child.wait().ok().map(|s| s.exit_code());
             on(PtyEvent::Exit(code));
         });
+        let (sizes, wanted) = std::sync::mpsc::channel();
+        let master = pair.master;
+        std::thread::spawn(move || look_after(master, wanted));
         Ok(LocalPty {
-            master: pair.master,
+            sizes,
             killer,
             input,
             pid,
@@ -277,11 +280,20 @@ impl LocalPty {
     }
 
     pub fn resize(&self, cols: u16, rows: u16) {
-        let _ = self.master.resize(pty_size(cols, rows));
+        let _ = self.sizes.send((cols, rows));
     }
 
     pub fn kill(&mut self) {
         let _ = self.killer.kill();
+    }
+}
+
+/// Resizes a terminal and closes it at the end. The system can block in both for as long as the
+/// console behind it does not listen, so every terminal has a thread of its own for them.
+fn look_after(master: Box<dyn MasterPty + Send>, wanted: Receiver<(u16, u16)>) {
+    while let Ok(first) = wanted.recv() {
+        let (cols, rows) = wanted.try_iter().last().unwrap_or(first);
+        let _ = master.resize(pty_size(cols, rows));
     }
 }
 

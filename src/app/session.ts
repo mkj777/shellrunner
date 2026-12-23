@@ -6,7 +6,7 @@ import { withPeerWorkspaces } from "../domain/layout";
 import { quitQuestion, restartEverythingText, type HostInfo } from "../domain/lifecycle";
 import { isOutdated } from "../domain/settings";
 import type { BackgroundStatus, SetupStatus, State } from "../domain/types";
-import { call, connect, hostEnded, PROTOCOL } from "../infra/host";
+import { call, callWithin, connect, hostEnded, NO_ANSWER, PROTOCOL } from "../infra/host";
 import { isMac } from "../infra/platform";
 import { migrate } from "../infra/migrate";
 import { applyWanted, focus, newWorkspace, ownWorkspaces, shownThere } from "./commands";
@@ -30,6 +30,7 @@ let reconnecting = false;
 let restarting = false;
 
 function adopt(next: State) {
+  if (app.host?.stuck && !next.stuck) terminals.reset();
   app.host = withPeerWorkspaces(next, shownThere);
   terminals.prune();
   const list = app.host.workspaces;
@@ -68,35 +69,75 @@ function onEvent(name: string, data: any) {
   }
 }
 
+function setLink(link: typeof app.link) {
+  if (app.link === link) return;
+  app.link = link;
+  changed();
+}
+
+/** Longer than the host itself waits for the terminals. */
+const HELLO_WITHIN = 12_000;
+const ALIVE_EVERY = 5_000;
+
+/** Asks the host for a sign of life; any answer is one, also that it does not know the question. */
+async function lookAlive() {
+  if (app.link === "connecting" || reconnecting || tryAgain) return;
+  const silent = await callWithin(ALIVE_EVERY, "ping").then(
+    () => false,
+    (e) => e === NO_ANSWER,
+  );
+  if (!reconnecting && !tryAgain) setLink(silent ? "silent" : "ready");
+}
+
+/** Goes on with a connection that failed, once the user asks for it. */
+let tryAgain: (() => void) | null = null;
+
+async function hostFailed() {
+  setLink("silent");
+  await new Promise<void>((go) => (tryAgain = go));
+  tryAgain = null;
+  setLink("connecting");
+}
+
+/** Ends a host that does not answer and connects to a new one. The terminals are not its own, so they stay. */
+export async function replaceSilentHost() {
+  setLink("connecting");
+  await invoke("end_by_force", { everything: false }).catch(() => {});
+  tryAgain?.();
+}
+
 async function link(): Promise<{ version: string }> {
   await connect({ event: onEvent, output: (tab, data) => terminals.output(tab, data) });
-  const hello = await call<{ version: string }>("hello", { protocol: PROTOCOL, client: "window" });
+  const hello = await callWithin<{ version: string }>(HELLO_WITHIN, "hello", { protocol: PROTOCOL, client: "window" });
+  setLink("ready");
   terminals.reset();
   focus.reported = undefined;
   return hello;
 }
 
 async function load() {
-  adopt(await call<State>("state"));
+  adopt(await callWithin<State>(HELLO_WITHIN, "state"));
   changed();
 }
 
 async function restartHost() {
-  await call("host.shutdown").catch(() => {});
-  await hostEnded();
+  await callWithin(ALIVE_EVERY, "host.shutdown").catch(() => {});
+  if (!(await hostEnded())) await invoke("end_by_force", { everything: false }).catch(() => {});
 }
 
 async function reconnect() {
   if (reconnecting) return;
   reconnecting = true;
+  setLink("connecting");
   await new Promise((r) => setTimeout(r, 1000));
   try {
     await link();
     await load();
     reconnecting = false;
-  } catch (e) {
+  } catch {
+    await hostFailed();
     reconnecting = false;
-    if (await ask("Connection lost", String(e), "Try again")) reconnect();
+    reconnect();
   }
 }
 
@@ -106,7 +147,10 @@ async function connectHost(): Promise<boolean> {
   try {
     version = (await link()).version;
   } catch (e) {
-    if (!String(e).includes("update")) return (await ask("No connection", String(e), "Try again")) && connectHost();
+    if (!String(e).includes("update")) {
+      await hostFailed();
+      return connectHost();
+    }
   }
   const own = await invoke<string>("host_version").catch(() => version);
   if (version !== own && !restarted && (await mayReplaceHost())) {
@@ -140,7 +184,7 @@ async function offerKeeperRestart() {
 }
 
 /** What runs, or null when the host cannot be asked. */
-export const hostInfo = () => call<HostInfo>("host.info").catch(() => null);
+export const hostInfo = () => callWithin<HostInfo>(ALIVE_EVERY, "host.info").catch(() => null);
 
 export const keeperProtocol = () => call<{ keeper?: { protocol?: number } }>("background.status").then((s) => s.keeper?.protocol, () => undefined);
 
@@ -148,8 +192,8 @@ export const keeperProtocol = () => call<{ keeper?: { protocol?: number } }>("ba
 export async function endBackground() {
   reconnecting = true;
   restarting = true;
-  await call("background.quit").catch(() => {});
-  await hostEnded();
+  await callWithin(ALIVE_EVERY, "background.quit").catch(() => {});
+  if (!(await hostEnded())) await invoke("end_by_force", { everything: true }).catch(() => {});
 }
 
 const SHOW = "shellrunner.show";
@@ -217,7 +261,7 @@ export async function restartEverything() {
 
 async function quitNow() {
   reconnecting = true;
-  await call("background.quit").catch(() => {});
+  await callWithin(ALIVE_EVERY, "background.quit").catch(() => invoke("end_by_force", { everything: true }).catch(() => {}));
   await invoke("exit_app");
 }
 
@@ -248,6 +292,7 @@ export async function startSession(sink: Terminals) {
     showAfterRestart(false);
     await showWindow().catch(() => {});
   }
+  setInterval(lookAlive, ALIVE_EVERY);
   await invoke("browser_close_all").catch(() => {});
   if (await connectHost()) await migrate(!app.host?.workspaces.length).catch(() => {});
   await load().catch(() => {});

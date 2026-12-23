@@ -172,12 +172,12 @@ impl Core {
         let folder = transcript.and_then(session_folder).or(agent.cwd);
         if let Some(folder) = folder {
             if let Err(e) = crate::install::carry_trust(&from, to, &folder) {
-                eprintln!("shellrunner: could not carry the folder trust over: {e}");
+                crate::log::note(&format!("could not carry the folder trust over: {e}"));
             }
         }
         if let (Some(file), Some(session)) = (transcript, agent.session.as_deref()) {
             if let Err(e) = crate::install::claim_session(to, file, session) {
-                eprintln!("shellrunner: could not hand the session to the account: {e}");
+                crate::log::note(&format!("could not hand the session to the account: {e}"));
             }
         }
         self.changed();

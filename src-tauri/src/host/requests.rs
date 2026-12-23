@@ -454,6 +454,7 @@ impl Core {
                 "cpuAll": crate::cpu::threads(),
             },
             "calls": self.calls_state(),
+            "stuck": self.stuck,
             "home": self.home,
         })
     }
@@ -553,7 +554,7 @@ impl Core {
         self.save_settings();
         if !codex && self.settings.consented {
             for line in crate::install::join(&id, self.settings.allow_tools) {
-                eprintln!("shellrunner: {line}");
+                crate::log::note(&line);
             }
         }
         let account = if codex {
@@ -1135,7 +1136,7 @@ impl Core {
                     .filter(|(id, t)| is_agent(id) && t.busy())
                     .count();
                 Ok(
-                    json!({"version": env!("CARGO_PKG_VERSION"), "agents": agents, "terminals": terminals, "working": working}),
+                    json!({"version": env!("CARGO_PKG_VERSION"), "agents": agents, "terminals": terminals, "working": working, "stuck": self.stuck}),
                 )
             }
             "host.shutdown" | "background.restart_host" => {
@@ -1148,6 +1149,7 @@ impl Core {
                 self.stop_at = Some(Instant::now() + Duration::from_millis(300));
                 ok
             }
+            "ping" => ok,
             "background.status" => Ok(self.background_status()),
             _ => Err(format!("Unknown method {method}")),
         }

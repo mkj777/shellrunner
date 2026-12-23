@@ -1142,12 +1142,12 @@ impl Core {
             }
             if let Some(cwd) = pane.cwd.as_deref() {
                 if let Err(e) = crate::install::carry_trust(&from, &to, cwd) {
-                    eprintln!("shellrunner: could not carry the folder trust over: {e}");
+                    crate::log::note(&format!("could not carry the folder trust over: {e}"));
                 }
             }
             if let Some(t) = started {
                 if let Err(e) = crate::install::claim_session(&to, t, &session) {
-                    eprintln!("shellrunner: could not hand the session to the account: {e}");
+                    crate::log::note(&format!("could not hand the session to the account: {e}"));
                 }
             }
             let prompt = format!(

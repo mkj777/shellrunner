@@ -20,6 +20,13 @@ pub const MISMATCH: &str =
 /// How much of a terminal's output the keeper keeps for a host that comes later.
 const KEPT: usize = 2 * 1024 * 1024;
 
+/// How long the keeper may take for an answer. It only looks something up, so one that needs longer hangs.
+const PATIENCE: Duration = Duration::from_secs(4);
+/// The same for the start of a shell, for which the system may need a while.
+const SPAWN_PATIENCE: Duration = Duration::from_secs(15);
+
+pub const SILENT: &str = "The terminal keeper does not answer";
+
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -39,7 +46,8 @@ mod server {
     use super::*;
 
     struct Held {
-        pty: LocalPty,
+        /// None while the shell is being started.
+        pty: Option<LocalPty>,
         cols: u16,
         rows: u16,
         kept: Vec<u8>,
@@ -65,7 +73,7 @@ mod server {
     }
 
     fn describe(tab: &str, t: &Held) -> Value {
-        json!({"tab": tab, "pid": t.pty.pid, "cols": t.cols, "rows": t.rows,
+        json!({"tab": tab, "pid": t.pty.as_ref().and_then(|p| p.pid), "cols": t.cols, "rows": t.rows,
             "alive": t.ended.is_none(), "code": t.ended.flatten()})
     }
 
@@ -73,9 +81,24 @@ mod server {
         static GENERATION: AtomicU64 = AtomicU64::new(1);
         let generation = GENERATION.fetch_add(1, Ordering::Relaxed);
         let tab = text(params, "tab");
-        let mut state = lock(shared);
-        if tab.is_empty() || state.terms.contains_key(&tab) {
-            return Err("There is a terminal with this id already".into());
+        let (cols, rows) = size(params);
+        {
+            let mut state = lock(shared);
+            if tab.is_empty() || state.terms.contains_key(&tab) {
+                return Err("There is a terminal with this id already".into());
+            }
+            state.terms.insert(
+                tab.clone(),
+                Held {
+                    pty: None,
+                    cols,
+                    rows,
+                    kept: Vec::new(),
+                    ended: None,
+                    watched: true,
+                    generation,
+                },
+            );
         }
         let env: Vec<(String, String)> = params["env"]
             .as_object()
@@ -83,7 +106,6 @@ mod server {
             .flatten()
             .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
             .collect();
-        let (cols, rows) = size(params);
         let cwd = text(params, "cwd");
         let config = params["config_dir"].as_str().map(std::path::PathBuf::from);
         let bus = text(params, "bus");
@@ -131,7 +153,9 @@ mod server {
                 }
             }
         };
-        let pty = LocalPty::spawn(
+        // The system may take its time here, and the other terminals must not wait for it.
+        let started = Instant::now();
+        let spawned = LocalPty::spawn(
             &Spawn {
                 cwd: std::path::Path::new(&cwd),
                 cols,
@@ -142,21 +166,33 @@ mod server {
                 env: &env,
             },
             on,
-        )?;
-        let pid = pty.pid;
-        state.terms.insert(
-            tab,
-            Held {
-                pty,
-                cols,
-                rows,
-                kept: Vec::new(),
-                ended: None,
-                watched: true,
-                generation,
-            },
         );
-        Ok(json!({"pid": pid}))
+        crate::log::slow("starting a shell", started);
+        let mut state = lock(shared);
+        let held = state
+            .terms
+            .get_mut(&tab)
+            .filter(|t| t.generation == generation);
+        match (spawned, held) {
+            (Ok(pty), Some(held)) => {
+                let pid = pty.pid;
+                if (held.cols, held.rows) != (cols, rows) {
+                    pty.resize(held.cols, held.rows);
+                }
+                held.pty = Some(pty);
+                Ok(json!({"pid": pid}))
+            }
+            (Ok(mut pty), None) => {
+                pty.kill();
+                Err("The terminal was closed while it started".into())
+            }
+            (Err(e), held) => {
+                if held.is_some() {
+                    state.terms.remove(&tab);
+                }
+                Err(e)
+            }
+        }
     }
 
     fn request(shared: &Shared, method: &str, params: &Value) -> Result<Value, String> {
@@ -192,18 +228,20 @@ mod server {
                 let (cols, rows) = size(params);
                 held.cols = cols;
                 held.rows = rows;
-                held.pty.resize(cols, rows);
+                if let Some(pty) = &held.pty {
+                    pty.resize(cols, rows);
+                }
                 Ok(json!({}))
             }
             "kill" => {
-                if let Some(mut gone) = state.terms.remove(&tab) {
-                    gone.pty.kill();
+                if let Some(mut pty) = state.terms.remove(&tab).and_then(|t| t.pty) {
+                    pty.kill();
                 }
                 Ok(json!({}))
             }
             "quit" => {
-                for held in state.terms.values_mut() {
-                    held.pty.kill();
+                for pty in state.terms.values_mut().filter_map(|t| t.pty.as_mut()) {
+                    pty.kill();
                 }
                 state.terms.clear();
                 state.quit = true;
@@ -228,21 +266,26 @@ mod server {
         while let Ok(frame) = read_frame(&mut read).await {
             match frame {
                 Frame::Output { tab, data } => {
-                    if let Some(held) = lock(&shared).terms.get(&tab) {
-                        held.pty.write(&data);
+                    if let Some(pty) = lock(&shared).terms.get(&tab).and_then(|t| t.pty.as_ref()) {
+                        pty.write(&data);
                     }
                 }
                 Frame::Json(message) => {
                     let method = text(&message, "method");
                     if method == "hello" && message["params"]["host"] == json!(true) {
                         let mut state = lock(&shared);
+                        let held = state.terms.len();
+                        crate::log::note(&format!("a session host connects, {held} terminals"));
                         state.host = Some((id, out.clone()));
                         state.alone_since = None;
                         for held in state.terms.values_mut() {
                             held.watched = false;
                         }
                     }
-                    let answer = match request(&shared, &method, &message["params"]) {
+                    let asked = Instant::now();
+                    let answer = request(&shared, &method, &message["params"]);
+                    crate::log::slow(&format!("answering {method}"), asked);
+                    let answer = match answer {
                         Ok(v) => json!({"id": message["id"], "ok": v}),
                         Err(e) => json!({"id": message["id"], "error": e}),
                     };
@@ -256,12 +299,14 @@ mod server {
             .as_ref()
             .is_some_and(|(current, _)| *current == id)
         {
+            crate::log::note("the session host is gone");
             state.host = None;
             state.alone_since = Some(Instant::now());
         }
     }
 
     pub fn run() -> i32 {
+        crate::log::open("keeper");
         let runtime = match tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -269,7 +314,7 @@ mod server {
         {
             Ok(r) => r,
             Err(e) => {
-                eprintln!("shellrunner keeper: {e}");
+                crate::log::note(&e.to_string());
                 return 1;
             }
         };
@@ -281,7 +326,7 @@ mod server {
         let listener = match listener {
             Ok(l) => l,
             Err(e) => {
-                eprintln!("shellrunner keeper: {e}");
+                crate::log::note(&e.to_string());
                 return 1;
             }
         };
@@ -304,10 +349,12 @@ mod server {
             let state = lock(&shared);
             if state.quit {
                 drop(state);
+                crate::log::note("ends as it was told to");
                 std::thread::sleep(Duration::from_millis(300));
                 break;
             }
             if state.terms.is_empty() && state.alone_since.is_some_and(|at| at.elapsed() >= idle) {
+                crate::log::note("ends as it holds nothing");
                 break;
             }
         }
@@ -332,6 +379,14 @@ pub struct Link {
     sinks: Mutex<HashMap<String, Sink>>,
     replays: Mutex<HashMap<String, Vec<u8>>>,
     alive: AtomicBool,
+    /// The keeper left a question unanswered and has sent nothing since.
+    silent: AtomicBool,
+    /// Whether the keeper said that it speaks this protocol.
+    greeted: AtomicBool,
+    /// When `watch` asked for a sign of life that has not come yet.
+    probed: Mutex<Option<Instant>>,
+    /// The keeper's process.
+    pid: Option<u32>,
     reader: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
@@ -347,8 +402,11 @@ impl Link {
             .is_ok()
     }
 
-    /// Asks the keeper and waits for its answer.
+    /// Asks the keeper and waits for its answer, but not for one that hangs.
     pub fn request(&self, method: &str, params: Value) -> Result<Value, String> {
+        if self.is_silent() {
+            return Err(SILENT.into());
+        }
         let (tx, rx) = mpsc::channel();
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         lock(&self.waiting).insert(id, tx);
@@ -357,9 +415,23 @@ impl Link {
             lock(&self.waiting).remove(&id);
             return Err("The terminal keeper is gone".into());
         }
-        let answer = rx.recv_timeout(Duration::from_secs(20));
+        let patience = match method {
+            "spawn" => SPAWN_PATIENCE,
+            _ => PATIENCE,
+        };
+        let answer = rx.recv_timeout(patience);
         lock(&self.waiting).remove(&id);
-        let answer = answer.map_err(|_| "The terminal keeper does not answer".to_string())?;
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err("The terminal keeper is gone".into())
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                crate::log::note(&format!("the terminal keeper does not answer {method}"));
+                self.silent.store(true, Ordering::Relaxed);
+                return Err(SILENT.into());
+            }
+        };
         match answer.get("error").and_then(Value::as_str) {
             Some(e) => Err(e.to_string()),
             None => Ok(answer["ok"].clone()),
@@ -370,10 +442,55 @@ impl Link {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         self.send(id, method, params);
     }
+
+    fn is_silent(&self) -> bool {
+        self.silent.load(Ordering::Relaxed)
+    }
+
+    /// Something came from the keeper.
+    fn heard(&self) {
+        *lock(&self.probed) = None;
+        self.silent.store(false, Ordering::Relaxed);
+    }
+
+    /// Asks for a sign of life without waiting for it.
+    fn probe(&self) {
+        let mut probed = lock(&self.probed);
+        match *probed {
+            None => {
+                *probed = Some(Instant::now());
+                self.fire("hello", json!({}));
+            }
+            Some(at) if at.elapsed() >= PATIENCE && !self.is_silent() => {
+                crate::log::note("the terminal keeper gives no sign of life");
+                self.silent.store(true, Ordering::Relaxed);
+            }
+            Some(_) => {}
+        }
+    }
+
+    /// Takes the place of the host at the keeper, once, and makes sure that both speak the same protocol.
+    fn greet(&self) -> Result<(), String> {
+        if self.greeted.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        let hello = self.request("hello", json!({"host": true}))?;
+        if hello["protocol"] != json!(PROTOCOL) {
+            return Err(MISMATCH.into());
+        }
+        crate::log::note(&format!(
+            "connected to the terminal keeper {}, version {}",
+            hello["pid"],
+            hello["version"].as_str().unwrap_or("?")
+        ));
+        self.greeted.store(true, Ordering::Relaxed);
+        Ok(())
+    }
 }
 
 async fn reader(link: Arc<Link>, mut read: tokio::io::ReadHalf<Box<dyn crate::proto::Stream>>) {
     while let Ok(frame) = read_frame(&mut read).await {
+        link.heard();
         match frame {
             Frame::Output { tab, data } => {
                 if let Some(replay) = lock(&link.replays).get_mut(&tab) {
@@ -407,18 +524,25 @@ async fn reader(link: Arc<Link>, mut read: tokio::io::ReadHalf<Box<dyn crate::pr
 
 async fn open_link(handle: &tokio::runtime::Handle, start: bool) -> Result<Arc<Link>, String> {
     let endpoint = crate::paths::keeper_endpoint();
-    let mut stream = open_endpoint(&endpoint).await.ok();
-    if stream.is_none() && start {
-        crate::spawn::start_keeper()?;
+    let mut opened = crate::ipc::reach(&endpoint).await;
+    if start && !matches!(&opened, Err(e) if crate::ipc::is_busy(e)) {
+        if opened.is_err() {
+            crate::log::note("starts a terminal keeper");
+            crate::spawn::start_keeper()?;
+        }
         for _ in 0..200 {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            stream = open_endpoint(&endpoint).await.ok();
-            if stream.is_some() {
+            if opened.is_ok() {
                 break;
             }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            opened = crate::ipc::reach(&endpoint).await;
         }
     }
-    let stream = stream.ok_or("No terminal keeper is running")?;
+    let (stream, pid) = match opened {
+        Ok(opened) => opened,
+        Err(e) if crate::ipc::is_busy(&e) => return Err(SILENT.into()),
+        Err(_) => return Err("No terminal keeper is running".into()),
+    };
     let (read, mut write) = tokio::io::split(stream);
     let (out, mut queued) = unbounded_channel::<Frame>();
     let link = Arc::new(Link {
@@ -428,6 +552,10 @@ async fn open_link(handle: &tokio::runtime::Handle, start: bool) -> Result<Arc<L
         sinks: Mutex::new(HashMap::new()),
         replays: Mutex::new(HashMap::new()),
         alive: AtomicBool::new(true),
+        silent: AtomicBool::new(false),
+        greeted: AtomicBool::new(false),
+        probed: Mutex::new(None),
+        pid,
         reader: Mutex::new(None),
     });
     let written = Arc::downgrade(&link);
@@ -461,23 +589,34 @@ impl Link {
     }
 }
 
-/// Connects to the keeper, starting it if it is not there. Call from a thread that is not a runtime's.
+/// Connects to the keeper, starting it if it is not there. One that does not answer keeps the
+/// connection, on which it may still come back. Call from a thread that is not a runtime's.
 pub fn connect(handle: &tokio::runtime::Handle) -> Result<Arc<Link>, String> {
     *lock(&RUNTIME) = Some(handle.clone());
     let link = handle.block_on(open_link(handle, true))?;
-    let hello = match link.request("hello", json!({"host": true})) {
-        Ok(hello) => hello,
-        Err(e) => {
-            link.close();
-            return Err(e);
-        }
-    };
-    if hello["protocol"] != json!(PROTOCOL) {
+    let greeted = link.greet();
+    if greeted.is_ok() || link.is_silent() {
+        *lock(&LINK) = Some(link.clone());
+    } else {
         link.close();
-        return Err(MISMATCH.into());
     }
-    *lock(&LINK) = Some(link.clone());
-    Ok(link)
+    greeted.map(|_| link)
+}
+
+/// Asks the keeper for a sign of life and says whether it hangs. Never waits.
+pub fn watch() -> bool {
+    let link = lock(&LINK).clone();
+    let Some(link) = link.filter(|l| l.alive.load(Ordering::Relaxed)) else {
+        return false;
+    };
+    link.probe();
+    link.is_silent()
+}
+
+/// Whether the keeper hangs, as far as is known.
+pub fn is_silent() -> bool {
+    let link = lock(&LINK).clone();
+    link.is_some_and(|l| l.alive.load(Ordering::Relaxed) && l.is_silent())
 }
 
 /// What a running keeper reports, without starting one.
@@ -491,8 +630,11 @@ pub async fn status_if_running(handle: &tokio::runtime::Handle) -> Option<Value>
 /// Ends a running keeper and its terminals, without starting one.
 pub async fn quit_if_running(handle: &tokio::runtime::Handle) {
     if let Ok(link) = open_link(handle, false).await {
-        let _ = link.request("quit", json!({}));
+        let told = link.request("quit", json!({}));
         link.close();
+        if told.is_err_and(|e| e == SILENT) {
+            crate::ending::end_keeper(link.pid);
+        }
         drop(link);
         let until = Instant::now() + Duration::from_secs(10);
         while Instant::now() < until
@@ -507,10 +649,17 @@ pub async fn quit_if_running(handle: &tokio::runtime::Handle) {
 
 /// The connection to the keeper, made again if it broke.
 pub fn link() -> Result<Arc<Link>, String> {
-    if let Some(link) = lock(&LINK)
-        .clone()
-        .filter(|l| l.alive.load(Ordering::Relaxed))
-    {
+    let known = lock(&LINK).clone();
+    if let Some(link) = known.filter(|l| l.alive.load(Ordering::Relaxed)) {
+        if link.is_silent() {
+            return Err(SILENT.into());
+        }
+        if let Err(e) = link.greet() {
+            if !link.is_silent() {
+                link.close();
+            }
+            return Err(e);
+        }
         return Ok(link);
     }
     let handle = lock(&RUNTIME)
@@ -533,14 +682,20 @@ pub fn pid() -> Option<u32> {
     u32::try_from(hello["pid"].as_u64()?).ok()
 }
 
-/// Ends every terminal and the keeper.
+/// Ends every terminal and the keeper, by force if it hangs. Only for what the user decided.
 pub fn quit() {
-    if let Ok(link) = link() {
-        let _ = link.request("quit", json!({}));
-    } else if let Some(handle) = lock(&RUNTIME).clone() {
-        if let Ok(link) = handle.block_on(open_link(&handle, false)) {
-            let _ = link.request("quit", json!({}));
-        }
+    let known = lock(&LINK).clone().and_then(|l| l.pid);
+    if is_silent() {
+        return crate::ending::end_keeper(known);
+    }
+    let asked = link().or_else(|e| {
+        let handle = lock(&RUNTIME).clone().ok_or(e)?;
+        handle.block_on(open_link(&handle, false))
+    });
+    let pid = asked.as_ref().map_or(known, |l| l.pid);
+    let told = asked.and_then(|link| link.request("quit", json!({})));
+    if told.is_err_and(|e| e == SILENT) {
+        crate::ending::end_keeper(pid);
     }
 }
 
