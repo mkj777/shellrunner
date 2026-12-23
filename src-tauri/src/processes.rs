@@ -195,7 +195,7 @@ mod system {
 
     pub fn all() -> HashMap<u32, Process> {
         let Ok(out) = crate::proc::command("ps")
-            .args(["-axo", "pid=,ppid=,comm="])
+            .args(["-axo", "pid=,ppid=,stat=,comm="])
             .output()
         else {
             return HashMap::new();
@@ -206,6 +206,9 @@ mod system {
                 let mut parts = line.split_whitespace();
                 let pid = parts.next()?.parse().ok()?;
                 let parent = parts.next()?.parse().ok()?;
+                if parts.next()?.starts_with('Z') {
+                    return None;
+                }
                 let command = parts.collect::<Vec<_>>().join(" ");
                 let name = command.rsplit('/').next().unwrap_or("").to_string();
                 let started = None;
@@ -277,5 +280,19 @@ mod tests {
         #[cfg(windows)]
         assert_eq!(own.started, crate::cpu::started(std::process::id()));
         assert!(!ancestors().is_empty(), "the test runner has a parent");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_process_that_ended_but_nobody_waited_for_is_gone() {
+        let mut child = crate::proc::command("sleep").arg("300").spawn().unwrap();
+        child.kill().unwrap();
+        let listed = || Processes::now().get(child.id()).is_some();
+        let gone = (0..100).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            !listed()
+        });
+        child.wait().unwrap();
+        assert!(gone);
     }
 }

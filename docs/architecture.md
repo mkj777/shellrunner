@@ -696,7 +696,8 @@ what the system counts to the terminals although its parent is gone, on Windows 
 the session of the shell and `SHELLRUNNER_BUS` in the environment. All of it is known by process id and start time, never by
 name. What has not ended by itself 1.5 seconds after the terminals closed is ended by force. A program that has
 a window of its own, such as a browser or an editor, stays open with all it started, and so does another shellrunner, such as a
-development build. If the host does not answer, the window (`end_by_force`) or `shellrunner quit` does the same in its place.
+development build. A `pnpm tauri dev` that runs in one of the terminals is no shellrunner: it ends, and its development build
+with it (see below). If the host does not answer, the window (`end_by_force`) or `shellrunner quit` does the same in its place.
 "Restart everything" and an update that ends the terminals go the same way. What stays on purpose is in
 `decisions/179-what-quit-leaves.md`.
 A window that is opened meanwhile meets a host that is still ending: it connects again when that one goes before it answers
