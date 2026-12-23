@@ -8,6 +8,8 @@ const app = new App();
 const page = () => app.page;
 const items = () => page().locator("[data-ws-list] [data-ws]");
 const item = (name: string | RegExp) => items().filter({ has: page().locator("[data-ws-name]", { hasText: name }) });
+/** Where plus puts a workspace once "Project" is pinned. */
+const newest = () => items().nth(1);
 const visible = () => page().locator("[data-stage][data-visible]");
 const tabs = () => visible().getByRole("tab");
 const dialog = () => page().locator("[data-dialog]");
@@ -199,10 +201,12 @@ test("workspaces are renamed, pinned and closed", async () => {
   await page().getByRole("button", { name: "New workspace" }).click();
   await page().locator("[data-launcher] [data-choice]").first().click();
   await expect(items()).toHaveCount(count + 1);
+  await expect(newest()).toHaveAttribute("data-active", "true");
+  await expect(items().first()).toContainText("Project");
   // The button shows only while hovered, which a pointer moving on this computer can end.
   await expect(async () => {
-    await items().last().hover();
-    await items().last().getByRole("button", { name: "Close" }).click();
+    await newest().hover();
+    await newest().getByRole("button", { name: "Close" }).click();
   }).toPass();
   await expect(items()).toHaveCount(count);
 });
@@ -272,8 +276,8 @@ test("a computer's workspaces fold away, and plus offers a browser", async () =>
   await expect(items()).toHaveCount(count + 1);
   await expect.poll(async () => (await app.state()).tabs[await app.focused()]?.kind).toBe("browser");
   await expect(async () => {
-    await items().last().hover();
-    await items().last().getByRole("button", { name: "Close" }).click();
+    await newest().hover();
+    await newest().getByRole("button", { name: "Close" }).click();
   }).toPass();
   await expect(items()).toHaveCount(count);
 });
@@ -303,8 +307,8 @@ test("a workspace says when it was worked in, and an old one steps back @extende
     await expect(items().first().locator("[data-sweep]")).toHaveCount(1);
   }).toPass();
   await expect(async () => {
-    await items().last().hover();
-    await items().last().getByRole("button", { name: "Close" }).click();
+    await newest().hover();
+    await newest().getByRole("button", { name: "Close" }).click();
   }).toPass();
   await expect(items()).toHaveCount(count);
 });
@@ -399,15 +403,15 @@ test("closing a workspace with a working agent asks first", async () => {
   await app.expectScreen(tab, ">");
   await app.type('$Host.UI.RawUI.WindowTitle = "$([char]0x2802) review"');
   await expect(tabs().locator('[data-provider="claude"]')).toBeVisible();
-  await items().last().hover();
-  await items().last().hover();
-  await items().last().getByRole("button", { name: "Close" }).click();
+  await newest().hover();
+  await newest().hover();
+  await newest().getByRole("button", { name: "Close" }).click();
   await expect(dialog()).toContainText("An agent is still working there");
   await dialog().getByRole("button", { name: "Cancel" }).click();
   await expect(items()).toHaveCount(count);
-  await items().last().hover();
-  await items().last().hover();
-  await items().last().getByRole("button", { name: "Close" }).click();
+  await newest().hover();
+  await newest().hover();
+  await newest().getByRole("button", { name: "Close" }).click();
   await dialog().getByRole("button", { name: "Close", exact: true }).last().click();
   await expect(items()).toHaveCount(count - 1);
 });
