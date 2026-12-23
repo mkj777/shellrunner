@@ -11,7 +11,7 @@ import { Icon } from "../../ui/Icon";
 function Part({ icon, name, state, mark, tone, notes, most, children }: { icon: IconNode; name: string; state: string; mark: IconNode; tone: string; notes: string[]; most: number; children?: ReactNode }) {
   const { shown, more } = shorten(notes, most);
   return (
-    <section data-part={name} className="flex flex-col gap-2 py-4 first:pt-0 last:pb-0">
+    <section data-part={name} className="flex flex-col gap-2 py-4 first:pt-0">
       <div className="flex items-center gap-2">
         <Icon node={icon} size={16} className="text-ink-muted" />
         <h3 className="m-0 flex-1 text-base font-semibold">{name}</h3>
@@ -50,7 +50,7 @@ export function UpdateDialog({ offer, info, answer }: { offer: Offer; info: Host
   return (
     <Dialog title={`Install ${offer.version}?`} onClose={closeDialog} initialFocus={first}>
       <DialogBody>
-        <div className="divide-y divide-line">
+        <div className="divide-y divide-line border-b border-line">
           <Part icon={AppWindow} name="App" state="restarts" mark={RotateCcw} tone="text-ink-muted" notes={news.app} most={5} />
           <Part
             icon={SquareTerminal}
@@ -61,6 +61,7 @@ export function UpdateDialog({ offer, info, answer }: { offer: Offer; info: Host
             notes={news.terminals}
             most={3}
           >
+            {terminals === "stay" && <p className="m-0 text-ink-muted">No Changes</p>}
             {terminals === "partly" && <p className="m-0 text-sm text-ink-muted">Only Restart everything updates them. {costOf(info)}</p>}
           </Part>
         </div>

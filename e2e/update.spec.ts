@@ -113,6 +113,7 @@ test("a window that started hidden shows itself after an update, and terminals s
   await expect.poll(keeperTerminal).toBeTruthy();
   const kept = await keeperTerminal();
   await start();
+  await expect(dialog().locator('[data-part="Terminals"]')).toContainText("No Changes");
   await expect(button("Later")).toBeVisible();
   await expect(button("Restart everything")).toHaveCount(0);
   await button("Install").click();
