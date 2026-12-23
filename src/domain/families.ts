@@ -41,13 +41,11 @@ export function closingWith(list: Workspace[], id: string): Closing {
   return { subagents: subagents.length, working: subagents.filter((f) => f.ws.busy).length, itself: !!family?.ws.busy };
 }
 
-/** What "Close others" closes: all but `id` and the pinned ones, and no session one of these stands under. */
+/** What "Close others" closes, each with its subagents: all but `id` and the pinned ones, and no session one of these stands under. */
 export function othersOf(list: Workspace[], id: string): Workspace[] {
   const stays = (f: Family) => f.ws.id === id || f.ws.pinned;
-  return families(list)
-    .flatMap((f) => [f, ...below(f)])
-    .filter((f) => !stays(f) && !below(f).some(stays))
-    .map((f) => f.ws);
+  const topmost = (f: Family): Workspace[] => (stays(f) || below(f).some(stays) ? f.opened.flatMap(topmost) : [f.ws]);
+  return families(list).flatMap(topmost);
 }
 
 /** Whether a workspace stands under "Desktop Session", itself or through the session that started it. */

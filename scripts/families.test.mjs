@@ -27,8 +27,8 @@ test("a workspace closes with its subagents over all levels, and with no others"
 
 test("closing the others takes no session along that the one left or a pinned one stands under", () => {
   const others = (list, id) => othersOf(list, id).map((w) => w.id);
-  assert.deepEqual(others(two, "deep"), ["two", "own", "its"]);
-  assert.deepEqual(others(two, "own"), ["lead", "one", "deep", "two", "its"]);
+  assert.deepEqual(others(two, "deep"), ["two", "own"]);
+  assert.deepEqual(others(two, "own"), ["lead", "its"]);
   assert.deepEqual(others([ws("lead"), ws("one", "lead", { pinned: true }), ws("own")], "own"), []);
 });
 

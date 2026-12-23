@@ -425,8 +425,7 @@ impl Core {
         has_agent && !self.is_pinned(tab) && idle && self.may_close(tab)
     }
 
-    /// Whether the pull request of the agent in `tab` is merged. Text in its input is worth
-    /// nothing then.
+    /// Whether the pull request of the agent in `tab` is merged.
     fn is_merged(&self, tab: &str) -> bool {
         let pr = self.shown(tab);
         pr.is_some_and(|pr| pr.over.as_deref() == Some("merged"))

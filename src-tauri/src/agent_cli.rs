@@ -85,8 +85,7 @@ pub(crate) fn typed_by_user(prompt: &str) -> bool {
         && !p.is_empty()
 }
 
-/// Whether Claude goes on by itself once a subagent it left in the background is done. A command
-/// there does not count: it can be a server that never ends.
+/// Whether Claude goes on by itself once a subagent it left in the background is done.
 fn waits_for_subagent(data: &Value) -> bool {
     let tasks = data["background_tasks"].as_array();
     tasks.is_some_and(|all| {
