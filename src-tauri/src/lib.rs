@@ -14,6 +14,7 @@ mod cpu;
 mod ending;
 #[cfg(windows)]
 mod firewall;
+mod guide;
 mod held;
 mod host;
 pub mod identity;

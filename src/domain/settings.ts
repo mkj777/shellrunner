@@ -27,10 +27,9 @@ export const tailscaleNeeded = (host: Pick<State, "remote" | "members">, tailsca
 export function settingsWarnings(host: Pick<State, "remote" | "members" | "sync">, { setup, desktop, background, tailscale }: SettingsStatus) {
   const { remote, members, sync } = host;
   return {
-    general: !!missingPowerShell(setup),
+    general: !!missingPowerShell(setup) || !!keeperProblem(background),
     accounts: (!!setup && (!setup.consented || setup.missing.length > 0)) || desktop?.state === "failing",
     devices: !!remote.error || (sync.auto && !!sync.error) || sync.conflicts.length > 0 || sync.skipped.length > 0 || members.some(needsUpdate) || tailscaleNeeded(host, tailscale),
-    advanced: !!keeperProblem(background),
   };
 }
 

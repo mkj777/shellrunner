@@ -126,7 +126,6 @@ test("Restart everything in the settings starts a new keeper and shows the windo
   const before = await app.call("background.status");
   await page().evaluate(() => (window as any).__TAURI_INTERNALS__.invoke("plugin:window|hide", { label: "main" }));
   await page().getByRole("button", { name: "Settings" }).click();
-  await dialog().getByRole("tab", { name: "Advanced" }).click();
   await button("Restart everything").click();
   await expect(dialog()).toContainText("1 terminal ends.");
   await button("Restart everything").click();
@@ -139,7 +138,6 @@ test("Restart window in the settings starts a new window and host and keeps the 
   await expect.poll(keeperTerminal).toBeTruthy();
   const [before, kept] = [await app.call("background.status"), await keeperTerminal()];
   await page().getByRole("button", { name: "Settings" }).click();
-  await dialog().getByRole("tab", { name: "Advanced" }).click();
   await expect(dialog().locator("[data-background] button", { hasText: "Restart" })).toHaveText(["Restart window", "Restart everything"]);
   await button("Restart window").click();
   await app.restarted();

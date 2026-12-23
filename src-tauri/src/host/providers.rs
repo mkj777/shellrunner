@@ -192,7 +192,8 @@ impl Core {
         let home = self.home_of_account(&account);
         let servers = match kind {
             "codex" => {
-                codex::check_model(&home, &model, &effort)?;
+                codex::check_model(&home, &model, &effort)
+                    .map_err(|e| self.guide.explain(kind, &model, e))?;
                 codex::servers(&home, folder)?
             }
             _ => {

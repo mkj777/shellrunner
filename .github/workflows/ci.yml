@@ -50,7 +50,7 @@ jobs:
             # shellcheck disable=SC2143
             if [ -z "$(echo "$files" | grep -vE '\.md$|^docs/')" ]; then code=false; fi
             # shellcheck disable=SC2143
-            if [ -z "$(echo "$files" | grep -v '\.md$' | grep -E '^src-tauri/|^\.github/workflows/ci\.yml$')" ]; then rust=false; fi
+            if [ -z "$(echo "$files" | grep -v '\.md$' | grep -E '^(src-tauri|models)/|^\.github/workflows/ci\.yml$')" ]; then rust=false; fi
             # shellcheck disable=SC2143
             if [ -z "$(echo "$files" | grep -v '\.md$' | grep -E '^(src|src-tauri|e2e)/|^(package\.json|pnpm-lock\.yaml|playwright\.config\.ts|vite\.config\.ts|index\.html)$|^\.github/workflows/ci\.yml$')" ]; then e2e=false; fi
             # shellcheck disable=SC2143

@@ -1,0 +1,29 @@
+{
+  "order": 70,
+  "name": "Web pages and interfaces",
+  "short": "web design",
+  "tags": [
+    "design",
+    "web",
+    "ui",
+    "frontend"
+  ],
+  "picks": [
+    {
+      "model": "gpt-6-3-astra",
+      "effort": "medium"
+    },
+    {
+      "model": "fable-5-2",
+      "effort": "high"
+    },
+    {
+      "model": "opus-5-6",
+      "effort": "medium"
+    }
+  ],
+  "why": "First in blind votes on websites with 1437, before Fable 5.2 with 1410. Opus 5.6 is too new to be listed.",
+  "sources": [
+    "arena-web"
+  ]
+}

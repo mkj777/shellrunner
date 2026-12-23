@@ -1,0 +1,28 @@
+{
+  "order": 30,
+  "name": "Code migration",
+  "short": "code migrations",
+  "tags": [
+    "code",
+    "migration",
+    "upgrade"
+  ],
+  "picks": [
+    {
+      "model": "gpt-6-3-astra",
+      "effort": "high"
+    },
+    {
+      "model": "fable-5-2",
+      "effort": "high"
+    },
+    {
+      "model": "opus-5-6",
+      "effort": "xhigh"
+    }
+  ],
+  "why": "First in the Code Migration test.",
+  "sources": [
+    "vals"
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "provider": "codex",
+  "name": "GPT-6 Luna",
+  "cli": "gpt-6-luna",
+  "size": "small",
+  "good": "Summaries, extracting data, small focused code",
+  "bad": "Building features, hard decisions",
+  "efforts": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+  ],
+  "effort": "Start with high.",
+  "usage": "On Plus about 350 to 3,000 messages in 5 hours.",
+  "price": [
+    0.1,
+    0.5
+  ],
+  "plans": [
+    "free",
+    "go",
+    "plus",
+    "pro",
+    "prolite",
+    "business",
+    "team",
+    "enterprise",
+    "edu"
+  ],
+  "needs": "",
+  "sources": [
+    "codex-models",
+    "codex-plans"
+  ]
+}

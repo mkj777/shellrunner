@@ -1,4 +1,6 @@
 // Types: src/domain/types.ts
+import { bundle } from "../models.mjs";
+
 const now = Date.now() / 1000;
 const inHours = (h) => new Date(Date.now() + h * 3_600_000).toISOString();
 const APP = "example/example-app";
@@ -106,6 +108,38 @@ const setup = { consented: true, allowTools: true, missing: [], desktop: { found
 const here = Object.keys(tabs).filter((tab) => !tab.startsWith("@"));
 const GB = 1024 ** 3;
 const need = (id, cpu, gb) => ({ id, cpu, memory: gb * GB });
+/** The model overview for the given accounts; `runs` names those a model runs on, or says why on none. */
+export function modelGuide(runs, own = {}) {
+  const { updated, tasks, models, providers, sources } = bundle();
+  const told = (ids) => ids.map((id) => sources[id]);
+  const pick = ({ model, effort }, mine = false) => {
+    const { name, provider } = models.find((m) => m.id === model);
+    const on = runs(model, provider);
+    const accounts = Array.isArray(on) ? on : [];
+    return { model, name, provider, effort, accounts, free: accounts, blocked: Array.isArray(on) ? null : on, own: mine };
+  };
+  const row = (id, task, mine) => ({
+    id,
+    name: task?.name ?? mine.name,
+    why: task?.why ?? "",
+    sources: told(task?.sources ?? []),
+    picks: [...(mine ? [pick(mine, true)] : []), ...(task?.picks ?? []).filter((p) => p.model !== mine?.model).map((p) => pick(p))],
+    own: mine ?? null,
+    added: !task,
+    lost: null,
+  });
+  return {
+    updated,
+    old: false,
+    checked: now,
+    error: null,
+    loading: false,
+    tasks: [...tasks.map((t) => row(t.id, t, own[t.id])), ...Object.entries(own).filter(([id]) => !tasks.some((t) => t.id === id)).map(([id, mine]) => row(id, null, mine))],
+    models: models.map((m) => ({ ...m, sources: told(m.sources), blocked: pick({ model: m.id }).blocked })),
+    providers: Object.entries(providers).map(([id, p]) => ({ id, ...p, sources: told(p.sources) })),
+  };
+}
+
 /** Answers of the host by method, where `null` is not enough. */
 export const answers = {
   "setup.status": setup,
@@ -114,6 +148,7 @@ export const answers = {
   "host.info": { agents: [], terminals: 0 },
   "tailscale.status": { state: "ready", install: "" },
   "mcp.servers": [],
+  "models.get": modelGuide((_, provider) => (provider === "claude" ? ["Personal", "Work"] : `No ${provider === "codex" ? "Codex" : "Antigravity"} account here`)),
   "load.get": {
     cpu: 34,
     memory: { used: 19.4 * GB, total: 32 * GB },

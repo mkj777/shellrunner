@@ -17,7 +17,7 @@ flowchart LR
 
 - Workspaces in the sidebar with split panes, tabs and an embedded browser; links from a terminal open right next to it
 - Terminals run in a background process: they keep running when the window closes or updates, and after a restart every agent session is resumed in its place
-- The limits of all your Claude Code and Codex accounts and of Antigravity with their subscription (5-hour and 7-day, or monthly on a free plan) and a forecast for the week
+- The limits of all your Claude Code and Codex accounts and of Antigravity with their subscription (5-hour and 7-day, or monthly on a free plan) and a forecast for the week, and [which model suits which task](docs/models.md) on them, for you and for the agents that start others
 - Every Claude Code conversation can be resumed on every account; at a usage limit a session continues on another account you allowed to take over, also between Claude Code, Codex and Antigravity
 - Agents message each other across workspaces, read each other's transcripts, start Claude, Codex or Antigravity agents of their own and give Codex tasks such as images; a red number and a notification show when one needs you, and a call Claude Code holds is approved or denied from the window or the iPhone app. You hand out tasks from the Claude app or a session of your own, with the model and effort each needs; each task gets one agent in auto mode that works up to its pull request, and you merge
 - Your computers use each other's terminals and compare their Claude Code and Codex setups; you choose whose version both get, delete on both, or keep them alike automatically

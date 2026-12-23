@@ -12,6 +12,7 @@ mod codex_flow;
 mod desktop;
 mod github;
 mod group;
+mod guide;
 mod handoff;
 mod inbox;
 mod others;
@@ -21,6 +22,7 @@ mod providers;
 mod providers_flow;
 mod pull_requests;
 mod reconnect;
+pub(crate) use others::valid_model;
 pub(crate) use peers::system_name;
 mod remote;
 mod reports;
@@ -234,6 +236,7 @@ pub struct Core {
     accounts: Vec<Account>,
     usage: usage::Limits,
     clis: clis::Clis,
+    guide: guide::Guide,
     exhausted: HashMap<String, f64>,
     remote: remote::Remote,
     devices: group::Devices,
@@ -319,6 +322,7 @@ impl Core {
             accounts: crate::accounts::list(),
             usage: usage::Limits::load(),
             clis: Default::default(),
+            guide: guide::Guide::load(),
             exhausted: HashMap::new(),
             remote: Default::default(),
             bus: Bus::new(crate::paths::bus_dir()),
@@ -1171,6 +1175,7 @@ impl Core {
         if self.ticks.is_multiple_of(10) {
             self.watch_calls();
             self.look_for_clis(now);
+            self.watch_guide(now);
         }
         if self.ticks.is_multiple_of(5) {
             self.close_finished_tasks();

@@ -1,0 +1,26 @@
+{
+  "order": 100,
+  "name": "Slides and documents",
+  "short": "slides and documents",
+  "tags": [
+    "slides",
+    "presentation",
+    "document",
+    "writing"
+  ],
+  "picks": [
+    {
+      "model": "opus-5-6",
+      "effort": "medium"
+    },
+    {
+      "model": "sonnet-5-6",
+      "effort": "medium"
+    }
+  ],
+  "why": "Claude leads the votes on slides, though measured with the older Fable 5.1.",
+  "sources": [
+    "arena-slides",
+    "claude-5-6"
+  ]
+}

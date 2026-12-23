@@ -465,7 +465,7 @@ fn task_tools() -> Value {
                     "follows": {"type": "string", "description": "Title of an earlier task this one continues. Its agent is given that task's result, decisions and pull request, not its conversation."},
                     "skills": {"type": "array", "items": {"type": "string"}, "description": "Names of skills in a skills folder that the task needs, e.g. tdd; the agent has only these. Letters, digits, dots, dashes and underscores. Only for claude."},
                     "mcp": {"type": "array", "items": {"type": "string"}, "description": "Further MCP servers from the account's own config that the task needs, e.g. firecrawl"},
-                    "provider": {"type": "string", "enum": ["claude", "codex", "antigravity"], "description": "Whose agent works on it: claude (default), codex or antigravity. Pass another than claude only when the user wants it."},
+                    "provider": {"type": "string", "enum": ["claude", "codex", "antigravity"], "description": "Whose agent works on it: claude (default), codex or antigravity. Pass another than claude when the user wants it or a suggestion at model names it for this kind of task."},
                     "model": {"type": "string", "description": "The model of its agent, e.g. opus, sonnet or haiku (default sonnet); for codex and antigravity a model of theirs (default: the one set there)"},
                     "effort": {"type": "string", "description": "low, medium (default), high, xhigh or max; for codex and antigravity one their model has (default: the one set there), for antigravity only together with model"},
                     "account": {"type": "string", "description": "Account of that provider its agent runs on, by its name in account_limits, e.g. \"Claude 2\"; with computer, an account there. Pass it when the user names one, or when one should carry the task. A full or unknown one is refused and nothing starts. Default: shellrunner takes the one with the most room"},
@@ -611,7 +611,7 @@ fn agent_tools() -> Value {
                     "folder": {"type": "string", "description": "Folder to work in, on that computer (default on this one: your folder; needed for another)"},
                     "provider": {"type": "string", "enum": ["claude", "codex", "antigravity"], "description": "claude (default), codex or antigravity. Codex and Antigravity show up, take messages and are steered like a Claude; what they may do is set in their own config"},
                     "account": {"type": "string", "description": "Account of that provider, e.g. \"Claude 2\" (default: an account other than the main one, the one with the most room); a full or unknown one is refused"},
-                    "model": {"type": "string", "description": "sonnet (default) or haiku for light and research tasks; opus only if the user asked for it. For codex and antigravity a model of theirs (default: the one set there); an unknown one is refused"},
+                    "model": {"type": "string", "description": "A model of that provider, e.g. opus, sonnet (default) or haiku for claude; without one codex and antigravity take the one set there; an unknown one is refused"},
                     "effort": {"type": "string", "description": "low, medium (default), high, xhigh or max; for codex and antigravity one their model has, for antigravity only together with model"},
                     "profile": {"type": "string", "enum": ["lite", "full"], "description": "lite (default): only the shellrunner MCP server plus those named in mcp, no plugin MCP servers; full: everything the account has"},
                     "mcp": {"type": "array", "items": {"type": "string"}, "description": "For lite: names of further MCP servers from the account's own config, e.g. firecrawl"},
@@ -620,6 +620,16 @@ fn agent_tools() -> Value {
                     "worktree": {"type": "string", "description": "A new branch name: the agent then works in its own git worktree of the folder's repository on that new branch, next to the repository, so it cannot disturb the work there. It starts from the remote's current default branch; the answer names the commit (base) and says in note if the remote could not be reached. It fails if the branch or the worktree folder exists; nothing is ever overwritten or deleted."}
                 },
                 "required": ["task"]
+            }
+        },
+        {
+            "name": "model_guide",
+            "description": "Which model of Claude, Codex or Antigravity suits which kind of task, on the accounts of this computer, with reasons and sources. Ask for the one branch you need.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "about": {"type": "string", "description": "A task, tag, model or provider, e.g. review, legal, opus or codex; without it the list of them"}
+                }
             }
         },
         {
@@ -717,6 +727,19 @@ fn codex_tools() -> Value {
     ])
 }
 
+/// Puts what suits which task here behind the description of `model` of the tools that start an agent.
+fn suggest(list: &mut [Value], brief: &str) {
+    for tool in list.iter_mut() {
+        if !matches!(tool["name"].as_str(), Some("start_agent" | "start_task")) {
+            continue;
+        }
+        let about = &mut tool["inputSchema"]["properties"]["model"]["description"];
+        if let Some(text) = about.as_str().filter(|_| !brief.is_empty()) {
+            *about = json!(format!("{text}. {brief}"));
+        }
+    }
+}
+
 fn tools(role: Role) -> Value {
     let all = [agent_tools(), task_tools()];
     let mut list: Vec<Value> = all
@@ -724,6 +747,10 @@ fn tools(role: Role) -> Value {
         .flat_map(|t| t.as_array().cloned().unwrap_or_default())
         .filter(|t| offered(role, t["name"].as_str().unwrap_or("")))
         .collect();
+    if matches!(role, Role::Own | Role::Started | Role::Desktop) {
+        let brief = ask_host("models.brief", json!({})).unwrap_or_default();
+        suggest(&mut list, brief.as_str().unwrap_or(""));
+    }
     if !matches!(role, Role::Task | Role::Helper) && codex::codex_exe().is_some() {
         list.extend(codex_tools().as_array().cloned().unwrap_or_default());
     }
@@ -1106,6 +1133,10 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                 return Ok(answer["summary"].as_str().unwrap_or("").to_string());
             }
             serde_json::to_string_pretty(&answer).map_err(|e| e.to_string())
+        }
+        "model_guide" => {
+            let answer = ask_host("models.tell", json!({"about": args["about"]}))?;
+            Ok(answer.as_str().unwrap_or("").to_string())
         }
         "start_task" => ask_for_task("tasks.start", me, args),
         "answer_task" => ask_for_task("tasks.answer", me, args),
@@ -1526,6 +1557,28 @@ mod tests {
             .unwrap()
             .to_string();
         assert!(finish.contains("push") && !finish.contains("pull request"));
+    }
+
+    #[test]
+    fn the_tools_that_start_an_agent_name_what_suits_which_task() {
+        let mut list: Vec<Value> = [agent_tools(), task_tools()]
+            .iter()
+            .flat_map(|t| t.as_array().cloned().unwrap_or_default())
+            .collect();
+        let before = list.clone();
+        suggest(&mut list, "");
+        assert_eq!(list, before);
+        suggest(&mut list, "Suggested: opus medium: features.");
+        for (tool, old) in list.iter().zip(&before) {
+            let starts = matches!(tool["name"].as_str(), Some("start_agent" | "start_task"));
+            assert_eq!(tool != old, starts, "{}", tool["name"]);
+            let about = &tool["inputSchema"]["properties"]["model"]["description"];
+            let told = about
+                .as_str()
+                .is_some_and(|a| a.ends_with("opus medium: features."));
+            assert_eq!(told, starts, "{}", tool["name"]);
+        }
+        assert!(!offered(Role::Task, "model_guide") && !offered(Role::Helper, "model_guide"));
     }
 
     #[test]

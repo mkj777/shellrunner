@@ -1,0 +1,30 @@
+{
+  "order": 40,
+  "name": "Small, clear fix",
+  "short": "small fixes",
+  "tags": [
+    "code",
+    "bug",
+    "fix"
+  ],
+  "picks": [
+    {
+      "model": "sonnet-5-6",
+      "effort": "medium"
+    },
+    {
+      "model": "gpt-6-2-sol",
+      "effort": "medium"
+    },
+    {
+      "model": "gemini-helium",
+      "effort": "medium"
+    }
+  ],
+  "why": "Made for well-scoped code, at half the price of Opus.",
+  "sources": [
+    "claude-choice",
+    "codex-models",
+    "google-helium"
+  ]
+}

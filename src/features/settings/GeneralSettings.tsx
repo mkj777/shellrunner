@@ -13,6 +13,7 @@ import { Kbd, SettingRow, Warning } from "../../ui/Parts";
 import { Select } from "../../ui/Select";
 import { Switch } from "../../ui/Switch";
 import { TextField } from "../../ui/TextField";
+import { BackgroundRows } from "./BackgroundRows";
 
 const FONT_SIZES = [12, 13, 14, 15, 16, 17, 18, 20].map((n) => ({ value: n, text: `${n} px` }));
 
@@ -98,6 +99,7 @@ export function GeneralSettings({ status }: { status: SettingsStatus }) {
             <Button onClick={checkNow}>Check for updates</Button>
           )}
         </SettingRow>
+        {status.background && <BackgroundRows status={status.background} />}
       </div>
     </>
   );

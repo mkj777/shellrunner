@@ -1,0 +1,34 @@
+{
+  "provider": "claude",
+  "name": "Fable 5.2",
+  "cli": "fable",
+  "size": "strongest",
+  "good": "Hours of work without you, architecture, large changes, finance",
+  "bad": "Small or quick tasks: it uses the limit fastest",
+  "efforts": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+  ],
+  "effort": "Start with high. xhigh only for the hardest long work, max hardly ever.",
+  "usage": "Uses the limit faster than all other Claude models, about twice as fast as Opus by price. At most half of the weekly limit.",
+  "price": [
+    8,
+    40
+  ],
+  "plans": [
+    "max",
+    "ultra",
+    "team-premium",
+    "enterprise"
+  ],
+  "needs": "Claude Max or Ultra",
+  "sources": [
+    "claude-models",
+    "claude-choice",
+    "claude-effort",
+    "claude-fable-plans"
+  ]
+}

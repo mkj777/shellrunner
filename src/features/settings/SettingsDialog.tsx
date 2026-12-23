@@ -1,4 +1,4 @@
-import { Keyboard, MonitorSmartphone, SlidersHorizontal, Users, Waypoints, Wrench } from "lucide";
+import { Compass, Keyboard, MonitorSmartphone, SlidersHorizontal, Users, Waypoints, Wrench } from "lucide";
 import { useRef } from "react";
 import { closeDialog, useApp } from "../../app/store";
 import { settingsWarnings } from "../../domain/settings";
@@ -9,6 +9,7 @@ import { AccountSettings } from "./AccountSettings";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { AgentSettings } from "./AgentSettings";
 import { GeneralSettings } from "./GeneralSettings";
+import { ModelSettings } from "./ModelSettings";
 import { ShortcutSettings } from "./ShortcutSettings";
 import { useSettingsStatus } from "./useSettingsStatus";
 import { WorkflowSettings } from "./WorkflowSettings";
@@ -32,10 +33,11 @@ export function SettingsDialog() {
         sections={[
           { id: "general", name: "General", icon: SlidersHorizontal, warns: warns.general, content: <GeneralSettings status={status} /> },
           { id: "accounts", name: "Accounts & agents", icon: Users, warns: warns.accounts, content: accounts },
+          { id: "models", name: "Models", icon: Compass, content: <ModelSettings /> },
           { id: "devices", name: "Devices", icon: MonitorSmartphone, warns: warns.devices, content: <DeviceSettings tailscale={status.tailscale} /> },
           { id: "shortcuts", name: "Keyboard shortcuts", icon: Keyboard, content: <ShortcutSettings /> },
           { id: "workflow", name: "Workflow", icon: Waypoints, content: <WorkflowSettings /> },
-          { id: "advanced", name: "Advanced", icon: Wrench, warns: warns.advanced, content: <AdvancedSettings background={status.background} /> },
+          { id: "advanced", name: "Advanced", icon: Wrench, content: <AdvancedSettings /> },
         ]}
       />
     </Dialog>

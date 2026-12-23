@@ -1,0 +1,36 @@
+{
+  "provider": "codex",
+  "name": "GPT-6.3 Astra",
+  "cli": "gpt-6.3-astra",
+  "size": "strongest",
+  "good": "Web pages, 3D, code migrations, math and science",
+  "bad": "Small tasks: few messages fit into the limit of Plus",
+  "efforts": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+  ],
+  "effort": "Start with medium. On Plus only low and medium are offered.",
+  "usage": "On Plus about 18 to 150 messages in 5 hours.",
+  "price": [
+    8,
+    40
+  ],
+  "plans": [
+    "plus",
+    "pro",
+    "prolite",
+    "business",
+    "team",
+    "enterprise",
+    "edu"
+  ],
+  "needs": "ChatGPT Plus",
+  "sources": [
+    "openai-astra",
+    "codex-models",
+    "codex-plans"
+  ]
+}

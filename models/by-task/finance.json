@@ -1,0 +1,28 @@
+{
+  "order": 130,
+  "name": "Financial analysis",
+  "short": "finance",
+  "tags": [
+    "finance",
+    "analysis",
+    "spreadsheet"
+  ],
+  "picks": [
+    {
+      "model": "fable-5-2",
+      "effort": "high"
+    },
+    {
+      "model": "gemini-neon",
+      "effort": "high"
+    },
+    {
+      "model": "opus-5-6",
+      "effort": "medium"
+    }
+  ],
+  "why": "Close together: Fable 69.5 %, Neon 68.6 %, Opus 67.9 %.",
+  "sources": [
+    "vals-finance"
+  ]
+}

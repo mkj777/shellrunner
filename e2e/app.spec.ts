@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, readdirSync, mkdirSync, rmSync, writeFileSync, realpathSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, mkdirSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { join } from "node:path";
 import { App, Computer, EXE } from "./app";
@@ -601,18 +601,39 @@ test("another Codex account is added and logs in with its own folder", async () 
   await expect(accounts()).toHaveCount(shown + 1, { timeout: 30_000 });
 });
 
+test("the model overview names a model per task, and a change of one's own can be undone", async () => {
+  await page().getByRole("button", { name: "Settings" }).click();
+  await settingsTab("Models");
+  const review = dialog().locator('[data-model-row="review"]');
+  const catalog = JSON.parse(readFileSync("models/catalog.json", "utf8"));
+  const picks: { model: string }[] = catalog.tasks.find((t: { id: string }) => t.id === "review").picks;
+  const names: string[] = picks.map((p) => catalog.models.find((m: { id: string }) => m.id === p.model).name);
+  await expect(review).toContainText(new RegExp(names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")));
+  await review.getByRole("button", { name: "Review" }).click();
+  await review.getByRole("button", { name: "Change for me" }).click();
+  await review.getByLabel("Note").fill("Mine");
+  await review.getByRole("button", { name: "Save" }).click();
+  await expect(review.getByText("Yours").first()).toBeVisible();
+  await expect(review).toContainText("Mine");
+  await review.getByRole("button", { name: "Undo my change" }).click();
+  await expect(review.getByText("Yours")).toHaveCount(0);
+  await dialog().getByRole("button", { name: "Close", exact: true }).click();
+  await expect(dialog()).toHaveCount(0);
+});
+
 test("every tab of the settings is one click away, and an info mark explains its row", async () => {
   await page().getByRole("button", { name: "Settings" }).click();
-  await expect(dialog().getByRole("tab")).toHaveText([/General/, /Accounts & agents/, /Devices/, /Keyboard shortcuts/, /Workflow/, /Advanced/]);
+  await expect(dialog().getByRole("tab")).toHaveText([/General/, /Accounts & agents/, /Models/, /Devices/, /Keyboard shortcuts/, /Workflow/, /Advanced/]);
   await expect(dialog().getByRole("tab", { name: "General" })).toBeFocused();
   await expect(dialog().locator("[data-mcp]")).toHaveCount(0);
+  await expect(dialog().locator("[data-background]")).toContainText("shellrunner UI");
+  await expect(dialog().locator("[data-background]")).toContainText("Terminal keeper");
   await settingsTab("Keyboard shortcuts");
   await expect(dialog().getByText("Ctrl+,", { exact: true })).toBeVisible();
   await settingsTab("Workflow");
   await expect(dialog().getByRole("listitem").and(page().locator('[data-step="idea"]'))).toContainText("You");
   await settingsTab("Advanced");
-  await expect(dialog().locator("[data-background]")).not.toContainText("Session host");
-  await expect(dialog().locator("[data-background]")).toContainText("Terminal keeper");
+  await expect(dialog().locator("[data-background]")).toHaveCount(0);
   const info = dialog().getByRole("button", { name: "About Lean terminals" });
   await expect(info).toHaveAccessibleDescription(/shared ones only/);
   await info.hover();

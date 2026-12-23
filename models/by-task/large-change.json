@@ -1,0 +1,30 @@
+{
+  "order": 20,
+  "name": "Large refactor, architecture, long work alone",
+  "short": "large changes",
+  "tags": [
+    "code",
+    "refactor",
+    "architecture",
+    "long"
+  ],
+  "picks": [
+    {
+      "model": "fable-5-2",
+      "effort": "high"
+    },
+    {
+      "model": "opus-5-6",
+      "effort": "xhigh"
+    },
+    {
+      "model": "gpt-6-3-astra",
+      "effort": "high"
+    }
+  ],
+  "why": "Made for hours of demanding work without you.",
+  "sources": [
+    "claude-choice",
+    "claude-effort"
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "order": 80,
+  "name": "Create images",
+  "short": "images",
+  "tags": [
+    "image",
+    "picture",
+    "design"
+  ],
+  "picks": [
+    {
+      "model": "gpt-image",
+      "effort": ""
+    },
+    {
+      "model": "nano-banana",
+      "effort": ""
+    }
+  ],
+  "why": "GPT Image is ahead of Nano Banana in blind votes. Claude cannot create images.",
+  "sources": [
+    "aa-images"
+  ]
+}

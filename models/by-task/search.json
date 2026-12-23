@@ -1,0 +1,31 @@
+{
+  "order": 60,
+  "name": "Search, read logs, summarize",
+  "short": "search and summaries",
+  "tags": [
+    "search",
+    "logs",
+    "summary",
+    "subagent"
+  ],
+  "picks": [
+    {
+      "model": "haiku-5-5",
+      "effort": "medium"
+    },
+    {
+      "model": "gpt-6-luna",
+      "effort": "high"
+    },
+    {
+      "model": "gemini-helium",
+      "effort": "low"
+    }
+  ],
+  "why": "The cheapest and fastest models are enough here.",
+  "sources": [
+    "claude-choice",
+    "codex-models",
+    "google-helium"
+  ]
+}
