@@ -399,11 +399,29 @@ impl Core {
             .iter()
             .map(|a| (a.id.clone(), a.owner.is_some()))
             .collect();
+        let unclear = self
+            .terms
+            .values()
+            .filter_map(|t| t.reports.unclear_since())
+            .reduce(f64::max);
         for (id, shared) in ids {
             self.read_statusline(&id);
             let antigravity = id == crate::antigravity::ID;
-            if antigravity && !self.wants_antigravity() {
-                continue;
+            if antigravity {
+                if !self.wants_antigravity() {
+                    continue;
+                }
+                let budget = self.usage.budgets.get(&id);
+                let asked = |since| budget.is_some_and(|b| b.used_since(since));
+                // Asks again if the request after an unclear error was refused.
+                if unclear.is_some_and(|ended| !asked(ended)) {
+                    self.fetch(&id, Asked::AfterTurn);
+                    continue;
+                }
+                // A failed request counts too, as each one starts the CLI.
+                if asked(bus::now() - crate::antigravity::LIMITS_EVERY) {
+                    continue;
+                }
             }
             let age = match antigravity {
                 true => crate::antigravity::LIMITS_EVERY,

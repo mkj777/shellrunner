@@ -71,6 +71,10 @@ impl Reports {
                 self.full = false;
                 self.maybe_full = false;
             }
+            "working" if self.state.as_deref() == Some("blocked") => {
+                self.judged = false;
+                self.full = false;
+            }
             "idle" | "done" | "error" if self.running => {
                 self.running = false;
                 self.ended_at = now;
@@ -89,6 +93,12 @@ impl Reports {
     /// The program that reports, while it does.
     pub(super) fn app(&self) -> Option<&str> {
         (self.state.is_some() || !self.dialogs.is_empty()).then_some(self.app.as_str())
+    }
+
+    /// When the turn ended whose error only the limits can explain.
+    pub(super) fn unclear_since(&self) -> Option<f64> {
+        let google = self.app() == Some("antigravity");
+        (google && self.maybe_full).then_some(self.ended_at)
     }
 
     /// Whether the program has run a turn.

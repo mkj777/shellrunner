@@ -172,6 +172,10 @@ impl Budget {
         self.shared = Some(self.shared.map_or(at, |have| have.max(at)));
     }
 
+    pub fn used_since(&self, since: f64) -> bool {
+        self.last.is_some_and(|last| last >= since)
+    }
+
     pub fn used(&mut self, now: f64) {
         self.last = Some(now);
     }
@@ -300,6 +304,7 @@ mod tests {
         assert!(b.on_demand(1060.0));
         assert!(!b.due(1299.0));
         assert!(b.due(1300.0));
+        assert!(b.used_since(1000.0) && !b.used_since(1001.0));
         b.too_many(1300.0);
         assert!(!b.on_demand(1899.0));
         assert!(b.on_demand(1900.0));

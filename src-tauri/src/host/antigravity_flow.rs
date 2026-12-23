@@ -182,6 +182,27 @@ fn a_full_one_that_offers_what_to_do_is_left_too() {
 }
 
 #[test]
+fn a_turn_that_goes_on_after_the_limit_menu_is_no_longer_full() {
+    let mut s = stage(&[".claude", ID]);
+    s.uses(".claude", 100.0);
+    works(&mut s);
+    ends(
+        &mut s,
+        "blocked:kind=question",
+        said(bus::now(), "ERROR_MESSAGE", FULL),
+    );
+    assert_eq!(s.pane().status, "limit");
+    s.report("working");
+    assert_eq!(s.pane().status, "working");
+    ends(
+        &mut s,
+        "idle",
+        said(bus::now(), "PLANNER_RESPONSE", "All done."),
+    );
+    assert_eq!(s.pane().status, "idle");
+}
+
+#[test]
 fn an_unclear_error_counts_once_the_limits_say_so() {
     let busy = "RESOURCE_EXHAUSTED: Resource has been exhausted (e.g. check quota).";
     let mut s = stage(&[".claude", ID]);
