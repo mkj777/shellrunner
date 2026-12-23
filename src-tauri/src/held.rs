@@ -3,6 +3,8 @@
 
 use std::path::Path;
 
+use crate::codex::same_folder;
+
 /// What an agent that was started keeps of the MCP servers of its account.
 pub struct Hold<'a> {
     /// The servers it was given besides shellrunner's.
@@ -26,6 +28,21 @@ fn project_folders(folder: &str) -> Vec<&Path> {
     folder.ancestors().take(depth.unwrap_or(0) + 1).collect()
 }
 
+/// The folder with its long name and without detours, as the CLIs write it.
+fn real(folder: &str) -> Option<String> {
+    let real = std::fs::canonicalize(folder).ok()?;
+    let real = real.to_string_lossy().into_owned();
+    Some(match real.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None => real.trim_start_matches(r"\\?\").to_string(),
+    })
+}
+
+/// Whether both name one folder, which Windows may also know by a short name.
+fn same(a: &str, b: &str) -> bool {
+    same_folder(a, b) || real(a).is_some_and(|a| real(b).is_some_and(|b| same_folder(&a, &b)))
+}
+
 fn listing(names: &[&str]) -> String {
     match names {
         [] => String::new(),
@@ -35,8 +52,7 @@ fn listing(names: &[&str]) -> String {
 }
 
 pub mod codex {
-    use super::{listing, project_folders, Hold};
-    use crate::codex::same_folder;
+    use super::{listing, project_folders, same, Hold};
     use crate::codex_config::read;
     use serde_json::Value;
     use std::path::Path;
@@ -67,7 +83,7 @@ pub mod codex {
         let config = read(&home.join("config.toml")).unwrap_or_default();
         let level = |dir: &str| {
             let projects = config["projects"].as_object()?;
-            let (_, project) = projects.iter().find(|(path, _)| same_folder(path, dir))?;
+            let (_, project) = projects.iter().find(|(path, _)| same(path, dir))?;
             project["trust_level"].as_str()
         };
         let root = project_folders(folder).last().map(|dir| dir.to_path_buf());
@@ -169,8 +185,7 @@ pub mod codex {
 }
 
 pub mod antigravity {
-    use super::{listing, project_folders, Hold};
-    use crate::codex::same_folder;
+    use super::{listing, project_folders, real, same, Hold};
     use serde_json::{json, Value};
     use std::path::{Path, PathBuf};
     use std::process::Stdio;
@@ -241,7 +256,7 @@ pub mod antigravity {
     /// Whether the user trusts `folder` or the main checkout of the worktree it is.
     pub fn trusts(home: &Path, folder: &str) -> bool {
         let list = trusted(&settings(home).unwrap_or_default());
-        let has = |dir: &str| list.iter().any(|path| same_folder(path, dir));
+        let has = |dir: &str| list.iter().any(|path| same(path, dir));
         let worktree = Path::new(folder).join(".git").is_file();
         let main = crate::repo::main_checkout(Path::new(folder)).filter(|_| worktree);
         has(folder) || main.is_some_and(|main| has(&main.to_string_lossy()))
@@ -347,8 +362,12 @@ pub mod antigravity {
             true => folder.replace('/', "\\"),
             false => folder.to_string(),
         };
-        if trusts(home, folder) && !trusted.contains(&own) {
-            trusted.push(own);
+        if trusts(home, folder) {
+            for own in [Some(own), real(folder)].into_iter().flatten() {
+                if !trusted.contains(&own) {
+                    trusted.push(own);
+                }
+            }
         }
         Ok(json!({
             "agentMode": "auto",
@@ -492,7 +511,8 @@ mod tests {
             s["permissions"]["deny"],
             json!(["command(rm)", "mcp(mail/*)"])
         );
-        assert_eq!(s["trustedWorkspaces"], json!([d.path("shop"), wt]));
+        let trusted = s["trustedWorkspaces"].as_array().unwrap();
+        assert!(trusted.contains(&json!(d.path("shop"))) && trusted.contains(&json!(wt)));
         let slashes = wt.replace('\\', "/");
         let same = antigravity::session(&d.home(), &slashes, &hold(&docs, true, false)).unwrap();
         assert_eq!(same["trustedWorkspaces"], s["trustedWorkspaces"]);
@@ -513,7 +533,12 @@ mod tests {
             d.path("shop")
         );
         d.write("home/config.toml", &config);
-        for (folder, trusted) in [("shop", true), ("shop-wt", true), ("fake", false)] {
+        for (folder, trusted) in [
+            ("shop", true),
+            ("shop-wt", true),
+            ("fake/../shop-wt", true),
+            ("fake", false),
+        ] {
             let folder = d.path(folder);
             assert_eq!(antigravity::trusts(&d.home(), &folder), trusted, "{folder}");
             assert_eq!(codex::trusts(&d.home(), &folder), trusted, "{folder}");
