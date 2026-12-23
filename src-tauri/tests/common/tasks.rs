@@ -61,8 +61,14 @@ pub async fn host() -> (Host, Client, PathBuf) {
 }
 
 pub async fn host_with(envs: &[(&str, &str)]) -> (Host, Client, PathBuf) {
+    host_of(&[".claude"], envs).await
+}
+
+pub async fn host_of(accounts: &[&str], envs: &[(&str, &str)]) -> (Host, Client, PathBuf) {
     let mut h = Host::dirs().env("SHELLRUNNER_USAGE_URL", "http://127.0.0.1:9/usage");
-    h.claude_account(".claude");
+    for account in accounts {
+        h.claude_account(account);
+    }
     h.fake_claude();
     let repo = prepared(&h);
     let gh = h.bin().join("gh.cmd");
