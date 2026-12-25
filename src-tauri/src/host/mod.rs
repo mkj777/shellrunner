@@ -17,6 +17,7 @@ mod guide;
 mod handoff;
 mod inbox;
 mod others;
+mod own_work;
 mod peers;
 mod providers;
 #[cfg(test)]

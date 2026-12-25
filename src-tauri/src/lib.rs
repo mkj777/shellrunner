@@ -50,6 +50,7 @@ mod tray;
 mod viewer;
 #[cfg(target_os = "macos")]
 mod window;
+mod worked;
 mod worktree;
 
 pub fn agent(args: &[String]) -> i32 {

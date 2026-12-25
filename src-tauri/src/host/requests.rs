@@ -466,6 +466,7 @@ impl Core {
             "calls": self.calls_state(),
             "stuck": self.stuck,
             "home": self.home,
+            "system": super::peers::own_system(),
         })
     }
 

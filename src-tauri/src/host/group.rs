@@ -166,6 +166,15 @@ impl Devices {
         self.save_known();
     }
 
+    /// Keeps the operating system of a member, also for when it is offline.
+    pub fn keep_system(&mut self, id: &str, system: &str) {
+        let known = self.known.entry(id.to_string()).or_default();
+        if known.system.as_deref() != Some(system) {
+            known.system = Some(system.into());
+            self.save_known();
+        }
+    }
+
     fn save_known(&self) {
         let _ = bus::write_json(&state_file("known.json"), &self.known);
     }

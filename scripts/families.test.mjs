@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bySession, closingWith, desktopSession, families, numberWidth, otherRepos, othersOf, pullRequestName, underDesktop } from "../src/domain/families.ts";
+import { bySession, closingWith, desktopSession, families, indent, numberWidth, otherRepos, othersOf, pullRequestLine, pullRequestName, underDesktop } from "../src/domain/families.ts";
 import { agentsIn } from "../src/domain/layout.ts";
 
 const ws = (id, parent, extra = {}) => ({ id, name: "same", parent, ...extra });
@@ -44,6 +44,23 @@ test("there is room for the longest number of a pull request, and for three digi
   assert.equal(numberWidth([]), 3);
   assert.equal(numberWidth([ws("lead"), ws("one", "lead", pr(8))]), 3);
   assert.equal(numberWidth([ws("one", "lead", pr(8)), ws("two", "lead", pr(1204)), ws("three", "lead", { pullRequest: null })]), 4);
+});
+
+test("every level stands further in than the one above, and names keep room on a narrow sidebar", () => {
+  for (const narrow of [false, true]) {
+    const levels = Array.from({ length: 8 }, (_, i) => indent(i + 1, narrow));
+    assert.equal(levels[0], 0);
+    levels.slice(1).forEach((at, i) => assert.ok(at > levels[i]));
+  }
+  assert.ok(indent(5, true) < indent(5, false));
+  assert.ok(indent(6, true) <= 40);
+});
+
+test("a pull request stands beside its own repository, or beside the first line", () => {
+  const pr = { number: 7, url: "https://github.com/Max/Site/pull/7", draft: true };
+  assert.equal(pullRequestLine(["max/app", "max/site"], pr), 1);
+  assert.equal(pullRequestLine(["max/app", "max/site-old"], pr), 0);
+  assert.equal(pullRequestLine([], pr), 0);
 });
 
 test("what the Claude desktop app started stands apart, with what those agents opened", () => {

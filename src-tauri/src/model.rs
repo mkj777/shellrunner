@@ -71,6 +71,8 @@ pub struct Tab {
     /// The worktree `start_agent` made for its agent; one made for a task is noted there.
     pub own_tree: Option<OwnTree>,
     pub pull_request: Option<PullRequest>,
+    /// What its agent pushed and opened itself, and how far its session is read.
+    pub session: crate::worked::Session,
 }
 
 impl Tab {
@@ -771,6 +773,39 @@ mod tests {
         assert_eq!(parents.len(), 3);
         assert_eq!(parents[&made["one"].0], made["lead"].0);
         assert_eq!(parents[&made["deep"].0], made["one"].0);
+    }
+
+    #[test]
+    fn what_an_agent_opens_later_stands_under_it_also_after_a_restart() {
+        let (mut l, made) = family();
+        for (name, by) in [("deep of two", "two"), ("later", "one")] {
+            let (ws, _) = l.create_workspace(term(HOME), "");
+            let w = l.workspace_mut(&ws).unwrap();
+            w.custom_name = Some(name.into());
+            w.starter = Some(made[by].1.clone());
+            l.gather();
+        }
+        let stair = [
+            "own",
+            "lead",
+            "one",
+            "deep",
+            "later",
+            "two",
+            "deep of two",
+            "last",
+        ];
+        assert_eq!(names(&l), stair);
+        let mut l: Layout = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
+        l.gather();
+        assert_eq!(names(&l), stair);
+        l.remove_tab(&made["one"].1, HOME);
+        l.gather();
+        assert_eq!(
+            names(&l),
+            ["own", "lead", "deep", "later", "two", "deep of two", "last"],
+            "what a closed agent opened takes its place"
+        );
     }
 
     #[test]
