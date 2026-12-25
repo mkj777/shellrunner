@@ -114,6 +114,13 @@ impl Core {
             ));
         }
         let question = t.question.clone().unwrap_or_default();
+        if question.kind == super::starts::START {
+            return Err(format!(
+                "\"{title}\" has not begun, and only the user can answer that in its terminal: {} \
+                 Nothing was changed.",
+                question.text
+            ));
+        }
         let answer = text(&args["answer"], 4_000);
         if answer.is_empty() {
             return Err("Say the user's answer in answer.".into());

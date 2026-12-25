@@ -1,6 +1,7 @@
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
+use super::starts::STARTING;
 use super::title::Sign;
 use super::Core;
 use crate::bus::{self, PaneState};
@@ -304,6 +305,7 @@ impl Core {
             }
             self.follow_title(&tab, &mut pane, now);
             self.follow_reports(&tab, &mut pane, now);
+            self.watch_start(&tab, &mut pane, now);
             self.apply(&tab, pane, now);
         }
     }
@@ -340,7 +342,7 @@ impl Core {
             return;
         }
         term.agent_ends_at = None;
-        term.starting = false;
+        term.starting = pane.status == STARTING;
         let has_run = !no_hooks || term.reports.app().is_none() || term.reports.has_run();
         let account = account_of_kind(pane.kind.as_deref(), pane.account.as_deref());
         let Some(t) = self.layout.tabs.get_mut(tab) else {
@@ -460,6 +462,13 @@ impl Core {
         let Some(mut agent) = self.layout.tabs.get(tab).and_then(|t| t.agent.clone()) else {
             return;
         };
+        if self.is_starting(tab) {
+            let account = account_of_kind(Some(&agent.kind), agent.config_dir.as_deref());
+            if let Err(e) = self.start_anew(tab, &account) {
+                self.notify(Some(tab), "An agent could not start", &e);
+            }
+            return;
+        }
         let codex = agent.kind == "codex";
         let antigravity = agent.kind == "antigravity";
         let claude = agent.kind == "claude";
@@ -485,7 +494,11 @@ impl Core {
         }
         self.unhook_calls(tab);
         let held = match agent.kind.as_str() {
-            "claude" => self.light_args(tab),
+            "claude" => {
+                let account = account_of(agent.config_dir.as_deref());
+                self.trust_folder(&account, agent.cwd.as_deref().unwrap_or(""));
+                self.light_args(tab)
+            }
             kind if bus::no_hooks(Some(kind)) => {
                 let account = account_of_kind(Some(kind), agent.config_dir.as_deref());
                 let pane = self.bus.pane(tab).unwrap_or_default();
@@ -759,15 +772,6 @@ impl Core {
                     _ => default,
                 }
             }))
-    }
-
-    /// Whether `account` trusts `folder`, taking the trust over from another account.
-    pub(super) fn share_trust(&self, account: &str, folder: &str) -> bool {
-        crate::install::is_trusted(account, folder)
-            || self
-                .visible_accounts()
-                .filter(|a| a.kind == "claude")
-                .any(|a| crate::install::carry_trust(&a.id, account, folder).unwrap_or(false))
     }
 
     /// Whether the main account is above its reserve in both windows; other accounts always are.
@@ -1075,11 +1079,11 @@ impl Core {
 
     /// Resumes the session on the other account in the same shell.
     fn launch(&mut self, tab: &str, mut pane: PaneState, now: f64) {
-        let Some((from, to, limit, quiet)) = self
+        let Some((to, limit, quiet)) = self
             .terms
             .get(tab)
             .and_then(|t| t.handover.as_ref())
-            .map(|h| (h.from.clone(), h.to.clone(), h.limit, h.quiet))
+            .map(|h| (h.to.clone(), h.limit, h.quiet))
         else {
             return;
         };
@@ -1130,7 +1134,7 @@ impl Core {
                 return self.end_handover(tab, Some(&e));
             }
             if let Some(cwd) = pane.cwd.as_deref() {
-                self.share_trust(&to, cwd);
+                self.trust_folder(&to, cwd);
             }
             self.unhook_calls(tab);
             let mut argv = vec!["claude".to_string()];
@@ -1147,9 +1151,7 @@ impl Core {
                 pane.cwd = Some(folder);
             }
             if let Some(cwd) = pane.cwd.as_deref() {
-                if let Err(e) = crate::install::carry_trust(&from, &to, cwd) {
-                    crate::log::note(&format!("could not carry the folder trust over: {e}"));
-                }
+                self.trust_folder(&to, cwd);
             }
             if let Some(t) = started {
                 if let Err(e) = crate::install::claim_session(&to, t, &session) {

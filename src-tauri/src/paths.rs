@@ -70,6 +70,11 @@ pub fn state_dir() -> PathBuf {
     data_dir().join(format!("state{}", suffix()))
 }
 
+/// The settings with which an Antigravity the user typed trusts its folder for one session.
+pub fn trust_file(pane: &str) -> PathBuf {
+    state_dir().join("start").join(format!("{pane}.trust.json"))
+}
+
 pub fn bus_dir() -> PathBuf {
     data_dir().join(format!("bus{}", suffix()))
 }
@@ -116,6 +121,15 @@ pub fn pull_request_secs() -> f64 {
         .filter(|_| cfg!(debug_assertions))
         .and_then(|v| v.parse().ok())
         .unwrap_or(10.0)
+}
+
+/// Seconds without a sign of a new agent after which its start counts as hanging.
+pub fn start_secs() -> f64 {
+    std::env::var("SHELLRUNNER_START_SECS")
+        .ok()
+        .filter(|_| cfg!(debug_assertions))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(45.0)
 }
 
 /// Seconds without anything to do after which a background process ends itself.

@@ -134,7 +134,8 @@ impl Core {
     /// found counts, so that printed text cannot pass for an agent.
     pub(super) fn follow_reports(&mut self, tab: &str, pane: &mut PaneState, now: f64) {
         let kind = pane.kind.clone();
-        if !bus::no_hooks(kind.as_deref()) || pane.status == "ended" {
+        let found = !matches!(pane.status.as_str(), "ended" | super::starts::STARTING);
+        if !bus::no_hooks(kind.as_deref()) || !found {
             return;
         }
         let Some(term) = self.terms.get(tab) else {

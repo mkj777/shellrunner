@@ -360,6 +360,15 @@ Add-Content (Join-Path $PSScriptRoot 'calls.jsonl') ($call | ConvertTo-Json -Com
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $esc = [char]27
 $rule = [string][char]0x2500 * 40
+if (Test-Path (Join-Path $PSScriptRoot 'asks')) {
+  Write-Host "Do you trust this folder?$esc]7501;state=blocked:kind=permission:id=trust:app=$kind$esc\"
+  $null = [Console]::ReadLine()
+  Write-Host -NoNewline "$esc]7501;state=clear:id=trust:app=$kind$esc\"
+}
+if ("$($rest[-1])" -like '*It stands in the file*') {
+  Write-Host -NoNewline "$esc]7501;state=working:app=$kind$esc\"
+  Start-Sleep -Seconds 1
+}
 while ($true) {
   Write-Host -NoNewline "$esc]7501;state=idle:app=$kind$esc\$esc[2J$esc[H$rule`r`n$([char]0x203a) $esc[9;1H$rule$esc[2;3H"
   $line = [Console]::ReadLine()
@@ -533,6 +542,12 @@ if ($i -ge 0) {
   'before the edit' | Set-Content (Join-Path $history 'checkpoint')
 }
 Add-Content $log (@{ args = @($args); config = "$env:CLAUDE_CONFIG_DIR"; cwd = (Get-Location).Path; pane = $env:SHELLRUNNER_PANE } | ConvertTo-Json -Compress)
+$slow = Join-Path $config 'fake-claude-slow'
+if (Test-Path $slow) { Start-Sleep -Seconds ([int](Get-Content $slow -Raw)) }
+if (Test-Path (Join-Path $config 'fake-claude-asks')) {
+  Write-Host " Trust this folder?`n $([char]0x276F) No, exit`n   Yes, I trust this folder"
+  while ([Console]::ReadKey($true).KeyChar -ne [char]13) {}
+}
 $context = hook 'SessionStart' @{ source = $(if ($i -ge 0) { 'resume' } else { 'startup' }) }
 if ($context) { Add-Content ($log + '.context') $context }
 Write-Host "FAKE CLAUDE READY $sid"

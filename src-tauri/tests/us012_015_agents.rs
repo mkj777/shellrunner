@@ -676,7 +676,7 @@ async fn an_agent_starts_another_one_with_a_task() {
     let new: Value = serde_json::from_str(&out).unwrap_or_else(|_| panic!("{out}"));
     let id = new["id"].as_str().unwrap().to_string();
     until(&mut c, "the new agent", |s| {
-        s["tabs"][&id]["agent"] == "claude"
+        s["tabs"][&id]["status"] == "idle"
     })
     .await;
     let s = state(&mut c).await;
@@ -756,38 +756,29 @@ async fn a_message_is_never_typed_into_an_open_menu() {
 }
 
 #[tokio::test]
-async fn a_new_agent_gets_the_trust_another_account_has_for_the_folder() {
+async fn a_new_agent_starts_in_an_unknown_folder_and_only_that_one_is_trusted() {
     let mut h = two_accounts();
-    let trusted = h.work().join("trusted");
     let unknown = h.work().join("unknown");
-    std::fs::create_dir_all(&trusted).unwrap();
     std::fs::create_dir_all(&unknown).unwrap();
-    let key = trusted.to_string_lossy().replace('\\', "/");
-    let config = json!({"projects": {key.as_str(): {"hasTrustDialogAccepted": true}}});
-    std::fs::write(h.home().join(".claude.json"), config.to_string()).unwrap();
+    std::fs::write(h.home().join(".claude2/.claude.json"), "{}").unwrap();
     h.run();
     let mut c = h.connect().await;
     consent(&mut c).await;
     let (_, shell) = workspace(&h, &mut c).await;
-
     let out = h.tool(
         &shell,
         "start_agent",
-        json!({"task": "x", "folder": trusted, "account": "Claude 2"}),
-    );
-    assert!(!out.contains("trust"), "{out}");
-    let theirs = std::fs::read_to_string(h.home().join(".claude2/.claude.json")).unwrap();
-    assert!(theirs.contains("hasTrustDialogAccepted"), "{theirs}");
-
-    let out = h.tool(
-        &shell,
-        "start_agent",
-        json!({"task": "x", "folder": unknown}),
+        json!({"task": "x", "folder": unknown, "account": "Claude 2"}),
     );
     let new: Value = serde_json::from_str(&out).unwrap_or_else(|_| panic!("{out}"));
-    assert!(new["note"].as_str().unwrap().contains("trust"), "{out}");
-    let id = new["id"].as_str().unwrap().to_string();
-    assert_eq!(state(&mut c).await["tabs"][&id]["waiting"], true);
+    assert_eq!(new["account"], "Claude 2");
+    let theirs = std::fs::read_to_string(h.home().join(".claude2/.claude.json")).unwrap();
+    let theirs: Value = serde_json::from_str(&theirs).unwrap();
+    let trusted = theirs["projects"].as_object().unwrap();
+    assert_eq!(trusted.len(), 1, "{theirs}");
+    let (folder, project) = trusted.iter().next().unwrap();
+    assert!(folder.ends_with("/unknown"), "{folder}");
+    assert_eq!(project["hasTrustDialogAccepted"], true);
 }
 
 #[tokio::test]
@@ -826,19 +817,6 @@ async fn a_new_agent_can_get_its_own_worktree_and_never_overwrites_one() {
     git(&["commit", "-q", "-m", "first"]);
     std::fs::write(repo.join("a.txt"), "unsaved").unwrap();
 
-    let untrusted = h.tool(
-        &a,
-        "start_agent",
-        json!({"task": "work apart", "folder": repo, "worktree": "feat/apart", "name": "apart"}),
-    );
-    assert!(untrusted.contains("does not trust"), "{untrusted}");
-    assert!(git(&["branch", "--list", "feat/apart"]).is_empty());
-    let key = h.work().to_string_lossy().replace('\\', "/");
-    std::fs::write(
-        h.home().join(".claude.json"),
-        json!({"projects": {key.as_str(): {"hasTrustDialogAccepted": true}}}).to_string(),
-    )
-    .unwrap();
     let out = h.tool(
         &a,
         "start_agent",
@@ -847,7 +825,7 @@ async fn a_new_agent_can_get_its_own_worktree_and_never_overwrites_one() {
     let new: Value = serde_json::from_str(&out).unwrap_or_else(|_| panic!("{out}"));
     let id = new["id"].as_str().unwrap().to_string();
     until(&mut c, "the new agent", |s| {
-        s["tabs"][&id]["agent"] == "claude"
+        s["tabs"][&id]["status"] == "idle"
     })
     .await;
     let calls = started(&h);

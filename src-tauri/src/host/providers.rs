@@ -1,7 +1,7 @@
 //! Starting Codex and Antigravity agents: what is checked before one is started, and the options
 //! it gets. What it may do is up to the user's own config of the two.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde_json::Value;
 
@@ -15,7 +15,7 @@ use crate::held::{antigravity, codex, Hold};
 pub(super) const IN_FILE: &str = "It stands in the file";
 
 /// The file with the task (`md`) or the settings (`json`) of the agent of a terminal.
-fn start_file(tab: &str, end: &str) -> PathBuf {
+pub(super) fn start_file(tab: &str, end: &str) -> PathBuf {
     crate::paths::state_dir()
         .join("start")
         .join(format!("{tab}.{end}"))
@@ -26,6 +26,7 @@ pub(super) fn forget(tab: &str) {
     for end in ["md", "json"] {
         let _ = std::fs::remove_file(start_file(tab, end));
     }
+    let _ = std::fs::remove_file(crate::paths::trust_file(tab));
 }
 
 /// The provider a request names; Claude unless it names one.
@@ -209,11 +210,6 @@ impl Core {
         if let Some(unknown) = mcp.iter().find(|m| !servers.contains(m)) {
             return Err(format!("{name} has no MCP server {unknown:?} on {here}."));
         }
-        if !word("worktree").is_empty() && !self.trusts_repo(kind, &account, folder) {
-            return Err(format!(
-                "{name} does not trust {folder:?} yet, so no worktree is made there: open {name} in it once and accept the trust question."
-            ));
-        }
         let other = Other {
             model,
             effort,
@@ -239,23 +235,24 @@ impl Core {
         }
     }
 
-    /// Whether the agent starts in `folder` without asking whether to trust it.
-    pub(super) fn trusts(&self, kind: &str, account: &str, folder: &str) -> bool {
-        let home = self.home_of_account(account);
-        match kind {
-            "codex" => codex::trusts(&home, folder),
-            _ => antigravity::trusts(&home, folder),
+    /// The options with which a session trusts the folder it starts in.
+    fn trust_options(&self, tab: &str, kind: &str, account: &str, folder: &str) -> Vec<String> {
+        if !self.settings.consented || folder.is_empty() {
+            return Vec::new();
         }
-    }
-
-    /// Whether it trusts the repository `folder` is in, and so a new worktree of it.
-    fn trusts_repo(&self, kind: &str, account: &str, folder: &str) -> bool {
-        let main = crate::repo::main_checkout(Path::new(folder));
-        main.is_some_and(|main| self.trusts(kind, account, &main.to_string_lossy()))
+        let home = self.home_of_account(account);
+        let options = match kind {
+            "codex" => codex::trust(&home, folder),
+            _ => antigravity::trust(&home, folder, &crate::paths::trust_file(tab)),
+        };
+        options.unwrap_or_else(|e| {
+            crate::log::note(&format!("could not trust the folder of an agent: {e}"));
+            Vec::new()
+        })
     }
 
     /// The options of a Codex or Antigravity agent that somebody else than the user started: its
-    /// model, effort and MCP servers. The user's own session has none.
+    /// model, effort and MCP servers. The user's own session only gets the trust in its folder.
     pub(super) fn start_args(
         &self,
         tab: &str,
@@ -265,7 +262,7 @@ impl Core {
         folder: &str,
     ) -> Result<Vec<String>, String> {
         if !was_handed_out(pane) {
-            return Ok(Vec::new());
+            return Ok(self.trust_options(tab, kind, account, folder));
         }
         let home = self.home_of_account(account);
         let chosen = |value: &Option<String>| {
@@ -275,7 +272,11 @@ impl Core {
         let (model, effort) = (chosen(&pane.model), chosen(&pane.effort));
         let hold = self.hold(&pane.mcp, pane.profile.as_deref() != Some("full"));
         let mut args = match kind {
-            "codex" => codex::args(&home, folder, &hold)?,
+            "codex" => {
+                let mut args = codex::args(&home, folder, &hold)?;
+                args.extend(self.trust_options(tab, kind, account, folder));
+                args
+            }
             _ => {
                 let file = start_file(tab, "json");
                 bus::write_json(&file, &antigravity::session(&home, folder, &hold)?)

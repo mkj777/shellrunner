@@ -66,6 +66,10 @@ pub struct PaneState {
     pub task: Option<String>,
     /// Whether that task is a helper's part of a task of another computer.
     pub helper: bool,
+    /// When this agent was started on what it was handed; none once it has begun.
+    pub launched: Option<f64>,
+    /// What keeps it from beginning, once its start hangs.
+    pub hangs: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
@@ -219,7 +223,9 @@ impl Bus {
                 let _ = self.save_pane(&gone);
                 continue;
             }
-            let alive = st.as_ref().is_some_and(|p| p.status != "ended");
+            let alive = st
+                .as_ref()
+                .is_some_and(|p| !matches!(p.status.as_str(), "ended" | "starting"));
             let known = st
                 .as_ref()
                 .and_then(|p| p.kind.clone())
