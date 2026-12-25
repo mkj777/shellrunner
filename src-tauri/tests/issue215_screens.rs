@@ -107,7 +107,7 @@ Set-Content -LiteralPath $out $text
 "#;
 
 #[tokio::test]
-async fn no_program_in_a_terminal_and_no_phone_gets_the_screens() {
+async fn no_program_in_a_terminal_gets_the_screens() {
     let mut hosts = computers(2, |h| {
         h.claude_account(".claude");
         h.set_env("SHELLRUNNER_SCREENS", "fake");

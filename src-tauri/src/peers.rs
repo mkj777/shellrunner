@@ -360,3 +360,19 @@ async fn feed(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_older_version_there_is_told_from_a_broken_connection() {
+        let kind = |error: &str| match trouble(error) {
+            Frame::Json(v) => v["data"]["kind"].as_str().unwrap_or("").to_string(),
+            _ => String::new(),
+        };
+        assert_eq!(kind(crate::host::UNKNOWN_THERE), "old");
+        assert_eq!(kind("Not reachable"), "lost");
+        assert_eq!(kind("This device is not paired"), "failed");
+    }
+}
