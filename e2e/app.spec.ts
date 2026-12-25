@@ -946,6 +946,34 @@ test("the computer that shows the code says who connected and can use that one t
   await expect(page.locator("[data-ws]", { hasText: "came to me" })).toBeVisible();
 });
 
+test("the screens of another computer show live in a window of their own until it is closed", async () => {
+  other = new Computer();
+  await other.start();
+  await other.call("computer.rename", { name: "Studio" });
+  const { code } = await app.call<{ code: string }>("group.invite");
+  await other.call("group.join", { code });
+  const page = app.page;
+  const close = dialog().getByRole("button", { name: "Close", exact: true }).first();
+  await close.click({ timeout: 5_000 }).catch(() => {});
+  await page.locator("[data-peer]", { hasText: "Studio" }).getByRole("button", { name: "Show its screens" }).click();
+  await expect(dialog()).toContainText("Show the screens of Studio?");
+  expect(other.log()).not.toContain("shows its screens");
+  await dialog().getByRole("button", { name: "Show video feed" }).click();
+
+  const feed = () => app.web("http://localhost:1430/screens.html");
+  await expect(() => void feed()).toPass();
+  const screens = feed().getByRole("img");
+  await expect(screens).toHaveCount(2);
+  const color = () => screens.first().evaluate((c) => (c as HTMLCanvasElement).getContext("2d")!.getImageData(10, 10, 1, 1).data.join());
+  const first = await color();
+  await expect.poll(color).not.toBe(first);
+  const second = await color();
+  await expect.poll(color).not.toBe(second);
+
+  app.closeTitled("Screens of Studio");
+  await expect.poll(() => other!.log(), { timeout: 20_000 }).toContain("shows its screens no more");
+});
+
 test("everything comes back after the session host restarts", async () => {
   const before = await app.state();
   const names = before.workspaces.filter((w: any) => !w.id.startsWith("@")).map((w: any) => w.name);
