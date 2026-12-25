@@ -14,6 +14,7 @@ import {
   ownWorkspaces,
   request,
   reveal,
+  showScreens,
   startRename,
 } from "../../app/commands";
 import { app, changed, keepPlace, useApp } from "../../app/store";
@@ -425,7 +426,10 @@ function PeerHeader({ peer, workspaces }: { peer: Peer; workspaces: Workspace[] 
       <div data-peer={peer.id} data-online={peer.online || undefined} data-status={status} className="border-t border-line">
         <ComputerRow id={peer.id} name={peer.name} online={peer.online} workspaces={workspaces}>
           {peer.online ? (
-            <IconButton label="New workspace there" icon={Plus} size="xs" tip={false} onClick={() => newWorkspaceOn(peer.id)} />
+            <>
+              {peer.windows && <IconButton label="Show its screens" icon={Monitor} size="xs" tip={false} onClick={() => showScreens(peer)} />}
+              <IconButton label="New workspace there" icon={Plus} size="xs" tip={false} onClick={() => newWorkspaceOn(peer.id)} />
+            </>
           ) : (
             <span className="font-mono text-micro text-ink-faint">offline</span>
           )}

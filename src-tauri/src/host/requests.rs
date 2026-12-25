@@ -105,6 +105,9 @@ impl Core {
             let refused = "Only the user does this, in shellrunner's window or on their phone.";
             return self.answer(client, message, Err(refused.into()));
         }
+        if method.starts_with("screens.") {
+            return self.screens(client, message);
+        }
         if !remote {
             if method == "group.leave" {
                 return self.leave_group(client, message);

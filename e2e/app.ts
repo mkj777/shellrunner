@@ -292,6 +292,22 @@ $sizes | ConvertTo-Json -Compress`;
     return JSON.parse(execFileSync("powershell", ["-NoProfile", "-EncodedCommand", encoded], { stdio: ["ignore", "pipe", "inherit"] }).toString());
   }
 
+  /** Closes another window of the app as its close button does. */
+  closeTitled(title: string) {
+    const script = `
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class C {
+  [DllImport("user32", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(IntPtr c, string title);
+  [DllImport("user32")] public static extern bool PostMessage(IntPtr h, uint message, IntPtr w, IntPtr l);
+}
+'@
+$h = [C]::FindWindow([IntPtr]::Zero, '${title}')
+if ($h -eq [IntPtr]::Zero) { exit 1 }
+[void][C]::PostMessage($h, 16, [IntPtr]::Zero, [IntPtr]::Zero)`;
+    execFileSync("powershell", ["-NoProfile", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")]);
+  }
+
   /** Ends the window process, as closing or killing it would. */
   async closeWindow() {
     const ended = !this.process || this.process.exitCode !== null || this.process.signalCode !== null;
@@ -367,6 +383,7 @@ export class Computer {
       SHELLRUNNER_PEERS: HOME,
       SHELLRUNNER_USAGE_URL: "http://127.0.0.1:9/usage",
       SHELLRUNNER_TRUST_WINDOW: "1",
+      SHELLRUNNER_SCREENS: "fake",
     });
     const endpoint = execFileSync(EXE, ["endpoint"], { env }).toString().trim();
     this.process = spawn(EXE, ["host"], { env, stdio: "ignore" });
@@ -376,6 +393,17 @@ export class Computer {
 
   call<T = any>(method: string, params: object = {}): Promise<T> {
     return this.line!.call(method, params);
+  }
+
+  /** What its session host noted. */
+  log(): string {
+    const data = join(this.root, "data");
+    const files = readdirSync(data).filter((name) => name.startsWith("logs"));
+    return files
+      .map((name) => join(data, name, "host.log"))
+      .filter(existsSync)
+      .map((file) => readFileSync(file, "utf8"))
+      .join("\n");
   }
 
   async stop() {
