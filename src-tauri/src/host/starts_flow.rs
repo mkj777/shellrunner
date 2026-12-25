@@ -131,6 +131,16 @@ fn an_agent_has_begun_with_its_first_hook_before_the_host_noted_it() {
 }
 
 #[test]
+fn a_task_that_was_read_at_the_start_wakes_nobody_again() {
+    let mut s = started("claude");
+    let event = json!({"type": "message", "from": "lead", "text": "Paint it blue."});
+    s.core.deliver_or_hold(TAB, event);
+    s.hook("idle");
+    s.core.deliver_held();
+    assert!(s.core.is_resting(TAB), "it may be closed at once");
+}
+
+#[test]
 fn a_question_codex_reports_counts_soon_and_goes_with_its_first_turn() {
     let mut s = started("codex");
     s.report("blocked:kind=permission:id=startup/trust");

@@ -632,7 +632,7 @@ impl Core {
         let account = ev["fromAccount"].as_str().unwrap_or("");
         let name = self.sender_name(from, account, ev["fromName"].as_str());
         let kind = ev["kind"].as_str().unwrap_or("claude");
-        if kind == "claude" && self.post_messages(tab) {
+        if kind == "claude" && (!self.bus.has_messages(tab) || self.post_messages(tab)) {
             return;
         }
         let now = bus::now();

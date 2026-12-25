@@ -273,7 +273,8 @@ async fn a_sleeping_agent_stays_asleep_and_wakes_on_the_named_account() {
         let args = json!({"agent": tab, "action": action, "account": "Claude 2"});
         from_desktop(&h, "control_agent", args).0
     };
-    assert!(control("sleep").contains("sleeps"));
+    let said = control("sleep");
+    assert!(said.contains("sleeps"), "{said}");
     let said = control("switch");
     assert!(said.contains("wakes on Claude 2"), "{said}");
     let s = until(&mut c, "the account", |s| {
