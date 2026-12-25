@@ -408,7 +408,7 @@ pub(super) fn method_for(plain: &'static str, params: &Value) -> Result<&'static
 }
 
 /// What a computer answers to a method its version does not know.
-pub(super) const UNKNOWN_THERE: &str = "Only the computer itself may do this";
+pub(crate) const UNKNOWN_THERE: &str = "Only the computer itself may do this";
 
 pub(super) fn too_old(error: String, params: &Value) -> String {
     if error.contains(UNKNOWN_THERE) && !matches!(provider(params), Ok("claude")) {

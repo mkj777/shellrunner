@@ -6,5 +6,5 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   clearScreen: false,
   server: { port: 1430, strictPort: true, watch: { ignored: ["**/src-tauri/**"] } },
-  build: { target: "es2022", outDir: "dist", emptyOutDir: true },
+  build: { target: "es2022", outDir: "dist", emptyOutDir: true, rollupOptions: { input: ["index.html", "screens.html"] } },
 });

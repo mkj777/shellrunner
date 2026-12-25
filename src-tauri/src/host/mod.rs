@@ -10,6 +10,7 @@ mod close;
 #[cfg(test)]
 mod codex_flow;
 mod desktop;
+mod feed;
 mod github;
 mod group;
 mod guide;
@@ -24,6 +25,7 @@ mod pull_requests;
 mod reconnect;
 pub(crate) use others::valid_model;
 pub(crate) use peers::system_name;
+pub(crate) use providers::UNKNOWN_THERE;
 mod remote;
 mod reports;
 mod requests;
@@ -98,6 +100,8 @@ struct Client {
     chat: Option<Watched>,
     /// Whether a local connection is shellrunner's own window, once asked.
     app: Option<bool>,
+    /// The screens it watches. Such a connection gets nothing else.
+    feed: Option<feed::Feed>,
 }
 
 /// The conversation a client reads and what it last got of it.
@@ -803,7 +807,7 @@ impl Core {
             let to: Vec<&Client> = self
                 .clients
                 .values()
-                .filter(|c| c.greeted && c.remote == remote)
+                .filter(|c| c.greeted && c.remote == remote && c.feed.is_none())
                 .collect();
             if to.is_empty() {
                 continue;
@@ -819,7 +823,8 @@ impl Core {
     /// An event for every connected window and phone.
     fn event(&self, name: &str, data: Value) {
         let frame = Frame::Json(json!({"event": name, "data": data}));
-        for c in self.clients.values().filter(|c| c.greeted) {
+        let to = |c: &&Client| c.greeted && c.feed.is_none();
+        for c in self.clients.values().filter(to) {
             let _ = c.out.send(frame.clone());
         }
     }
@@ -1268,6 +1273,7 @@ impl Core {
                         focus: None,
                         chat: None,
                         app: None,
+                        feed: None,
                     },
                 );
             }

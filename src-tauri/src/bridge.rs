@@ -11,7 +11,7 @@ use crate::proto::{open_endpoint, read_frame, write_frame, Frame, Stream};
 #[derive(Default)]
 pub struct Link(Mutex<Option<(UnboundedSender<Frame>, JoinHandle<()>)>>);
 
-async fn open() -> Result<Box<dyn Stream>, String> {
+pub async fn open() -> Result<Box<dyn Stream>, String> {
     let endpoint = crate::paths::endpoint();
     if let Ok(stream) = open_endpoint(&endpoint).await {
         return Ok(stream);
@@ -63,7 +63,7 @@ pub fn host_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
-fn for_window(frame: Frame) -> InvokeResponseBody {
+pub fn for_window(frame: Frame) -> InvokeResponseBody {
     match frame {
         Frame::Json(v) => InvokeResponseBody::Json(v.to_string()),
         output => InvokeResponseBody::Raw(output.encode().split_off(1)),

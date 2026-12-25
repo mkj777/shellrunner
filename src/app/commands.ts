@@ -1,7 +1,8 @@
+import { invoke } from "@tauri-apps/api/core";
 import { open as pickPath } from "@tauri-apps/plugin-dialog";
 import { closingWith, desktopSession, underDesktop } from "../domain/families";
 import { focusedPane, panes, placeOf } from "../domain/layout";
-import type { Pane, Workspace } from "../domain/types";
+import type { Pane, Peer, Workspace } from "../domain/types";
 import { call } from "../infra/host";
 import { savePreferences, type Preferences } from "../infra/preferences";
 import { app, ask, askClose, changed, closeMenu, keepPlace, openDialog, showError } from "./store";
@@ -115,6 +116,12 @@ export const newWorkspaceOn = async (peer: string) => {
   fold(peer, false);
   reveal(await request("workspace.create", { peer, top: true }));
 };
+
+/** Asks, then opens the window with the live screens of another computer. */
+export async function showScreens({ id, name }: Peer) {
+  const text = `A live video feed of everything on the screens of ${name} opens in a window of its own. You only watch, mouse and keyboard stay here.`;
+  if (await ask(`Show the screens of ${name}?`, text, "Show video feed")) invoke("screens_open", { id, name }).catch((e) => showError(String(e)));
+}
 
 export async function pickFolder() {
   const dir = await pickPath({ directory: true, multiple: false, title: "Folder for the workspace" });

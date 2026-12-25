@@ -274,3 +274,89 @@ pub fn spawn(
     });
     (Handle { tx }, task)
 }
+
+/// Why a feed is not there, in the words the window knows, with what the other computer said.
+fn trouble(error: &str) -> Frame {
+    let old = [
+        crate::host::UNKNOWN_THERE,
+        "Update shellrunner there",
+        "speak different versions",
+    ];
+    let lost = ["Not reachable", "The connection was closed", "No answer"];
+    let kind = if old.iter().any(|o| error.contains(o)) {
+        "old"
+    } else if lost.contains(&error) {
+        "lost"
+    } else {
+        "failed"
+    };
+    Frame::Json(json!({"event": "trouble", "data": {"kind": kind, "text": error}}))
+}
+
+/// Brings the screens of another computer here, over a connection of its own so that no terminal
+/// waits for a picture. Goes on by itself after a break, until another viewer takes the feed.
+pub async fn watch(
+    address: String,
+    login: Login,
+    mut shown: mpsc::UnboundedReceiver<Value>,
+    on: impl Fn(Frame) + Send + Sync + 'static,
+) {
+    while let Err(why) = feed(&address, &login, &mut shown, &on).await {
+        on(trouble(&why));
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+}
+
+async fn feed(
+    address: &str,
+    login: &Login,
+    shown: &mut mpsc::UnboundedReceiver<Value>,
+    on: &(impl Fn(Frame) + Send + Sync),
+) -> Result<(), String> {
+    let mut socket = open(address).await?;
+    login.log_in(&mut socket).await?;
+    let lost = || "Not reachable".to_string();
+    let asked = message(2, "screens.watch", json!({}));
+    socket.send(asked).await.map_err(|_| lost())?;
+    answer_to(&mut socket, 2).await?;
+    while shown.try_recv().is_ok() {}
+    let mut beat = tokio::time::interval(Duration::from_secs(1));
+    loop {
+        tokio::select! {
+            incoming = socket.next() => {
+                let Some(Ok(incoming)) = incoming else { return Err(lost()) };
+                match incoming {
+                    Message::Text(text) => {
+                        let v: Value = serde_json::from_str(text.as_str()).unwrap_or_default();
+                        if v["event"] != "screens" && v["event"] != "trouble" {
+                            continue;
+                        }
+                        let taken = v["data"]["kind"] == "taken";
+                        on(Frame::Json(v));
+                        if taken {
+                            return Ok(());
+                        }
+                    }
+                    Message::Binary(body) => {
+                        let mut frame = vec![1u8];
+                        frame.extend_from_slice(&body);
+                        if let Some(picture) = Frame::decode(&frame) {
+                            on(picture);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            params = shown.recv() => {
+                let Some(params) = params else { return Ok(()) };
+                socket.send(message(3, "screens.next", params)).await.map_err(|_| lost())?;
+            }
+            _ = beat.tick() => {
+                if socket.get_ref().at.elapsed() > SILENCE {
+                    return Err(lost());
+                }
+                socket.send(Message::Ping(Default::default())).await.map_err(|_| lost())?;
+            }
+        }
+    }
+}

@@ -37,6 +37,8 @@ mod pty;
 mod recent;
 mod repo;
 mod screen;
+#[cfg(windows)]
+mod screens;
 mod settings;
 mod shells;
 mod sleep;
@@ -45,6 +47,7 @@ pub mod sync;
 mod term;
 #[cfg(windows)]
 mod tray;
+mod viewer;
 #[cfg(target_os = "macos")]
 mod window;
 mod worktree;
@@ -85,6 +88,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(bridge::Link::default())
+        .manage(viewer::Feeds::default())
         .invoke_handler(tauri::generate_handler![
             bridge::host_connect,
             bridge::host_send,
@@ -102,6 +106,9 @@ pub fn run() {
             browser::browser_close_all,
             sleep::sleep_disabled,
             sleep::set_sleep_disabled,
+            viewer::screens_open,
+            viewer::screens_connect,
+            viewer::screens_next,
         ]);
     let hidden = std::env::args().any(|a| a == "--hidden");
     let builder = builder.setup(move |app| {
@@ -128,6 +135,9 @@ pub fn run() {
         .menu(window::menu)
         .on_menu_event(|app, event| window::on_menu(app, event.id().as_ref()))
         .on_window_event(|window, event| {
+            if window.label() != "main" {
+                return;
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = tauri::Manager::app_handle(window).hide();
