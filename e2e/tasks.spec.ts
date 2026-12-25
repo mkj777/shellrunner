@@ -19,10 +19,10 @@ const agent = (id: string, starter: string | null) => ({
   starter,
 });
 
-/** `lead` started `one` and `three`, which has no pull request; the Claude desktop app started `two`, whose task has a question. */
+/** `lead` started `one` and `three`, which has no pull request, and `one` started `deep` after that; `lead` and `three` have none, `solo` works on its own; the Claude desktop app started `two`, whose task has a question. */
 const layout = () => {
-  const requests: Record<string, object> = { one: { number: 7, url: `${app.url}/page/7`, draft: false }, two: { number: 8, url: `${app.url}/page/8`, draft: true } };
-  const workspaces = [agent("two", "claude-desktop"), agent("lead", null), agent("one", "plead"), agent("three", "plead")];
+  const requests: Record<string, object> = { one: { number: 7, url: `${app.url}/page/7`, draft: false }, two: { number: 8, url: `${app.url}/page/8`, draft: true }, deep: { number: 9, url: `${app.url}/page/9`, draft: true }, solo: { number: 10, url: `${app.url}/page/10`, draft: true } };
+  const workspaces = [agent("two", "claude-desktop"), agent("lead", null), agent("one", "plead"), agent("three", "plead"), agent("deep", "pone"), agent("solo", null)];
   const tabs = Object.fromEntries(workspaces.map((w) => [`p${w.id}`, { kind: "term", cwd: app.work, pull_request: requests[w.id] ?? null }]));
   return { workspaces, detached: [], tabs, starters_recalled: true, next: 9, run: "e2e" };
 };
@@ -56,7 +56,8 @@ test("the first start ends with one welcome screen that says what to say to Clau
 
 test("agents stand under the session or the desktop app that started them, and there is no task list", async () => {
   await expect(page().locator("[data-task-list]")).toHaveCount(0);
-  await expect(page().getByRole("group", { name: "Started by Agent lead" }).locator("[data-ws]")).toHaveText([/Agent one/, /Agent three/]);
+  await expect(page().getByRole("group", { name: "Started by Agent lead" }).locator("[data-ws]")).toHaveText([/Agent one/, /Agent deep/, /Agent three/]);
+  await expect(page().getByRole("group", { name: "Started by Agent one" }).locator("[data-ws]")).toHaveText([/Agent deep/]);
   await expect(desktop()).toContainText("Desktop Session");
   await expect(desktop().locator("[data-ws]")).toHaveCount(1);
   await expect(desktop().locator("[data-ws]")).toHaveAttribute("data-ws", "two");
@@ -93,6 +94,27 @@ test("an agent without a pull request has a sign in its place, and its name stan
   expect(await left("two")).toBe(await left("one"));
 });
 
+test("what a subagent started stands further in, with its pull request", async () => {
+  const left = async (id: string, part: string) => (await row(id).locator(part).boundingBox())!.x;
+  for (const part of ["[data-pull-request]", "[data-ws-name]"]) expect(await left("deep", part)).toBeGreaterThan(await left("one", part));
+});
+
+test("a workspace that works on a pull request itself shows it left of its repository line", async () => {
+  const sign = row("solo").getByRole("button", { name: "Pull request #10, draft" });
+  await expect(sign).toHaveText("#10");
+  const [at, name, line] = (await Promise.all([sign, row("solo").locator("[data-ws-name]"), row("solo").locator("[data-repo], [data-no-repo]")].map((l) => l.boundingBox()))).map((b) => b!);
+  expect(at.y).toBeGreaterThan(name.y + name.height / 2);
+  expect(at.x + at.width).toBeLessThanOrEqual(line.x);
+  await row("lead").click();
+  await sign.click();
+  await expect(row("lead")).toHaveAttribute("data-active", "true");
+});
+
+test("the line of a computer says which system it runs", async () => {
+  const mark = page().locator("[data-own-computer]").getByRole("img", { name: process.platform === "darwin" ? "macOS" : "Windows" });
+  await expect(mark).toBeVisible();
+});
+
 test("a click on the desktop session folds its agents and keeps the number of open questions", async () => {
   const head = desktop().getByRole("button", { name: /Desktop Session/ });
   await head.click();
@@ -122,7 +144,7 @@ test("a session closes with its agents, and the question says how many go along"
     await row("lead").getByRole("button", { name: "Close" }).click();
   };
   await close();
-  await expect(dialog()).toContainText("2 subagents");
+  await expect(dialog()).toContainText("3 subagents");
   await expect(dialog()).toContainText("1 still working");
   await dialog().getByRole("button", { name: "Cancel" }).click();
   await expect(dialog()).toHaveCount(0);
@@ -132,5 +154,6 @@ test("a session closes with its agents, and the question says how many go along"
   await expect(row("lead")).toHaveCount(0);
   await expect(row("one")).toHaveCount(0);
   await expect(row("three")).toHaveCount(0);
-  await expect(page().locator("[data-ws]")).toHaveCount(1);
+  await expect(row("deep")).toHaveCount(0);
+  await expect(page().locator("[data-ws]")).toHaveCount(2);
 });

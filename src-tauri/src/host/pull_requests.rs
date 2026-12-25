@@ -7,11 +7,13 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
-use super::github::{self, Branch, Quota, Stand, Trouble};
+use super::github::{self, Branch, Lists, Quota, Stand, Trouble};
+use super::own_work::{Found, Own};
 use super::tasks::{text, Outcome, Task, DONE, TITLE};
 use super::{Core, Msg};
 use crate::bus;
 use crate::model::PullRequest;
+use crate::worked::Head;
 
 /// Seconds an agent that handed in is idle before it sleeps, so that no message on its way is lost.
 pub(super) const RESTED: f64 = 10.0;
@@ -71,6 +73,7 @@ struct Waiting {
 /// What a round of questions came to.
 struct Round {
     answers: Vec<(Waiting, Stand)>,
+    own: Vec<Found>,
     quota: Option<Quota>,
     /// Why there is no answer at all.
     trouble: Option<Trouble>,
@@ -88,7 +91,8 @@ impl Waiting {
         if let Some(current) = current {
             self.branch = current;
         }
-        (super::rights::project_of(&self.repo), self.branch.clone())
+        let branch = Head::Branch(self.branch.clone());
+        (super::rights::project_of(&self.repo), branch)
     }
 
     /// What became of its pull requests in `list`.
@@ -137,7 +141,7 @@ impl Waiting {
 
 /// Asks about all agents at once. A project that is not on github.com has to be asked about branch
 /// by branch, so that is done only if `all` is set and for agents that rest or have a pull request.
-fn ask(waiting: Vec<Waiting>, all: bool, keep: f64) -> Round {
+fn ask(waiting: Vec<Waiting>, mut own: Vec<Own>, all: bool, keep: f64) -> Round {
     let mut together = Vec::new();
     let mut alone = Vec::new();
     for mut w in waiting {
@@ -150,10 +154,13 @@ fn ask(waiting: Vec<Waiting>, all: bool, keep: f64) -> Round {
     }
     let mut round = Round {
         answers: Vec::new(),
+        own: Vec::new(),
         quota: None,
         trouble: None,
     };
-    let branches: BTreeSet<Branch> = together.iter().map(|(_, place)| place.clone()).collect();
+    let mut branches: BTreeSet<Branch> = together.iter().map(|(_, place)| place.clone()).collect();
+    branches.extend(own.iter_mut().flat_map(Own::look));
+    let mut found = Some(Lists::new());
     if !branches.is_empty() {
         let branches: Vec<Branch> = branches.into_iter().collect();
         match github::pull_requests_of(&branches) {
@@ -165,14 +172,20 @@ fn ask(waiting: Vec<Waiting>, all: bool, keep: f64) -> Round {
                         round.answers.push((w, stand));
                     }
                 }
+                found = Some(lists);
             }
-            Err(trouble) => round.trouble = Some(trouble),
+            Err(trouble) => {
+                round.trouble = Some(trouble);
+                found = None;
+            }
         }
     }
-    for (mut w, (project, branch)) in alone {
+    let own = own.into_iter().map(|o| o.found(found.as_ref()));
+    round.own = own.collect();
+    for (mut w, (project, _)) in alone {
         let here = Path::new(&w.worktree).is_dir();
         let folder = if here { &w.worktree } else { &w.repo };
-        if let Ok(list) = github::pull_requests(&project, folder, &branch) {
+        if let Ok(list) = github::pull_requests(&project, folder, &w.branch) {
             let stand = w.judge(list, keep);
             round.answers.push((w, stand));
         }
@@ -212,8 +225,10 @@ impl Core {
         let every = crate::paths::pull_request_secs();
         self.watch.at = now + every;
         let waiting = self.waiting();
+        let own = self.own_work();
         let all = now >= self.watch.seldom_at;
-        if waiting.is_empty() || !all && !waiting.iter().any(|w| w.soon) {
+        let soon = waiting.iter().any(|w| w.soon) || own.iter().any(|o| o.soon);
+        if waiting.is_empty() && own.is_empty() || !all && !soon {
             return;
         }
         if all {
@@ -222,7 +237,7 @@ impl Core {
         self.watch.asking = true;
         let tx = self.tx.clone();
         self.runtime.spawn_blocking(move || {
-            let round = ask(waiting, all, every * SELDOM);
+            let round = ask(waiting, own, all, every * SELDOM);
             let _ = tx.send(Msg::Run(Box::new(move |core| {
                 core.pull_requests_stand(round, now)
             })));
@@ -259,6 +274,7 @@ impl Core {
                 None => self.agent_stands(&waiting, stand),
             }
         }
+        self.note_own_work(round.own);
         let tabs = &self.layout.tabs;
         self.watch.covered.retain(|tab, _| tabs.contains_key(tab));
     }
@@ -309,7 +325,7 @@ impl Core {
 
     /// Whether the pull request of the agent in `tab` may look different any moment: it is open, or
     /// the agent works or just did and may have opened one.
-    fn may_change_soon(&self, tab: &str) -> bool {
+    pub(super) fn may_change_soon(&self, tab: &str) -> bool {
         let open = self.shown(tab).is_some_and(|pr| pr.over.is_none());
         let works = self.terms.get(tab).is_some_and(|t| t.busy())
             || self.bus.pane(tab).is_some_and(|p| p.status == "working");
@@ -425,10 +441,11 @@ impl Core {
         has_agent && !self.is_pinned(tab) && idle && self.may_close(tab)
     }
 
-    /// Whether the pull request of the agent in `tab` is merged.
+    /// Whether the pull request that ends the agent in `tab` is merged.
     fn is_merged(&self, tab: &str) -> bool {
         let pr = self.shown(tab);
         pr.is_some_and(|pr| pr.over.as_deref() == Some("merged"))
+            && self.goes_with_its_pull_request(tab)
     }
 
     /// Whether the user keeps the workspace of `tab` by pinning it.
@@ -484,7 +501,11 @@ impl Core {
     pub(super) fn watch_stays(&mut self) {
         let over =
             |t: &crate::model::Tab| t.pull_request.as_ref().is_some_and(|p| p.over.is_some());
-        let tabs = self.layout.tabs.iter().filter(|(_, t)| over(t));
+        let tabs = self
+            .layout
+            .tabs
+            .iter()
+            .filter(|(tab, t)| over(t) && self.goes_with_its_pull_request(tab));
         let stays: HashMap<String, &'static str> = tabs
             .filter_map(|(tab, _)| Some((tab.clone(), self.why_it_stays(tab)?)))
             .collect();
@@ -611,6 +632,7 @@ mod tests {
             let waiting = self.core.waiting().into_iter();
             let round = Round {
                 answers: waiting.map(|w| (w, stand.clone())).collect(),
+                own: Vec::new(),
                 quota: None,
                 trouble: None,
             };

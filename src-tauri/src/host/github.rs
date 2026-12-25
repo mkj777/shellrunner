@@ -6,6 +6,7 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::model::PullRequest;
+use crate::worked::Head;
 
 const ANSWERS_WITHIN: Duration = Duration::from_secs(30);
 /// How many branches go into one question; GitHub counts up to that many as a single point.
@@ -120,10 +121,10 @@ pub(super) fn repository(project: &str) -> Option<(&str, &str)> {
         .filter(|(owner, name)| valid(owner) && valid(name))
 }
 
-/// A branch by the `owner/repo` it is in.
-pub(super) type Branch = (String, String);
+/// A branch or the number of a pull request, by the `owner/repo` it is in.
+pub(super) type Branch = (String, Head);
 /// The pull requests of each branch.
-type Lists = HashMap<Branch, Vec<Value>>;
+pub(super) type Lists = HashMap<Branch, Vec<Value>>;
 
 /// What is left of the questions GitHub answers in an hour, to shellrunner and all agents together.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -137,11 +138,14 @@ pub(super) struct Quota {
 /// One question about the pull requests of all `branches`, each with the number of its place.
 fn question(branches: &[Branch]) -> String {
     let mut projects: Vec<(&str, Vec<String>)> = Vec::new();
-    for (i, (project, branch)) in branches.iter().enumerate() {
-        let part = format!(
-            "b{i}:pullRequests(headRefName:{},first:20,orderBy:{{field:CREATED_AT,direction:DESC}}){{nodes{{...p}}}}",
-            json!(branch)
-        );
+    for (i, (project, head)) in branches.iter().enumerate() {
+        let part = match head {
+            Head::Branch(branch) => format!(
+                "b{i}:pullRequests(headRefName:{},first:20,orderBy:{{field:CREATED_AT,direction:DESC}}){{nodes{{...p}}}}",
+                json!(branch)
+            ),
+            Head::Number(number) => format!("b{i}:pullRequest(number:{number}){{...p}}"),
+        };
         match projects.iter_mut().find(|(known, _)| known == project) {
             Some((_, parts)) => parts.push(part),
             None => projects.push((project, vec![part])),
@@ -154,7 +158,7 @@ fn question(branches: &[Branch]) -> String {
             let (owner, name) = repository(project)?;
             let parts = parts.join(" ");
             Some(format!(
-                "r{i}:repository(owner:{},name:{}){{{parts}}}",
+                "r{i}:repository(owner:{},name:{}){{defaultBranchRef{{name}} {parts}}}",
                 json!(owner),
                 json!(name)
             ))
@@ -166,14 +170,24 @@ fn question(branches: &[Branch]) -> String {
 }
 
 /// The pull requests by branch in an answer to `question`. A repository GitHub does not show to
-/// this user has none in it.
+/// this user has none in it. The default branch counts as none: nobody works on a pull request
+/// there.
 fn answered(answer: &Value, branches: &[Branch]) -> Lists {
     let repositories = answer["data"].as_object();
     let lists = branches.iter().enumerate().filter_map(|(i, branch)| {
         let key = format!("b{i}");
-        let mut of = repositories?.values().filter_map(|r| r.get(&key));
-        let nodes = of.next()?["nodes"].as_array()?;
-        Some((branch.clone(), own(nodes.clone())))
+        let mut of = repositories?.values().filter(|r| r.get(&key).is_some());
+        let repository = of.next()?;
+        let default = repository["defaultBranchRef"]["name"].as_str();
+        let list = match (&repository[&key], &branch.1) {
+            (_, Head::Branch(name)) if default == Some(name) => Vec::new(),
+            (Value::Null, Head::Number(_)) => Vec::new(),
+            (found, _) => match found["nodes"].as_array() {
+                Some(nodes) => own(nodes.clone()),
+                None => vec![found.get("number").map(|_| found.clone())?],
+            },
+        };
+        Some((branch.clone(), list))
     });
     lists.collect()
 }
@@ -270,7 +284,7 @@ pub(super) fn pull_requests(
     Ok(own(list))
 }
 
-fn stand_of(list: &[Value]) -> Stand {
+pub(super) fn stand_of(list: &[Value]) -> Stand {
     let named = |pr: &Value| json!({"number": pr["number"], "url": pr["url"]});
     let with = |state: &str| list.iter().find(|pr| pr["state"] == state);
     if let Some(pr) = with("OPEN") {
@@ -358,23 +372,27 @@ mod tests {
 
     #[test]
     fn all_branches_are_asked_about_in_one_question() {
-        let of = |project: &str, branch: &str| (project.to_string(), branch.to_string());
+        let of = |project: &str, branch: &str| (project.to_string(), Head::Branch(branch.into()));
         let branches = [
             of("o/one", "a"),
             of("o/two", "say \"hi\""),
             of("o/one", "c"),
             of("o/hidden", "d"),
+            ("o/one".to_string(), Head::Number(9)),
+            of("o/one", "main"),
         ];
         let asked = question(&branches);
         assert_eq!(asked.matches(":repository(").count(), 3);
-        assert_eq!(asked.matches(":pullRequests(").count(), 4);
+        assert_eq!(asked.matches(":pullRequests(").count(), 5);
         assert!(asked.contains(r#"b1:pullRequests(headRefName:"say \"hi\"","#));
+        assert!(asked.contains("b4:pullRequest(number:9){"));
         assert!(!asked.contains('\n'));
 
         let pr = |n: u32, fork: bool| json!({"number": n, "isCrossRepository": fork});
         let answer = json!({"data": {
             "rateLimit": {"limit": 5000, "remaining": 4000, "resetAt": "1970-01-01T00:01:00Z"},
-            "r0": {"b0": {"nodes": [pr(1, true), pr(2, false)]}, "b2": {"nodes": []}},
+            "r0": {"defaultBranchRef": {"name": "main"}, "b0": {"nodes": [pr(1, true), pr(2, false)]},
+                "b2": {"nodes": []}, "b4": pr(9, true), "b5": {"nodes": [pr(8, false)]}},
             "r1": {"b1": {"nodes": [pr(3, false)]}},
             "r2": null,
         }, "errors": [{"type": "NOT_FOUND"}]});
@@ -383,6 +401,8 @@ mod tests {
         assert_eq!(found[&branches[1]], [pr(3, false)]);
         assert!(found[&branches[2]].is_empty());
         assert!(!found.contains_key(&branches[3]));
+        assert_eq!(found[&branches[4]], [pr(9, true)]);
+        assert!(found[&branches[5]].is_empty(), "the default branch");
         let quota = quota_of(&answer).unwrap();
         assert_eq!(
             (quota.left, quota.limit, quota.resets),
