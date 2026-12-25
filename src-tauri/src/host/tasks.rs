@@ -16,7 +16,7 @@ use crate::model::DESKTOP;
 const KEPT: usize = 200;
 pub(super) const TITLE: usize = 40;
 const SENTENCES: usize = 5;
-/// Comes before the account in the answer to `start_task`, if one was named.
+/// Comes before the account in the answer to `start_task`.
 pub(super) const ON_ACCOUNT: &str = " with the account ";
 
 pub(super) const WORKING: &str = "working";
@@ -41,7 +41,7 @@ const REMIND: &str = "Your turn ended, but your task is still open. Hand it in n
 pub struct Question {
     pub text: String,
     pub options: Vec<String>,
-    /// `question` from `ask_user`, or `no result`.
+    /// `question` from `ask_user`, `no result`, or `start` for an agent that does not begin.
     pub kind: String,
 }
 
@@ -100,7 +100,7 @@ pub struct Task {
     pub additions: Vec<String>,
     /// The agent's conversation, to resume it once its terminal is closed.
     pub conversation: Option<crate::model::Agent>,
-    /// The account named for its agent, and once its terminal is closed the one it ran on.
+    /// The account its agent starts on, and once its terminal is closed the one it ran on.
     pub account: String,
     /// Whether the terminal of its agent was closed for good.
     pub closed: bool,
@@ -560,7 +560,7 @@ impl Core {
         if task.branch.is_none() {
             return self.launch_task(&id, Some((client, request)));
         }
-        let said = self.sentence(&task, false);
+        let said = self.sentence(&task);
         self.answer(client, request, Ok(json!(said)));
         self.launch_task(&id, None);
     }
@@ -620,7 +620,7 @@ impl Core {
         self.tasks.next += 1;
         let id = format!("T{}", self.tasks.next);
         let now = bus::now();
-        let task = Task {
+        let mut task = Task {
             id: id.clone(),
             branch: (args["worktree"] != false).then(|| branch_of(&title, &id)),
             title,
@@ -644,7 +644,8 @@ impl Core {
             ..Task::default()
         };
         let (params, message) = self.start_params(&task);
-        self.plan_start(&params, message)?;
+        // What was picked now is kept, so that the answer names the account it starts on.
+        task.account = self.plan_start(&params, message)?.account;
         self.tasks.list.push(task);
         self.save_tasks();
         Ok(id)
@@ -725,8 +726,7 @@ impl Core {
             }
         }
         if let Some((client, request)) = reply {
-            let trust = task.note.as_deref().is_some_and(|n| n.contains("trust"));
-            let said = self.sentence(&task, trust);
+            let said = self.sentence(&task);
             self.answer(client, request, Ok(json!(said)));
         }
     }
@@ -750,7 +750,7 @@ impl Core {
     }
 
     /// The answer to `start_task`: one sentence that reads well aloud.
-    fn sentence(&self, t: &Task, trust: bool) -> String {
+    fn sentence(&self, t: &Task) -> String {
         let mut said = format!(
             "The task \"{}\" is starting in {} on {}",
             t.title,
@@ -763,12 +763,6 @@ impl Core {
                 self.settings.name_of(&t.account)
             ));
         }
-        if trust {
-            let name = super::agents::agent_name(&t.provider);
-            said.push_str(&format!(
-                ", once you confirm in its terminal that {name} may trust the folder"
-            ));
-        }
         said.push('.');
         said
     }
@@ -777,6 +771,13 @@ impl Core {
     pub(super) fn task_rules(&self, id: &str) -> String {
         let task = self.tasks.list.iter().find(|t| t.id == id);
         rules(task.unwrap_or(&Task::default()))
+    }
+
+    /// The account a task runs on, as the user calls it: that of its agent, which may have moved.
+    pub(super) fn account_of_task(&self, t: &Task) -> Option<String> {
+        let tab = t.agent.as_ref().and_then(|tab| self.layout.tabs.get(tab));
+        let account = tab.map_or(&t.account, |tab| &tab.account);
+        (!account.is_empty()).then(|| self.settings.name_of(account))
     }
 
     /// The list for sessions, open tasks first.
@@ -808,6 +809,7 @@ impl Core {
                     "pull_request": t.pull_request, "by": t.by,
                     "provider": if t.provider.is_empty() { "claude" } else { &t.provider },
                     "model": t.model,
+                    "account": self.account_of_task(t),
                     "effort": t.effort, "follows": t.follows, "note": t.note, "error": t.error,
                     "agent": t.agent, "closed": t.closed, "branch": t.branch,
                     "worktree": t.worktree, "skills": t.skills, "mcp": t.mcp,

@@ -36,7 +36,7 @@ impl Sign {
 /// status changed; `boxed` says whether the input box shows, which a question covers.
 fn corrected(status: &str, sign: Sign, still: f64, boxed: bool) -> Option<&'static str> {
     match (sign, status) {
-        (Sign::Works, "idle") if still >= BEGAN => Some("working"),
+        (Sign::Works, "idle" | "starting") if still >= BEGAN => Some("working"),
         (Sign::Works, "asking") if still >= BEGAN && boxed => Some("working"),
         (Sign::Rests, "working") if still >= ENDED && boxed => Some("idle"),
         _ => None,
@@ -55,7 +55,7 @@ impl Core {
         let left = term
             .shell_at
             .is_some_and(|at| at > pane.at && now - at >= LEFT);
-        let runs = !matches!(pane.status.as_str(), "" | "ended" | "asleep");
+        let runs = !matches!(pane.status.as_str(), "" | "ended" | "asleep" | "starting");
         let status = if left && runs && term.handover.is_none() {
             "ended"
         } else {

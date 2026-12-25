@@ -22,20 +22,31 @@ impl Hold<'_> {
 }
 
 /// The folders from `folder` up to the root of its repository, or only itself outside of one.
-fn project_folders(folder: &str) -> Vec<&Path> {
+pub(crate) fn project_folders(folder: &str) -> Vec<&Path> {
     let folder = Path::new(folder);
     let depth = folder.ancestors().position(|dir| dir.join(".git").exists());
     folder.ancestors().take(depth.unwrap_or(0) + 1).collect()
 }
 
 /// The folder with its long name and without detours, as the CLIs write it.
-fn real(folder: &str) -> Option<String> {
+pub(crate) fn real(folder: &str) -> Option<String> {
     let real = std::fs::canonicalize(folder).ok()?;
     let real = real.to_string_lossy().into_owned();
     Some(match real.strip_prefix(r"\\?\UNC\") {
         Some(share) => format!(r"\\{share}"),
         None => real.trim_start_matches(r"\\?\").to_string(),
     })
+}
+
+/// The names under which a CLI may look for `folder`: as given and as it really is. They compare
+/// the text, and git writes the folders of Windows with slashes.
+fn own_names(folder: &str) -> Vec<String> {
+    let given = match cfg!(windows) {
+        true => folder.replace('/', "\\"),
+        false => folder.to_string(),
+    };
+    let real = real(folder).filter(|real| *real != given);
+    std::iter::once(given).chain(real).collect()
 }
 
 /// Whether both name one folder, which Windows may also know by a short name.
@@ -52,9 +63,9 @@ fn listing(names: &[&str]) -> String {
 }
 
 pub mod codex {
-    use super::{listing, project_folders, same, Hold};
+    use super::{listing, own_names, project_folders, same, Hold};
     use crate::codex_config::read;
-    use serde_json::Value;
+    use serde_json::{json, Value};
     use std::path::Path;
 
     const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -77,10 +88,9 @@ pub mod codex {
         Ok(out)
     }
 
-    /// Whether Codex starts in `folder` without asking: it trusts the folder, its repository or
-    /// the main checkout of its worktree.
-    pub fn trusts(home: &Path, folder: &str) -> bool {
-        let config = read(&home.join("config.toml")).unwrap_or_default();
+    /// What the user's config says about `folder`: `trusted` or `untrusted` from the folder itself,
+    /// its repository or the main checkout of its worktree, whichever comes first.
+    fn level(config: &Value, folder: &str) -> Option<String> {
         let level = |dir: &str| {
             let projects = config["projects"].as_object()?;
             let (_, project) = projects.iter().find(|(path, _)| same(path, dir))?;
@@ -93,7 +103,46 @@ pub mod codex {
         std::iter::once(folder.to_string())
             .chain(repo)
             .find_map(|dir| level(&dir))
-            == Some("trusted")
+            .map(str::to_owned)
+    }
+
+    /// The options with which one session trusts `folder`; none where the user's config already
+    /// says whether it does. A name that no option can carry is entered in the config instead.
+    pub fn trust(home: &Path, folder: &str) -> Result<Vec<String>, String> {
+        let file = home.join("config.toml");
+        let config = read(&file).ok_or("Codex's config.toml cannot be read.")?;
+        if level(&config, folder).is_some() {
+            return Ok(Vec::new());
+        }
+        let names = own_names(folder);
+        if names.iter().any(|name| name.contains(['\'', '\n'])) {
+            if !crate::paths::is_dev_on_real_accounts() {
+                enter(&file, &names[0])?;
+            }
+            return Ok(Vec::new());
+        }
+        // Without double quotes, which do not reach a program from every PowerShell.
+        let trusted = |name: &String| format!("'{name}'={{trust_level='trusted'}}");
+        let trusted: Vec<String> = names.iter().map(trusted).collect();
+        let value = format!("projects={{{}}}", trusted.join(","));
+        Ok(vec!["-c".into(), value])
+    }
+
+    fn enter(file: &Path, folder: &str) -> Result<(), String> {
+        let said = |e: std::io::Error| e.to_string();
+        let file = match file.is_symlink() {
+            true => std::fs::canonicalize(file).map_err(said)?,
+            false => file.to_path_buf(),
+        };
+        let old = std::fs::read_to_string(&file).unwrap_or_default();
+        let trusted = json!({"trust_level": "trusted"});
+        let new = crate::codex_config::with(&old, "projects", folder, Some(&trusted))?;
+        let tmp = file.with_extension(format!("shellrunner-{}.tmp", crate::bus::unique()));
+        crate::install::write_like(&tmp, &file, new.as_bytes()).map_err(said)?;
+        std::fs::rename(&tmp, &file).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            said(e)
+        })
     }
 
     /// Refuses a model or an effort that the account's list of models does not have.
@@ -144,14 +193,14 @@ pub mod codex {
     }
 
     /// The options of a session: a process of its own and the MCP servers it gets. Sandbox,
-    /// network and approvals stay as the user's config has them.
+    /// network and approvals stay as the user's config has them, its trust comes from `trust`.
     pub fn args(home: &Path, folder: &str, hold: &Hold) -> Result<Vec<String>, String> {
         // One process of its own, so that shellrunner's tools know their terminal.
         let mut args = vec!["--no-daemon".to_string()];
         let mut set = |key: &str, value: &str| args.extend(["-c".into(), format!("{key}={value}")]);
         let servers = servers(home, folder)?;
-        let trusted = trusts(home, folder);
         let user = read(&home.join("config.toml")).unwrap_or_default();
+        let trusted = level(&user, folder).as_deref() != Some("untrusted");
         for server in servers.iter().filter(|s| hold.is_off(s)) {
             let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
             if !server.chars().all(plain) {
@@ -188,7 +237,7 @@ pub mod codex {
 }
 
 pub mod antigravity {
-    use super::{listing, project_folders, real, same, Hold};
+    use super::{listing, own_names, project_folders, Hold};
     use serde_json::{json, Value};
     use std::path::{Path, PathBuf};
     use std::process::Stdio;
@@ -254,13 +303,23 @@ pub mod antigravity {
         list.map(str::to_owned).collect()
     }
 
-    /// Whether the user trusts `folder` or the main checkout of the worktree it is.
-    pub fn trusts(home: &Path, folder: &str) -> bool {
-        let list = trusted(&settings(home).unwrap_or_default());
-        let has = |dir: &str| list.iter().any(|path| same(path, dir));
-        let worktree = Path::new(folder).join(".git").is_file();
-        let main = crate::repo::main_checkout(Path::new(folder)).filter(|_| worktree);
-        has(folder) || main.is_some_and(|main| has(&main.to_string_lossy()))
+    /// The folders a session in `folder` trusts: the user's own and this one.
+    fn trusting(user: &Value, folder: &str) -> Vec<String> {
+        let mut trusted = trusted(user);
+        for own in own_names(folder) {
+            if !trusted.contains(&own) {
+                trusted.push(own);
+            }
+        }
+        trusted
+    }
+
+    /// The options with which a session of the user trusts `folder`, written to `file`.
+    pub fn trust(home: &Path, folder: &str, file: &Path) -> Result<Vec<String>, String> {
+        let trusted = json!({"trustedWorkspaces": trusting(&settings(home)?, folder)});
+        crate::bus::write_json(file, &trusted).map_err(|e| e.to_string())?;
+        let file = file.to_string_lossy().into_owned();
+        Ok(vec!["--settings".into(), file])
     }
 
     pub fn check_effort(model: &str, effort: &str) -> Result<(), String> {
@@ -389,21 +448,8 @@ pub mod antigravity {
         if hold.tools_allowed {
             allow.push(json!("mcp(shellrunner/*)"));
         }
-        let mut trusted = trusted(&user);
-        // `agy` compares the text, and git writes the folders of Windows with slashes.
-        let own = match cfg!(windows) {
-            true => folder.replace('/', "\\"),
-            false => folder.to_string(),
-        };
-        if trusts(home, folder) {
-            for own in [Some(own), real(folder)].into_iter().flatten() {
-                if !trusted.contains(&own) {
-                    trusted.push(own);
-                }
-            }
-        }
         Ok(json!({
-            "trustedWorkspaces": trusted,
+            "trustedWorkspaces": trusting(&user, folder),
             "permissions": {"allow": allow, "ask": rules("ask"), "deny": deny},
         }))
     }
@@ -412,7 +458,7 @@ pub mod antigravity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{json, Value};
     use std::path::PathBuf;
 
     struct Dir(PathBuf);
@@ -421,6 +467,7 @@ mod tests {
         fn new() -> Dir {
             let dir = std::env::temp_dir().join(format!("sr-held-{}", crate::bus::unique()));
             std::fs::create_dir_all(dir.join("home")).unwrap();
+            let dir = PathBuf::from(real(&dir.to_string_lossy()).unwrap());
             // A repository with one worktree beside it, as git writes them.
             std::fs::create_dir_all(dir.join("shop/.git/worktrees/wt")).unwrap();
             std::fs::create_dir_all(dir.join("shop-wt")).unwrap();
@@ -487,7 +534,6 @@ mod tests {
         for part in [
             "--no-daemon",
             "mcp_servers.mail.enabled=false",
-            "mcp_servers.repo.command=\"off\"",
             "mcp_servers.repo.enabled=false",
             "--disable apps --disable plugins",
         ] {
@@ -557,26 +603,94 @@ mod tests {
         assert!(antigravity::session(&d.home(), &wt, &hold(&[], true, false)).is_err());
     }
 
+    fn entry(folder: &str, level: &str) -> String {
+        format!("[projects.'{folder}']\ntrust_level = \"{level}\"\n")
+    }
+
     #[test]
-    fn trust_reaches_a_worktree_of_the_repository_but_no_folder_that_poses_as_one() {
+    fn codex_trusts_the_folder_for_the_session_unless_the_user_said_what_counts_there() {
         let d = Dir::new();
-        let list = json!({"trustedWorkspaces": [d.path("shop")]});
-        d.write("home/antigravity-cli/settings.json", &list.to_string());
-        let config = format!(
-            "[projects.'{}']\ntrust_level = \"trusted\"\n",
-            d.path("shop")
-        );
-        d.write("home/config.toml", &config);
-        for (folder, trusted) in [
-            ("shop", true),
-            ("shop-wt", true),
-            ("fake/../shop-wt", true),
-            ("fake", false),
-        ] {
-            let folder = d.path(folder);
-            assert_eq!(antigravity::trusts(&d.home(), &folder), trusted, "{folder}");
-            assert_eq!(codex::trusts(&d.home(), &folder), trusted, "{folder}");
+        let options = |sub: &str| codex::trust(&d.home(), &d.path(sub)).unwrap();
+        let session = |sub: &str| {
+            let one = format!("projects={{'{}'={{trust_level='trusted'}}}}", d.path(sub));
+            vec!["-c".to_string(), one]
+        };
+        for sub in ["shop", "shop-wt", "fake"] {
+            assert_eq!(options(sub), session(sub), "{sub}");
+            if cfg!(windows) {
+                let slashes = d.path(sub).replace('\\', "/");
+                let given = codex::trust(&d.home(), &slashes).unwrap();
+                assert_eq!(given, session(sub), "as git writes it");
+            }
         }
+        assert!(!d.home().join("config.toml").exists());
+
+        d.write("home/config.toml", &entry(&d.path(""), "trusted"));
+        assert_eq!(options("shop"), session("shop"), "no folder above counts");
+        for level in ["trusted", "untrusted"] {
+            let config = entry(&d.path("shop"), level);
+            d.write("home/config.toml", &config);
+            for sub in ["shop", "shop-wt", "fake/../shop-wt"] {
+                assert!(options(sub).is_empty(), "{level} {sub}");
+            }
+            assert_eq!(options("fake"), session("fake"), "it only poses as one");
+            let kept = std::fs::read_to_string(d.home().join("config.toml")).unwrap();
+            assert_eq!(kept, config);
+        }
+        d.write("home/config.toml", "not = = toml");
+        assert!(codex::trust(&d.home(), &d.path("shop")).is_err());
+    }
+
+    #[test]
+    fn an_untrusted_repository_keeps_its_own_servers_from_codex() {
+        let d = Dir::new();
+        let repo = "[mcp_servers.repo]\ncommand = 'x'\n";
+        d.write("shop/.codex/config.toml", repo);
+        let args = || {
+            let args = codex::args(&d.home(), &d.path("shop"), &hold(&[], true, false));
+            args.unwrap().join(" ")
+        };
+        assert!(!args().contains("mcp_servers.repo.command"), "{}", args());
+        d.write("home/config.toml", &entry(&d.path("shop"), "untrusted"));
+        assert!(args().contains("mcp_servers.repo.command=\"off\""));
+        assert!(args().contains("mcp_servers.repo.enabled=false"));
+    }
+
+    #[test]
+    fn a_name_no_option_can_carry_is_entered_in_codex_config_beside_the_rest() {
+        let d = Dir::new();
+        crate::paths::TEST_ROOT.set(Some(d.0.clone()));
+        let before = "# mine\nmodel = \"gpt-6-luna\"\n";
+        d.write("home/config.toml", before);
+        d.write("it's/a.txt", "");
+        let done = codex::trust(&d.home(), &d.path("it's"));
+        crate::paths::TEST_ROOT.set(None);
+        assert_eq!(done, Ok(Vec::new()));
+        let now = std::fs::read_to_string(d.home().join("config.toml")).unwrap();
+        assert!(now.starts_with(before), "{now}");
+        let config = crate::codex_config::read(&d.home().join("config.toml")).unwrap();
+        let level = &config["projects"][d.path("it's").as_str()]["trust_level"];
+        assert_eq!(level, "trusted");
+    }
+
+    #[test]
+    fn antigravity_trusts_the_folder_for_the_session_beside_the_users_own() {
+        let d = Dir::new();
+        let user = json!({"trustedWorkspaces": ["/mine"], "model": "Gemini"}).to_string();
+        d.write("home/antigravity-cli/settings.json", &user);
+        let file = d.0.join("session.json");
+        let args = antigravity::trust(&d.home(), &d.path("shop-wt"), &file).unwrap();
+        assert_eq!(args, ["--settings".to_string(), d.path("session.json")]);
+        let session: Value = crate::bus::read_json(&file).unwrap();
+        let keys: Vec<&String> = session.as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["trustedWorkspaces"]);
+        let trusted = session["trustedWorkspaces"].as_array().unwrap();
+        assert!(trusted.contains(&json!("/mine")) && trusted.contains(&json!(d.path("shop-wt"))));
+        assert!(!trusted.contains(&json!(d.path("shop"))));
+        let kept = std::fs::read_to_string(d.home().join("antigravity-cli/settings.json"));
+        assert_eq!(kept.unwrap(), user);
+        d.write("home/antigravity-cli/settings.json", "{broken");
+        assert!(antigravity::trust(&d.home(), &d.path("shop"), &file).is_err());
     }
 
     #[test]

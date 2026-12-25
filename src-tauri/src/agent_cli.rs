@@ -16,6 +16,7 @@ pub fn run(args: &[String]) -> i32 {
             0
         }
         Some("gate") => 0,
+        Some("trust") => crate::trust::run(&args[1..]),
         Some("install") => {
             for line in crate::install::install(true) {
                 println!("{line}");
@@ -23,7 +24,7 @@ pub fn run(args: &[String]) -> i32 {
             0
         }
         _ => {
-            eprintln!("usage: shellrunner agent <hook|mcp|install>");
+            eprintln!("usage: shellrunner agent <hook|mcp|trust|install>");
             2
         }
     }
@@ -585,7 +586,7 @@ fn agent_tools() -> Value {
     json!([
         {
             "name": "list_agents",
-            "description": "Lists the agents running in shellrunner, in all workspaces and on the other computers of the user's group: you (this agent) and the others with id, computer, system (Windows or macOS), kind (claude, codex, antigravity or opencode), workspace and tab (as the user names them in shellrunner), project (git repository), folder, account, status (working, idle = finished and waiting for the next prompt, asking, limit), waiting_for (only with status asking: permission, question or unknown; reported by Claude Code, OpenCode, Codex and Antigravity), for_seconds (how long it has had this status) and the last prompt the user typed.",
+            "description": "Lists the agents running in shellrunner, in all workspaces and on the other computers of the user's group: you (this agent) and the others with id, computer, system (Windows or macOS), kind (claude, codex, antigravity or opencode), workspace and tab (as the user names them in shellrunner), project (git repository), folder, account, status (starting = not begun yet, working, idle = finished and waiting for the next prompt, asking, limit), waiting_for (only with status asking: permission, question or unknown, or a sentence for an agent whose start waits for the user in its terminal; reported by Claude Code, OpenCode, Codex and Antigravity), for_seconds (how long it has had this status) and the last prompt the user typed.",
             "inputSchema": {"type": "object", "properties": {}}
         },
         {
@@ -667,7 +668,7 @@ fn agent_tools() -> Value {
         },
         {
             "name": "control_agent",
-            "description": "Controls another agent, here or on another computer: action \"stop\" presses Escape in it to end its running turn (it keeps its session and waits for the next prompt); \"rename\" renames its workspace (or, with scope \"tab\", its tab) to name; \"set\" changes the model and/or effort of a running Claude session (typed as /model and /effort now if it is idle, otherwise when its turn ends) and keeps them across a takeover or resume; \"switch\" moves it to the named account at any time, also with room left on its own: a working agent ends its turn first, a sleeping one stays asleep and wakes there, a command it left running in the background ends, and conversation, folder, model and effort stay (where Codex or Antigravity is on either side, a new conversation takes over); a full or unknown account is refused and the agent stays where it is; it is not told to go on, so send it a message if it should; for yourself use hand_over; \"sleep\" ends its terminal to free memory but keeps the session, and a message, a click or remote access wakes it again; \"close\" ends its terminal and removes it from the sidebar; its folder, branch and uncommitted files are never touched and its conversation can be resumed. Sleep and close happen at once, without another question to the user, when the agent rests (idle or asleep, no unsent input, no waiting message) and is one you may close: an agent you started yourself; if the user opened your session, also any agent another session or the Claude desktop app started (started_by in list_agents); the Claude desktop app may close any. Switch follows the same rule about whose agent it is, also while it works. Sleep, close or switch an agent you did not start only when the user wants it. In every other case, such as a workspace of the user's own or one they pinned, closing a working agent or anything on another computer, the user is asked in shellrunner and nothing happens until they confirm.",
+            "description": "Controls another agent, here or on another computer: action \"stop\" presses Escape in it to end its running turn (it keeps its session and waits for the next prompt); \"rename\" renames its workspace (or, with scope \"tab\", its tab) to name; \"set\" changes the model and/or effort of a running Claude session (typed as /model and /effort now if it is idle, otherwise when its turn ends) and keeps them across a takeover or resume; \"switch\" moves it to the named account at any time, also with room left on its own: a working agent ends its turn first, a sleeping one stays asleep and wakes there, a command it left running in the background ends, and conversation, folder, model and effort stay (where Codex or Antigravity is on either side, a new conversation takes over); a full or unknown account is refused and the agent stays where it is; one that has not begun yet starts anew there with the same task in the same folder; it is not told to go on, so send it a message if it should; for yourself use hand_over; \"sleep\" ends its terminal to free memory but keeps the session, and a message, a click or remote access wakes it again; \"close\" ends its terminal and removes it from the sidebar; its folder, branch and uncommitted files are never touched and its conversation can be resumed. Sleep and close happen at once, without another question to the user, when the agent rests (idle or asleep, no unsent input, no waiting message) or has not begun yet, and is one you may close: an agent you started yourself; if the user opened your session, also any agent another session or the Claude desktop app started (started_by in list_agents); the Claude desktop app may close any. Switch follows the same rule about whose agent it is, also while it works. Sleep, close or switch an agent you did not start only when the user wants it. In every other case, such as a workspace of the user's own or one they pinned, closing a working agent or anything on another computer, the user is asked in shellrunner and nothing happens until they confirm.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1272,8 +1273,11 @@ pub(crate) fn describe(
         "project": a.cwd.as_deref().and_then(project),
         "folder": a.cwd.as_deref().map(tilde),
         "account": account,
-        "status": a.status,
-        "waiting_for": (a.status == "asking").then(|| a.asks.as_deref().unwrap_or("unknown")),
+        "status": if a.hangs.is_some() { "asking" } else { &a.status },
+        "waiting_for": match &a.hangs {
+            Some(why) => Some(why.as_str()),
+            None => (a.status == "asking").then(|| a.asks.as_deref().unwrap_or("unknown")),
+        },
         "for_seconds": a.since.map(|t| (now() - t).max(0.0) as u64),
         "last_prompt": a.last_prompt,
         "started_by": a.started_by,

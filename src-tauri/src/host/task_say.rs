@@ -52,9 +52,10 @@ impl Narrow {
 }
 
 /// One task as the sentences need it, without ids or folders but its own key.
-fn brief(t: &Task, now: f64) -> Value {
+fn brief(t: &Task, account: Option<String>, now: f64) -> Value {
     json!({"key": t.id, "title": t.title, "project": t.short_project(), "state": t.state,
-        "model": super::providers::worker(&t.provider, &t.model), "question": t.question, "result": t.result,
+        "model": super::providers::worker(&t.provider, &t.model), "account": account,
+        "question": t.question, "result": t.result,
         "link": t.pull_request.as_ref().and_then(|pr| pr["url"].as_str()), "note": t.note,
         "follows": t.follows, "started": t.agent.is_some(), "changed": t.changed,
         "minutes": ((now - t.at) / 60.0).max(0.0) as u64, "heard": t.told})
@@ -122,22 +123,38 @@ fn model(t: &Value) -> String {
         .unwrap_or_default()
 }
 
+/// The account it runs on; computers with an older version name none.
+fn on(t: &Value) -> String {
+    let account = t["account"].as_str();
+    account.map_or(String::new(), |name| {
+        format!("{}{name}", super::tasks::ON_ACCOUNT)
+    })
+}
+
+fn runs(t: &Value) -> String {
+    match on(t) {
+        none if none.is_empty() => none,
+        on => format!(" It runs{on}."),
+    }
+}
+
 /// One task in one or two sentences.
 fn line(t: &Value) -> String {
     let what = place(t);
     let note = ended(clip(t["note"].as_str().unwrap_or(""), 110));
     let said = match t["state"].as_str().unwrap_or("") {
-        NEEDS_YOU => format!("{what} needs you: {}", asked(t, 160)),
+        NEEDS_YOU => format!("{what} needs you: {}{}", asked(t, 160), runs(t)),
         DONE => {
             let summary = t["result"]["summary"].as_str().unwrap_or("");
             format!("{what} is done. {} {note}", ended(clip(summary, 220)))
         }
         STOPPED => format!("{what} was stopped. {note}"),
         CHECKING => format!("{what} waits for its checks and review."),
-        _ if t["started"] != true => format!("{what} is starting."),
+        _ if t["started"] != true => format!("{what} is starting{}.", on(t)),
         _ => format!(
-            "{what} is being worked on by {}, handed out {} minutes ago.",
+            "{what} is being worked on by {}{}, handed out {} minutes ago.",
             model(t),
+            on(t),
             t["minutes"]
         ),
     };
@@ -149,7 +166,7 @@ fn whole(t: &Value) -> String {
     let mut said = match t["state"].as_str().unwrap_or("") {
         DONE => format!("{} is done.", place(t)),
         STOPPED => format!("{} was stopped.", place(t)),
-        NEEDS_YOU => format!("{} needs you: {}", place(t), asked(t, 1_000)),
+        NEEDS_YOU => format!("{} needs you: {}{}", place(t), asked(t, 1_000), runs(t)),
         _ => line(t),
     };
     let mut add = |label: &str, text: &str| {
@@ -302,7 +319,12 @@ impl Core {
     fn say_tasks(&mut self, client: u64, request: Value, theirs: Vec<Value>) {
         let narrow = Narrow::of(&request["params"]);
         let now = bus::now();
-        let mut all: Vec<Value> = self.tasks.list.iter().map(|t| brief(t, now)).collect();
+        let mut all: Vec<Value> = self
+            .tasks
+            .list
+            .iter()
+            .map(|t| brief(t, self.account_of_task(t), now))
+            .collect();
         for mut t in theirs {
             let key = t["key"].as_str().unwrap_or("").to_string();
             t["heard"] = json!(self.tasks.told_elsewhere.contains(&key));
@@ -353,7 +375,7 @@ impl Core {
                 over += usize::from(!t.open());
                 t.open() || over <= 30
             })
-            .map(|t| brief(t, now))
+            .map(|t| brief(t, self.account_of_task(t), now))
             .collect();
         Ok(json!({"tasks": tasks}))
     }
