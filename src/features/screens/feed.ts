@@ -24,7 +24,7 @@ export function change(to: Partial<typeof feed>) {
   Object.assign(feed, to);
   version++;
   flushSync(() => listeners.forEach((l) => l()));
-  for (const [screen, epoch] of unseen) shown(screen, epoch);
+  lookAgain();
 }
 
 export function useFeed() {
@@ -46,9 +46,11 @@ function shown(screen: number, epoch: number) {
   invoke("screens_next", { screen, epoch }).catch(() => {});
 }
 
-document.addEventListener("visibilitychange", () => {
-  for (const [screen, epoch] of unseen) shown(screen, epoch);
-});
+/** Goes over a copy, as a screen that still nobody sees is noted again. */
+const lookAgain = () => [...unseen].forEach(([screen, epoch]) => shown(screen, epoch));
+
+document.addEventListener("visibilitychange", lookAgain);
+setInterval(lookAgain, 1000);
 
 async function draw(raw: ArrayBuffer | number[]) {
   const { screen, epoch, parts } = readPicture(raw);

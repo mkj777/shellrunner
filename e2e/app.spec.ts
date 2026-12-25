@@ -969,6 +969,13 @@ test("the screens of another computer show live in a window of their own until i
   await expect.poll(color).not.toBe(first);
   const second = await color();
   await expect.poll(color).not.toBe(second);
+  await feed().getByRole("button", { name: "Screen 2" }).click();
+  await expect(screens).toHaveCount(1);
+  await page.waitForTimeout(1_500);
+  await feed().getByRole("button", { name: "All screens" }).click();
+  await expect(screens).toHaveCount(2);
+  const third = await color();
+  await expect.poll(color).not.toBe(third);
 
   app.closeTitled("Screens of Studio");
   await expect.poll(() => other!.log(), { timeout: 20_000 }).toContain("shows its screens no more");
