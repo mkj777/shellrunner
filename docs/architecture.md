@@ -41,6 +41,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `host/peers.rs`, `peers.rs` | The link to each other computer of the group, their terminals in the window's state, forwarding. |
 | `host/sync.rs`, `sync.rs`, `inventory.rs`, `codex_config.rs` | Setup sync: when it runs, what is offered, comparing and writing; what stays and how an entry is shown. |
 | `proto.rs` | The protocol between host and clients; its version. |
+| `host/feed.rs`, `screens.rs`, `viewer.rs` | The screens of another computer: who may see them, the capture on the PC, the windows that show them. |
 | `bridge.rs` | The window's side: starts the host if needed and forwards messages and output on one channel, so their order holds. |
 | `spawn.rs` | Starts the host from its own copy, outside the window's process group and job. |
 | `autostart.rs` | Start at login: the `Run` registry key on Windows starts the whole app with `--hidden` (the path the app notes in `app-path.txt`), a LaunchAgent starts the host on macOS. |
@@ -75,8 +76,9 @@ React with Base UI and Tailwind, in layers that only depend downwards:
 | `infra/` | Host protocol, what the window stores itself, platform, migration of earlier state. |
 | `app/` | The window's state (`store.ts`), what the user can do (`commands.ts`), shortcuts, the host session, updates. |
 | `ui/` | The design system's components, see `design-system.md`. Knows no features. |
-| `features/` | `sidebar`, `window`, `workspaces`, `terminal`, `browser`, `settings`, `accounts`, `sync`, `devices`, `setup`. |
+| `features/` | `sidebar`, `window`, `workspaces`, `terminal`, `browser`, `settings`, `accounts`, `sync`, `devices`, `setup`, `screens`. |
 | `main.tsx`, `App.tsx` | Start, global keys and drops; the window's layout, dialogs and menu. |
+| `screens.html`, `screens.tsx` | The page of the window that shows another computer's screens. |
 
 The host's state is drawn from one small store; there is no state library. `TermView` (xterm.js) and
 `BrowserView` (placeholder under the native WebView) are plain DOM objects that React only places;
@@ -569,6 +571,28 @@ A terminal has one size. The client that last claimed it, by focusing or typing,
 layout change elsewhere does not resize it. Every attached client gets a `resized` event in order
 with the output, and those that only watch are redrawn once the size rests. Phones cannot resize.
 
+## Screens of another computer
+
+The button at a Windows PC in the sidebar asks and then opens a window `screens-<member id>` (`viewer.rs`).
+That window has its own connection to the host here, and the host opens a second WebSocket to the PC
+with the same login as the link (`peers::watch`), so no terminal waits behind a picture. `screens.watch`
+is taken here only from shellrunner's window (`decides`), and on the PC only from a computer of the
+group. A connection with a feed gets no state and no events.
+
+`screens.rs` runs in the PC's host, so the window there may be closed. It reads each screen through DXGI
+desktop duplication, which holds what the graphics card shows, games included, but not the mouse
+pointer. It compares a picture with the one sent before and sends one JPEG per changed band of rows
+(4:4:4, quality 90), at most 15 pictures per second. The next picture of a screen is taken only after the window has
+drawn the last one (`screens.next`), so at most one per screen is under way. Screens nobody looks at (another
+one is shown large, the window is minimized) are not asked for. A changed resolution, a game that goes full screen or a
+lost duplication opens all screens again under a new `epoch`.
+
+While a feed runs, the PC keeps its display on (`sleep::hold`). If it was off already, the pointer
+moves by one pixel and back, as only input turns it on. What prevents a picture comes as a `trouble` event:
+locked, a prompt for administrator rights, screens off, connection lost, older version. After all of them the
+feed goes on by itself. Windows lets a process open each screen once, so a second viewer ends the
+first, which then offers a button to take it back.
+
 ## Setup sync
 
 Only between the computers of a group; there is no switch for it besides syncing automatically,
@@ -781,4 +805,5 @@ on a PR with the label `full-ci`, from its next push or "ready for review" on, o
 ## Permissions
 
 `src-tauri/capabilities/default.json` applies only to the `main` WebView, and the commands that
-reach the session host check the WebView's label. Pages in browser panes have no access.
+reach the session host check the WebView's label. The `screens-…` windows have no capability at all: their three
+commands are the app's own and check the label too. Pages in browser panes have no access.

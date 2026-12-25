@@ -23,7 +23,6 @@ export function ScreensWindow() {
   const { name, screens, trouble, only } = useFeed();
   const [fit, setFit] = useState(false);
   const [ref, room] = useRoom();
-  useEffect(() => void connect(), []);
   useEffect(() => {
     document.title = `Screens of ${name}`;
   }, [name]);

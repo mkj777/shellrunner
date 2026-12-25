@@ -478,9 +478,6 @@ struct Screen {
     copy: Option<ID3D11Texture2D>,
     width: usize,
     height: usize,
-    opened: Instant,
-    /// Whether a picture came yet.
-    any: bool,
 }
 
 type Opened = (Value, Box<dyn Source>);
@@ -579,8 +576,6 @@ impl Screen {
             copy: None,
             width,
             height,
-            opened: Instant::now(),
-            any: false,
         };
         Ok((about, Box::new(screen)))
     }
@@ -594,7 +589,8 @@ impl Screen {
                 .AcquireNextFrame(LOOK.as_millis() as u32, &mut info, &mut resource)?
         };
         let copied = match resource {
-            Some(resource) if info.LastPresentTime != 0 || !self.any => {
+            // Without a time only the pointer moved, or it is the empty picture Windows starts with.
+            Some(resource) if info.LastPresentTime != 0 => {
                 self.copy(&resource.cast()?).map(|()| true)
             }
             _ => Ok(false),
@@ -642,16 +638,7 @@ impl Screen {
                 pitch * (self.height - 1) + self.width * 4,
             )
         };
-        // Right after opening, Windows may hand out an empty picture before the real one.
-        let empty = !self.any
-            && self.opened.elapsed() < Duration::from_secs(2)
-            && now.as_chunks::<4>().0.iter().all(|p| p[..3] == [0; 3]);
-        let parts = if empty {
-            Vec::new()
-        } else {
-            self.any = true;
-            update(sent, now, pitch, self.width, self.height)
-        };
+        let parts = update(sent, now, pitch, self.width, self.height);
         unsafe { self.context.Unmap(copy, 0) };
         Ok(parts)
     }
@@ -741,7 +728,7 @@ mod tests {
         });
         assert_eq!(parts, whole);
         assert!(update(&mut sent, &now, pitch, width, height).is_empty());
-        for x in [20, 291] {
+        for x in [20, 299] {
             now[150 * pitch + x * 4] = 9;
         }
         let part = Part {
@@ -751,7 +738,7 @@ mod tests {
             h: height - BAND,
         };
         assert_eq!(update(&mut sent, &now, pitch, width, height), [part]);
-        assert_eq!(sent[(150 * width + 291) * 4], 9);
+        assert_eq!(sent[(150 * width + 299) * 4], 9);
         assert!(update(&mut sent, &now, pitch, width, height).is_empty());
     }
 
