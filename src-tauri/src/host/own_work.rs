@@ -37,6 +37,10 @@ impl Own {
         self.session.read_on();
         let project = crate::worked::project_of(&self.folder);
         self.here = project.zip(crate::worked::branch_of(&self.folder).map(Head::Branch));
+        self.asked()
+    }
+
+    fn asked(&self) -> Vec<Branch> {
         let work = self.session.work.iter();
         work.map(|w| (w.project.clone(), w.head.clone()))
             .chain(self.here.clone())
@@ -45,12 +49,23 @@ impl Own {
     }
 
     pub(super) fn found(mut self, lists: Option<&HashMap<Branch, Vec<Value>>>) -> Found {
-        let shown = lists.map(|lists| self.choose(lists, bus::now()));
+        let shown = lists.and_then(|lists| self.answer(lists, bus::now()));
         Found {
             tab: self.tab,
             session: self.session,
             shown,
         }
+    }
+
+    /// `None` if nothing was found and GitHub left out some of what was asked.
+    fn answer(
+        &mut self,
+        lists: &HashMap<Branch, Vec<Value>>,
+        now: f64,
+    ) -> Option<Vec<(PullRequest, f64)>> {
+        let found = self.choose(lists, now);
+        let all = || self.asked().iter().all(|of| lists.contains_key(of));
+        (!found.is_empty() || all()).then_some(found)
     }
 
     fn choose(&mut self, lists: &HashMap<Branch, Vec<Value>>, now: f64) -> Vec<(PullRequest, f64)> {
@@ -251,5 +266,19 @@ mod tests {
         assert_eq!(numbers(&[], here(), &[]).0, [9]);
         assert_eq!(numbers(&[5], here(), &[pr(5, "OPEN", 0.0)]).0, [5, 9]);
         assert_eq!(numbers(&[5], here(), &[pr(5, "MERGED", 1.0)]).0, [9, 5]);
+    }
+
+    #[test]
+    fn a_branch_without_an_answer_is_not_one_without_a_pull_request() {
+        let mut own = Own {
+            tab: "t".into(),
+            soon: false,
+            session: Session::default(),
+            folder: String::new(),
+            here: Some(of(Head::Branch("here".into()))),
+        };
+        assert_eq!(own.answer(&HashMap::new(), NOW), None);
+        let none = HashMap::from([(of(Head::Branch("here".into())), Vec::new())]);
+        assert_eq!(own.answer(&none, NOW), Some(Vec::new()));
     }
 }

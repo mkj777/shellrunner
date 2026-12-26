@@ -335,11 +335,9 @@ fn steps(call: &Call) -> Vec<Step> {
     let mut folder = native(&call.folder);
     let mut out = Vec::new();
     for part in call.command.split(['\n', ';', '&', '|']) {
-        let part = part.trim().trim_start_matches(['(', '{', ' ']);
-        let mut words = part
-            .split_whitespace()
-            .map(|w| w.trim_matches(['"', '\'', ')', '}']))
-            .skip_while(|w| w.contains('=') && !w.starts_with('-'));
+        let part = command(part.trim());
+        let mut words = std::iter::successors(word(part), |(_, rest)| word(rest))
+            .map(|(w, _)| w.trim_matches(['"', '\'', ')', '}']));
         let program = words.next().unwrap_or("").trim_end_matches(".exe");
         match program {
             "cd" | "Set-Location" | "pushd" => {
@@ -355,6 +353,55 @@ fn steps(call: &Call) -> Vec<Step> {
         }
     }
     out
+}
+
+/// The first word of `text` and what follows it. Spaces between quotes do not end a word.
+fn word(text: &str) -> Option<(&str, &str)> {
+    let text = text.trim_start();
+    let mut quote = None;
+    let end = text.find(|c: char| {
+        match quote {
+            Some(q) if c == q => quote = None,
+            None if c == '"' || c == '\'' => quote = Some(c),
+            _ => {}
+        }
+        quote.is_none() && c.is_whitespace()
+    });
+    let end = end.unwrap_or(text.len());
+    (!text.is_empty()).then(|| text.split_at(end))
+}
+
+/// `part` from the program on: without the brackets, shell keywords and assignments before it.
+fn command(mut part: &str) -> &str {
+    loop {
+        part = part.trim_start_matches(['(', '{', '}', ' ', '\t']);
+        part = part.strip_prefix("$(").unwrap_or(part);
+        let Some((first, rest)) = word(part) else {
+            return part;
+        };
+        let condition = first.starts_with("if(") || first == "if" && rest.trim().starts_with('(');
+        let assigned = rest.trim_start().strip_prefix('=');
+        part = if condition {
+            part.split_once('{').map_or(rest, |(_, block)| block)
+        } else if matches!(first, "if" | "elif" | "then" | "do" | "else" | "!") {
+            rest
+        } else if let Some(value) = assigned.filter(|_| first.starts_with('$')) {
+            value
+        } else if let Some((name, value)) = first.split_once('=') {
+            if name.starts_with('-') {
+                return part;
+            }
+            if value.trim_start_matches('"').starts_with("$(") {
+                part[name.len() + 1..].trim_start_matches('"')
+            } else if name.starts_with('$') {
+                &part[name.len() + 1..]
+            } else {
+                rest
+            }
+        } else {
+            return part;
+        };
+    }
 }
 
 fn push<'a>(folder: &str, mut words: impl Iterator<Item = &'a str>) -> Option<Step> {
@@ -373,7 +420,12 @@ fn push<'a>(folder: &str, mut words: impl Iterator<Item = &'a str>) -> Option<St
     if words.iter().any(|w| nothing.contains(w)) {
         return None;
     }
-    let named = words.iter().filter(|w| !w.starts_with('-')).nth(1);
+    let refs = words.iter().filter(|w| !w.starts_with('-')).skip(1);
+    let deletes = |r: &&&str| r.len() > 1 && r.starts_with(':');
+    let named = refs.clone().find(|r| !deletes(r));
+    if named.is_none() && refs.clone().next().is_some() {
+        return None;
+    }
     let branch = named.map(|r| r.rsplit(':').next().unwrap_or(r).trim_start_matches('+'));
     let branch = branch.map(|b| b.strip_prefix("refs/heads/").unwrap_or(b));
     let plain = |b: &&str| *b != "HEAD" && !b.is_empty() && !b.contains(['$', '%', '`']);
@@ -532,6 +584,7 @@ mod tests {
             "git fetch",
             "git push --dry-run",
             "git push origin --delete feat/x",
+            "git push origin :feat/x",
             "git stash push",
             "grep -rn 'gh pr create' docs",
             "echo git push",
@@ -544,6 +597,39 @@ mod tests {
         }
         let refused = "To https://github.com/o/app.git\n ! [rejected]        feat/x -> feat/x (fetch first)\nerror: failed to push some refs";
         assert_eq!(read(&claude("git push", refused, true)), []);
+    }
+
+    #[test]
+    fn git_is_found_behind_keywords_assignments_and_quoted_paths() {
+        for command in [
+            "git commit -m x; if ($?) { git push }",
+            "if git push; then echo ok; fi",
+            "for r in a; do git push; done",
+            "$out = git push",
+            "$out=git push",
+            "OUT=$(git push)",
+            "OUT=\"$(git push)\"",
+            "A=\"b c\" git push",
+            "git -C \"C:/Users/Max M/app\" push",
+        ] {
+            assert_eq!(
+                read(&claude(command, PUSHED, false)),
+                [branch("feat/x")],
+                "{command}"
+            );
+        }
+        for command in [
+            "if ($?) { gh pr create }",
+            "then gh pr create",
+            "$url = gh pr create",
+            "URL=$(gh pr create)",
+        ] {
+            assert_eq!(
+                read(&claude(command, OPENED, false)),
+                [number(12)],
+                "{command}"
+            );
+        }
     }
 
     #[test]
