@@ -102,6 +102,8 @@ pub struct Task {
     pub conversation: Option<crate::model::Agent>,
     /// The account its agent starts on, and once its terminal is closed the one it ran on.
     pub account: String,
+    /// Whether shellrunner picked that account, as nobody named one.
+    pub picked: bool,
     /// Whether the terminal of its agent was closed for good.
     pub closed: bool,
     /// The user stopped it: its worktree stays.
@@ -512,7 +514,7 @@ impl Core {
         let params = json!({"folder": folder, "worktree": branch, "model": t.model,
             "effort": t.effort.as_deref().unwrap_or("default"),
             "provider": t.provider, "name": t.title, "profile": "lite", "mcp": t.mcp, "skills": t.skills,
-            "account": t.account});
+            "account": if t.picked { "" } else { t.account.as_str() }});
         let name = match t.from.as_str() {
             _ if t.helping.is_some() => {
                 let h = t.helping.as_ref();
@@ -644,6 +646,7 @@ impl Core {
             ..Task::default()
         };
         let (params, message) = self.start_params(&task);
+        task.picked = task.account.is_empty();
         // What was picked now is kept, so that the answer names the account it starts on.
         task.account = self.plan_start(&params, message)?.account;
         self.tasks.list.push(task);

@@ -48,9 +48,8 @@ fn reason(kind: &str, screen: &str, left: bool) -> Option<String> {
     }
     if shows(&[
         "select login method",
-        "log in",
-        "login",
-        "sign in",
+        "sign in with chatgpt",
+        "sign in with google",
         "paste code here",
     ]) {
         return Some(format!("{name} asks in its terminal for a login."));
@@ -249,7 +248,7 @@ impl Core {
         let was_claude = !bus::no_hooks(pane.kind.as_deref());
         let claude = bus::kind_of(to) == "claude";
         let mut waiting = Vec::new();
-        let text = if !was_claude {
+        let mut text = if !was_claude {
             std::fs::read_to_string(start_file(tab, "md"))
                 .map_err(|_| "Its task cannot be read any more.")?
         } else if !claude {
@@ -259,6 +258,13 @@ impl Core {
         } else {
             String::new()
         };
+        let missed = match was_claude {
+            true => Vec::new(),
+            false => self.take_undelivered(tab),
+        };
+        for line in &missed {
+            text.push_str(&format!("\n\nNot delivered before: «{line}»"));
+        }
         let message = Message {
             from: pane.starter.clone().unwrap_or_default(),
             from_account: String::new(),
@@ -279,6 +285,11 @@ impl Core {
                 for m in &waiting {
                     let _ = self.bus.send(tab, m);
                 }
+                if let Some(term) = self.terms.get_mut(tab) {
+                    for line in &missed {
+                        term.input.queue(line, false, bus::now());
+                    }
+                }
                 return Err(e);
             }
         };
@@ -294,6 +305,19 @@ impl Core {
         self.type_start(tab, pane, &line)?;
         self.save();
         Ok(())
+    }
+
+    /// Takes the messages that were still to be typed into `tab`, also those held until it is up.
+    pub(super) fn take_undelivered(&mut self, tab: &str) -> Vec<String> {
+        let (held, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.held_events)
+            .into_iter()
+            .partition(|(to, ..)| to == tab);
+        self.held_events = rest;
+        for (_, ev, _) in held {
+            self.message(tab, &ev);
+        }
+        let term = self.terms.get_mut(tab);
+        term.map(|t| t.input.undelivered()).unwrap_or_default()
     }
 
     /// Ends what runs in a terminal and gives it a new shell; who shows it keeps showing it.
@@ -339,6 +363,7 @@ mod tests {
             .unwrap()
             .contains("Codex asks in its terminal for a login"));
         assert_eq!(said("claude", "Choose the text style"), None);
+        assert_eq!(said("claude", "~/worktrees/fix-login $ claude"), None);
         let ended = reason("claude", "Trust this folder?", true).unwrap();
         assert!(ended.contains("ended before it began"), "{ended}");
     }

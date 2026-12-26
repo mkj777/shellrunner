@@ -202,3 +202,30 @@ fn the_list_and_its_sentences_name_the_account_a_task_runs_on() {
         json!(s.core.settings.name_of(".codex"))
     );
 }
+
+#[test]
+fn an_account_that_was_picked_is_not_asked_for_by_name() {
+    let s = started("claude");
+    let mut task = Task {
+        account: ".claude2".into(),
+        picked: true,
+        ..Task::default()
+    };
+    assert_eq!(s.core.start_params(&task).0["account"], "");
+    task.picked = false;
+    assert_eq!(s.core.start_params(&task).0["account"], ".claude2");
+}
+
+#[test]
+fn messages_that_wait_are_taken_before_an_agent_starts_anew() {
+    let mut s = started("codex");
+    let event = json!({"type": "message", "from": "lead", "text": "Red.", "kind": "codex"});
+    s.core.held_events.push((TAB.into(), event, bus::now()));
+    let term = s.core.terms.get_mut(TAB).unwrap();
+    term.input.queue("Blue.", false, bus::now());
+    let missed = s.core.take_undelivered(TAB);
+    assert_eq!(missed.len(), 2, "{missed:?}");
+    assert_eq!(missed[0], "Blue.");
+    assert!(missed[1].contains("Red."), "{missed:?}");
+    assert!(s.core.held_events.is_empty());
+}

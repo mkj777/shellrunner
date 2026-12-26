@@ -135,15 +135,13 @@ fn key(folder: &Path) -> String {
 /// to its root or the main checkout of its worktree counts, outside of one every folder above.
 fn covered(config: &Value, folder: &Path) -> bool {
     let has = |dir: &Path| config["projects"][key(dir).as_str()]["hasTrustDialogAccepted"] == true;
-    match crate::repo::main_checkout(folder) {
-        Some(main) => {
-            has(&main)
-                || project_folders(&folder.to_string_lossy())
-                    .into_iter()
-                    .any(has)
-        }
-        None => folder.ancestors().any(has),
+    if !folder.ancestors().any(|dir| dir.join(".git").exists()) {
+        return folder.ancestors().any(has);
     }
+    crate::repo::main_checkout(folder).is_some_and(|main| has(&main))
+        || project_folders(&folder.to_string_lossy())
+            .into_iter()
+            .any(has)
 }
 
 /// Lets the Claude account with this config file trust `folder`, for a worktree through the
@@ -154,19 +152,20 @@ pub fn claude(config: &Path, folder: &str, home: &Path) -> Result<bool, String> 
     if crate::paths::is_dev_on_real_accounts() || !folder.is_absolute() {
         return Ok(false);
     }
-    let own = key(folder);
-    let below = |dir: &str| format!("{}/", dir.trim_end_matches('/').to_lowercase());
-    let homes = [Some(home.to_path_buf()), dirs::home_dir()];
-    let mut homes = homes.into_iter().flatten().map(|h| below(&key(&h)));
-    if homes.any(|home| home.starts_with(&below(&own))) {
-        return Ok(false);
-    }
     let worktree = project_folders(&folder.to_string_lossy())
         .last()
         .is_some_and(|root| root.join(".git").is_file());
+    let own = key(folder);
     let entry = crate::repo::main_checkout(folder)
         .filter(|_| worktree)
-        .map_or(own, |main| key(&main));
+        .map_or_else(|| own.clone(), |main| key(&main));
+    let below = |dir: &str| format!("{}/", dir.trim_end_matches('/').to_lowercase());
+    let homes = [Some(home.to_path_buf()), dirs::home_dir()];
+    let mut homes = homes.into_iter().flatten().map(|h| below(&key(&h)));
+    let held = [below(&own), below(&entry)];
+    if homes.any(|home| held.iter().any(|dir| home.starts_with(dir))) {
+        return Ok(false);
+    }
     crate::install::update_obj(config, false, |config| {
         if covered(config, folder) {
             return false;
@@ -410,6 +409,35 @@ mod tests {
         assert_eq!(p.trust("home"), Ok(false));
         assert_eq!(p.trust(""), Ok(false));
         assert!(p.trusted().is_empty());
+    }
+
+    #[test]
+    fn a_worktree_of_a_home_folder_that_is_a_repository_gets_no_trust() {
+        let p = Place::new();
+        let own = p.0.join("home/.git/worktrees/dots");
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::create_dir_all(p.0.join("dots")).unwrap();
+        let link = format!("gitdir: {}\n", own.display());
+        std::fs::write(p.0.join("dots/.git"), link).unwrap();
+        let back = p.0.join("dots/.git").display().to_string();
+        std::fs::write(own.join("gitdir"), back).unwrap();
+        assert_eq!(p.trust("dots"), Ok(false));
+        assert!(p.trusted().is_empty());
+    }
+
+    #[test]
+    fn a_trusted_folder_above_a_submodule_does_not_count_for_it() {
+        let p = Place::new();
+        std::fs::create_dir_all(p.0.join("all/shop/.git/modules/lib")).unwrap();
+        std::fs::create_dir_all(p.0.join("all/shop/lib")).unwrap();
+        std::fs::write(
+            p.0.join("all/shop/lib/.git"),
+            "gitdir: ../.git/modules/lib\n",
+        )
+        .unwrap();
+        p.trusting("all");
+        assert_eq!(p.trust("all/shop/lib"), Ok(true));
+        assert_eq!(p.trusted(), [p.key("all"), p.key("all/shop/lib")]);
     }
 
     #[test]
