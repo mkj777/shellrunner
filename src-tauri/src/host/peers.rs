@@ -86,6 +86,29 @@ fn rename_node(node: &mut Value, peer: &str) {
     }
 }
 
+/// The operating system of this computer, by the name the windows know it.
+pub(super) fn own_system() -> Option<&'static str> {
+    match std::env::consts::OS {
+        "macos" => Some("macOS"),
+        "windows" => Some("Windows"),
+        _ => None,
+    }
+}
+
+/// The operating system of the computer that sent `state`; an earlier version tells it only by
+/// its home folder.
+fn system_in(state: &Value) -> Option<&'static str> {
+    if let Some(said) = state.get("system") {
+        let known = ["macOS", "Windows"];
+        return known.into_iter().find(|name| said == name);
+    }
+    match state["home"].as_str()? {
+        "" => None,
+        home if home.starts_with('/') => Some("macOS"),
+        _ => Some("Windows"),
+    }
+}
+
 pub(crate) fn system_name() -> String {
     static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     NAME.get_or_init(read_computer_name).clone()
@@ -336,14 +359,8 @@ impl Core {
                         }
                     }
                     "state" => {
-                        if let Some(home) = data["home"].as_str() {
-                            let system = if home.starts_with('/') {
-                                "macOS"
-                            } else {
-                                "Windows"
-                            };
-                            self.devices.known.entry(id.to_string()).or_default().system =
-                                Some(system.into());
+                        if let Some(system) = system_in(&data) {
+                            self.devices.keep_system(id, system);
                         }
                         peer.state = data;
                         self.peers_dirty = true;
@@ -393,6 +410,7 @@ impl Core {
             out.push(json!({
                 "id": id,
                 "name": name,
+                "system": self.devices.known.get(id).and_then(|k| k.system.as_ref()),
                 "online": peer.online,
                 "windows": !peer.state["home"].as_str().is_some_and(|h| h.starts_with('/')),
                 "lastSeen": self.devices.known.get(id).map_or(0.0, |k| k.last_seen),
@@ -478,5 +496,28 @@ impl Core {
             })));
         });
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_system_is_what_a_computer_says_or_its_home_folder_shows() {
+        for (state, system) in [
+            (
+                json!({"system": "macOS", "home": "/Users/a"}),
+                Some("macOS"),
+            ),
+            (json!({"system": null, "home": "/home/a"}), None),
+            (json!({"system": "Plan 9", "home": "/usr/a"}), None),
+            (json!({"home": "/Users/a"}), Some("macOS")),
+            (json!({"home": "C:\\Users\\a"}), Some("Windows")),
+            (json!({"home": ""}), None),
+            (json!({}), None),
+        ] {
+            assert_eq!(system_in(&state), system, "{state}");
+        }
     }
 }

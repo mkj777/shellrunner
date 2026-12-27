@@ -65,6 +65,22 @@ export function pullRequestName(pr: PullRequest): string {
 /** How many digits of a pull request the sidebar keeps room for: all it shows, and three before there is one, so that names stay where they are. */
 export const numberWidth = (list: Workspace[]): number => Math.max(3, ...list.map((ws) => `${ws.pullRequest?.number ?? ""}`.length));
 
+/** The first steps of the stair, which are the widest. */
+const STEPS = 3;
+
+/** How far a row of `level` stands behind one of the first level: every level a step further, a smaller one on a narrow sidebar and far down, so that names keep their room. */
+export function indent(level: number, narrow: boolean): number {
+  const step = narrow ? 10 : 16;
+  const below = Math.max(0, level - 1);
+  return Math.min(below, STEPS) * step + Math.max(0, below - STEPS) * (step / 2);
+}
+
+/** Which of the lines with a repository carries the pull request: the one it is in, or else the first. */
+export function pullRequestLine(repos: string[], pr: PullRequest): number {
+  const at = repos.findIndex((repo) => pr.url.toLowerCase().includes(`/${repo.toLowerCase()}/pull/`));
+  return Math.max(0, at);
+}
+
 /** The repositories of an opened workspace that its session is not in, without their owners. */
 export function otherRepos(ws: Workspace, session: Session): string {
   return (ws.repos ?? [])

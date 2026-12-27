@@ -18,12 +18,13 @@ import {
   startRename,
 } from "../../app/commands";
 import { app, changed, keepPlace, useApp } from "../../app/store";
-import { bySession, desktopSession, numberWidth, otherRepos, pullRequestName, type Family, type Session } from "../../domain/families";
+import { bySession, desktopSession, indent, numberWidth, otherRepos, pullRequestLine, pullRequestName, type Family, type Session } from "../../domain/families";
 import { agentsIn, focusedPane } from "../../domain/layout";
 import { age, when } from "../../domain/limits";
-import type { Peer, PullRequest, Workspace } from "../../domain/types";
+import type { Peer, PullRequest, System, Workspace } from "../../domain/types";
 import { IconButton } from "../../ui/Button";
 import { ProviderIcon } from "../../ui/brand/ProviderIcon";
+import { SystemMark } from "../../ui/brand/SystemMark";
 import { cn } from "../../ui/cn";
 import { Icon } from "../../ui/Icon";
 import { Badge, SectionLabel, StatusDot } from "../../ui/Parts";
@@ -40,27 +41,30 @@ import { ComputerLoad } from "./ComputerLoad";
 
 /** Below this width of the sidebar a short line drops its repository. */
 const NARROW = 270;
-/** The close button takes the place of the age, so the link beside it stays under the pointer. */
-const GIVES_WAY = "group-focus-within:hidden group-hover:hidden";
 
 const ROW = "group flex w-full items-center gap-2 pr-2 pl-3";
 
 const RowAction = ({ children }: { children: ReactNode }) => <span className="hidden group-focus-within:flex group-hover:flex">{children}</span>;
 
-function Subtext({ repos }: { repos: string[] }) {
+function Subtext({ repos, pr }: { repos: string[]; pr?: PullRequest | null }) {
   const line = "truncate font-mono text-micro font-normal text-ink-muted";
-  if (!repos.length) {
-    return (
-      <span data-no-repo className={line}>
-        No repository
+  const at = pr ? pullRequestLine(repos, pr) : -1;
+  return (repos.length ? repos : [""]).map((repo, i) => {
+    const text = (
+      <span key={repo} data-repo={repo ? "" : undefined} data-no-repo={repo ? undefined : ""} className={line}>
+        {repo || "No repository"}
       </span>
     );
-  }
-  return repos.map((repo) => (
-    <span key={repo} data-repo className={line}>
-      {repo}
-    </span>
-  ));
+    if (!pr || i !== at) return text;
+    return (
+      <span key={repo} className="flex min-w-0 items-center gap-1.5">
+        <Tip label={pullRequestName(pr)} side="right">
+          <PullRequestLink pr={pr} className="-my-0.5" />
+        </Tip>
+        {text}
+      </span>
+    );
+  });
 }
 
 function DropLine() {
@@ -182,7 +186,7 @@ const PR_LOOK = {
 };
 
 /** Opens the pull request of a row's agent, without the row taking the click. */
-function PullRequestLink({ pr, ...props }: { pr: PullRequest } & React.ComponentProps<"button">) {
+function PullRequestLink({ pr, className, ...props }: { pr: PullRequest } & React.ComponentProps<"button">) {
   const stop = (e: React.MouseEvent) => e.stopPropagation();
   const look = pr.over ?? (pr.draft ? "draft" : "ready");
   const { icon, tone } = PR_LOOK[look];
@@ -192,7 +196,7 @@ function PullRequestLink({ pr, ...props }: { pr: PullRequest } & React.Component
       type="button"
       data-pull-request={look}
       aria-label={pullRequestName(pr)}
-      className={cn("-mx-1 flex shrink-0 items-center gap-0.5 self-center rounded-xs px-1 py-0.5 font-mono text-micro focus-ring hover:bg-hover", tone)}
+      className={cn("-mx-1 flex shrink-0 items-center gap-0.5 self-center rounded-xs px-1 py-0.5 font-mono text-micro focus-ring hover:bg-hover", tone, className)}
       onClick={(e) => {
         e.stopPropagation();
         void openUrl(pr.url);
@@ -241,7 +245,6 @@ const Agents = ({ ws }: { ws: Workspace }) => agentsIn(ws.root, app.host?.tabs ?
 function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
   const { place } = useApp();
   const stale = isStale(ws);
-  const pr = ws.pullRequest;
   return (
     <Row {...rowActions(ws, onDrag)} active={ws.id === place.active} data-stale={stale || undefined} className={cn(stale && STALE, ws.busy && HOLDS_SWEEP)}>
       {ws.busy && <Sweep />}
@@ -250,16 +253,11 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
           <span data-ws-name className="truncate text-lg">
             {ws.name}
           </span>
-          <Subtext repos={ws.repos ?? []} />
+          <Subtext repos={ws.repos ?? []} pr={ws.pullRequest} />
         </span>
       </Name>
-      {pr && (
-        <Tip label={pullRequestName(pr)} side="right">
-          <PullRequestLink pr={pr} />
-        </Tip>
-      )}
       {ws.used && (
-        <span data-used className={cn("shrink-0 self-start pt-1.5 font-mono text-micro font-normal text-ink-faint", pr && !ws.pinned && GIVES_WAY)}>
+        <span data-used className="shrink-0 self-start pt-1.5 font-mono text-micro font-normal text-ink-faint">
           {age(ws.used)}
         </span>
       )}
@@ -277,9 +275,6 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
   );
 }
 
-/** How far the names of a level stand behind those of the first; deeper levels stay at the last, so names keep their room. */
-const indent = (level: number) => Math.min(level - 1, 2) * 12;
-
 /** A workspace another session opened: one short line under that session. */
 function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Session; level: number; onDrag?: OnDrag }) {
   const { host, place } = useApp();
@@ -287,7 +282,8 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
   const stale = isStale(ws);
   const active = ws.id === place.active;
   const pr = ws.pullRequest;
-  const repo = place.sidebarWidth < NARROW ? "" : otherRepos(ws, session);
+  const narrow = place.sidebarWidth < NARROW;
+  const repo = narrow ? "" : otherRepos(ws, session);
   const about = (
     <>
       <div>{ws.name}</div>
@@ -303,12 +299,13 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
         active={active}
         short
         data-opened
+        data-level={level}
         data-stale={stale || undefined}
-        style={{ paddingLeft: 10 }}
+        style={{ paddingLeft: 10 + indent(level, narrow) }}
         className={cn(!active && "text-ink-secondary", stale && STALE, ws.busy && HOLDS_SWEEP)}
       >
         {ws.busy && <Sweep />}
-        <span data-pull-request-column className="flex shrink-0 font-mono text-micro" style={{ width: `calc(${14 + indent(level)}px + ${digits + 1}ch)` }}>
+        <span data-pull-request-column className="flex shrink-0 font-mono text-micro" style={{ width: `calc(14px + ${digits + 1}ch)` }}>
           {pr ? <PullRequestLink pr={pr} /> : <NoPullRequest digits={digits} />}
         </span>
         <Name ws={ws} className="text-xs">
@@ -400,7 +397,7 @@ function Sessions({ peer, workspaces, drop, onDrop }: { peer?: string; workspace
 }
 
 /** A computer's line: folds its workspaces away, and keeps saying what needs the user while they are. */
-function ComputerRow({ id, name, online, workspaces, children }: { id: string; name: string; online: boolean; workspaces: Workspace[]; children: ReactNode }) {
+function ComputerRow({ id, name, system, online, workspaces, children }: { id: string; name: string; system?: System | null; online: boolean; workspaces: Workspace[]; children: ReactNode }) {
   const { place } = useApp();
   const folded = place.collapsed.includes(id);
   const waiting = workspaces.reduce((n, w) => n + w.waiting, 0);
@@ -409,6 +406,7 @@ function ComputerRow({ id, name, online, workspaces, children }: { id: string; n
       <button type="button" aria-expanded={!folded} className="flex min-w-0 flex-1 items-center gap-2 self-stretch text-left focus-ring" onClick={() => fold(id)}>
         <Icon node={folded ? ChevronRight : ChevronDown} size={12} />
         <StatusDot tone={online ? "ok" : "off"} />
+        {system && <SystemMark system={system} />}
         <span className="label-mono min-w-0 flex-1 truncate">{name}</span>
       </button>
       {folded && workspaces.some((w) => w.busy) && <StatusDot tone="busy" />}
@@ -424,7 +422,7 @@ function PeerHeader({ peer, workspaces }: { peer: Peer; workspaces: Workspace[] 
   return (
     <Tip label={status} side="right">
       <div data-peer={peer.id} data-online={peer.online || undefined} data-status={status} className="border-t border-line">
-        <ComputerRow id={peer.id} name={peer.name} online={peer.online} workspaces={workspaces}>
+        <ComputerRow id={peer.id} name={peer.name} system={peer.system} online={peer.online} workspaces={workspaces}>
           {peer.online ? (
             <>
               {peer.windows && <IconButton label="Show its screens" icon={Monitor} size="xs" tip={false} onClick={() => showScreens(peer)} />}
@@ -459,7 +457,7 @@ function WorkspaceList() {
       }}
     >
       <div data-own-computer>
-        <ComputerRow id="self" name={host?.computer || "This computer"} online={link === "ready"} workspaces={own}>
+        <ComputerRow id="self" name={host?.computer || "This computer"} system={host?.system} online={link === "ready"} workspaces={own}>
           <IconButton label="New workspace" icon={Plus} size="xs" tip={false} onClick={openLauncher} />
         </ComputerRow>
       </div>

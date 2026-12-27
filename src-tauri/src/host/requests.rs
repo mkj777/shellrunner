@@ -407,10 +407,20 @@ impl Core {
                         .started_by
                         .clone())));
                 v["desktop"] = json!(w.by_desktop_app());
-                let with_pr = mine.iter().find_map(|t| {
-                    let pr = self.layout.tabs.get(t)?.pull_request.as_ref()?;
-                    Some((pr, self.stays(t)))
-                });
+                // An open one before one that is over, then the latest work.
+                let with_pr = mine
+                    .iter()
+                    .filter_map(|t| {
+                        let tab = self.layout.tabs.get(t)?;
+                        let pr = tab.pull_request.as_ref()?;
+                        let at = tab.session.work.last().map_or(0.0, |w| w.at);
+                        Some((t, pr, at))
+                    })
+                    .min_by(|(_, a, a_at), (_, b, b_at)| {
+                        let open = b.over.is_none().cmp(&a.over.is_none());
+                        open.then(b_at.total_cmp(a_at))
+                    })
+                    .map(|(t, pr, _)| (pr, self.stays(t)));
                 v["pullRequest"] = json!(with_pr.map(|(pr, _)| pr));
                 if let Some((_, Some(why))) = with_pr {
                     v["pullRequest"]["stays"] = json!(why);
@@ -467,6 +477,7 @@ impl Core {
             "calls": self.calls_state(),
             "stuck": self.stuck,
             "home": self.home,
+            "system": super::peers::own_system(),
         })
     }
 

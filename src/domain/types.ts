@@ -119,9 +119,14 @@ export interface Workspace {
   pullRequest?: PullRequest | null;
 }
 
+/** The operating system of a computer. */
+export type System = "macOS" | "Windows";
+
 export interface Peer {
   id: string;
   name: string;
+  /** Known also while it is offline; missing until it is known. */
+  system?: System | null;
   online: boolean;
   windows: boolean;
   lastSeen: number;
@@ -208,6 +213,7 @@ export interface State {
   home: string;
   /** The name of this computer. */
   computer?: string;
+  system?: System | null;
   peers: Peer[];
   members: Member[];
   sync: Sync;

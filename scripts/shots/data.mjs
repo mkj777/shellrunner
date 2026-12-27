@@ -53,7 +53,8 @@ export const state = {
   calls: [],
   home: "C:\\Users\\example",
   computer: "PC",
-  peers: [{ id: "mac", name: "MacBook", online: true, windows: false, lastSeen: now, error: null, workspaces: theirs }],
+  system: "Windows",
+  peers: [{ id: "mac", name: "MacBook", system: "macOS", online: true, windows: false, lastSeen: now, error: null, workspaces: theirs }],
   members: [
     { id: "self", name: "PC", kind: "computer", address: "", online: true, lastSeen: now, error: null },
     { id: "mac", name: "MacBook", kind: "computer", address: "", online: true, lastSeen: now, error: null },
