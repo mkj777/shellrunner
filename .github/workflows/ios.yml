@@ -2,7 +2,7 @@ name: iOS
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "ios/**"
       - ".github/workflows/ios.yml"
@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   check:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: xcode-27
     timeout-minutes: 25
     steps:
