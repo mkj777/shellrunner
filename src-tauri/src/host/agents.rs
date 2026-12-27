@@ -324,6 +324,7 @@ impl Core {
                     .as_deref()
                     .is_some_and(|t| changed_since(t, pane.at) && interrupted(t));
                 if stopped {
+                    pane.rested = true;
                     pane.status = "idle".into();
                     pane.asks = None;
                     pane.since = Some(now);
@@ -408,6 +409,10 @@ impl Core {
         if t.agent.as_ref() != Some(&agent) {
             t.agent = Some(agent);
             self.changed();
+        }
+        if pane.hushed {
+            self.hush(tab);
+            return;
         }
         self.task_turn(tab, &before, &pane.status);
         let name = agent_name(kind);

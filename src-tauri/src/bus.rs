@@ -43,6 +43,10 @@ pub struct PaneState {
     pub since: Option<f64>,
     /// What the limits looked like when an agent was last told them.
     pub limits_key: Option<String>,
+    /// Whether the hooks saw the last turn end and no new one begin.
+    pub rested: bool,
+    /// Whether this status ends nothing, so that nobody is told of it.
+    pub hushed: bool,
     /// The model of a Claude session, as it reports it or as shellrunner set it.
     pub model: Option<String>,
     /// The effort of a Claude session, as shellrunner or the user set it or the last turn ran.

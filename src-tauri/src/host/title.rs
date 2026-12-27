@@ -7,7 +7,7 @@ use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use super::{Core, Term};
+use super::Core;
 use crate::bus::PaneState;
 
 /// Seconds the title shows work before a resting agent counts as working.
@@ -146,14 +146,18 @@ impl Core {
         pane.since = Some(now);
         pane.at = now;
         let _ = self.bus.save_pane(pane);
-        Self::told_already(term, pane);
+        term.status = pane.status.clone();
+        term.status_at = pane.at;
+        self.hush(tab);
         self.state_dirty = true;
     }
 
-    /// Takes over a status without what its change would tell: a notice or the end of a task's turn.
-    fn told_already(term: &mut Term, pane: &PaneState) {
-        term.status = pane.status.clone();
-        term.status_at = pane.at;
+    /// Forgets the work the title showed: one that stands on a frame of its spinner would have the
+    /// agent work again. A spinner that still turns says so with its next frame.
+    pub(super) fn hush(&mut self, tab: &str) {
+        if let Some(term) = self.terms.get_mut(tab) {
+            term.sign = Sign::None;
+        }
     }
 }
 
@@ -235,6 +239,29 @@ mod tests {
         looks(&mut s, 1200, 1900);
         assert_eq!(s.pane().status, "idle");
         assert!(!s.term().waiting, "nobody is told");
+    }
+
+    #[test]
+    fn a_summary_of_a_resting_session_leaves_it_resting_without_a_notice() {
+        let mut s = Stage::new(&[".claude"]);
+        s.put(None, "idle");
+        s.core.watch_agents(crate::bus::now());
+        s.core.output(TAB, "\x1b]0;\u{25d0} Claude\x07".as_bytes());
+        let later = crate::bus::now() + BEGAN + 1.0;
+        s.core.watch_agents(later);
+        assert_eq!(s.pane().status, "working", "the title shows the summary");
+        let done = PaneState {
+            status: "idle".into(),
+            hushed: true,
+            at: later + 1.0,
+            ..s.pane()
+        };
+        s.core.bus.save_pane(&done).unwrap();
+        s.core.watch_agents(later + 1.0);
+        assert!(!s.term().waiting, "nobody is told");
+        assert!(!s.term().works());
+        s.core.watch_agents(later + 100.0);
+        assert_eq!(s.pane().status, "idle", "the old frame counts no more");
     }
 
     #[test]

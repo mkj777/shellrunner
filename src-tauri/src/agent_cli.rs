@@ -223,6 +223,7 @@ fn hook() -> i32 {
         .or(st.transcript);
     st.account = env("CLAUDE_CONFIG_DIR");
     st.kind = None;
+    st.hushed = false;
     if st.chosen_for.take().is_some() {
         st.effort = None;
     }
@@ -264,9 +265,14 @@ fn hook() -> i32 {
     };
     match event {
         "SessionStart" => {
-            // The context is also summarized in the middle of a turn.
+            // The context is also summarized in the middle of a turn, and in a session that rests,
+            // whose title then shows work and no hook says when that is over.
             if data["source"] != "compact" || st.status.is_empty() {
                 st.status = "idle".into();
+                st.rested = true;
+            } else if st.rested && st.status == "working" {
+                st.status = "idle".into();
+                st.hushed = true;
             }
             let fresh = matches!(data["source"].as_str(), None | Some("startup"));
             let msgs = if fresh {
@@ -280,6 +286,7 @@ fn hook() -> i32 {
             }
         }
         "UserPromptSubmit" => {
+            st.rested = false;
             st.status = "working".into();
             st.asks = None;
             if let Some(p) = data["prompt"].as_str().filter(|p| typed_by_user(p)) {
@@ -306,8 +313,10 @@ fn hook() -> i32 {
             if msgs.is_empty() {
                 let goes_on = waits_for_subagent(&data);
                 st.status = if goes_on { "working" } else { "idle" }.into();
+                st.rested = !goes_on;
                 st.asks = None;
             } else {
+                st.rested = false;
                 st.status = "working".into();
                 out = Some(
                     json!({"decision": "block", "reason": format_messages_to(&msgs, on_task)}),
@@ -315,6 +324,7 @@ fn hook() -> i32 {
             }
         }
         "StopFailure" => {
+            st.rested = true;
             st.status = "idle".into();
             st.asks = None;
             let error = data["error"].as_str().unwrap_or("");

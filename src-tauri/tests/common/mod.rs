@@ -603,6 +603,16 @@ while ($true) {
     hook 'Stop' @{ effort = @{ level = $words[1] } } | Out-Null
     Write-Host "TURNED: $line"; box; continue
   }
+  if ($line -like 'idle-compact*') {
+    # The summary a resting session makes by itself: a spinner in the title, then only this hook.
+    Write-Host -NoNewline "$([char]27)]0;$([char]0x25D0) Fake$([char]7)"
+    Start-Sleep -Seconds 4
+    hook 'SessionStart' @{ source = 'compact' } | Out-Null
+    if ($line -ne 'idle-compact stuck') { Write-Host -NoNewline "$([char]27)]0;$([char]0x2733) Fake$([char]7)" }
+    Write-Host "COMPACTED: $line"
+    box
+    continue
+  }
   $ctx = hook 'UserPromptSubmit' @{ prompt = $line }
   if ($ctx) { Add-Content ($log + '.prompts') $ctx }
   if ($line -like 'title *') {
