@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 
 use super::task_say::Narrow;
-use super::tasks::{text, Task, NEEDS_YOU, STOPPED, WORKING};
+use super::tasks::{names, text, Task, NEEDS_YOU, STOPPED, WORKING};
 use super::Core;
 use crate::bus;
 
@@ -84,7 +84,7 @@ impl Core {
             .tasks
             .list
             .iter()
-            .filter(|t| fits(t) && t.title.eq_ignore_ascii_case(task.trim()))
+            .filter(|t| fits(t) && names(task, &t.title))
             .map(Task::short_project)
             .collect();
         projects.sort_unstable();

@@ -3,12 +3,14 @@
 use serde_json::{json, Value};
 use std::time::Duration;
 
-use super::tasks::{Task, CHECKING, DONE, NEEDS_YOU, STOPPED, WORKING};
+use super::tasks::{names, short_title, Task, CHECKING, DONE, NEEDS_YOU, STOPPED, TITLE, WORKING};
 use super::{Core, Msg};
 use crate::bus;
 
 /// The longest overview, so that it stays below 1,500 tokens.
 const BUDGET: usize = 4_500;
+/// The longest title said in a sentence about several tasks.
+const SAID: usize = 60;
 /// Finished tasks of other computers remembered as heard.
 const HEARD: usize = 500;
 
@@ -47,7 +49,7 @@ impl Narrow {
             && self
                 .task
                 .as_ref()
-                .is_none_or(|t| *t == id.to_lowercase() || *t == title.to_lowercase())
+                .is_none_or(|t| *t == id.to_lowercase() || names(t, title))
     }
 }
 
@@ -85,7 +87,7 @@ fn ended(text: String) -> String {
     }
 }
 
-fn place(t: &Value) -> String {
+fn place(t: &Value, longest: usize) -> String {
     let word = |key: &str| t[key].as_str().unwrap_or("");
     let computer = match t["computer"].as_str() {
         Some(c) => format!(" on {c}"),
@@ -93,7 +95,7 @@ fn place(t: &Value) -> String {
     };
     format!(
         "\"{}\" in {}{computer}",
-        word("title"),
+        short_title(word("title"), longest),
         clip(word("project"), 40)
     )
 }
@@ -140,7 +142,7 @@ fn runs(t: &Value) -> String {
 
 /// One task in one or two sentences.
 fn line(t: &Value) -> String {
-    let what = place(t);
+    let what = place(t, SAID);
     let note = ended(clip(t["note"].as_str().unwrap_or(""), 110));
     let said = match t["state"].as_str().unwrap_or("") {
         NEEDS_YOU => format!("{what} needs you: {}{}", asked(t, 160), runs(t)),
@@ -164,9 +166,14 @@ fn line(t: &Value) -> String {
 /// One task with everything there is to say about it.
 fn whole(t: &Value) -> String {
     let mut said = match t["state"].as_str().unwrap_or("") {
-        DONE => format!("{} is done.", place(t)),
-        STOPPED => format!("{} was stopped.", place(t)),
-        NEEDS_YOU => format!("{} needs you: {}{}", place(t), asked(t, 1_000), runs(t)),
+        DONE => format!("{} is done.", place(t, TITLE)),
+        STOPPED => format!("{} was stopped.", place(t, TITLE)),
+        NEEDS_YOU => format!(
+            "{} needs you: {}{}",
+            place(t, TITLE),
+            asked(t, 1_000),
+            runs(t)
+        ),
         _ => line(t),
     };
     let mut add = |label: &str, text: &str| {
@@ -409,6 +416,28 @@ mod tests {
         assert_eq!(heard.len(), 4, "{heard:?}");
         let order = ["need you", "Finished since", "Running:"].map(|h| said.find(h).unwrap());
         assert!(order.is_sorted(), "{said}");
+    }
+
+    #[test]
+    fn many_long_titles_are_said_short_and_stay_small() {
+        let tasks: Vec<Value> = (0..40)
+            .map(|n| {
+                let mut t = task(n, WORKING);
+                t["title"] = json!(format!("Nr {n:02} {}", "a long title ".repeat(7)));
+                t
+            })
+            .collect();
+        let (said, _) = say(&tasks, &Narrow::default());
+        assert!(said.chars().count() <= BUDGET + 200, "{said}");
+        assert!(said.contains("more; ask about"), "{said}");
+        let name = said.split('"').nth(1).unwrap();
+        assert!(
+            name.chars().count() <= SAID && name.ends_with('…'),
+            "{name}"
+        );
+        let narrow = Narrow::of(&json!({"task": name}));
+        let title = tasks[39]["title"].as_str().unwrap();
+        assert!(narrow.fits("", title, "p", WORKING), "{name}");
     }
 
     #[test]
