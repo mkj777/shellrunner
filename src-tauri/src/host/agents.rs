@@ -193,6 +193,37 @@ fn light(plugins: &[String], skills: &[String], named: &[String]) -> serde_json:
     serde_json::json!({"enabledPlugins": plugins, "skillOverrides": skills})
 }
 
+/// Why a conversation cannot be resumed, if it cannot.
+fn lost(agent: &Agent) -> Option<&'static str> {
+    let opencode = agent.kind == "opencode";
+    let needs_file = matches!(agent.kind.as_str(), "codex" | "antigravity");
+    if agent.session.is_none() && !opencode {
+        Some("its session is not known")
+    } else if !agent.cwd.as_deref().is_some_and(|c| Path::new(c).is_dir()) {
+        Some("its folder is gone")
+    } else if opencode && !agent.session.as_deref().is_none_or(bus::valid_id) {
+        Some("its session id is not valid")
+    } else if agent
+        .transcript
+        .as_deref()
+        .map_or(needs_file, |t| !Path::new(t).is_file())
+    {
+        Some("its transcript is gone")
+    } else {
+        None
+    }
+}
+
+/// How the user gets back to a conversation that shellrunner lost.
+fn find_again(kind: &str) -> &'static str {
+    match kind {
+        "codex" => "To find the conversation, run: codex resume --all",
+        "antigravity" => "To find the conversation, run: agy --continue",
+        "opencode" => "To find the conversation, run: opencode --continue",
+        _ => "To find the conversation, run: claude --resume",
+    }
+}
+
 /// `--model` and `--effort` for the model and effort a session was started or set with.
 pub(super) fn chosen_flags(pane: &PaneState) -> Vec<String> {
     let mut flags = Vec::new();
@@ -293,6 +324,7 @@ impl Core {
                     .as_deref()
                     .is_some_and(|t| changed_since(t, pane.at) && interrupted(t));
                 if stopped {
+                    pane.rested = true;
                     pane.status = "idle".into();
                     pane.asks = None;
                     pane.since = Some(now);
@@ -378,17 +410,17 @@ impl Core {
             t.agent = Some(agent);
             self.changed();
         }
+        if pane.status == "idle" && claude {
+            self.type_later(tab, now);
+        }
+        if pane.hushed {
+            self.hush(tab);
+            return;
+        }
         self.task_turn(tab, &before, &pane.status);
         let name = agent_name(kind);
         if pane.status == "asking" && (before == "working" || no_hooks && before != "asking") {
             self.mark(tab, None, &format!("{name} needs an answer"));
-        }
-        if pane.status == "idle" && claude {
-            if let Some(term) = self.terms.get_mut(tab) {
-                for (i, c) in std::mem::take(&mut term.later).into_iter().enumerate() {
-                    term.typed.push((now + 1.0 + 2.0 * i as f64, c));
-                }
-            }
         }
         if matches!(before.as_str(), "working" | "asking")
             && matches!(pane.status.as_str(), "idle" | "limit")
@@ -400,6 +432,14 @@ impl Core {
             }
             if claude || kind == "antigravity" {
                 self.after_turn(&account);
+            }
+        }
+    }
+
+    pub(super) fn type_later(&mut self, tab: &str, now: f64) {
+        if let Some(term) = self.terms.get_mut(tab) {
+            for (i, c) in std::mem::take(&mut term.later).into_iter().enumerate() {
+                term.typed.push((now + 1.0 + 2.0 * i as f64, c));
             }
         }
     }
@@ -473,18 +513,7 @@ impl Core {
         let antigravity = agent.kind == "antigravity";
         let claude = agent.kind == "claude";
         if claude {
-            let own = agent
-                .config_dir
-                .as_deref()
-                .map(PathBuf::from)
-                .or_else(|| crate::paths::home().map(|h| h.join(".claude")));
-            let others = self.accounts.iter().filter(|a| a.kind == "claude");
-            let dirs: Vec<PathBuf> = own
-                .into_iter()
-                .chain(others.map(|a| a.config_dir.clone()))
-                .collect();
-            let default = dirs::home_dir().map(|h| h.join(".claude"));
-            locate(&mut agent, &dirs, default.as_deref());
+            self.find_conversation(&mut agent);
             if let Some(t) = self.layout.tabs.get_mut(tab) {
                 if t.agent.as_ref() != Some(&agent) {
                     t.agent = Some(agent.clone());
@@ -515,25 +544,15 @@ impl Core {
         let opencode = agent.kind == "opencode";
         let problem = if held.is_err() {
             Some("its settings could not be written")
-        } else if agent.session.is_none() && !opencode {
-            Some("its session is not known")
-        } else if !Path::new(&cwd).is_dir() {
-            Some("its folder is gone")
-        } else if opencode && !agent.session.as_deref().is_none_or(bus::valid_id) {
-            Some("its session id is not valid")
-        } else if agent
-            .transcript
-            .as_deref()
-            .map_or(codex || antigravity, |t| !Path::new(t).is_file())
-        {
-            Some("its transcript is gone")
         } else {
-            None
+            lost(&agent)
         };
         if let Some(problem) = problem {
             let session = agent.session.as_deref().unwrap_or("");
-            let text =
-                format!("shellrunner could not resume the {name} session {session}: {problem}.");
+            let find = find_again(&agent.kind);
+            let text = format!(
+                "shellrunner could not resume the {name} session {session}: {problem}. {find}"
+            );
             let print = if cfg!(windows) { "Write-Host" } else { "echo" };
             term.write(&format!("{print} {}", quote(cfg!(windows), &text)));
             term.enters.push(bus::now() + 0.2);
@@ -571,7 +590,12 @@ impl Core {
         };
         let mut argv: Vec<String> = argv.into_iter().map(str::to_owned).collect();
         if claude && agent.transcript.is_some() {
-            argv.extend(chosen_flags(&self.bus.pane(tab).unwrap_or_default()));
+            let mut pane = self.bus.pane(tab).unwrap_or_default();
+            crate::choices::read_on(&mut pane);
+            if !pane.pane.is_empty() {
+                let _ = self.bus.save_pane(&pane);
+            }
+            argv.extend(chosen_flags(&pane));
         }
         argv.extend(held.unwrap_or_default());
         let line = command_line(
@@ -589,11 +613,44 @@ impl Core {
         term.enters.push(bus::now() + 0.2);
     }
 
+    /// Where the conversation of a Claude is now: another account may have taken it over.
+    fn find_conversation(&self, agent: &mut Agent) {
+        let own = agent
+            .config_dir
+            .as_deref()
+            .map(PathBuf::from)
+            .or_else(|| crate::paths::home().map(|h| h.join(".claude")));
+        let others = self.accounts.iter().filter(|a| a.kind == "claude");
+        let dirs: Vec<PathBuf> = own
+            .into_iter()
+            .chain(others.map(|a| a.config_dir.clone()))
+            .collect();
+        let default = dirs::home_dir().map(|h| h.join(".claude"));
+        locate(agent, &dirs, default.as_deref());
+    }
+
+    /// Whether the agent in `tab` could be resumed once its terminal is gone.
+    pub(super) fn can_come_back(&self, tab: &str) -> bool {
+        let agent = self.layout.tabs.get(tab).and_then(|t| t.agent.clone());
+        agent.is_some_and(|mut agent| {
+            if agent.kind == "claude" {
+                self.find_conversation(&mut agent);
+            }
+            lost(&agent).is_none()
+        })
+    }
+
     pub(super) fn bus_events(&mut self) {
         for (_, ev) in self.bus.take_events() {
             let Some(tab) = ev["pane"].as_str().map(str::to_owned) else {
                 continue;
             };
+            if ev["type"] == "differs" {
+                let name = self.workspace_name_of(&tab).unwrap_or_default();
+                let text = ev["text"].as_str().unwrap_or("");
+                self.notify(Some(&tab), &name, text);
+                continue;
+            }
             if ev["type"] == "message"
                 && (self.asleep.contains(&tab) || self.terms.contains_key(&tab))
             {
@@ -1099,6 +1156,13 @@ impl Core {
         } else {
             "the previous agent handed it over"
         };
+        crate::choices::read_on(&mut pane);
+        if !no_hooks && to_kind == "claude" && pane.chosen_for.is_none() {
+            pane.moved = Some(crate::choices::Choice {
+                model: pane.model.clone(),
+                effort: pane.effort.clone(),
+            });
+        }
         let mut told = String::new();
         if no_hooks || to_kind != "claude" {
             let source = match kind.as_str() {
@@ -1144,6 +1208,8 @@ impl Core {
                 Err(e) => return self.end_handover(tab, Some(&e)),
             }
             crate::term::push_prompt(&mut argv, told);
+            // It starts anew without the old session, so that nothing is taken for a new Claude.
+            pane.session_id = None;
             ("CLAUDE_CONFIG_DIR", self.config_dir(&to), argv)
         } else {
             let started = pane.transcript.as_deref().map(Path::new);

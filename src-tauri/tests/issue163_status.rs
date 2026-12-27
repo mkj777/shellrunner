@@ -90,6 +90,36 @@ async fn the_title_tells_of_work_the_hooks_say_is_over() {
 }
 
 #[tokio::test]
+async fn a_resting_chat_rests_again_after_it_summarized_its_context() {
+    let (mut h, mut c, tab) = claude().await;
+    for line in ["idle-compact", "idle-compact stuck"] {
+        type_line(&mut c, &tab, line).await;
+        shows(&h, &mut c, &tab, "working").await;
+        expect_text(&mut c, &tab, &format!("COMPACTED: {line}")).await;
+        let since = Instant::now();
+        shows(&h, &mut c, &tab, "idle").await;
+        assert!(since.elapsed() < Duration::from_secs(5), "{line}");
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert_eq!(
+            status(&h, &mut c, &tab).await,
+            ("idle".into(), false),
+            "{line}"
+        );
+        let told = state(&mut c).await["tabs"][&tab]["waiting"] == true;
+        assert!(!told, "{line}: nothing ended");
+    }
+    type_line(&mut c, &tab, "idle-compact").await;
+    expect_text(&mut c, &tab, "COMPACTED: idle-compact").await;
+    c.request("host.shutdown", json!({})).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    h.kill();
+    h.run();
+    let mut c = h.connect().await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    shows(&h, &mut c, &tab, "idle").await;
+}
+
+#[tokio::test]
 async fn a_claude_that_crashed_is_no_agent_any_more_also_after_a_new_host() {
     let (mut h, mut c, tab) = claude().await;
     type_line(&mut c, &tab, "title crash").await;

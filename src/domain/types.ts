@@ -108,7 +108,6 @@ export interface Workspace {
   id: string;
   name: string;
   pinned: boolean;
-  account: string;
   root: Node;
   waiting: number;
   busy: boolean;
@@ -123,7 +122,7 @@ export interface Workspace {
   peer?: string;
   /** Whether the Claude desktop app started its agent. */
   desktop?: boolean;
-  /** Whether an agent or the desktop app opened it, also when the session of that agent is gone. */
+  /** Whether an agent or the desktop app opened it, also when the session of that agent is gone; a computer with an older version does not say. */
   opened?: boolean;
   /** The pull request of its agent, open or over. */
   pullRequest?: PullRequest | null;

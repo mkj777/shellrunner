@@ -518,6 +518,10 @@ impl Core {
                     json!({"note": "The user was asked in shellrunner to close it. Nothing happens until they confirm; the folder and its files stay untouched."}),
                 )
             }
+            Some("sleep") if !self.asleep.contains(tab) && !self.can_come_back(tab) => Err(
+                "shellrunner could not resume this agent, as it does not know its conversation: it stays awake."
+                    .into(),
+            ),
             Some("sleep")
                 if !other_computer
                     && self.may_close_at_once(tab, params)
@@ -574,6 +578,7 @@ impl Core {
                     pane.effort = Some(effort.into());
                     commands.push(format!("/effort {effort}"));
                 }
+                pane.moved = None;
                 let _ = self.bus.save_pane(&pane);
                 let term = self.terms.get_mut(tab).ok_or("There is no such tab")?;
                 let idle = pane.status == "idle" && term.handover.is_none();

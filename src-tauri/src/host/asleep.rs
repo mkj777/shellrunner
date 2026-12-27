@@ -181,6 +181,7 @@ impl Core {
                     && !self.holds_call(tab)
                     && Self::may_sleep(t)
                     && !self.bus.has_messages(tab)
+                    && self.can_come_back(tab)
             })
             .map(|(tab, _)| tab.clone())
             .collect();

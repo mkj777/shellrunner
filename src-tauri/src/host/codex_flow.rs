@@ -371,6 +371,22 @@ fn a_turn_that_starts_while_codex_is_left_keeps_it_open() {
 }
 
 #[test]
+fn only_a_codex_that_can_be_resumed_goes_to_sleep() {
+    let mut s = Stage::new(&[".codex"]);
+    let later = || bus::now() + 5.0 * 3600.0;
+    s.put(Some("codex"), "idle");
+    s.report("working");
+    s.report("done");
+    s.core.sleep_idle(later());
+    assert!(s.core.asleep.is_empty(), "its session is not known");
+    s.report("working");
+    s.session(".codex", None);
+    s.report("done");
+    s.core.sleep_idle(later());
+    assert!(s.core.asleep.contains(TAB));
+}
+
+#[test]
 fn a_session_in_the_default_home_leaves_the_other_account() {
     let mut s = Stage::new(&[".codex"]);
     let mut state = PaneState {
@@ -478,7 +494,7 @@ fn a_move_waits_for_a_turn_of_hours_and_leaves_no_command_behind() {
     let mut s = moving_claude();
     assert_eq!(s.wait(3.0 * 3600.0), "");
     let typed = &mut s.core.terms.get_mut(TAB).unwrap().typed;
-    typed.push((bus::now() + 1.0, "/model haiku".into()));
+    typed.push((bus::now() + 3.0, "/model haiku".into()));
     s.put(None, "idle");
     assert_eq!(s.wait(4.0), "/exit\r");
     s.put(None, "ended");

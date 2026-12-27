@@ -122,8 +122,8 @@ async fn adding_an_account_creates_the_folder_and_starts_the_login() {
 }
 
 #[tokio::test]
-async fn each_workspace_runs_with_its_account() {
-    let h = Host::start();
+async fn what_is_opened_by_hand_runs_with_the_default_account() {
+    let mut h = Host::start();
     h.claude_account(".claude");
     h.claude_account(".claude2");
     let mut c = h.connect().await;
@@ -134,30 +134,40 @@ async fn each_workspace_runs_with_its_account() {
         )
         .await
         .unwrap();
-    let tab = made["tab"].as_str().unwrap();
-    expect_text(&mut c, tab, "> ").await;
-    type_line(&mut c, tab, "\"dir=$env:CLAUDE_CONFIG_DIR\"").await;
-    expect_text(&mut c, tab, ".claude2").await;
+    let first = made["tab"].as_str().unwrap().to_string();
+    expect_text(&mut c, &first, "> ").await;
+    type_line(&mut c, &first, "\"dir=$env:CLAUDE_CONFIG_DIR\"").await;
+    expect_text(&mut c, &first, ".claude2").await;
 
-    c.request(
-        "workspace.account",
-        json!({"workspace": made["workspace"], "account": ".claude"}),
-    )
-    .await
-    .unwrap();
-    let new = c
-        .request(
+    let other = c
+        .request("workspace.create", json!({"cwd": h.work()}))
+        .await
+        .unwrap();
+    let mut opened = vec![other["tab"].as_str().unwrap().to_string()];
+    for (method, params) in [
+        (
             "tab.new",
             json!({"workspace": made["workspace"], "kind": "term"}),
-        )
-        .await
-        .unwrap()["tab"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    expect_text(&mut c, &new, "> ").await;
-    type_line(&mut c, &new, "\"dir=[$env:CLAUDE_CONFIG_DIR]\"").await;
-    expect_text(&mut c, &new, "\\.claude]").await;
+        ),
+        ("tab.split", json!({"tab": first, "dir": "row"})),
+    ] {
+        let tab = c.request(method, params).await.unwrap()["tab"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        opened.push(tab);
+    }
+    for tab in &opened {
+        expect_text(&mut c, tab, "> ").await;
+        type_line(&mut c, tab, "\"dir=[$env:CLAUDE_CONFIG_DIR]\"").await;
+        expect_text(&mut c, tab, "\\.claude]").await;
+    }
+
+    h.reboot();
+    h.run();
+    let mut c = h.connect().await;
+    let s = state(&mut c).await;
+    assert_eq!(s["tabs"][&first]["account"], ".claude", "{s}");
 }
 
 #[tokio::test]

@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   plan:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -213,7 +214,7 @@ jobs:
   macos-gate:
     name: check (macos-latest)
     needs: [plan, rust, full, e2e, shots]
-    if: always()
+    if: always() && needs.plan.result != 'skipped'
     runs-on: ubuntu-latest
     steps:
       - name: Follows the host tests, the e2e tests, the pictures and the full run, green at once when none was needed

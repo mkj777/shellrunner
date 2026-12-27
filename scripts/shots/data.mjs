@@ -11,10 +11,10 @@ export function ws(id, name, { by, tabs: more = [], agent = "claude", ...extra }
   const at = id.startsWith("@") ? id.split("/") : null;
   const tab = at ? `${at[0]}/p${at[1]}` : `p${id}`;
   const ids = [tab, ...more.map((_, i) => `${tab}-${i + 1}`)];
-  const w = { id, name, parent: by?.id ?? null, startedBy: by?.name ?? null, opened: !!by, pinned: false, account: "personal", waiting: 0, busy: false, repos: [APP], used: now - 240, task: null, root: { type: "pane", id: `n${id}`, tabs: ids, active: tab }, ...extra };
+  const w = { id, name, parent: by?.id ?? null, startedBy: by?.name ?? null, opened: !!by, pinned: false, waiting: 0, busy: false, repos: [APP], used: now - 240, task: null, root: { type: "pane", id: `n${id}`, tabs: ids, active: tab }, ...extra };
   ids.forEach((t, i) => {
     const label = i ? more[i - 1] : name;
-    tabs[t] = { kind: "term", name: null, label, cwd: "C:\\code\\example-app", repo: w.repos[0] ?? null, url: "", agent: i ? null : agent, status: null, busy: !i && w.busy, waiting: !i && w.waiting > 0, account: w.account, size: null, ...(at && { peer: at[0].slice(1) }) };
+    tabs[t] = { kind: "term", name: null, label, cwd: "C:\\code\\example-app", repo: w.repos[0] ?? null, url: "", agent: i ? null : agent, status: null, busy: !i && w.busy, waiting: !i && w.waiting > 0, account: "personal", size: null, ...(at && { peer: at[0].slice(1) }) };
   });
   return w;
 }

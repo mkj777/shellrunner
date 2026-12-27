@@ -9,7 +9,7 @@ use std::path::Path;
 
 use super::github::{self, Branch, Lists, Quota, Stand, Trouble};
 use super::own_work::{Found, Own};
-use super::tasks::{text, Outcome, Task, DONE, TITLE};
+use super::tasks::{short_title, text, Outcome, Task, DONE, TITLE};
 use super::{Core, Msg};
 use crate::bus;
 use crate::model::PullRequest;
@@ -376,7 +376,9 @@ impl Core {
         }
         match stand {
             Stand::Over { pr, merged } => self.close_merged(agent, pr, merged),
-            Stand::Open { draft: false, .. } if self.rested(tab, RESTED_LONG) => {
+            Stand::Open { draft: false, .. }
+                if self.rested(tab, RESTED_LONG) && self.can_come_back(tab) =>
+            {
                 self.put_to_sleep_now(tab)
             }
             _ => {}
@@ -388,9 +390,9 @@ impl Core {
     fn close_merged(&mut self, agent: &Waiting, pr: Value, merged: bool) {
         let tab = agent.tab.as_str();
         let name = self.workspace_name_of(tab).unwrap_or_default();
-        let mut title = text(&Value::from(name), TITLE).replace('\n', " ");
+        let mut title = short_title(&text(&Value::from(name), 200).replace('\n', " "), TITLE);
         if title.is_empty() {
-            title = agent.branch.chars().take(TITLE).collect();
+            title = short_title(&agent.branch, TITLE);
         }
         let pane = self.bus.pane(tab).unwrap_or_default();
         let started_by = self.layout.tabs.get(tab).and_then(|t| t.started_by.clone());

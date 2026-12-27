@@ -40,7 +40,7 @@ export async function migrate(empty: boolean) {
     const tabs: Saved[] = w.root ? leaves(w.root) : [{ cwd: w.cwd }];
     const params = (t: Saved) => (t.kind === "browser" ? { kind: "browser", url: t.url } : { cwd: t.cwd });
     try {
-      const made = await call("workspace.create", { ...params(tabs[0]), account: w.accountId || undefined });
+      const made = await call("workspace.create", { ...params(tabs[0]) });
       for (const t of tabs.slice(1)) await call("tab.new", { workspace: made.workspace, ...params(t) });
       if (w.customName) await call("workspace.rename", { workspace: made.workspace, name: w.customName });
       if (w.pinned) await call("workspace.pin", { workspace: made.workspace, pinned: true });

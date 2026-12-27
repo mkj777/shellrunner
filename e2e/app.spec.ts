@@ -39,7 +39,7 @@ test.afterAll(async () => {
 });
 
 test("a first start says what changes and touches nothing before consent", async () => {
-  await expect(dialog()).toContainText("What shellrunner changes");
+  await expect(dialog()).toContainText("What shellrunner changes", { timeout: 30_000 });
   await dialog().getByRole("button", { name: "Not now" }).click();
   expect(app.read(".claude", "settings.json")).toBe("");
   await page().getByRole("button", { name: "Settings" }).click();

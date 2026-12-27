@@ -106,10 +106,9 @@ export function fold(computer: string, away = !app.place.collapsed.includes(comp
   changed();
 }
 
-export async function newWorkspace(params: { cwd?: string; account?: string; kind?: "browser" } = {}) {
+export async function newWorkspace(params: { cwd?: string; kind?: "browser" } = {}) {
   fold("self", false);
-  const account = params.account ?? (activeWs()?.peer ? undefined : activeWs()?.account);
-  reveal(await request("workspace.create", { ...params, account: account || undefined, top: true }));
+  reveal(await request("workspace.create", { ...params, top: true }));
 }
 
 export const newWorkspaceOn = async (peer: string) => {
