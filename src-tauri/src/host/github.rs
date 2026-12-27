@@ -1,16 +1,18 @@
 //! The pull requests of an agent's branch, asked through `gh`.
 
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::model::PullRequest;
+use crate::model::{Checks, PullRequest};
 use crate::worked::Head;
 
 const ANSWERS_WITHIN: Duration = Duration::from_secs(30);
 /// How many branches go into one question; GitHub counts up to that many as a single point.
 const AT_ONCE: usize = 90;
+/// How many open pull requests of a branch are asked about their checks; forks may have one too.
+const OPEN: usize = 3;
 
 /// Why `gh` gave no answer.
 #[derive(Debug, Clone, PartialEq)]
@@ -135,16 +137,22 @@ pub(super) struct Quota {
     pub resets: f64,
 }
 
+const NEWEST: &str = "orderBy:{field:CREATED_AT,direction:DESC}";
+/// The checks of the newest commit, and the workflows that run for it: a job that waits for another
+/// has no check yet, but its workflow is not done.
+const CHECKS: &str = "fragment c on PullRequest{commits(last:1){nodes{commit{checkSuites(first:20){nodes{status conclusion workflowRun{workflow{name}}}} statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name status conclusion startedAt checkSuite{workflowRun{workflow{name}}}} ...on StatusContext{context state createdAt}}}}}}}}";
+
 /// One question about the pull requests of all `branches`, each with the number of its place.
 fn question(branches: &[Branch]) -> String {
     let mut projects: Vec<(&str, Vec<String>)> = Vec::new();
     for (i, (project, head)) in branches.iter().enumerate() {
         let part = match head {
+            // Checks only for the open ones: asked for all twenty, a question would cost far more.
             Head::Branch(branch) => format!(
-                "b{i}:pullRequests(headRefName:{},first:20,orderBy:{{field:CREATED_AT,direction:DESC}}){{nodes{{...p}}}}",
-                json!(branch)
+                "b{i}:pullRequests(headRefName:{branch},first:20,{NEWEST}){{nodes{{...p}}}} o{i}:pullRequests(headRefName:{branch},states:OPEN,first:{OPEN},{NEWEST}){{nodes{{number ...c}}}}",
+                branch = json!(branch)
             ),
-            Head::Number(number) => format!("b{i}:pullRequest(number:{number}){{...p}}"),
+            Head::Number(number) => format!("b{i}:pullRequest(number:{number}){{...p ...c}}"),
         };
         match projects.iter_mut().find(|(known, _)| known == project) {
             Some((_, parts)) => parts.push(part),
@@ -164,7 +172,7 @@ fn question(branches: &[Branch]) -> String {
             ))
         });
     format!(
-        "query{{rateLimit{{limit remaining resetAt}} {}}} fragment p on PullRequest{{number url state isDraft headRefOid isCrossRepository closedAt}}",
+        "query{{rateLimit{{limit remaining resetAt}} {}}} fragment p on PullRequest{{number url state isDraft headRefOid isCrossRepository closedAt}} {CHECKS}",
         asked.collect::<Vec<_>>().join(" ")
     )
 }
@@ -183,13 +191,94 @@ fn answered(answer: &Value, branches: &[Branch]) -> Lists {
             (_, Head::Branch(name)) if default == Some(name) => Vec::new(),
             (Value::Null, Head::Number(_)) => Vec::new(),
             (found, _) => match found["nodes"].as_array() {
-                Some(nodes) => own(nodes.clone()),
+                Some(nodes) => with_checks(own(nodes.clone()), &repository[format!("o{i}")]),
                 None => vec![found.get("number").map(|_| found.clone())?],
             },
         };
         Some((branch.clone(), list))
     });
     lists.collect()
+}
+
+/// Copies the checks of the open pull requests, asked apart, to those in `list`.
+fn with_checks(mut list: Vec<Value>, open: &Value) -> Vec<Value> {
+    for pr in &mut list {
+        let found = open["nodes"].as_array().into_iter().flatten();
+        let commits = found
+            .filter(|o| o["number"] == pr["number"])
+            .find_map(|o| o.get("commits").cloned());
+        if let Some(commits) = commits {
+            pr["commits"] = commits;
+        }
+    }
+    list
+}
+
+/// Where the checks of the newest commit of `pr` stand; none without any that ran. A red one
+/// counts before those still running. Of several runs of a check the latest counts, skipped ones
+/// not at all.
+fn checks_of(pr: &Value) -> Option<Checks> {
+    let commit = &pr["commits"]["nodes"][0]["commit"];
+    let nodes = |of: &Value| of["nodes"].as_array().cloned().unwrap_or_default();
+    let skipped = |c: &Value| matches!(c["conclusion"].as_str(), Some("SKIPPED" | "NEUTRAL"));
+    let mut running = false;
+    let mut latest: BTreeMap<(String, String), (String, bool)> = BTreeMap::new();
+    for check in nodes(&commit["statusCheckRollup"]["contexts"]) {
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        let run = check["__typename"] == "CheckRun";
+        let pending = match run {
+            true => check["status"] != "COMPLETED",
+            false => matches!(check["state"].as_str(), Some("PENDING" | "EXPECTED")),
+        };
+        if pending {
+            running = true;
+            continue;
+        }
+        if skipped(&check) {
+            continue;
+        }
+        let (name, at, red) = match run {
+            true => (
+                text(&check["name"]),
+                text(&check["startedAt"]),
+                check["conclusion"] != "SUCCESS",
+            ),
+            false => (
+                text(&check["context"]),
+                text(&check["createdAt"]),
+                check["state"] != "SUCCESS",
+            ),
+        };
+        let workflow = text(&check["checkSuite"]["workflowRun"]["workflow"]["name"]);
+        let known = latest.entry((workflow, name)).or_default();
+        if at >= known.0 {
+            *known = (at, red);
+        }
+    }
+    let mut failed: Vec<String> = latest
+        .iter()
+        .filter(|(_, (_, red))| *red)
+        .map(|((_, name), _)| name.clone())
+        .collect();
+    for suite in nodes(&commit["checkSuites"]) {
+        // A suite of an app without a workflow may stay queued for ever.
+        let Some(workflow) = suite["workflowRun"]["workflow"]["name"].as_str() else {
+            continue;
+        };
+        running |= suite["status"] != "COMPLETED";
+        if suite["conclusion"] == "STARTUP_FAILURE" {
+            failed.push(workflow.to_string());
+        }
+    }
+    if !failed.is_empty() {
+        failed.dedup();
+        return Some(Checks::Failed { failed });
+    }
+    match (running, latest.is_empty()) {
+        (true, _) => Some(Checks::Running),
+        (false, false) => Some(Checks::Passed),
+        (false, true) => None,
+    }
 }
 
 fn quota_of(answer: &Value) -> Option<Quota> {
@@ -240,6 +329,7 @@ pub(super) enum Stand {
     Open {
         pr: Value,
         draft: bool,
+        checks: Option<Checks>,
     },
     Over {
         pr: Value,
@@ -250,17 +340,18 @@ pub(super) enum Stand {
 impl Stand {
     /// The pull request as the row of its agent shows it.
     pub(super) fn shown(&self) -> Option<PullRequest> {
-        let (pr, draft, over) = match self {
+        let (pr, draft, over, checks) = match self {
             Stand::Missing => return None,
-            Stand::Open { pr, draft } => (pr, *draft, None),
-            Stand::Over { pr, merged: true } => (pr, false, Some("merged")),
-            Stand::Over { pr, .. } => (pr, false, Some("closed")),
+            Stand::Open { pr, draft, checks } => (pr, *draft, None, checks.clone()),
+            Stand::Over { pr, merged: true } => (pr, false, Some("merged"), None),
+            Stand::Over { pr, .. } => (pr, false, Some("closed"), None),
         };
         Some(PullRequest {
             number: pr["number"].as_u64()?,
             url: pr["url"].as_str()?.to_string(),
             draft,
             over: over.map(Into::into),
+            checks,
         })
     }
 }
@@ -291,6 +382,7 @@ pub(super) fn stand_of(list: &[Value]) -> Stand {
         return Stand::Open {
             pr: named(pr),
             draft: pr["isDraft"] == true,
+            checks: checks_of(pr),
         };
     }
     match with("MERGED").or(with("CLOSED")) {
@@ -357,11 +449,16 @@ mod tests {
                 url: "u".into(),
                 draft,
                 over: over.map(Into::into),
+                checks: None,
             })
         };
         for draft in [true, false] {
             let pr = pr.clone();
-            assert_eq!(Stand::Open { pr, draft }.shown(), shown(draft, None));
+            let checks = None;
+            assert_eq!(
+                Stand::Open { pr, draft, checks }.shown(),
+                shown(draft, None)
+            );
         }
         for (merged, over) in [(true, "merged"), (false, "closed")] {
             let pr = pr.clone();
@@ -383,7 +480,8 @@ mod tests {
         ];
         let asked = question(&branches);
         assert_eq!(asked.matches(":repository(").count(), 3);
-        assert_eq!(asked.matches(":pullRequests(").count(), 5);
+        assert_eq!(asked.matches(":pullRequests(").count(), 10);
+        assert_eq!(asked.matches("states:OPEN").count(), 5);
         assert!(asked.contains(r#"b1:pullRequests(headRefName:"say \"hi\"","#));
         assert!(asked.contains("b4:pullRequest(number:9){"));
         assert!(!asked.contains('\n'));
@@ -410,6 +508,99 @@ mod tests {
         );
     }
 
+    fn run(name: &str, status: &str, conclusion: &str, at: &str) -> Value {
+        json!({"__typename": "CheckRun", "name": name, "status": status, "conclusion": conclusion,
+            "startedAt": at, "checkSuite": {"workflowRun": {"workflow": {"name": "CI"}}}})
+    }
+
+    fn done(name: &str, conclusion: &str, at: &str) -> Value {
+        run(name, "COMPLETED", conclusion, at)
+    }
+
+    fn of(suites: &[(&str, &str)], checks: Vec<Value>) -> Option<Checks> {
+        let suites: Vec<Value> = suites
+            .iter()
+            .map(|(status, conclusion)| {
+                json!({"status": status, "conclusion": conclusion,
+                    "workflowRun": {"workflow": {"name": "CI"}}})
+            })
+            .collect();
+        checks_of(&json!({"commits": {"nodes": [{"commit": {
+            "checkSuites": {"nodes": suites},
+            "statusCheckRollup": {"contexts": {"nodes": checks}},
+        }}]}}))
+    }
+
+    #[test]
+    fn checks_run_pass_fail_or_say_nothing() {
+        let over = [("COMPLETED", "SUCCESS")];
+        let green = done("test", "SUCCESS", "2");
+        let failed = |name: &str| {
+            Some(Checks::Failed {
+                failed: vec![name.into()],
+            })
+        };
+        assert_eq!(checks_of(&json!({"number": 1})), None);
+        assert_eq!(of(&[], vec![]), None);
+        assert_eq!(of(&over, vec![done("review", "SKIPPED", "1")]), None);
+        assert_eq!(of(&over, vec![green.clone()]), Some(Checks::Passed));
+        for status in ["QUEUED", "IN_PROGRESS", "WAITING", "PENDING"] {
+            let open = run("lint", status, "", "");
+            assert_eq!(of(&over, vec![green.clone(), open]), Some(Checks::Running));
+        }
+        let status = |state: &str| json!({"__typename": "StatusContext", "context": "deploy", "state": state, "createdAt": "1"});
+        assert_eq!(of(&[], vec![status("PENDING")]), Some(Checks::Running));
+        assert_eq!(of(&[], vec![status("SUCCESS")]), Some(Checks::Passed));
+        assert_eq!(of(&[], vec![status("ERROR")]), failed("deploy"));
+        for conclusion in ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"] {
+            let red = done("lint", conclusion, "1");
+            assert_eq!(of(&over, vec![green.clone(), red]), failed("lint"));
+        }
+        let still = run("e2e", "IN_PROGRESS", "", "");
+        assert_eq!(
+            of(&over, vec![done("lint", "FAILURE", "1"), still]),
+            failed("lint")
+        );
+        assert_eq!(
+            of(&[("COMPLETED", "STARTUP_FAILURE")], vec![]),
+            failed("CI")
+        );
+    }
+
+    #[test]
+    fn the_latest_run_of_a_check_counts_and_skipped_ones_do_not() {
+        let over = [("COMPLETED", "SUCCESS")];
+        let checks = vec![
+            done("test", "SUCCESS", "2"),
+            done("test", "CANCELLED", "1"),
+            done("lint", "FAILURE", "1"),
+            done("lint", "SUCCESS", "3"),
+            done("docs", "SKIPPED", "3"),
+        ];
+        assert_eq!(of(&over, checks), Some(Checks::Passed));
+        let checks = vec![done("test", "FAILURE", "1"), done("test", "SKIPPED", "2")];
+        assert!(matches!(of(&over, checks), Some(Checks::Failed { .. })));
+    }
+
+    #[test]
+    fn a_job_that_waits_for_another_keeps_the_checks_running() {
+        let checks = vec![done("review", "SUCCESS", "1")];
+        assert_eq!(of(&[("IN_PROGRESS", "")], checks), Some(Checks::Running));
+        let suite = json!({"status": "QUEUED", "conclusion": null, "workflowRun": null});
+        let pr = json!({"commits": {"nodes": [{"commit": {"checkSuites": {"nodes": [suite]},
+            "statusCheckRollup": null}}]}});
+        assert_eq!(checks_of(&pr), None);
+    }
+
+    #[test]
+    fn the_checks_of_an_open_pull_request_of_a_branch_go_to_it() {
+        let list = vec![json!({"number": 2}), json!({"number": 1})];
+        let open = json!({"nodes": [{"number": 2, "commits": {"nodes": []}}]});
+        let found = with_checks(list, &open);
+        assert!(found[0].get("commits").is_some());
+        assert!(found[1].get("commits").is_none());
+    }
+
     #[test]
     fn a_pull_request_with_all_the_work_is_chosen_before_one_without() {
         let pr = |n: u32, state: &str| json!({"number": n, "url": "u", "state": state});
@@ -434,14 +625,16 @@ mod tests {
             stand_of(&[pr(3, "CLOSED"), pr(2, "OPEN"), pr(1, "MERGED")]),
             Stand::Open {
                 pr: named(2),
-                draft: false
+                draft: false,
+                checks: None
             }
         );
         assert_eq!(
             stand_of(&[pr(9, "OPEN")]),
             Stand::Open {
                 pr: named(9),
-                draft: true
+                draft: true,
+                checks: None
             }
         );
         assert_eq!(

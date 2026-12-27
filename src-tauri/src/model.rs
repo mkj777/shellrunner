@@ -52,6 +52,17 @@ pub struct PullRequest {
     /// `merged` or `closed` once it is over and its agent is still there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub over: Option<String>,
+    /// Where the checks and the review of its newest commit stand, while it is open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checks: Option<Checks>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "state", rename_all = "lowercase")]
+pub enum Checks {
+    Running,
+    Passed,
+    Failed { failed: Vec<String> },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -614,11 +625,10 @@ impl Layout {
     }
 
     /// Puts every workspace behind the one that opened it, and the pinned ones first among those
-    /// that stand together. What the Claude desktop app opened comes last.
+    /// that stand together.
     pub fn gather(&mut self) {
         let parents = self.parents();
-        self.workspaces
-            .sort_by_key(|w| (w.by_desktop_app(), !w.pinned));
+        self.workspaces.sort_by_key(|w| !w.pinned);
         let mut left = std::mem::take(&mut self.workspaces);
         let mut open: Vec<Option<String>> = vec![None];
         while let Some(up) = open.last() {
@@ -832,12 +842,12 @@ mod tests {
     }
 
     #[test]
-    fn what_the_desktop_app_opened_stands_last_also_after_a_restart() {
+    fn what_the_desktop_app_opened_stands_among_the_others() {
         let (mut l, made) = family();
         l.workspace_mut(&made["own"].0).unwrap().starter = Some(DESKTOP.into());
         l.workspace_mut(&made["lead"].0).unwrap().starter = Some(format!("@mac/{DESKTOP}"));
         l.pin(&made["lead"].0, true).unwrap();
-        let order = ["last", "lead", "one", "deep", "two", "own"];
+        let order = ["lead", "one", "deep", "two", "own", "last"];
         assert_eq!(names(&l), order);
         l.move_workspace(&made["last"].0, None).unwrap();
         let mut l: Layout = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();

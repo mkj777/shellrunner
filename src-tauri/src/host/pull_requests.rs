@@ -646,6 +646,7 @@ mod tests {
             url: "u".into(),
             draft: over.is_none(),
             over: over.map(Into::into),
+            checks: None,
         })
     }
 
@@ -653,6 +654,7 @@ mod tests {
         Stand::Open {
             pr: json!({"number": 7, "url": "u"}),
             draft: true,
+            checks: None,
         }
     }
 
@@ -700,6 +702,7 @@ mod tests {
         let ready = Stand::Open {
             pr: json!({"number": 7, "url": "u"}),
             draft: false,
+            checks: None,
         };
         for stand in [ready, over(false)] {
             stage.answer(&stand);
