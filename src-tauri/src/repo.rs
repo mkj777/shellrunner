@@ -76,6 +76,13 @@ pub fn project(cwd: &Path) -> Option<(PathBuf, Option<String>)> {
     Some((root.to_path_buf(), look(root)))
 }
 
+/// Whether the working copy at `dir` is a worktree, also one its repository has forgotten; a
+/// submodule is none.
+pub fn is_worktree(dir: &Path) -> bool {
+    dir.join(".git").is_file()
+        && own_git_dir(dir).is_some_and(|own| !own.exists() || own.join("commondir").is_file())
+}
+
 /// The main checkout of the repository `dir` is in. A worktree counts only if the repository knows
 /// it, so that no folder can pose as one.
 pub fn main_checkout(dir: &Path) -> Option<PathBuf> {

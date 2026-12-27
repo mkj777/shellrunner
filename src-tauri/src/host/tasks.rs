@@ -515,21 +515,14 @@ impl Core {
                     )
                 } else {
                     format!(
-                        "There is no project called {asked}. The projects shellrunner knows are {}.",
+                        "There is no project called {asked}. The projects shellrunner knows are {}. \
+                         Naming its folder works too.",
                         names.join(", ")
                     )
                 })
             }
             [_] => {
-                let main = fits
-                    .iter()
-                    .find(|e| {
-                        let path = e.path.replace('\\', "/");
-                        !path.contains(".worktrees/")
-                            && path.rsplit('/').next().map(str::to_lowercase) == Some(short(e))
-                    })
-                    .or(fits.first())
-                    .ok_or("No project")?;
+                let main = fits.first().ok_or("No project")?;
                 if !Path::new(&main.path).is_dir() {
                     return Err(format!("The folder of {asked} is gone."));
                 }

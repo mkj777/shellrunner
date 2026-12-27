@@ -59,7 +59,7 @@ async fn the_chat_hands_out_a_task_the_list_keeps_it_and_its_agent_works_alone()
         "start_task",
         json!({"title": "Snooze", "task": "x", "project": "nothing"}),
     );
-    assert!(error && said.contains("app"), "{said}");
+    assert!(error && said.contains("app") && said.contains("folder"), "{said}");
     assert!(tasks(&mut c).await.is_empty());
 
     let (said, error) = from_desktop(

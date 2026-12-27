@@ -622,7 +622,9 @@ impl Core {
         }
         let (tx, home, now) = (self.tx.clone(), self.home.clone(), bus::now());
         std::thread::spawn(move || {
-            let entry = crate::recent::look(&cwd, &home, now);
+            let Some(entry) = crate::recent::look(&cwd, &home, now) else {
+                return;
+            };
             let _ = tx.send(Msg::Run(Box::new(move |core| {
                 crate::recent::record(&mut core.recent, entry);
                 let _ = bus::write_json(&state_file("recent.json"), &core.recent);
@@ -630,13 +632,28 @@ impl Core {
         });
     }
 
-    /// Before anything was noted, the folders of the open terminals are what was worked in.
+    /// Before anything was noted, the folders of the open terminals are what was worked in; a list
+    /// of an earlier version is tidied, off the host's loop as it reads every folder.
     fn seed_recent(&self) {
         if self.recent.is_empty() {
             for tab in self.layout.tabs.values() {
                 self.note_folder(tab.cwd.clone());
             }
+            return;
         }
+        let (tx, home, old) = (self.tx.clone(), self.home.clone(), self.recent.clone());
+        let started = bus::now();
+        std::thread::spawn(move || {
+            let mut list = crate::recent::tidy(&old, &home);
+            let _ = tx.send(Msg::Run(Box::new(move |core| {
+                let newer = core.recent.iter().filter(|e| e.last_used >= started);
+                for entry in newer.rev().cloned() {
+                    crate::recent::record(&mut list, entry);
+                }
+                core.recent = list;
+                let _ = bus::write_json(&state_file("recent.json"), &core.recent);
+            })));
+        });
     }
 
     /// The `CLAUDE_CONFIG_DIR` of an account; none for the default one.
