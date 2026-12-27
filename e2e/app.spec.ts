@@ -297,14 +297,16 @@ test("a workspace says when it was worked in, and an old one steps back @extende
     await expect(items().first()).toHaveAttribute("data-stale", "true");
   }).toPass();
   await expect(items().last()).not.toHaveAttribute("data-stale", "true");
-  await expect(items().first().locator("[data-sweep]")).toHaveCount(0);
+  await expect(items().first().locator("[data-working]")).toHaveCount(0);
   await expect(async () => {
     await page().evaluate(() => {
-      (window as any).__shellrunnerTest.state().workspaces[0].busy = true;
+      const { workspaces, tabs } = (window as any).__shellrunnerTest.state();
+      const own = JSON.stringify(workspaces[0].root);
+      Object.keys(tabs).filter((t) => own.includes(`"${t}"`)).forEach((t) => (tabs[t].busy = true));
     });
     await items().last().click({ button: "right" });
     await page().keyboard.press("Escape");
-    await expect(items().first().locator("[data-sweep]")).toHaveCount(1);
+    await expect(items().first().locator("[data-working]")).toHaveCount(1);
   }).toPass();
   await expect(async () => {
     await newest().hover();
@@ -533,8 +535,8 @@ process.stdin.on("data", (line) => String(line).trim().split(" ").forEach((state
     await app.expectScreen(tab, `on ${exe} is ready`);
     await expect.poll(async () => (await app.state()).tabs[tab].agent, { timeout: 15_000 }).toBe(agent);
     await expect(tabs().locator(`[data-provider="${agent}"]`)).toBeVisible();
-    await expect(item(title).locator("[data-provider]")).toHaveCount(0);
-    const working = item(title).locator("[data-sweep]");
+    await expect(item(title).locator(`[data-provider="${agent}"]`)).toBeVisible();
+    const working = item(title).locator("[data-working]");
     const badge = item(title).locator("[data-badge]");
     await app.type("working blocked:kind=permission");
     await expect(working).toBeVisible({ timeout: 10_000 });

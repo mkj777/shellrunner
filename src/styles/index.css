@@ -43,7 +43,8 @@
   --animate-cover-in: cover-in 180ms ease-out;
   --animate-cursor: cursor-blink 1s steps(1) infinite;
   --animate-run: run 1.2s ease-in-out infinite;
-  --animate-runner: runner 2.8s cubic-bezier(0.35, 0.25, 0.65, 0.75) infinite;
+  --animate-working: turn 1.8s linear infinite;
+  --color-working: color-mix(in srgb, var(--accent) 55%, var(--ink-muted));
 
   @keyframes cover-in {
     from {
@@ -63,25 +64,21 @@
       transform: translateX(300%);
     }
   }
-  @keyframes runner {
-    from {
-      transform: translateX(-50%);
-    }
+  @keyframes turn {
     to {
-      transform: translateX(0);
+      transform: rotate(1turn);
     }
   }
 }
 
-/* A soft light that runs through its row, brighter towards its front. It is as wide as the row and drawn twice, so the next one enters while the last one leaves; the position starts it in the middle, where the easing is slowest. */
-@utility runner {
+/* A thin ring around a 12 px icon, with a light on it that fades out behind itself. */
+@utility working-ring {
   position: absolute;
-  inset-block: 0;
-  left: 0;
-  width: 200%;
-  z-index: -1;
+  inset: -3px;
+  border-radius: 50%;
   pointer-events: none;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 2%, transparent) 0%, color-mix(in srgb, var(--accent) 3%, transparent) 15%, color-mix(in srgb, var(--accent) 6%, transparent) 30%, color-mix(in srgb, var(--accent) 11%, transparent) 45%, color-mix(in srgb, var(--accent) 15%, transparent) 57%, color-mix(in srgb, var(--accent) 16%, transparent) 64%, color-mix(in srgb, var(--accent) 15%, transparent) 71%, color-mix(in srgb, var(--accent) 10.5%, transparent) 80%, color-mix(in srgb, var(--accent) 5%, transparent) 90%, color-mix(in srgb, var(--accent) 2%, transparent) 100%) -14% 0 / 50% 100%;
+  background: conic-gradient(color-mix(in srgb, var(--accent) 14%, transparent) 25%, color-mix(in srgb, var(--accent) 30%, transparent) 65%, color-mix(in srgb, var(--accent) 80%, transparent) 97%, color-mix(in srgb, var(--accent) 14%, transparent));
+  mask: radial-gradient(closest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
 }
 
 /* Ten boxes of whole pixels, so all have one size; what is left over stays free at the end. */

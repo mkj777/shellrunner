@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checksName, closingWith, families, indent, numberWidth, otherRepos, othersOf, pullRequestLook, pullRequestName } from "../src/domain/families.ts";
-import { agentsIn } from "../src/domain/layout.ts";
+import { agentsIn, shownAgents } from "../src/domain/layout.ts";
 
 const ws = (id, parent, extra = {}) => ({ id, name: "same", parent, ...extra });
 const shape = (list) => list.map((f) => (f.opened.length ? [f.ws.id, shape(f.opened)] : f.ws.id));
@@ -81,10 +81,29 @@ test("the sign of a pull request is colored by its checks before draft or ready"
   assert.deepEqual([look({ over: "merged", ...failed }), look({ over: "closed" })], ["merged", "closed"]);
 });
 
-test("a workspace names the agents in it, each once", () => {
-  const pane = (...tabs) => ({ type: "pane", id: "n", tabs, active: tabs[0] });
-  const root = { type: "split", a: pane("a", "b", "gone"), b: pane("c", "d", "e") };
-  const tabs = { a: { agent: "claude" }, b: { agent: "antigravity" }, c: { agent: null }, d: { agent: "codex" }, e: { agent: "antigravity" } };
-  assert.deepEqual(agentsIn(root, tabs), ["claude", "antigravity", "codex"]);
-  assert.deepEqual(agentsIn(pane("c", "gone"), tabs), []);
+const pane = (...tabs) => ({ type: "pane", id: "n", tabs, active: tabs[0] });
+const accounts = [{ id: ".claude", name: "Personal", kind: "claude" }, { id: ".claude2", name: "Work", kind: "claude" }, { id: ".codex", name: "Codex", kind: "codex" }];
+const group = (agent, account, open, working) => ({ agent, account, open, working });
+
+test("a workspace has a group for every agent and account, and says which work", () => {
+  const root = { type: "split", a: pane("a", "b", "gone"), b: pane("c", "d", "e", "f") };
+  const claude = (account, busy) => ({ agent: "claude", account, busy });
+  const tabs = { a: claude(".claude", true), b: claude(".claude2", false), c: claude(".claude", false), d: claude(".claude2", false), e: { agent: "codex", account: ".codex", busy: true }, f: { agent: null, account: ".claude", busy: false } };
+  assert.deepEqual(agentsIn(root, tabs, accounts), [group("claude", "Personal", 2, 1), group("claude", "Work", 2, 0), group("codex", "Codex", 1, 1)]);
+  assert.deepEqual(agentsIn(pane("f", "gone"), tabs, accounts), []);
+});
+
+test("the account a terminal was opened with says nothing about an agent of another provider", () => {
+  const tabs = { a: { agent: "codex", account: ".claude", busy: false }, b: { agent: "codex", account: ".claude2", busy: true } };
+  assert.deepEqual(agentsIn(pane("a", "b"), tabs, accounts), [group("codex", "", 2, 1)]);
+});
+
+test("a terminal that works without an agent is named too", () => {
+  assert.deepEqual(agentsIn(pane("a"), { a: { agent: null, account: ".claude", busy: true } }, accounts), [group(null, "", 1, 1)]);
+});
+
+test("where not all agents fit, the working ones stay", () => {
+  const [a, b, c] = [group("claude", "Personal", 1, 0), group("claude", "Work", 1, 0), group("codex", "", 1, 1)];
+  assert.deepEqual(shownAgents([a, b, c], 3), { shown: [a, b, c], more: [] });
+  assert.deepEqual(shownAgents([a, b, c], 2), { shown: [c, a], more: [b] });
 });

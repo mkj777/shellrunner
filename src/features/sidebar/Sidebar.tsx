@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Monitor, Pin, Plus, Settings, X } from "lucide";
+import { ChevronDown, ChevronRight, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Monitor, Pin, Plus, Settings, Terminal, X } from "lucide";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
@@ -19,11 +19,11 @@ import {
 } from "../../app/commands";
 import { app, changed, keepPlace, useApp } from "../../app/store";
 import { checksName, families, indent, numberWidth, otherRepos, pullRequestLook, pullRequestName, type Family, type Session } from "../../domain/families";
-import { agentsIn, focusedPane } from "../../domain/layout";
+import { agentsIn, focusedPane, shownAgents, type AgentGroup } from "../../domain/layout";
 import { age, when } from "../../domain/limits";
 import type { Peer, PullRequest, System, Workspace } from "../../domain/types";
 import { IconButton } from "../../ui/Button";
-import { ProviderIcon } from "../../ui/brand/ProviderIcon";
+import { NAMES, ProviderIcon } from "../../ui/brand/ProviderIcon";
 import { SystemMark } from "../../ui/brand/SystemMark";
 import { cn } from "../../ui/cn";
 import { Icon } from "../../ui/Icon";
@@ -218,18 +218,30 @@ function CloseWorkspace({ ws }: { ws: Workspace }) {
   );
 }
 
-/** The light that runs through the row of a working agent. */
-const Sweep = () => <span data-sweep role="img" aria-label="Working" className="runner motion-safe:animate-runner" />;
-const HOLDS_SWEEP = "relative isolate overflow-hidden";
+const groupsOf = (ws: Workspace) => agentsIn(ws.root, app.host?.tabs ?? {}, ws.peer ? [] : app.host?.accounts);
 
-/** Whose agents work here, at the right end of every row so that the icons stand under each other. */
-const Agents = ({ ws }: { ws: Workspace }) => (
-  <span data-agents className="flex min-w-3 shrink-0 items-center justify-end gap-1">
-    {agentsIn(ws.root, app.host?.tabs ?? {}).map((agent) => (
-      <ProviderIcon key={agent} provider={agent} size={12} plain className="text-ink-muted" />
-    ))}
-  </span>
-);
+/** Whose agents work here, at the right end of every row so that the icons stand under each other; a ring turns around each that works. */
+function Agents({ ws }: { ws: Workspace }) {
+  const { shown, more } = shownAgents(groupsOf(ws), app.place.sidebarWidth < NARROW ? 2 : 3);
+  return (
+    <span data-agents className="flex min-w-3 shrink-0 items-center justify-end gap-2">
+      {more.length > 0 && <span className={cn("font-mono text-micro font-normal", more.some((g) => g.working) ? "text-accent" : "text-ink-muted")}>+{more.length}</span>}
+      {shown.map(({ agent, account, working }) => (
+        <span key={`${agent} ${account}`} data-agent={agent ?? "terminal"} className={cn("relative flex", working ? "text-working" : "text-ink-muted")}>
+          {working > 0 && <span data-working role="img" aria-label="Working" className="working-ring motion-safe:animate-working" />}
+          {agent ? <ProviderIcon provider={agent} size={12} plain className={working ? "text-working" : "text-ink-muted"} /> : <Icon node={Terminal} size={12} />}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** One line of the tooltip for a group of agents. */
+function agentLine({ agent, account, open, working }: AgentGroup) {
+  const name = [...new Set([agent ? NAMES[agent] : "Terminal", account])].filter(Boolean).join(", ");
+  if (!working) return open > 1 ? `${name}: ${open} open` : name;
+  return open > 1 ? `${name}: ${working} of ${open} working` : `${name}: working`;
+}
 
 /** What a row says when pointed at: all it has no room for. */
 function About({ ws, startedBy, none }: { ws: Workspace; startedBy?: string | null; none?: boolean }) {
@@ -242,6 +254,11 @@ function About({ ws, startedBy, none }: { ws: Workspace; startedBy?: string | nu
       <div className="font-mono text-micro text-ink-muted">{ws.repos?.join(", ") || "No repository"}</div>
       {(pr || none) && <div className="text-ink-muted">{pr ? pullRequestName(pr) : "No pull request"}</div>}
       {checks && <div className="text-ink-muted">{checks}</div>}
+      {groupsOf(ws).map((group) => (
+        <div key={`${group.agent} ${group.account}`} className={group.working ? "text-working" : "text-ink-muted"}>
+          {agentLine(group)}
+        </div>
+      ))}
     </>
   );
 }
@@ -252,8 +269,7 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
   const pr = ws.pullRequest;
   return (
     <Tip label={<About ws={ws} />} side="right">
-      <Row {...rowActions(ws, onDrag)} active={ws.id === place.active} data-stale={stale || undefined} className={cn(stale && STALE, ws.busy && HOLDS_SWEEP)}>
-        {ws.busy && <Sweep />}
+      <Row {...rowActions(ws, onDrag)} active={ws.id === place.active} data-stale={stale || undefined} className={cn(stale && STALE)}>
         <Name ws={ws} className="text-lg">
           <span data-ws-name className="min-w-0 flex-1 truncate text-lg">
             {ws.name}
@@ -295,9 +311,8 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
         data-level={level}
         data-stale={stale || undefined}
         style={{ paddingLeft: 10 + indent(level, narrow) }}
-        className={cn(!active && "text-ink-secondary", stale && STALE, ws.busy && HOLDS_SWEEP)}
+        className={cn(!active && "text-ink-secondary", stale && STALE)}
       >
-        {ws.busy && <Sweep />}
         <span data-pull-request-column className="flex shrink-0 font-mono text-micro" style={{ width: `calc(14px + ${digits + 1}ch)` }}>
           {pr ? <PullRequestLink pr={pr} /> : <NoPullRequest digits={digits} />}
         </span>

@@ -1,9 +1,34 @@
-import type { AgentKind, Node, Pane, State, Tab, Workspace } from "./types";
+import type { Account, AgentKind, Node, Pane, State, Tab, Workspace } from "./types";
 
-/** The agents in a workspace, each once. */
-export function agentsIn(root: Node, tabs: Record<string, Tab>): AgentKind[] {
-  const agents = panes(root).flatMap((pane) => pane.tabs.map((id) => tabs[id]?.agent));
-  return [...new Set(agents)].filter((agent) => !!agent) as AgentKind[];
+/** Terminals of a workspace with the same agent and account; `agent` is null for one that works without an agent. */
+export interface AgentGroup {
+  agent: AgentKind | null;
+  /** The name of the account, where it is known. */
+  account: string;
+  open: number;
+  working: number;
+}
+
+/** The agents in a workspace, one group for each account they run on. An account of another provider is only what the terminal was opened with, so it is left out. */
+export function agentsIn(root: Node, tabs: Record<string, Tab>, accounts: Account[] = []): AgentGroup[] {
+  const groups = new Map<string, AgentGroup>();
+  for (const tab of panes(root).flatMap((pane) => pane.tabs.map((id) => tabs[id]))) {
+    if (!tab || (!tab.agent && !tab.busy)) continue;
+    const own = accounts.find((a) => a.id === tab.account && a.kind === tab.agent);
+    const key = `${tab.agent} ${own?.id ?? ""}`;
+    const group = groups.get(key) ?? { agent: tab.agent, account: own?.name ?? "", open: 0, working: 0 };
+    group.open++;
+    if (tab.busy) group.working++;
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+/** What a row has room for: all groups in their order, or the working ones first where some have to go. */
+export function shownAgents(groups: AgentGroup[], room: number): { shown: AgentGroup[]; more: AgentGroup[] } {
+  if (groups.length <= room) return { shown: groups, more: [] };
+  const first = [...groups].sort((a, b) => Number(b.working > 0) - Number(a.working > 0));
+  return { shown: first.slice(0, room), more: first.slice(room) };
 }
 
 export function panes(node: Node): Pane[] {
