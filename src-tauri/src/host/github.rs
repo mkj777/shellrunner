@@ -1,7 +1,7 @@
 //! The pull requests of an agent's branch, asked through `gh`.
 
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
@@ -215,8 +215,8 @@ fn with_checks(mut list: Vec<Value>, open: &Value) -> Vec<Value> {
 }
 
 /// Where the checks of the newest commit of `pr` stand; none without any that ran. A red one
-/// counts before those still running. Of several runs of a check the latest counts, skipped ones
-/// not at all.
+/// counts before those still running. Of several runs of a check the latest counts, also while it
+/// runs, skipped ones not at all.
 fn checks_of(pr: &Value) -> Option<Checks> {
     let commit = &pr["commits"]["nodes"][0]["commit"];
     let nodes = |of: &Value| of["nodes"].as_array().cloned().unwrap_or_default();
@@ -230,24 +230,26 @@ fn checks_of(pr: &Value) -> Option<Checks> {
             true => check["status"] != "COMPLETED",
             false => matches!(check["state"].as_str(), Some("PENDING" | "EXPECTED")),
         };
-        if pending {
-            running = true;
-            continue;
-        }
-        if skipped(&check) {
+        running |= pending;
+        if !pending && skipped(&check) {
             continue;
         }
         let (name, at, red) = match run {
             true => (
                 text(&check["name"]),
                 text(&check["startedAt"]),
-                check["conclusion"] != "SUCCESS",
+                !pending && check["conclusion"] != "SUCCESS",
             ),
             false => (
                 text(&check["context"]),
                 text(&check["createdAt"]),
-                check["state"] != "SUCCESS",
+                !pending && check["state"] != "SUCCESS",
             ),
+        };
+        // A queued run has no time yet and is the newest.
+        let at = match pending && at.is_empty() {
+            true => char::MAX.to_string(),
+            false => at,
         };
         let workflow = text(&check["checkSuite"]["workflowRun"]["workflow"]["name"]);
         let known = latest.entry((workflow, name)).or_default();
@@ -271,7 +273,8 @@ fn checks_of(pr: &Value) -> Option<Checks> {
         }
     }
     if !failed.is_empty() {
-        failed.dedup();
+        let mut named = HashSet::new();
+        failed.retain(|name| named.insert(name.clone()));
         return Some(Checks::Failed { failed });
     }
     match (running, latest.is_empty()) {
@@ -580,6 +583,36 @@ mod tests {
         assert_eq!(of(&over, checks), Some(Checks::Passed));
         let checks = vec![done("test", "FAILURE", "1"), done("test", "SKIPPED", "2")];
         assert!(matches!(of(&over, checks), Some(Checks::Failed { .. })));
+    }
+
+    #[test]
+    fn a_new_run_of_a_check_supersedes_its_red_one_while_it_runs() {
+        let over = [("IN_PROGRESS", "")];
+        for (status, at) in [("IN_PROGRESS", "2"), ("QUEUED", "")] {
+            let checks = vec![run("test", status, "", at), done("test", "CANCELLED", "1")];
+            assert_eq!(of(&over, checks), Some(Checks::Running));
+        }
+        let checks = vec![
+            run("test", "IN_PROGRESS", "", "1"),
+            done("test", "FAILURE", "2"),
+        ];
+        assert!(matches!(of(&over, checks), Some(Checks::Failed { .. })));
+    }
+
+    #[test]
+    fn a_failed_check_is_named_once() {
+        let in_workflow = |workflow: &str, name: &str| {
+            let mut check = done(name, "FAILURE", "1");
+            check["checkSuite"]["workflowRun"]["workflow"]["name"] = json!(workflow);
+            check
+        };
+        let checks = vec![
+            in_workflow("a", "test"),
+            in_workflow("b", "lint"),
+            in_workflow("c", "test"),
+        ];
+        let failed = vec!["test".into(), "lint".into()];
+        assert_eq!(of(&[], checks), Some(Checks::Failed { failed }));
     }
 
     #[test]

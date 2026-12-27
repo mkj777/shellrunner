@@ -342,7 +342,7 @@ function Families({ list, session, level = 0, drop, onDrop }: { list: Family[]; 
     <>
       {list.map(({ ws, opened }, i) => {
         const onDrag: OnDrag | undefined = onDrop && ((e) => drag(e, ws, session?.id, onDrop));
-        const loose = !session && (ws.desktop || !!ws.startedBy);
+        const loose = !session && (ws.desktop || (ws.opened !== false && !!ws.startedBy));
         const under = session ?? (loose ? { id: "", name: ws.desktop ? "Claude desktop" : ws.startedBy!, repos: ws.repos } : undefined);
         const at = loose ? 1 : level;
         return (

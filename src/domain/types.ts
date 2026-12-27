@@ -120,6 +120,8 @@ export interface Workspace {
   startedBy?: string | null;
   /** The id of that workspace while it is open; it is on the same computer. */
   parent?: string | null;
+  /** Whether an agent or the Claude desktop app opened it; other computers of an older version do not say. */
+  opened?: boolean;
   peer?: string;
   /** Whether the Claude desktop app started its agent. */
   desktop?: boolean;

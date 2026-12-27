@@ -397,6 +397,7 @@ impl Core {
                 }
                 let parent = parents.get(&w.id);
                 v["parent"] = json!(parent);
+                v["opened"] = json!(w.starter.is_some());
                 v["startedBy"] = json!(parent
                     .and_then(|p| self.layout.workspace(p))
                     .map(|p| self.layout.workspace_name(p, &self.home))
