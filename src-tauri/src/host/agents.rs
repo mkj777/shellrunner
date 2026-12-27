@@ -571,7 +571,12 @@ impl Core {
         };
         let mut argv: Vec<String> = argv.into_iter().map(str::to_owned).collect();
         if claude && agent.transcript.is_some() {
-            argv.extend(chosen_flags(&self.bus.pane(tab).unwrap_or_default()));
+            let mut pane = self.bus.pane(tab).unwrap_or_default();
+            crate::choices::read_on(&mut pane);
+            if !pane.pane.is_empty() {
+                let _ = self.bus.save_pane(&pane);
+            }
+            argv.extend(chosen_flags(&pane));
         }
         argv.extend(held.unwrap_or_default());
         let line = command_line(
@@ -594,6 +599,12 @@ impl Core {
             let Some(tab) = ev["pane"].as_str().map(str::to_owned) else {
                 continue;
             };
+            if ev["type"] == "differs" {
+                let name = self.workspace_name_of(&tab).unwrap_or_default();
+                let text = ev["text"].as_str().unwrap_or("");
+                self.notify(Some(&tab), &name, text);
+                continue;
+            }
             if ev["type"] == "message"
                 && (self.asleep.contains(&tab) || self.terms.contains_key(&tab))
             {
@@ -1099,6 +1110,13 @@ impl Core {
         } else {
             "the previous agent handed it over"
         };
+        crate::choices::read_on(&mut pane);
+        if !no_hooks && to_kind == "claude" && pane.chosen_for.is_none() {
+            pane.moved = Some(crate::choices::Choice {
+                model: pane.model.clone(),
+                effort: pane.effort.clone(),
+            });
+        }
         let mut told = String::new();
         if no_hooks || to_kind != "claude" {
             let source = match kind.as_str() {
@@ -1144,6 +1162,8 @@ impl Core {
                 Err(e) => return self.end_handover(tab, Some(&e)),
             }
             crate::term::push_prompt(&mut argv, told);
+            // It starts anew without the old session, so that nothing is taken for a new Claude.
+            pane.session_id = None;
             ("CLAUDE_CONFIG_DIR", self.config_dir(&to), argv)
         } else {
             let started = pane.transcript.as_deref().map(Path::new);

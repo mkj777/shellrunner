@@ -13,11 +13,12 @@ static REMOVED: Mutex<bool> = Mutex::new(false);
 const PERMISSION: &str = "mcp__shellrunner";
 
 /// The events shellrunner hooks into, with the seconds Claude Code gives the hook.
-const HOOK_EVENTS: [(&str, u64); 9] = [
+const HOOK_EVENTS: [(&str, u64); 10] = [
     ("SessionStart", 10),
     ("UserPromptSubmit", 10),
     ("Stop", 10),
     ("StopFailure", 10),
+    ("PostModelSwitch", 10),
     ("Notification", 10),
     ("SessionEnd", 10),
     ("PreToolUse", 10),

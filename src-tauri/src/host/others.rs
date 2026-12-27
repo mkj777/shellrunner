@@ -574,6 +574,7 @@ impl Core {
                     pane.effort = Some(effort.into());
                     commands.push(format!("/effort {effort}"));
                 }
+                pane.moved = None;
                 let _ = self.bus.save_pane(&pane);
                 let term = self.terms.get_mut(tab).ok_or("There is no such tab")?;
                 let idle = pane.status == "idle" && term.handover.is_none();

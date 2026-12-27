@@ -45,8 +45,15 @@ pub struct PaneState {
     pub limits_key: Option<String>,
     /// The model of a Claude session, as it reports it or as shellrunner set it.
     pub model: Option<String>,
-    /// The effort shellrunner started or set; Claude does not report it.
+    /// The effort of a Claude session, as shellrunner or the user set it or the last turn ran.
     pub effort: Option<String>,
+    /// The transcript that was read for model and effort, and how far.
+    pub read_of: Option<String>,
+    pub read_to: u64,
+    /// Whether a skill or `ultrathink` may have set the effort of the running turn.
+    pub overridden: bool,
+    /// What the agent took along to another account, until it showed what it runs with there.
+    pub moved: Option<crate::choices::Choice>,
     /// The kind of agent `model` and `effort` were chosen for, if it is not Claude.
     pub chosen_for: Option<String>,
     /// The workspace of the agent that started this one with `start_agent`.

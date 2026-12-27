@@ -222,14 +222,20 @@ fn hook() -> i32 {
         .map(str::to_owned)
         .or(st.transcript);
     st.account = env("CLAUDE_CONFIG_DIR");
-    st.model = data["model"]
-        .as_str()
-        .filter(|m| !m.is_empty())
-        .map(str::to_owned)
-        .or(st.model);
     st.kind = None;
     if st.chosen_for.take().is_some() {
         st.effort = None;
+    }
+    // A new Claude started by hand after another one ended has its own effort.
+    let anew = event == "SessionStart"
+        && data["source"] == "startup"
+        && before_status == "ended"
+        && st.launched.is_none();
+    if anew {
+        st.effort = None;
+    }
+    if let Some(text) = crate::choices::heard(&mut st, event, &data) {
+        let _ = bus.event(&json!({"type": "differs", "pane": pane, "text": text}));
     }
     st.at = now();
 
