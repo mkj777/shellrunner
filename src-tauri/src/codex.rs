@@ -850,7 +850,10 @@ mod tests {
         write_session(&home, A, meta("codex-tui"), &[started(at)]);
         let found = sessions_of_turn(&homes, "c:/dev/api", at);
         assert_eq!(found.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), [A]);
-        assert_eq!(session_for(&home, "c:/dev/api", 0.0, &[]).as_deref(), Some(A));
+        assert_eq!(
+            session_for(&home, "c:/dev/api", 0.0, &[]).as_deref(),
+            Some(A)
+        );
         let _ = std::fs::remove_dir_all(home);
     }
 

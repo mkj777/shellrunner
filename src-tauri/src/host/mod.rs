@@ -161,6 +161,7 @@ struct Term {
     taken_over: bool,
     #[cfg(test)]
     written: std::cell::RefCell<String>,
+    still: title::Still,
 }
 
 impl Term {
@@ -175,6 +176,7 @@ impl Term {
             sign_at: 0.0,
             shown: false,
             shell_at: None,
+            still: Default::default(),
             reports: Default::default(),
             status: String::new(),
             status_at: 0.0,
