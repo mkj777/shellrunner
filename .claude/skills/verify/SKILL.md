@@ -39,6 +39,17 @@ For a whole turn of `codex` without quota: a home `.codex-<name>` with a made-up
 `model_provider` with `wire_api = "responses"` whose `base_url` is a small server of yours. Its tools are called through `exec`.
 shellrunner's tools reach the test host only with `SHELLRUNNER_DATA` and `SHELLRUNNER_HOME` in `env_vars` of `mcp_servers.shellrunner`.
 
+## With the real `claude` and a made-up server
+
+No quota and no account of the user: a small server of yours answers `/v1/messages` and `/v1/messages/count_tokens`,
+and the host gets `ANTHROPIC_BASE_URL`, a made-up `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`.
+
+Set `USERPROFILE` and `HOME` to `h.home()` too, and unset the `CLAUDE*` variables of your own session before `cargo test`.
+Without that the default account of the test is the user's real `~/.claude`, and Claude writes into it. A `.claude.json`
+with `hasCompletedOnboarding`, `theme` and `trusted_work(h)` as `projects` belongs into the home and into the account folder.
+
+The summary of a resting session (`idleCompaction`) did not happen against such a server.
+
 ## At the end
 
 `scripts/check.sh`, and the test files of the area with `cargo test --test <file>`.
