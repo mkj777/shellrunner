@@ -43,7 +43,7 @@
   --animate-cover-in: cover-in 180ms ease-out;
   --animate-cursor: cursor-blink 1s steps(1) infinite;
   --animate-run: run 1.2s ease-in-out infinite;
-  --animate-runner: runner 3.6s linear infinite;
+  --animate-runner: runner 2.8s cubic-bezier(0.35, 0.25, 0.65, 0.75) infinite;
 
   @keyframes cover-in {
     from {
@@ -73,7 +73,7 @@
   }
 }
 
-/* A slow wave of light that flows through its row without a break: one wave is as wide as the row, and two stand side by side, so the loop has no seam. */
+/* A soft light that runs through its row, brighter towards its front. It is as wide as the row and drawn twice, so the next one enters while the last one leaves; the position starts it in the middle, where the easing is slowest. */
 @utility runner {
   position: absolute;
   inset-block: 0;
@@ -81,7 +81,7 @@
   width: 200%;
   z-index: -1;
   pointer-events: none;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 3%, transparent) 0%, color-mix(in srgb, var(--accent) 4.5%, transparent) 12.5%, color-mix(in srgb, var(--accent) 8%, transparent) 25%, color-mix(in srgb, var(--accent) 11.5%, transparent) 37.5%, color-mix(in srgb, var(--accent) 13%, transparent) 50%, color-mix(in srgb, var(--accent) 11.5%, transparent) 62.5%, color-mix(in srgb, var(--accent) 8%, transparent) 75%, color-mix(in srgb, var(--accent) 4.5%, transparent) 87.5%, color-mix(in srgb, var(--accent) 3%, transparent) 100%) 0 0 / 50% 100%;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 2%, transparent) 0%, color-mix(in srgb, var(--accent) 3%, transparent) 15%, color-mix(in srgb, var(--accent) 6%, transparent) 30%, color-mix(in srgb, var(--accent) 11%, transparent) 45%, color-mix(in srgb, var(--accent) 15%, transparent) 57%, color-mix(in srgb, var(--accent) 16%, transparent) 64%, color-mix(in srgb, var(--accent) 15%, transparent) 71%, color-mix(in srgb, var(--accent) 10.5%, transparent) 80%, color-mix(in srgb, var(--accent) 5%, transparent) 90%, color-mix(in srgb, var(--accent) 2%, transparent) 100%) -14% 0 / 50% 100%;
 }
 
 /* Ten boxes of whole pixels, so all have one size; what is left over stays free at the end. */
