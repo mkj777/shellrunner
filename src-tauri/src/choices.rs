@@ -42,7 +42,11 @@ pub fn heard(pane: &mut PaneState, event: &str, data: &Value) -> Option<String> 
                 pane.moved = None;
                 return None;
             }
-            return differs(pane, Some(to), None);
+            let told = differs(pane, Some(to), None);
+            if let Some(moved) = pane.moved.as_mut().filter(|_| told.is_some()) {
+                moved.model = None;
+            }
+            return told;
         }
         "Stop" if !pane.overridden => {
             if let Some(m) = model {
@@ -309,6 +313,10 @@ mod tests {
         let fallback = json!({"source": "fallback", "to_model": "claude-opus-5-6"});
         let told = heard(&mut s.pane, "PostModelSwitch", &fallback).unwrap();
         assert!(told.contains("instead of claude-fable-5-2"), "{told}");
+        let stop = json!({"model": "claude-opus-5-6", "effort": {"level": "high"}});
+        let told = heard(&mut s.pane, "Stop", &stop).unwrap();
+        assert!(told.contains("the effort high instead of max"), "{told}");
+        assert!(!told.contains("model"), "{told}");
         s.pane.moved = moved("claude-fable-5-2", "max");
         let failed = json!({"error": "model_not_found"});
         assert!(heard(&mut s.pane, "StopFailure", &failed).is_some());

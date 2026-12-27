@@ -214,6 +214,7 @@ fn hook() -> i32 {
     if session.is_some() && st.session_id != session {
         st.note = None;
     }
+    let had_session = st.session_id.is_some();
     st.pane = pane.clone();
     st.session_id = session.or(st.session_id);
     st.cwd = data["cwd"].as_str().map(str::to_owned).or(st.cwd);
@@ -231,6 +232,7 @@ fn hook() -> i32 {
     let anew = event == "SessionStart"
         && data["source"] == "startup"
         && before_status == "ended"
+        && had_session
         && st.launched.is_none();
     if anew {
         st.effort = None;

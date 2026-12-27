@@ -115,6 +115,7 @@ impl Core {
         };
         pane.status = status.into();
         pane.asks = None;
+        pane.hushed = false;
         pane.since = Some(now);
         pane.at = now;
         let _ = self.bus.save_pane(pane);
@@ -148,6 +149,7 @@ impl Core {
         let _ = self.bus.save_pane(pane);
         term.status = pane.status.clone();
         term.status_at = pane.at;
+        self.type_later(tab, now);
         self.hush(tab);
         self.state_dirty = true;
     }
@@ -236,7 +238,10 @@ mod tests {
         looks(&mut s, 800, 1200);
         assert_eq!(s.pane().status, "working", "a subagent writes");
         std::fs::remove_file(&helper).unwrap();
+        let term = s.core.terms.get_mut(TAB).unwrap();
+        term.later.push("/effort high".into());
         looks(&mut s, 1200, 1900);
+        assert!(s.term().later.is_empty(), "typed once it rests");
         assert_eq!(s.pane().status, "idle");
         assert!(!s.term().waiting, "nobody is told");
     }
@@ -250,6 +255,8 @@ mod tests {
         let later = crate::bus::now() + BEGAN + 1.0;
         s.core.watch_agents(later);
         assert_eq!(s.pane().status, "working", "the title shows the summary");
+        let term = s.core.terms.get_mut(TAB).unwrap();
+        term.later.push("/effort high".into());
         let done = PaneState {
             status: "idle".into(),
             hushed: true,
@@ -260,8 +267,14 @@ mod tests {
         s.core.watch_agents(later + 1.0);
         assert!(!s.term().waiting, "nobody is told");
         assert!(!s.term().works());
+        assert!(s.term().later.is_empty());
+        assert!(s.term().typed.iter().any(|(_, c)| c == "/effort high"));
         s.core.watch_agents(later + 100.0);
         assert_eq!(s.pane().status, "idle", "the old frame counts no more");
+        s.core.output(TAB, "\x1b]0;\u{25d1} Claude\x07".as_bytes());
+        s.core.watch_agents(later + 200.0);
+        assert_eq!(s.pane().status, "working");
+        assert!(!s.pane().hushed, "the end of this work is told");
     }
 
     #[test]

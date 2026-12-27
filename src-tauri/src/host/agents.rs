@@ -410,6 +410,9 @@ impl Core {
             t.agent = Some(agent);
             self.changed();
         }
+        if pane.status == "idle" && claude {
+            self.type_later(tab, now);
+        }
         if pane.hushed {
             self.hush(tab);
             return;
@@ -418,13 +421,6 @@ impl Core {
         let name = agent_name(kind);
         if pane.status == "asking" && (before == "working" || no_hooks && before != "asking") {
             self.mark(tab, None, &format!("{name} needs an answer"));
-        }
-        if pane.status == "idle" && claude {
-            if let Some(term) = self.terms.get_mut(tab) {
-                for (i, c) in std::mem::take(&mut term.later).into_iter().enumerate() {
-                    term.typed.push((now + 1.0 + 2.0 * i as f64, c));
-                }
-            }
         }
         if matches!(before.as_str(), "working" | "asking")
             && matches!(pane.status.as_str(), "idle" | "limit")
@@ -436,6 +432,14 @@ impl Core {
             }
             if claude || kind == "antigravity" {
                 self.after_turn(&account);
+            }
+        }
+    }
+
+    pub(super) fn type_later(&mut self, tab: &str, now: f64) {
+        if let Some(term) = self.terms.get_mut(tab) {
+            for (i, c) in std::mem::take(&mut term.later).into_iter().enumerate() {
+                term.typed.push((now + 1.0 + 2.0 * i as f64, c));
             }
         }
     }
