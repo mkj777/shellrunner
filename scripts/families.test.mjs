@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checksName, closingWith, families, indent, numberWidth, otherRepos, othersOf, pullRequestName } from "../src/domain/families.ts";
+import { checksName, closingWith, families, indent, numberWidth, otherRepos, othersOf, pullRequestLook, pullRequestName } from "../src/domain/families.ts";
 import { agentsIn } from "../src/domain/layout.ts";
 
 const ws = (id, parent, extra = {}) => ({ id, name: "same", parent, ...extra });
@@ -71,6 +71,14 @@ test("the checks of a pull request are named, and nothing without any or once it
   assert.equal(checksName(pr({ draft: true, checks: { state: "passed" } })), "Checks passed. A draft has no review yet.");
   assert.equal(checksName(pr({ checks: { state: "failed", failed: ["lint", "e2e"] } })), "Failed: lint, e2e");
   assert.equal(checksName(pr({ over: "merged", checks: { state: "passed" } })), "");
+});
+
+test("the sign of a pull request is colored by its checks before draft or ready", () => {
+  const look = (extra) => pullRequestLook({ number: 7, url: "", draft: false, ...extra });
+  const [running, passed, failed] = ["running", "passed", "failed"].map((state) => ({ checks: { state } }));
+  assert.deepEqual([{}, passed, running, failed].map(look), ["ready", "ready", "running", "failed"]);
+  assert.deepEqual([{}, passed, running, failed].map((c) => look({ draft: true, ...c })), ["draft", "draft", "running", "failed"]);
+  assert.deepEqual([look({ over: "merged", ...failed }), look({ over: "closed" })], ["merged", "closed"]);
 });
 
 test("a workspace names the agents in it, each once", () => {

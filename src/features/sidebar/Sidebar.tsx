@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, CircleCheck, CircleDashed, CircleX, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Monitor, Pin, Plus, Settings, X } from "lucide";
+import { ChevronDown, ChevronRight, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Monitor, Pin, Plus, Settings, X } from "lucide";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
@@ -18,7 +18,7 @@ import {
   startRename,
 } from "../../app/commands";
 import { app, changed, keepPlace, useApp } from "../../app/store";
-import { checksName, families, indent, numberWidth, otherRepos, pullRequestName, type Family, type Session } from "../../domain/families";
+import { checksName, families, indent, numberWidth, otherRepos, pullRequestLook, pullRequestName, type Family, type Session } from "../../domain/families";
 import { agentsIn, focusedPane } from "../../domain/layout";
 import { age, when } from "../../domain/limits";
 import type { Peer, PullRequest, System, Workspace } from "../../domain/types";
@@ -157,24 +157,28 @@ function Pinned() {
   );
 }
 
-const PR_LOOK = {
-  draft: { icon: GitPullRequestDraft, tone: "font-normal text-ink-muted hover:text-ink" },
-  ready: { icon: GitPullRequest, tone: "font-bold text-ok" },
-  merged: { icon: GitMerge, tone: "font-normal text-warn" },
-  closed: { icon: GitPullRequestClosed, tone: "font-normal text-warn" },
+const PR_TONE = {
+  failed: "text-danger",
+  running: "text-warn",
+  draft: "text-ink-muted hover:text-ink",
+  ready: "text-ok",
+  merged: "text-ink-muted hover:text-ink",
+  closed: "text-ink-muted hover:text-ink",
 };
+const PR_OVER = { merged: GitMerge, closed: GitPullRequestClosed };
 
 /** Opens the pull request of a row's agent, without the row taking the click. */
 function PullRequestLink({ pr, numbered = true }: { pr: PullRequest; numbered?: boolean }) {
   const stop = (e: React.MouseEvent) => e.stopPropagation();
-  const look = pr.over ?? (pr.draft ? "draft" : "ready");
-  const { icon, tone } = PR_LOOK[look];
+  const look = pullRequestLook(pr);
+  const icon = pr.over ? PR_OVER[pr.over] : pr.draft ? GitPullRequestDraft : GitPullRequest;
+  const name = [pullRequestName(pr), checksName(pr)].filter(Boolean).join(". ");
   return (
     <button
       type="button"
       data-pull-request={look}
-      aria-label={pullRequestName(pr)}
-      className={cn("-mx-1 flex shrink-0 items-center gap-0.5 self-center rounded-xs px-1 py-0.5 font-mono text-micro focus-ring hover:bg-hover", tone)}
+      aria-label={name}
+      className={cn("-mx-1 flex shrink-0 items-center gap-0.5 self-center rounded-xs px-1 py-0.5 font-mono text-micro focus-ring hover:bg-hover", pr.over || pr.draft ? "font-normal" : "font-bold", PR_TONE[look])}
       onClick={(e) => {
         e.stopPropagation();
         void openUrl(pr.url);
@@ -218,26 +222,6 @@ function CloseWorkspace({ ws }: { ws: Workspace }) {
 const Sweep = () => <span data-sweep role="img" aria-label="Working" className="runner motion-safe:animate-runner" />;
 const HOLDS_SWEEP = "relative isolate overflow-hidden";
 
-const CHECKS_LOOK = {
-  running: { icon: CircleDashed, tone: "text-ink-muted" },
-  passed: { icon: CircleCheck, tone: "text-ok" },
-  failed: { icon: CircleX, tone: "text-danger" },
-};
-
-/** Where the checks and the review of an open pull request stand; it keeps its room while there is nothing to say. */
-function Checks({ pr }: { pr?: PullRequest | null }) {
-  const checks = pr && !pr.over ? pr.checks : null;
-  return (
-    <span className="flex w-3 shrink-0 items-center self-center">
-      {checks && (
-        <span data-checks={checks.state} role="img" aria-label={checksName(pr!)} className={cn("flex", CHECKS_LOOK[checks.state].tone)}>
-          <Icon node={CHECKS_LOOK[checks.state].icon} size={12} />
-        </span>
-      )}
-    </span>
-  );
-}
-
 /** Whose agents work here, at the right end of every row so that the icons stand under each other. */
 const Agents = ({ ws }: { ws: Workspace }) => (
   <span data-agents className="flex min-w-3 shrink-0 items-center justify-end gap-1">
@@ -276,10 +260,7 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
           </span>
         </Name>
         {pr && (
-          <span className="flex shrink-0 items-center gap-1.5">
-            <PullRequestLink pr={pr} numbered={place.sidebarWidth >= NARROW} />
-            <Checks pr={pr} />
-          </span>
+          <PullRequestLink pr={pr} numbered={place.sidebarWidth >= NARROW} />
         )}
         {ws.used && (
           <span data-used className="shrink-0 font-mono text-micro font-normal text-ink-faint">
@@ -317,11 +298,8 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
         className={cn(!active && "text-ink-secondary", stale && STALE, ws.busy && HOLDS_SWEEP)}
       >
         {ws.busy && <Sweep />}
-        <span className="flex shrink-0 gap-1.5">
-          <span data-pull-request-column className="flex font-mono text-micro" style={{ width: `calc(14px + ${digits + 1}ch)` }}>
-            {pr ? <PullRequestLink pr={pr} /> : <NoPullRequest digits={digits} />}
-          </span>
-          <Checks pr={pr} />
+        <span data-pull-request-column className="flex shrink-0 font-mono text-micro" style={{ width: `calc(14px + ${digits + 1}ch)` }}>
+          {pr ? <PullRequestLink pr={pr} /> : <NoPullRequest digits={digits} />}
         </span>
         <Name ws={ws} className="text-xs">
           <span data-ws-name className="min-w-0 flex-1 truncate">

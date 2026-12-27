@@ -47,6 +47,13 @@ export function pullRequestName(pr: PullRequest): string {
   return `Pull request #${pr.number}, ${stand}${pr.stays ? `. Agent stays: ${pr.stays}` : ""}`;
 }
 
+/** What the sign of a pull request says by its color: a failed check before a running one, and both before draft or ready. */
+export function pullRequestLook(pr: PullRequest) {
+  if (pr.over) return pr.over;
+  if (pr.checks?.state === "failed" || pr.checks?.state === "running") return pr.checks.state;
+  return pr.draft ? "draft" : "ready";
+}
+
 /** What the checks and the review of an open pull request came to, in words; empty where there is nothing to say. */
 export function checksName(pr: PullRequest): string {
   if (pr.over || !pr.checks) return "";
