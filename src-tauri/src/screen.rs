@@ -558,6 +558,17 @@ impl Screen {
         Some(!typed)
     }
 
+    /// What stands above the agent's input box: there a working agent keeps drawing. Below it a
+    /// status line may show a clock also while the agent rests.
+    pub fn text_above_box(&self) -> String {
+        let text = self.screen_text();
+        let rows: Vec<&str> = text.lines().collect();
+        let rule = |i: &usize| rows[*i].trim_start().starts_with("───");
+        let mut rules = (0..rows.len()).rev().filter(rule);
+        let top = rules.nth(1).unwrap_or(rows.len());
+        rows[..top].join("\n")
+    }
+
     /// The visible screen without colors.
     pub fn screen_text(&self) -> String {
         join(self.visible())

@@ -589,6 +589,30 @@ while ($true) {
     continue
   }
   if ($line -eq 'limit') { hook 'StopFailure' @{ error = 'rate_limit' } | Out-Null; Write-Host 'LIMIT HIT'; continue }
+  if ($line -like 'set-effort *') {
+    # What /effort leaves in the transcript.
+    $said = "<local-command-stdout>Set effort level to $($line.Substring(11)) (this session only)</local-command-stdout>"
+    Add-Content $transcript (@{ type = 'user'; message = @{ role = 'user'; content = $said } } | ConvertTo-Json -Compress)
+    Write-Host "SET: $line"; box; continue
+  }
+  if ($line -like 'set-model *') { hook 'PostModelSwitch' @{ source = 'command'; to_model = $line.Substring(10) } | Out-Null; Write-Host "SET: $line"; box; continue }
+  if ($line -like 'turn *') {
+    # A turn that ran with this effort.
+    $words = $line -split ' ', 3
+    hook 'UserPromptSubmit' @{ prompt = $words[2] } | Out-Null
+    hook 'Stop' @{ effort = @{ level = $words[1] } } | Out-Null
+    Write-Host "TURNED: $line"; box; continue
+  }
+  if ($line -like 'idle-compact*') {
+    # The summary a resting session makes by itself: a spinner in the title, then only this hook.
+    Write-Host -NoNewline "$([char]27)]0;$([char]0x25D0) Fake$([char]7)"
+    Start-Sleep -Seconds 4
+    hook 'SessionStart' @{ source = 'compact' } | Out-Null
+    if ($line -ne 'idle-compact stuck') { Write-Host -NoNewline "$([char]27)]0;$([char]0x2733) Fake$([char]7)" }
+    Write-Host "COMPACTED: $line"
+    box
+    continue
+  }
   $ctx = hook 'UserPromptSubmit' @{ prompt = $line }
   if ($ctx) { Add-Content ($log + '.prompts') $ctx }
   if ($line -like 'title *') {

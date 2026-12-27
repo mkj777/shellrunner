@@ -376,7 +376,9 @@ impl Core {
         }
         match stand {
             Stand::Over { pr, merged } => self.close_merged(agent, pr, merged),
-            Stand::Open { draft: false, .. } if self.rested(tab, RESTED_LONG) => {
+            Stand::Open { draft: false, .. }
+                if self.rested(tab, RESTED_LONG) && self.can_come_back(tab) =>
+            {
                 self.put_to_sleep_now(tab)
             }
             _ => {}

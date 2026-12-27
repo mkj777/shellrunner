@@ -934,6 +934,9 @@ impl Core {
                     self.state_dirty = true;
                 }
                 if p["sleep"].as_bool() == Some(true) {
+                    if !self.can_come_back(tab) {
+                        return Err("shellrunner could not resume this agent, so it stays awake".into());
+                    }
                     self.put_to_sleep_now(tab);
                 }
                 ok
