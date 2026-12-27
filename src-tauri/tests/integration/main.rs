@@ -23,6 +23,7 @@ mod issue187_trust;
 mod issue196_sidebar;
 mod issue212_starts;
 mod issue215_screens;
+mod issue234_effort;
 mod issue239_hidden;
 mod us002_003_terminal;
 mod us004_007_workspaces;

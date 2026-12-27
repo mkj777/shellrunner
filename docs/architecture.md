@@ -723,11 +723,12 @@ expire the build in TestFlight; testers can install the previous one.
 
 ## Tests
 
-- `cargo test`: unit tests, and per user story integration tests (`src-tauri/tests`, Windows) that
-  start a real host with its own data folder, fake accounts and a stand-in for Claude Code and
-  Codex.
+- `cargo nextest run`: unit tests, and per user story integration tests (`src-tauri/tests/integration`, mostly
+  Windows) that start a real host with its own data folder, fake accounts and a stand-in for Claude Code and
+  Codex. They are modules of one binary, so that cargo links once; a new file needs its `mod` line in `main.rs`.
+  nextest gives each test a process of its own. `cargo nextest run issue114_merge::` runs the tests of one file.
 - `pnpm e2e`: Playwright drives the dev build over the WebView's debug port, with the same
-  isolation. It opens shellrunner windows, so it runs in CI and locally only with `SHELLRUNNER_E2E=1`. Tests titled `@extended` (redraw and pixel checks, display variants) and Rust tests with `#[ignore = "extended"]` (the full-screen redraw on attach) are the extended tier: `cargo test -- --include-ignored` and `pnpm e2e:full` run it, the plain commands do not.
+  isolation. It opens shellrunner windows, so it runs in CI and locally only with `SHELLRUNNER_E2E=1`. Tests titled `@extended` (redraw and pixel checks, display variants) and Rust tests with `#[ignore = "extended"]` (the full-screen redraw on attach) are the extended tier: `cargo nextest run --run-ignored all` and `pnpm e2e:full` run it, the plain commands do not.
 
   `e2e/released.spec.ts` updates from the last release: the CI unpacks its installer without running it and names the
   program in `SHELLRUNNER_RELEASED`. Its real host and keeper run several terminals before the new window opens.

@@ -437,7 +437,8 @@ impl Core {
     fn may_leave(&self, tab: &str) -> bool {
         let has_agent = self.layout.tabs.get(tab).is_some_and(|t| t.agent.is_some());
         let rests = self.bus.pane(tab).is_some_and(|p| p.status == "idle");
-        let idle = self.asleep.contains(tab) || rests && self.rested(tab, crate::paths::rested_secs());
+        let idle =
+            self.asleep.contains(tab) || rests && self.rested(tab, crate::paths::rested_secs());
         has_agent && !self.is_pinned(tab) && idle && self.may_close(tab)
     }
 

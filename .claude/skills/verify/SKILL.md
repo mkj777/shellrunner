@@ -18,6 +18,7 @@ text with `\r\n` between the lines.
 
 `src-tauri/tests/common/mod.rs` starts a debug host with its own data, home and work folder and no window.
 Write `src-tauri/tests/zz_try.rs`, run it with `cargo test --test zz_try -- --nocapture`, and delete it again.
+It begins with `mod common; use common::*;`. The tests that stay are modules of `src-tauri/tests/integration/main.rs`.
 
 - `Host::dirs()`, then accounts (`claude_account`, `codex_account`, `antigravity_account`) and `fake_claude()`,
   then `run()` and `connect()`.
@@ -25,8 +26,16 @@ Write `src-tauri/tests/zz_try.rs`, run it with `cargo test --test zz_try -- --no
   agent in it; `h.reboot()` and `h.run()` are a restart. Afterwards `term.attach` wakes a sleeping agent.
 - `fake_agents(&["codex", "antigravity"])` puts stand-ins for the terminals of Codex and Antigravity on the PATH; `agent_calls`
   shows how they were started. With `only_own_programs()` first, the real ones are never found.
-- The fake Claude knows lines such as `limit`, `permission` and `work …`. A handover blocks the next one for about 20 seconds.
+- The fake Claude knows lines such as `limit`, `permission` and `work …`. A handover blocks the next one for about 6 seconds.
 - Set `SHELLRUNNER_USAGE_URL` to `http://127.0.0.1:1/`, or the made-up login is sent to the real server.
+
+## A real window: `run-hidden` (Windows)
+
+For a native window that has to be drawn for real: `src-tauri/target/debug/shellrunner.exe run-hidden --timeout 60 -- <program> …`
+(after `cargo build`; `shellrunner-agent run-hidden` once the installed version has it). The program and all it starts get a
+desktop of their own, never the user's; the exit code is the program's, and nothing stays behind. Only a program on that desktop
+sees its windows, so start one script that opens the app, takes the picture with `PrintWindow` and flag 2, and ends.
+Not for programs that hand over to one that already runs, and not for shellrunner's own window: use `pnpm shots`.
 
 ## With a real `agy` or `codex`
 
@@ -50,6 +59,17 @@ with `hasCompletedOnboarding`, `theme` and `trusted_work(h)` as `projects` belon
 
 The summary of a resting session (`idleCompaction`) did not happen against such a server.
 
+## What cannot be tried here
+
+Say in the pull request that it was not tried, and what you did instead:
+
+- iPhone: CI builds the app. Its core has `swift test` in `ios/Kit`, the app `ios/test.sh`; both need a Mac, so ask a helper on one
+  (`start_helper`) if there is one.
+- macOS and Linux: `pnpm shots` runs there in CI too; for the host, unit tests and the macOS job of the CI.
+- Installing, updating, the tray and the start at login: E2E in CI (`e2e/released.spec.ts` for the update). Never on this computer.
+- Real accounts, limits and logins: the stand-ins above.
+- Workflows: `actionlint`, and `node --test` for their scripts. Never start a release to try one.
+
 ## At the end
 
-`scripts/check.sh`, and the test files of the area with `cargo test --test <file>`.
+`scripts/check.sh`, and the tests of the area with `cargo nextest run <file>::`, for example `cargo nextest run issue114_merge::`.

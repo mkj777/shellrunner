@@ -1,8 +1,6 @@
 #![cfg(windows)]
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use serde_json::{json, Value};
 use shellrunner_lib::proto::Client;
 use std::time::{Duration, Instant};

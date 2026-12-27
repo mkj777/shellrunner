@@ -2,7 +2,8 @@
 
 const USAGE: &str = "usage: shellrunner run-hidden [--timeout SECONDS] -- <program> [argument...]";
 /// The exit code after a timeout.
-pub const TIMED_OUT: i32 = 124;
+#[cfg(windows)]
+const TIMED_OUT: i32 = 124;
 /// The exit code when the program could not be run at all.
 const FAILED: i32 = 125;
 
@@ -84,7 +85,9 @@ fn command_line(program: &str, args: &[String]) -> String {
     let all = std::iter::once(program).chain(args.iter().map(String::as_str));
     let lower = program.to_ascii_lowercase();
     if lower.ends_with(".cmd") || lower.ends_with(".bat") {
-        let inner: Vec<String> = all.map(|a| format!("\"{}\"", a.replace('"', "\"\""))).collect();
+        let inner: Vec<String> = all
+            .map(|a| format!("\"{}\"", a.replace('"', "\"\"")))
+            .collect();
         return format!("cmd.exe /d /s /c \"{}\"", inner.join(" "));
     }
     all.map(quote).collect::<Vec<_>>().join(" ")
@@ -238,7 +241,7 @@ fn start(call: &Call) -> Result<i32, String> {
     unsafe { ResumeThread(thread.0) };
 
     let wait = call.timeout.map_or(INFINITE, |seconds| {
-        u32::try_from(seconds.saturating_mul(1000)).map_or(INFINITE - 1, |ms| ms)
+        u32::try_from(seconds.saturating_mul(1000)).unwrap_or(INFINITE - 1)
     });
     let waited = unsafe { WaitForSingleObject(child.0, wait) };
     let mut code = 0u32;
