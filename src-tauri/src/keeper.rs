@@ -420,6 +420,7 @@ impl Pty {
         lock(&link.sinks).insert(tab.clone(), Arc::new(on));
         let env: serde_json::Map<String, Value> = std::env::vars()
             .chain([("SHELLRUNNER_OPENCODE".into(), "1".into())])
+            .chain(s.env.iter().cloned())
             .map(|(k, v)| (k, json!(v)))
             .collect();
         let answer = link.request(

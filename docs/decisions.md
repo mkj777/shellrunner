@@ -101,7 +101,7 @@ This file is the archive of the decisions up to 2026-12-21 and takes no new line
 - 2026-12-10 A sidebar switch sets `pmset disablesleep` with the administrator password each time, rather than installing a sudoers rule.
 - 2026-12-10 From a macOS app bundle the host and helper are links to the program, because macOS kills a signed program copied out of its bundle.
 - 2026-12-10 The macOS release is a signed and notarized universal DMG, built after the Windows installer into the same draft release.
-- 2026-12-10 A handover carries folder trust over from the previous account; shellrunner never answers Claude Code's trust question itself.
+- [superseded 2026-12-25] 2026-12-10 A handover carries folder trust over from the previous account; shellrunner never answers Claude Code's trust question itself.
 - 2026-12-10 The window starts the session host without NO_COLOR, so a launch from an agent's or CI shell does not turn every terminal colorless.
 - 2026-12-10 One code pairs both computers: the one that entered it sends the accepting one its address and a token, switching its own remote access on for that.
 - 2026-12-10 Pairing two computers switches setup sharing on at both ends and opens the comparison; nothing is copied by itself.

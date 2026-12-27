@@ -129,7 +129,9 @@ async fn a_task_runs_on_the_account_it_was_given() {
 
     let args = json!({"title": "Five", "task": "Do it.", "project": repo});
     let (said, error) = from_desktop(&h, "start_task", args);
-    assert!(!error && !said.contains("account"), "{said}");
+    let task = task_until(&mut c, "Five", "an agent", |t| t["agent"].is_string()).await;
+    let picked = format!("with the account {}.", task["account"].as_str().unwrap());
+    assert!(!error && said.ends_with(&picked), "{said}");
 }
 
 #[tokio::test]
@@ -271,7 +273,8 @@ async fn a_sleeping_agent_stays_asleep_and_wakes_on_the_named_account() {
         let args = json!({"agent": tab, "action": action, "account": "Claude 2"});
         from_desktop(&h, "control_agent", args).0
     };
-    assert!(control("sleep").contains("sleeps"));
+    let said = control("sleep");
+    assert!(said.contains("sleeps"), "{said}");
     let said = control("switch");
     assert!(said.contains("wakes on Claude 2"), "{said}");
     let s = until(&mut c, "the account", |s| {

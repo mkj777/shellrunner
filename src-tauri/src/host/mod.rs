@@ -31,6 +31,9 @@ mod reports;
 mod requests;
 mod rights;
 mod server;
+mod starts;
+#[cfg(test)]
+mod starts_flow;
 mod switch;
 mod sync;
 mod takeover;
@@ -134,8 +137,12 @@ struct Term {
     status_at: f64,
     waiting: bool,
     started: f64,
-    /// Its Codex or Antigravity was started and its process is not found yet.
+    /// Its agent was started on what it was handed and has given no sign yet.
     starting: bool,
+    /// That start hangs: it waits for the user until the agent begins.
+    hangs: bool,
+    /// How often the shell showed its prompt.
+    prompts: u32,
     exit_at: Option<f64>,
     agent_ends_at: Option<f64>,
     resume: bool,
@@ -173,6 +180,8 @@ impl Term {
             waiting: false,
             started: bus::now(),
             starting: false,
+            hangs: false,
+            prompts: 0,
             exit_at: None,
             agent_ends_at: None,
             resume: false,
@@ -468,7 +477,7 @@ impl Core {
             term.status = stale.status;
             term.status_at = stale.at;
         }
-        let lean: Vec<(String, String)> = if self.settings.lean_mcp {
+        let mut env: Vec<(String, String)> = if self.settings.lean_mcp {
             let account = self.layout.tabs.get(id).map(|t| t.account.clone());
             account
                 .filter(|a| !a.is_empty() && bus::kind_of(a) == "claude")
@@ -484,6 +493,10 @@ impl Core {
         } else {
             Vec::new()
         };
+        env.push((
+            "SHELLRUNNER_HELPER".into(),
+            crate::install::helper_path().to_string_lossy().into_owned(),
+        ));
         let spawned = Pty::spawn(
             &Spawn {
                 cwd: &cwd,
@@ -492,7 +505,7 @@ impl Core {
                 config_dir: account.as_deref().map(std::path::Path::new),
                 pane: id,
                 bus: &self.bus.dir,
-                env: &lean,
+                env: &env,
             },
             self.listener(id),
         );
@@ -979,6 +992,7 @@ impl Core {
         match signal {
             Signal::Cwd(cwd) => {
                 let first = !std::mem::replace(&mut term.ready, true);
+                term.prompts += 1;
                 if let Some(handover) = term.handover.as_mut() {
                     handover.shell_returned();
                 }
@@ -1080,6 +1094,7 @@ impl Core {
                     || pane
                         .as_ref()
                         .is_some_and(|p| p.status == "idle" && term.handover.is_none());
+                let free = free && !term.starting;
                 let boxed = crate::input::needs_box(
                     next.wake,
                     pane.as_ref().and_then(|p| p.kind.as_deref()),

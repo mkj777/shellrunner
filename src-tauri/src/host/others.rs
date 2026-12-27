@@ -86,7 +86,7 @@ pub(super) struct Start {
     name: Option<String>,
     pub(super) model: String,
     effort: String,
-    account: String,
+    pub(super) account: String,
     tools: Vec<String>,
     skills: Vec<String>,
     /// The MCP servers of a lean Claude.
@@ -439,6 +439,11 @@ impl Core {
         } else if !has_agent || !self.terms.contains_key(tab) {
             return Err("No such agent here. See list_agents.".into());
         }
+        if matches!(params["action"].as_str(), Some("stop" | "sleep")) && self.is_starting(tab) {
+            return Err(
+                "It has not begun with its task yet: close it, or move it with switch.".into(),
+            );
+        }
         let name = line(params["name"].as_str().unwrap_or(""))
             .trim()
             .to_string();
@@ -607,10 +612,10 @@ impl Core {
     }
 
     /// Whether the caller, as the host found it, may close `tab` without asking the user, once its
-    /// agent rests or sleeps: the Claude desktop app, the agent that started it, or, for any agent
+    /// agent rests or sleeps or while it has not begun: the Claude desktop app, the agent that started it, or, for any agent
     /// that was started by another one, a session the user opened.
     fn may_close_at_once(&self, tab: &str, params: &Value) -> bool {
-        let resting = self.asleep.contains(tab) || self.is_resting(tab);
+        let resting = self.asleep.contains(tab) || self.is_resting(tab) || self.is_starting(tab);
         resting && self.may_steer(tab, params)
     }
 
@@ -773,11 +778,6 @@ impl Core {
             None
         };
         let worktree = filled("worktree");
-        if worktree.is_some() && !self.share_trust(&account, &folder) {
-            return Err(format!(
-                "Claude does not trust {folder:?} yet, so no worktree is made there: open Claude in it once and accept the trust question."
-            ));
-        }
         Ok(Start {
             message,
             kind,
@@ -860,21 +860,11 @@ impl Core {
         pane.pane = tab.clone();
         pane.profile = Some(if lite { "lite" } else { "full" }.into());
         pane.skills = skills;
-        if !claude {
-            // Known as ended until its process is found, like one that takes over.
-            pane.kind = Some(kind.into());
-            pane.chosen_for = Some(kind.into());
-            pane.status = "ended".into();
-        }
+        pane.chosen_for = (!claude).then(|| kind.into());
         pane.mcp = mcp;
-        let _ = self.bus.save_pane(&pane);
-        let mut light = Vec::new();
         if claude {
-            light = self.light_args(&tab)?;
             self.bus.send(&tab, &message).map_err(|e| e.to_string())?;
         }
-        let mut pane = self.bus.pane(&tab).unwrap_or_default();
-        pane.pane = tab.clone();
         pane.model = Some(model.clone()).filter(|m| !m.is_empty());
         pane.effort = Some(effort.clone()).filter(|e| !e.is_empty());
         pane.task = task;
@@ -885,52 +875,20 @@ impl Core {
             pane.tools = Some(tools.join(",")).filter(|t| !t.is_empty());
         }
         pane.starter = Some(message.from.clone());
-        let _ = self.bus.save_pane(&pane);
-        let trusted = match claude {
-            true => self.share_trust(&account, &folder),
-            false => self.trusts(kind, &account, &folder),
-        };
-        let (var, value, argv) = match claude {
-            true => {
-                let mut argv = vec!["claude".to_string(), format!("{NEW_TASK} {from}.")];
-                argv.extend(super::agents::chosen_flags(&pane));
-                argv.extend(light);
-                ("CLAUDE_CONFIG_DIR", self.config_dir(&account), argv)
-            }
-            false => match self.first_line(&tab, kind, &account, &pane, &folder, &message) {
-                Ok(line) => line,
-                Err(e) => {
-                    self.drop_tab(&tab);
-                    self.save();
-                    return Err(e);
-                }
-            },
-        };
-        let line = crate::term::command_line(cfg!(windows), None, var, value.as_deref(), &argv);
-        let term = self
-            .terms
-            .get_mut(&tab)
-            .ok_or("The terminal did not start")?;
-        term.write(&line);
-        term.enters.push(bus::now() + 0.2);
-        term.starting = !claude;
-        let mut started = json!({"id": tab, "computer": here});
-        let mut notes = Vec::new();
+        let line = self.start_line(&tab, &account, &mut pane, &folder, &message);
+        if let Err(e) = line.and_then(|line| self.type_start(&tab, pane, &line)) {
+            self.drop_tab(&tab);
+            self.save();
+            return Err(e);
+        }
+        let mut started = json!({"id": tab, "computer": here,
+            "account": self.settings.name_of(&account)});
         if let Some(made) = made {
             started["worktree"] = json!(made.path);
             started["base"] = json!({"branch": made.base, "commit": made.commit});
-            notes.extend(made.note);
-        }
-        if !trusted {
-            term.waiting = true;
-            self.state_dirty = true;
-            notes.push(format!(
-                "{} first asks on {here} whether it may trust the folder; the task starts once that is answered.",
-                super::agents::agent_name(kind)
-            ));
-        }
-        if !notes.is_empty() {
-            started["note"] = json!(notes.join(" "));
+            if let Some(note) = made.note {
+                started["note"] = json!(note);
+            }
         }
         Ok(started)
     }

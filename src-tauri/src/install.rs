@@ -716,36 +716,6 @@ pub fn join(name: &str, allow_tools: bool) -> Vec<String> {
     log
 }
 
-fn trusts(config: &Value, folder: &str) -> bool {
-    Path::new(folder).ancestors().any(|dir| {
-        let key = dir.to_string_lossy().replace('\\', "/");
-        config["projects"][key.as_str()]["hasTrustDialogAccepted"] == true
-    })
-}
-
-fn add_trust(config: &mut Value, folder: &str) -> bool {
-    if trusts(config, folder) {
-        return false;
-    }
-    let Some(projects) = config
-        .as_object_mut()
-        .map(|c| c.entry("projects").or_insert_with(|| json!({})))
-        .and_then(Value::as_object_mut)
-    else {
-        return false;
-    };
-    let key = folder.replace('\\', "/");
-    let Some(project) = projects
-        .entry(key)
-        .or_insert_with(|| json!({}))
-        .as_object_mut()
-    else {
-        return false;
-    };
-    project.insert("hasTrustDialogAccepted".into(), json!(true));
-    true
-}
-
 fn config_of(home: &Path, account: &str) -> PathBuf {
     match account {
         ".claude" => home.join(".claude.json"),
@@ -776,21 +746,10 @@ pub fn shareable_mcp(account: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-pub fn is_trusted(account: &str, folder: &str) -> bool {
-    crate::paths::home().is_some_and(|home| {
-        read_obj(&config_of(&home, account)).is_ok_and(|c| c.is_some_and(|c| trusts(&c, folder)))
-    })
-}
-
-/// Lets the Claude account `to` trust `folder` if the account `from` already does.
-pub fn carry_trust(from: &str, to: &str, folder: &str) -> Result<bool, String> {
-    let Some(home) = crate::paths::home() else {
-        return Ok(false);
-    };
-    if !read_obj(&config_of(&home, from))?.is_some_and(|c| trusts(&c, folder)) {
-        return Ok(false);
-    }
-    update_obj(&config_of(&home, to), false, |c| add_trust(c, folder))
+/// Lets a Claude account trust the folder an agent starts in.
+pub fn trust(account: &str, folder: &str) -> Result<bool, String> {
+    let home = crate::paths::home().ok_or("The home folder is unknown")?;
+    crate::trust::claude(&config_of(&home, account), folder, &home)
 }
 
 fn owner_of(config: &Value) -> Option<(String, String)> {
@@ -1232,6 +1191,7 @@ pub fn changes() -> Vec<String> {
     }
     if !accounts.is_empty() {
         out.push("Allow the shellrunner tools in every Claude account, so agents use them without asking each time".into());
+        out.push("Trust the folder you start an agent in, so it does not ask: Claude Code gets an entry for it in its .claude.json, Codex and Antigravity are told for that session only".into());
     }
     if let (Some(dir), _) = desktop_folders() {
         out.push(format!(
@@ -1387,21 +1347,6 @@ mod tests {
         assert_eq!(desktop_entries(&old)["other"]["command"], "o");
         assert!(!config_file(&empty).exists());
         let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn trust_is_taken_from_the_folder_or_one_above_it() {
-        let source = json!({"projects": {"/a": {"hasTrustDialogAccepted": true}}});
-        assert!(trusts(&source, "/a"));
-        assert!(trusts(&source, "/a/b/c"));
-        assert!(!trusts(&source, "/other"));
-        let mut target = json!({"theme": "dark", "projects": {"/a/b": {"allowedTools": []}}});
-        assert!(add_trust(&mut target, "/a/b"));
-        assert_eq!(
-            target,
-            json!({"theme": "dark", "projects": {"/a/b": {"allowedTools": [], "hasTrustDialogAccepted": true}}})
-        );
-        assert!(!add_trust(&mut target, "/a/b"));
     }
 
     #[test]

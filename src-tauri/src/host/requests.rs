@@ -354,7 +354,7 @@ impl Core {
                     "agent": agent,
                     "status": term.map(|x| x.status.as_str()).filter(|s| !s.is_empty()),
                     "busy": term.is_some_and(|x| x.busy()),
-                    "waiting": term.is_some_and(|x| x.waiting),
+                    "waiting": term.is_some_and(|x| x.waiting || x.hangs),
                     "account": t.account,
                     "switching": term.and_then(|x| x.handover.as_ref()?.switching_to()).map(|a| self.settings.name_of(a)),
                     "closeAsked": self.close_asked.get(id).map(|(at, _)| at),
@@ -376,7 +376,8 @@ impl Core {
                 let mine = self.layout.tabs_of(&w.id);
                 let terms = || mine.iter().filter_map(|t| self.terms.get(t));
                 let waits = |t: &&String| {
-                    self.terms.get(*t).is_some_and(|t| t.waiting) || self.asks_user(t)
+                    let waiting = |t: &super::Term| t.waiting || t.hangs;
+                    self.terms.get(*t).is_some_and(waiting) || self.asks_user(t)
                 };
                 let mut v = serde_json::to_value(w).unwrap_or_default();
                 v["name"] = json!(self.layout.workspace_name(w, &self.home));

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use super::agents::{account_of_kind, agent_name, session_folder};
+use super::agents::{account_of_kind, agent_name};
 use super::Core;
 use crate::accounts::Account;
 use crate::bus::{self, PaneState};
@@ -112,6 +112,9 @@ impl Core {
                 self.settings.name_of(&h.to)
             ));
         }
+        if self.is_starting(tab) {
+            return Ok(to);
+        }
         if pane.status == "ended" {
             return Err(stays("It is just starting: try again in a moment.".into()));
         }
@@ -141,8 +144,14 @@ impl Core {
         self.state_dirty = true;
         let pane = self.bus.pane(tab).ok_or("This agent is not known yet.")?;
         let to_name = self.settings.name_of(to);
+        if self.is_starting(tab) {
+            self.start_anew(tab, to)?;
+            return Ok(format!(
+                "It had not begun: it starts anew on {to_name}, with the same task in the same folder."
+            ));
+        }
         if self.asleep.contains(tab) {
-            self.move_sleeper(tab, &pane, to);
+            self.move_sleeper(tab, to);
             return Ok(format!(
                 "It is asleep and wakes on {to_name}, with its conversation."
             ));
@@ -166,8 +175,7 @@ impl Core {
     }
 
     /// Points a sleeping Claude at another account; it is resumed there when it wakes.
-    fn move_sleeper(&mut self, tab: &str, pane: &PaneState, to: &str) {
-        let from = account_of_kind(pane.kind.as_deref(), pane.account.as_deref());
+    fn move_sleeper(&mut self, tab: &str, to: &str) {
         let dir = self.config_dir(to);
         let Some(t) = self.layout.tabs.get_mut(tab) else {
             return;
@@ -179,12 +187,6 @@ impl Core {
         agent.config_dir = dir;
         let agent = agent.clone();
         let transcript = agent.transcript.as_deref().map(Path::new);
-        let folder = transcript.and_then(session_folder).or(agent.cwd);
-        if let Some(folder) = folder {
-            if let Err(e) = crate::install::carry_trust(&from, to, &folder) {
-                crate::log::note(&format!("could not carry the folder trust over: {e}"));
-            }
-        }
         if let (Some(file), Some(session)) = (transcript, agent.session.as_deref()) {
             if let Err(e) = crate::install::claim_session(to, file, session) {
                 crate::log::note(&format!("could not hand the session to the account: {e}"));

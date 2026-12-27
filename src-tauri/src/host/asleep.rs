@@ -114,7 +114,7 @@ impl Core {
     fn is_up(&self, tab: &str) -> bool {
         self.bus
             .pane(tab)
-            .is_some_and(|p| !matches!(p.status.as_str(), "ended" | "asleep"))
+            .is_some_and(|p| !matches!(p.status.as_str(), "ended" | "asleep" | "starting"))
     }
 
     /// A message for a sleeping agent wakes it; it is handed over once the agent is up.

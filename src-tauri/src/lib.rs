@@ -47,6 +47,7 @@ pub mod sync;
 mod term;
 #[cfg(windows)]
 mod tray;
+mod trust;
 mod viewer;
 #[cfg(target_os = "macos")]
 mod window;

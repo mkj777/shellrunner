@@ -52,14 +52,33 @@ function global:prompt {
   }
   & $global:__shellrunnerPrompt
 }
-function global:claude {
-  $program = (Get-Command claude -CommandType Application,ExternalScript | Select-Object -First 1).Source
-  if ($env:SHELLRUNNER_MCP_CONFIG -and (Test-Path -LiteralPath $env:SHELLRUNNER_MCP_CONFIG) -and -not ($args | Where-Object { $_ -like '--mcp-config*' })) {
-    & $program --strict-mcp-config "--mcp-config=$env:SHELLRUNNER_MCP_CONFIG" @args
-  } else {
-    & $program @args
-  }
+# The options with which a program the user typed trusts its folder; the helper decides.
+function global:__shellrunnerTrust($kind, $given) {
+  if (-not $env:SHELLRUNNER_HELPER -or -not (Test-Path -LiteralPath $env:SHELLRUNNER_HELPER)) { return }
+  try {
+    & $env:SHELLRUNNER_HELPER agent trust $kind @given 2>$null | ForEach-Object {
+      [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($_))
+    }
+  } catch {}
 }
+function global:claude {
+  $program = (Get-Command claude -CommandType Application,ExternalScript -ErrorAction Stop | Select-Object -First 1).Source
+  $null = __shellrunnerTrust claude $args
+  $own = @()
+  if ($env:SHELLRUNNER_MCP_CONFIG -and (Test-Path -LiteralPath $env:SHELLRUNNER_MCP_CONFIG) -and -not ($args | Where-Object { $_ -like '--mcp-config*' })) {
+    $own = @('--strict-mcp-config', "--mcp-config=$env:SHELLRUNNER_MCP_CONFIG")
+  }
+  if ($MyInvocation.ExpectingInput) { $input | & $program @own @args } else { & $program @own @args }
+}
+foreach ($pair in @(@('codex', 'codex'), @('agy', 'antigravity'))) {
+  if (Get-Command $pair[0] -CommandType Function,Alias -ErrorAction Ignore) { continue }
+  Set-Item -Path "function:global:$($pair[0])" -Value ([scriptblock]::Create(@'
+  $program = (Get-Command NAME -CommandType Application,ExternalScript -ErrorAction Stop | Select-Object -First 1).Source
+  $own = @(__shellrunnerTrust KIND $args)
+  if ($MyInvocation.ExpectingInput) { $input | & $program @own @args } else { & $program @own @args }
+'@.Replace('NAME', $pair[0]).Replace('KIND', $pair[1])))
+}
+Remove-Variable pair -ErrorAction Ignore
 "#;
 
     fn encode(script: &str) -> String {
@@ -112,13 +131,30 @@ autoload -Uz add-zsh-hook
 add-zsh-hook precmd _shellrunner_cwd
 add-zsh-hook precmd _shellrunner_restore
 add-zsh-hook preexec _shellrunner_zsh
+# The options with which a program the user typed trusts its folder; the helper decides.
+_shellrunner_trust() {
+  [[ -x "$SHELLRUNNER_HELPER" ]] && "$SHELLRUNNER_HELPER" agent trust "$@" </dev/null 2>/dev/null
+}
 claude() {
+  _shellrunner_trust claude "$@" >/dev/null
   if [[ -n "$SHELLRUNNER_MCP_CONFIG" && -f "$SHELLRUNNER_MCP_CONFIG" && " $* " != *" --mcp-config"* ]]; then
     command claude --strict-mcp-config "--mcp-config=$SHELLRUNNER_MCP_CONFIG" "$@"
   else
     command claude "$@"
   fi
 }
+if (( ! $+functions[codex] && ! $+aliases[codex] )); then
+  function codex {
+    local own=(${(f)"$(_shellrunner_trust codex "$@")"})
+    command codex "${own[@]}" "$@"
+  }
+fi
+if (( ! $+functions[agy] && ! $+aliases[agy] )); then
+  function agy {
+    local own=(${(f)"$(_shellrunner_trust antigravity "$@")"})
+    command agy "${own[@]}" "$@"
+  }
+fi
 "#;
 
     /// Moves the history file to the user's folder.
