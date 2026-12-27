@@ -214,6 +214,7 @@ fn hook() -> i32 {
     if session.is_some() && st.session_id != session {
         st.note = None;
     }
+    let had_session = st.session_id.is_some();
     st.pane = pane.clone();
     st.session_id = session.or(st.session_id);
     st.cwd = data["cwd"].as_str().map(str::to_owned).or(st.cwd);
@@ -222,14 +223,22 @@ fn hook() -> i32 {
         .map(str::to_owned)
         .or(st.transcript);
     st.account = env("CLAUDE_CONFIG_DIR");
-    st.model = data["model"]
-        .as_str()
-        .filter(|m| !m.is_empty())
-        .map(str::to_owned)
-        .or(st.model);
     st.kind = None;
+    st.hushed = false;
     if st.chosen_for.take().is_some() {
         st.effort = None;
+    }
+    // A new Claude started by hand after another one ended has its own effort.
+    let anew = event == "SessionStart"
+        && data["source"] == "startup"
+        && before_status == "ended"
+        && had_session
+        && st.launched.is_none();
+    if anew {
+        st.effort = None;
+    }
+    if let Some(text) = crate::choices::heard(&mut st, event, &data) {
+        let _ = bus.event(&json!({"type": "differs", "pane": pane, "text": text}));
     }
     st.at = now();
 
@@ -258,9 +267,14 @@ fn hook() -> i32 {
     };
     match event {
         "SessionStart" => {
-            // The context is also summarized in the middle of a turn.
+            // The context is also summarized in the middle of a turn, and in a session that rests,
+            // whose title then shows work and no hook says when that is over.
             if data["source"] != "compact" || st.status.is_empty() {
                 st.status = "idle".into();
+                st.rested = true;
+            } else if st.rested && st.status == "working" {
+                st.status = "idle".into();
+                st.hushed = true;
             }
             let fresh = matches!(data["source"].as_str(), None | Some("startup"));
             let msgs = if fresh {
@@ -274,6 +288,7 @@ fn hook() -> i32 {
             }
         }
         "UserPromptSubmit" => {
+            st.rested = false;
             st.status = "working".into();
             st.asks = None;
             if let Some(p) = data["prompt"].as_str().filter(|p| typed_by_user(p)) {
@@ -300,8 +315,10 @@ fn hook() -> i32 {
             if msgs.is_empty() {
                 let goes_on = waits_for_subagent(&data);
                 st.status = if goes_on { "working" } else { "idle" }.into();
+                st.rested = !goes_on;
                 st.asks = None;
             } else {
+                st.rested = false;
                 st.status = "working".into();
                 out = Some(
                     json!({"decision": "block", "reason": format_messages_to(&msgs, on_task)}),
@@ -309,6 +326,7 @@ fn hook() -> i32 {
             }
         }
         "StopFailure" => {
+            st.rested = true;
             st.status = "idle".into();
             st.asks = None;
             let error = data["error"].as_str().unwrap_or("");
@@ -459,7 +477,7 @@ fn task_tools() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "title": {"type": "string", "description": "At most 40 characters, as the user would say it"},
+                    "title": {"type": "string", "description": "A short name as the user would say it, best at most 40 characters"},
                     "task": {"type": "string", "description": "Everything the agent needs: what should come out and how to see that it works. It does not see this conversation."},
                     "project": {"type": "string", "description": "Name of the project, or its folder"},
                     "computer": {"type": "string", "description": "Name of another computer of the user that should run the task, for example the Mac for macOS or iOS work; this computer by default. The task is handed to that computer and shows in the same list."},

@@ -1,7 +1,6 @@
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { Check, ClipboardPaste, Columns2, Copy, Eraser, FolderOpen, Globe, Pencil, Pin, PinOff, Rows2, TextSelect, X } from "lucide";
+import { ClipboardPaste, Columns2, Copy, Eraser, FolderOpen, Globe, Pencil, Pin, PinOff, Rows2, TextSelect, X } from "lucide";
 import {
-  claudeAccounts,
   closeTab,
   closeWorkspace,
   focusView,
@@ -25,7 +24,6 @@ export function workspaceMenu(ws: Workspace) {
   const close: MenuEntry = { text: "Close", icon: X, danger: true, action: () => closeWorkspace(ws) };
   if (ws.peer) return openMenu([rename, close]);
   const others = othersOf(ownWorkspaces(), ws.id);
-  const accounts = claudeAccounts();
   openMenu([
     rename,
     { text: ws.pinned ? "Unpin" : "Pin", icon: ws.pinned ? PinOff : Pin, action: () => request("workspace.pin", { workspace: ws.id, pinned: !ws.pinned }) },
@@ -35,16 +33,6 @@ export function workspaceMenu(ws: Workspace) {
       icon: FolderOpen,
       action: () => revealItemInDir(app.host!.tabs[focusedPane(ws, app.place.focused).active].cwd).catch(() => {}),
     },
-    ...(accounts.length > 1
-      ? [
-          "-" as const,
-          ...accounts.map<MenuEntry>((a) => ({
-            text: `New shells use ${a.name}`,
-            icon: a.id === ws.account ? Check : null,
-            action: () => request("workspace.account", { workspace: ws.id, account: a.id }),
-          })),
-        ]
-      : []),
     "-",
     {
       text: "Close others",

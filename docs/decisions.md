@@ -5,7 +5,7 @@ This file is the archive of the decisions up to 2026-12-21 and takes no new line
 - 2026-12-06 Tauri 2 with Rust and framework-free TypeScript; terminals with xterm.js over ConPTY (portable-pty).
 - 2026-12-06 Window without the Windows frame, transparent, 12 px rounding via CSS like macOS; Windows-style window controls at the top right.
 - 2026-12-06 Limits via Claude Code's OAuth usage endpoint; shellrunner only reads the token and never refreshes it.
-- 2026-12-06 A workspace belongs to one account; its shells get the matching CLAUDE_CONFIG_DIR.
+- [superseded 2026-12-27] 2026-12-06 A workspace belongs to one account; its shells get the matching CLAUDE_CONFIG_DIR.
 - 2026-12-06 Browser panes as native child WebViews instead of iframes, because many sites forbid being embedded in an iframe.
 - 2026-12-06 Clicking a link opens it in shellrunner, Ctrl+click in the default browser.
 - 2026-12-06 Split panes without gaps or rounding, only a 1 px line between them.
@@ -163,7 +163,7 @@ This file is the archive of the decisions up to 2026-12-21 and takes no new line
 - 2026-12-13 While switching accounts the host drops input to that terminal and the window covers only it; other terminals stay usable.
 - 2026-12-14 On the iPhone Leave group always works: it tells a reachable computer, and when none answers within 3 seconds the phone forgets the group on its own.
 - 2026-12-14 The iPhone app targets iPhones only (device family 1) so App Store Connect does not ask for all four orientations an iPad needs.
-- 2026-12-14 The arrow beside plus is gone: the launcher offers a browser and, with several accounts, a terminal on each; this computer's line always shows, as it holds the plus.
+- [superseded 2026-12-27] 2026-12-14 The arrow beside plus is gone: the launcher offers a browser and, with several accounts, a terminal on each; this computer's line always shows, as it holds the plus.
 - 2026-12-14 The sidebar forecasts each account by itself instead of all together, so it says which one runs out when; the iPhone still shows the joint forecast.
 - 2026-12-14 A workspace counts as worked in when the user types there or an agent works, not when it is only looked at; tabs from before take their agent's transcript time.
 - 2026-12-14 The iOS workflows run on the xcode-27 runner, so the app is built with the iOS 27 SDK; it still runs on iOS 17.

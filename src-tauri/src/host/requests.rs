@@ -27,7 +27,7 @@ const TYPING: [&str; 2] = ["term.input", "term.send"];
 const USER: [&str; 4] = ["calls.decide", "group.invite", "group.join", "models.own"];
 
 /// What a paired phone may do.
-const REMOTE: [&str; 42] = [
+const REMOTE: [&str; 41] = [
     "hello",
     "state",
     "term.attach",
@@ -43,7 +43,6 @@ const REMOTE: [&str; 42] = [
     "workspace.rename",
     "workspace.pin",
     "workspace.close",
-    "workspace.account",
     "tab.new",
     "tab.close",
     "tab.split",
@@ -488,7 +487,8 @@ impl Core {
     }
 
     /// A new tab of the wanted kind, not yet placed.
-    fn new_tab(&self, params: &Value, account: &str, cwd: String) -> Result<Tab, String> {
+    fn new_tab(&self, params: &Value, cwd: String) -> Result<Tab, String> {
+        let account = params["account"].as_str();
         let browser = params["kind"] == "browser";
         let url = match params["url"].as_str() {
             Some(u) => web_address(u)?.to_string(),
@@ -499,7 +499,7 @@ impl Core {
             kind: if browser { Kind::Browser } else { Kind::Term },
             url,
             cwd: params["cwd"].as_str().map(str::to_owned).unwrap_or(cwd),
-            account: account.into(),
+            account: account.unwrap_or(bus::default_account(None)).into(),
             used: Some(bus::now()),
             ..Default::default()
         })
@@ -520,18 +520,11 @@ impl Core {
         json!({"tab": tab})
     }
 
-    /// Account and folder a tab next to `near` starts with.
-    fn beside(&self, workspace: &str, near: Option<&str>) -> (String, String) {
-        let account = self
-            .layout
-            .workspace(workspace)
-            .map(|w| w.account.clone())
-            .unwrap_or_default();
-        let cwd = near
-            .and_then(|t| self.layout.tabs.get(t))
+    /// The folder a tab next to `near` starts in.
+    fn beside(&self, near: Option<&str>) -> String {
+        near.and_then(|t| self.layout.tabs.get(t))
             .map(|t| t.cwd.clone())
-            .unwrap_or_else(|| self.start_dir());
-        (account, cwd)
+            .unwrap_or_else(|| self.start_dir())
     }
 
     fn active_tab(&self, workspace: &str, pane: Option<&str>) -> Option<String> {
@@ -553,12 +546,8 @@ impl Core {
     }
 
     pub(super) fn create_workspace(&mut self, params: &Value) -> Result<Value, String> {
-        let account = params["account"]
-            .as_str()
-            .map(str::to_owned)
-            .unwrap_or_else(|| self.default_account());
-        let tab = self.new_tab(params, &account, self.start_dir())?;
-        let (workspace, tab) = self.layout.create_workspace(tab, &account);
+        let tab = self.new_tab(params, self.start_dir())?;
+        let (workspace, tab) = self.layout.create_workspace(tab, "");
         if let Some(name) = params["name"].as_str() {
             self.layout.workspace_mut(&workspace)?.custom_name = Some(name.into());
         }
@@ -583,11 +572,7 @@ impl Core {
                 crate::log::note(&line);
             }
         }
-        let account = if codex {
-            self.default_account()
-        } else {
-            id.clone()
-        };
+        let account = (!codex).then(|| id.clone());
         let label = if codex { format!("{name} login") } else { name };
         let mut out = self.create_workspace(&json!({"account": account, "name": label}))?;
         let line = if codex {
@@ -756,12 +741,6 @@ impl Core {
                 self.changed();
                 ok
             }
-            "workspace.account" => {
-                let account = text(p, "account")?.to_string();
-                self.layout.workspace_mut(text(p, "workspace")?)?.account = account;
-                self.changed();
-                ok
-            }
             "workspace.close" => {
                 self.close_workspace(text(p, "workspace")?, flag(p, "force"))?;
                 ok
@@ -770,16 +749,16 @@ impl Core {
                 let ws = text(p, "workspace")?;
                 let pane = p["pane"].as_str();
                 let near = self.active_tab(ws, pane);
-                let (account, cwd) = self.beside(ws, near.as_deref());
-                let tab = self.new_tab(p, &account, cwd)?;
+                let cwd = self.beside(near.as_deref());
+                let tab = self.new_tab(p, cwd)?;
                 let id = self.layout.add_tab(ws, pane, tab, &home)?;
                 Ok(self.placed(&id))
             }
             "tab.split" => {
                 let at = text(p, "tab")?;
-                let (ws, _) = self.layout.place_of(at).ok_or("There is no such tab")?;
-                let (account, cwd) = self.beside(&ws, Some(at));
-                let tab = self.new_tab(p, &account, cwd)?;
+                self.layout.place_of(at).ok_or("There is no such tab")?;
+                let cwd = self.beside(Some(at));
+                let tab = self.new_tab(p, cwd)?;
                 let dir = if p["dir"] == "col" {
                     Dir::Col
                 } else {
@@ -810,9 +789,8 @@ impl Core {
                         Ok(json!({"tab": id}))
                     }
                     None => {
-                        let (account, cwd) = self.beside(&ws, Some(from));
-                        let tab =
-                            self.new_tab(&json!({"kind": "browser", "url": url}), &account, cwd)?;
+                        let cwd = self.beside(Some(from));
+                        let tab = self.new_tab(&json!({"kind": "browser", "url": url}), cwd)?;
                         let id = self.layout.split(from, Dir::Row, tab)?;
                         Ok(self.placed(&id))
                     }
@@ -956,6 +934,9 @@ impl Core {
                     self.state_dirty = true;
                 }
                 if p["sleep"].as_bool() == Some(true) {
+                    if !self.can_come_back(tab) {
+                        return Err("shellrunner could not resume this agent, so it stays awake".into());
+                    }
                     self.put_to_sleep_now(tab);
                 }
                 ok

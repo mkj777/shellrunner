@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::github::{self, Stand};
 use super::providers::{provider, worker};
@@ -14,7 +15,8 @@ use crate::bus::{self, Message};
 use crate::model::DESKTOP;
 
 const KEPT: usize = 200;
-pub(super) const TITLE: usize = 40;
+/// The longest title that is kept; `start_task` only recommends 40 characters.
+pub(super) const TITLE: usize = 100;
 const SENTENCES: usize = 5;
 /// Comes before the account in the answer to `start_task`.
 pub(super) const ON_ACCOUNT: &str = " with the account ";
@@ -207,6 +209,50 @@ pub(super) fn text(v: &Value, longest: usize) -> String {
         .filter(|c| !c.is_control() || *c == '\n')
         .take(longest)
         .collect()
+}
+
+/// A title of at most `max` characters, cut after a word where one ends late enough, and never
+/// within a letter or emoji.
+pub(super) fn short_title(title: &str, max: usize) -> String {
+    let title = title.trim();
+    if title.chars().count() <= max {
+        return title.to_string();
+    }
+    let (mut end, mut chars, mut word) = (0, 0, 0);
+    for letter in title.graphemes(true) {
+        if letter.chars().all(char::is_whitespace) {
+            word = end;
+        }
+        chars += letter.chars().count();
+        if chars >= max {
+            break;
+        }
+        end += letter.len();
+    }
+    let at = if title[..word].chars().count() > max / 2 {
+        word
+    } else {
+        end
+    };
+    format!("{}…", title[..at].trim_end())
+}
+
+/// Whether `asked` names the task called `title`: as it is, as long as it was before it was cut,
+/// or as short as a list said it.
+pub(super) fn names(asked: &str, title: &str) -> bool {
+    let title = title.to_lowercase();
+    let asked = asked.trim().to_lowercase();
+    names_exactly(&asked, &title)
+        || asked
+            .strip_suffix('…')
+            .is_some_and(|start| !start.is_empty() && title.starts_with(start))
+}
+
+/// Like `names`, but not by the start of the title alone.
+pub(super) fn names_exactly(asked: &str, title: &str) -> bool {
+    let title = title.to_lowercase();
+    let asked = asked.trim().to_lowercase();
+    title == asked || title == short_title(&asked, TITLE)
 }
 
 /// What a task agent is told with its task.
@@ -475,21 +521,14 @@ impl Core {
                     )
                 } else {
                     format!(
-                        "There is no project called {asked}. The projects shellrunner knows are {}.",
+                        "There is no project called {asked}. The projects shellrunner knows are {}. \
+                         Naming its folder works too.",
                         names.join(", ")
                     )
                 })
             }
             [_] => {
-                let main = fits
-                    .iter()
-                    .find(|e| {
-                        let path = e.path.replace('\\', "/");
-                        !path.contains(".worktrees/")
-                            && path.rsplit('/').next().map(str::to_lowercase) == Some(short(e))
-                    })
-                    .or(fits.first())
-                    .ok_or("No project")?;
+                let main = fits.first().ok_or("No project")?;
                 if !Path::new(&main.path).is_dir() {
                     return Err(format!("The folder of {asked} is gone."));
                 }
@@ -578,12 +617,7 @@ impl Core {
         if title.is_empty() {
             return Err("Give the task a short title.".into());
         }
-        if title.chars().count() > TITLE {
-            return Err(format!(
-                "The title has {} characters; it may have at most {TITLE}.",
-                title.chars().count()
-            ));
-        }
+        let title = short_title(&title, TITLE);
         let task_text = text(&args["task"], 20_000);
         if task_text.is_empty() {
             return Err("Say in task what should come out and how to see that it works.".into());
@@ -1091,6 +1125,41 @@ mod tests {
             branch_of("a very long title that goes on and on and on", "T3"),
             "task/a-very-long-title-that-goes-on-t3"
         );
+    }
+
+    #[test]
+    fn only_a_very_long_title_is_cut_and_stays_findable() {
+        for length in [40, 41, 54, 100] {
+            let title = "x".repeat(length);
+            assert_eq!(short_title(&title, TITLE), title);
+        }
+        let long = "Die Übersicht zeigt jetzt alle Größen an und prüft ".repeat(3);
+        let long = long.trim();
+        assert!(long.chars().count() > 150);
+        let kept = short_title(long, TITLE);
+        assert!(
+            kept.chars().count() <= TITLE && kept.ends_with('…'),
+            "{kept}"
+        );
+        assert!(long.starts_with(kept.trim_end_matches('…')), "{kept}");
+        assert_eq!(
+            long[kept.len() - '…'.len_utf8()..].chars().next(),
+            Some(' ')
+        );
+        assert!(names(long, &kept) && names(&kept, &kept));
+        assert!(names(&short_title(&kept, 60), &kept));
+        assert!(
+            names("die übersicht…", &kept) && !names("Die Übersicht", &kept) && !names("…", &kept)
+        );
+        for letter in ["👨‍👩‍👧‍👦", "🇩🇪", "👍🏽", "a\u{308}"] {
+            let kept = short_title(&letter.repeat(150), TITLE);
+            let start = kept.trim_end_matches('…');
+            assert!(
+                start.len().is_multiple_of(letter.len()) && !start.is_empty(),
+                "{kept}"
+            );
+            assert!(kept.chars().count() <= TITLE);
+        }
     }
 
     #[test]

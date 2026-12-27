@@ -76,6 +76,13 @@ pub fn project(cwd: &Path) -> Option<(PathBuf, Option<String>)> {
     Some((root.to_path_buf(), look(root)))
 }
 
+/// Whether the working copy at `dir` is a worktree, also one its repository has forgotten; a
+/// submodule is none.
+pub fn is_worktree(dir: &Path) -> bool {
+    dir.join(".git").is_file()
+        && own_git_dir(dir).is_some_and(|own| !own.exists() || own.join("commondir").is_file())
+}
+
 /// The main checkout of the repository `dir` is in. A worktree counts only if the repository knows
 /// it, so that no folder can pose as one.
 pub fn main_checkout(dir: &Path) -> Option<PathBuf> {
@@ -84,14 +91,22 @@ pub fn main_checkout(dir: &Path) -> Option<PathBuf> {
     if dot.is_dir() {
         return Some(root.to_path_buf());
     }
-    let own = own_git_dir(root)?;
-    let back = std::fs::read_to_string(own.join("gitdir")).ok()?;
-    let real = |path: &Path| std::fs::canonicalize(path).ok();
-    if real(&own.join(back.trim()))? != real(&dot)? {
+    if !known_worktree(root) {
         return None;
     }
+    let own = own_git_dir(root)?;
     let common = own.ancestors().nth(2)?;
     (common.file_name()? == ".git").then(|| common.parent().map(Path::to_path_buf))?
+}
+
+/// Whether the repository of the worktree at `dir` still points back to it.
+pub fn known_worktree(dir: &Path) -> bool {
+    let real = |path: &Path| std::fs::canonicalize(path).ok();
+    let back = own_git_dir(dir).and_then(|own| {
+        let back = std::fs::read_to_string(own.join("gitdir")).ok()?;
+        real(&own.join(back.trim()))
+    });
+    back.is_some() && back == real(&dir.join(".git"))
 }
 
 /// The branch checked out in the working copy at `dir`, without starting git; `Some(None)` is a

@@ -6,6 +6,7 @@ mod bridge;
 mod browser;
 mod bus;
 mod chat;
+mod choices;
 mod cli;
 mod clis;
 mod codex;

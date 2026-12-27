@@ -372,6 +372,22 @@ fn a_turn_that_starts_while_codex_is_left_keeps_it_open() {
 }
 
 #[test]
+fn only_a_codex_that_can_be_resumed_goes_to_sleep() {
+    let mut s = Stage::new(&[".codex"]);
+    let later = || bus::now() + 5.0 * 3600.0;
+    s.put(Some("codex"), "idle");
+    s.report("working");
+    s.report("done");
+    s.core.sleep_idle(later());
+    assert!(s.core.asleep.is_empty(), "its session is not known");
+    s.report("working");
+    s.session(".codex", None);
+    s.report("done");
+    s.core.sleep_idle(later());
+    assert!(s.core.asleep.contains(TAB));
+}
+
+#[test]
 fn a_session_in_the_default_home_leaves_the_other_account() {
     let mut s = Stage::new(&[".codex"]);
     let mut state = PaneState {

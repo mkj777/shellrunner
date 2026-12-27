@@ -70,3 +70,24 @@ async fn folders_and_projects_worked_in_are_listed_newest_first() {
     let entries = recent(&mut c).await;
     assert!(entries.iter().any(|e| e["repo"] == "o/app"), "{entries:#?}");
 }
+
+#[tokio::test]
+async fn a_list_with_worktrees_of_an_earlier_version_is_tidied_at_the_start() {
+    let mut h = Host::start();
+    let app = h.work().join("app");
+    std::fs::create_dir_all(app.join(".git")).unwrap();
+    std::fs::write(app.join(".git").join("config"), "[core]\n").unwrap();
+    let entry = |path: std::path::PathBuf, name: &str, at: f64| json!({"path": path, "name": name, "kind": "git", "repo": null, "lastUsed": at});
+    let gone = h.work().join("app.worktrees");
+    let old = json!([
+        entry(gone.join("one"), "one", 3.0),
+        entry(gone.join("two"), "two", 2.0),
+        entry(app.clone(), "app", 1.0),
+    ]);
+    std::fs::create_dir_all(h.data().join("state-dev")).unwrap();
+    std::fs::write(h.data().join("state-dev/recent.json"), old.to_string()).unwrap();
+    h.run();
+    let mut c = h.connect().await;
+    let entries = listed(&mut c, &["app"]).await;
+    assert_eq!(entries[0]["lastUsed"], 3.0);
+}
