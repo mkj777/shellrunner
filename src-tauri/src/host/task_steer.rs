@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 
 use super::task_say::Narrow;
-use super::tasks::{text, Task, NEEDS_YOU, STOPPED, WORKING};
+use super::tasks::{names_exactly, text, Task, NEEDS_YOU, STOPPED, WORKING};
 use super::Core;
 use crate::bus;
 
@@ -29,6 +29,37 @@ fn came_of(t: &Task) -> String {
     told
 }
 
+/// The tasks `named` means, by id or title: those called exactly so, else those whose one title
+/// starts so. Fails if it is the start of several titles.
+fn called<'a>(
+    list: &'a [Task],
+    named: &str,
+    project: &str,
+) -> Result<Vec<(usize, &'a Task)>, String> {
+    let named = named.trim();
+    let narrow = Narrow::of(&json!({"task": named, "project": project}));
+    let mut found: Vec<(usize, &Task)> = list
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| narrow.fits(&t.id, &t.title, &t.project, &t.state))
+        .collect();
+    let exact = |t: &Task| t.id.eq_ignore_ascii_case(named) || names_exactly(named, &t.title);
+    if found.iter().any(|(_, t)| exact(t)) {
+        found.retain(|(_, t)| exact(t));
+        return Ok(found);
+    }
+    let mut titles: Vec<&str> = found.iter().map(|(_, t)| t.title.as_str()).collect();
+    titles.sort_by_key(|title| title.to_lowercase());
+    titles.dedup_by_key(|title| title.to_lowercase());
+    if !named.is_empty() && titles.len() > 1 {
+        return Err(format!(
+            "\"{named}\" fits several tasks: \"{}\". Say the whole title. Nothing was changed.",
+            titles.join("\", \"")
+        ));
+    }
+    Ok(found)
+}
+
 impl Core {
     /// The newest task called `named`, by id or title, that fits; else the newest of that name.
     pub(super) fn find_task(
@@ -38,13 +69,12 @@ impl Core {
         fits: impl Fn(&Task) -> bool,
     ) -> Result<(usize, bool), String> {
         let named = named.trim();
-        let narrow = Narrow::of(&json!({"task": named, "project": project}));
-        let matches = |t: &Task| narrow.fits(&t.id, &t.title, &t.project, &t.state);
-        let list = &self.tasks.list;
-        list.iter()
-            .rposition(|t| matches(t) && fits(t))
-            .map(|i| (i, true))
-            .or_else(|| list.iter().rposition(matches).map(|i| (i, false)))
+        let found = called(&self.tasks.list, named, project)?;
+        found
+            .iter()
+            .rfind(|(_, t)| fits(t))
+            .map(|(i, _)| (*i, true))
+            .or_else(|| found.last().map(|(i, _)| (*i, false)))
             .filter(|_| !named.is_empty())
             .ok_or_else(|| {
                 format!("There is no task called \"{named}\". Read the list with tasks.")
@@ -80,12 +110,10 @@ impl Core {
         let task = args["task"].as_str().unwrap_or("");
         let project = args["project"].as_str().unwrap_or("");
         let found = self.find_task(task, project, &fits)?;
-        let mut projects: Vec<&str> = self
-            .tasks
-            .list
-            .iter()
-            .filter(|t| fits(t) && t.title.eq_ignore_ascii_case(task.trim()))
-            .map(Task::short_project)
+        let mut projects: Vec<&str> = called(&self.tasks.list, task, project)?
+            .into_iter()
+            .filter(|(_, t)| fits(t))
+            .map(|(_, t)| t.short_project())
             .collect();
         projects.sort_unstable();
         projects.dedup();
@@ -201,5 +229,33 @@ impl Core {
         Ok(format!(
             "\"{title}\" in {short} is stopped. Its branch and files stay."
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_exact_title_wins_and_a_start_of_several_titles_is_refused() {
+        let list = [
+            "Sort the mail",
+            "Sort the mail by date",
+            "Sort the mail by size",
+        ]
+        .map(|title| Task {
+            title: title.into(),
+            ..Task::default()
+        });
+        let found = |named: &str| {
+            called(&list, named, "").map(|f| f.iter().map(|(i, _)| *i).collect::<Vec<_>>())
+        };
+        assert_eq!(found("sort the mail"), Ok(vec![0]));
+        assert_eq!(found("Sort the mail by d…"), Ok(vec![1]));
+        let refused = found("Sort the mail by…").unwrap_err();
+        assert!(
+            refused.contains("by date") && refused.contains("by size"),
+            "{refused}"
+        );
     }
 }

@@ -51,16 +51,18 @@ async fn the_chat_hands_out_a_task_the_list_keeps_it_and_its_agent_works_alone()
     let (said, error) = from_desktop(
         &h,
         "start_task",
-        json!({"title": "A title that is far too long to be read out well", "task": "x",
-            "project": "app"}),
+        json!({"title": "", "task": "x", "project": "app"}),
     );
-    assert!(error && said.contains("at most 40"), "{said}");
+    assert!(error && said.contains("title"), "{said}");
     let (said, error) = from_desktop(
         &h,
         "start_task",
         json!({"title": "Snooze", "task": "x", "project": "nothing"}),
     );
-    assert!(error && said.contains("app"), "{said}");
+    assert!(
+        error && said.contains("app") && said.contains("folder"),
+        "{said}"
+    );
     assert!(tasks(&mut c).await.is_empty());
 
     let (said, error) = from_desktop(
@@ -169,6 +171,57 @@ async fn the_chat_hands_out_a_task_the_list_keeps_it_and_its_agent_works_alone()
     let kept = task_until(&mut c, "Snooze mails", "kept", |_| true).await;
     assert_eq!(kept["agent"], tab.as_str());
     assert_eq!(kept["state"], "working");
+}
+
+#[tokio::test]
+async fn a_long_title_starts_its_task_and_finds_it_again() {
+    let (h, mut c, project) = host().await;
+
+    let whole = "Übersicht der Größen prüfen und anzeigen 🚀 sofort";
+    assert!(whole.chars().count() > 40 && whole.chars().count() <= 100);
+    let long = "Die Übersicht zeigt alle Größen 🚀 ".repeat(5);
+    let long = long.trim();
+    assert!(long.chars().count() > 150);
+    for title in [whole, long] {
+        let (said, error) = from_desktop(
+            &h,
+            "start_task",
+            json!({"title": title, "task": "x", "project": project}),
+        );
+        assert!(!error, "{said}");
+    }
+    let listed = tasks(&mut c).await;
+    let titles: Vec<&str> = listed.iter().filter_map(|t| t["title"].as_str()).collect();
+    assert!(titles.contains(&whole), "{titles:?}");
+    let cut = titles
+        .iter()
+        .find(|t| t.ends_with('…'))
+        .unwrap()
+        .to_string();
+    assert!(cut.chars().count() <= 100, "{cut}");
+    assert!(long.starts_with(cut.trim_end_matches('…')), "{cut}");
+
+    for title in [whole, long] {
+        task_until(
+            &mut c,
+            if title == whole { whole } else { &cut },
+            "an agent",
+            |t| t["agent"].is_string(),
+        )
+        .await;
+        let (said, error) = from_desktop(&h, "add_note", json!({"task": title, "note": "also"}));
+        assert!(!error, "{said}");
+        let (said, error) = from_desktop(&h, "stop_task", json!({"task": title}));
+        assert!(!error, "{said}");
+    }
+    let (said, error) = from_desktop(
+        &h,
+        "start_task",
+        json!({"title": "Go on", "task": "x", "project": project, "follows": long}),
+    );
+    assert!(!error, "{said}");
+    let next = task_until(&mut c, "Go on", "listed", |_| true).await;
+    assert_eq!(next["follows"], cut.as_str());
 }
 
 #[tokio::test]

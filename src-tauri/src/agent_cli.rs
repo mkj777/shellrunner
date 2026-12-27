@@ -459,7 +459,7 @@ fn task_tools() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "title": {"type": "string", "description": "At most 40 characters, as the user would say it"},
+                    "title": {"type": "string", "description": "A short name as the user would say it, best at most 40 characters"},
                     "task": {"type": "string", "description": "Everything the agent needs: what should come out and how to see that it works. It does not see this conversation."},
                     "project": {"type": "string", "description": "Name of the project, or its folder"},
                     "computer": {"type": "string", "description": "Name of another computer of the user that should run the task, for example the Mac for macOS or iOS work; this computer by default. The task is handed to that computer and shows in the same list."},
