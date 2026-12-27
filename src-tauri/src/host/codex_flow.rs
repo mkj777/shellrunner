@@ -170,8 +170,9 @@ impl Stage {
     pub(super) fn wait(&mut self, seconds: f64) -> String {
         self.term().written.borrow_mut().clear();
         let start = bus::now();
-        for step in 0..=(seconds * 10.0) as u32 {
-            let now = start + f64::from(step) / 10.0;
+        let tick = (seconds / 600.0).max(0.1);
+        for step in 0..=(seconds / tick).round() as u32 {
+            let now = start + f64::from(step) * tick;
             self.core.type_queued(TAB, now);
             self.core.step_handover(TAB, now);
         }

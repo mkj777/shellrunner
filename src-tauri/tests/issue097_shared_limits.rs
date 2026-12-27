@@ -125,7 +125,7 @@ async fn a_login_both_get_while_linked_is_announced() {
     let n = Mutex::new(0);
     let hosts = computers(2, |h| {
         h.set_env("SHELLRUNNER_USAGE_URL", &url);
-        h.set_env("SHELLRUNNER_LIMITS_EVERY", "6");
+        h.set_env("SHELLRUNNER_LIMITS_EVERY", "3");
         if number(&n) == 1 {
             login(h, ".claude", "token-a", None, NEVER);
         } else {

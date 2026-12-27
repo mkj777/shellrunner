@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::github;
-use super::pull_requests::{RESTED, SELDOM};
+use super::pull_requests::SELDOM;
 use super::{Core, Msg};
 use crate::bus;
 use crate::worktree::Stays;
@@ -70,7 +70,7 @@ impl Core {
         for tab in handed_in {
             if self.is_resting(&tab)
                 && self.may_close(&tab)
-                && self.rested(&tab, RESTED)
+                && self.rested(&tab, crate::paths::rested_secs())
                 && !self.looked_at(&tab)
             {
                 self.put_to_sleep_now(&tab);

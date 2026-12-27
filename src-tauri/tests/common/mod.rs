@@ -83,6 +83,7 @@ impl Host {
             .env("SHELLRUNNER_DATA", self.data())
             .env("SHELLRUNNER_HOME", self.home())
             .env("SHELLRUNNER_NO_PROFILE", "1")
+            .env("SHELLRUNNER_SWITCHED_SECS", "6")
             .env("SHELLRUNNER_TRUST_CLAIMED", "1")
             .env("SHELLRUNNER_OWNER", std::process::id().to_string())
             .env_remove("CLAUDE_CODE_MESSAGING_SOCKET")

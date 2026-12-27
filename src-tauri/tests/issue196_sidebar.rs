@@ -110,7 +110,7 @@ async fn a_workspace_that_works_on_a_pull_request_itself_shows_it_and_stays_open
     on_github(&h, "MERGED", false, Some("2099-01-01T00:00:00Z"));
     let s = until(&mut c, "merged", |s| shown(s, &tab)["over"] == "merged").await;
     assert!(shown(&s, &tab)["stays"].is_null(), "nothing has to hold it");
-    tokio::time::sleep(Duration::from_secs(14)).await;
+    asked(&h, 2).await;
     let s = state(&mut c).await;
     assert_eq!(shown(&s, &tab)["over"], "merged", "the workspace stays");
 

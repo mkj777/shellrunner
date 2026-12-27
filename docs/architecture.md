@@ -723,6 +723,8 @@ expire the build in TestFlight; testers can install the previous one.
 Debug builds take these variables for tests: `SHELLRUNNER_DATA`, `SHELLRUNNER_HOME`,
 `SHELLRUNNER_NO_PROFILE`, `SHELLRUNNER_REMOTE_BIND`, `SHELLRUNNER_USAGE_URL`,
 `SHELLRUNNER_CODEX_USAGE_URL`, `SHELLRUNNER_ANTIGRAVITY_USAGE` (a file in place of the answer of `agy usage`),
+`SHELLRUNNER_PULL_REQUEST_SECS`, `SHELLRUNNER_RESTED_SECS` (how long an agent is idle before it sleeps
+or closes), `SHELLRUNNER_SWITCHED_SECS` (how long after a switch of account nothing is typed),
 `SHELLRUNNER_TAILSCALE` (`off` or `missing`), `SHELLRUNNER_RELEASE_FOLDERS` (the folder names of a release, so that it finds the
 host and keeper of one; only together with `SHELLRUNNER_DATA`).
 

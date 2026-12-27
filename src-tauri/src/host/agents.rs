@@ -1054,7 +1054,7 @@ impl Core {
                     }
                     let done = term.sign == Sign::Works
                         || (handover.quiet && !ended && !ask && !copy)
-                        || (!seen && !ask && !copy && now - since > 20.0)
+                        || (!seen && !ask && !copy && now - since > crate::paths::switched_secs())
                         || now - since > 90.0;
                     if done {
                         self.end_handover(tab, None);

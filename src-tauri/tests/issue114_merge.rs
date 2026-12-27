@@ -12,7 +12,18 @@ use std::time::{Duration, Instant};
 const URL: &str = "https://github.com/o/app/pull/7";
 
 async fn quick() -> (Host, Client, PathBuf) {
-    host_with(&[("SHELLRUNNER_PULL_REQUEST_SECS", "1")]).await
+    host_with(&[
+        ("SHELLRUNNER_PULL_REQUEST_SECS", "1"),
+        ("SHELLRUNNER_RESTED_SECS", "2"),
+    ])
+    .await
+}
+
+/// Waits until the agents have rested long enough to be closed and GitHub was asked again since,
+/// so that one that is still there stays for another reason.
+async fn settled(h: &Host) {
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    asked(h, 2).await;
 }
 
 /// What gh says of the pull request of every branch from now on.
@@ -142,7 +153,7 @@ async fn a_handed_in_agent_sleeps_wakes_on_a_message_and_goes_after_the_merge() 
     let head = git(&worktree, &["rev-parse", "HEAD"]);
     squash(&h);
     on_github(&h, "MERGED", &head);
-    tokio::time::sleep(Duration::from_secs(15)).await;
+    settled(&h).await;
     assert!(state(&mut c).await["tabs"].get(&tab).is_some(), "pinned");
     c.request("workspace.pin", pin(false)).await.unwrap();
     closed(&mut c, &tab).await;
@@ -174,7 +185,7 @@ async fn an_agent_of_start_agent_closes_with_its_merge_but_never_while_it_is_nee
     let (tab, worktree) = started(&h, &mut c, &mine, &repo, "apart").await;
     let head = work_in(&worktree);
     on_github(&h, "OPEN", &head);
-    tokio::time::sleep(Duration::from_secs(15)).await;
+    settled(&h).await;
     assert!(state(&mut c).await["tabs"].get(&tab).is_some());
 
     type_line(&mut c, &tab, "question").await;
@@ -183,7 +194,7 @@ async fn an_agent_of_start_agent_closes_with_its_merge_but_never_while_it_is_nee
     })
     .await;
     on_github(&h, "MERGED", &head);
-    tokio::time::sleep(Duration::from_secs(15)).await;
+    settled(&h).await;
     assert!(state(&mut c).await["tabs"].get(&tab).is_some());
     assert!(worktree.is_dir());
 
@@ -209,7 +220,7 @@ async fn an_agent_of_start_agent_closes_with_its_merge_but_never_while_it_is_nee
     let below = json!({"hook_event_name": "Stop", "session_id": session,
         "cwd": worktree.join("sub")});
     h.helper(&["hook"], &tab, &below.to_string());
-    tokio::time::sleep(Duration::from_secs(14)).await;
+    settled(&h).await;
     assert!(state(&mut c).await["tabs"].get(&tab).is_some());
 
     on_github(&h, "MERGED", &head);
@@ -242,12 +253,12 @@ async fn only_a_pull_request_of_this_work_closes_an_agent_of_start_agent() {
     let old = json!([{"number": 7, "url": URL, "state": "MERGED", "isDraft": false,
         "headRefOid": head, "isCrossRepository": false, "closedAt": "2000-01-01T00:00:00Z"}]);
     std::fs::write(h.bin().join("gh-pr.json"), old.to_string()).unwrap();
-    tokio::time::sleep(Duration::from_secs(15)).await;
+    settled(&h).await;
     assert!(state(&mut c).await["tabs"].get(&tab).is_some());
 
     git(&worktree, &["commit", "-q", "--allow-empty", "-m", "more"]);
     on_github(&h, "MERGED", &head);
-    tokio::time::sleep(Duration::from_secs(15)).await;
+    settled(&h).await;
     assert!(state(&mut c).await["tabs"].get(&tab).is_some());
 
     git(&worktree, &["branch", "-m", "feat/renamed"]);
@@ -316,8 +327,8 @@ async fn without_an_answer_from_github_nothing_happens_and_nobody_is_told() {
     let count = || std::fs::read_to_string(&log).map_or(0, |l| l.lines().count());
     assert!(eventually(30, || count() > 0).await, "gh was never asked");
     let before = count();
-    tokio::time::sleep(Duration::from_secs(12)).await;
-    assert!(count() - before <= 3, "{} questions", count() - before);
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    assert!(count() - before <= 2, "{} questions", count() - before);
     let t = task_until(&mut c, "Snooze", "listed", |_| true).await;
     assert!(
         t["closed"] == false && t["note"].is_null() && t["error"].is_null(),
