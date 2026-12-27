@@ -1,0 +1,26 @@
+name: iOS signing
+description: Loads the fixed Apple Development certificate into a keychain of this run and stops if it cannot be used
+
+inputs:
+  certificate:
+    description: The .p12 with certificate and private key, in base64
+  password:
+    description: The password of the .p12
+  key:
+    description: The App Store Connect API key (.p8)
+  key-id:
+    description: The id of that key
+  issuer:
+    description: The issuer id of that key
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        CERTIFICATE: ${{ inputs.certificate }}
+        PASSWORD: ${{ inputs.password }}
+        KEY: ${{ inputs.key }}
+        KEY_ID: ${{ inputs.key-id }}
+        ISSUER: ${{ inputs.issuer }}
+      run: bash scripts/ios-signing.sh

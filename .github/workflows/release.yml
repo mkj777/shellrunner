@@ -248,20 +248,30 @@ jobs:
       ISSUER: ${{ secrets.APPLE_API_ISSUER }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Load the signing certificate
+        id: signing
+        uses: ./.github/actions/ios-signing
+        with:
+          certificate: ${{ secrets.IOS_CERTIFICATE }}
+          password: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          key: ${{ secrets.APPLE_API_KEY_P8 }}
+          key-id: ${{ secrets.APPLE_API_KEY }}
+          issuer: ${{ secrets.APPLE_API_ISSUER }}
       - run: brew install xcodegen
       - name: Archive iOS app
-        working-directory: ios
         env:
           KEY: ${{ secrets.APPLE_API_KEY_P8 }}
         run: |
-          printf '%s' "$KEY" > "$RUNNER_TEMP/AuthKey.p8"
-          xcodegen generate
-          xcodebuild archive -project Shellrunner.xcodeproj -scheme Shellrunner \
-            -destination generic/platform=iOS -archivePath "$RUNNER_TEMP/app.xcarchive" \
-            MARKETING_VERSION="${GITHUB_REF_NAME#v}" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
-            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
-            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
+          bash scripts/ios-build.sh archive "${GITHUB_REF_NAME#v}" "$GITHUB_RUN_NUMBER"
           tar -cf "$RUNNER_TEMP/app.xcarchive.tar" -C "$RUNNER_TEMP" app.xcarchive
+      - name: No new certificate in the account
+        if: always() && steps.signing.outcome == 'success'
+        env:
+          KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: node scripts/ios-certificate.mjs after
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-archive
@@ -283,19 +293,35 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: ios/ExportOptions.plist
+          sparse-checkout: |
+            .github/actions/ios-signing
+            ios
+            scripts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ios-archive
           path: ${{ runner.temp }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Load the signing certificate
+        id: signing
+        uses: ./.github/actions/ios-signing
+        with:
+          certificate: ${{ secrets.IOS_CERTIFICATE }}
+          password: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          key: ${{ secrets.APPLE_API_KEY_P8 }}
+          key-id: ${{ secrets.APPLE_API_KEY }}
+          issuer: ${{ secrets.APPLE_API_ISSUER }}
       - name: Upload archive to TestFlight
-        working-directory: ios
         env:
           KEY: ${{ secrets.APPLE_API_KEY_P8 }}
         run: |
           tar -xf "$RUNNER_TEMP/app.xcarchive.tar" -C "$RUNNER_TEMP"
-          printf '%s' "$KEY" > "$RUNNER_TEMP/AuthKey.p8"
-          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/app.xcarchive" \
-            -exportOptionsPlist ExportOptions.plist -exportPath "$RUNNER_TEMP/export" \
-            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
-            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
+          bash scripts/ios-build.sh export upload
+      - name: No new certificate in the account
+        if: always() && steps.signing.outcome == 'success'
+        continue-on-error: true
+        env:
+          KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: node scripts/ios-certificate.mjs after

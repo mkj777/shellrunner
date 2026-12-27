@@ -692,6 +692,32 @@ job and set `on` again. That needs an app record for
 `dev.shellrunner.ios` in App Store Connect and an API key that may sign in the cloud. Rollback:
 expire the build in TestFlight; testers can install the previous one.
 
+**Signing.** Both jobs load one fixed "Apple Development" certificate with its private key from the
+secrets `IOS_CERTIFICATE` (the `.p12` in base64) and `IOS_CERTIFICATE_PASSWORD` of the environment
+`release` into a keychain of the run (`.github/actions/ios-signing`, `scripts/ios-signing.sh`), so that
+Xcode finds a key and creates no certificate; for the App Store it signs in Apple's cloud with the API
+key, which needs no certificate here. Before Xcode starts, `scripts/ios-certificate.mjs` stops the job
+if a secret is missing, the file is no such certificate of team `SKUY24F7D3`, it expired, or App Store
+Connect does not list it (revoked). From 60 days before it expires, the run warns and its summary says
+so. Afterwards the job reports whether the account got another development certificate.
+
+To try an upload without a desktop release, run the workflow `TestFlight (try)` on a release tag that
+has it: `gh workflow run testflight-try.yml --ref v1.2.3`. It takes `ios/` of the last published release
+and only signs it; with `-f upload=true` it also uploads, with the time as the build number. The secrets
+are only given to tags `v*`, so a run on a branch fails.
+
+To create or renew the certificate (it lives a year):
+
+1. On the Mac, Keychain Access → Certificate Assistant → Request a Certificate From a Certificate
+   Authority → your address, "Saved to disk".
+2. On <https://developer.apple.com/account/resources/certificates>, "+" → **Apple Development** (not
+   Apple Distribution) → upload the request → download the `.cer` and open it.
+3. In Keychain Access → login → My Certificates, open the arrow of the new "Apple Development: …" entry
+   so that its private key shows, select the certificate, File → Export Items → `.p12`, with a new password.
+4. `base64 -i ios.p12 | gh secret set IOS_CERTIFICATE --env release` and
+   `gh secret set IOS_CERTIFICATE_PASSWORD --env release` (it asks for the value), then delete the `.p12`.
+5. Revoke certificates that Xcode created earlier ("Created via API") if the account is full.
+
 ## Tests
 
 - `cargo test`: unit tests, and per user story integration tests (`src-tauri/tests`, Windows) that
