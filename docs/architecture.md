@@ -182,6 +182,12 @@ from the history, as ConPTY paints it anew from its own first row.
 A browser allows only about 16 WebGL contexts and takes the oldest away, after which that terminal
 stays blank for a moment and then draws the slow way, so only a terminal on screen holds one.
 
+**Account of a terminal:** what is opened by hand (workspace, tab, split) runs on the default account,
+`~/.claude`, as outside shellrunner; a workspace belongs to none. Only shellrunner names another one: for
+the agents it starts or moves, for a conversation it opens again and for the login of a new account. At its
+start the host puts terminals without an agent that nobody started back to the default. `account` of a
+workspace stays empty and is only sent because earlier versions of the phone and of the group require it.
+
 **Recent folders:** the host notes each folder a terminal's prompt reports, resolved to the root of its
 repository, in `recent.json`; `recent.list` gives those that still exist. A worktree, told by git's own
 files and not by its name, counts as the main checkout of its repository; one whose repository cannot be

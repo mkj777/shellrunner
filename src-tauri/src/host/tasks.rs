@@ -1149,7 +1149,7 @@ mod tests {
             let kept = short_title(&letter.repeat(150), TITLE);
             let start = kept.trim_end_matches('…');
             assert!(
-                start.len() % letter.len() == 0 && !start.is_empty(),
+                start.len().is_multiple_of(letter.len()) && !start.is_empty(),
                 "{kept}"
             );
             assert!(kept.chars().count() <= TITLE);

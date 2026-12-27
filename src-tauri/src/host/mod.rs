@@ -312,6 +312,11 @@ impl Core {
     fn new(tx: Sender<Msg>, runtime: tokio::runtime::Handle) -> Core {
         let mut layout: Layout = bus::read_json(&state_file("layout.json")).unwrap_or_default();
         layout.repair();
+        for tab in layout.tabs.values_mut() {
+            if tab.agent.is_none() && tab.started_by.is_none() {
+                tab.account = bus::default_account(None).into();
+            }
+        }
         // Tabs from before work was noted: an agent's transcript says when it last ran.
         for tab in layout.tabs.values_mut().filter(|t| t.used.is_none()) {
             let transcript = tab.agent.as_ref().and_then(|a| a.transcript.as_deref());

@@ -100,7 +100,6 @@ export interface Workspace {
   id: string;
   name: string;
   pinned: boolean;
-  account: string;
   root: Node;
   waiting: number;
   busy: boolean;
