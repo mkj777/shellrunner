@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { createServer, type Server } from "node:http";
 import { connect, type Socket } from "node:net";
 import { constants, setPriority, tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { basename, delimiter, join, resolve } from "node:path";
 
 export const EXE = resolve("src-tauri/target/debug/shellrunner.exe");
 const PORT = 9333;
@@ -207,7 +207,7 @@ export class App {
     await expect.poll(() => this.find() !== undefined, { timeout: 30_000, message: "waiting for the app page" }).toBe(true);
     this.page = this.find()!;
     await this.page
-      .waitForFunction(() => !!(window as any).__shellrunnerTest?.state())
+      .waitForFunction(() => !!(window as any).__shellrunnerTest?.state(), undefined, { timeout: 30_000 })
       .catch((e) => {
         throw new Error(`${e.message}\n${this.logs()}`);
       });
@@ -238,6 +238,14 @@ export class App {
     const folder = readdirSync(join(this.root, "data")).filter((name) => name.startsWith("logs"));
     const files = folder.flatMap((name) => ["host.log", "keeper.log"].map((file) => join(this.root, "data", name, file)));
     return files.filter(existsSync).map((file) => `${file}\n${readFileSync(file, "utf8").split("\n").slice(-25).join("\n")}`).join("\n");
+  }
+
+  /** Puts the logs where the CI picks them up when a test failed. */
+  private keepLogs() {
+    if (!process.env.CI) return;
+    const folder = resolve("test-results", "logs");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, `${basename(this.root)}.txt`), this.logs());
   }
 
   private find(): Page | undefined {
@@ -319,6 +327,7 @@ if ($h -eq [IntPtr]::Zero) { exit 1 }
   }
 
   async shutdown() {
+    this.keepLogs();
     await this.call("background.quit").catch(() => {});
     await this.closeWindow();
     this.server?.close();
