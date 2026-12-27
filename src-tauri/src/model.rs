@@ -473,6 +473,18 @@ impl Layout {
         }
     }
 
+    /// Whether an agent or the desktop app opened it, also once its session is gone: then only its
+    /// terminals still say so, all of them, as the user may show one of an agent in a workspace of their own.
+    pub fn opened_by_agent(&self, ws: &Workspace) -> bool {
+        let tabs = self.tabs_of(&ws.id);
+        let mut terms = tabs
+            .iter()
+            .filter_map(|t| self.tabs.get(t))
+            .filter(|t| t.kind == Kind::Term)
+            .peekable();
+        ws.starter.is_some() || terms.peek().is_some() && terms.all(|t| t.started_by.is_some())
+    }
+
     /// Fills in who opened the workspaces of a layout from before `starter`, once: later a `None`
     /// means the user's own workspace, whichever tab is first in it. Says whether it did.
     pub fn recall_starters(&mut self, starter_of: impl Fn(&str) -> Option<String>) -> bool {
@@ -855,6 +867,23 @@ mod tests {
         assert_eq!(names(&l), order);
         assert!(l.workspace(&made["own"].0).unwrap().by_desktop_app());
         assert!(!l.workspace(&made["one"].0).unwrap().by_desktop_app());
+    }
+
+    #[test]
+    fn a_workspace_of_the_user_stays_theirs_with_the_terminal_of_an_agent_in_it() {
+        let mut l = Layout::default();
+        let (ws, own) = l.create_workspace(term(HOME), "");
+        let opened = |l: &Layout| l.opened_by_agent(l.workspace(&ws).unwrap());
+        assert!(!opened(&l));
+        l.tabs.get_mut(&own).unwrap().started_by = Some("lead".into());
+        assert!(opened(&l), "its session is gone");
+        let tab = l.insert(term(HOME));
+        if let Node::Pane { tabs, .. } = &mut l.workspace_mut(&ws).unwrap().root {
+            tabs.push(tab);
+        }
+        assert!(!opened(&l), "a terminal of the user stands in it");
+        l.workspace_mut(&ws).unwrap().starter = Some(DESKTOP.into());
+        assert!(opened(&l));
     }
 
     #[test]

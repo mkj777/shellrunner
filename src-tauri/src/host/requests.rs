@@ -407,6 +407,7 @@ impl Core {
                         .started_by
                         .clone())));
                 v["desktop"] = json!(w.by_desktop_app());
+                v["opened"] = json!(self.layout.opened_by_agent(w));
                 // An open one before one that is over, then the latest work.
                 let with_pr = mine
                     .iter()

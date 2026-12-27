@@ -48,9 +48,8 @@ async fn task_agents_stand_under_who_started_them_also_after_a_restart() {
         assert_eq!(session["desktop"], false);
         assert_eq!(session["parent"], lead.as_str());
         assert_eq!(ws(s, &lead)["desktop"], false);
-        let wanted = [&lead[..], session["id"].as_str().unwrap()];
-        assert_eq!(order(s)[..2], wanted);
-        assert_eq!(order(s)[2], app["id"]);
+        let id = |w: &Value| w["id"].as_str().unwrap().to_string();
+        assert_eq!(order(s)[..3], [id(app), lead.clone(), id(session)]);
         assert!(s.get("tasks").is_none());
     };
     as_expected(&state(&mut c).await);

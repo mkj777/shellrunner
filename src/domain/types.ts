@@ -123,6 +123,8 @@ export interface Workspace {
   peer?: string;
   /** Whether the Claude desktop app started its agent. */
   desktop?: boolean;
+  /** Whether an agent or the desktop app opened it, also when the session of that agent is gone. */
+  opened?: boolean;
   /** The pull request of its agent, open or over. */
   pullRequest?: PullRequest | null;
 }

@@ -367,7 +367,7 @@ test("a workspace names the GitHub repository it is in", async () => {
   const before = await items().count();
   const made = await app.call<{ workspace: string }>("workspace.create", { cwd: repo, name: "cloned" });
   await item("cloned").hover();
-  await expect(page().getByRole("tooltip")).toContainText("someone/thing");
+  await expect(page().locator(".layer-tooltip")).toContainText("someone/thing");
   await app.call("workspace.close", { workspace: made.workspace });
   await expect(items()).toHaveCount(before);
   await item("Project").click();
@@ -440,7 +440,7 @@ test("panes split, resize their terminals and keep detached ones running", async
   await expect(visible().locator("[data-pane]")).toHaveCount(1);
   await expect(page().locator("[data-detached]")).toHaveCount(1);
   await page().locator("[data-detached]").hover();
-  await expect(page().getByRole("tooltip")).toContainText("No repository");
+  await expect(page().locator(".layer-tooltip")).toContainText("No repository");
   await page().locator("[data-detached]").click();
   await expect(tabs()).toHaveCount(2);
   await app.expectScreen(second, "second=2");

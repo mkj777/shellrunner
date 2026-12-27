@@ -1,7 +1,7 @@
 //! The pull requests of an agent's branch, asked through `gh`.
 
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
@@ -201,6 +201,16 @@ fn answered(answer: &Value, branches: &[Branch]) -> Lists {
 }
 
 /// Copies the checks of the open pull requests, asked apart, to those in `list`.
+/// Sorts behind every time, as a run that has not started is the newest.
+const NOT_STARTED: &str = "~";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Checked {
+    Pending,
+    Green,
+    Red,
+}
+
 fn with_checks(mut list: Vec<Value>, open: &Value) -> Vec<Value> {
     for pr in &mut list {
         let found = open["nodes"].as_array().into_iter().flatten();
@@ -221,8 +231,15 @@ fn checks_of(pr: &Value) -> Option<Checks> {
     let commit = &pr["commits"]["nodes"][0]["commit"];
     let nodes = |of: &Value| of["nodes"].as_array().cloned().unwrap_or_default();
     let skipped = |c: &Value| matches!(c["conclusion"].as_str(), Some("SKIPPED" | "NEUTRAL"));
-    let mut running = false;
-    let mut latest: BTreeMap<(String, String), (String, bool)> = BTreeMap::new();
+    let suites = nodes(&commit["checkSuites"]);
+    // A suite of an app without a workflow may stay queued for ever.
+    let workflow_of = |s: &Value| Some(s["workflowRun"]["workflow"]["name"].as_str()?.to_string());
+    let open: BTreeSet<String> = suites
+        .iter()
+        .filter(|s| s["status"] != "COMPLETED")
+        .filter_map(workflow_of)
+        .collect();
+    let mut latest: BTreeMap<(String, String), (String, Checked)> = BTreeMap::new();
     for check in nodes(&commit["statusCheckRollup"]["contexts"]) {
         let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
         let run = check["__typename"] == "CheckRun";
@@ -230,50 +247,51 @@ fn checks_of(pr: &Value) -> Option<Checks> {
             true => check["status"] != "COMPLETED",
             false => matches!(check["state"].as_str(), Some("PENDING" | "EXPECTED")),
         };
-        if pending {
-            running = true;
+        let workflow = text(&check["checkSuite"]["workflowRun"]["workflow"]["name"]);
+        // A run that is cancelled for a new one leaves results behind before the new one has all its checks.
+        let replaced = check["conclusion"] == "CANCELLED" && open.contains(&workflow);
+        if !pending && (skipped(&check) || replaced) {
             continue;
         }
-        if skipped(&check) {
-            continue;
-        }
-        let (name, at, red) = match run {
+        let (name, mut at, green) = match run {
             true => (
                 text(&check["name"]),
                 text(&check["startedAt"]),
-                check["conclusion"] != "SUCCESS",
+                check["conclusion"] == "SUCCESS",
             ),
             false => (
                 text(&check["context"]),
                 text(&check["createdAt"]),
-                check["state"] != "SUCCESS",
+                check["state"] == "SUCCESS",
             ),
         };
-        let workflow = text(&check["checkSuite"]["workflowRun"]["workflow"]["name"]);
-        let known = latest.entry((workflow, name)).or_default();
-        if at >= known.0 {
-            *known = (at, red);
+        if pending && at.is_empty() {
+            at = NOT_STARTED.into();
         }
-    }
-    let mut failed: Vec<String> = latest
-        .iter()
-        .filter(|(_, (_, red))| *red)
-        .map(|((_, name), _)| name.clone())
-        .collect();
-    for suite in nodes(&commit["checkSuites"]) {
-        // A suite of an app without a workflow may stay queued for ever.
-        let Some(workflow) = suite["workflowRun"]["workflow"]["name"].as_str() else {
-            continue;
+        let now = match (pending, green) {
+            (true, _) => Checked::Pending,
+            (_, true) => Checked::Green,
+            _ => Checked::Red,
         };
-        running |= suite["status"] != "COMPLETED";
-        if suite["conclusion"] == "STARTUP_FAILURE" {
-            failed.push(workflow.to_string());
+        let known = latest
+            .entry((workflow, name))
+            .or_insert_with(|| (String::new(), now));
+        if at >= known.0 {
+            *known = (at, now);
         }
     }
+    let is = |state: Checked| latest.iter().filter(move |(_, (_, now))| *now == state);
+    let red = is(Checked::Red).map(|((_, name), _)| name.clone());
+    let unstarted = suites
+        .iter()
+        .filter(|s| s["conclusion"] == "STARTUP_FAILURE")
+        .filter_map(workflow_of);
+    let failed: BTreeSet<String> = red.chain(unstarted).collect();
     if !failed.is_empty() {
-        failed.dedup();
+        let failed = failed.into_iter().collect();
         return Some(Checks::Failed { failed });
     }
+    let running = !open.is_empty() || is(Checked::Pending).next().is_some();
     match (running, latest.is_empty()) {
         (true, _) => Some(Checks::Running),
         (false, false) => Some(Checks::Passed),
@@ -580,6 +598,28 @@ mod tests {
         assert_eq!(of(&over, checks), Some(Checks::Passed));
         let checks = vec![done("test", "FAILURE", "1"), done("test", "SKIPPED", "2")];
         assert!(matches!(of(&over, checks), Some(Checks::Failed { .. })));
+        for (status, at) in [("QUEUED", ""), ("IN_PROGRESS", "2")] {
+            let checks = vec![run("test", status, "", at), done("test", "FAILURE", "1")];
+            assert_eq!(of(&over, checks), Some(Checks::Running));
+        }
+        let cancelled = vec![done("test", "CANCELLED", "1")];
+        let again = [("COMPLETED", "CANCELLED"), ("QUEUED", "")];
+        assert_eq!(of(&again, cancelled), Some(Checks::Running));
+    }
+
+    #[test]
+    fn a_failed_check_is_named_once() {
+        let of_docs = |mut check: Value| {
+            check["checkSuite"]["workflowRun"]["workflow"]["name"] = json!("Docs");
+            check
+        };
+        let checks = vec![
+            done("test", "FAILURE", "1"),
+            of_docs(done("lint", "FAILURE", "1")),
+            of_docs(done("test", "FAILURE", "1")),
+        ];
+        let failed = vec!["lint".into(), "test".into()];
+        assert_eq!(of(&[], checks), Some(Checks::Failed { failed }));
     }
 
     #[test]

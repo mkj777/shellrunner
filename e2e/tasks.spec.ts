@@ -99,7 +99,7 @@ test("a workspace is one line, with its pull request behind the name and its rep
   expect(at.x).toBeGreaterThanOrEqual(name.x + name.width);
   await expect(row("solo")).not.toContainText("No repository");
   await row("solo").hover();
-  await expect(page().getByRole("tooltip")).toContainText("No repository");
+  await expect(page().locator(".layer-tooltip")).toContainText("No repository");
   await row("lead").click();
   await sign.click();
   await expect(row("lead")).toHaveAttribute("data-active", "true");
