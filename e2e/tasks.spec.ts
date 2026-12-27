@@ -58,8 +58,8 @@ test("agents stand under the session that started them, those of the desktop app
   await expect(page().getByRole("group", { name: "Started by Agent lead" }).locator("[data-ws]")).toHaveText([/Agent one/, /Agent deep/, /Agent three/]);
   await expect(page().getByRole("group", { name: "Started by Agent one" }).locator("[data-ws]")).toHaveText([/Agent deep/]);
   await expect(page().locator("[data-ws-list]")).not.toContainText("Desktop Session");
-  await expect(row("two")).not.toHaveAttribute("data-opened");
-  await expect(row("two").locator("[data-badge]")).toHaveText("1");
+  await expect(row("two")).toHaveAttribute("data-level", "1");
+  await expect(row("two").locator("[data-waiting]")).toBeVisible();
 });
 
 test("an agent's row shows its pull request and opens it without going to the workspace", async () => {

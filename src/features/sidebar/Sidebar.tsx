@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, CircleCheck, CircleDashed, CircleX, CornerDownRight, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Monitor, Pin, Plus, Settings, X } from "lucide";
+import { ChevronDown, ChevronRight, CircleCheck, CircleDashed, CircleX, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Monitor, Pin, Plus, Settings, X } from "lucide";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
@@ -267,7 +267,7 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
   const stale = isStale(ws);
   const pr = ws.pullRequest;
   return (
-    <Tip label={<About ws={ws} startedBy={ws.startedBy} />} side="right">
+    <Tip label={<About ws={ws} />} side="right">
       <Row {...rowActions(ws, onDrag)} active={ws.id === place.active} data-stale={stale || undefined} className={cn(stale && STALE, ws.busy && HOLDS_SWEEP)}>
         {ws.busy && <Sweep />}
         <Name ws={ws} className="text-lg">
@@ -286,11 +286,6 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
             {age(ws.used)}
           </span>
         )}
-        {ws.startedBy && (
-          <span data-started-by role="img" aria-label={`Started by ${ws.startedBy}`} className="text-ink-faint">
-            <Icon node={CornerDownRight} size={12} />
-          </span>
-        )}
         {ws.pinned && <Pinned />}
         {ws.waiting > 0 && <Badge>{ws.waiting}</Badge>}
         {!ws.pinned && <CloseWorkspace ws={ws} />}
@@ -300,7 +295,7 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
   );
 }
 
-/** A workspace another session opened: one short line under that session. */
+/** A workspace an agent or the Claude desktop app opened: one short line, under its session if that one is here. */
 function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Session; level: number; onDrag?: OnDrag }) {
   const { host, place } = useApp();
   const digits = numberWidth(host?.workspaces ?? []);
@@ -354,15 +349,18 @@ function Families({ list, session, level = 0, drop, onDrop }: { list: Family[]; 
     <>
       {list.map(({ ws, opened }, i) => {
         const onDrag: OnDrag | undefined = onDrop && ((e) => drag(e, ws, session?.id, onDrop));
+        const loose = !session && (ws.desktop || !!ws.startedBy);
+        const under = session ?? (loose ? { id: "", name: ws.desktop ? "Claude desktop" : ws.startedBy!, repos: ws.repos } : undefined);
+        const at = loose ? 1 : level;
         return (
           <Fragment key={ws.id}>
             {!session && i > 0 && list[i - 1].ws.pinned && !ws.pinned && <hr className="m-0 border-0 border-t border-line" />}
             {here?.before === ws.id && <DropLine />}
             <div data-family={ws.id} data-first={ws.pinned || undefined}>
-              {session ? <OpenedRow ws={ws} session={session} level={level} onDrag={onDrag} /> : <WorkspaceRow ws={ws} onDrag={onDrag} />}
+              <div className={loose ? "bg-canvas" : undefined}>{under ? <OpenedRow ws={ws} session={under} level={at} onDrag={onDrag} /> : <WorkspaceRow ws={ws} onDrag={onDrag} />}</div>
               {opened.length > 0 && (
                 <div role="group" aria-label={`Started by ${ws.name}`} className="bg-canvas">
-                  <Families list={opened} session={ws} level={level + 1} drop={drop} onDrop={onDrop} />
+                  <Families list={opened} session={ws} level={at + 1} drop={drop} onDrop={onDrop} />
                 </div>
               )}
             </div>

@@ -828,6 +828,7 @@ impl Core {
             "account": if claude { account.clone() } else { self.default_account() },
             "cwd": folder,
             "name": name,
+            "top": message.from.rsplit('/').next() == Some(crate::model::DESKTOP),
         }))?;
         let tab = created["tab"].as_str().unwrap_or("").to_string();
         let from = message
