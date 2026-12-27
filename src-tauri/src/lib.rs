@@ -16,6 +16,7 @@ mod ending;
 mod firewall;
 mod guide;
 mod held;
+mod hidden;
 mod host;
 pub mod identity;
 mod input;
@@ -66,6 +67,11 @@ pub fn host() -> i32 {
 /// The commands for the background processes: `status`, `restart-host` and `quit`.
 pub fn background(command: &str) -> i32 {
     cli::run(command)
+}
+
+/// Runs a program on a desktop of its own.
+pub fn run_hidden(args: &[String]) -> i32 {
+    hidden::run(args)
 }
 
 /// Runs the terminal keeper.

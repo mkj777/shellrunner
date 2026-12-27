@@ -66,6 +66,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `bus.rs`, `agent_cli.rs` | Files shared with the helper; hook and MCP server. |
 | `install.rs` | What shellrunner adds to account folders, and removes again. |
 | `browser.rs`, `shells.rs` | Embedded browser WebViews; finding programs. |
+| `hidden.rs` | Windows: `run-hidden`, a program on a desktop of its own, for agents that try a window out. |
 
 ## UI (`src`)
 
@@ -576,6 +577,18 @@ the data folder, listens on port 47616 instead of 47615 and gets its own WebView
 `scripts/tauri.mjs`. Outside tests (`SHELLRUNNER_DATA` set) it does not touch hooks, the MCP entry or
 shared folders of the real accounts, so a rebuild or a crash cannot change what the installed app's
 agents report to. Both start their session host from a copy of their own program.
+
+## Programs nobody sees (`run-hidden`)
+
+`shellrunner-agent run-hidden [--timeout SECONDS] -- <program> [argument...]` runs a program on a new
+Win32 desktop (`CreateDesktopW`) of the same session. Its windows and those of everything it starts are
+drawn there: they are not in the taskbar or Alt+Tab, take no focus and get no input from the user. The
+program keeps the standard handles, and its exit code is the command's. It runs in a job that ends with
+the command, so nothing it started stays behind, also when the command is killed; `--timeout` ends it
+with 124, and 125 means it could not be run. A program on that desktop sees only that desktop: a picture
+of its window has to be taken from inside (`PrintWindow`, or the debug port of a WebView). What another,
+already running program does for it (a second instance, COM, `ShellExecute`) happens on the user's desktop.
+On macOS and Linux the command says that it is not supported and runs nothing.
 
 ## Between computers
 
