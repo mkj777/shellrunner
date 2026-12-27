@@ -680,10 +680,11 @@ so no notification is sent and the app does not ask for permission; it comes wit
 
 The last job of `release.yml` (`testflight`) uploads a build to TestFlight once the repository
 variable `IOS_TESTFLIGHT` is `on`; it runs only after the Windows and macOS builds passed and the
-release is published, so the phone never gets a version before the desktop. To avoid waiting for the
-Xcode build afterwards, `testflight-plan` (`scripts/testflight.mjs`, on Ubuntu) and `testflight-archive`
-(on `xcode-27`) run beside the desktop builds once the draft release exists, and `testflight` only exports
-and uploads that archive after `publish`. `testflight-plan` skips both if nothing that lands in the app changed since the commit of the last successful `testflight` job; the run summary says why. Under `ios/` everything
+release is published, so the phone never gets a version before the desktop. It archives and uploads in one
+job: an artifact of this public repository could be downloaded by anyone, with the signed app and its
+provisioning profile. `testflight-plan` (`scripts/testflight.mjs`, on Ubuntu) runs beside the desktop
+builds and skips the upload if nothing that lands in the app changed since the commit of the last
+successful `testflight` job; the run summary says why. Under `ios/` everything
 counts except `UITests/`, `Kit/Tests/`, `test.sh`, `invite.py` and `*.md`. It uploads anyway if that
 upload is more than 60 days old (a build expires after 90), if there is none or the check fails, and
 with `IOS_TESTFLIGHT` set to `force`. The phone keeps the version of the last upload, which can be
@@ -692,7 +693,7 @@ job and set `on` again. That needs an app record for
 `dev.shellrunner.ios` in App Store Connect and an API key that may sign in the cloud. Rollback:
 expire the build in TestFlight; testers can install the previous one.
 
-**Signing.** Both jobs load one fixed "Apple Development" certificate with its private key from the
+**Signing.** The job loads one fixed "Apple Development" certificate with its private key from the
 secrets `IOS_CERTIFICATE` (the `.p12` in base64) and `IOS_CERTIFICATE_PASSWORD` of the environment
 `release` into a keychain of the run (`.github/actions/ios-signing`, `scripts/ios-signing.sh`), so that
 Xcode finds a key and creates no certificate; for the App Store it signs in Apple's cloud with the API
@@ -835,7 +836,7 @@ them to a draft and smoke tests both apps. The publish job waits until CI is gre
 `latest.json` once from both signatures (`scripts/latest-json.mjs`), publishes, then checks that
 `releases/latest/download/latest.json` serves the new version. If anything before that fails, the release
 stays a draft and installed apps do not see it. Rollback: delete the release or turn it back into a draft;
-the previous one then counts as `latest`. The `testflight` upload follows the published desktop release while its `testflight-plan` and `testflight-archive` jobs run beside the desktop builds; all three are skipped when the iPhone app did not change (see above).
+the previous one then counts as `latest`. The `testflight` job follows the published desktop release, while `testflight-plan` runs beside the desktop builds; the upload is skipped when the iPhone app did not change (see above).
 
 The version stands only in the tag. `src-tauri/Cargo.toml` holds `0.0.0`, and the release writes the tag's
 version there before it builds. In every other build `src-tauri/build.rs` takes the last release tag the
