@@ -72,6 +72,7 @@ impl Core {
                 && self.may_close(&tab)
                 && self.rested(&tab, RESTED)
                 && !self.looked_at(&tab)
+                && self.can_come_back(&tab)
             {
                 self.put_to_sleep_now(&tab);
             }

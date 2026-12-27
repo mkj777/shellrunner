@@ -193,6 +193,37 @@ fn light(plugins: &[String], skills: &[String], named: &[String]) -> serde_json:
     serde_json::json!({"enabledPlugins": plugins, "skillOverrides": skills})
 }
 
+/// Why a conversation cannot be resumed, if it cannot.
+fn lost(agent: &Agent) -> Option<&'static str> {
+    let opencode = agent.kind == "opencode";
+    let needs_file = matches!(agent.kind.as_str(), "codex" | "antigravity");
+    if agent.session.is_none() && !opencode {
+        Some("its session is not known")
+    } else if !agent.cwd.as_deref().is_some_and(|c| Path::new(c).is_dir()) {
+        Some("its folder is gone")
+    } else if opencode && !agent.session.as_deref().is_none_or(bus::valid_id) {
+        Some("its session id is not valid")
+    } else if agent
+        .transcript
+        .as_deref()
+        .map_or(needs_file, |t| !Path::new(t).is_file())
+    {
+        Some("its transcript is gone")
+    } else {
+        None
+    }
+}
+
+/// How the user gets back to a conversation that shellrunner lost.
+fn find_again(kind: &str) -> &'static str {
+    match kind {
+        "codex" => "To find the conversation, run: codex resume --all",
+        "antigravity" => "To find the conversation, run: agy --continue",
+        "opencode" => "To find the conversation, run: opencode --continue",
+        _ => "To find the conversation, run: claude --resume",
+    }
+}
+
 /// `--model` and `--effort` for the model and effort a session was started or set with.
 pub(super) fn chosen_flags(pane: &PaneState) -> Vec<String> {
     let mut flags = Vec::new();
@@ -473,18 +504,7 @@ impl Core {
         let antigravity = agent.kind == "antigravity";
         let claude = agent.kind == "claude";
         if claude {
-            let own = agent
-                .config_dir
-                .as_deref()
-                .map(PathBuf::from)
-                .or_else(|| crate::paths::home().map(|h| h.join(".claude")));
-            let others = self.accounts.iter().filter(|a| a.kind == "claude");
-            let dirs: Vec<PathBuf> = own
-                .into_iter()
-                .chain(others.map(|a| a.config_dir.clone()))
-                .collect();
-            let default = dirs::home_dir().map(|h| h.join(".claude"));
-            locate(&mut agent, &dirs, default.as_deref());
+            self.find_conversation(&mut agent);
             if let Some(t) = self.layout.tabs.get_mut(tab) {
                 if t.agent.as_ref() != Some(&agent) {
                     t.agent = Some(agent.clone());
@@ -515,25 +535,15 @@ impl Core {
         let opencode = agent.kind == "opencode";
         let problem = if held.is_err() {
             Some("its settings could not be written")
-        } else if agent.session.is_none() && !opencode {
-            Some("its session is not known")
-        } else if !Path::new(&cwd).is_dir() {
-            Some("its folder is gone")
-        } else if opencode && !agent.session.as_deref().is_none_or(bus::valid_id) {
-            Some("its session id is not valid")
-        } else if agent
-            .transcript
-            .as_deref()
-            .map_or(codex || antigravity, |t| !Path::new(t).is_file())
-        {
-            Some("its transcript is gone")
         } else {
-            None
+            lost(&agent)
         };
         if let Some(problem) = problem {
             let session = agent.session.as_deref().unwrap_or("");
-            let text =
-                format!("shellrunner could not resume the {name} session {session}: {problem}.");
+            let find = find_again(&agent.kind);
+            let text = format!(
+                "shellrunner could not resume the {name} session {session}: {problem}. {find}"
+            );
             let print = if cfg!(windows) { "Write-Host" } else { "echo" };
             term.write(&format!("{print} {}", quote(cfg!(windows), &text)));
             term.enters.push(bus::now() + 0.2);
@@ -592,6 +602,33 @@ impl Core {
         );
         term.write(&line);
         term.enters.push(bus::now() + 0.2);
+    }
+
+    /// Where the conversation of a Claude is now: another account may have taken it over.
+    fn find_conversation(&self, agent: &mut Agent) {
+        let own = agent
+            .config_dir
+            .as_deref()
+            .map(PathBuf::from)
+            .or_else(|| crate::paths::home().map(|h| h.join(".claude")));
+        let others = self.accounts.iter().filter(|a| a.kind == "claude");
+        let dirs: Vec<PathBuf> = own
+            .into_iter()
+            .chain(others.map(|a| a.config_dir.clone()))
+            .collect();
+        let default = dirs::home_dir().map(|h| h.join(".claude"));
+        locate(agent, &dirs, default.as_deref());
+    }
+
+    /// Whether the agent in `tab` could be resumed once its terminal is gone.
+    pub(super) fn can_come_back(&self, tab: &str) -> bool {
+        let agent = self.layout.tabs.get(tab).and_then(|t| t.agent.clone());
+        agent.is_some_and(|mut agent| {
+            if agent.kind == "claude" {
+                self.find_conversation(&mut agent);
+            }
+            lost(&agent).is_none()
+        })
     }
 
     pub(super) fn bus_events(&mut self) {

@@ -193,8 +193,9 @@ window focuses or attaches it, something types into it, or an agent sends it a m
 until the agent is up). Then the host types `claude --resume <id>`, `codex resume <id>`, `agy --conversation <id>` or `opencode --session <id>` without a prompt, with the same
 account. An idle agent that nobody watches goes back to sleep after 4 hours. A client
 that shows the terminal of an agent stays attached while that agent is put to sleep, and gets the new
-screen when it wakes. If the folder or transcript
-is gone, the terminal says why. The processes a session carries (its MCP servers, shells and consoles) are
+screen when it wakes. No agent is put to sleep that could not be resumed
+(`can_come_back`): its session is not known, or its folder or transcript is gone. If resuming fails
+all the same, the terminal says why and how to find the conversation. The processes a session carries (its MCP servers, shells and consoles) are
 what the Task Manager counts behind shellrunner, so sleeping sessions also shrink that number.
 
 **Waiting terminals:** a terminal is marked when its agent finishes a turn or hits a limit, when
@@ -238,8 +239,10 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   (`_meta.threadId`), which `codex_caller` looks up.
   - **Its session** is the one whose latest turn (`task_started` in the session file) began within 30 seconds of the
     report `working`, in the folder of the terminal, in any Codex account; that also tells the account. Every turn
-    is matched anew, so `/new` and `/resume` are followed. If several fit, none is taken. Sessions of `codex exec`,
-    of subagents and of the approval reviewer do not count.
+    is matched anew, so `/new` and `/resume` are followed. If several fit, none is taken. A session counts if its
+    `source` is `cli`, or `vscode` with `originator` `codex-tui`, as Codex notes for a terminal that runs over its shared
+    background server. Sessions of `codex exec`, of the app or an editor, of subagents and of the approval reviewer
+    do not count.
   - **A full limit** stands in the session file as the error of the ended turn (`codex_error_info`
     `usage_limit_exceeded` and the spend limits); the status is then `limit` until the next turn.
   - A Codex without `OSC 7501` (before 0.163) shows working by its title only, as before.

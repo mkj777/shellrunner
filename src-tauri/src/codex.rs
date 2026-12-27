@@ -567,10 +567,9 @@ pub fn sessions_of_turn(homes: &[PathBuf], cwd: &str, at: f64) -> Vec<Found> {
                     continue;
                 }
                 let meta = meta_of(&path);
-                let own = meta["source"].as_str().is_none_or(|s| s == "cli");
                 let Some(id) = meta["id"]
                     .as_str()
-                    .filter(|i| own && bus::valid_session_id(i) && !is_review_thread(&meta))
+                    .filter(|i| bus::valid_session_id(i) && of_a_terminal(&meta))
                 else {
                     continue;
                 };
@@ -634,7 +633,7 @@ pub fn session_for(home: &Path, cwd: &str, since: f64, taken: &[String]) -> Opti
                 continue;
             }
             let payload = meta_of(&path);
-            if is_review_thread(&payload) {
+            if !of_a_terminal(&payload) {
                 continue;
             }
             if !payload["cwd"].as_str().is_some_and(|c| same_folder(c, cwd)) {
@@ -649,6 +648,19 @@ pub fn session_for(home: &Path, cwd: &str, since: f64, taken: &[String]) -> Opti
         }
     }
     best.map(|b| b.1)
+}
+
+/// A conversation held in a terminal. Codex notes `cli` for one, or `vscode` when it runs over its
+/// shared background server; `originator` still tells the terminal from an editor or the app.
+fn of_a_terminal(payload: &Value) -> bool {
+    let source = &payload["source"];
+    !is_review_thread(payload)
+        && match source.as_str() {
+            Some("cli") => true,
+            Some("vscode") => payload["originator"] == "codex-tui",
+            Some(_) => false,
+            None => source.is_null(),
+        }
 }
 
 /// A Guardian or other subagent thread.
@@ -823,6 +835,22 @@ mod tests {
         assert_eq!(again.map(|t| (t.started, t.limit)), Some((200.0, false)));
         let long = json!({"type": "response_item", "payload": {"text": "x".repeat(700_000)}});
         assert!(of(&[started(100.0), long]).is_some());
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn a_terminal_that_runs_over_the_shared_server_has_its_session() {
+        let home = std::env::temp_dir().join(format!("shellrunner-served-{}", bus::unique()));
+        let homes = [home.clone()];
+        let at = now();
+        let meta = |originator: &str| json!({"source": "vscode", "originator": originator});
+        write_session(&home, B, meta("codex_vscode"), &[started(at)]);
+        assert!(sessions_of_turn(&homes, "c:/dev/api", at).is_empty());
+        assert_eq!(session_for(&home, "c:/dev/api", 0.0, &[]), None);
+        write_session(&home, A, meta("codex-tui"), &[started(at)]);
+        let found = sessions_of_turn(&homes, "c:/dev/api", at);
+        assert_eq!(found.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), [A]);
+        assert_eq!(session_for(&home, "c:/dev/api", 0.0, &[]).as_deref(), Some(A));
         let _ = std::fs::remove_dir_all(home);
     }
 
