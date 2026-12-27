@@ -62,6 +62,20 @@ test("agents stand under the session that started them, those of the desktop app
   await expect(row("two").locator("[data-waiting]")).toBeVisible();
 });
 
+test("a workspace is one line, with its pull request behind the name and its repository on hover", async () => {
+  const sign = row("solo").getByRole("button", { name: "Pull request #10, draft" });
+  await expect(sign).toHaveText("#10");
+  const [at, name, line] = (await Promise.all([sign, row("solo").locator("[data-ws-name]"), row("solo")].map((l) => l.boundingBox()))).map((b) => b!);
+  expect(line.height).toBeLessThanOrEqual(30);
+  expect(at.x).toBeGreaterThanOrEqual(name.x + name.width);
+  await expect(row("solo")).not.toContainText("No repository");
+  await row("solo").hover();
+  await expect(page().locator(".layer-tooltip")).toContainText("No repository");
+  await row("lead").click();
+  await sign.click();
+  await expect(row("lead")).toHaveAttribute("data-active", "true");
+});
+
 test("an agent's row shows its pull request and opens it without going to the workspace", async () => {
   const ready = row("one").getByRole("button", { name: "Pull request #7, ready for review" });
   await expect(ready).toHaveText("#7");
@@ -89,20 +103,6 @@ test("an agent without a pull request has a sign in its place, and its name stan
 test("what a subagent started stands further in, with its pull request", async () => {
   const left = async (id: string, part: string) => (await row(id).locator(part).boundingBox())!.x;
   for (const part of ["[data-pull-request]", "[data-ws-name]"]) expect(await left("deep", part)).toBeGreaterThan(await left("one", part));
-});
-
-test("a workspace is one line, with its pull request behind the name and its repository on hover", async () => {
-  const sign = row("solo").getByRole("button", { name: "Pull request #10, draft" });
-  await expect(sign).toHaveText("#10");
-  const [at, name, line] = (await Promise.all([sign, row("solo").locator("[data-ws-name]"), row("solo")].map((l) => l.boundingBox()))).map((b) => b!);
-  expect(line.height).toBeLessThanOrEqual(30);
-  expect(at.x).toBeGreaterThanOrEqual(name.x + name.width);
-  await expect(row("solo")).not.toContainText("No repository");
-  await row("solo").hover();
-  await expect(page().locator(".layer-tooltip")).toContainText("No repository");
-  await row("lead").click();
-  await sign.click();
-  await expect(row("lead")).toHaveAttribute("data-active", "true");
 });
 
 test("the line of a computer says which system it runs", async () => {
