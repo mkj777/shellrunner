@@ -1,10 +1,7 @@
 import type { PullRequest, Workspace } from "./types";
 
-/** What agents stand under: a workspace, or the Claude desktop app, which has none. */
+/** What agents stand under. */
 export type Session = Pick<Workspace, "id" | "name" | "repos">;
-
-/** The Claude desktop app on a computer. Its chats cannot be told apart, so they are one session. */
-export const desktopSession = (peer?: string): Session => ({ id: peer ? `desktop/${peer}` : "desktop", name: "Desktop Session" });
 
 /** A workspace and what its agents opened with `start_agent`. */
 export interface Family {
@@ -18,12 +15,6 @@ export function families(list: Workspace[]): Family[] {
   const roots: Family[] = [];
   for (const family of known.values()) (known.get(family.ws.parent ?? "")?.opened ?? roots).push(family);
   return roots;
-}
-
-/** The families of the user's own sessions, and those the Claude desktop app started. */
-export function bySession(list: Workspace[]): { own: Family[]; desktop: Family[] } {
-  const all = families(list);
-  return { own: all.filter((f) => !f.ws.desktop), desktop: all.filter((f) => f.ws.desktop) };
 }
 
 /** What closes with a workspace: how many subagents, how many of them work, and whether it works itself. */
@@ -48,18 +39,21 @@ export function othersOf(list: Workspace[], id: string): Workspace[] {
   return families(list).flatMap(topmost);
 }
 
-/** Whether a workspace stands under "Desktop Session", itself or through the session that started it. */
-export function underDesktop(list: Workspace[], id: string): boolean {
-  const holds = (f: Family): boolean => f.ws.id === id || f.opened.some(holds);
-  return bySession(list).desktop.some(holds);
-}
-
 const OVER = { merged: "merged", closed: "closed without a merge" };
 
 /** What a pull request is called, with what the user can do with it, or why its agent is still there once it is over. */
 export function pullRequestName(pr: PullRequest): string {
   const stand = pr.over ? OVER[pr.over] : pr.draft ? "draft" : "ready for review";
   return `Pull request #${pr.number}, ${stand}${pr.stays ? `. Agent stays: ${pr.stays}` : ""}`;
+}
+
+/** What the checks and the review of an open pull request came to, in words; empty where there is nothing to say. */
+export function checksName(pr: PullRequest): string {
+  if (pr.over || !pr.checks) return "";
+  const { state, failed = [] } = pr.checks;
+  if (state === "running") return "Checks or review running";
+  if (state === "failed") return `Failed: ${failed.join(", ")}`;
+  return pr.draft ? "Checks passed. A draft has no review yet." : "All checks passed";
 }
 
 /** How many digits of a pull request the sidebar keeps room for: all it shows, and three before there is one, so that names stay where they are. */
@@ -73,12 +67,6 @@ export function indent(level: number, narrow: boolean): number {
   const step = narrow ? 10 : 16;
   const below = Math.max(0, level - 1);
   return Math.min(below, STEPS) * step + Math.max(0, below - STEPS) * (step / 2);
-}
-
-/** Which of the lines with a repository carries the pull request: the one it is in, or else the first. */
-export function pullRequestLine(repos: string[], pr: PullRequest): number {
-  const at = repos.findIndex((repo) => pr.url.toLowerCase().includes(`/${repo.toLowerCase()}/pull/`));
-  return Math.max(0, at);
 }
 
 /** The repositories of an opened workspace that its session is not in, without their owners. */

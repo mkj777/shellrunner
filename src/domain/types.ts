@@ -94,6 +94,14 @@ export interface PullRequest {
   over?: "merged" | "closed";
   /** Why the agent stays although it is over. */
   stays?: string;
+  /** Where the checks and the review of its newest commit stand; missing without any. */
+  checks?: Checks | null;
+}
+
+export interface Checks {
+  state: "running" | "passed" | "failed";
+  /** The names of the checks that failed. */
+  failed?: string[];
 }
 
 export interface Workspace {
@@ -113,7 +121,7 @@ export interface Workspace {
   /** The id of that workspace while it is open; it is on the same computer. */
   parent?: string | null;
   peer?: string;
-  /** Whether the Claude desktop app started its agent; it stands under "Desktop Session". */
+  /** Whether the Claude desktop app started its agent. */
   desktop?: boolean;
   /** The pull request of its agent, open or over. */
   pullRequest?: PullRequest | null;

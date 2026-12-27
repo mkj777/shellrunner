@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bySession, closingWith, desktopSession, families, indent, numberWidth, otherRepos, othersOf, pullRequestLine, pullRequestName, underDesktop } from "../src/domain/families.ts";
+import { checksName, closingWith, families, indent, numberWidth, otherRepos, othersOf, pullRequestName } from "../src/domain/families.ts";
 import { agentsIn } from "../src/domain/layout.ts";
 
 const ws = (id, parent, extra = {}) => ({ id, name: "same", parent, ...extra });
@@ -56,25 +56,6 @@ test("every level stands further in than the one above, and names keep room on a
   assert.ok(indent(6, true) <= 40);
 });
 
-test("a pull request stands beside its own repository, or beside the first line", () => {
-  const pr = { number: 7, url: "https://github.com/Max/Site/pull/7", draft: true };
-  assert.equal(pullRequestLine(["max/app", "max/site"], pr), 1);
-  assert.equal(pullRequestLine(["max/app", "max/site-old"], pr), 0);
-  assert.equal(pullRequestLine([], pr), 0);
-});
-
-test("what the Claude desktop app started stands apart, with what those agents opened", () => {
-  const { own, desktop } = bySession([ws("own"), ws("one", "own"), ws("task", null, { desktop: true }), ws("deep", "task"), ws("other", null, { desktop: true })]);
-  assert.deepEqual(shape(own), [["own", ["one"]]]);
-  assert.deepEqual(shape(desktop), [["task", ["deep"]], "other"]);
-  assert.deepEqual(bySession([ws("own")]).desktop, []);
-});
-
-test("only what the Claude desktop app started, directly or further down, is under its session", () => {
-  const list = [ws("own"), ws("one", "own"), ws("task", null, { desktop: true }), ws("deep", "task")];
-  assert.deepEqual(list.map((w) => underDesktop(list, w.id)), [false, false, true, true]);
-});
-
 test("a pull request is named with what the user can do with it", () => {
   assert.equal(pullRequestName({ number: 126, url: "", draft: false }), "Pull request #126, ready for review");
   assert.equal(pullRequestName({ number: 126, url: "", draft: true }), "Pull request #126, draft");
@@ -82,9 +63,14 @@ test("a pull request is named with what the user can do with it", () => {
   assert.equal(pullRequestName({ number: 126, url: "", draft: false, over: "closed" }), "Pull request #126, closed without a merge");
 });
 
-test("each computer has one desktop session, without a repository of its own", () => {
-  assert.notEqual(desktopSession().id, desktopSession("mac").id);
-  assert.equal(otherRepos(ws("task", null, { repos: ["max/app"] }), desktopSession()), "app");
+test("the checks of a pull request are named, and nothing without any or once it is over", () => {
+  const pr = (extra) => ({ number: 7, url: "", draft: false, ...extra });
+  assert.equal(checksName(pr({})), "");
+  assert.equal(checksName(pr({ checks: { state: "running" } })), "Checks or review running");
+  assert.equal(checksName(pr({ checks: { state: "passed" } })), "All checks passed");
+  assert.equal(checksName(pr({ draft: true, checks: { state: "passed" } })), "Checks passed. A draft has no review yet.");
+  assert.equal(checksName(pr({ checks: { state: "failed", failed: ["lint", "e2e"] } })), "Failed: lint, e2e");
+  assert.equal(checksName(pr({ over: "merged", checks: { state: "passed" } })), "");
 });
 
 test("a workspace names the agents in it, each once", () => {
