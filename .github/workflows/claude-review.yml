@@ -14,10 +14,7 @@ jobs:
       checks: read
       statuses: read
     with:
-      # HEAD~1 is the state before the fixer.
-      check: |
-        bash scripts/check.sh "$BASE"
-        git diff --quiet HEAD~1 -- src-tauri || (cd src-tauri && cargo nextest run --no-fail-fast --retries 2 --color never)
+      check: bash scripts/check.sh "$BASE"
       check-docs: bash scripts/check.sh --decisions "$BASE"
       tests-on: windows-latest
     secrets:

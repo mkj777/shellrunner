@@ -70,6 +70,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: ${{ matrix.targets }}
+      - uses: ./.github/actions/win-fast
+        if: runner.os == 'Windows'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
@@ -213,7 +215,7 @@ jobs:
           throw "latest.json does not serve $env:TAG. Rollback: turn the release back into a draft."
 
   testflight-plan:
-    needs: publish
+    needs: draft
     if: vars.IOS_TESTFLIGHT == 'on' || vars.IOS_TESTFLIGHT == 'force'
     runs-on: ubuntu-latest
     permissions:
@@ -233,10 +235,10 @@ jobs:
           IOS_TESTFLIGHT: ${{ vars.IOS_TESTFLIGHT }}
         run: node scripts/testflight.mjs
 
-  testflight:
-    needs: [publish, testflight-plan]
+  testflight-archive:
+    needs: [draft, testflight-plan]
     if: >-
-      !cancelled() && needs.publish.result == 'success'
+      !cancelled() && needs.draft.result == 'success'
       && (vars.IOS_TESTFLIGHT == 'on' || vars.IOS_TESTFLIGHT == 'force')
       && needs.testflight-plan.outputs.upload != 'false'
     runs-on: xcode-27
@@ -247,17 +249,53 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: brew install xcodegen
-      - name: Archive and upload to TestFlight
+      - name: Archive iOS app
         working-directory: ios
         env:
           KEY: ${{ secrets.APPLE_API_KEY_P8 }}
         run: |
           printf '%s' "$KEY" > "$RUNNER_TEMP/AuthKey.p8"
-          sign=(-allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8"
-            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER")
           xcodegen generate
           xcodebuild archive -project Shellrunner.xcodeproj -scheme Shellrunner \
             -destination generic/platform=iOS -archivePath "$RUNNER_TEMP/app.xcarchive" \
-            MARKETING_VERSION="${GITHUB_REF_NAME#v}" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" "${sign[@]}"
+            MARKETING_VERSION="${GITHUB_REF_NAME#v}" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
+          tar -cf "$RUNNER_TEMP/app.xcarchive.tar" -C "$RUNNER_TEMP" app.xcarchive
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-archive
+          path: ${{ runner.temp }}/app.xcarchive.tar
+          retention-days: 1
+
+  testflight:
+    needs: [publish, testflight-plan, testflight-archive]
+    if: >-
+      !cancelled() && needs.publish.result == 'success'
+      && needs.testflight-archive.result == 'success'
+      && (vars.IOS_TESTFLIGHT == 'on' || vars.IOS_TESTFLIGHT == 'force')
+      && needs.testflight-plan.outputs.upload != 'false'
+    runs-on: xcode-27
+    environment: release
+    env:
+      KEY_ID: ${{ secrets.APPLE_API_KEY }}
+      ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: ios/ExportOptions.plist
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ios-archive
+          path: ${{ runner.temp }}
+      - name: Upload archive to TestFlight
+        working-directory: ios
+        env:
+          KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          tar -xf "$RUNNER_TEMP/app.xcarchive.tar" -C "$RUNNER_TEMP"
+          printf '%s' "$KEY" > "$RUNNER_TEMP/AuthKey.p8"
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/app.xcarchive" \
-            -exportOptionsPlist ExportOptions.plist -exportPath "$RUNNER_TEMP/export" "${sign[@]}"
+            -exportOptionsPlist ExportOptions.plist -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"

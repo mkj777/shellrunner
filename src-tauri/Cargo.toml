@@ -45,8 +45,13 @@ windows-sys = { version = "0.61", features = ["Wdk_System_SystemInformation", "W
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
+
 [profile.release]
-codegen-units = 1
-lto = true
+lto = "thin"
 opt-level = "s"
 strip = true
