@@ -99,7 +99,7 @@ async fn a_hanging_task_needs_the_user_and_goes_on_once_it_is_answered() {
     idle(&mut c, &tab).await;
     task_until(&mut c, "Menu", "it goes on", |t| t["state"] == "working").await;
     until(&mut c, "nothing waits", |s| !waits(s, &tab)).await;
-    let context = std::fs::read_to_string(h.context_log_path()).unwrap();
+    let context = context_with(&h, &["Do it."]).await;
     assert!(context.contains("Do it."), "{context}");
 }
 
@@ -125,7 +125,7 @@ async fn a_hanging_task_moves_to_another_account_with_its_task_and_worktree() {
     assert_eq!(of_tab[0]["cwd"], of_tab[1]["cwd"]);
     assert_eq!(of_tab[0]["args"], of_tab[1]["args"]);
     assert_ne!(of_tab[0]["config"], of_tab[1]["config"]);
-    let context = std::fs::read_to_string(h.context_log_path()).unwrap();
+    let context = context_with(&h, &["Paint it blue."]).await;
     assert_eq!(context.matches("Paint it blue.").count(), 1, "{context}");
 }
 
@@ -164,7 +164,7 @@ async fn a_hanging_claude_goes_on_as_codex_and_back() {
     let said = h.tool(&me, "control_agent", to("Claude 2"));
     assert!(said.contains("starts anew on Claude 2"), "{said}");
     idle(&mut c, &tab).await;
-    let context = std::fs::read_to_string(h.context_log_path()).unwrap();
+    let context = context_with(&h, &["Paint it blue."]).await;
     assert!(context.contains("Paint it blue."), "{context}");
 }
 
