@@ -242,11 +242,17 @@ pub(super) fn short_title(title: &str, max: usize) -> String {
 pub(super) fn names(asked: &str, title: &str) -> bool {
     let title = title.to_lowercase();
     let asked = asked.trim().to_lowercase();
-    title == asked
-        || title == short_title(&asked, TITLE)
+    names_exactly(&asked, &title)
         || asked
             .strip_suffix('…')
             .is_some_and(|start| !start.is_empty() && title.starts_with(start))
+}
+
+/// Like `names`, but not by the start of the title alone.
+pub(super) fn names_exactly(asked: &str, title: &str) -> bool {
+    let title = title.to_lowercase();
+    let asked = asked.trim().to_lowercase();
+    title == asked || title == short_title(&asked, TITLE)
 }
 
 /// What a task agent is told with its task.

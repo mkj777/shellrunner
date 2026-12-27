@@ -91,14 +91,22 @@ pub fn main_checkout(dir: &Path) -> Option<PathBuf> {
     if dot.is_dir() {
         return Some(root.to_path_buf());
     }
-    let own = own_git_dir(root)?;
-    let back = std::fs::read_to_string(own.join("gitdir")).ok()?;
-    let real = |path: &Path| std::fs::canonicalize(path).ok();
-    if real(&own.join(back.trim()))? != real(&dot)? {
+    if !known_worktree(root) {
         return None;
     }
+    let own = own_git_dir(root)?;
     let common = own.ancestors().nth(2)?;
     (common.file_name()? == ".git").then(|| common.parent().map(Path::to_path_buf))?
+}
+
+/// Whether the repository of the worktree at `dir` still points back to it.
+pub fn known_worktree(dir: &Path) -> bool {
+    let real = |path: &Path| std::fs::canonicalize(path).ok();
+    let back = own_git_dir(dir).and_then(|own| {
+        let back = std::fs::read_to_string(own.join("gitdir")).ok()?;
+        real(&own.join(back.trim()))
+    });
+    back.is_some() && back == real(&dir.join(".git"))
 }
 
 /// The branch checked out in the working copy at `dir`, without starting git; `Some(None)` is a

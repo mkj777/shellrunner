@@ -18,12 +18,16 @@ pub struct Entry {
     pub last_used: f64,
 }
 
-/// What a folder a terminal works in belongs to; a worktree counts as its repository. None for a
-/// worktree whose repository cannot be found. Reads the disk.
+/// What a folder a terminal works in belongs to; a worktree counts as its repository, or as itself
+/// if that has no main checkout. None for a worktree its repository does not know. Reads the disk.
 pub fn look(cwd: &str, home: &str, now: f64) -> Option<Entry> {
     let found = match crate::repo::project(Path::new(cwd)) {
         Some((root, repo)) if crate::repo::is_worktree(&root) => {
-            Some((crate::repo::main_checkout(&root)?, repo))
+            let main = crate::repo::main_checkout(&root);
+            Some((
+                main.or_else(|| crate::repo::known_worktree(&root).then_some(root))?,
+                repo,
+            ))
         }
         found => found,
     };
@@ -79,7 +83,7 @@ pub fn record(list: &mut Vec<Entry>, entry: Entry) {
 pub fn tidy(list: &[Entry], home: &str) -> Vec<Entry> {
     let mut kept: Vec<Entry> = Vec::new();
     for old in list {
-        let now = if network(&old.path) {
+        let now = if network(&old.path) || away(&old.path) {
             Some(old.clone())
         } else if Path::new(&old.path).is_dir() {
             look(&old.path, home, old.last_used)
@@ -110,6 +114,17 @@ fn left_by(gone: &Entry, home: &str) -> Option<Entry> {
 
 fn network(path: &str) -> bool {
     path.starts_with(r"\\")
+}
+
+/// Whether the drive or volume of `path` is not there, so nothing is known about the folder.
+fn away(path: &str) -> bool {
+    let path = Path::new(path);
+    let depth = match path.components().next() {
+        Some(Component::Prefix(_)) => 2,
+        _ if path.starts_with("/Volumes") => 3,
+        _ => return false,
+    };
+    !path.components().take(depth).collect::<PathBuf>().is_dir()
 }
 
 /// The entries whose folder is still there; network folders are not asked.
@@ -216,6 +231,41 @@ mod tests {
         noted(&mut list, first.join("part").to_str().unwrap(), 3.0);
         assert_eq!(list[0].path, plain(&first.join("part")));
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_worktree_of_a_repository_without_a_main_checkout_stands_for_itself() {
+        let root = root();
+        let app = repository(root.join("app"), None);
+        let bare = root.join("app.git");
+        git(&root, &["clone", "-q", "--bare", "app", "app.git"]);
+        let side = root.join("side");
+        let mut list = Vec::new();
+        noted(&mut list, &worktree(&bare, &side), 1.0);
+        assert_eq!(paths(&list), [plain(&side)]);
+        assert_eq!(paths(&tidy(&list, "nowhere")), [plain(&side)]);
+        let pruned = root.join("pruned");
+        worktree(&app, &pruned);
+        std::fs::remove_dir_all(app.join(".git/worktrees/pruned")).unwrap();
+        assert!(look(pruned.to_str().unwrap(), "nowhere", 2.0).is_none());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_folder_on_a_drive_that_is_not_there_stays_noted() {
+        let path = if cfg!(windows) {
+            let drive = ('D'..='Z').find(|d| !Path::new(&format!(r"{d}:\")).is_dir());
+            format!(r"{}:\app", drive.unwrap())
+        } else {
+            "/Volumes/shellrunner-no-such-volume/app".into()
+        };
+        let old = [Entry {
+            path: path.clone(),
+            kind: "git".into(),
+            ..Entry::default()
+        }];
+        assert_eq!(paths(&tidy(&old, "nowhere")), [path.as_str()]);
+        assert!(existing(&old).is_empty());
     }
 
     #[test]

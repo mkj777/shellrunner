@@ -141,8 +141,8 @@ fn runs(t: &Value) -> String {
 }
 
 /// One task in one or two sentences.
-fn line(t: &Value) -> String {
-    let what = place(t, SAID);
+fn line(t: &Value, longest: usize) -> String {
+    let what = place(t, longest);
     let note = ended(clip(t["note"].as_str().unwrap_or(""), 110));
     let said = match t["state"].as_str().unwrap_or("") {
         NEEDS_YOU => format!("{what} needs you: {}{}", asked(t, 160), runs(t)),
@@ -174,7 +174,7 @@ fn whole(t: &Value) -> String {
             asked(t, 1_000),
             runs(t)
         ),
-        _ => line(t),
+        _ => line(t, TITLE),
     };
     let mut add = |label: &str, text: &str| {
         if !text.is_empty() {
@@ -252,7 +252,7 @@ fn say(tasks: &[Value], narrow: &Narrow) -> (String, Vec<String>) {
     for (title, list) in parts {
         let mut titled = false;
         for t in list {
-            let text = line(t);
+            let text = line(t, SAID);
             let more = text.chars().count() + if titled { 1 } else { title.len() + 2 };
             if length + more > BUDGET {
                 left += 1;
@@ -455,6 +455,15 @@ mod tests {
         let (said, heard) = say(&many, &Narrow::default());
         assert!(said.contains("more; ask about"), "{said}");
         assert!(heard.len() < 40 && heard.contains(&"T39".to_string()));
+    }
+
+    #[test]
+    fn one_running_task_is_told_with_its_whole_title() {
+        let mut t = task(3, WORKING);
+        let title = "a long title ".repeat(7);
+        t["title"] = json!(title.trim());
+        let (said, _) = say(&[t], &Narrow::of(&json!({"task": "T3"})));
+        assert!(said.contains(title.trim()), "{said}");
     }
 
     #[test]
