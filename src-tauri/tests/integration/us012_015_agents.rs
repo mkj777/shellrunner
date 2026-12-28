@@ -108,14 +108,17 @@ async fn a_handover_waits_for_unsent_input_and_never_sends_it() {
     let mut c = h.connect().await;
     consent(&mut c).await;
     let (_, tab) = claude_in(&h, &mut c).await;
+    // The switch begins soon after the limit is told, so the draft has to stand there before.
+    let turn = h.hold_turns();
     type_line(&mut c, &tab, "limit").await;
-    expect_text(&mut c, &tab, "LIMIT HIT").await;
     c.request(
         "term.input",
         json!({"tab": tab, "data": "half a thought", "user": true}),
     )
     .await
     .unwrap();
+    drop(turn);
+    expect_text(&mut c, &tab, "LIMIT HIT").await;
     let_pass(Duration::from_secs(4)).await;
     assert_eq!(h.claude_calls().len(), 1, "waits while the draft is there");
     assert!(!text(&mut c, &tab).await.contains("/exit"));

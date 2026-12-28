@@ -626,7 +626,7 @@ while ($true) {
     box
     continue
   }
-  if ($line -eq 'limit') { hook 'StopFailure' @{ error = 'rate_limit' } | Out-Null; Write-Host 'LIMIT HIT'; continue }
+  if ($line -eq 'limit') { held; hook 'StopFailure' @{ error = 'rate_limit' } | Out-Null; Write-Host 'LIMIT HIT'; continue }
   if ($line -like 'set-effort *') {
     # What /effort leaves in the transcript.
     $said = "<local-command-stdout>Set effort level to $($line.Substring(11)) (this session only)</local-command-stdout>"
