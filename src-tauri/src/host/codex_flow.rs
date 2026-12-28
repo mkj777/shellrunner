@@ -170,8 +170,9 @@ impl Stage {
     pub(super) fn wait(&mut self, seconds: f64) -> String {
         self.term().written.borrow_mut().clear();
         let start = bus::now();
-        for step in 0..=(seconds * 10.0) as u32 {
-            let now = start + f64::from(step) / 10.0;
+        let tick = (seconds / 600.0).max(0.1);
+        for step in 0..=(seconds / tick).round() as u32 {
+            let now = start + f64::from(step) * tick;
             self.core.type_queued(TAB, now);
             self.core.step_handover(TAB, now);
         }
@@ -494,7 +495,7 @@ fn a_move_waits_for_a_turn_of_hours_and_leaves_no_command_behind() {
     let mut s = moving_claude();
     assert_eq!(s.wait(3.0 * 3600.0), "");
     let typed = &mut s.core.terms.get_mut(TAB).unwrap().typed;
-    typed.push((bus::now() + 1.0, "/model haiku".into()));
+    typed.push((bus::now() + 3.0, "/model haiku".into()));
     s.put(None, "idle");
     assert_eq!(s.wait(4.0), "/exit\r");
     s.put(None, "ended");

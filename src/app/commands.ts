@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open as pickPath } from "@tauri-apps/plugin-dialog";
-import { closingWith, desktopSession, underDesktop } from "../domain/families";
+import { closingWith } from "../domain/families";
 import { focusedPane, panes, placeOf } from "../domain/layout";
 import type { Pane, Peer, Workspace } from "../domain/types";
 import { call } from "../infra/host";
@@ -185,9 +185,7 @@ export function openSettings() {
 
 export function startRename(kind: "ws" | "tab", id: string) {
   if (kind === "ws") {
-    const peer = findWs(id)?.peer;
-    fold(peer ?? "self", false);
-    if (underDesktop(listedWorkspaces(), id)) fold(desktopSession(peer).id, false);
+    fold(findWs(id)?.peer ?? "self", false);
   }
   else {
     const place = placeOf(app.host, id);

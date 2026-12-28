@@ -354,6 +354,7 @@ impl Core {
                     "status": term.map(|x| x.status.as_str()).filter(|s| !s.is_empty()),
                     "busy": term.is_some_and(|x| x.busy()),
                     "waiting": term.is_some_and(|x| x.waiting || x.hangs),
+                    "asks": self.asks_user(id),
                     "account": t.account,
                     "switching": term.and_then(|x| x.handover.as_ref()?.switching_to()).map(|a| self.settings.name_of(a)),
                     "closeAsked": self.close_asked.get(id).map(|(at, _)| at),
@@ -406,6 +407,7 @@ impl Core {
                         .started_by
                         .clone())));
                 v["desktop"] = json!(w.by_desktop_app());
+                v["opened"] = json!(self.layout.opened_by_agent(w));
                 // An open one before one that is over, then the latest work.
                 let with_pr = mine
                     .iter()

@@ -22,11 +22,15 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
 /// for each of up to four that are asked about together.
 const GH: &str = r#"@echo off
 cd /d "%~dp0"
-if "%~1"=="pr" if "%~2"=="list" goto list
+if "%~1"=="pr" if "%~2"=="list" goto single
 if "%~1"=="api" if "%~2"=="graphql" goto together
 echo []
 exit /b 0
+:single
+echo asked>>asked.log
+goto list
 :together
+echo asked>>asked.log
 echo {"data":{"r0":{"b0":{"nodes":
 call :list
 for %%i in (1 2 3) do (
@@ -105,6 +109,19 @@ pub async fn host_of(accounts: &[&str], envs: &[(&str, &str)]) -> (Host, Client,
         .await
         .unwrap();
     (h, c, repo)
+}
+
+/// Waits until the host asked GitHub this often from now on, so that what it said before has had
+/// its effect.
+pub async fn asked(h: &Host, times: usize) {
+    let log = h.bin().join("asked.log");
+    let count = || std::fs::read_to_string(&log).map_or(0, |l| l.lines().count());
+    let from = count();
+    assert!(
+        eventually(60, || count() >= from + times).await,
+        "GitHub was not asked {times} times\n{}",
+        h.log()
+    );
 }
 
 pub fn call(name: &str, args: Value) -> Value {

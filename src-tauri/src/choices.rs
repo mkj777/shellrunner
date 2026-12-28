@@ -26,6 +26,9 @@ pub fn heard(pane: &mut PaneState, event: &str, data: &Value) -> Option<String> 
     let model = data["model"].as_str().filter(|m| !m.is_empty());
     match event {
         "SessionStart" => {
+            if matches!(data["source"].as_str(), Some("startup" | "resume")) {
+                pane.chosen_waits = false;
+            }
             if let Some(m) = model {
                 pane.model = Some(m.into());
             }
@@ -48,7 +51,7 @@ pub fn heard(pane: &mut PaneState, event: &str, data: &Value) -> Option<String> 
             }
             return told;
         }
-        "Stop" if !pane.overridden => {
+        "Stop" if !pane.overridden && !pane.chosen_waits => {
             if let Some(m) = model {
                 pane.model = Some(m.into());
             }
@@ -281,6 +284,18 @@ mod tests {
         heard(&mut s.pane, "Stop", &stop);
         assert_eq!(s.chosen().1, Some("high"));
         s.turn("and on", "low");
+        assert_eq!(s.chosen().1, Some("low"));
+    }
+
+    #[test]
+    fn a_choice_that_waits_to_be_typed_outlasts_the_end_of_the_turn() {
+        let mut s = Session::new();
+        s.pane.effort = Some("max".into());
+        s.pane.chosen_waits = true;
+        s.turn("go on", "low");
+        assert_eq!(s.chosen().1, Some("max"));
+        heard(&mut s.pane, "SessionStart", &json!({"source": "resume"}));
+        s.turn("go on", "low");
         assert_eq!(s.chosen().1, Some("low"));
     }
 

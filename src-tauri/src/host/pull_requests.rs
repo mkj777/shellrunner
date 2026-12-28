@@ -15,9 +15,7 @@ use crate::bus;
 use crate::model::PullRequest;
 use crate::worked::Head;
 
-/// Seconds an agent that handed in is idle before it sleeps, so that no message on its way is lost.
-pub(super) const RESTED: f64 = 10.0;
-/// The same for an agent of `start_agent`, which hands nothing in: it may still wait for its checks.
+/// Seconds an agent of `start_agent` is idle before it sleeps, which hands nothing in: it may still wait for its checks.
 const RESTED_LONG: f64 = 1800.0;
 /// How many times longer the next question waits if no agent is about to need the answer.
 pub(super) const SELDOM: f64 = 12.0;
@@ -439,7 +437,8 @@ impl Core {
     fn may_leave(&self, tab: &str) -> bool {
         let has_agent = self.layout.tabs.get(tab).is_some_and(|t| t.agent.is_some());
         let rests = self.bus.pane(tab).is_some_and(|p| p.status == "idle");
-        let idle = self.asleep.contains(tab) || rests && self.rested(tab, RESTED);
+        let idle =
+            self.asleep.contains(tab) || rests && self.rested(tab, crate::paths::rested_secs());
         has_agent && !self.is_pinned(tab) && idle && self.may_close(tab)
     }
 
@@ -648,6 +647,7 @@ mod tests {
             url: "u".into(),
             draft: over.is_none(),
             over: over.map(Into::into),
+            checks: None,
         })
     }
 
@@ -655,6 +655,7 @@ mod tests {
         Stand::Open {
             pr: json!({"number": 7, "url": "u"}),
             draft: true,
+            checks: None,
         }
     }
 
@@ -702,6 +703,7 @@ mod tests {
         let ready = Stand::Open {
             pr: json!({"number": 7, "url": "u"}),
             draft: false,
+            checks: None,
         };
         for stand in [ready, over(false)] {
             stage.answer(&stand);
