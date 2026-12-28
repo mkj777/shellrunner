@@ -7,27 +7,31 @@ export interface AgentGroup {
   account: string;
   open: number;
   working: number;
+  waiting: number;
 }
 
 /** The agents in a workspace, one group for each account they run on. An account of another provider is only what the terminal was opened with, so it is left out. */
 export function agentsIn(root: Node, tabs: Record<string, Tab>, accounts: Account[] = []): AgentGroup[] {
   const groups = new Map<string, AgentGroup>();
   for (const tab of panes(root).flatMap((pane) => pane.tabs.map((id) => tabs[id]))) {
-    if (!tab || (!tab.agent && !tab.busy)) continue;
+    const waits = tab?.waiting || tab?.asks;
+    if (!tab || (!tab.agent && !tab.busy && !waits)) continue;
     const own = accounts.find((a) => a.id === tab.account && a.kind === tab.agent);
     const key = `${tab.agent} ${own?.id ?? ""}`;
-    const group = groups.get(key) ?? { agent: tab.agent, account: own?.name ?? "", open: 0, working: 0 };
+    const group = groups.get(key) ?? { agent: tab.agent, account: own?.name ?? "", open: 0, working: 0, waiting: 0 };
     group.open++;
     if (tab.busy) group.working++;
+    if (waits) group.waiting++;
     groups.set(key, group);
   }
   return [...groups.values()];
 }
 
-/** What a row has room for: all groups in their order, or the working ones first where some have to go. */
+/** What a row has room for: all groups in their order, or first those that wait for the user and then the working ones where some have to go. */
 export function shownAgents(groups: AgentGroup[], room: number): { shown: AgentGroup[]; more: AgentGroup[] } {
   if (groups.length <= room) return { shown: groups, more: [] };
-  const first = [...groups].sort((a, b) => Number(b.working > 0) - Number(a.working > 0));
+  const weight = (g: AgentGroup) => (g.waiting ? 2 : g.working ? 1 : 0);
+  const first = [...groups].sort((a, b) => weight(b) - weight(a));
   return { shown: first.slice(0, room), more: first.slice(room) };
 }
 

@@ -282,10 +282,9 @@ test("a computer's workspaces fold away, and plus offers a browser", async () =>
   await expect(items()).toHaveCount(count);
 });
 
-test("a workspace says when it was worked in, and an old one steps back @extended", async () => {
+test("a workspace not worked in for a day steps back @extended", async () => {
   const count = await items().count();
   await newWorkspace();
-  await expect(items().first().locator("[data-used]")).toHaveText("now");
   // A state the host sends meanwhile puts the real time back.
   await expect(async () => {
     await page().evaluate(() => {
@@ -293,7 +292,6 @@ test("a workspace says when it was worked in, and an old one steps back @extende
     });
     await items().last().click({ button: "right" });
     await page().keyboard.press("Escape");
-    await expect(items().first().locator("[data-used]")).toHaveText("3d");
     await expect(items().first()).toHaveAttribute("data-stale", "true");
   }).toPass();
   await expect(items().last()).not.toHaveAttribute("data-stale", "true");
@@ -491,7 +489,7 @@ test("a browser tab sits next to the terminal and takes links", async () => {
   await expect(visible().locator(".pane.browser")).toHaveCount(0);
 });
 
-test("a terminal that rings in another workspace gets a red number", async () => {
+test("a terminal that rings in another workspace gets a dot", async () => {
   await item("Project").click();
   await tabs().first().click();
   const tab = (await tabs().first().getAttribute("data-tab-id"))!;
@@ -502,10 +500,10 @@ test("a terminal that rings in another workspace gets a red number", async () =>
   rmSync(stop, { force: true });
   await app.type(`while (-not (Test-Path '${stop}')) { [Console]::Write([char]7); Start-Sleep -Milliseconds 300 }`);
   await newWorkspace();
-  await expect(item("Project").locator("[data-badge]")).toHaveText("1");
+  await expect(item("Project").locator("[data-waiting]")).toBeVisible();
   await item("Project").click();
   await page().locator(`.term[data-tab="${tab}"]`).click();
-  await expect(item("Project").locator("[data-badge]")).toHaveCount(0);
+  await expect(item("Project").locator("[data-waiting]")).toHaveCount(0);
   writeFileSync(stop, "");
 });
 
@@ -537,20 +535,20 @@ process.stdin.on("data", (line) => String(line).trim().split(" ").forEach((state
     await expect(tabs().locator(`[data-provider="${agent}"]`)).toBeVisible();
     await expect(item(title).locator(`[data-provider="${agent}"]`)).toBeVisible();
     const working = item(title).locator("[data-working]");
-    const badge = item(title).locator("[data-badge]");
+    const dot = item(title).locator("[data-waiting]");
     await app.type("working blocked:kind=permission");
     await expect(working).toBeVisible({ timeout: 10_000 });
     await item("Project").click();
-    await expect(badge).toHaveText("1", { timeout: 10_000 });
+    await expect(dot).toBeVisible({ timeout: 10_000 });
     await expect.poll(async () => (await app.state()).tabs[tab].status).toBe("asking");
     await item(title).click();
-    await expect(badge).toHaveCount(0);
+    await expect(dot).toHaveCount(0);
     await page().locator(`.term[data-tab="${tab}"]`).click();
     await expect.poll(() => app.focused()).toBe(tab);
     await app.type("working done");
     await expect.poll(async () => (await app.state()).tabs[tab].status, { timeout: 10_000 }).toBe("working");
     await item("Project").click();
-    await expect(badge).toHaveText("1", { timeout: 10_000 });
+    await expect(dot).toBeVisible({ timeout: 10_000 });
     await expect(working).toHaveCount(0);
     await app.call("workspace.close", { workspace: id });
   });

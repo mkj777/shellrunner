@@ -63,8 +63,8 @@ export function checksName(pr: PullRequest): string {
   return pr.draft ? "Checks passed. A draft has no review yet." : "All checks passed";
 }
 
-/** How many digits of a pull request the sidebar keeps room for: all it shows, and three before there is one, so that names stay where they are. */
-export const numberWidth = (list: Workspace[]): number => Math.max(3, ...list.map((ws) => `${ws.pullRequest?.number ?? ""}`.length));
+/** How many digits the numbers of the pull requests have in the sidebar: those of the longest, and at least four, so that names stay where they are. */
+export const numberWidth = (list: Workspace[]): number => Math.max(4, ...list.map((ws) => `${ws.pullRequest?.number ?? ""}`.length));
 
 /** The first steps of the stair, which are the widest. */
 const STEPS = 3;

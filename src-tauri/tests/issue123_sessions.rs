@@ -73,7 +73,7 @@ async fn a_question_shows_in_the_row_until_it_is_answered_in_the_terminal() {
         said.contains("Work or home inbox?\n1. work\n2. home"),
         "{said}"
     );
-    let waits = |s: &Value| holding(s, &tab)["waiting"] == 1;
+    let waits = |s: &Value| holding(s, &tab)["waiting"] == 1 && s["tabs"][&tab]["asks"] == true;
     until(&mut c, "the row asks", waits).await;
     c.request("focus", json!({"tab": tab})).await.unwrap();
     assert!(waits(&state(&mut c).await), "looking at it is no answer");

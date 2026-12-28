@@ -39,11 +39,11 @@ test("only repositories the session is not in are named", () => {
   assert.equal(otherRepos(ws("one", "lead"), ws("lead")), "");
 });
 
-test("there is room for the longest number of a pull request, and for three digits before the first", () => {
+test("there is room for the longest number of a pull request, and for four digits before the first", () => {
   const pr = (number) => ({ pullRequest: { number, url: "", draft: true } });
-  assert.equal(numberWidth([]), 3);
-  assert.equal(numberWidth([ws("lead"), ws("one", "lead", pr(8))]), 3);
-  assert.equal(numberWidth([ws("one", "lead", pr(8)), ws("two", "lead", pr(1204)), ws("three", "lead", { pullRequest: null })]), 4);
+  assert.equal(numberWidth([]), 4);
+  assert.equal(numberWidth([ws("lead"), ws("one", "lead", pr(8))]), 4);
+  assert.equal(numberWidth([ws("one", "lead", pr(8)), ws("two", "lead", pr(12041)), ws("three", "lead", { pullRequest: null })]), 5);
 });
 
 test("every level stands further in than the one above, and names keep room on a narrow sidebar", () => {
@@ -83,7 +83,7 @@ test("the sign of a pull request is colored by its checks before draft or ready"
 
 const pane = (...tabs) => ({ type: "pane", id: "n", tabs, active: tabs[0] });
 const accounts = [{ id: ".claude", name: "Personal", kind: "claude" }, { id: ".claude2", name: "Work", kind: "claude" }, { id: ".codex", name: "Codex", kind: "codex" }];
-const group = (agent, account, open, working) => ({ agent, account, open, working });
+const group = (agent, account, open, working, waiting = 0) => ({ agent, account, open, working, waiting });
 
 test("a workspace has a group for every agent and account, and says which work", () => {
   const root = { type: "split", a: pane("a", "b", "gone"), b: pane("c", "d", "e", "f") };
@@ -102,8 +102,15 @@ test("a terminal that works without an agent is named too", () => {
   assert.deepEqual(agentsIn(pane("a"), { a: { agent: null, account: ".claude", busy: true } }, accounts), [group(null, "", 1, 1)]);
 });
 
-test("where not all agents fit, the working ones stay", () => {
+test("the agent that waits for the user is known, also by the question of its task", () => {
+  const tabs = { a: { agent: "claude", account: ".claude", waiting: true }, b: { agent: "claude", account: ".claude2", asks: true }, c: { agent: "codex", account: ".codex" }, d: { agent: null, account: ".claude", waiting: true } };
+  assert.deepEqual(agentsIn(pane("a", "b", "c", "d"), tabs, accounts).map((g) => g.waiting), [1, 1, 0, 1]);
+});
+
+test("where not all agents fit, those that wait stay before the working ones", () => {
   const [a, b, c] = [group("claude", "Personal", 1, 0), group("claude", "Work", 1, 0), group("codex", "", 1, 1)];
   assert.deepEqual(shownAgents([a, b, c], 3), { shown: [a, b, c], more: [] });
   assert.deepEqual(shownAgents([a, b, c], 2), { shown: [c, a], more: [b] });
+  const asking = group("claude", "Work", 1, 0, 1);
+  assert.deepEqual(shownAgents([a, c, asking], 1), { shown: [asking], more: [c, a] });
 });

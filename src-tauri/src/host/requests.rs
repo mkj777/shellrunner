@@ -354,6 +354,7 @@ impl Core {
                     "status": term.map(|x| x.status.as_str()).filter(|s| !s.is_empty()),
                     "busy": term.is_some_and(|x| x.busy()),
                     "waiting": term.is_some_and(|x| x.waiting || x.hangs),
+                    "asks": self.asks_user(id),
                     "account": t.account,
                     "switching": term.and_then(|x| x.handover.as_ref()?.switching_to()).map(|a| self.settings.name_of(a)),
                     "closeAsked": self.close_asked.get(id).map(|(at, _)| at),
@@ -781,11 +782,11 @@ impl Core {
                 match existing {
                     Some(id) => {
                         if let Some(t) = self.layout.tabs.get_mut(&id) {
-                            t.url = url;
+                            t.url = url.clone();
                             t.title.clear();
                         }
                         self.layout.select(&id)?;
-                        self.event("navigate", json!({"tab": id}));
+                        self.event("navigate", json!({"tab": id, "url": url}));
                         self.changed();
                         Ok(json!({"tab": id}))
                     }

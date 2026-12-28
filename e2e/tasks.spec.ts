@@ -62,12 +62,13 @@ test("agents stand under the session that started them, those of the desktop app
   await expect(row("two").locator("[data-waiting]")).toBeVisible();
 });
 
-test("a workspace is one line, with its pull request behind the name and its repository on hover", async () => {
+test("a workspace is one line, with its pull request before the name and its repository on hover", async () => {
   const sign = row("solo").getByRole("button", { name: "Pull request #10, draft" });
-  await expect(sign).toHaveText("#10");
+  await expect(sign).toHaveText("#0010");
   const [at, name, line] = (await Promise.all([sign, row("solo").locator("[data-ws-name]"), row("solo")].map((l) => l.boundingBox()))).map((b) => b!);
   expect(line.height).toBeLessThanOrEqual(30);
-  expect(at.x).toBeGreaterThanOrEqual(name.x + name.width);
+  expect(at.x + at.width).toBeLessThanOrEqual(name.x);
+  expect(at.x).toBe((await row("one").locator("[data-pull-request]").boundingBox())!.x);
   await expect(row("solo")).not.toContainText("No repository");
   await row("solo").hover();
   await expect(page().locator(".layer-tooltip")).toContainText("No repository");
@@ -78,8 +79,8 @@ test("a workspace is one line, with its pull request behind the name and its rep
 
 test("an agent's row shows its pull request and opens it without going to the workspace", async () => {
   const ready = row("one").getByRole("button", { name: "Pull request #7, ready for review" });
-  await expect(ready).toHaveText("#7");
-  await expect(row("two").getByRole("button", { name: "Pull request #8, draft" })).toHaveText("#8");
+  await expect(ready).toHaveText("#0007");
+  await expect(row("two").getByRole("button", { name: "Pull request #8, draft" })).toHaveText("#0008");
   await expect(row("lead").locator("[data-pull-request]")).toHaveCount(0);
   const [sign, name] = await Promise.all(["[data-pull-request]", "[data-ws-name]"].map((part) => row("one").locator(part).boundingBox()));
   expect(sign!.x + sign!.width).toBeLessThanOrEqual(name!.x);

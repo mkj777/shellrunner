@@ -20,14 +20,14 @@ import {
 import { app, changed, keepPlace, useApp } from "../../app/store";
 import { checksName, families, indent, numberWidth, otherRepos, pullRequestLook, pullRequestName, type Family, type Session } from "../../domain/families";
 import { agentsIn, focusedPane, shownAgents, type AgentGroup } from "../../domain/layout";
-import { age, when } from "../../domain/limits";
+import { when } from "../../domain/limits";
 import type { Peer, PullRequest, System, Workspace } from "../../domain/types";
 import { IconButton } from "../../ui/Button";
 import { NAMES, ProviderIcon } from "../../ui/brand/ProviderIcon";
 import { SystemMark } from "../../ui/brand/SystemMark";
 import { cn } from "../../ui/cn";
 import { Icon } from "../../ui/Icon";
-import { Badge, SectionLabel, StatusDot } from "../../ui/Parts";
+import { SectionLabel, StatusDot } from "../../ui/Parts";
 import { RenameInput } from "../../ui/RenameInput";
 import { Tip } from "../../ui/Tooltip";
 import { isMac } from "../../infra/platform";
@@ -42,7 +42,7 @@ import { ComputerLoad } from "./ComputerLoad";
 /** Below this width of the sidebar a short line drops its repository. */
 const NARROW = 270;
 
-const ROW = "group flex w-full items-center gap-2 pr-2 pl-3";
+const ROW = "group relative flex w-full items-center gap-2 pr-2 pl-5";
 
 const RowAction = ({ children }: { children: ReactNode }) => <span className="hidden group-focus-within:flex group-hover:flex">{children}</span>;
 
@@ -149,10 +149,11 @@ function Name({ ws, className, children }: { ws: Workspace; className: string; c
   );
 }
 
+/** At the left edge, before everything else, so that it moves nothing. */
 function Pinned() {
   return (
-    <span data-pinned role="img" aria-label="Pinned" className="text-ink-muted">
-      <Icon node={Pin} size={12} />
+    <span data-pinned role="img" aria-label="Pinned" className="absolute inset-y-0 left-1 flex items-center text-ink-muted">
+      <Icon node={Pin} size={10} />
     </span>
   );
 }
@@ -168,7 +169,7 @@ const PR_TONE = {
 const PR_OVER = { merged: GitMerge, closed: GitPullRequestClosed };
 
 /** Opens the pull request of a row's agent, without the row taking the click. */
-function PullRequestLink({ pr, numbered = true }: { pr: PullRequest; numbered?: boolean }) {
+function PullRequestLink({ pr, digits }: { pr: PullRequest; digits: number }) {
   const stop = (e: React.MouseEvent) => e.stopPropagation();
   const look = pullRequestLook(pr);
   const icon = pr.over ? PR_OVER[pr.over] : pr.draft ? GitPullRequestDraft : GitPullRequest;
@@ -187,7 +188,7 @@ function PullRequestLink({ pr, numbered = true }: { pr: PullRequest; numbered?: 
       onAuxClick={stop}
     >
       <Icon node={icon} size={12} />
-      {numbered && `#${pr.number}`}
+      #{`${pr.number}`.padStart(digits, "0")}
     </button>
   );
 }
@@ -197,6 +198,17 @@ function NoPullRequest({ digits }: { digits: number }) {
   return (
     <span data-no-pull-request role="img" aria-label="No pull request" className="flex shrink-0 items-center gap-0.5 self-center font-normal text-ink-faint opacity-60">
       <Icon node={GitPullRequest} size={12} />#{"–".repeat(digits)}
+    </span>
+  );
+}
+
+/** The column before the name that signs and names line up by; a workspace of the user's own has it only with a pull request. */
+function PullRequestColumn({ pr, always }: { pr: PullRequest | null | undefined; always?: boolean }) {
+  const digits = numberWidth(useApp().host?.workspaces ?? []);
+  if (!pr && !always) return null;
+  return (
+    <span className="flex shrink-0 font-mono text-micro" style={{ width: `calc(14px + ${digits + 1}ch)` }}>
+      {pr ? <PullRequestLink pr={pr} digits={digits} /> : <NoPullRequest digits={digits} />}
     </span>
   );
 }
@@ -218,18 +230,24 @@ function CloseWorkspace({ ws }: { ws: Workspace }) {
   );
 }
 
-const groupsOf = (ws: Workspace) => agentsIn(ws.root, app.host?.tabs ?? {}, ws.peer ? [] : app.host?.accounts);
+/** An older computer does not say which terminal has a question, only that one in the workspace does. */
+function groupsOf(ws: Workspace): AgentGroup[] {
+  const groups = agentsIn(ws.root, app.host?.tabs ?? {}, ws.peer ? [] : app.host?.accounts);
+  if (ws.waiting && groups.length && !groups.some((g) => g.waiting)) groups[0].waiting = 1;
+  return groups;
+}
 
-/** Whose agents work here, at the right end of every row so that the icons stand under each other; a ring turns around each that works. */
+/** Whose agents work here, at the right end of every row so that the icons stand under each other; a ring turns around each that works, and one that waits for the user has a dot. */
 function Agents({ ws }: { ws: Workspace }) {
   const { shown, more } = shownAgents(groupsOf(ws), app.place.sidebarWidth < NARROW ? 2 : 3);
   return (
     <span data-agents className="flex min-w-3 shrink-0 items-center justify-end gap-2">
       {more.length > 0 && <span className={cn("font-mono text-micro font-normal", more.some((g) => g.working) ? "text-accent" : "text-ink-muted")}>+{more.length}</span>}
-      {shown.map(({ agent, account, working }) => (
+      {shown.map(({ agent, account, working, waiting }) => (
         <span key={`${agent} ${account}`} data-agent={agent ?? "terminal"} className={cn("relative flex", working ? "text-working" : "text-ink-muted")}>
           {working > 0 && <span data-working role="img" aria-label="Working" className="working-ring motion-safe:animate-working" />}
           {agent ? <ProviderIcon provider={agent} size={12} plain className={working ? "text-working" : "text-ink-muted"} /> : <Icon node={Terminal} size={12} />}
+          {waiting > 0 && <span data-waiting role="img" aria-label="Waits for you" className="absolute -top-[3px] -right-[3px] size-[7px] rounded-full bg-accent ring-1 ring-chrome" />}
         </span>
       ))}
     </span>
@@ -237,10 +255,10 @@ function Agents({ ws }: { ws: Workspace }) {
 }
 
 /** One line of the tooltip for a group of agents. */
-function agentLine({ agent, account, open, working }: AgentGroup) {
+function agentLine({ agent, account, open, working, waiting }: AgentGroup) {
   const name = [...new Set([agent ? NAMES[agent] : "Terminal", account])].filter(Boolean).join(", ");
-  if (!working) return open > 1 ? `${name}: ${open} open` : name;
-  return open > 1 ? `${name}: ${working} of ${open} working` : `${name}: working`;
+  const said = [waiting && `${open > 1 ? `${waiting} of ${open} ` : ""}waiting for you`, working && `${open > 1 ? `${working} of ${open} ` : ""}working`].filter(Boolean).join(", ");
+  return said || open > 1 ? `${name}: ${said || `${open} open`}` : name;
 }
 
 /** What a row says when pointed at: all it has no room for. */
@@ -255,7 +273,7 @@ function About({ ws, startedBy, none }: { ws: Workspace; startedBy?: string | nu
       {(pr || none) && <div className="text-ink-muted">{pr ? pullRequestName(pr) : "No pull request"}</div>}
       {checks && <div className="text-ink-muted">{checks}</div>}
       {groupsOf(ws).map((group) => (
-        <div key={`${group.agent} ${group.account}`} className={group.working ? "text-working" : "text-ink-muted"}>
+        <div key={`${group.agent} ${group.account}`} className={group.waiting ? "text-accent" : group.working ? "text-working" : "text-ink-muted"}>
           {agentLine(group)}
         </div>
       ))}
@@ -266,25 +284,16 @@ function About({ ws, startedBy, none }: { ws: Workspace; startedBy?: string | nu
 function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
   const { place } = useApp();
   const stale = isStale(ws);
-  const pr = ws.pullRequest;
   return (
     <Tip label={<About ws={ws} />} side="right">
       <Row {...rowActions(ws, onDrag)} active={ws.id === place.active} data-stale={stale || undefined} className={cn(stale && STALE)}>
+        {ws.pinned && <Pinned />}
+        <PullRequestColumn pr={ws.pullRequest} />
         <Name ws={ws} className="text-lg">
           <span data-ws-name className="min-w-0 flex-1 truncate text-lg">
             {ws.name}
           </span>
         </Name>
-        {pr && (
-          <PullRequestLink pr={pr} numbered={place.sidebarWidth >= NARROW} />
-        )}
-        {ws.used && (
-          <span data-used className="shrink-0 font-mono text-micro font-normal text-ink-faint">
-            {age(ws.used)}
-          </span>
-        )}
-        {ws.pinned && <Pinned />}
-        {ws.waiting > 0 && <Badge>{ws.waiting}</Badge>}
         {!ws.pinned && <CloseWorkspace ws={ws} />}
         <Agents ws={ws} />
       </Row>
@@ -294,11 +303,9 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
 
 /** A workspace an agent or the Claude desktop app opened: one short line, under its session if that one is here. */
 function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Session; level: number; onDrag?: OnDrag }) {
-  const { host, place } = useApp();
-  const digits = numberWidth(host?.workspaces ?? []);
+  const { place } = useApp();
   const stale = isStale(ws);
   const active = ws.id === place.active;
-  const pr = ws.pullRequest;
   const narrow = place.sidebarWidth < NARROW;
   const repo = narrow ? "" : otherRepos(ws, session);
   return (
@@ -310,24 +317,17 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
         data-opened
         data-level={level}
         data-stale={stale || undefined}
-        style={{ paddingLeft: 10 + indent(level, narrow) }}
+        style={{ paddingLeft: `calc(var(--spacing) * 5 + ${indent(level, narrow)}px)` }}
         className={cn(!active && "text-ink-secondary", stale && STALE)}
       >
-        <span data-pull-request-column className="flex shrink-0 font-mono text-micro" style={{ width: `calc(14px + ${digits + 1}ch)` }}>
-          {pr ? <PullRequestLink pr={pr} /> : <NoPullRequest digits={digits} />}
-        </span>
+        {ws.pinned && <Pinned />}
+        <PullRequestColumn pr={ws.pullRequest} always />
         <Name ws={ws} className="text-xs">
           <span data-ws-name className="min-w-0 flex-1 truncate">
             {ws.name}
           </span>
         </Name>
         {repo && <span className="max-w-[35%] shrink-0 truncate font-mono text-micro font-normal text-ink-muted">{repo}</span>}
-        {ws.waiting > 0 && (
-          <span data-waiting role="img" aria-label="Waits for you" className="flex shrink-0">
-            <StatusDot tone="unread" className="size-2" />
-          </span>
-        )}
-        {ws.pinned && <Pinned />}
         {!ws.pinned && <CloseWorkspace ws={ws} />}
         <Agents ws={ws} />
       </Row>
@@ -369,7 +369,7 @@ function Families({ list, session, level = 0, drop, onDrop }: { list: Family[]; 
 function ComputerRow({ id, name, system, online, workspaces, children }: { id: string; name: string; system?: System | null; online: boolean; workspaces: Workspace[]; children: ReactNode }) {
   const { place } = useApp();
   const folded = place.collapsed.includes(id);
-  const waiting = workspaces.reduce((n, w) => n + w.waiting, 0);
+  const waiting = workspaces.some((w) => w.waiting > 0);
   return (
     <div className="flex h-8 items-center gap-2 pr-2 pl-2">
       <button type="button" aria-expanded={!folded} className="flex min-w-0 flex-1 items-center gap-2 self-stretch text-left focus-ring" onClick={() => fold(id)}>
@@ -379,7 +379,7 @@ function ComputerRow({ id, name, system, online, workspaces, children }: { id: s
         <span className="label-mono min-w-0 flex-1 truncate">{name}</span>
       </button>
       {folded && workspaces.some((w) => w.busy) && <StatusDot tone="busy" />}
-      {folded && waiting > 0 && <Badge>{waiting}</Badge>}
+      {folded && waiting && <StatusDot tone="unread" className="size-2" />}
       {children}
     </div>
   );

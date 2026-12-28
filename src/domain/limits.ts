@@ -23,14 +23,6 @@ export function ago(ts?: number | null): string {
   return passed ? `${passed} ago` : "just now";
 }
 
-/** How long ago a moment given in seconds was, as short as it gets. */
-export function age(at: number): string {
-  const m = Math.floor((Date.now() / 1000 - at) / 60);
-  if (m < 1) return "now";
-  if (m < 60) return `${m}m`;
-  return m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
-}
-
 /** How long until a window resets, as short as it gets. */
 export function resetIn(iso: string | null): string {
   if (!iso) return "";

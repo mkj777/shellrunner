@@ -63,6 +63,8 @@ export interface Tab {
   status: string | null;
   busy: boolean;
   waiting: boolean;
+  /** Its task has a question for the user, also after a look at the terminal. */
+  asks?: boolean;
   account: string;
   /** The account it is switching to right now; it takes no input meanwhile. */
   switching?: string | null;
