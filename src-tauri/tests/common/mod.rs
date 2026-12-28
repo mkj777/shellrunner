@@ -351,6 +351,7 @@ impl Host {
         std::fs::write(
             self.bin().join("codex-fake.ps1"),
             r#"$task = [Console]::In.ReadToEnd()
+if ($env:SHELLRUNNER_TEST_LAG) { Start-Sleep -Milliseconds $env:SHELLRUNNER_TEST_LAG }
 $out = $args[$args.IndexOf('-o') + 1]
 if ($task -match 'crash') { Write-Host 'the model is not reachable'; exit 3 }
 $images = Join-Path $env:SHELLRUNNER_HOME '.codex/generated_images'
@@ -377,7 +378,7 @@ function note($file, $line) {
     try { [IO.File]::AppendAllText($file, "$line`r`n"); return } catch { Start-Sleep -Milliseconds 20 }
   }
 }
-# SHELLRUNNER_TEST_LAG makes every stand-in as slow as a busy computer, in milliseconds.
+# SHELLRUNNER_TEST_LAG makes this stand-in as slow as a busy computer, in milliseconds.
 function lag { if ($env:SHELLRUNNER_TEST_LAG) { Start-Sleep -Milliseconds $env:SHELLRUNNER_TEST_LAG } }
 $call = [ordered]@{ kind = $kind; pane = $env:SHELLRUNNER_PANE; home = $env:CODEX_HOME
   cwd = (Get-Location).Path; args = @($rest) }
@@ -503,7 +504,7 @@ function note($file, $line) {
     try { [IO.File]::AppendAllText($file, "$line`r`n"); return } catch { Start-Sleep -Milliseconds 20 }
   }
 }
-# SHELLRUNNER_TEST_LAG makes every stand-in as slow as a busy computer, in milliseconds.
+# SHELLRUNNER_TEST_LAG makes this stand-in as slow as a busy computer, in milliseconds.
 function lag { if ($env:SHELLRUNNER_TEST_LAG) { Start-Sleep -Milliseconds $env:SHELLRUNNER_TEST_LAG } }
 # Stays in the middle of a turn for as long as the test holds it with `Host::hold_turns`.
 function held { while (Test-Path (Join-Path $env:SHELLRUNNER_HOME 'fake-claude-holds')) { Start-Sleep -Milliseconds 50 } }
@@ -594,6 +595,7 @@ if (-not $commands) { [Console]::TreatControlCAsInput = $true }
 while ($true) {
   $line = typed
   if ($null -eq $line) { break }
+  lag
   if ($line -eq '/exit') {
     if ($commands) { break }
     Write-Host 'Unknown command: /exit'

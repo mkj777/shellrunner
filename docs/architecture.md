@@ -753,7 +753,9 @@ expire the build in TestFlight; testers can install the previous one.
   reading is replaced with `put`, and stand-ins append with `note`.
 - `scripts/test-waits.test.mjs`, part of `check.sh`, fails on a sleep, a counted number of tries or a short limit
   in real time in an integration test, and on a new fixed pause in `e2e`. It cannot tell a `let_pass` before the
-  wrong check. With `SHELLRUNNER_TEST_LAG` (milliseconds) every stand-in is as slow as a busy computer:
+  wrong check. With `SHELLRUNNER_TEST_LAG` (milliseconds) the stand-ins are as slow as a busy computer: those of Claude
+  Code and of the Codex and Antigravity terminals wait that long at their start and after each typed line,
+  those of `codex exec` and `gh` at each call:
   `SHELLRUNNER_TEST_LAG=1500 cargo nextest run --test integration --test-threads 3`.
 - `pnpm shots`: takes pictures of the window in a headless browser, see `docs/screenshots.md`. CI runs it as a test of the tool itself.
 - `swift test` in `ios/Kit`: the phone's core against real debug hosts over loopback.
