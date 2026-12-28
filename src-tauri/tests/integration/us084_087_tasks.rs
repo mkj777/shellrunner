@@ -4,7 +4,6 @@ use crate::common::tasks::*;
 use crate::common::*;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 #[tokio::test]
 async fn the_chat_hands_out_a_task_the_list_keeps_it_and_its_agent_works_alone() {
@@ -15,11 +14,12 @@ async fn the_chat_hands_out_a_task_the_list_keeps_it_and_its_agent_works_alone()
         .unwrap();
     expect_text(&mut c, opened["tab"].as_str().unwrap(), "> ").await;
     let known = |r: &Value| r["entries"].to_string().contains("\"app\"");
-    for _ in 0..100 {
+    let end = std::time::Instant::now() + PATIENCE;
+    while std::time::Instant::now() < end {
         if known(&c.request("recent.list", json!({})).await.unwrap()) {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        pause().await;
     }
 
     let listed = h.desktop(&[
@@ -241,12 +241,8 @@ async fn an_agent_hands_in_with_its_pull_request_or_asks() {
     std::fs::write(worktree.join("b.txt"), "b").unwrap();
     git(&worktree, &["add", "."]);
     git(&worktree, &["commit", "-q", "-m", "snooze"]);
-    std::fs::write(
-        h.bin().join("gh-pr.json"),
-        json!([{"number": 7, "url": "https://github.com/o/app/pull/7", "state": "OPEN"}])
-            .to_string(),
-    )
-    .unwrap();
+    let open = json!([{"number": 7, "url": "https://github.com/o/app/pull/7", "state": "OPEN"}]);
+    put(&h.bin().join("gh-pr.json"), &open.to_string());
     let said = finish("Mails can be snoozed.");
     assert!(said.contains("Handed in"), "{said}");
     let t = task_until(&mut c, "Snooze mails", "done", |t| t["state"] == "done").await;
@@ -303,8 +299,15 @@ async fn an_agent_that_ends_without_a_result_is_reminded_once() {
     let tab = handed_out(&h, &mut c, "Look around", &repo).await;
     type_line(&mut c, &tab, "work a").await;
     let reminded = || h.prompt_context().contains("your task is still open");
-    assert!(eventually(20, reminded).await, "{}", h.prompt_context());
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(eventually(reminded).await, "{}", h.prompt_context());
+    let answers = |t: &str| t.matches("GOT: ").count();
+    let end = std::time::Instant::now() + PATIENCE;
+    while answers(&text(&mut c, &tab).await) < 2 {
+        assert!(std::time::Instant::now() < end, "no turn for the reminder");
+        pause().await;
+    }
+    expect_box_after(&mut c, &tab, "GOT: ").await;
+    idle(&mut c, &tab).await;
     type_line(&mut c, &tab, "work b").await;
     let t = task_until(&mut c, "Look around", "needs you", |t| {
         t["state"] == "needs you"
@@ -323,11 +326,13 @@ async fn an_agent_that_ends_without_a_result_is_reminded_once() {
         h.prompt_context()
     );
 
+    let turn = h.hold_turns();
     type_line(&mut c, &tab, "work on").await;
     task_until(&mut c, "Look around", "working again", |t| {
         t["state"] == "working"
     })
     .await;
+    drop(turn);
     task_until(&mut c, "Look around", "needs you again", |t| {
         t["state"] == "needs you"
     })
@@ -379,12 +384,13 @@ async fn a_program_in_a_terminal_types_into_no_terminal() {
     )
     .await;
     let mut answer = String::new();
-    for _ in 0..300 {
+    let end = std::time::Instant::now() + PATIENCE;
+    while std::time::Instant::now() < end {
         answer = std::fs::read_to_string(&out).unwrap_or_default();
         if !answer.is_empty() {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        pause().await;
     }
     assert!(answer.contains("Only shellrunner's window"), "{answer}");
     type_line(&mut c, &target, "'from the window'").await;

@@ -36,7 +36,7 @@ impl Phone {
         let msg = json!({"id": self.next, "method": method, "params": params});
         self.ws.send(Message::text(msg.to_string())).await.ok()?;
         loop {
-            let frame = tokio::time::timeout(Duration::from_secs(10), self.ws.next())
+            let frame = tokio::time::timeout(common::PATIENCE, self.ws.next())
                 .await
                 .ok()??
                 .ok()?;
@@ -58,7 +58,7 @@ impl Phone {
     async fn pushed_chat(&mut self, text: &str) -> Option<Value> {
         let end = std::time::Instant::now() + common::PATIENCE;
         while std::time::Instant::now() < end {
-            let frame = tokio::time::timeout(Duration::from_secs(15), self.ws.next())
+            let frame = tokio::time::timeout(common::PATIENCE, self.ws.next())
                 .await
                 .ok()??
                 .ok()?;
@@ -234,9 +234,9 @@ async fn a_refusal_arrives_even_when_more_is_sent_after_it() {
             .send(Message::text(hello.to_string()))
             .await
             .unwrap();
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        let_pass(Duration::from_millis(100)).await;
         let _ = phone.ws.send(Message::text(more.to_string())).await;
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        let_pass(Duration::from_millis(100)).await;
         let mut answer = phone.ws.next().await;
         while matches!(answer, Some(Ok(Message::Ping(_)))) {
             answer = phone.ws.next().await;
@@ -269,8 +269,11 @@ async fn removing_a_device_cuts_it_off_at_once() {
     c.request("group.remove", json!({"member": id}))
         .await
         .unwrap();
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert!(phone.try_request("state", json!({})).await.is_none());
+    let end = std::time::Instant::now() + common::PATIENCE;
+    while phone.try_request("state", json!({})).await.is_some() {
+        assert!(std::time::Instant::now() < end, "it is still let in");
+        common::pause().await;
+    }
     let me = phone_device();
     let mut back = Phone::open(&address).await;
     let answer = back.log_in(&server_id(&h), &me.id, &me.secret).await;
@@ -378,7 +381,15 @@ async fn a_phone_works_with_terminals_but_never_resizes_them() {
         .request("workspace.create", json!({"cwd": h.work()}))
         .await;
     let tab = made["tab"].as_str().unwrap().to_string();
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    let end = std::time::Instant::now() + common::PATIENCE;
+    loop {
+        let t = phone.request("term.text", json!({"tab": tab})).await;
+        if t["text"].as_str().is_some_and(|t| t.contains("> ")) {
+            break;
+        }
+        assert!(std::time::Instant::now() < end, "no shell: {t}");
+        common::pause().await;
+    }
     phone
         .request(
             "term.send",
@@ -392,7 +403,7 @@ async fn a_phone_works_with_terminals_but_never_resizes_them() {
             break;
         }
         assert!(std::time::Instant::now() < end);
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        pause().await;
     }
     phone.request("term.attach", json!({"tab": tab})).await;
     phone.request("state", json!({})).await;
@@ -481,7 +492,7 @@ async fn a_phone_gets_the_conversation_and_the_questions_on_screen() {
             break;
         }
         assert!(std::time::Instant::now() < end, "{chat}");
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        pause().await;
     }
 }
 

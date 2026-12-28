@@ -40,10 +40,8 @@ async fn a_killed_host_leaves_the_terminals_running() {
         marked_workspace(&h, &mut c).await
     };
     h.kill();
-    assert!(
-        eventually(2, || !alive(pid)).await.eq(&false),
-        "the shell must not end with the host"
-    );
+    let_pass(Duration::from_secs(2)).await;
+    assert!(alive(pid), "the shell must not end with the host");
 
     h.run();
     let mut c = h.connect().await;
@@ -67,10 +65,7 @@ async fn restarting_the_host_keeps_every_terminal() {
             .unwrap();
         (tab, pid, before["host"]["pid"].as_u64().unwrap())
     };
-    assert!(
-        eventually(15, || !alive(old_host)).await,
-        "the old host ends"
-    );
+    assert!(eventually(|| !alive(old_host)).await, "the old host ends");
     assert!(alive(pid), "the shell goes on");
 
     h.run();
@@ -119,7 +114,7 @@ async fn a_screen_redrawn_in_place_survives_a_host_restart_unchanged() {
         let mut c = h.connect().await;
         let (_, tab) = workspace(&h, &mut c).await;
         c.request("term.resize", size(&tab, 100)).await.unwrap();
-        tokio::time::sleep(Duration::from_millis(1000)).await;
+        let_pass(Duration::from_millis(1000)).await;
         type_line(
             &mut c,
             &tab,
@@ -128,17 +123,38 @@ async fn a_screen_redrawn_in_place_survives_a_host_restart_unchanged() {
         .await;
         expect_text(&mut c, &tab, "NEW-FRAME").await;
         c.request("term.resize", size(&tab, 40)).await.unwrap();
-        tokio::time::sleep(Duration::from_millis(1500)).await;
-        let before = text(&mut c, &tab).await;
+        let before = settled(&mut c, &tab).await;
         c.request("host.shutdown", json!({})).await.unwrap();
         (tab, before)
     };
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    h.wait();
     h.run();
     let mut c = h.connect().await;
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    let after = text(&mut c, &tab).await;
+    let end = std::time::Instant::now() + PATIENCE;
+    let mut after = text(&mut c, &tab).await;
+    while after.trim_end() != before.trim_end() && std::time::Instant::now() < end {
+        pause().await;
+        after = text(&mut c, &tab).await;
+    }
     assert_eq!(after.trim_end(), before.trim_end());
+}
+
+/// The text of a terminal once it stands still, as the console draws anew after a change of size.
+async fn settled(c: &mut shellrunner_lib::proto::Client, tab: &str) -> String {
+    let end = std::time::Instant::now() + PATIENCE;
+    let mut last = text(c, tab).await;
+    loop {
+        let_pass(Duration::from_secs(1)).await;
+        let now = text(c, tab).await;
+        if now == last {
+            return now;
+        }
+        assert!(
+            std::time::Instant::now() < end,
+            "never stands still:\n{now}"
+        );
+        last = now;
+    }
 }
 
 #[tokio::test]
@@ -150,7 +166,7 @@ async fn host_shutdown_ends_only_the_host() {
         c.request("host.shutdown", json!({})).await.unwrap();
         marked
     };
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    h.wait();
     assert!(alive(pid), "{tab} keeps running");
     h.run();
     let mut c = h.connect().await;
@@ -168,9 +184,9 @@ async fn quitting_everything_ends_the_terminals_and_both_processes() {
         status["keeper"]["pid"].as_u64().unwrap(),
     );
     let _ = c.request("background.quit", json!({})).await;
-    assert!(eventually(15, || !alive(host)).await, "the host ends");
-    assert!(eventually(15, || !alive(keeper)).await, "the keeper ends");
-    assert!(eventually(15, || !alive(pid)).await, "the shell ends");
+    assert!(eventually(|| !alive(host)).await, "the host ends");
+    assert!(eventually(|| !alive(keeper)).await, "the keeper ends");
+    assert!(eventually(|| !alive(pid)).await, "the shell ends");
 }
 
 #[tokio::test]
@@ -195,7 +211,7 @@ async fn the_command_line_shows_restarts_and_quits() {
     );
 
     h.cli(&["quit"]);
-    assert!(eventually(15, || !alive(pid)).await);
+    assert!(eventually(|| !alive(pid)).await);
 }
 
 #[tokio::test]
@@ -211,8 +227,8 @@ async fn an_idle_host_ends_itself_and_so_does_its_keeper() {
             status["keeper"]["pid"].as_u64().unwrap(),
         )
     };
-    assert!(eventually(20, || !alive(host)).await, "the host ends");
-    assert!(eventually(20, || !alive(keeper)).await, "the keeper ends");
+    assert!(eventually(|| !alive(host)).await, "the host ends");
+    assert!(eventually(|| !alive(keeper)).await, "the keeper ends");
 }
 
 #[tokio::test]
@@ -227,7 +243,7 @@ async fn a_host_with_a_terminal_does_not_end_itself() {
             .as_u64()
             .unwrap()
     };
-    tokio::time::sleep(Duration::from_secs(6)).await;
+    let_pass(Duration::from_secs(6)).await;
     assert!(alive(host), "a terminal keeps the host");
 }
 
@@ -259,7 +275,7 @@ async fn only_the_keeper_is_left_of_the_old_version() {
     let (tab, pid, before) = {
         let mut c = h.connect().await;
         c.request("setup.consent", json!({})).await.unwrap();
-        assert!(eventually(30, || is(&old)).await, "the old helper is there");
+        assert!(eventually(|| is(&old)).await, "the old helper is there");
         let (tab, pid) = marked_workspace(&h, &mut c).await;
         let before = c.request("background.status", json!({})).await.unwrap();
         (tab, pid, before)
@@ -276,7 +292,7 @@ async fn only_the_keeper_is_left_of_the_old_version() {
     assert_eq!(after["keeper"]["pid"], before["keeper"]["pid"]);
     assert_eq!(after["error"], json!(null));
     assert!(
-        eventually(30, || is(EXE.as_ref())).await,
+        eventually(|| is(EXE.as_ref())).await,
         "new agents get the new helper"
     );
     assert_eq!(shell_pid(&mut c, &tab).await, pid, "the same shell");

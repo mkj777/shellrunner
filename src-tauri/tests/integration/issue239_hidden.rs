@@ -125,8 +125,8 @@ fn the_program_keeps_its_output_and_exit_code() {
     assert_eq!(run(&["pwsh"]).status.code(), Some(2));
 }
 
-#[test]
-fn a_window_of_the_program_stays_off_this_desktop() {
+#[tokio::test]
+async fn a_window_of_the_program_stays_off_this_desktop() {
     let folder = Folder::new("window");
     let (shown, close) = (folder.0.join("shown"), folder.0.join("close"));
     let window = format!("shellrunner test window {}", std::process::id());
@@ -145,13 +145,12 @@ fn a_window_of_the_program_stays_off_this_desktop() {
         close.display()
     ));
     let mut helper = hidden(&script_args(&script)).spawn().unwrap();
-    let until = std::time::Instant::now() + PATIENCE;
-    while !shown.exists() {
-        assert!(helper.try_wait().unwrap().is_none(), "the script ended");
-        assert!(std::time::Instant::now() < until, "no window");
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-    let desktop = std::fs::read_to_string(&shown).unwrap();
+    // The file is there before its line is.
+    let noted = || std::fs::read_to_string(&shown).unwrap_or_default();
+    let up = eventually(|| noted().ends_with('\n') || helper.try_wait().unwrap().is_some()).await;
+    assert!(up, "no window");
+    assert!(helper.try_wait().unwrap().is_none(), "the script ended");
+    let desktop = noted();
     assert_ne!(desktop.trim(), own_desktop());
     assert!(!windows_here().contains(&window), "seen on this desktop");
     std::fs::write(&close, "").unwrap();
@@ -165,7 +164,7 @@ async fn nothing_stays_behind_after_the_end_an_abort_or_the_timeout() {
     let script = folder.script(&starts_one_that_stays(&left));
     assert_eq!(run(&script_args(&script)).status.code(), Some(0));
     let left = pid(&left);
-    assert!(eventually(15, || !alive(left)).await, "left behind");
+    assert!(eventually(|| !alive(left)).await, "left behind");
 
     let grandchild = folder.0.join("grandchild");
     let script = folder.script(&format!(
@@ -174,12 +173,12 @@ async fn nothing_stays_behind_after_the_end_an_abort_or_the_timeout() {
     ));
     let mut helper = hidden(&script_args(&script)).spawn().unwrap();
     let written = || std::fs::read_to_string(&grandchild).is_ok_and(|t| !t.trim().is_empty());
-    assert!(eventually(60, written).await, "never started");
+    assert!(eventually(written).await, "never started");
     let grandchild = pid(&grandchild);
     helper.kill().unwrap();
     helper.wait().unwrap();
     assert!(
-        eventually(15, || !alive(grandchild)).await,
+        eventually(|| !alive(grandchild)).await,
         "stayed after the abort"
     );
 

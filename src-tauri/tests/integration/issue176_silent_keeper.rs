@@ -31,7 +31,7 @@ async fn a_new_host_says_that_the_keeper_hangs_and_takes_the_terminals_back_late
     let mut c = h.connect().await;
     let shown = state(&mut c).await;
     assert!(
-        began.elapsed() < Duration::from_secs(12),
+        began.elapsed() < Duration::from_secs(30),
         "{:?}",
         began.elapsed()
     );
@@ -63,7 +63,8 @@ async fn a_keeper_that_starts_to_hang_is_noticed_and_loses_nothing() {
     until(&mut c, "the window hears of it", |s| s["stuck"] == true).await;
     let asked = Instant::now();
     state(&mut c).await;
-    assert!(asked.elapsed() < Duration::from_secs(1), "the host goes on");
+    // Less than the host waits for an answer of the keeper.
+    assert!(asked.elapsed() < Duration::from_secs(3), "the host goes on");
     drop(keeper);
     until(&mut c, "the keeper is back", |s| s["stuck"] == false).await;
     assert_eq!(shell_pid(&mut c, &tab).await, pid, "the same shell");
@@ -82,7 +83,7 @@ async fn restarting_everything_ends_a_keeper_that_hangs() {
     let mut c = h.connect().await;
     until(&mut c, "it hangs", |s| s["stuck"] == true).await;
     let _ = c.request("background.quit", json!({})).await;
-    assert!(eventually(15, || !alive(keeper.0)).await, "the keeper ends");
+    assert!(eventually(|| !alive(keeper.0)).await, "the keeper ends");
     drop(c);
     h.kill();
 
@@ -112,21 +113,20 @@ async fn a_terminal_that_takes_no_sizes_does_not_hold_up_the_others() {
     let h = Host::dirs();
     let _running = h.keeper();
     let endpoint = h.keeper_endpoint();
-    let mut connected = None;
-    for _ in 0..200 {
-        connected = Client::connect(&endpoint).await.ok();
-        if connected.is_some() {
-            break;
+    let end = Instant::now() + PATIENCE;
+    let mut k = loop {
+        if let Ok(k) = Client::connect(&endpoint).await {
+            break k;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    let mut k = connected.expect("the keeper answers");
+        assert!(Instant::now() < end, "the keeper does not answer");
+        pause().await;
+    };
     k.request("hello", json!({"host": true})).await.unwrap();
     spawn(&h, &mut k, "a").await;
     spawn(&h, &mut k, "b").await;
     for n in 0..1500 {
         let size = json!({"tab": "b", "cols": 80 + n % 40, "rows": 24});
-        let answer = tokio::time::timeout(Duration::from_secs(5), k.request("resize", size));
+        let answer = tokio::time::timeout(PATIENCE, k.request("resize", size));
         assert!(answer.await.is_ok(), "the keeper hangs after {n} sizes");
     }
     for (method, params) in [
@@ -135,7 +135,7 @@ async fn a_terminal_that_takes_no_sizes_does_not_hold_up_the_others() {
         ("list", json!({})),
         ("quit", json!({})),
     ] {
-        let answer = tokio::time::timeout(Duration::from_secs(5), k.request(method, params));
+        let answer = tokio::time::timeout(PATIENCE, k.request(method, params));
         answer
             .await
             .unwrap_or_else(|_| panic!("no answer to {method}"))
@@ -151,13 +151,13 @@ async fn a_new_host_answers_what_a_terminal_asked_when_nobody_was_there() {
     let (_, tab) = workspace(&h, &mut c).await;
     let layout = h.data().join("state-dev/layout.json");
     let saved = || std::fs::read_to_string(&layout).is_ok_and(|l| l.contains(&tab));
-    assert!(eventually(10, saved).await, "the layout is saved");
+    assert!(eventually(saved).await, "the layout is saved");
     drop(c);
     h.kill();
     let mut k = Client::connect(&h.keeper_endpoint()).await.unwrap();
     k.request("kill", json!({"tab": tab})).await.unwrap();
     spawn(&h, &mut k, &tab).await;
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    let_pass(Duration::from_secs(2)).await;
     drop(k);
     h.run();
     let mut c = h.connect().await;

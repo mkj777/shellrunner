@@ -2,7 +2,6 @@
 
 use crate::common::*;
 use serde_json::{json, Value};
-use std::time::Duration;
 
 /// Writes what the OpenCode plugin of a terminal writes.
 fn report(h: &Host, tab: &str, pid: u64, session: Option<&str>, status: &str) {
@@ -121,14 +120,17 @@ async fn opencode_resumes_its_session_after_a_restart() {
             s["tabs"][&tab]["agent"] == "opencode"
         })
         .await;
-        tokio::time::sleep(Duration::from_millis(1500)).await;
+        h.saved("its session", |l| {
+            l["tabs"][&tab]["agent"]["session"].is_string()
+        })
+        .await;
         tab
     };
     h.reboot();
     h.run();
     let mut c = h.connect().await;
     c.request("term.attach", json!({"tab": tab})).await.unwrap();
-    let called = eventually(60, || {
+    let called = eventually(|| {
         std::fs::read_to_string(&log)
             .is_ok_and(|l| l.contains("--session ses_d9107e516ffeQxXw4oYR7zoHHq"))
     })
@@ -149,10 +151,10 @@ async fn the_setup_adds_the_plugin_to_opencode_and_removes_it() {
         .await
         .unwrap();
     assert!(
-        eventually(20, || plugin.is_file()).await,
+        eventually(|| plugin.is_file()).await,
         "no plugin\n{}",
         h.log()
     );
     c.request("setup.remove", json!({})).await.unwrap();
-    assert!(eventually(20, || !plugin.exists()).await, "plugin left");
+    assert!(eventually(|| !plugin.exists()).await, "plugin left");
 }

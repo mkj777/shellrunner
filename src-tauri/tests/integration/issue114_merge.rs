@@ -20,7 +20,7 @@ async fn quick() -> (Host, Client, PathBuf) {
 /// Waits until the agents have rested long enough to be closed and GitHub was asked again since,
 /// so that one that is still there stays for another reason.
 async fn settled(h: &Host) {
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    let_pass(Duration::from_secs(3)).await;
     asked(h, 2).await;
 }
 
@@ -28,7 +28,7 @@ async fn settled(h: &Host) {
 fn on_github(h: &Host, state: &str, head: &str) {
     let list = json!([{"number": 7, "url": URL, "state": state, "isDraft": false,
         "headRefOid": head, "isCrossRepository": false}]);
-    std::fs::write(h.bin().join("gh-pr.json"), list.to_string()).unwrap();
+    put(&h.bin().join("gh-pr.json"), &list.to_string());
 }
 
 /// Commits a file in the worktree and returns the commit.
@@ -76,7 +76,7 @@ async fn started(h: &Host, c: &mut Client, by: &str, repo: &Path, name: &str) ->
 
 async fn asleep(h: &Host, by: &str) {
     let sleeps = || h.tool(by, "list_agents", json!({})).contains("\"asleep\"");
-    assert!(eventually(60, sleeps).await, "never asleep");
+    assert!(eventually(sleeps).await, "never asleep");
 }
 
 async fn closed(c: &mut Client, tab: &str) {
@@ -90,7 +90,7 @@ async fn gone(worktree: &Path) {
     let end = Instant::now() + PATIENCE;
     while worktree.exists() {
         assert!(Instant::now() < end, "the worktree stayed");
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        pause().await;
     }
 }
 
@@ -128,7 +128,7 @@ async fn a_handed_in_agent_sleeps_wakes_on_a_message_and_goes_after_the_merge() 
     let (said, error) = from_desktop(&h, "add_note", note);
     assert!(!error, "{said}");
     let told = || h.prompt_context().contains("solve the conflict");
-    assert!(eventually(60, told).await, "{}", h.prompt_context());
+    assert!(eventually(told).await, "{}", h.prompt_context());
     let calls = h.claude_calls();
     let woken = calls.iter().rfind(|c| c["pane"] == tab.as_str()).unwrap();
     assert!(woken["args"].to_string().contains("--resume"), "{woken}");
@@ -250,7 +250,7 @@ async fn only_a_pull_request_of_this_work_closes_an_agent_of_start_agent() {
     let head = work_in(&worktree);
     let old = json!([{"number": 7, "url": URL, "state": "MERGED", "isDraft": false,
         "headRefOid": head, "isCrossRepository": false, "closedAt": "2000-01-01T00:00:00Z"}]);
-    std::fs::write(h.bin().join("gh-pr.json"), old.to_string()).unwrap();
+    put(&h.bin().join("gh-pr.json"), &old.to_string());
     settled(&h).await;
     assert!(state(&mut c).await["tabs"].get(&tab).is_some());
 
@@ -323,9 +323,9 @@ async fn without_an_answer_from_github_nothing_happens_and_nobody_is_told() {
     replace_gh(&h, fails);
     asleep(&h, &mine).await;
     let count = || std::fs::read_to_string(&log).map_or(0, |l| l.lines().count());
-    assert!(eventually(30, || count() > 0).await, "gh was never asked");
+    assert!(eventually(|| count() > 0).await, "gh was never asked");
     let before = count();
-    tokio::time::sleep(Duration::from_secs(6)).await;
+    let_pass(Duration::from_secs(6)).await;
     assert!(count() - before <= 2, "{} questions", count() - before);
     let t = task_until(&mut c, "Snooze", "listed", |_| true).await;
     assert!(
@@ -345,15 +345,17 @@ fn row(s: &Value, tab: &str) -> Value {
 }
 
 /// Opens a sleeping agent, stops a turn in it and types a few keys that it deletes again.
-async fn looked_into(c: &mut Client, tab: &str) {
+async fn looked_into(h: &Host, c: &mut Client, tab: &str) {
     c.request("term.attach", json!({"tab": tab})).await.unwrap();
     idle(c, tab).await;
     expect_box_after(c, tab, "READY").await;
+    let turn = h.hold_turns();
     type_line(c, tab, "interrupted").await;
     until(c, "the turn is stopped", |s| {
         s["tabs"][tab]["status"] == "working"
     })
     .await;
+    drop(turn);
     idle(c, tab).await;
     for key in ["n", "o", "\u{7f}", "\u{7f}"] {
         let input = json!({"tab": tab, "data": key, "user": true});
@@ -367,7 +369,7 @@ async fn an_agent_the_user_looked_into_goes_with_the_merge_also_with_text_in_its
     let (_, mine) = workspace(&h, &mut c).await;
     let (tab, worktree) = handed_in(&h, &mut c, "Snooze", &repo).await;
     asleep(&h, &mine).await;
-    looked_into(&mut c, &tab).await;
+    looked_into(&h, &mut c, &tab).await;
     let text = |data: &str| json!({"tab": tab, "data": data, "user": true});
     c.request("term.input", text("wait")).await.unwrap();
     let head = git(&worktree, &["rev-parse", "HEAD"]);

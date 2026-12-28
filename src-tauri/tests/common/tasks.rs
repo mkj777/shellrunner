@@ -45,8 +45,13 @@ if exist gh-pr.json (type gh-pr.json) else (echo [])
 exit /b 0
 "#;
 
-/// Goes before the stand-in for gh and hands over to the script of `replace_gh`, once there is one.
-const REPLACED: &str = "@if exist \"%~dp0gh-now.cmd\" \"%~dp0gh-now.cmd\" %*\r\n";
+/// Goes before the stand-in for gh: waits for `SHELLRUNNER_TEST_LAG` milliseconds if that is set, and
+/// hands over to the script of `replace_gh`, once there is one.
+const REPLACED: &str = concat!(
+    "@if defined SHELLRUNNER_TEST_LAG pwsh -NoProfile -Command ",
+    "\"Start-Sleep -Milliseconds $env:SHELLRUNNER_TEST_LAG\" <nul\r\n",
+    "@if exist \"%~dp0gh-now.cmd\" \"%~dp0gh-now.cmd\" %*\r\n",
+);
 
 /// Lets another script answer for gh from now on. The host may be asking gh right now, and cmd holds
 /// a script while it reads it, so the stand-in itself cannot be written to.
@@ -119,7 +124,7 @@ pub async fn asked(h: &Host, times: usize) {
     let count = || std::fs::read_to_string(&log).map_or(0, |l| l.lines().count());
     let from = count();
     assert!(
-        eventually(60, || count() >= from + times).await,
+        eventually(|| count() >= from + times).await,
         "GitHub was not asked {times} times\n{}",
         h.log()
     );

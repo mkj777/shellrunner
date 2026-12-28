@@ -73,7 +73,7 @@ async fn the_capture_ends_with_the_window_and_a_second_one_takes_over() {
     event(&mut second, "screens").await;
     drop(second);
     let logged = |text: &str| hosts[1].log().matches(text).count();
-    assert!(eventually(20, || logged("shows its screens no more") == 2).await);
+    assert!(eventually(|| logged("shows its screens no more") == 2).await);
     assert_eq!(logged("shows its screens to another computer"), 2);
 
     let mut third = hosts[0].connect().await;
@@ -133,7 +133,7 @@ async fn no_program_in_a_terminal_gets_the_screens() {
     );
     type_line(&mut ca, &tab, &line).await;
     let read = || std::fs::read_to_string(&out).unwrap_or_default();
-    assert!(eventually(60, || !read().trim().is_empty()).await);
+    assert!(eventually(|| !read().trim().is_empty()).await);
     assert!(read().contains("Only the user opens this"), "{}", read());
     ca.request("screens.watch", watch["params"].clone())
         .await

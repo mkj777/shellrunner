@@ -15,11 +15,12 @@ fn listed(h: &Host, from: &str, id: &str) -> Value {
 }
 
 async fn until_listed(h: &Host, from: &str, id: &str, what: &str, ok: impl Fn(&Value) -> bool) {
-    for _ in 0..60 {
+    let end = std::time::Instant::now() + PATIENCE;
+    while std::time::Instant::now() < end {
         if ok(&listed(h, from, id)) {
             return;
         }
-        tokio::time::sleep(Duration::from_millis(250)).await;
+        pause().await;
     }
     panic!("{what}: {}", listed(h, from, id));
 }
@@ -203,7 +204,7 @@ async fn an_agent_is_closed_only_at_once_when_the_user_said_so() {
     })
     .await;
     let calls = h.claude_calls().len();
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let_pass(Duration::from_millis(1500)).await;
     assert_eq!(listed(&h, &a, &b)["status"], "asleep");
     assert_eq!(h.claude_calls().len(), calls, "the question woke it");
     c.request("term.closeask", json!({"tab": b})).await.unwrap();
@@ -277,7 +278,12 @@ async fn an_opened_agent_stays_with_its_session_over_names_and_restarts() {
         assert!(ws(s, &own)["parent"].is_null() && ws(s, &lead)["parent"].is_null());
     };
     as_expected(&state(&mut c).await);
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    h.saved("the order", |l| {
+        let all = l["workspaces"].as_array().into_iter().flatten();
+        all.map(|w| w["id"].as_str().unwrap_or(""))
+            .eq([&own, &lead, &opened].map(|id| id.as_str()))
+    })
+    .await;
 
     h.kill();
     let file = h.data().join("state-dev").join("layout.json");
@@ -299,26 +305,9 @@ async fn an_opened_agent_stays_with_its_session_over_names_and_restarts() {
     assert!(ws(&s, &opened)["startedBy"].is_string());
 }
 
-fn started_with(h: &Host, before: usize) -> Vec<String> {
-    for _ in 0..80 {
-        let calls = h.claude_calls();
-        if let Some(call) = calls.get(before..).and_then(|c| {
-            c.iter().find(|c| {
-                c["args"][0]
-                    .as_str()
-                    .is_some_and(|a| a.contains("New task"))
-            })
-        }) {
-            return call["args"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|a| a.as_str().unwrap_or("").to_string())
-                .collect();
-        }
-        std::thread::sleep(Duration::from_millis(250));
-    }
-    panic!("no new agent started");
+async fn started_with(h: &Host, before: usize) -> Vec<String> {
+    let call = new_start(h, before).await;
+    serde_json::from_value(call["args"].clone()).unwrap()
 }
 
 #[tokio::test]
@@ -358,7 +347,7 @@ async fn a_lite_agent_gets_only_the_servers_it_needs_and_keeps_them_on_takeover(
     );
     let new: Value = serde_json::from_str(&out).unwrap_or_else(|_| panic!("{out}"));
     let id = new["id"].as_str().unwrap().to_string();
-    let args = started_with(&h, before);
+    let args = started_with(&h, before).await;
     let at = |flag: &str| {
         args.iter()
             .position(|a| a == flag)
@@ -395,12 +384,7 @@ async fn a_lite_agent_gets_only_the_servers_it_needs_and_keeps_them_on_takeover(
     let before = h.claude_calls().len();
     let out = h.tool(&id, "hand_over", json!({"account": "Claude 2"}));
     assert!(out.contains("Handover requested"), "{out}");
-    for _ in 0..80 {
-        if h.claude_calls().len() > before {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
+    assert!(eventually(|| h.claude_calls().len() > before).await);
     let resumed = &h.claude_calls()[before];
     let args: Vec<&str> = resumed["args"]
         .as_array()
@@ -436,7 +420,7 @@ async fn a_lite_agent_gets_only_the_servers_it_needs_and_keeps_them_on_takeover(
         "start_agent",
         json!({"task": "y", "folder": h.work(), "profile": "full"}),
     );
-    let args = started_with(&h, before);
+    let args = started_with(&h, before).await;
     assert!(
         !args.contains(&"--strict-mcp-config".to_string()),
         "{args:?}"

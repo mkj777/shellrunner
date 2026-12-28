@@ -33,7 +33,7 @@ async fn started(h: &Host, before: usize) -> Vec<String> {
     let end = Instant::now() + Duration::from_secs(90);
     while h.claude_calls().len() <= before {
         assert!(Instant::now() < end, "no new start\n{}", h.log());
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        pause().await;
     }
     let args = h.claude_calls()[before]["args"].clone();
     serde_json::from_value(args).unwrap()

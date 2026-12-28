@@ -3,7 +3,6 @@
 use crate::common;
 use crate::common::*;
 use serde_json::json;
-use std::time::Duration;
 
 #[tokio::test]
 async fn a_new_terminal_runs_powershell_in_the_folder() {
@@ -67,7 +66,7 @@ async fn terminals_outlive_the_window_with_their_scrollback() {
         expect_text(&mut c, &tab, "line-80").await;
         tab
     };
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    let_pass(std::time::Duration::from_millis(300)).await;
 
     let mut c = h.connect().await;
     c.request("term.attach", json!({"tab": tab})).await.unwrap();

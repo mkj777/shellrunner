@@ -745,6 +745,18 @@ expire the build in TestFlight; testers can install the previous one.
 
   When a test fails in CI, the artifact `e2e-failure` keeps the logs of the host and keeper of every app for 7 days.
 
+- A test waits for the state it needs, never for a time: `until`, `eventually`, `Host::saved` (before a host
+  ends), `box_free` (before closing a stand-in that was just typed into) and `new_start` in
+  `src-tauri/tests/common`. A state that lasts only a moment, such as a working Claude, is held with
+  `Host::hold_turns` until the test has seen it. `let_pass` stands only before a check that something did not
+  happen, after a wait for what could have caused it (`tasks::asked` for GitHub). A file a stand-in may be
+  reading is replaced with `put`, and stand-ins append with `note`.
+- `scripts/test-waits.test.mjs`, part of `check.sh`, fails on a sleep, a counted number of tries or a short limit
+  in real time in an integration test, and on a new fixed pause in `e2e`. It cannot tell a `let_pass` before the
+  wrong check. With `SHELLRUNNER_TEST_LAG` (milliseconds) the stand-ins are as slow as a busy computer: those of Claude
+  Code and of the Codex and Antigravity terminals wait that long at their start and after each typed line,
+  those of `codex exec` and `gh` at each call:
+  `SHELLRUNNER_TEST_LAG=1500 cargo nextest run --test integration --test-threads 3`.
 - `pnpm shots`: takes pictures of the window in a headless browser, see `docs/screenshots.md`. CI runs it as a test of the tool itself.
 - `swift test` in `ios/Kit`: the phone's core against real debug hosts over loopback.
 - `ios/test.sh`: the iOS app in the simulator against a real debug host. It runs on the Mac, not in CI; CI only builds the app and its UI tests.

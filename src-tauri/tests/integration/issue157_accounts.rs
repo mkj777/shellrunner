@@ -5,6 +5,7 @@ use crate::common::*;
 use serde_json::{json, Value};
 use shellrunner_lib::proto::Client;
 use std::io::{Read, Write};
+use std::time::Duration;
 
 const TWO: [&str; 2] = [".claude", ".claude2"];
 
@@ -42,7 +43,7 @@ fn moved_to(h: &Host, by: &str, agent: &str, account: &str) -> String {
 /// Waits until the agent runs on its new account, and returns its first and its second start.
 async fn moved(h: &Host, c: &mut Client, tab: &str) -> (Value, Value) {
     let there = || starts_of(h, tab).len() > 1;
-    assert!(eventually(60, there).await, "it did not move\n{}", h.log());
+    assert!(eventually(there).await, "it did not move\n{}", h.log());
     until(c, "moved and idle", |s| {
         s["tabs"][tab]["switching"].is_null() && s["tabs"][tab]["status"] == "idle"
     })
@@ -192,7 +193,7 @@ async fn a_full_account_is_refused_and_everybody_stays() {
     assert!(said.contains("no account called \"Claude 9\""), "{said}");
     let said = h.tool(&tab, "hand_over", json!({"account": "Claude 1"}));
     assert!(said.contains("already runs on Claude 1"), "{said}");
-    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    let_pass(Duration::from_secs(4)).await;
     assert_eq!(starts_of(&h, &tab).len(), 1);
 }
 
@@ -214,7 +215,7 @@ async fn a_resting_agent_moves_and_keeps_all_but_its_account() {
         assert!(kept.contains(part), "{part}: {kept}");
     }
     let read = || h.prompt_context().contains("the footer too");
-    assert!(eventually(30, read).await, "the note got lost in the move");
+    assert!(eventually(read).await, "the note got lost in the move");
 }
 
 #[tokio::test]
@@ -253,7 +254,7 @@ async fn a_working_agent_ends_its_turn_before_it_moves() {
             let (said, _) = from_desktop(&h, "control_agent", args);
             assert!(said.contains("once its turn has ended"), "{said}");
         }
-        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+        let_pass(Duration::from_secs(4)).await;
         assert!(!text(&mut c, &tab).await.contains("/exit"), "{status}");
     }
     hook("Stop");
@@ -290,7 +291,7 @@ async fn a_sleeping_agent_stays_asleep_and_wakes_on_the_named_account() {
     })
     .await;
     assert!(s["tabs"][&tab]["status"].is_null(), "{}", s["tabs"][&tab]);
-    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    let_pass(Duration::from_secs(2)).await;
     assert_eq!(starts_of(&h, &tab).len(), 1, "it was not started for that");
 
     c.request("term.attach", json!({"tab": tab, "cols": 120, "rows": 30}))
@@ -339,7 +340,7 @@ async fn a_session_of_the_user_moves_only_after_a_yes() {
         .request("term.switchask", json!({"tab": users, "switch": true}))
         .await;
     assert!(late.is_err(), "nobody asks any more");
-    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    let_pass(Duration::from_secs(3)).await;
     assert_eq!(starts_of(&h, &users).len(), 1);
 
     assert!(ask().contains("was asked"));

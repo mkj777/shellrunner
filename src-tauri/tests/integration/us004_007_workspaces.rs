@@ -2,7 +2,6 @@
 
 use crate::common::*;
 use serde_json::json;
-use std::time::Duration;
 
 #[tokio::test]
 async fn workspaces_are_created_renamed_pinned_and_closed() {
@@ -148,8 +147,10 @@ async fn an_interrupted_agent_no_longer_counts_as_working() {
     let (_, _other) = workspace(&h, &mut c).await;
     type_line(&mut c, &tab, "claude").await;
     expect_text(&mut c, &tab, "FAKE CLAUDE READY").await;
+    let turn = h.hold_turns();
     type_line(&mut c, &tab, "interrupted").await;
     until(&mut c, "working", |s| s["tabs"][&tab]["busy"] == true).await;
+    drop(turn);
     until(&mut c, "stopped", |s| s["tabs"][&tab]["busy"] == false).await;
     c.request("tab.close", json!({"tab": tab})).await.unwrap();
 }
@@ -243,7 +244,11 @@ async fn layout_folders_and_names_are_restored() {
                 .is_some_and(|d| d.ends_with("kept"))
         })
         .await;
-        tokio::time::sleep(Duration::from_millis(800)).await;
+        h.saved("the folder", |l| {
+            let cwd = l["tabs"][&tab]["cwd"].as_str();
+            cwd.is_some_and(|d| d.ends_with("kept"))
+        })
+        .await;
         (id, tab, right)
     };
     h.kill();
@@ -320,13 +325,10 @@ async fn a_waiting_terminal_is_marked_until_it_is_looked_at() {
     .await;
     until(&mut c, "marked", |s| ws(s, &id)["waiting"] == 1).await;
     assert!(
-        c.wait(Duration::from_secs(5), |c| c
-            .events
-            .iter()
-            .any(
-                |e| e["event"] == "notify" && e["data"]["tab"] == tab.as_str()
-            ))
-        .await,
+        c.wait(PATIENCE, |c| c.events.iter().any(|e| e["event"]
+            == "notify"
+            && e["data"]["tab"] == tab.as_str()))
+            .await,
         "the window is asked to notify"
     );
     c.request("focus", json!({"tab": tab})).await.unwrap();

@@ -36,14 +36,14 @@ async fn at_a_limit_the_session_continues_on_the_other_account_with_the_window_c
         let mut c = h.connect().await;
         consent(&mut c).await;
         let (_, tab) = claude_in(&h, &mut c).await;
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        expect_box_after(&mut c, &tab, "FAKE CLAUDE READY").await;
         type_line(&mut c, &tab, "limit").await;
         tab
     };
     let end = std::time::Instant::now() + Duration::from_secs(90);
     while h.claude_calls().len() < 2 {
         assert!(std::time::Instant::now() < end, "no handover\n{}", h.log());
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        pause().await;
     }
     let calls = h.claude_calls();
     let first_session = calls[0]["args"].to_string();
@@ -85,7 +85,8 @@ async fn while_it_switches_accounts_the_terminal_says_so_and_takes_no_input() {
 
 #[tokio::test]
 async fn when_the_new_claude_ends_at_once_the_notice_goes_and_its_error_stays_readable() {
-    let mut h = two_accounts();
+    // Not because the time for a switch is over.
+    let mut h = two_accounts().env("SHELLRUNNER_SWITCHED_SECS", "600");
     h.run();
     let mut c = h.connect().await;
     consent(&mut c).await;
@@ -93,16 +94,10 @@ async fn when_the_new_claude_ends_at_once_the_notice_goes_and_its_error_stays_re
     std::fs::write(h.home().join("fake-claude-fails"), "").unwrap();
     type_line(&mut c, &tab, "limit").await;
     expect_text(&mut c, &tab, "the fake does not start").await;
-    let since = std::time::Instant::now();
     until(&mut c, "the notice goes", |s| {
         s["tabs"][&tab]["switching"].is_null()
     })
     .await;
-    assert!(
-        since.elapsed() < Duration::from_secs(8),
-        "the notice hid the error for {:?}",
-        since.elapsed()
-    );
     assert!(text(&mut c, &tab).await.contains("the fake does not start"));
 }
 
@@ -113,15 +108,18 @@ async fn a_handover_waits_for_unsent_input_and_never_sends_it() {
     let mut c = h.connect().await;
     consent(&mut c).await;
     let (_, tab) = claude_in(&h, &mut c).await;
+    // The switch begins soon after the limit is told, so the draft has to stand there before.
+    let turn = h.hold_turns();
     type_line(&mut c, &tab, "limit").await;
-    expect_text(&mut c, &tab, "LIMIT HIT").await;
     c.request(
         "term.input",
         json!({"tab": tab, "data": "half a thought", "user": true}),
     )
     .await
     .unwrap();
-    tokio::time::sleep(Duration::from_secs(4)).await;
+    drop(turn);
+    expect_text(&mut c, &tab, "LIMIT HIT").await;
+    let_pass(Duration::from_secs(4)).await;
     assert_eq!(h.claude_calls().len(), 1, "waits while the draft is there");
     assert!(!text(&mut c, &tab).await.contains("/exit"));
 }
@@ -231,7 +229,7 @@ async fn the_host_names_the_sender_and_an_agent_cannot_pose_as_another() {
     let end = std::time::Instant::now() + common::PATIENCE;
     while !h.prompt_context().contains("forged-77") {
         assert!(std::time::Instant::now() < end, "never delivered");
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        pause().await;
     }
     let context = h.prompt_context();
     assert!(context.contains(&format!("- from {shell} (")), "{context}");
@@ -269,12 +267,12 @@ fn inbox_socket(name: &str) -> tokio::sync::mpsc::UnboundedReceiver<Value> {
 }
 
 async fn posted(rx: &mut tokio::sync::mpsc::UnboundedReceiver<Value>) -> String {
-    let auth = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+    let auth = tokio::time::timeout(common::PATIENCE, rx.recv())
         .await
         .unwrap()
         .unwrap();
     assert_eq!(auth, json!({"type": "auth", "token": "tok"}));
-    let line = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+    let line = tokio::time::timeout(common::PATIENCE, rx.recv())
         .await
         .unwrap()
         .unwrap();
@@ -340,7 +338,7 @@ async fn a_claude_gets_messages_on_its_inbox_socket_and_typed_only_if_they_never
             .as_bytes(),
         )
         .unwrap();
-    assert!(eventually(5, || waiting() == 0).await, "never settled");
+    assert!(eventually(|| waiting() == 0).await, "never settled");
 
     h.tool(
         &a,
@@ -348,17 +346,17 @@ async fn a_claude_gets_messages_on_its_inbox_socket_and_typed_only_if_they_never
         json!({"to": b, "message": "ping-unseen"}),
     );
     posted(&mut rx).await;
-    tokio::time::sleep(Duration::from_secs(5)).await;
+    let_pass(Duration::from_secs(5)).await;
     assert!(!text(&mut c, &b).await.contains("New message"));
     let end = std::time::Instant::now() + common::PATIENCE;
     while !text(&mut c, &b).await.contains("New message from api") {
         assert!(std::time::Instant::now() < end, "never typed");
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        pause().await;
     }
     let end = std::time::Instant::now() + common::PATIENCE;
     while !h.prompt_context().contains("ping-unseen") {
         assert!(std::time::Instant::now() < end, "never brought by the hook");
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        pause().await;
     }
     let context = h.prompt_context();
     assert!(!context.contains("ping-socket"), "{context}");
@@ -382,7 +380,7 @@ async fn a_message_waits_while_the_user_is_typing() {
     .await
     .unwrap();
     h.tool(&a, "send_message", json!({"to": b, "message": "later"}));
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    let_pass(Duration::from_secs(3)).await;
     assert!(!text(&mut c, &b).await.contains("New message"));
     assert!(h.tool(&b, "read_messages", json!({})).contains("later"));
 }
@@ -417,13 +415,16 @@ async fn everything_comes_back_after_a_restart_and_waits_for_the_user() {
             s["tabs"][&tab]["agent"] == "claude"
         })
         .await;
-        tokio::time::sleep(Duration::from_millis(1500)).await;
+        h.saved("its session", |l| {
+            l["tabs"][&tab]["agent"]["session"].is_string()
+        })
+        .await;
         (tab, session)
     };
     h.reboot();
     h.run();
     let mut c = h.connect().await;
-    tokio::time::sleep(Duration::from_secs(4)).await;
+    let_pass(Duration::from_secs(4)).await;
     assert_eq!(
         h.claude_calls().len(),
         1,
@@ -433,7 +434,7 @@ async fn everything_comes_back_after_a_restart_and_waits_for_the_user() {
     let end = std::time::Instant::now() + Duration::from_secs(60);
     while h.claude_calls().len() < 2 {
         assert!(std::time::Instant::now() < end, "not resumed\n{}", h.log());
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        pause().await;
     }
     let call = h.claude_calls()[1].clone();
     assert_eq!(call["args"], json!(["--resume", session]), "no prompt");
@@ -449,7 +450,10 @@ async fn a_session_that_cannot_be_resumed_leaves_a_shell_and_says_why() {
         let mut c = h.connect().await;
         consent(&mut c).await;
         let (_, tab) = claude_in(&h, &mut c).await;
-        tokio::time::sleep(Duration::from_millis(1500)).await;
+        h.saved("its session", |l| {
+            l["tabs"][&tab]["agent"]["session"].is_string()
+        })
+        .await;
         tab
     };
     h.reboot();
@@ -470,10 +474,14 @@ async fn a_session_without_a_conversation_does_not_replace_the_last_one() {
         let mut c = h.connect().await;
         consent(&mut c).await;
         let (_, tab) = claude_in(&h, &mut c).await;
-        tokio::time::sleep(Duration::from_millis(1500)).await;
+        h.saved("its session", |l| {
+            l["tabs"][&tab]["agent"]["session"].is_string()
+        })
+        .await;
         type_line(&mut c, &tab, "picker").await;
         expect_text(&mut c, &tab, "PICKER OPEN").await;
-        tokio::time::sleep(Duration::from_millis(1500)).await;
+        // Time in which the empty session of the picker could be saved over the last one.
+        let_pass(Duration::from_millis(1500)).await;
         tab
     };
     let first = first_session(&h);
@@ -495,7 +503,10 @@ async fn a_claude_that_never_had_a_conversation_starts_anew() {
         let mut c = h.connect().await;
         consent(&mut c).await;
         let (_, tab) = claude_in(&h, &mut c).await;
-        tokio::time::sleep(Duration::from_millis(1500)).await;
+        h.saved("its session", |l| {
+            l["tabs"][&tab]["agent"]["session"].is_string()
+        })
+        .await;
         tab
     };
     h.reboot();
@@ -540,14 +551,17 @@ async fn an_agent_the_user_ended_is_not_resumed() {
         let (_, tab) = claude_in(&h, &mut c).await;
         type_line(&mut c, &tab, "/exit").await;
         until(&mut c, "ended", |s| s["tabs"][&tab]["agent"].is_null()).await;
-        tokio::time::sleep(Duration::from_secs(5)).await;
+        h.saved("that it ended", |l| {
+            l["tabs"][&tab].is_object() && l["tabs"][&tab]["agent"].is_null()
+        })
+        .await;
         tab
     };
     h.reboot();
     h.run();
     let mut c = h.connect().await;
     expect_text(&mut c, &tab, "> ").await;
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    let_pass(Duration::from_secs(3)).await;
     assert_eq!(h.claude_calls().len(), 1);
 }
 
@@ -565,12 +579,13 @@ async fn claude_gives_codex_a_task_and_is_told_when_it_ends() {
         "params": {"name": "codex_start", "arguments": {"task": "draw a cat", "folder": folder}}});
     writeln!(server.stdin.as_mut().unwrap(), "{call}").unwrap();
     let mut told = String::new();
-    for _ in 0..150 {
+    let end = std::time::Instant::now() + common::PATIENCE;
+    while std::time::Instant::now() < end {
         told = h.tool(&tab, "read_messages", json!({}));
         if told.contains("is done") {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        pause().await;
     }
     let text = told[told.find("Codex job").expect(&told)..].to_string();
     let _ = server.kill();
@@ -616,10 +631,10 @@ async fn keys_that_leave_no_text_do_not_hold_a_message_back() {
             .await
             .unwrap();
     }
-    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let_pass(Duration::from_millis(1200)).await;
     h.tool(&a, "send_message", json!({"to": b, "message": "now"}));
     tokio::time::timeout(
-        Duration::from_secs(5),
+        Duration::from_secs(10),
         expect_text(&mut c, &b, "New message from"),
     )
     .await
@@ -637,9 +652,11 @@ async fn a_message_to_a_busy_agent_starts_it_once_it_is_idle() {
     let (_, a) = claude_in(&h, &mut c).await;
     let (_, b) = claude_in(&h, &mut c).await;
     until(&mut c, "idle", |s| s["tabs"][&b]["status"] == "idle").await;
+    let turn = h.hold_turns();
     type_line(&mut c, &b, "work on it").await;
     until(&mut c, "busy", |s| s["tabs"][&b]["status"] == "working").await;
     h.tool(&a, "send_message", json!({"to": b, "message": "then this"}));
+    drop(turn);
     until(&mut c, "idle again", |s| s["tabs"][&b]["status"] == "idle").await;
     assert!(h
         .tool(&b, "read_messages", json!({}))
@@ -697,12 +714,13 @@ async fn an_agent_starts_another_one_with_a_task() {
         (context.contains("build") && context.contains("please")).then_some(context)
     };
     let mut context = None;
-    for _ in 0..200 {
+    let end = std::time::Instant::now() + common::PATIENCE;
+    while std::time::Instant::now() < end {
         context = seen(&h);
         if context.is_some() {
             break;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        pause().await;
     }
     assert!(context.is_some(), "the task never reached the new agent");
 }
@@ -747,7 +765,7 @@ async fn a_message_is_never_typed_into_an_open_menu() {
     type_line(&mut c, &b, "menu").await;
     expect_text(&mut c, &b, "Select model").await;
     h.tool(&a, "send_message", json!({"to": b, "message": "later"}));
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    let_pass(Duration::from_secs(3)).await;
     let shown = c.request("term.text", json!({"tab": b})).await.unwrap();
     assert!(!shown.to_string().contains("New message"), "{shown}");
     type_line(&mut c, &b, "").await;
@@ -863,7 +881,12 @@ async fn a_message_wakes_a_sleeping_agent_and_is_delivered_once_it_is_up() {
         let (_, a) = claude_in(&h, &mut c).await;
         let (_, b) = claude_in(&h, &mut c).await;
         until(&mut c, "idle", |s| s["tabs"][&b]["status"] == "idle").await;
-        tokio::time::sleep(Duration::from_millis(1500)).await;
+        h.saved("both sessions", |l| {
+            [&a, &b]
+                .iter()
+                .all(|t| l["tabs"][t.as_str()]["agent"]["session"].is_string())
+        })
+        .await;
         (a, b)
     };
     h.reboot();
@@ -880,10 +903,10 @@ async fn a_message_wakes_a_sleeping_agent_and_is_delivered_once_it_is_up() {
     let end = std::time::Instant::now() + Duration::from_secs(60);
     while h.claude_calls().len() <= calls {
         assert!(std::time::Instant::now() < end, "not woken\n{}", h.log());
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        pause().await;
     }
     let inbox = h.data().join("bus-dev").join("inbox").join(&b);
-    let delivered = eventually(60, || {
+    let delivered = eventually(|| {
         std::fs::read_dir(&inbox)
             .map(|d| {
                 d.flatten()
@@ -893,7 +916,7 @@ async fn a_message_wakes_a_sleeping_agent_and_is_delivered_once_it_is_up() {
     })
     .await;
     assert!(delivered, "the message was not picked up\n{}", h.log());
-    let turn = eventually(60, || h.prompt_context().contains("wake-up-7")).await;
+    let turn = eventually(|| h.prompt_context().contains("wake-up-7")).await;
     assert!(turn, "no turn began for the message\n{}", h.log());
     let at_start = std::fs::read_to_string(h.context_log_path()).unwrap_or_default();
     assert!(!at_start.contains("wake-up-7"), "{at_start}");

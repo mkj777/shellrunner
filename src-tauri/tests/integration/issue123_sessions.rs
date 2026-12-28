@@ -54,7 +54,8 @@ async fn task_agents_stand_under_who_started_them_also_after_a_restart() {
         assert!(s.get("tasks").is_none());
     };
     as_expected(&state(&mut c).await);
-    tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+    let shown = order(&state(&mut c).await).join(" ");
+    h.saved("the order", |l| order(l).join(" ") == shown).await;
     h.kill();
     h.run();
     let mut c = h.connect().await;
@@ -86,11 +87,13 @@ async fn a_question_shows_in_the_row_until_it_is_answered_in_the_terminal() {
     c.request("focus", json!({"tab": tab})).await.unwrap();
     idle(&mut c, &tab).await;
 
+    let turn = h.hold_turns();
     type_line(&mut c, &tab, "work 1").await;
     let t = task_until(&mut c, "Which inbox", "working", |t| {
         t["state"] == "working"
     })
     .await;
     assert!(t["question"].is_null(), "{t}");
+    drop(turn);
     until(&mut c, "the row rests", |s| !waits(s)).await;
 }

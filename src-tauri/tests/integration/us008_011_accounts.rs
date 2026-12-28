@@ -216,7 +216,7 @@ async fn limits_show_without_setup_and_requests_stay_in_budget() {
             .await
             .unwrap();
     }
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let_pass(Duration::from_millis(500)).await;
     assert_eq!(count(), after_start, "at most once a minute per account");
     assert!(seen.lock().unwrap()[0].contains("Bearer "));
 }
@@ -255,7 +255,7 @@ async fn nothing_changes_in_account_folders_before_the_user_agrees() {
     let setup = c.request("setup.status", json!({})).await.unwrap();
     assert_eq!(setup["consented"], false);
     assert!(setup["changes"].as_array().unwrap().len() >= 2);
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let_pass(Duration::from_millis(500)).await;
     assert!(!dir.join("settings.json").exists());
     assert!(h.home().join(".claude2/projects/p/s.jsonl").is_file());
     assert!(!h
@@ -372,7 +372,7 @@ async fn eventually(what: &str, mut done: impl FnMut() -> bool) {
     let end = std::time::Instant::now() + common::PATIENCE;
     while !done() {
         assert!(std::time::Instant::now() < end, "{what}");
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        pause().await;
     }
 }
 

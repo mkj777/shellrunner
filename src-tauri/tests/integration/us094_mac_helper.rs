@@ -126,7 +126,7 @@ async fn task_until(c: &mut Client, title: &str, what: &str, ok: impl Fn(&Value)
             std::time::Instant::now() < end,
             "never happened: {what}\n{all:#?}"
         );
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        pause().await;
     }
 }
 
@@ -275,13 +275,13 @@ async fn a_task_agent_has_one_helper_on_another_computer_whose_result_wakes_it_o
         "{twice}"
     );
 
-    let woke = eventually(30, || {
+    let woke = eventually(|| {
         ha.tool(&tab, "read_messages", json!({}))
             .contains("It builds on macOS.")
     })
     .await;
     assert!(woke, "the agent was never woken");
-    tokio::time::sleep(Duration::from_secs(7)).await;
+    let_pass(Duration::from_secs(7)).await;
     let more = ha.tool(&tab, "read_messages", json!({}));
     assert!(more.contains("No new messages"), "{more}");
 

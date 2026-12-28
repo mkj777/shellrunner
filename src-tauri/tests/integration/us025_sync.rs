@@ -78,12 +78,12 @@ async fn sync(c: &mut Client) {
 
 /// Long enough for the host's own sync to have run, if it were on.
 async fn sync_ticks() {
-    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let_pass(Duration::from_millis(2500)).await;
 }
 
 /// Past the resolution of file times.
 async fn later() {
-    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let_pass(Duration::from_millis(1100)).await;
 }
 
 /// Whether any file below `dir` has exactly this content.
@@ -107,7 +107,7 @@ async fn nothing_is_copied_until_automatic_sync_is_switched_on() {
     let mut b = hb.connect().await;
     join(&mut b, &mut a).await;
     until(&mut a, "online", |s| s["peers"][0]["online"] == true).await;
-    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    let_pass(Duration::from_secs(1)).await;
     assert_eq!(read(&hb, ".claude/CLAUDE.md"), "", "off by default");
     b.request("sync.auto", json!({"on": true})).await.unwrap();
     sync(&mut b).await;

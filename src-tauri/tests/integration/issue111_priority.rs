@@ -27,10 +27,7 @@ async fn terminal(h: &Host, c: &mut Client, name: &str) -> (u64, u64) {
         format!("/bin/sh -c 'sleep 120 & echo $! > {name}.tmp; mv {name}.tmp {name}.pid; wait'");
     type_line(c, &tab, &line).await;
     let file = h.work().join(format!("{name}.pid"));
-    assert!(
-        eventually(60, || file.exists()).await,
-        "{name} did not start"
-    );
+    assert!(eventually(|| file.exists()).await, "{name} did not start");
     let child = std::fs::read_to_string(file)
         .unwrap()
         .trim()
@@ -42,7 +39,7 @@ async fn terminal(h: &Host, c: &mut Client, name: &str) -> (u64, u64) {
 async fn lowered(own: i32, pids: &[u64]) {
     let all = || pids.iter().all(|pid| nice(*pid) == own.max(10));
     assert!(
-        eventually(20, all).await,
+        eventually(all).await,
         "the test has {own}, shell and child have {:?}",
         pids.iter().map(|pid| nice(*pid)).collect::<Vec<_>>()
     );
@@ -84,7 +81,7 @@ async fn no_terminal_is_missed() {
             .await
             .unwrap();
         let shell = shell_pid(&mut c, made["tab"].as_str().unwrap()).await;
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        let_pass(std::time::Duration::from_millis(300)).await;
         lowered(own, &[shell]).await;
     }
 }

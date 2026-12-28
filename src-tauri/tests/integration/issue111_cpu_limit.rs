@@ -38,7 +38,7 @@ async fn expect(what: &str, pid: u64, mask: usize, priority: u32) {
         own == mask && class == priority
     };
     assert!(
-        eventually(20, as_wanted).await,
+        eventually(as_wanted).await,
         "{what}: wanted {mask:#x} and {priority:#x}, got {:#x?}",
         read(pid)
     );
@@ -62,10 +62,7 @@ async fn started(h: &Host, c: &mut Client, tab: &str, name: &str, through: &str)
 
 async fn written(h: &Host, name: &str) -> u64 {
     let file = h.work().join(format!("{name}.pid"));
-    assert!(
-        eventually(60, || file.exists()).await,
-        "{name} did not start"
-    );
+    assert!(eventually(|| file.exists()).await, "{name} did not start");
     std::fs::read_to_string(file)
         .unwrap()
         .trim()

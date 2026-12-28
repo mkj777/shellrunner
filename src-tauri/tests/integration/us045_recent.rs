@@ -4,7 +4,7 @@ use crate::common;
 use crate::common::*;
 use serde_json::{json, Value};
 use shellrunner_lib::proto::Client;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 async fn recent(c: &mut Client) -> Vec<Value> {
     c.request("recent.list", json!({})).await.unwrap()["entries"]
@@ -23,7 +23,7 @@ async fn listed(c: &mut Client, names: &[&str]) -> Vec<Value> {
             return entries;
         }
         assert!(Instant::now() < end, "{names:?} never listed: {entries:#?}");
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        pause().await;
     }
 }
 

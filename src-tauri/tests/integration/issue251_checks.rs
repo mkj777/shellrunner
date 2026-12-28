@@ -11,7 +11,7 @@ const URL: &str = "https://github.com/o/app/pull/7";
 fn on_github(h: &Host, draft: bool, head: &str, conclusion: &str) {
     let pr = json!({"number": 7, "url": URL, "state": "OPEN", "isDraft": draft,
         "headRefOid": head, "isCrossRepository": false});
-    std::fs::write(h.bin().join("gh-pr.json"), json!([pr]).to_string()).unwrap();
+    put(&h.bin().join("gh-pr.json"), &json!([pr]).to_string());
     let check = json!({"__typename": "CheckRun", "name": "test", "status": "COMPLETED",
         "conclusion": conclusion, "startedAt": "1",
         "detailsUrl": "https://github.com/o/app/actions/runs/1/job/22",
@@ -22,7 +22,7 @@ fn on_github(h: &Host, draft: bool, head: &str, conclusion: &str) {
         "earlier": {"nodes": []}});
     let answer = json!({"data": {"r0": {"defaultBranchRef": {"name": "main"},
         "b0": {"nodes": [pr]}, "o0": {"nodes": [open]}}}});
-    std::fs::write(h.bin().join("gh-graphql.json"), answer.to_string()).unwrap();
+    put(&h.bin().join("gh-graphql.json"), &answer.to_string());
 }
 
 fn told(h: &Host, head: &str) -> usize {
@@ -47,11 +47,12 @@ async fn a_sleeping_agent_is_told_once_of_a_red_check_of_its_ready_pull_request(
         h.tool(&mine, "list_agents", json!({}))
             .contains("\"asleep\"")
     };
-    assert!(eventually(60, sleeps).await, "never asleep");
+    assert!(eventually(sleeps).await, "never asleep");
 
     for (draft, head, conclusion) in [(false, "bbb", "SUCCESS"), (false, "ccc", "CANCELLED")] {
         on_github(&h, draft, head, conclusion);
-        tokio::time::sleep(Duration::from_secs(5)).await;
+        asked(&h, 2).await;
+        let_pass(Duration::from_secs(3)).await;
     }
     assert!(
         !h.prompt_context().contains("needs you"),
@@ -61,7 +62,7 @@ async fn a_sleeping_agent_is_told_once_of_a_red_check_of_its_ready_pull_request(
 
     on_github(&h, false, "ddd", "FAILURE");
     assert!(
-        eventually(60, || told(&h, "ddd") == 1).await,
+        eventually(|| told(&h, "ddd") == 1).await,
         "{}",
         h.prompt_context()
     );
@@ -76,7 +77,8 @@ async fn a_sleeping_agent_is_told_once_of_a_red_check_of_its_ready_pull_request(
     h.reboot();
     h.run();
     let mut c = h.connect().await;
-    tokio::time::sleep(Duration::from_secs(8)).await;
+    asked(&h, 2).await;
+    let_pass(Duration::from_secs(3)).await;
     assert_eq!(told(&h, "ddd"), 1);
     let answers = state(&mut c).await["workspaces"].to_string();
     assert!(
