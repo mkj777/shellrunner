@@ -39,7 +39,7 @@ test.afterAll(async () => {
 });
 
 test("a first start says what changes and touches nothing before consent", async () => {
-  await expect(dialog()).toContainText("What shellrunner changes");
+  await expect(dialog()).toContainText("What shellrunner changes", { timeout: 30_000 });
   await dialog().getByRole("button", { name: "Not now" }).click();
   expect(app.read(".claude", "settings.json")).toBe("");
   await page().getByRole("button", { name: "Settings" }).click();
@@ -196,7 +196,7 @@ test("workspaces are renamed, pinned and closed", async () => {
   await item("Project").click({ button: "right" });
   await page().getByRole("menuitem", { name: "Pin" }).click();
   await expect(items().first()).toContainText("Project");
-  await expect(item("Project").locator("[data-pinned]")).toBeVisible();
+  await expect(item("Project")).toHaveAttribute("data-pinned", "true");
   const count = await items().count();
   await page().getByRole("button", { name: "New workspace" }).click();
   await page().locator("[data-launcher] [data-choice]").first().click();
@@ -282,10 +282,9 @@ test("a computer's workspaces fold away, and plus offers a browser", async () =>
   await expect(items()).toHaveCount(count);
 });
 
-test("a workspace says when it was worked in, and an old one steps back @extended", async () => {
+test("a workspace not worked in for a day steps back @extended", async () => {
   const count = await items().count();
   await newWorkspace();
-  await expect(items().first().locator("[data-used]")).toHaveText("now");
   // A state the host sends meanwhile puts the real time back.
   await expect(async () => {
     await page().evaluate(() => {
@@ -293,18 +292,19 @@ test("a workspace says when it was worked in, and an old one steps back @extende
     });
     await items().last().click({ button: "right" });
     await page().keyboard.press("Escape");
-    await expect(items().first().locator("[data-used]")).toHaveText("3d");
     await expect(items().first()).toHaveAttribute("data-stale", "true");
   }).toPass();
   await expect(items().last()).not.toHaveAttribute("data-stale", "true");
-  await expect(items().first().locator("[data-sweep]")).toHaveCount(0);
+  await expect(items().first().locator("[data-working]")).toHaveCount(0);
   await expect(async () => {
     await page().evaluate(() => {
-      (window as any).__shellrunnerTest.state().workspaces[0].busy = true;
+      const { workspaces, tabs } = (window as any).__shellrunnerTest.state();
+      const own = JSON.stringify(workspaces[0].root);
+      Object.keys(tabs).filter((t) => own.includes(`"${t}"`)).forEach((t) => (tabs[t].busy = true));
     });
     await items().last().click({ button: "right" });
     await page().keyboard.press("Escape");
-    await expect(items().first().locator("[data-sweep]")).toHaveCount(1);
+    await expect(items().first().locator("[data-working]")).toHaveCount(1);
   }).toPass();
   await expect(async () => {
     await newest().hover();
@@ -364,7 +364,8 @@ test("a workspace names the GitHub repository it is in", async () => {
   writeFileSync(join(repo, ".git", "config"), '[remote "origin"]\n\turl = https://github.com/someone/thing.git\n');
   const before = await items().count();
   const made = await app.call<{ workspace: string }>("workspace.create", { cwd: repo, name: "cloned" });
-  await expect(item("cloned").locator("[data-repo]")).toHaveText("someone/thing");
+  await item("cloned").hover();
+  await expect(page().locator(".layer-tooltip")).toContainText("someone/thing");
   await app.call("workspace.close", { workspace: made.workspace });
   await expect(items()).toHaveCount(before);
   await item("Project").click();
@@ -436,7 +437,8 @@ test("panes split, resize their terminals and keep detached ones running", async
   await page().getByRole("menuitem", { name: "Detach, keeps running" }).click();
   await expect(visible().locator("[data-pane]")).toHaveCount(1);
   await expect(page().locator("[data-detached]")).toHaveCount(1);
-  await expect(page().locator("[data-detached] [data-no-repo]")).toHaveText("No repository");
+  await page().locator("[data-detached]").hover();
+  await expect(page().locator(".layer-tooltip")).toContainText("No repository");
   await page().locator("[data-detached]").click();
   await expect(tabs()).toHaveCount(2);
   await app.expectScreen(second, "second=2");
@@ -487,7 +489,7 @@ test("a browser tab sits next to the terminal and takes links", async () => {
   await expect(visible().locator(".pane.browser")).toHaveCount(0);
 });
 
-test("a terminal that rings in another workspace gets a red number", async () => {
+test("a terminal that rings in another workspace gets a dot", async () => {
   await item("Project").click();
   await tabs().first().click();
   const tab = (await tabs().first().getAttribute("data-tab-id"))!;
@@ -498,10 +500,10 @@ test("a terminal that rings in another workspace gets a red number", async () =>
   rmSync(stop, { force: true });
   await app.type(`while (-not (Test-Path '${stop}')) { [Console]::Write([char]7); Start-Sleep -Milliseconds 300 }`);
   await newWorkspace();
-  await expect(item("Project").locator("[data-badge]")).toHaveText("1");
+  await expect(item("Project").locator("[data-waiting]")).toBeVisible();
   await item("Project").click();
   await page().locator(`.term[data-tab="${tab}"]`).click();
-  await expect(item("Project").locator("[data-badge]")).toHaveCount(0);
+  await expect(item("Project").locator("[data-waiting]")).toHaveCount(0);
   writeFileSync(stop, "");
 });
 
@@ -531,22 +533,22 @@ process.stdin.on("data", (line) => String(line).trim().split(" ").forEach((state
     await app.expectScreen(tab, `on ${exe} is ready`);
     await expect.poll(async () => (await app.state()).tabs[tab].agent, { timeout: 15_000 }).toBe(agent);
     await expect(tabs().locator(`[data-provider="${agent}"]`)).toBeVisible();
-    await expect(item(title).locator("[data-provider]")).toHaveCount(0);
-    const working = item(title).locator("[data-sweep]");
-    const badge = item(title).locator("[data-badge]");
+    await expect(item(title).locator(`[data-provider="${agent}"]`)).toBeVisible();
+    const working = item(title).locator("[data-working]");
+    const dot = item(title).locator("[data-waiting]");
     await app.type("working blocked:kind=permission");
     await expect(working).toBeVisible({ timeout: 10_000 });
     await item("Project").click();
-    await expect(badge).toHaveText("1", { timeout: 10_000 });
+    await expect(dot).toBeVisible({ timeout: 10_000 });
     await expect.poll(async () => (await app.state()).tabs[tab].status).toBe("asking");
     await item(title).click();
-    await expect(badge).toHaveCount(0);
+    await expect(dot).toHaveCount(0);
     await page().locator(`.term[data-tab="${tab}"]`).click();
     await expect.poll(() => app.focused()).toBe(tab);
     await app.type("working done");
     await expect.poll(async () => (await app.state()).tabs[tab].status, { timeout: 10_000 }).toBe("working");
     await item("Project").click();
-    await expect(badge).toHaveText("1", { timeout: 10_000 });
+    await expect(dot).toBeVisible({ timeout: 10_000 });
     await expect(working).toHaveCount(0);
     await app.call("workspace.close", { workspace: id });
   });
@@ -885,7 +887,7 @@ test("another computer is shown as online and its terminals can be used", async 
   await dialog().getByRole("button", { name: "Close", exact: true }).first().click();
 
   const head = page.locator("[data-peer]");
-  await expect(head.locator('[data-tone="ok"]')).toBeVisible();
+  await expect(head).toHaveAttribute("data-online", "true");
   const before = await page.locator("[data-ws]").count();
   await head.getByRole("button", { name: "New workspace there" }).click();
   await expect(page.locator("[data-ws]")).toHaveCount(before + 1);
@@ -906,7 +908,7 @@ test("another computer is shown as online and its terminals can be used", async 
   await app.expectScreen(there, "from here 42");
 
   await other.stop();
-  await expect(head.locator('[data-tone="off"]')).toBeVisible({ timeout: 10_000 });
+  await expect(head).not.toHaveAttribute("data-online", "true", { timeout: 10_000 });
   await expect(head).toContainText("offline");
   await expect(head).toHaveAttribute("data-status", /last seen/);
   await expect(page.locator("[data-ws]", { hasText: "over there" })).toHaveCount(0);

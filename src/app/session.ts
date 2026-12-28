@@ -19,6 +19,7 @@ const SKIPPED = "shellrunner.setup.skipped";
 export interface Terminals {
   output: (tab: string, data: Uint8Array) => void;
   resize: (tab: string, cols: number, rows: number) => void;
+  navigate: (tab: string, url: string) => void;
   reset: () => void;
   /** Drops what is shown of tabs that are gone. */
   prune: () => void;
@@ -55,6 +56,8 @@ function onEvent(name: string, data: any) {
     changedSoon();
   } else if (name === "resized") {
     terminals.resize(data.tab, data.cols, data.rows);
+  } else if (name === "navigate") {
+    if (data.url) terminals.navigate(data.tab, data.url);
   } else if (name === "paired") {
     if (app.dialog?.kind === "pair") openDialog({ ...app.dialog, connected: data.name });
   } else if (name === "linked") {

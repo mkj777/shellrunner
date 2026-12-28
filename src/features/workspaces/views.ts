@@ -99,6 +99,14 @@ export function disposeViews() {
   browserUrls.clear();
 }
 
+/** Takes a browser to a link at once: in the state alone, a late report of the page before would overwrite it. */
+export function navigateView(tab: string, url: string) {
+  const view = views.get(tab);
+  if (view?.kind !== "browser") return;
+  browserUrls.set(tab, url);
+  view.navigate(url);
+}
+
 export function resizeView(tab: string, cols: number, rows: number) {
   const view = views.get(tab);
   if (view?.kind === "term") view.follow(cols, rows);

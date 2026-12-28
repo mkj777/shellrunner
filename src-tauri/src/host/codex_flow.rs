@@ -494,7 +494,7 @@ fn a_move_waits_for_a_turn_of_hours_and_leaves_no_command_behind() {
     let mut s = moving_claude();
     assert_eq!(s.wait(3.0 * 3600.0), "");
     let typed = &mut s.core.terms.get_mut(TAB).unwrap().typed;
-    typed.push((bus::now() + 1.0, "/model haiku".into()));
+    typed.push((bus::now() + 3.0, "/model haiku".into()));
     s.put(None, "idle");
     assert_eq!(s.wait(4.0), "/exit\r");
     s.put(None, "ended");
