@@ -780,11 +780,11 @@ impl Core {
                 match existing {
                     Some(id) => {
                         if let Some(t) = self.layout.tabs.get_mut(&id) {
-                            t.url = url;
+                            t.url = url.clone();
                             t.title.clear();
                         }
                         self.layout.select(&id)?;
-                        self.event("navigate", json!({"tab": id}));
+                        self.event("navigate", json!({"tab": id, "url": url}));
                         self.changed();
                         Ok(json!({"tab": id}))
                     }
