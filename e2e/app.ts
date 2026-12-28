@@ -1,10 +1,10 @@
 import { chromium, expect, type Browser, type Page } from "@playwright/test";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { connect, type Socket } from "node:net";
 import { constants, setPriority, tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
 
 export const EXE = resolve("src-tauri/target/debug/shellrunner.exe");
 const PORT = 9333;
@@ -207,7 +207,7 @@ export class App {
     await expect.poll(() => this.find() !== undefined, { timeout: 30_000, message: "waiting for the app page" }).toBe(true);
     this.page = this.find()!;
     await this.page
-      .waitForFunction(() => !!(window as any).__shellrunnerTest?.state())
+      .waitForFunction(() => !!(window as any).__shellrunnerTest?.state(), undefined, { timeout: 30_000 })
       .catch((e) => {
         throw new Error(`${e.message}\n${this.logs()}`);
       });
@@ -233,11 +233,24 @@ export class App {
     return page;
   }
 
+  private logFiles(names: string[]): string[] {
+    const folders = readdirSync(join(this.root, "data")).filter((name) => name.startsWith("logs"));
+    return folders.flatMap((folder) => names.map((name) => join(this.root, "data", folder, name))).filter(existsSync);
+  }
+
   /** The end of what host and keeper noted, to explain a failure. */
   private logs(): string {
-    const folder = readdirSync(join(this.root, "data")).filter((name) => name.startsWith("logs"));
-    const files = folder.flatMap((name) => ["host.log", "keeper.log"].map((file) => join(this.root, "data", name, file)));
-    return files.filter(existsSync).map((file) => `${file}\n${readFileSync(file, "utf8").split("\n").slice(-25).join("\n")}`).join("\n");
+    return this.logFiles(["host.log", "keeper.log"]).map((file) => `${file}\n${readFileSync(file, "utf8").split("\n").slice(-25).join("\n")}`).join("\n");
+  }
+
+  /** Puts the logs where the CI picks them up when a test failed. */
+  private keepLogs() {
+    if (!process.env.CI) return;
+    for (const file of this.logFiles(["host.1.log", "host.log", "keeper.1.log", "keeper.log"])) {
+      const folder = resolve("test-results", "logs", basename(this.root), basename(dirname(file)));
+      mkdirSync(folder, { recursive: true });
+      copyFileSync(file, join(folder, basename(file)));
+    }
   }
 
   private find(): Page | undefined {
@@ -319,6 +332,7 @@ if ($h -eq [IntPtr]::Zero) { exit 1 }
   }
 
   async shutdown() {
+    this.keepLogs();
     await this.call("background.quit").catch(() => {});
     await this.closeWindow();
     this.server?.close();
