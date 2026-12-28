@@ -87,11 +87,13 @@ async fn a_question_shows_in_the_row_until_it_is_answered_in_the_terminal() {
     c.request("focus", json!({"tab": tab})).await.unwrap();
     idle(&mut c, &tab).await;
 
+    let turn = h.hold_turns();
     type_line(&mut c, &tab, "work 1").await;
     let t = task_until(&mut c, "Which inbox", "working", |t| {
         t["state"] == "working"
     })
     .await;
     assert!(t["question"].is_null(), "{t}");
+    drop(turn);
     until(&mut c, "the row rests", |s| !waits(s)).await;
 }

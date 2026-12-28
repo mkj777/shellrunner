@@ -45,7 +45,12 @@ test.beforeAll(async () => {
     keeper.type(long, `1..20000 | % { "$_ ${"x".repeat(110)}" }; $kept = 'kept-value'\r`);
     keeper.type(full, `$e=[char]27; Write-Host -NoNewline "$e[?1049h$e[2J$e[3;5HFULL-SCREEN$('-UI')"; Start-Sleep 600\r`);
     keeper.type(other, "$kept = 'kept-value'\r");
-    await new Promise((r) => setTimeout(r, 15_000));
+    const shown = async (tab: string) => (await host.call("term.text", { tab, lines: 20 })).text.replace(/\s+/g, "");
+    const ready = async () => {
+      const [a, b, c, d] = await Promise.all([plain, long, full, other].map(shown));
+      return [a, d].every((text) => /kept-value'.*>$/.test(text)) && /20000x+/.test(b) && b.endsWith(">") && c.includes("FULL-SCREEN-UI");
+    };
+    await expect.poll(ready, { timeout: 60_000, message: "waiting for the shells to have run their lines" }).toBe(true);
     before = await host.call("background.status");
     host.close();
   });

@@ -540,7 +540,7 @@ for (const [agent, exe, name] of [
   ["antigravity", "agy", "Antigravity"],
 ]) {
   test(`${name} shows that it works, asks and is done like Claude`, async () => {
-    // A program of that name that writes what the agent writes; each line typed into it is a state.
+    // A program of that name that writes what the agent writes; each line it gets is a state.
     const program = join(app.root, `${exe}.exe`);
     const script = join(app.root, `${exe}.mjs`);
     copyFileSync(process.execPath, program);
@@ -549,7 +549,7 @@ for (const [agent, exe, name] of [
       `const say = (state) => process.stdout.write("\\x1b]7501;state=" + state + ":app=${agent}\\x1b\\\\");
 say("idle");
 console.log(process.env.AGY_CLI_OSC7501 + " ${exe} is ready");
-process.stdin.on("data", (line) => String(line).trim().split(" ").forEach((state, i) => setTimeout(say, i * 4000, state)));
+process.stdin.on("data", (line) => say(String(line).trim()));
 `,
     );
     const tab = await newWorkspace();
@@ -564,18 +564,21 @@ process.stdin.on("data", (line) => String(line).trim().split(" ").forEach((state
     await expect(item(title).locator(`[data-provider="${agent}"]`)).toBeVisible();
     const working = item(title).locator("[data-working]");
     const dot = item(title).locator("[data-waiting]");
-    await app.type("working blocked:kind=permission");
+    const says = (state: string) => app.call("term.input", { tab, data: `${state}\r`, user: false });
+    await says("working");
     await expect(working).toBeVisible({ timeout: 10_000 });
     await item("Project").click();
+    await says("blocked:kind=permission");
     await expect(dot).toBeVisible({ timeout: 10_000 });
     await expect.poll(async () => (await app.state()).tabs[tab].status).toBe("asking");
     await item(title).click();
     await expect(dot).toHaveCount(0);
     await page().locator(`.term[data-tab="${tab}"]`).click();
     await expect.poll(() => app.focused()).toBe(tab);
-    await app.type("working done");
+    await says("working");
     await expect.poll(async () => (await app.state()).tabs[tab].status, { timeout: 10_000 }).toBe("working");
     await item("Project").click();
+    await says("done");
     await expect(dot).toBeVisible({ timeout: 10_000 });
     await expect(working).toHaveCount(0);
     await app.call("workspace.close", { workspace: id });

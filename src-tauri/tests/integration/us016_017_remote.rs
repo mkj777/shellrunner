@@ -6,6 +6,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use shellrunner_lib::identity;
 use shellrunner_lib::proto::VERSION;
+use std::time::Duration;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -233,9 +234,9 @@ async fn a_refusal_arrives_even_when_more_is_sent_after_it() {
             .send(Message::text(hello.to_string()))
             .await
             .unwrap();
-        pause().await;
+        let_pass(Duration::from_millis(100)).await;
         let _ = phone.ws.send(Message::text(more.to_string())).await;
-        pause().await;
+        let_pass(Duration::from_millis(100)).await;
         let mut answer = phone.ws.next().await;
         while matches!(answer, Some(Ok(Message::Ping(_)))) {
             answer = phone.ws.next().await;

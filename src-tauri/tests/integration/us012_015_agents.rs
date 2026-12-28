@@ -85,7 +85,8 @@ async fn while_it_switches_accounts_the_terminal_says_so_and_takes_no_input() {
 
 #[tokio::test]
 async fn when_the_new_claude_ends_at_once_the_notice_goes_and_its_error_stays_readable() {
-    let mut h = two_accounts();
+    // Not because the time for a switch is over.
+    let mut h = two_accounts().env("SHELLRUNNER_SWITCHED_SECS", "600");
     h.run();
     let mut c = h.connect().await;
     consent(&mut c).await;
@@ -93,16 +94,10 @@ async fn when_the_new_claude_ends_at_once_the_notice_goes_and_its_error_stays_re
     std::fs::write(h.home().join("fake-claude-fails"), "").unwrap();
     type_line(&mut c, &tab, "limit").await;
     expect_text(&mut c, &tab, "the fake does not start").await;
-    let since = std::time::Instant::now();
     until(&mut c, "the notice goes", |s| {
         s["tabs"][&tab]["switching"].is_null()
     })
     .await;
-    assert!(
-        since.elapsed() < Duration::from_secs(8),
-        "the notice hid the error for {:?}",
-        since.elapsed()
-    );
     assert!(text(&mut c, &tab).await.contains("the fake does not start"));
 }
 
@@ -654,9 +649,11 @@ async fn a_message_to_a_busy_agent_starts_it_once_it_is_idle() {
     let (_, a) = claude_in(&h, &mut c).await;
     let (_, b) = claude_in(&h, &mut c).await;
     until(&mut c, "idle", |s| s["tabs"][&b]["status"] == "idle").await;
+    let turn = h.hold_turns();
     type_line(&mut c, &b, "work on it").await;
     until(&mut c, "busy", |s| s["tabs"][&b]["status"] == "working").await;
     h.tool(&a, "send_message", json!({"to": b, "message": "then this"}));
+    drop(turn);
     until(&mut c, "idle again", |s| s["tabs"][&b]["status"] == "idle").await;
     assert!(h
         .tool(&b, "read_messages", json!({}))

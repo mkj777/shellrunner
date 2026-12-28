@@ -23,13 +23,17 @@ const CHILDREN: usize = 20;
 
 async fn keeper_client(h: &Host) -> Client {
     let endpoint = h.keeper_endpoint();
-    for _ in 0..200 {
+    let end = std::time::Instant::now() + PATIENCE;
+    loop {
         if let Ok(c) = Client::connect(&endpoint).await {
             return c;
         }
+        assert!(
+            std::time::Instant::now() < end,
+            "the keeper is not reachable"
+        );
         pause().await;
     }
-    panic!("the keeper is not reachable");
 }
 
 /// Puts the processes into a job that ends them once `owner` is gone, as Claude Code does with its
@@ -251,8 +255,9 @@ async fn comes_back_after(fault: Fault) {
     c.request("term.attach", json!({"tab": shown}))
         .await
         .unwrap();
-    type_line(&mut c, shown, "Start-Sleep 1; echo \"while-$(1+1)-away\"").await;
-    expect_text(&mut c, shown, "Start-Sleep 1").await;
+    let line = "echo \"while-$(1)-away\"; Start-Sleep 1; echo \"while-$(1+1)-away\"";
+    type_line(&mut c, shown, line).await;
+    expect_text(&mut c, shown, "while-1-away").await;
 
     between.delay.store(2000, Ordering::SeqCst);
     between.fault.send(fault).unwrap();

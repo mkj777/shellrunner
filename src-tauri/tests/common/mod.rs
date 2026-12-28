@@ -505,6 +505,8 @@ function note($file, $line) {
 }
 # SHELLRUNNER_TEST_LAG makes every stand-in as slow as a busy computer, in milliseconds.
 function lag { if ($env:SHELLRUNNER_TEST_LAG) { Start-Sleep -Milliseconds $env:SHELLRUNNER_TEST_LAG } }
+# Stays in the middle of a turn for as long as the test holds it with `Host::hold_turns`.
+function held { while (Test-Path (Join-Path $env:SHELLRUNNER_HOME 'fake-claude-holds')) { Start-Sleep -Milliseconds 50 } }
 function box {
   $rule = [string][char]0x2500 * 20
   Write-Host $rule
@@ -643,6 +645,7 @@ while ($true) {
     # The summary a resting session makes by itself: a spinner in the title, then only this hook.
     Write-Host -NoNewline "$([char]27)]0;$([char]0x25D0) Fake$([char]7)"
     Start-Sleep -Seconds 4
+    held
     hook 'SessionStart' @{ source = 'compact' } | Out-Null
     if ($line -ne 'idle-compact stuck') { Write-Host -NoNewline "$([char]27)]0;$([char]0x2733) Fake$([char]7)" }
     Write-Host "COMPACTED: $line"
@@ -653,25 +656,31 @@ while ($true) {
   if ($ctx) { note ($log + '.prompts') $ctx }
   if ($line -like 'title *') {
     # Shows in its title what the real one does, while its hooks miss the end of a turn.
-    $title = { param($sign) Write-Host -NoNewline "$([char]27)]0;$sign Fake$([char]7)" }
+    # A title of its own for each session: the console passes one on only if it differs from the last.
+    $title = { param($sign) Write-Host -NoNewline "$([char]27)]0;$sign Fake $sid$([char]7)" }
     & $title ([char]0x25D0)
     Start-Sleep -Milliseconds 1200
-    if ($line -eq 'title crash') { return }
+    if ($line -eq 'title stopped') { held }
+    if ($line -eq 'title crash') {
+      held
+      note (Join-Path $env:SHELLRUNNER_HOME 'fake-claude-crashed') $sid
+      return
+    }
     if ($line -eq 'title helper') {
       $task = @{ id = 'a1'; type = 'subagent'; status = 'running' }
       hook 'Stop' @{ background_tasks = @($task) } | Out-Null
       box
-      Start-Sleep -Seconds 6
+      held
       hook 'Stop' @{ background_tasks = @() } | Out-Null
     }
     if ($line -eq 'title compact') {
       hook 'SessionStart' @{ source = 'compact' } | Out-Null
-      Start-Sleep -Seconds 6
+      held
       hook 'Stop' @{} | Out-Null
     }
     if ($line -eq 'title early') {
       hook 'Stop' @{} | Out-Null
-      Start-Sleep -Seconds 6
+      held
     }
     & $title ([char]0x2733)
     Write-Host "SHOWN: $line"
@@ -680,11 +689,12 @@ while ($true) {
   }
   if ($line -eq 'interrupted') {
     Start-Sleep -Milliseconds 700
+    held
     Add-Content $transcript '{"type":"user","message":{"content":"[Request interrupted by user]"}}'
     box
     continue
   }
-  if ($line -like 'work*') { Start-Sleep -Milliseconds 1500 }
+  if ($line -like 'work*') { Start-Sleep -Milliseconds 1500; held }
   Write-Host "GOT: $line"
   if ((hook 'Stop' @{}) -like '*block*') { hook 'Stop' @{ stop_hook_active = $true } | Out-Null }
   box
@@ -701,6 +711,14 @@ Write-Host 'FAKE CLAUDE BYE'
             "@echo the real claude must never run in tests\r\n",
         )
         .unwrap();
+    }
+
+    /// Keeps the fake Claude in the middle of its turn until what this returns is dropped, so that a
+    /// test sees it work however slow the computer is.
+    pub fn hold_turns(&self) -> Held {
+        let file = self.home().join("fake-claude-holds");
+        std::fs::write(&file, "").unwrap();
+        Held(file)
     }
 
     pub fn claude_log_path(&self) -> PathBuf {
@@ -727,6 +745,15 @@ Write-Host 'FAKE CLAUDE BYE'
         let missing = calls.iter().find(|c| c["missing"] == true);
         assert!(missing.is_none(), "no conversation found: {missing:?}");
         calls
+    }
+}
+
+/// A turn of the fake Claude that goes on until this is dropped.
+pub struct Held(PathBuf);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
     }
 }
 
@@ -1033,12 +1060,12 @@ pub fn answer_after(time: Duration) {
 }
 
 /// Waits until `check` holds, up to `PATIENCE`.
-pub async fn eventually(check: impl Fn() -> bool) -> bool {
+pub async fn eventually(check: impl FnMut() -> bool) -> bool {
     within(PATIENCE, check).await
 }
 
 /// `eventually` for what takes longer than `PATIENCE`, or must happen before another limit.
-pub async fn within(time: Duration, check: impl Fn() -> bool) -> bool {
+pub async fn within(time: Duration, mut check: impl FnMut() -> bool) -> bool {
     let end = Instant::now() + time;
     while Instant::now() < end {
         if check() {

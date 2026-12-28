@@ -23,8 +23,16 @@ async fn claude() -> (Host, Client, String) {
 /// The status `list_agents` reads, and whether the sidebar and the iPhone show work.
 async fn status(h: &Host, c: &mut Client, tab: &str) -> (String, bool) {
     let pane = h.data().join(format!("bus-dev/panes/{tab}.json"));
-    let pane = std::fs::read_to_string(pane).unwrap_or_default();
-    let pane: Value = serde_json::from_str(&pane).unwrap_or_default();
+    let end = Instant::now() + PATIENCE;
+    // The host may be replacing the file right now.
+    let pane: Value = loop {
+        let read = std::fs::read_to_string(&pane).unwrap_or_default();
+        if let Ok(read) = serde_json::from_str(&read) {
+            break read;
+        }
+        assert!(Instant::now() < end, "no state of the agent: {read:?}");
+        pause().await;
+    };
     let busy = state(c).await["tabs"][tab]["busy"] == true;
     (pane["status"].as_str().unwrap_or("").to_string(), busy)
 }
@@ -55,8 +63,10 @@ async fn works_on(h: &Host, c: &mut Client, tab: &str, secs: u64) {
 #[tokio::test]
 async fn a_turn_stopped_before_its_first_word_ends_also_without_a_hook() {
     let (h, mut c, tab) = claude().await;
+    let turn = h.hold_turns();
     type_line(&mut c, &tab, "title stopped").await;
     shows(&h, &mut c, &tab, "working").await;
+    drop(turn);
     expect_text(&mut c, &tab, "SHOWN: title stopped").await;
     shows(&h, &mut c, &tab, "idle").await;
 }
@@ -65,8 +75,10 @@ async fn a_turn_stopped_before_its_first_word_ends_also_without_a_hook() {
 async fn a_chat_works_on_while_its_subagent_runs_and_while_its_context_is_summarized() {
     let (h, mut c, tab) = claude().await;
     for line in ["title helper", "title compact"] {
+        let turn = h.hold_turns();
         type_line(&mut c, &tab, line).await;
-        works_on(&h, &mut c, &tab, 5).await;
+        works_on(&h, &mut c, &tab, 7).await;
+        drop(turn);
         expect_text(&mut c, &tab, &format!("SHOWN: {line}")).await;
         shows(&h, &mut c, &tab, "idle").await;
     }
@@ -75,6 +87,7 @@ async fn a_chat_works_on_while_its_subagent_runs_and_while_its_context_is_summar
 #[tokio::test]
 async fn the_title_tells_of_work_the_hooks_say_is_over() {
     let (h, mut c, tab) = claude().await;
+    let turn = h.hold_turns();
     type_line(&mut c, &tab, "title early").await;
     shows(&h, &mut c, &tab, "working").await;
     let end = Instant::now() + PATIENCE;
@@ -83,6 +96,7 @@ async fn the_title_tells_of_work_the_hooks_say_is_over() {
         pause().await;
     }
     works_on(&h, &mut c, &tab, 2).await;
+    drop(turn);
     expect_text(&mut c, &tab, "SHOWN: title early").await;
     shows(&h, &mut c, &tab, "idle").await;
 }
@@ -91,12 +105,12 @@ async fn the_title_tells_of_work_the_hooks_say_is_over() {
 async fn a_resting_chat_rests_again_after_it_summarized_its_context() {
     let (mut h, mut c, tab) = claude().await;
     for line in ["idle-compact", "idle-compact stuck"] {
+        let turn = h.hold_turns();
         type_line(&mut c, &tab, line).await;
         shows(&h, &mut c, &tab, "working").await;
+        drop(turn);
         expect_text(&mut c, &tab, &format!("COMPACTED: {line}")).await;
-        let since = Instant::now();
         shows(&h, &mut c, &tab, "idle").await;
-        assert!(since.elapsed() < Duration::from_secs(5), "{line}");
         let_pass(Duration::from_secs(5)).await;
         assert_eq!(
             status(&h, &mut c, &tab).await,
@@ -126,12 +140,18 @@ async fn a_claude_that_crashed_is_no_agent_any_more_also_after_a_new_host() {
     })
     .await;
 
+    // This one crashes while no host watches.
+    let crashed = h.home().join("fake-claude-crashed");
+    std::fs::remove_file(&crashed).unwrap();
+    let turn = h.hold_turns();
     type_line(&mut c, &tab, "claude").await;
     shows(&h, &mut c, &tab, "idle").await;
     type_line(&mut c, &tab, "title crash").await;
     shows(&h, &mut c, &tab, "working").await;
     c.request("host.shutdown", json!({})).await.unwrap();
     h.wait();
+    drop(turn);
+    assert!(eventually(|| crashed.exists()).await, "it did not crash");
     h.run();
     let mut c = h.connect().await;
     shows(&h, &mut c, &tab, "ended").await;

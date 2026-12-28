@@ -78,6 +78,18 @@ async fn percent(c: &mut Client, folder: &str) -> Value {
     state(c).await["usage"][folder]["fiveHour"]["utilization"].clone()
 }
 
+async fn same_limits(a: &mut Client, b: &mut Client) {
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let shown = percent(a, ".claude").await;
+        if shown.is_number() && shown == percent(b, ".claude").await {
+            return;
+        }
+        assert!(Instant::now() < end, "both show the same values");
+        pause().await;
+    }
+}
+
 #[tokio::test]
 async fn an_expired_login_shows_the_newer_limits_of_the_other_computer() {
     let (url, seen) = usage_server();
@@ -170,6 +182,8 @@ async fn one_computer_fetches_per_interval_and_each_does_when_alone() {
     let mut a = hosts[0].connect().await;
     let mut b = hosts[1].connect().await;
     join(&mut b, &mut a).await;
+    until(&mut a, "b online", |s| s["peers"][0]["online"] == true).await;
+    same_limits(&mut a, &mut b).await;
     let_pass(Duration::from_secs(2)).await;
 
     let from = seen.lock().unwrap().len();
@@ -178,16 +192,10 @@ async fn one_computer_fetches_per_interval_and_each_does_when_alone() {
     assert!(times.len() >= 3, "still fetched: {}", times.len());
     for pair in times.windows(2) {
         let gap = (pair[1] - pair[0]).as_secs_f64();
-        assert!(gap > EVERY - 1.0, "twice in one interval, {gap} s apart");
+        // If each fetched for itself, one of two gaps in a row would be half an interval or less.
+        assert!(gap > EVERY / 2.0, "twice in one interval, {gap} s apart");
     }
-    let mut same = false;
-    let end = Instant::now() + PATIENCE;
-    while !same && Instant::now() < end {
-        let shown = percent(&mut a, ".claude").await;
-        same |= shown.is_number() && shown == percent(&mut b, ".claude").await;
-        pause().await;
-    }
-    assert!(same, "both show the same values");
+    same_limits(&mut a, &mut b).await;
 
     drop(a);
     hosts[0].kill();

@@ -345,15 +345,17 @@ fn row(s: &Value, tab: &str) -> Value {
 }
 
 /// Opens a sleeping agent, stops a turn in it and types a few keys that it deletes again.
-async fn looked_into(c: &mut Client, tab: &str) {
+async fn looked_into(h: &Host, c: &mut Client, tab: &str) {
     c.request("term.attach", json!({"tab": tab})).await.unwrap();
     idle(c, tab).await;
     expect_box_after(c, tab, "READY").await;
+    let turn = h.hold_turns();
     type_line(c, tab, "interrupted").await;
     until(c, "the turn is stopped", |s| {
         s["tabs"][tab]["status"] == "working"
     })
     .await;
+    drop(turn);
     idle(c, tab).await;
     for key in ["n", "o", "\u{7f}", "\u{7f}"] {
         let input = json!({"tab": tab, "data": key, "user": true});
@@ -367,7 +369,7 @@ async fn an_agent_the_user_looked_into_goes_with_the_merge_also_with_text_in_its
     let (_, mine) = workspace(&h, &mut c).await;
     let (tab, worktree) = handed_in(&h, &mut c, "Snooze", &repo).await;
     asleep(&h, &mine).await;
-    looked_into(&mut c, &tab).await;
+    looked_into(&h, &mut c, &tab).await;
     let text = |data: &str| json!({"tab": tab, "data": data, "user": true});
     c.request("term.input", text("wait")).await.unwrap();
     let head = git(&worktree, &["rev-parse", "HEAD"]);

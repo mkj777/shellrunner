@@ -3,10 +3,10 @@
 use crate::common::tasks::*;
 use crate::common::*;
 use serde_json::{json, Value};
-use std::time::Duration;
 
 const URL: &str = "https://github.com/o/app/pull/7";
-const FAILS: &str = "@echo off\r\necho no network 1>&2\r\nexit /b 1\r\n";
+const FAILS: &str =
+    "@echo off\r\necho asked>>\"%~dp0asked.log\"\r\necho no network 1>&2\r\nexit /b 1\r\n";
 
 fn on_github(h: &Host, draft: bool) {
     let list = json!([{"number": 7, "url": URL, "state": "OPEN", "isDraft": draft,
@@ -66,12 +66,12 @@ async fn a_sleeping_agent_keeps_its_pull_request_after_a_restart_without_github(
     until(&mut c, "a draft again", |s| shown(s, &tab) == pr(true)).await;
 
     replace_gh(&h, FAILS);
-    let_pass(Duration::from_secs(3)).await;
+    asked(&h, 2).await;
     assert_eq!(shown(&state(&mut c).await, &tab), pr(true));
     drop(c);
     h.reboot();
     h.run();
     let mut c = h.connect().await;
-    let_pass(Duration::from_secs(3)).await;
+    asked(&h, 2).await;
     assert_eq!(shown(&state(&mut c).await, &tab), pr(true));
 }

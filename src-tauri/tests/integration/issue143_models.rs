@@ -60,7 +60,8 @@ async fn the_overview_follows_the_repository_and_the_accounts_and_keeps_what_the
     let id = newer["tasks"][0]["id"].as_str().unwrap().to_string();
 
     let mut view = Value::Null;
-    for _ in 0..100 {
+    let end = std::time::Instant::now() + PATIENCE;
+    while std::time::Instant::now() < end {
         view = c.request("models.get", json!({})).await.unwrap();
         if row(&view, &id)["why"] == "From the repository." {
             break;
@@ -103,7 +104,8 @@ async fn the_overview_follows_the_repository_and_the_accounts_and_keeps_what_the
     newer["tasks"][0]["short"] = json!("features\nand more");
     std::fs::write(&file, newer.to_string()).unwrap();
     c.request("models.refresh", json!({})).await.unwrap();
-    for _ in 0..100 {
+    let end = std::time::Instant::now() + PATIENCE;
+    while std::time::Instant::now() < end {
         view = c.request("models.get", json!({})).await.unwrap();
         if view["error"].is_string() {
             break;
