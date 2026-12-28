@@ -3,6 +3,7 @@ use serde_json::json;
 use shellrunner_lib::proto::Client;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+#[cfg(windows)]
 use std::time::Duration;
 
 /// Starts two programs that run on in the background and writes down the id of each in a file of its
