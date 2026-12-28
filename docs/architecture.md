@@ -720,6 +720,8 @@ expire the build in TestFlight; testers can install the previous one.
   `e2e/released.spec.ts` updates from the last release: the CI unpacks its installer without running it and names the
   program in `SHELLRUNNER_RELEASED`. Its real host and keeper run several terminals before the new window opens.
 
+  When a test fails in CI, the artifact `e2e-failure` keeps the logs of the host and keeper of every app for 7 days.
+
 - `pnpm shots`: takes pictures of the window in a headless browser, see `docs/screenshots.md`. CI runs it as a test of the tool itself.
 - `swift test` in `ios/Kit`: the phone's core against real debug hosts over loopback.
 - `ios/test.sh`: the iOS app in the simulator against a real debug host. It runs on the Mac, not in CI; CI only builds the app and its UI tests.
