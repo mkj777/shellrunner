@@ -3,21 +3,22 @@ mod common;
 use common::*;
 use serde_json::json;
 use shellrunner_lib::proto::Client;
-use std::path::Path;
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 
-/// Starts two programs that run on in the background and writes down their ids. The parent of the
-/// second one is gone at once.
-fn leave_behind(file: &Path) -> String {
-    let file = file.display();
+/// Starts two programs that run on in the background and writes down the id of each in a file of its
+/// own: Windows PowerShell cannot add to a file while the test reads it. The parent of the second
+/// one is gone at once.
+fn leave_behind([file, other]: &[PathBuf; 2]) -> String {
+    let (file, other) = (file.display(), other.display());
     if cfg!(windows) {
         format!(
             "(Start-Process ping '-n 300 127.0.0.1' -NoNewWindow -PassThru).Id | Set-Content '{file}'; \
-             powershell -NoProfile -Command \"(Start-Process ping '-n 301 127.0.0.1' -NoNewWindow -PassThru).Id | Add-Content '{file}'\" > $null"
+             powershell -NoProfile -Command \"(Start-Process ping '-n 301 127.0.0.1' -NoNewWindow -PassThru).Id | Set-Content '{other}'\" > $null"
         )
     } else {
         format!(
-            "sleep 300 & echo $! > '{file}'; (nohup sleep 301 > /dev/null 2>&1 & echo $! >> '{file}')"
+            "sleep 300 & echo $! > '{file}'; (nohup sleep 301 > /dev/null 2>&1 & echo $! > '{other}')"
         )
     }
 }
@@ -49,11 +50,11 @@ impl Running {
 /// A terminal in which an agent works, and one that left something in the background.
 async fn busy(h: &Host, c: &mut Client) -> Running {
     let (_, tab) = workspace(h, c).await;
-    let file = h.work().join("left-behind");
-    type_line(c, &tab, &leave_behind(&file)).await;
+    let files = ["left-behind", "left-behind-too"].map(|name| h.work().join(name));
+    type_line(c, &tab, &leave_behind(&files)).await;
     let ids = || -> Vec<u64> {
-        let text = std::fs::read_to_string(&file).unwrap_or_default();
-        text.lines().filter_map(|l| l.trim().parse().ok()).collect()
+        let read = |f: &PathBuf| std::fs::read_to_string(f).ok()?.trim().parse().ok();
+        files.iter().filter_map(read).collect()
     };
     assert!(eventually(30, || ids().len() == 2).await, "{:?}", ids());
     let mut inside = ids();
