@@ -71,6 +71,10 @@ pub(super) struct Entry {
     /// The commit and whether it has something to fix, and since when it stands so.
     #[serde(skip)]
     quiet: Option<(String, bool, f64)>,
+    /// Whether the questions about an agent had it in the last round.
+    #[serde(skip)]
+    followed: bool,
+    seen_at: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -127,6 +131,9 @@ pub(super) fn decide(
     if green {
         entry.attempts = 0;
         entry.given_up = false;
+        if report.conflict == Some(false) {
+            entry.told.retain(|head| *head != report.head);
+        }
         return None;
     }
     if entry.given_up {
@@ -278,10 +285,14 @@ impl Core {
         }
     }
 
-    /// The pull requests whose agent is gone, which are still asked about by number.
+    fn runs_agent(&self, tab: &str) -> bool {
+        self.layout.tabs.get(tab).is_some_and(|t| t.agent.is_some())
+    }
+
+    /// The pull requests that no agent is asked about for, which are asked about by number.
     pub(super) fn checks_left(&self) -> Vec<(String, u64)> {
-        let gone = |e: &&Entry| !self.layout.tabs.contains_key(&e.tab) && !e.given_up;
-        let left = self.checks.values().filter(gone);
+        let lost = |e: &&Entry| !e.given_up && !(e.followed && self.runs_agent(&e.tab));
+        let left = self.checks.values().filter(lost);
         left.filter(|_| self.settings.check_watch)
             .map(|e| (e.project.clone(), e.number))
             .collect()
@@ -289,7 +300,9 @@ impl Core {
 
     /// The pull requests this computer answers for in the workspace that holds `tabs`.
     pub(super) fn answers_for(&self, tabs: &[String]) -> Vec<&String> {
-        let here = self.checks.iter().filter(|(_, e)| tabs.contains(&e.tab));
+        let here = self.checks.iter().filter(|(_, e)| {
+            self.settings.check_watch && tabs.contains(&e.tab) && self.runs_agent(&e.tab)
+        });
         here.map(|(url, _)| url).collect()
     }
 
@@ -319,6 +332,7 @@ impl Core {
         let mut taken = std::collections::HashSet::new();
         let now = bus::now();
         let quiet = crate::paths::checks_quiet_secs();
+        self.checks.values_mut().for_each(|e| e.followed = false);
         for Seen {
             tab,
             project,
@@ -339,6 +353,8 @@ impl Core {
                 continue;
             }
             let mut entry = known.cloned().unwrap_or_default();
+            entry.followed = !tab.is_empty();
+            entry.seen_at = now;
             if self.layout.tabs.contains_key(&tab) {
                 entry.tab = tab;
             }
@@ -362,7 +378,7 @@ impl Core {
             let oldest = self
                 .checks
                 .iter()
-                .min_by(|a, b| a.1.told_at.total_cmp(&b.1.told_at))
+                .min_by(|a, b| a.1.seen_at.total_cmp(&b.1.seen_at))
                 .map(|(url, _)| url.clone());
             oldest.and_then(|url| self.checks.remove(&url));
             changed = true;
@@ -487,6 +503,20 @@ mod tests {
             ..green("b")
         };
         let act = after(&mut entry, &conflict, Agent::Free, 100.0);
+        assert_eq!(act, Some(Act::Tell));
+    }
+
+    #[test]
+    fn a_commit_that_was_green_in_between_is_told_of_again() {
+        let mut entry = Entry::default();
+        let act = after(&mut entry, &red("a"), Agent::Free, 0.0);
+        assert_eq!(act, Some(Act::Tell));
+        assert_eq!(after(&mut entry, &green("a"), Agent::Free, 100.0), None);
+        let conflict = Report {
+            conflict: Some(true),
+            ..green("a")
+        };
+        let act = after(&mut entry, &conflict, Agent::Free, 1000.0);
         assert_eq!(act, Some(Act::Tell));
     }
 
