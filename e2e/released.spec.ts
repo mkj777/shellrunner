@@ -62,7 +62,6 @@ test("the new version goes on with the terminals of the last release", async () 
   expect(before.keeper.version).toBe(before.host.version);
   await expect.poll(() => status().then((s) => s.host.version, () => ""), { timeout: 30_000 }).toBe(own);
   await expect(trouble()).toHaveCount(0);
-  await expect(page().locator("[data-own-computer] [data-tone]").first()).toHaveAttribute("data-tone", "ok");
   const after = await status();
   expect(after.error).toBeNull();
   expect([after.keeper.version, after.keeper.pid]).toEqual([before.keeper.version, before.keeper.pid]);

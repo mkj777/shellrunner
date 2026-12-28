@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bySession, closingWith, desktopSession, families, indent, numberWidth, otherRepos, othersOf, pullRequestLine, pullRequestName, underDesktop } from "../src/domain/families.ts";
-import { agentsIn } from "../src/domain/layout.ts";
+import { checksName, closingWith, families, indent, numberWidth, othersOf, pullRequestLook, pullRequestName, sections } from "../src/domain/families.ts";
+import { agentsIn, shownAgents } from "../src/domain/layout.ts";
 
 const ws = (id, parent, extra = {}) => ({ id, name: "same", parent, ...extra });
 const shape = (list) => list.map((f) => (f.opened.length ? [f.ws.id, shape(f.opened)] : f.ws.id));
@@ -12,6 +12,12 @@ test("opened agents stand under their session, also over several levels and with
 
 test("an agent whose session is closed or not listed stands on its own", () => {
   assert.deepEqual(shape(families([ws("own"), ws("one", "gone"), ws("deep", "one")])), ["own", ["one", ["deep"]]]);
+});
+
+test("tasks and agents without a session stand apart from the workspaces of the user", () => {
+  const named = (list) => sections(list).map((s) => [s.name, shape(s.list)]);
+  assert.deepEqual(named([ws("task", null, { opened: true }), ws("own", null, { opened: false, startedBy: "Lead" }), ws("one", "own", { opened: true }), ws("old", null, { desktop: true })]), [["Workspaces", [["own", ["one"]]]], ["Tasks", ["task", "old"]]]);
+  assert.deepEqual(named([ws("own")]), [["Workspaces", ["own"]]]);
 });
 
 const busy = { busy: true };
@@ -32,18 +38,11 @@ test("closing the others takes no session along that the one left or a pinned on
   assert.deepEqual(others([ws("lead"), ws("one", "lead", { pinned: true }), ws("own")], "own"), []);
 });
 
-test("only repositories the session is not in are named", () => {
-  const lead = ws("lead", null, { repos: ["max/app"] });
-  assert.equal(otherRepos(ws("one", "lead", { repos: ["max/app"] }), lead), "");
-  assert.equal(otherRepos(ws("one", "lead", { repos: ["max/app", "max/site"] }), lead), "site");
-  assert.equal(otherRepos(ws("one", "lead"), ws("lead")), "");
-});
-
-test("there is room for the longest number of a pull request, and for three digits before the first", () => {
+test("there is room for the longest number of a pull request, and for four digits before the first", () => {
   const pr = (number) => ({ pullRequest: { number, url: "", draft: true } });
-  assert.equal(numberWidth([]), 3);
-  assert.equal(numberWidth([ws("lead"), ws("one", "lead", pr(8))]), 3);
-  assert.equal(numberWidth([ws("one", "lead", pr(8)), ws("two", "lead", pr(1204)), ws("three", "lead", { pullRequest: null })]), 4);
+  assert.equal(numberWidth([]), 4);
+  assert.equal(numberWidth([ws("lead"), ws("one", "lead", pr(8))]), 4);
+  assert.equal(numberWidth([ws("one", "lead", pr(8)), ws("two", "lead", pr(12041)), ws("three", "lead", { pullRequest: null })]), 5);
 });
 
 test("every level stands further in than the one above, and names keep room on a narrow sidebar", () => {
@@ -56,25 +55,6 @@ test("every level stands further in than the one above, and names keep room on a
   assert.ok(indent(6, true) <= 40);
 });
 
-test("a pull request stands beside its own repository, or beside the first line", () => {
-  const pr = { number: 7, url: "https://github.com/Max/Site/pull/7", draft: true };
-  assert.equal(pullRequestLine(["max/app", "max/site"], pr), 1);
-  assert.equal(pullRequestLine(["max/app", "max/site-old"], pr), 0);
-  assert.equal(pullRequestLine([], pr), 0);
-});
-
-test("what the Claude desktop app started stands apart, with what those agents opened", () => {
-  const { own, desktop } = bySession([ws("own"), ws("one", "own"), ws("task", null, { desktop: true }), ws("deep", "task"), ws("other", null, { desktop: true })]);
-  assert.deepEqual(shape(own), [["own", ["one"]]]);
-  assert.deepEqual(shape(desktop), [["task", ["deep"]], "other"]);
-  assert.deepEqual(bySession([ws("own")]).desktop, []);
-});
-
-test("only what the Claude desktop app started, directly or further down, is under its session", () => {
-  const list = [ws("own"), ws("one", "own"), ws("task", null, { desktop: true }), ws("deep", "task")];
-  assert.deepEqual(list.map((w) => underDesktop(list, w.id)), [false, false, true, true]);
-});
-
 test("a pull request is named with what the user can do with it", () => {
   assert.equal(pullRequestName({ number: 126, url: "", draft: false }), "Pull request #126, ready for review");
   assert.equal(pullRequestName({ number: 126, url: "", draft: true }), "Pull request #126, draft");
@@ -82,15 +62,54 @@ test("a pull request is named with what the user can do with it", () => {
   assert.equal(pullRequestName({ number: 126, url: "", draft: false, over: "closed" }), "Pull request #126, closed without a merge");
 });
 
-test("each computer has one desktop session, without a repository of its own", () => {
-  assert.notEqual(desktopSession().id, desktopSession("mac").id);
-  assert.equal(otherRepos(ws("task", null, { repos: ["max/app"] }), desktopSession()), "app");
+test("the checks of a pull request are named, and nothing without any or once it is over", () => {
+  const pr = (extra) => ({ number: 7, url: "", draft: false, ...extra });
+  assert.equal(checksName(pr({})), "");
+  assert.equal(checksName(pr({ checks: { state: "running" } })), "Checks or review running");
+  assert.equal(checksName(pr({ checks: { state: "passed" } })), "All checks passed");
+  assert.equal(checksName(pr({ draft: true, checks: { state: "passed" } })), "Checks passed. A draft has no review yet.");
+  assert.equal(checksName(pr({ checks: { state: "failed", failed: ["lint", "e2e"] } })), "Failed: lint, e2e");
+  assert.equal(checksName(pr({ over: "merged", checks: { state: "passed" } })), "");
 });
 
-test("a workspace names the agents in it, each once", () => {
-  const pane = (...tabs) => ({ type: "pane", id: "n", tabs, active: tabs[0] });
-  const root = { type: "split", a: pane("a", "b", "gone"), b: pane("c", "d", "e") };
-  const tabs = { a: { agent: "claude" }, b: { agent: "antigravity" }, c: { agent: null }, d: { agent: "codex" }, e: { agent: "antigravity" } };
-  assert.deepEqual(agentsIn(root, tabs), ["claude", "antigravity", "codex"]);
-  assert.deepEqual(agentsIn(pane("c", "gone"), tabs), []);
+test("the sign of a pull request is colored by its checks before draft or ready", () => {
+  const look = (extra) => pullRequestLook({ number: 7, url: "", draft: false, ...extra });
+  const [running, passed, failed] = ["running", "passed", "failed"].map((state) => ({ checks: { state } }));
+  assert.deepEqual([{}, passed, running, failed].map(look), ["ready", "ready", "running", "failed"]);
+  assert.deepEqual([{}, passed, running, failed].map((c) => look({ draft: true, ...c })), ["draft", "draft", "running", "failed"]);
+  assert.deepEqual([look({ over: "merged", ...failed }), look({ over: "closed" })], ["merged", "closed"]);
+});
+
+const pane = (...tabs) => ({ type: "pane", id: "n", tabs, active: tabs[0] });
+const accounts = [{ id: ".claude", name: "Personal", kind: "claude" }, { id: ".claude2", name: "Work", kind: "claude" }, { id: ".codex", name: "Codex", kind: "codex" }];
+const group = (agent, account, open, working, waiting = 0) => ({ agent, account, open, working, waiting });
+
+test("a workspace has a group for every agent and account, and says which work", () => {
+  const root = { type: "split", a: pane("a", "b", "gone"), b: pane("c", "d", "e", "f") };
+  const claude = (account, busy) => ({ agent: "claude", account, busy });
+  const tabs = { a: claude(".claude", true), b: claude(".claude2", false), c: claude(".claude", false), d: claude(".claude2", false), e: { agent: "codex", account: ".codex", busy: true }, f: { agent: null, account: ".claude", busy: false } };
+  assert.deepEqual(agentsIn(root, tabs, accounts), [group("claude", "Personal", 2, 1), group("claude", "Work", 2, 0), group("codex", "Codex", 1, 1)]);
+  assert.deepEqual(agentsIn(pane("f", "gone"), tabs, accounts), []);
+});
+
+test("the account a terminal was opened with says nothing about an agent of another provider", () => {
+  const tabs = { a: { agent: "codex", account: ".claude", busy: false }, b: { agent: "codex", account: ".claude2", busy: true } };
+  assert.deepEqual(agentsIn(pane("a", "b"), tabs, accounts), [group("codex", "", 2, 1)]);
+});
+
+test("a terminal that works without an agent is named too", () => {
+  assert.deepEqual(agentsIn(pane("a"), { a: { agent: null, account: ".claude", busy: true } }, accounts), [group(null, "", 1, 1)]);
+});
+
+test("the agent that waits for the user is known, also by the question of its task", () => {
+  const tabs = { a: { agent: "claude", account: ".claude", waiting: true }, b: { agent: "claude", account: ".claude2", asks: true }, c: { agent: "codex", account: ".codex" }, d: { agent: null, account: ".claude", waiting: true } };
+  assert.deepEqual(agentsIn(pane("a", "b", "c", "d"), tabs, accounts).map((g) => g.waiting), [1, 1, 0, 1]);
+});
+
+test("where not all agents fit, those that wait stay before the working ones", () => {
+  const [a, b, c] = [group("claude", "Personal", 1, 0), group("claude", "Work", 1, 0), group("codex", "", 1, 1)];
+  assert.deepEqual(shownAgents([a, b, c], 3), { shown: [a, b, c], more: [] });
+  assert.deepEqual(shownAgents([a, b, c], 2), { shown: [c, a], more: [b] });
+  const asking = group("claude", "Work", 1, 0, 1);
+  assert.deepEqual(shownAgents([a, c, asking], 1), { shown: [asking], more: [c, a] });
 });

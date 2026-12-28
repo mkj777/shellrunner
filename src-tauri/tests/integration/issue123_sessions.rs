@@ -46,9 +46,11 @@ async fn task_agents_stand_under_who_started_them_also_after_a_restart() {
         assert_eq!(session["desktop"], false);
         assert_eq!(session["parent"], lead.as_str());
         assert_eq!(ws(s, &lead)["desktop"], false);
-        let wanted = [&lead[..], session["id"].as_str().unwrap()];
-        assert_eq!(order(s)[..2], wanted);
-        assert_eq!(order(s)[2], app["id"]);
+        let id = |w: &Value| w["id"].as_str().unwrap().to_string();
+        let all = order(s);
+        let at = |id: &str| all.iter().position(|w| *w == id).unwrap();
+        assert_eq!(at(&id(session)), at(&lead) + 1);
+        assert_eq!(all.last(), Some(&id(app).as_str()), "tasks stand last");
         assert!(s.get("tasks").is_none());
     };
     as_expected(&state(&mut c).await);
@@ -72,7 +74,7 @@ async fn a_question_shows_in_the_row_until_it_is_answered_in_the_terminal() {
         said.contains("Work or home inbox?\n1. work\n2. home"),
         "{said}"
     );
-    let waits = |s: &Value| holding(s, &tab)["waiting"] == 1;
+    let waits = |s: &Value| holding(s, &tab)["waiting"] == 1 && s["tabs"][&tab]["asks"] == true;
     until(&mut c, "the row asks", waits).await;
     c.request("focus", json!({"tab": tab})).await.unwrap();
     assert!(waits(&state(&mut c).await), "looking at it is no answer");

@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const MIN_RATIO: f64 = 0.15;
 
@@ -52,6 +52,17 @@ pub struct PullRequest {
     /// `merged` or `closed` once it is over and its agent is still there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub over: Option<String>,
+    /// Where the checks and the review of its newest commit stand, while it is open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checks: Option<Checks>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "state", rename_all = "lowercase")]
+pub enum Checks {
+    Running,
+    Passed,
+    Failed { failed: Vec<String> },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -462,6 +473,18 @@ impl Layout {
         }
     }
 
+    /// Whether an agent or the desktop app opened it, also once its session is gone: then only its
+    /// terminals still say so, all of them, as the user may show one of an agent in a workspace of their own.
+    pub fn opened_by_agent(&self, ws: &Workspace) -> bool {
+        let tabs = self.tabs_of(&ws.id);
+        let mut terms = tabs
+            .iter()
+            .filter_map(|t| self.tabs.get(t))
+            .filter(|t| t.kind == Kind::Term)
+            .peekable();
+        ws.starter.is_some() || terms.peek().is_some() && terms.all(|t| t.started_by.is_some())
+    }
+
     /// Fills in who opened the workspaces of a layout from before `starter`, once: later a `None`
     /// means the user's own workspace, whichever tab is first in it. Says whether it did.
     pub fn recall_starters(&mut self, starter_of: impl Fn(&str) -> Option<String>) -> bool {
@@ -614,11 +637,17 @@ impl Layout {
     }
 
     /// Puts every workspace behind the one that opened it, and the pinned ones first among those
-    /// that stand together. What the Claude desktop app opened comes last.
+    /// that stand together. The tasks and agents no session is over stand below all of the user's.
     pub fn gather(&mut self) {
         let parents = self.parents();
+        let tasks: BTreeSet<String> = self
+            .workspaces
+            .iter()
+            .filter(|w| !parents.contains_key(&w.id) && self.opened_by_agent(w))
+            .map(|w| w.id.clone())
+            .collect();
         self.workspaces
-            .sort_by_key(|w| (w.by_desktop_app(), !w.pinned));
+            .sort_by_key(|w| (tasks.contains(&w.id), !w.pinned));
         let mut left = std::mem::take(&mut self.workspaces);
         let mut open: Vec<Option<String>> = vec![None];
         while let Some(up) = open.last() {
@@ -818,7 +847,7 @@ mod tests {
         l.remove_tab(&made["lead"].1, HOME);
         l.gather();
         assert!(l.parents().is_empty());
-        assert_eq!(names(&l), ["own", "deep", "two", "last"]);
+        assert_eq!(names(&l), ["own", "last", "deep", "two"]);
     }
 
     #[test]
@@ -832,19 +861,37 @@ mod tests {
     }
 
     #[test]
-    fn what_the_desktop_app_opened_stands_last_also_after_a_restart() {
+    fn tasks_stand_below_the_workspaces_and_are_pinned_among_themselves() {
         let (mut l, made) = family();
         l.workspace_mut(&made["own"].0).unwrap().starter = Some(DESKTOP.into());
         l.workspace_mut(&made["lead"].0).unwrap().starter = Some(format!("@mac/{DESKTOP}"));
         l.pin(&made["lead"].0, true).unwrap();
         let order = ["last", "lead", "one", "deep", "two", "own"];
         assert_eq!(names(&l), order);
-        l.move_workspace(&made["last"].0, None).unwrap();
+        l.move_workspace(&made["own"].0, Some(&made["last"].0))
+            .unwrap();
         let mut l: Layout = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
         l.gather();
         assert_eq!(names(&l), order);
         assert!(l.workspace(&made["own"].0).unwrap().by_desktop_app());
         assert!(!l.workspace(&made["one"].0).unwrap().by_desktop_app());
+    }
+
+    #[test]
+    fn a_workspace_of_the_user_stays_theirs_with_the_terminal_of_an_agent_in_it() {
+        let mut l = Layout::default();
+        let (ws, own) = l.create_workspace(term(HOME), "");
+        let opened = |l: &Layout| l.opened_by_agent(l.workspace(&ws).unwrap());
+        assert!(!opened(&l));
+        l.tabs.get_mut(&own).unwrap().started_by = Some("lead".into());
+        assert!(opened(&l), "its session is gone");
+        let tab = l.insert(term(HOME));
+        if let Node::Pane { tabs, .. } = &mut l.workspace_mut(&ws).unwrap().root {
+            tabs.push(tab);
+        }
+        assert!(!opened(&l), "a terminal of the user stands in it");
+        l.workspace_mut(&ws).unwrap().starter = Some(DESKTOP.into());
+        assert!(opened(&l));
     }
 
     #[test]

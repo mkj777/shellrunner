@@ -130,6 +130,16 @@ async fn a_task_runs_on_the_account_it_was_given() {
     let task = task_until(&mut c, "Five", "an agent", |t| t["agent"].is_string()).await;
     let picked = format!("with the account {}.", task["account"].as_str().unwrap());
     assert!(!error && said.ends_with(&picked), "{said}");
+    until(&mut c, "each new task on top", |s| {
+        let names: Vec<&str> = s["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|w| w["name"].as_str())
+            .collect();
+        names.starts_with(&["Five", "Three", "Two", "One"])
+    })
+    .await;
 }
 
 #[tokio::test]

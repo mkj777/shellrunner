@@ -1,4 +1,4 @@
-# 2026-12-22 The task list leaves the sidebar, its agents stand under who started them
+# [superseded 2026-12-27] 2026-12-22 The task list leaves the sidebar, its agents stand under who started them
 
 The sidebar has no group "Tasks" any more, and no setting brings it back. The agent of a task is listed like every other one: under the session that started it, or, if the Claude desktop app did, under one entry named "Desktop Session".
 
