@@ -493,7 +493,7 @@ test("a link with its own text shows its target and opens like a written one", a
   const tab = await newWorkspace();
   await app.expectScreen(tab, ">");
   const target = `${app.url}/page/named`;
-  await app.type(`Write-Host "$([char]27)]8;;${target}$([char]7)read-more$([char]27)]8;;$([char]7)"`);
+  await app.type(`Clear-Host; Write-Host "$([char]27)]8;;${target}$([char]7)read-more$([char]27)]8;;$([char]7)"`);
   const find = () =>
     page().evaluate((t) => {
       const view = (window as any).__shellrunnerTest.view(t);
