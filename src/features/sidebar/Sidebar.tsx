@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Monitor, Pin, Plus, Settings, Terminal, X } from "lucide";
+import { ChevronDown, ChevronRight, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Monitor, Plus, Settings, Terminal, X } from "lucide";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
@@ -115,6 +115,7 @@ type OnDrag = (e: React.PointerEvent<HTMLDivElement>) => void;
 function rowActions(ws: Workspace, onDrag?: OnDrag) {
   return {
     "data-ws": ws.id,
+    "data-pinned": ws.pinned || undefined,
     onPointerDown: onDrag,
     onClick: () => activate(ws.id),
     onDoubleClick: () => startRename("ws", ws.id),
@@ -149,13 +150,7 @@ function Name({ ws, className, children }: { ws: Workspace; className: string; c
   );
 }
 
-function Pinned() {
-  return (
-    <span data-pinned role="img" aria-label="Pinned" className="-mr-0.5 shrink-0 text-ink-muted">
-      <Icon node={Pin} size={10} />
-    </span>
-  );
-}
+const PINNED = "bg-pinned";
 
 const PR_TONE = {
   failed: "text-danger",
@@ -267,6 +262,7 @@ function About({ ws, startedBy, none }: { ws: Workspace; startedBy?: string | nu
   return (
     <>
       <div>{ws.name}</div>
+      {ws.pinned && <div className="text-ink-muted">Pinned</div>}
       {startedBy && <div className="text-ink-muted">Started by {startedBy}</div>}
       <div className="font-mono text-micro text-ink-muted">{ws.repos?.join(", ") || "No repository"}</div>
       {(pr || none) && <div className="text-ink-muted">{pr ? pullRequestName(pr) : "No pull request"}</div>}
@@ -285,8 +281,7 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
   const stale = isStale(ws);
   return (
     <Tip label={<About ws={ws} />} side="right">
-      <Row {...rowActions(ws, onDrag)} active={ws.id === place.active} data-stale={stale || undefined} className={cn(stale && STALE)}>
-        {ws.pinned && <Pinned />}
+      <Row {...rowActions(ws, onDrag)} active={ws.id === place.active} data-stale={stale || undefined} className={cn(ws.pinned && ws.id !== place.active && PINNED, stale && STALE)}>
         <PullRequestColumn pr={ws.pullRequest} />
         <Name ws={ws} className="text-lg">
           <span data-ws-name className="min-w-0 flex-1 truncate text-lg">
@@ -317,9 +312,8 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
         data-level={level}
         data-stale={stale || undefined}
         style={{ paddingLeft: `calc(var(--spacing) * 3 + ${indent(level, narrow)}px)` }}
-        className={cn(!active && "text-ink-secondary", stale && STALE)}
+        className={cn(!active && "text-ink-secondary", ws.pinned && !active && PINNED, stale && STALE)}
       >
-        {ws.pinned && <Pinned />}
         <PullRequestColumn pr={ws.pullRequest} always />
         <Name ws={ws} className="text-xs">
           <span data-ws-name className="min-w-0 flex-1 truncate">
@@ -373,8 +367,7 @@ function ComputerRow({ id, name, system, online, workspaces, children }: { id: s
     <div className="flex h-8 items-center gap-2 pr-2 pl-2">
       <button type="button" aria-expanded={!folded} className="flex min-w-0 flex-1 items-center gap-2 self-stretch text-left focus-ring" onClick={() => fold(id)}>
         <Icon node={folded ? ChevronRight : ChevronDown} size={12} />
-        <StatusDot tone={online ? "ok" : "off"} />
-        {system && <SystemMark system={system} />}
+        {system ? <SystemMark system={system} online={online} /> : <StatusDot tone={online ? "ok" : "off"} />}
         <span className="label-mono min-w-0 flex-1 truncate">{name}</span>
       </button>
       {folded && workspaces.some((w) => w.busy) && <StatusDot tone="busy" />}

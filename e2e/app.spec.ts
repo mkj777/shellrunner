@@ -196,7 +196,7 @@ test("workspaces are renamed, pinned and closed", async () => {
   await item("Project").click({ button: "right" });
   await page().getByRole("menuitem", { name: "Pin" }).click();
   await expect(items().first()).toContainText("Project");
-  await expect(item("Project").locator("[data-pinned]")).toBeVisible();
+  await expect(item("Project")).toHaveAttribute("data-pinned", "true");
   const count = await items().count();
   await page().getByRole("button", { name: "New workspace" }).click();
   await page().locator("[data-launcher] [data-choice]").first().click();
