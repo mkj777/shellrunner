@@ -25,6 +25,7 @@ mod issue212_starts;
 mod issue215_screens;
 mod issue234_effort;
 mod issue239_hidden;
+mod issue251_checks;
 mod us002_003_terminal;
 mod us004_007_workspaces;
 mod us008_011_accounts;

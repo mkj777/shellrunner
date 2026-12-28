@@ -46,6 +46,14 @@ impl Peer {
     pub(super) fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
+
+    /// The pull requests whose agents that computer tells of red checks.
+    pub(super) fn answered(&self) -> impl Iterator<Item = &str> {
+        let workspaces = self.state["workspaces"].as_array().into_iter().flatten();
+        workspaces
+            .flat_map(|w| w["answersFor"].as_array().into_iter().flatten())
+            .filter_map(Value::as_str)
+    }
 }
 
 impl Drop for Peer {

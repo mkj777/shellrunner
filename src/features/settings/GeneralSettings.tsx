@@ -17,7 +17,7 @@ import { BackgroundRows } from "./BackgroundRows";
 
 const FONT_SIZES = [12, 13, 14, 15, 16, 17, 18, 20].map((n) => ({ value: n, text: `${n} px` }));
 
-const set = (patch: { startDir?: string; autostart?: boolean; cpuLimit?: boolean; cpuThreads?: number }) => call("settings.set", patch).catch((e) => showError(String(e)));
+const set = (patch: { startDir?: string; autostart?: boolean; cpuLimit?: boolean; cpuThreads?: number; checkWatch?: boolean }) => call("settings.set", patch).catch((e) => showError(String(e)));
 
 function CpuLimit({ limit, all }: { limit: number | null; all: number }) {
   if (isMac)
@@ -55,7 +55,7 @@ function PowerShellNotice({ install }: { install: string }) {
 export function GeneralSettings({ status }: { status: SettingsStatus }) {
   const { host, preferences, update } = useApp();
   if (!host) return null;
-  const { startDir, autostart } = host.settings;
+  const { startDir, autostart, checkWatch } = host.settings;
   const install = missingPowerShell(status.setup);
 
   const pickStartDir = async () => {
@@ -89,6 +89,9 @@ export function GeneralSettings({ status }: { status: SettingsStatus }) {
         <CpuLimit limit={host.settings.cpuLimit} all={host.settings.cpuAll} />
         <SettingRow title="Notifications" info="When a terminal is done or asks.">
           <Switch label="Notifications" checked={preferences.notifications} onChange={(notifications) => setPreferences({ notifications })} />
+        </SettingRow>
+        <SettingRow title="Fix failed checks" info="Tells the agent when a ready pull request has a red check or a conflict.">
+          <Switch label="Fix failed checks" checked={checkWatch} onChange={(on) => set({ checkWatch: on })} />
         </SettingRow>
         <SettingRow title="Version" value={update.status ?? update.current}>
           {update.version ? (

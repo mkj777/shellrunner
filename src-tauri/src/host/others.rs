@@ -861,8 +861,15 @@ impl Core {
         }
         self.changed();
         self.save();
-        if let Some(id) = &task {
-            message.text.push_str(&self.task_rules(id));
+        match &task {
+            Some(id) => message.text.push_str(&self.task_rules(id)),
+            None => {
+                let told = format!(
+                    "\n\n[Set by shellrunner, not by the sender] {}",
+                    crate::agent_cli::NO_WAITING
+                );
+                message.text.push_str(&told);
+            }
         }
         let mut pane = self.bus.pane(&tab).unwrap_or_default();
         pane.pane = tab.clone();

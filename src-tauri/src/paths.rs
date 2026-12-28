@@ -123,6 +123,15 @@ pub fn pull_request_secs() -> f64 {
         .unwrap_or(10.0)
 }
 
+/// Seconds a commit must stand red or green, without anything running, before that counts.
+pub fn checks_quiet_secs() -> f64 {
+    std::env::var("SHELLRUNNER_CHECKS_QUIET_SECS")
+        .ok()
+        .filter(|_| cfg!(debug_assertions))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(60.0)
+}
+
 /// Seconds an agent that handed in is idle before it sleeps, so that no message on its way is lost.
 pub fn rested_secs() -> f64 {
     std::env::var("SHELLRUNNER_RESTED_SECS")

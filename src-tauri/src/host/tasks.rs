@@ -11,6 +11,7 @@ use super::providers::{provider, worker};
 use super::task_close::TIDY_TRIES;
 use super::task_helper::{Helping, Sent};
 use super::{state_file, Core, Msg};
+use crate::agent_cli::NO_WAITING;
 use crate::bus::{self, Message};
 use crate::model::DESKTOP;
 
@@ -272,7 +273,7 @@ fn rules(t: &Task) -> String {
          things yourself and name them in your result; use ask_user only if different answers lead \
          to clearly different results that are expensive to undo. Report no progress: nobody waits \
          for you, and the task list holds the state. End with finish_task, or with ask_user if you \
-         cannot go on."
+         cannot go on. {NO_WAITING}"
     )
 }
 
@@ -286,7 +287,7 @@ fn helper_rules(t: &Task) -> String {
          result back once with finish_task and end your turn: the agent that started you is woken \
          with it and does the rest. Do not open a pull request and start no helpers. You cannot ask \
          the user; if you cannot go on, say so in your result. Decide small things yourself and \
-         name them in decided."
+         name them in decided. {NO_WAITING}"
     )
 }
 
