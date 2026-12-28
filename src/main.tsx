@@ -11,7 +11,7 @@ import { shortcutFor } from "./app/shortcuts";
 import { app, changed, closeMenu } from "./app/store";
 import { startUpdateChecks } from "./app/updates";
 import { syncBrowsers } from "./features/browser/BrowserView";
-import { disposeViews, pruneViews, resizeView, views, writeOutput } from "./features/workspaces/views";
+import { disposeViews, navigateView, pruneViews, resizeView, views, writeOutput } from "./features/workspaces/views";
 import { call } from "./infra/host";
 import { isMac } from "./infra/platform";
 
@@ -77,7 +77,7 @@ if (!isMac)
   });
 
 createRoot(root).render(<App />);
-startUpdateChecks(startSession({ output: writeOutput, resize: resizeView, reset: disposeViews, prune: pruneViews }));
+startUpdateChecks(startSession({ output: writeOutput, resize: resizeView, navigate: navigateView, reset: disposeViews, prune: pruneViews }));
 
 if (import.meta.env.DEV)
   Object.assign(window, {
