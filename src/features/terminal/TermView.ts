@@ -109,7 +109,7 @@ export class TermView {
       scrollback: 20000,
       theme: theme(),
       linkHandler: {
-        activate: (e, uri) => this.openLink(e, uri),
+        activate: (e, uri) => this.openLink(e, new URL(uri).href),
         hover: (e, uri) => this.showTarget(e, uri),
         leave: () => this.hideTarget(),
       },
