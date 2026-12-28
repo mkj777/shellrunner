@@ -22,11 +22,15 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
 /// for each of up to four that are asked about together.
 const GH: &str = r#"@echo off
 cd /d "%~dp0"
-if "%~1"=="pr" if "%~2"=="list" goto list
+if "%~1"=="pr" if "%~2"=="list" goto single
 if "%~1"=="api" if "%~2"=="graphql" goto together
 echo []
 exit /b 0
+:single
+echo asked>>asked.log
+goto list
 :together
+echo asked>>asked.log
 if exist gh-graphql.json (type gh-graphql.json & exit /b 0)
 echo {"data":{"r0":{"b0":{"nodes":
 call :list
@@ -40,6 +44,17 @@ exit /b 0
 if exist gh-pr.json (type gh-pr.json) else (echo [])
 exit /b 0
 "#;
+
+/// Goes before the stand-in for gh and hands over to the script of `replace_gh`, once there is one.
+const REPLACED: &str = "@if exist \"%~dp0gh-now.cmd\" \"%~dp0gh-now.cmd\" %*\r\n";
+
+/// Lets another script answer for gh from now on. The host may be asking gh right now, and cmd holds
+/// a script while it reads it, so the stand-in itself cannot be written to.
+pub fn replace_gh(h: &Host, script: &str) {
+    let written = h.bin().join("gh-next.cmd");
+    std::fs::write(&written, script).unwrap();
+    std::fs::rename(written, h.bin().join("gh-now.cmd")).unwrap();
+}
 
 /// A repository of `o/app` the accounts trust, whose remote is a folder here, and the stand-in for gh.
 pub fn prepared(h: &Host) -> PathBuf {
@@ -64,7 +79,8 @@ pub fn prepared(h: &Host) -> PathBuf {
     let trusted = json!({ "projects": trusted_work(h) });
     std::fs::write(h.home().join(".claude/.claude.json"), trusted.to_string()).unwrap();
     std::fs::write(h.home().join(".claude.json"), trusted.to_string()).unwrap();
-    std::fs::write(h.bin().join("gh.cmd"), GH.replace('\n', "\r\n")).unwrap();
+    let gh = REPLACED.to_string() + &GH.replace('\n', "\r\n");
+    std::fs::write(h.bin().join("gh.cmd"), gh).unwrap();
     repo
 }
 
@@ -94,6 +110,19 @@ pub async fn host_of(accounts: &[&str], envs: &[(&str, &str)]) -> (Host, Client,
         .await
         .unwrap();
     (h, c, repo)
+}
+
+/// Waits until the host asked GitHub this often from now on, so that what it said before has had
+/// its effect.
+pub async fn asked(h: &Host, times: usize) {
+    let log = h.bin().join("asked.log");
+    let count = || std::fs::read_to_string(&log).map_or(0, |l| l.lines().count());
+    let from = count();
+    assert!(
+        eventually(60, || count() >= from + times).await,
+        "GitHub was not asked {times} times\n{}",
+        h.log()
+    );
 }
 
 pub fn call(name: &str, args: Value) -> Value {

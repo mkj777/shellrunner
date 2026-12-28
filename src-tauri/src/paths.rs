@@ -132,6 +132,25 @@ pub fn checks_quiet_secs() -> f64 {
         .unwrap_or(60.0)
 }
 
+/// Seconds an agent that handed in is idle before it sleeps, so that no message on its way is lost.
+pub fn rested_secs() -> f64 {
+    std::env::var("SHELLRUNNER_RESTED_SECS")
+        .ok()
+        .filter(|_| cfg!(debug_assertions))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(10.0)
+}
+
+/// Seconds after which a switch to another account counts as done if the new start neither works
+/// nor asks anything.
+pub fn switched_secs() -> f64 {
+    std::env::var("SHELLRUNNER_SWITCHED_SECS")
+        .ok()
+        .filter(|_| cfg!(debug_assertions))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(20.0)
+}
+
 /// Seconds without a sign of a new agent after which its start counts as hanging.
 pub fn start_secs() -> f64 {
     std::env::var("SHELLRUNNER_START_SECS")

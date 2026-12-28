@@ -68,6 +68,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `choices.rs` | The model and effort a Claude session is set to, from its hooks and transcript. |
 | `install.rs` | What shellrunner adds to account folders, and removes again. |
 | `browser.rs`, `shells.rs` | Embedded browser WebViews; finding programs. |
+| `hidden.rs` | Windows: `run-hidden`, a program on a desktop of its own, for agents that try a window out. |
 
 ## UI (`src`)
 
@@ -595,6 +596,21 @@ the data folder, listens on port 47616 instead of 47615 and gets its own WebView
 shared folders of the real accounts, so a rebuild or a crash cannot change what the installed app's
 agents report to. Both start their session host from a copy of their own program.
 
+## Programs nobody sees (`run-hidden`)
+
+`shellrunner-agent run-hidden [--timeout SECONDS] -- <program> [argument...]` runs a program on a new
+Win32 desktop (`CreateDesktopW`) of the same session. Its windows and those of everything it starts are
+drawn there: they are not in the taskbar or Alt+Tab, take no focus and get no input from the user. The
+program keeps the standard handles, and its exit code is the command's. It runs in a job that ends with
+the command, so nothing it started stays behind, also when the command is killed; `--timeout` ends it
+with 124, and 125 means it could not be run. A program on that desktop sees only that desktop: a picture
+of its window has to be taken from inside (`PrintWindow`, or the debug port of a WebView). What another,
+already running program does for it (a second instance, COM, `ShellExecute`) happens on the user's desktop.
+A release build is a program without a console, so PowerShell and an interactive `cmd` only wait for it
+and get its exit code if its output is piped or redirected; otherwise call it with `Start-Process -Wait
+-PassThru` or `start /wait`.
+On macOS and Linux the command says that it is not supported and runs nothing.
+
 ## Between computers
 
 A computer is a client of another one's host, over the same protocol as a phone. Each keeps one link
@@ -713,11 +729,12 @@ expire the build in TestFlight; testers can install the previous one.
 
 ## Tests
 
-- `cargo test`: unit tests, and per user story integration tests (`src-tauri/tests`, Windows) that
-  start a real host with its own data folder, fake accounts and a stand-in for Claude Code and
-  Codex.
+- `cargo nextest run`: unit tests, and per user story integration tests (`src-tauri/tests/integration`, mostly
+  Windows) that start a real host with its own data folder, fake accounts and a stand-in for Claude Code and
+  Codex. They are modules of one binary, so that cargo links once; a new file needs its `mod` line in `main.rs`.
+  nextest gives each test a process of its own. `cargo nextest run issue114_merge::` runs the tests of one file.
 - `pnpm e2e`: Playwright drives the dev build over the WebView's debug port, with the same
-  isolation. It opens shellrunner windows, so it runs in CI and locally only with `SHELLRUNNER_E2E=1`. Tests titled `@extended` (redraw and pixel checks, display variants) and Rust tests with `#[ignore = "extended"]` (the full-screen redraw on attach) are the extended tier: `cargo test -- --include-ignored` and `pnpm e2e:full` run it, the plain commands do not.
+  isolation. It opens shellrunner windows, so it runs in CI and locally only with `SHELLRUNNER_E2E=1`. Tests titled `@extended` (redraw and pixel checks, display variants) and Rust tests with `#[ignore = "extended"]` (the full-screen redraw on attach) are the extended tier: `cargo nextest run --run-ignored all` and `pnpm e2e:full` run it, the plain commands do not.
 
   `e2e/released.spec.ts` updates from the last release: the CI unpacks its installer without running it and names the
   program in `SHELLRUNNER_RELEASED`. Its real host and keeper run several terminals before the new window opens.
@@ -731,6 +748,8 @@ expire the build in TestFlight; testers can install the previous one.
 Debug builds take these variables for tests: `SHELLRUNNER_DATA`, `SHELLRUNNER_HOME`,
 `SHELLRUNNER_NO_PROFILE`, `SHELLRUNNER_REMOTE_BIND`, `SHELLRUNNER_USAGE_URL`,
 `SHELLRUNNER_CODEX_USAGE_URL`, `SHELLRUNNER_ANTIGRAVITY_USAGE` (a file in place of the answer of `agy usage`),
+`SHELLRUNNER_PULL_REQUEST_SECS`, `SHELLRUNNER_RESTED_SECS` (how long an agent is idle before it sleeps
+or closes), `SHELLRUNNER_SWITCHED_SECS` (how long after a switch of account nothing is typed),
 `SHELLRUNNER_TAILSCALE` (`off` or `missing`), `SHELLRUNNER_RELEASE_FOLDERS` (the folder names of a release, so that it finds the
 host and keeper of one; only together with `SHELLRUNNER_DATA`).
 

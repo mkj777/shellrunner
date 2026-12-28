@@ -225,8 +225,8 @@ enum Checked {
 
 fn with_checks(mut list: Vec<Value>, open: &Value) -> Vec<Value> {
     for pr in &mut list {
-        let found = open["nodes"].as_array().into_iter().flatten();
-        let Some(found) = found.filter(|o| o["number"] == pr["number"]).next() else {
+        let mut found = open["nodes"].as_array().into_iter().flatten();
+        let Some(found) = found.find(|o| o["number"] == pr["number"]) else {
             continue;
         };
         for key in ["commits", "earlier", "mergeable", "baseRefName"] {

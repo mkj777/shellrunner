@@ -1,0 +1,51 @@
+//! All integration tests in one binary: cargo links it once, and nextest still runs each test alone.
+
+#[path = "../common/mod.rs"]
+mod common;
+
+mod issue097_shared_limits;
+mod issue102_calls;
+mod issue111_cpu_limit;
+mod issue111_priority;
+mod issue114_merge;
+mod issue123_sessions;
+mod issue127_pull_requests;
+mod issue143_models;
+mod issue145_providers;
+mod issue149_close;
+mod issue157_accounts;
+mod issue158_switch;
+mod issue163_status;
+mod issue174_reused_ids;
+mod issue176_silent_keeper;
+mod issue179_quit;
+mod issue187_trust;
+mod issue196_sidebar;
+mod issue212_starts;
+mod issue215_screens;
+mod issue234_effort;
+mod issue239_hidden;
+mod issue251_checks;
+mod us002_003_terminal;
+mod us004_007_workspaces;
+mod us008_011_accounts;
+mod us012_015_agents;
+mod us013_computers;
+mod us016_017_remote;
+mod us023_024_computers;
+mod us025_sync;
+mod us027_background;
+mod us042_opencode;
+mod us045_recent;
+mod us046_awake;
+mod us047_hints;
+mod us053_desktop;
+mod us054_status;
+mod us055_limits;
+mod us056_limit_order;
+mod us057_agent_model;
+mod us066_071_desktop;
+mod us084_087_tasks;
+mod us089_093_task_flow;
+mod us094_mac_helper;
+mod us099_no_chef;
