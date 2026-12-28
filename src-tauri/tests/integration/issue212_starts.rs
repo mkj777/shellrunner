@@ -47,6 +47,18 @@ fn waits(s: &Value, tab: &str) -> bool {
     list.iter().find(of).is_some_and(|w| w["waiting"] == 1)
 }
 
+/// Whether the reason names the trust question, so the program runs and has shown it. Before that
+/// a start on a slow machine counts as hanging too.
+fn trust(why: &Value) -> bool {
+    let why = why.as_str().unwrap_or("");
+    why.contains("whether you trust the folder")
+}
+
+/// Whether the task needs the user because its agent shows the trust question.
+fn asks(t: &Value) -> bool {
+    t["state"] == "needs you" && trust(&t["question"]["text"])
+}
+
 fn agent(h: &Host, by: &str, tab: &str) -> Value {
     let list: Value = serde_json::from_str(&h.tool(by, "list_agents", json!({}))).unwrap();
     let others = list["others"].as_array().unwrap();
@@ -80,10 +92,6 @@ async fn a_hanging_task_needs_the_user_and_goes_on_once_it_is_answered() {
         !error && said.contains("with the account Claude 1"),
         "{said}"
     );
-    let asks = |t: &Value| {
-        let why = t["question"]["text"].as_str().unwrap_or("");
-        t["state"] == "needs you" && why.contains("whether you trust the folder")
-    };
     let task = task_until(&mut c, "Menu", "it hangs", asks).await;
     assert_eq!(task["account"], "Claude 1");
     let tab = task["agent"].as_str().unwrap().to_string();
@@ -110,7 +118,7 @@ async fn a_hanging_task_moves_to_another_account_with_its_task_and_worktree() {
         json!({"title": "Menu", "task": "Paint it blue.", "project": repo, "account": "Claude 1"});
     let (said, error) = from_desktop(&h, "start_task", args);
     assert!(!error, "{said}");
-    let task = task_until(&mut c, "Menu", "it hangs", |t| t["state"] == "needs you").await;
+    let task = task_until(&mut c, "Menu", "it hangs", asks).await;
     let tab = task["agent"].as_str().unwrap().to_string();
     let moved = json!({"agent": tab, "action": "switch", "account": "Claude 2"});
     let (said, error) = from_desktop(&h, "control_agent", moved);
@@ -140,6 +148,8 @@ async fn a_hanging_claude_goes_on_as_codex_and_back() {
     );
     let tab = new["id"].as_str().unwrap().to_string();
     until(&mut c, "it hangs", |s| waits(s, &tab)).await;
+    let shown = || trust(&agent(&h, &me, &tab)["waiting_for"]);
+    assert!(eventually(60, shown).await, "{}", agent(&h, &me, &tab));
     std::fs::write(h.bin().join("stand-in/asks"), "").unwrap();
     let to = |account: &str| json!({"agent": tab, "action": "switch", "account": account});
     let said = h.tool(&me, "control_agent", to("Codex"));
@@ -196,8 +206,7 @@ async fn a_hanging_agent_is_listed_with_its_place_and_can_be_closed() {
         until(&mut c, "it hangs", |s| waits(s, &tab)).await;
         let asks = || {
             let listed = agent(&h, &me, &tab);
-            let why = listed["waiting_for"].as_str().unwrap_or("").to_string();
-            listed["status"] == "asking" && why.contains("whether you trust the folder")
+            listed["status"] == "asking" && trust(&listed["waiting_for"])
         };
         assert!(eventually(20, asks).await, "{}", agent(&h, &me, &tab));
         let close = json!({"agent": tab, "action": "close"});
