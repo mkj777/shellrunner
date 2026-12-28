@@ -1,10 +1,11 @@
 //! The pull requests of an agent's branch, asked through `gh`.
 
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{btree_map::Entry, BTreeMap, BTreeSet, HashMap};
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
+use super::checks::{Red, Report};
 use crate::model::{Checks, PullRequest};
 use crate::worked::Head;
 
@@ -140,19 +141,26 @@ pub(super) struct Quota {
 const NEWEST: &str = "orderBy:{field:CREATED_AT,direction:DESC}";
 /// The checks of the newest commit, and the workflows that run for it: a job that waits for another
 /// has no check yet, but its workflow is not done.
-const CHECKS: &str = "fragment c on PullRequest{commits(last:1){nodes{commit{checkSuites(first:20){nodes{status conclusion workflowRun{workflow{name}}}} statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name status conclusion startedAt checkSuite{workflowRun{workflow{name}}}} ...on StatusContext{context state createdAt}}}}}}}}";
+const CHECKS: &str = "fragment c on PullRequest{mergeable baseRefName commits(last:1){nodes{commit{oid checkSuites(first:20){nodes{status conclusion workflowRun{workflow{name}}}} statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name status conclusion startedAt detailsUrl checkSuite{workflowRun{workflow{name}}}} ...on StatusContext{context state createdAt targetUrl}}}}}}}}";
+/// The workflows of the commits before the newest one too: a review or fixer of one of them may
+/// still be at work. Asked only of pull requests with something to fix, as it costs more.
+const EARLIER: &str = "fragment e on PullRequest{earlier:commits(last:5){nodes{commit{checkSuites(first:20){nodes{status workflowRun{workflow{name}}}}}}}}";
 
 /// One question about the pull requests of all `branches`, each with the number of its place.
-fn question(branches: &[Branch]) -> String {
+fn question(branches: &[Branch], back: &BTreeSet<Branch>) -> String {
     let mut projects: Vec<(&str, Vec<String>)> = Vec::new();
     for (i, (project, head)) in branches.iter().enumerate() {
+        let back = back.contains(&branches[i]);
+        let more = if back { " ...e" } else { "" };
         let part = match head {
             // Checks only for the open ones: asked for all twenty, a question would cost far more.
             Head::Branch(branch) => format!(
-                "b{i}:pullRequests(headRefName:{branch},first:20,{NEWEST}){{nodes{{...p}}}} o{i}:pullRequests(headRefName:{branch},states:OPEN,first:{OPEN},{NEWEST}){{nodes{{number ...c}}}}",
+                "b{i}:pullRequests(headRefName:{branch},first:20,{NEWEST}){{nodes{{...p}}}} o{i}:pullRequests(headRefName:{branch},states:OPEN,first:{OPEN},{NEWEST}){{nodes{{number ...c{more}}}}}",
                 branch = json!(branch)
             ),
-            Head::Number(number) => format!("b{i}:pullRequest(number:{number}){{...p ...c}}"),
+            Head::Number(number) => {
+                format!("b{i}:pullRequest(number:{number}){{...p ...c{more}}}")
+            }
         };
         match projects.iter_mut().find(|(known, _)| known == project) {
             Some((_, parts)) => parts.push(part),
@@ -171,9 +179,13 @@ fn question(branches: &[Branch]) -> String {
                 json!(name)
             ))
         });
+    let asked = asked.collect::<Vec<_>>().join(" ");
+    let earlier = match asked.contains(" ...e}") {
+        true => format!(" {EARLIER}"),
+        false => String::new(),
+    };
     format!(
-        "query{{rateLimit{{limit remaining resetAt}} {}}} fragment p on PullRequest{{number url state isDraft headRefOid isCrossRepository closedAt}} {CHECKS}",
-        asked.collect::<Vec<_>>().join(" ")
+        "query{{rateLimit{{limit remaining resetAt}} {asked}}} fragment p on PullRequest{{number url state isDraft headRefOid isCrossRepository closedAt}} {CHECKS}{earlier}"
     )
 }
 
@@ -214,32 +226,59 @@ enum Checked {
 fn with_checks(mut list: Vec<Value>, open: &Value) -> Vec<Value> {
     for pr in &mut list {
         let found = open["nodes"].as_array().into_iter().flatten();
-        let commits = found
-            .filter(|o| o["number"] == pr["number"])
-            .find_map(|o| o.get("commits").cloned());
-        if let Some(commits) = commits {
-            pr["commits"] = commits;
+        let Some(found) = found.filter(|o| o["number"] == pr["number"]).next() else {
+            continue;
+        };
+        for key in ["commits", "earlier", "mergeable", "baseRefName"] {
+            if let Some(value) = found.get(key) {
+                pr[key] = value.clone();
+            }
         }
     }
     list
 }
 
-/// Where the checks of the newest commit of `pr` stand; none without any that ran. A red one
-/// counts before those still running. Of several runs of a check the latest counts, skipped ones
-/// not at all.
-fn checks_of(pr: &Value) -> Option<Checks> {
-    let commit = &pr["commits"]["nodes"][0]["commit"];
-    let nodes = |of: &Value| of["nodes"].as_array().cloned().unwrap_or_default();
-    let skipped = |c: &Value| matches!(c["conclusion"].as_str(), Some("SKIPPED" | "NEUTRAL"));
-    let suites = nodes(&commit["checkSuites"]);
-    // A suite of an app without a workflow may stay queued for ever.
-    let workflow_of = |s: &Value| Some(s["workflowRun"]["workflow"]["name"].as_str()?.to_string());
-    let open: BTreeSet<String> = suites
-        .iter()
+/// The latest run of each check of the newest commit, and the workflows that still run for it.
+struct Evaluated {
+    latest: BTreeMap<(String, String), Latest>,
+    open: BTreeSet<String>,
+    unstarted: BTreeSet<String>,
+}
+
+struct Latest {
+    at: String,
+    now: Checked,
+    link: String,
+    /// It was cancelled, which is nothing to fix.
+    cancelled: bool,
+}
+
+fn nodes(of: &Value) -> impl Iterator<Item = &Value> {
+    of["nodes"].as_array().into_iter().flatten()
+}
+
+fn workflow_of(suite: &Value) -> Option<String> {
+    Some(
+        suite["workflowRun"]["workflow"]["name"]
+            .as_str()?
+            .to_string(),
+    )
+}
+
+/// The workflows of a commit that are not done. A suite of an app without a workflow may stay
+/// queued for ever.
+fn open_workflows(commit: &Value) -> impl Iterator<Item = String> + '_ {
+    nodes(&commit["checkSuites"])
         .filter(|s| s["status"] != "COMPLETED")
         .filter_map(workflow_of)
-        .collect();
-    let mut latest: BTreeMap<(String, String), (String, Checked)> = BTreeMap::new();
+}
+
+/// Of several runs of a check the latest counts, skipped ones not at all.
+fn evaluated(pr: &Value) -> Evaluated {
+    let commit = &pr["commits"]["nodes"][0]["commit"];
+    let skipped = |c: &Value| matches!(c["conclusion"].as_str(), Some("SKIPPED" | "NEUTRAL"));
+    let open: BTreeSet<String> = open_workflows(commit).collect();
+    let mut latest: BTreeMap<(String, String), Latest> = BTreeMap::new();
     for check in nodes(&commit["statusCheckRollup"]["contexts"]) {
         let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
         let run = check["__typename"] == "CheckRun";
@@ -248,21 +287,24 @@ fn checks_of(pr: &Value) -> Option<Checks> {
             false => matches!(check["state"].as_str(), Some("PENDING" | "EXPECTED")),
         };
         let workflow = text(&check["checkSuite"]["workflowRun"]["workflow"]["name"]);
+        let cancelled = check["conclusion"] == "CANCELLED";
         // A run that is cancelled for a new one leaves results behind before the new one has all its checks.
-        let replaced = check["conclusion"] == "CANCELLED" && open.contains(&workflow);
-        if !pending && (skipped(&check) || replaced) {
+        let replaced = cancelled && open.contains(&workflow);
+        if !pending && (skipped(check) || replaced) {
             continue;
         }
-        let (name, mut at, green) = match run {
+        let (name, mut at, green, link) = match run {
             true => (
                 text(&check["name"]),
                 text(&check["startedAt"]),
                 check["conclusion"] == "SUCCESS",
+                text(&check["detailsUrl"]),
             ),
             false => (
                 text(&check["context"]),
                 text(&check["createdAt"]),
                 check["state"] == "SUCCESS",
+                text(&check["targetUrl"]),
             ),
         };
         if pending && at.is_empty() {
@@ -273,30 +315,96 @@ fn checks_of(pr: &Value) -> Option<Checks> {
             (_, true) => Checked::Green,
             _ => Checked::Red,
         };
-        let known = latest
-            .entry((workflow, name))
-            .or_insert_with(|| (String::new(), now));
-        if at >= known.0 {
-            *known = (at, now);
+        let new = Latest {
+            at,
+            now,
+            link,
+            cancelled,
+        };
+        match latest.entry((workflow, name)) {
+            Entry::Vacant(e) => {
+                e.insert(new);
+            }
+            Entry::Occupied(mut e) if new.at >= e.get().at => {
+                e.insert(new);
+            }
+            Entry::Occupied(_) => {}
         }
     }
-    let is = |state: Checked| latest.iter().filter(move |(_, (_, now))| *now == state);
-    let red = is(Checked::Red).map(|((_, name), _)| name.clone());
-    let unstarted = suites
-        .iter()
+    let unstarted = nodes(&commit["checkSuites"])
         .filter(|s| s["conclusion"] == "STARTUP_FAILURE")
-        .filter_map(workflow_of);
-    let failed: BTreeSet<String> = red.chain(unstarted).collect();
+        .filter_map(workflow_of)
+        .collect();
+    Evaluated {
+        latest,
+        open,
+        unstarted,
+    }
+}
+
+impl Evaluated {
+    fn is(&self, state: Checked) -> impl Iterator<Item = (&String, &Latest)> {
+        let of = self.latest.iter().filter(move |(_, l)| l.now == state);
+        of.map(|((_, name), l)| (name, l))
+    }
+
+    fn running(&self) -> bool {
+        !self.open.is_empty() || self.is(Checked::Pending).next().is_some()
+    }
+}
+
+/// Where the checks of the newest commit of `pr` stand; none without any that ran. A red one
+/// counts before those still running.
+fn checks_of(pr: &Value) -> Option<Checks> {
+    let of = evaluated(pr);
+    let red = of.is(Checked::Red).map(|(name, _)| name.clone());
+    let failed: BTreeSet<String> = red.chain(of.unstarted.iter().cloned()).collect();
     if !failed.is_empty() {
         let failed = failed.into_iter().collect();
         return Some(Checks::Failed { failed });
     }
-    let running = !open.is_empty() || is(Checked::Pending).next().is_some();
-    match (running, latest.is_empty()) {
+    match (of.running(), of.latest.is_empty()) {
         (true, _) => Some(Checks::Running),
         (false, false) => Some(Checks::Passed),
         (false, true) => None,
     }
+}
+
+/// What the newest commit of an open pull request needs from its agent.
+pub(super) fn report(list: &[Value]) -> Option<Report> {
+    let pr = list.iter().find(|pr| pr["state"] == "OPEN")?;
+    let commit = &pr["commits"]["nodes"][0]["commit"];
+    let of = evaluated(pr);
+    let failed = of.is(Checked::Red).filter(|(_, l)| !l.cancelled);
+    let mut red: Vec<Red> = failed
+        .map(|(name, l)| Red {
+            name: name.clone(),
+            link: l.link.clone(),
+        })
+        .collect();
+    red.extend(of.unstarted.iter().map(|name| Red {
+        name: name.clone(),
+        link: String::new(),
+    }));
+    let busy_before = pr
+        .get("earlier")
+        .map(|earlier| nodes(earlier).any(|n| open_workflows(&n["commit"]).next().is_some()));
+    Some(Report {
+        number: pr["number"].as_u64()?,
+        url: pr["url"].as_str()?.to_string(),
+        draft: pr["isDraft"] == true,
+        head: commit["oid"].as_str()?.to_string(),
+        base: pr["baseRefName"].as_str().unwrap_or_default().to_string(),
+        passed: checks_of(pr) == Some(Checks::Passed),
+        running: of.running(),
+        red,
+        conflict: match pr["mergeable"].as_str() {
+            Some("CONFLICTING") => Some(true),
+            Some("MERGEABLE") => Some(false),
+            _ => None,
+        },
+        busy_before,
+    })
 }
 
 fn quota_of(answer: &Value) -> Option<Quota> {
@@ -309,13 +417,16 @@ fn quota_of(answer: &Value) -> Option<Quota> {
 }
 
 /// The pull requests of all `branches`, asked together, and what is left of the quota.
-pub(super) fn pull_requests_of(branches: &[Branch]) -> Result<(Lists, Option<Quota>), Trouble> {
+pub(super) fn pull_requests_of(
+    branches: &[Branch],
+    back: &BTreeSet<Branch>,
+) -> Result<(Lists, Option<Quota>), Trouble> {
     let mut found = HashMap::new();
     let mut quota = None;
     for some in branches.chunks(AT_ONCE) {
         let mut cmd = gh();
         cmd.args(["api", "graphql", "--hostname", "github.com", "-f"])
-            .arg(format!("query={}", question(some)));
+            .arg(format!("query={}", question(some, back)));
         let (status, out, err) = finished(cmd, ANSWERS_WITHIN)?;
         // `gh` fails when GitHub left out a single repository, and still prints the others.
         let answer = serde_json::from_str::<Value>(&out)
@@ -496,7 +607,12 @@ mod tests {
             ("o/one".to_string(), Head::Number(9)),
             of("o/one", "main"),
         ];
-        let asked = question(&branches);
+        let asked = question(&branches, &BTreeSet::new());
+        assert!(!asked.contains("earlier:"));
+        let back: BTreeSet<Branch> = [branches[0].clone(), branches[4].clone()].into();
+        let more = question(&branches, &back);
+        assert_eq!(more.matches("...e}").count(), 2);
+        assert!(more.contains("fragment e on PullRequest{earlier:"));
         assert_eq!(asked.matches(":repository(").count(), 3);
         assert_eq!(asked.matches(":pullRequests(").count(), 10);
         assert_eq!(asked.matches("states:OPEN").count(), 5);
@@ -630,6 +746,36 @@ mod tests {
         let pr = json!({"commits": {"nodes": [{"commit": {"checkSuites": {"nodes": [suite]},
             "statusCheckRollup": null}}]}});
         assert_eq!(checks_of(&pr), None);
+    }
+
+    #[test]
+    fn a_report_leaves_out_cancelled_checks_and_sees_an_earlier_workflow() {
+        let pr = |checks: Vec<Value>, earlier: &str| {
+            let mut pr = json!({"number": 7, "url": "u", "state": "OPEN", "isDraft": false,
+                "mergeable": "CONFLICTING", "baseRefName": "main",
+                "commits": {"nodes": [{"commit": {"oid": "abc", "checkSuites": {"nodes": []},
+                    "statusCheckRollup": {"contexts": {"nodes": checks}}}}]}});
+            if !earlier.is_empty() {
+                pr["earlier"] = json!({"nodes": [{"commit": {"checkSuites": {"nodes": [
+                    {"status": earlier, "workflowRun": {"workflow": {"name": "Review"}}}]}}}]});
+            }
+            pr
+        };
+        let mut lint = done("lint", "FAILURE", "1");
+        lint["detailsUrl"] = json!("https://github.com/o/r/actions/runs/1/job/2");
+        let cancelled = done("e2e", "CANCELLED", "1");
+        let found = report(&[pr(vec![lint, cancelled.clone()], "")]).unwrap();
+        assert_eq!(found.red.len(), 1);
+        assert_eq!(found.red[0].name, "lint");
+        assert!(found.red[0].link.ends_with("/job/2"));
+        assert_eq!(found.conflict, Some(true));
+        assert_eq!((found.busy_before, found.running), (None, false));
+        for (status, busy) in [("IN_PROGRESS", true), ("COMPLETED", false)] {
+            let found = report(&[pr(vec![cancelled.clone()], status)]).unwrap();
+            assert!(found.red.is_empty());
+            assert_eq!(found.busy_before, Some(busy));
+        }
+        assert!(report(&[json!({"state": "MERGED"})]).is_none());
     }
 
     #[test]

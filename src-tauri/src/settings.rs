@@ -54,6 +54,8 @@ pub struct Settings {
     pub cpu_limit: bool,
     /// How many threads that part has; 0 for three quarters.
     pub cpu_threads: usize,
+    /// Whether agents are told of red checks and conflicts of their ready pull requests.
+    pub check_watch: bool,
     /// What the user changed in the model overview, by task.
     pub own_models: BTreeMap<String, crate::guide::Own>,
 }
@@ -81,6 +83,7 @@ impl Default for Settings {
             shared_mcp: Vec::new(),
             cpu_limit: true,
             cpu_threads: 0,
+            check_watch: true,
             own_models: BTreeMap::new(),
         }
     }

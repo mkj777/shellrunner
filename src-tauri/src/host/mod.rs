@@ -5,6 +5,7 @@ mod asleep;
 mod brief;
 mod calls;
 mod chats;
+mod checks;
 mod clis;
 mod close;
 #[cfg(test)]
@@ -281,6 +282,8 @@ pub struct Core {
     idle_since: Option<Instant>,
     tasks: tasks::Book,
     watch: pull_requests::Watch,
+    /// The ready pull requests that are watched for red checks and conflicts, by link.
+    checks: checks::Book,
     /// When messages were last handed to a Claude's inbox socket, by terminal.
     posted: HashMap<String, f64>,
     /// When agents wrote to each other, by sender and receiver.
@@ -366,6 +369,7 @@ impl Core {
             idle_since: None,
             tasks: tasks::Book::load(),
             watch: Default::default(),
+            checks: checks::load(),
             posted: HashMap::new(),
             sent: HashMap::new(),
             held: HashMap::new(),

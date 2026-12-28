@@ -4,6 +4,7 @@
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
+use super::checks::Seen;
 use super::github::{self, Branch};
 use super::Core;
 use crate::bus;
@@ -29,6 +30,7 @@ pub(super) struct Found {
     session: Session,
     /// `None` if GitHub gave no answer.
     shown: Option<Vec<(PullRequest, f64)>>,
+    checks: Vec<(Branch, super::checks::Report)>,
 }
 
 impl Own {
@@ -50,10 +52,19 @@ impl Own {
 
     pub(super) fn found(mut self, lists: Option<&HashMap<Branch, Vec<Value>>>) -> Found {
         let shown = lists.and_then(|lists| self.answer(lists, bus::now()));
+        let work = self.session.work.iter();
+        let checks = work
+            .filter_map(|w| {
+                let of = (w.project.clone(), w.head.clone());
+                let report = github::report(lists?.get(&of)?)?;
+                Some((of, report))
+            })
+            .collect();
         Found {
             tab: self.tab,
             session: self.session,
             shown,
+            checks,
         }
     }
 
@@ -128,7 +139,8 @@ impl Core {
 
     /// Keeps what was found for the rows. What a subagent takes care of stands only at that one,
     /// so those further down come first.
-    pub(super) fn note_own_work(&mut self, mut found: Vec<Found>) {
+    pub(super) fn note_own_work(&mut self, mut found: Vec<Found>) -> Vec<Seen> {
+        let mut seen = Vec::new();
         let places: HashMap<String, usize> = self
             .layout
             .workspaces
@@ -141,14 +153,30 @@ impl Core {
             tab,
             session,
             shown,
+            checks,
         } in found
         {
             let shown = shown.map(|all| {
                 let below = self.shown_below(&tab);
-                let mut own = all.into_iter().filter(|(pr, at)| {
+                let own = all.into_iter().filter(|(pr, at)| {
                     !below.contains(&pr.url) && !self.was_handed_out(&tab, &pr.url, *at)
                 });
-                own.next().map(|(pr, _)| pr)
+                let own: Vec<(PullRequest, f64)> = own.collect();
+                for (asked, report) in &checks {
+                    let at = own
+                        .iter()
+                        .find(|(pr, at)| pr.url == report.url && *at > 0.0);
+                    if let Some((_, at)) = at {
+                        seen.push(Seen {
+                            tab: tab.clone(),
+                            project: asked.0.clone(),
+                            asked: asked.clone(),
+                            report: report.clone(),
+                            rank: *at,
+                        });
+                    }
+                }
+                own.into_iter().next().map(|(pr, _)| pr)
             });
             let Some(t) = self.layout.tabs.get_mut(&tab) else {
                 continue;
@@ -166,6 +194,7 @@ impl Core {
                 self.changed();
             }
         }
+        seen
     }
 
     /// The pull requests of all agents that stand under the workspace of `tab`.

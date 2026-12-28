@@ -364,6 +364,13 @@ that and an agent runs on a Mac, you are free to ask it to build and test for yo
 What auto mode blocks is shown to the user in shellrunner by itself: do not work around it, you are \
 told when the user said yes to make that call again.";
 
+/// What every agent is told, so that none waits for the checks of a pull request itself.
+pub(crate) const NO_WAITING: &str = "Never wait for the checks, the review or the merge of a \
+pull request and never ask for them again and again: no `gh pr checks --watch`, `gh run watch` or \
+`gh event listen` (also where `gh` suggests it), no loop, timer, wakeup or schedule. Once your \
+work is pushed, end your turn. shellrunner watches a pull request from \"ready for review\" on \
+and writes to the agent that works on it if a check fails or it has a merge conflict.";
+
 const START_AGENT: &str = " With start_agent you open a new Claude, Codex or Antigravity session \
 yourself, here or on another computer, and give it its task.";
 
@@ -861,10 +868,10 @@ fn mcp() {
                 "instructions": match (here.as_ref(), role(here.as_ref())) {
                     (_, Role::Outside) | (None, _) => String::new(),
                     (_, Role::Desktop) => DESKTOP_INSTRUCTIONS.to_string(),
-                    (_, Role::Task) => TASK_INSTRUCTIONS.to_string(),
-                    (_, Role::Helper) => HELPER_INSTRUCTIONS.to_string(),
-                    (_, Role::Own) => format!("{INSTRUCTIONS}{START_TASK}"),
-                    (_, Role::Started) => format!("{INSTRUCTIONS}{START_AGENT}"),
+                    (_, Role::Task) => format!("{TASK_INSTRUCTIONS} {NO_WAITING}"),
+                    (_, Role::Helper) => format!("{HELPER_INSTRUCTIONS} {NO_WAITING}"),
+                    (_, Role::Own) => format!("{INSTRUCTIONS}{START_TASK} {NO_WAITING}"),
+                    (_, Role::Started) => format!("{INSTRUCTIONS}{START_AGENT} {NO_WAITING}"),
                 }
                 }))
             }

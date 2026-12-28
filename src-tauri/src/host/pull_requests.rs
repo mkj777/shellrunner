@@ -7,6 +7,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
+use super::checks::Seen;
 use super::github::{self, Branch, Lists, Quota, Stand, Trouble};
 use super::own_work::{Found, Own};
 use super::tasks::{short_title, text, Outcome, Task, DONE, TITLE};
@@ -17,7 +18,7 @@ use crate::worked::Head;
 
 /// Seconds an agent that handed in is idle before it sleeps, so that no message on its way is lost.
 pub(super) const RESTED: f64 = 10.0;
-/// The same for an agent of `start_agent`, which hands nothing in: it may still wait for its checks.
+/// The same for an agent of `start_agent`, which hands nothing in and may still be talked to.
 const RESTED_LONG: f64 = 1800.0;
 /// How many times longer the next question waits if no agent is about to need the answer.
 pub(super) const SELDOM: f64 = 12.0;
@@ -40,6 +41,8 @@ pub(super) struct Watch {
     ahead: HashSet<String>,
     /// Why agents whose pull request is over are still there, by terminal.
     stays: HashMap<String, &'static str>,
+    /// Branches with something to fix, whose earlier commits are asked about too.
+    pub(super) back: BTreeSet<Branch>,
 }
 
 /// Which heads of pull requests have all the work of an agent, as finding out starts git.
@@ -68,12 +71,18 @@ struct Waiting {
     covered: Covered,
     /// It has work that came after its pull request was over.
     ahead: bool,
+    /// The newest commit of its open pull request.
+    seen: Option<Seen>,
 }
 
 /// What a round of questions came to.
 struct Round {
     answers: Vec<(Waiting, Stand)>,
     own: Vec<Found>,
+    /// Of pull requests whose agent is gone.
+    left: Vec<Seen>,
+    /// The pull requests that are merged or closed, by project and number.
+    over: Vec<(String, u64)>,
     quota: Option<Quota>,
     /// Why there is no answer at all.
     trouble: Option<Trouble>,
@@ -116,6 +125,17 @@ impl Waiting {
         stand
     }
 
+    /// Takes the newest commit of the open pull request in `list`, asked as `place`.
+    fn look_at_checks(&mut self, list: &[Value], place: &Branch) {
+        self.seen = github::report(list).map(|report| Seen {
+            tab: self.tab.clone(),
+            project: place.0.clone(),
+            asked: place.clone(),
+            report,
+            rank: f64::MAX,
+        });
+    }
+
     /// Whether a pull request that is over was still open when the agent started: a branch name
     /// can be used again.
     fn was_open_at_start(&self, pr: &Value) -> bool {
@@ -141,7 +161,14 @@ impl Waiting {
 
 /// Asks about all agents at once. A project that is not on github.com has to be asked about branch
 /// by branch, so that is done only if `all` is set and for agents that rest or have a pull request.
-fn ask(waiting: Vec<Waiting>, mut own: Vec<Own>, all: bool, keep: f64) -> Round {
+fn ask(
+    waiting: Vec<Waiting>,
+    mut own: Vec<Own>,
+    left: Vec<(String, u64)>,
+    back: BTreeSet<Branch>,
+    all: bool,
+    keep: f64,
+) -> Round {
     let mut together = Vec::new();
     let mut alone = Vec::new();
     for mut w in waiting {
@@ -155,23 +182,43 @@ fn ask(waiting: Vec<Waiting>, mut own: Vec<Own>, all: bool, keep: f64) -> Round 
     let mut round = Round {
         answers: Vec::new(),
         own: Vec::new(),
+        left: Vec::new(),
+        over: Vec::new(),
         quota: None,
         trouble: None,
     };
+    let numbered = |(project, number): &(String, u64)| (project.clone(), Head::Number(*number));
     let mut branches: BTreeSet<Branch> = together.iter().map(|(_, place)| place.clone()).collect();
     branches.extend(own.iter_mut().flat_map(Own::look));
+    branches.extend(left.iter().map(numbered));
     let mut found = Some(Lists::new());
     if !branches.is_empty() {
         let branches: Vec<Branch> = branches.into_iter().collect();
-        match github::pull_requests_of(&branches) {
+        match github::pull_requests_of(&branches, &back) {
             Ok((lists, quota)) => {
                 round.quota = quota;
                 for (mut w, place) in together {
                     if let Some(list) = lists.get(&place) {
+                        w.look_at_checks(list, &place);
                         let stand = w.judge(list.clone(), keep);
                         round.answers.push((w, stand));
                     }
                 }
+                for place in left.iter().map(numbered) {
+                    let Some(list) = lists.get(&place) else {
+                        continue;
+                    };
+                    if let Some(report) = github::report(list) {
+                        round.left.push(Seen {
+                            tab: String::new(),
+                            project: place.0.clone(),
+                            asked: place,
+                            report,
+                            rank: 0.0,
+                        });
+                    }
+                }
+                round.over = over_in(&lists);
                 found = Some(lists);
             }
             Err(trouble) => {
@@ -191,6 +238,14 @@ fn ask(waiting: Vec<Waiting>, mut own: Vec<Own>, all: bool, keep: f64) -> Round 
         }
     }
     round
+}
+
+fn over_in(lists: &Lists) -> Vec<(String, u64)> {
+    let over = lists.iter().flat_map(|((project, _), list)| {
+        let done = list.iter().filter(|pr| pr["state"] != "OPEN");
+        done.filter_map(|pr| Some((project.clone(), pr["number"].as_u64()?)))
+    });
+    over.collect()
 }
 
 /// Seconds until the next question, which grow as the quota runs out: the agents need it too.
@@ -226,9 +281,11 @@ impl Core {
         self.watch.at = now + every;
         let waiting = self.waiting();
         let own = self.own_work();
+        let left = self.checks_left();
         let all = now >= self.watch.seldom_at;
         let soon = waiting.iter().any(|w| w.soon) || own.iter().any(|o| o.soon);
-        if waiting.is_empty() && own.is_empty() || !all && !soon {
+        let nobody = waiting.is_empty() && own.is_empty() && left.is_empty();
+        if nobody || !all && !soon {
             return;
         }
         if all {
@@ -236,8 +293,9 @@ impl Core {
         }
         self.watch.asking = true;
         let tx = self.tx.clone();
+        let back = self.watch.back.clone();
         self.runtime.spawn_blocking(move || {
-            let round = ask(waiting, own, all, every * SELDOM);
+            let round = ask(waiting, own, left, back, all, every * SELDOM);
             let _ = tx.send(Msg::Run(Box::new(move |core| {
                 core.pull_requests_stand(round, now)
             })));
@@ -256,7 +314,9 @@ impl Core {
             Some(trouble) => bus::now() + retry(trouble, self.watch.failed, every),
             None => asked + pause(round.quota, every, asked),
         };
+        let mut seen = round.left;
         for (mut waiting, stand) in round.answers {
+            seen.extend(waiting.seen.take());
             self.note_pull_request(&waiting.tab, &stand);
             let covered = std::mem::take(&mut waiting.covered);
             if !covered.heads.is_empty() {
@@ -274,7 +334,8 @@ impl Core {
                 None => self.agent_stands(&waiting, stand),
             }
         }
-        self.note_own_work(round.own);
+        seen.extend(self.note_own_work(round.own));
+        self.note_checks(seen, round.over);
         let tabs = &self.layout.tabs;
         self.watch.covered.retain(|tab, _| tabs.contains_key(tab));
     }
@@ -297,6 +358,7 @@ impl Core {
                 soon: decides || self.may_change_soon(&tab),
                 covered: Covered::default(),
                 ahead: false,
+                seen: None,
                 tab,
             })
         });
@@ -314,6 +376,7 @@ impl Core {
                 soon: self.may_change_soon(tab) || self.may_close_soon(tab),
                 covered: self.watch.covered.get(tab).cloned().unwrap_or_default(),
                 ahead: false,
+                seen: None,
             })
         });
         tasks.chain(agents).collect()
@@ -635,6 +698,8 @@ mod tests {
             let round = Round {
                 answers: waiting.map(|w| (w, stand.clone())).collect(),
                 own: Vec::new(),
+                left: Vec::new(),
+                over: Vec::new(),
                 quota: None,
                 trouble: None,
             };

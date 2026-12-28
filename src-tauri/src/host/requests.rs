@@ -423,6 +423,7 @@ impl Core {
                     })
                     .map(|(t, pr, _)| (pr, self.stays(t)));
                 v["pullRequest"] = json!(with_pr.map(|(pr, _)| pr));
+                v["answersFor"] = json!(self.answers_for(&mine));
                 if let Some((_, Some(why))) = with_pr {
                     v["pullRequest"]["stays"] = json!(why);
                 }
@@ -469,6 +470,7 @@ impl Core {
                 "agentsFromOthers": self.settings.agents_from_others,
                 "awake": self.settings.awake,
                 "leanMcp": self.settings.lean_mcp,
+                "checkWatch": self.settings.check_watch,
                 "sharedMcp": self.settings.shared_mcp,
                 "mainAccount": self.settings.main_account,
                 "reserve": self.settings.reserve,
@@ -1076,6 +1078,9 @@ impl Core {
                 }
                 if let Some(reserve) = p["reserve"].as_u64() {
                     self.settings.reserve = reserve.min(90) as u8;
+                }
+                if let Some(on) = p["checkWatch"].as_bool() {
+                    self.settings.check_watch = on;
                 }
                 let before = self.cpu_limit();
                 if let Some(on) = p["cpuLimit"].as_bool() {

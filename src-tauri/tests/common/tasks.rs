@@ -27,6 +27,7 @@ if "%~1"=="api" if "%~2"=="graphql" goto together
 echo []
 exit /b 0
 :together
+if exist gh-graphql.json (type gh-graphql.json & exit /b 0)
 echo {"data":{"r0":{"b0":{"nodes":
 call :list
 for %%i in (1 2 3) do (
