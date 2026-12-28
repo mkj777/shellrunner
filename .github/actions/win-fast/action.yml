@@ -1,0 +1,20 @@
+name: Fast Windows builds
+description: Excludes build and temp folders from Windows Defender and configures Cargo to link with rust-lld.
+
+runs:
+  using: composite
+  steps:
+    - name: Exclude workspace and Cargo from Windows Defender and enable rust-lld
+      shell: pwsh
+      run: |
+        $paths = @($env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, $env:CARGO_HOME, "$env:USERPROFILE\.cargo") | Where-Object { $_ } | Select-Object -Unique
+        foreach ($p in $paths) {
+          Add-MpPreference -ExclusionPath $p -ErrorAction SilentlyContinue
+        }
+        if (Get-Command rustc -ErrorAction SilentlyContinue) {
+          $sysroot = (rustc --print sysroot).Trim()
+          $lld = Join-Path $sysroot "lib\rustlib\x86_64-pc-windows-msvc\bin\rust-lld.exe"
+          if (Test-Path $lld) {
+            "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$lld" >> $env:GITHUB_ENV
+          }
+        }
