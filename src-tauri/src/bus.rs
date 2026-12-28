@@ -56,6 +56,8 @@ pub struct PaneState {
     pub read_to: u64,
     /// Whether a skill or `ultrathink` may have set the effort of the running turn.
     pub overridden: bool,
+    /// Whether a model or effort that was set still waits to be typed into the running session.
+    pub chosen_waits: bool,
     /// What the agent took along to another account, until it showed what it runs with there.
     pub moved: Option<crate::choices::Choice>,
     /// The kind of agent `model` and `effort` were chosen for, if it is not Claude.
