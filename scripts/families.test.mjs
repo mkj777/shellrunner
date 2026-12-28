@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checksName, closingWith, families, indent, numberWidth, otherRepos, othersOf, pullRequestLook, pullRequestName } from "../src/domain/families.ts";
+import { checksName, closingWith, families, indent, numberWidth, othersOf, pullRequestLook, pullRequestName, sections } from "../src/domain/families.ts";
 import { agentsIn, shownAgents } from "../src/domain/layout.ts";
 
 const ws = (id, parent, extra = {}) => ({ id, name: "same", parent, ...extra });
@@ -12,6 +12,12 @@ test("opened agents stand under their session, also over several levels and with
 
 test("an agent whose session is closed or not listed stands on its own", () => {
   assert.deepEqual(shape(families([ws("own"), ws("one", "gone"), ws("deep", "one")])), ["own", ["one", ["deep"]]]);
+});
+
+test("tasks and agents without a session stand apart from the workspaces of the user", () => {
+  const named = (list) => sections(list).map((s) => [s.name, shape(s.list)]);
+  assert.deepEqual(named([ws("task", null, { opened: true }), ws("own", null, { opened: false, startedBy: "Lead" }), ws("one", "own", { opened: true }), ws("old", null, { desktop: true })]), [["Workspaces", [["own", ["one"]]]], ["Tasks", ["task", "old"]]]);
+  assert.deepEqual(named([ws("own")]), [["Workspaces", ["own"]]]);
 });
 
 const busy = { busy: true };
@@ -30,13 +36,6 @@ test("closing the others takes no session along that the one left or a pinned on
   assert.deepEqual(others(two, "deep"), ["two", "own"]);
   assert.deepEqual(others(two, "own"), ["lead", "its"]);
   assert.deepEqual(others([ws("lead"), ws("one", "lead", { pinned: true }), ws("own")], "own"), []);
-});
-
-test("only repositories the session is not in are named", () => {
-  const lead = ws("lead", null, { repos: ["max/app"] });
-  assert.equal(otherRepos(ws("one", "lead", { repos: ["max/app"] }), lead), "");
-  assert.equal(otherRepos(ws("one", "lead", { repos: ["max/app", "max/site"] }), lead), "site");
-  assert.equal(otherRepos(ws("one", "lead"), ws("lead")), "");
 });
 
 test("there is room for the longest number of a pull request, and for four digits before the first", () => {

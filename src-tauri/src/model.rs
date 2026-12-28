@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const MIN_RATIO: f64 = 0.15;
 
@@ -637,10 +637,17 @@ impl Layout {
     }
 
     /// Puts every workspace behind the one that opened it, and the pinned ones first among those
-    /// that stand together.
+    /// that stand together. The tasks and agents no session is over stand below all of the user's.
     pub fn gather(&mut self) {
         let parents = self.parents();
-        self.workspaces.sort_by_key(|w| !w.pinned);
+        let tasks: BTreeSet<String> = self
+            .workspaces
+            .iter()
+            .filter(|w| !parents.contains_key(&w.id) && self.opened_by_agent(w))
+            .map(|w| w.id.clone())
+            .collect();
+        self.workspaces
+            .sort_by_key(|w| (tasks.contains(&w.id), !w.pinned));
         let mut left = std::mem::take(&mut self.workspaces);
         let mut open: Vec<Option<String>> = vec![None];
         while let Some(up) = open.last() {
@@ -840,7 +847,7 @@ mod tests {
         l.remove_tab(&made["lead"].1, HOME);
         l.gather();
         assert!(l.parents().is_empty());
-        assert_eq!(names(&l), ["own", "deep", "two", "last"]);
+        assert_eq!(names(&l), ["own", "last", "deep", "two"]);
     }
 
     #[test]
@@ -854,14 +861,15 @@ mod tests {
     }
 
     #[test]
-    fn what_the_desktop_app_opened_stands_among_the_others() {
+    fn tasks_stand_below_the_workspaces_and_are_pinned_among_themselves() {
         let (mut l, made) = family();
         l.workspace_mut(&made["own"].0).unwrap().starter = Some(DESKTOP.into());
         l.workspace_mut(&made["lead"].0).unwrap().starter = Some(format!("@mac/{DESKTOP}"));
         l.pin(&made["lead"].0, true).unwrap();
-        let order = ["lead", "one", "deep", "two", "own", "last"];
+        let order = ["last", "lead", "one", "deep", "two", "own"];
         assert_eq!(names(&l), order);
-        l.move_workspace(&made["last"].0, None).unwrap();
+        l.move_workspace(&made["own"].0, Some(&made["last"].0))
+            .unwrap();
         let mut l: Layout = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
         l.gather();
         assert_eq!(names(&l), order);

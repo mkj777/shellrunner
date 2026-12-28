@@ -60,6 +60,8 @@
   --ink-muted: var(--graphite-400);
   --ink-faint: var(--graphite-500);
 
+  --system: color-mix(in srgb, var(--white) 70%, transparent);
+
   --accent: var(--brand);
   --accent-hover: var(--brand-hover);
   --accent-ink: var(--brand-ink);
@@ -121,6 +123,7 @@
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-ink: var(--accent-ink);
+  --color-system: var(--system);
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-diff-here: var(--diff-here);

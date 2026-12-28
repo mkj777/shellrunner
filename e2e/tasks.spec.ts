@@ -59,12 +59,13 @@ test("agents stand under the session that started them, those of the desktop app
   await expect(page().getByRole("group", { name: "Started by Agent one" }).locator("[data-ws]")).toHaveText([/Agent deep/]);
   await expect(page().locator("[data-ws-list]")).not.toContainText("Desktop Session");
   await expect(row("two")).toHaveAttribute("data-level", "1");
+  await expect(page().locator('[data-section="Tasks"] [data-ws]')).toHaveText([/Agent two/]);
   await expect(row("two").locator("[data-waiting]")).toBeVisible();
 });
 
 test("a workspace is one line, with its pull request before the name and its repository on hover", async () => {
   const sign = row("solo").getByRole("button", { name: "Pull request #10, draft" });
-  await expect(sign).toHaveText("#0010");
+  await expect(sign).toHaveText("0010");
   const [at, name, line] = (await Promise.all([sign, row("solo").locator("[data-ws-name]"), row("solo")].map((l) => l.boundingBox()))).map((b) => b!);
   expect(line.height).toBeLessThanOrEqual(30);
   expect(at.x + at.width).toBeLessThanOrEqual(name.x);
@@ -79,8 +80,8 @@ test("a workspace is one line, with its pull request before the name and its rep
 
 test("an agent's row shows its pull request and opens it without going to the workspace", async () => {
   const ready = row("one").getByRole("button", { name: "Pull request #7, ready for review" });
-  await expect(ready).toHaveText("#0007");
-  await expect(row("two").getByRole("button", { name: "Pull request #8, draft" })).toHaveText("#0008");
+  await expect(ready).toHaveText("0007");
+  await expect(row("two").getByRole("button", { name: "Pull request #8, draft" })).toHaveText("0008");
   await expect(row("lead").locator("[data-pull-request]")).toHaveCount(0);
   const [sign, name] = await Promise.all(["[data-pull-request]", "[data-ws-name]"].map((part) => row("one").locator(part).boundingBox()));
   expect(sign!.x + sign!.width).toBeLessThanOrEqual(name!.x);
@@ -117,7 +118,8 @@ test("an agent of the desktop app is renamed, pinned and closed like any workspa
   await page().keyboard.press("Enter");
   await expect(row("two").locator("[data-ws-name]")).toHaveText("Colour of the button");
   await app.call("workspace.pin", { workspace: "two", pinned: true });
-  await expect(page().locator("[data-ws]").first()).toHaveAttribute("data-ws", "two");
+  await expect(row("two")).toHaveAttribute("data-pinned", "true");
+  await expect(page().locator("[data-ws]").last()).toHaveAttribute("data-ws", "two");
   await app.call("workspace.pin", { workspace: "two", pinned: false });
   await app.call("workspace.close", { workspace: "two", force: true });
   await expect(row("two")).toHaveCount(0);

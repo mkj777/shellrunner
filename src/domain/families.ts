@@ -1,7 +1,7 @@
 import type { PullRequest, Workspace } from "./types";
 
 /** What agents stand under. */
-export type Session = Pick<Workspace, "id" | "name" | "repos">;
+export type Session = Pick<Workspace, "id" | "name">;
 
 /** A workspace and what its agents opened with `start_agent`. */
 export interface Family {
@@ -15,6 +15,18 @@ export function families(list: Workspace[]): Family[] {
   const roots: Family[] = [];
   for (const family of known.values()) (known.get(family.ws.parent ?? "")?.opened ?? roots).push(family);
   return roots;
+}
+
+/** Whether an agent or the Claude desktop app opened it; an older computer says only by whom. */
+const byAgent = (ws: Workspace) => ws.opened ?? (ws.desktop || !!ws.startedBy);
+
+/** What stands under a computer: the user's workspaces, and the tasks and agents no session is over. */
+export function sections(list: Workspace[]): { name: "Workspaces" | "Tasks"; list: Family[] }[] {
+  const all = families(list);
+  return [
+    { name: "Workspaces" as const, list: all.filter((f) => !byAgent(f.ws)) },
+    { name: "Tasks" as const, list: all.filter((f) => byAgent(f.ws)) },
+  ].filter((s) => s.list.length > 0);
 }
 
 /** What closes with a workspace: how many subagents, how many of them work, and whether it works itself. */
@@ -74,12 +86,4 @@ export function indent(level: number, narrow: boolean): number {
   const step = narrow ? 10 : 16;
   const below = Math.max(0, level - 1);
   return Math.min(below, STEPS) * step + Math.max(0, below - STEPS) * (step / 2);
-}
-
-/** The repositories of an opened workspace that its session is not in, without their owners. */
-export function otherRepos(ws: Workspace, session: Session): string {
-  return (ws.repos ?? [])
-    .filter((repo) => !session.repos?.includes(repo))
-    .map((repo) => repo.split("/").pop())
-    .join(", ");
 }

@@ -887,7 +887,7 @@ test("another computer is shown as online and its terminals can be used", async 
   await dialog().getByRole("button", { name: "Close", exact: true }).first().click();
 
   const head = page.locator("[data-peer]");
-  await expect(head.locator('[data-tone="ok"]')).toBeVisible();
+  await expect(head).toHaveAttribute("data-online", "true");
   const before = await page.locator("[data-ws]").count();
   await head.getByRole("button", { name: "New workspace there" }).click();
   await expect(page.locator("[data-ws]")).toHaveCount(before + 1);
@@ -908,7 +908,7 @@ test("another computer is shown as online and its terminals can be used", async 
   await app.expectScreen(there, "from here 42");
 
   await other.stop();
-  await expect(head.locator('[data-tone="off"]')).toBeVisible({ timeout: 10_000 });
+  await expect(head).not.toHaveAttribute("data-online", "true", { timeout: 10_000 });
   await expect(head).toContainText("offline");
   await expect(head).toHaveAttribute("data-status", /last seen/);
   await expect(page.locator("[data-ws]", { hasText: "over there" })).toHaveCount(0);
