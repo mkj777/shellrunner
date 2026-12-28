@@ -87,6 +87,10 @@ The host's state is drawn from one small store; there is no state library. `Term
 they are disposed when their tab leaves the state, not when they leave the screen, and terminal
 output never passes through React.
 
+Links with their own text (OSC 8, as Antigravity and Codex send them) open in `TermView` like written
+addresses, only `http` and `https`, and show their target on hover. The host's screen does not keep
+them, so a window drawn anew from it (`term.attach`) shows their text without the link.
+
 ## Session host
 
 The window starts the host if no pipe answers. The host runs from a copy in

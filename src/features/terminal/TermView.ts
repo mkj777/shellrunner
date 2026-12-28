@@ -93,6 +93,7 @@ export class TermView {
   private paneSize = "";
   private fitQueued = false;
   private gl: WebglAddon | null = null;
+  private linkTarget: HTMLDivElement | null = null;
 
   constructor(private opts: TermOptions) {
     this.el = document.createElement("div");
@@ -107,10 +108,15 @@ export class TermView {
       allowProposedApi: true,
       scrollback: 20000,
       theme: theme(),
+      linkHandler: {
+        activate: (e, uri) => this.openLink(e, uri),
+        hover: (e, uri) => this.showTarget(e, uri),
+        leave: () => this.hideTarget(),
+      },
       windowsPty: opts.conpty ? { backend: "conpty", buildNumber: 26100 } : undefined,
     });
     this.term.loadAddon(this.fit);
-    this.term.loadAddon(new WebLinksAddon((e, uri) => (e.ctrlKey || e.metaKey ? openUrl(uri) : this.opts.onLink(uri))));
+    this.term.loadAddon(new WebLinksAddon((e, uri) => this.openLink(e, uri)));
     this.term.onData((d) => {
       if (!QUERY_REPLY.test(d)) this.send(d, !REPORT.test(d));
     });
@@ -131,6 +137,32 @@ export class TermView {
 
   get tab(): string {
     return this.opts.tab;
+  }
+
+  private openLink(e: MouseEvent, uri: string) {
+    this.hideTarget();
+    if (e.ctrlKey || e.metaKey) openUrl(uri);
+    else this.opts.onLink(uri);
+  }
+
+  /** Shows where a link with its own text leads, beside the pointer and inside the terminal. */
+  private showTarget(e: MouseEvent, uri: string) {
+    const host = this.term.element;
+    if (!host) return;
+    this.hideTarget();
+    const tip = host.appendChild(document.createElement("div"));
+    tip.className = "xterm-hover link-target line-clamp-4 rounded-sm border border-line-strong bg-overlay px-2 py-1 text-sm break-all text-ink shadow-overlay";
+    tip.textContent = new URL(uri).href;
+    const box = host.getBoundingClientRect();
+    const above = e.clientY - box.top - tip.offsetHeight - 14;
+    tip.style.left = `${Math.max(0, Math.min(e.clientX - box.left, box.width - tip.offsetWidth))}px`;
+    tip.style.top = `${above >= 0 ? above : e.clientY - box.top + 18}px`;
+    this.linkTarget = tip;
+  }
+
+  private hideTarget() {
+    this.linkTarget?.remove();
+    this.linkTarget = null;
   }
 
   write(data: Uint8Array) {

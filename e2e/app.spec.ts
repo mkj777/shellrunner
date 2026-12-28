@@ -487,6 +487,34 @@ test("a browser tab sits next to the terminal and takes links", async () => {
   await expect(visible().locator(".pane.browser")).toHaveCount(0);
 });
 
+test("a link with its own text shows its target and opens like a written one", async () => {
+  const tab = await newWorkspace();
+  await app.expectScreen(tab, ">");
+  const target = `${app.url}/page/named`;
+  await app.type(`Write-Host "$([char]27)]8;;${target}$([char]7)read-more$([char]27)]8;;$([char]7)"`);
+  const find = () =>
+    page().evaluate((t) => {
+      const view = (window as any).__shellrunnerTest.view(t);
+      const row = view.lines.indexOf("read-more");
+      return row < 0 ? null : { row, cols: view.cols, rows: view.rows };
+    }, tab);
+  await expect.poll(find).not.toBeNull();
+  const { row, cols, rows } = (await find())!;
+  const pane = page().locator(`.term[data-tab="${tab}"]`);
+  const box = (await pane.locator(".xterm-screen").boundingBox())!;
+  let dialogs = 0;
+  page().on("dialog", (d) => (dialogs++, void d.dismiss()));
+  const x = box.x + (box.width / cols) * 4;
+  const y = box.y + (box.height / rows) * (row + 0.5);
+  await page().mouse.move(x, y);
+  await expect(pane.locator(".link-target")).toHaveText(target);
+  await page().mouse.click(x, y);
+  await expect.poll(async () => Object.values((await app.state()).tabs).some((t: any) => t.url === target)).toBe(true);
+  expect(dialogs).toBe(0);
+  const { id } = (await app.state()).workspaces.find((w: any) => JSON.stringify(w.root).includes(`"${tab}"`));
+  await app.call("workspace.close", { workspace: id, force: true });
+});
+
 test("a terminal that rings in another workspace gets a red number", async () => {
   await item("Project").click();
   await tabs().first().click();

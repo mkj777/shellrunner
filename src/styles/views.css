@@ -26,6 +26,14 @@
   flex: none;
   margin-top: auto;
 }
+.term .xterm .link-target {
+  position: absolute;
+  z-index: 10;
+  width: max-content;
+  max-width: min(28rem, 100%);
+  pointer-events: none;
+}
+
 .term .xterm-viewport {
   background: transparent !important;
   scrollbar-width: none;
