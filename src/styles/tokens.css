@@ -59,7 +59,6 @@
   --ink-secondary: var(--graphite-200);
   --ink-muted: var(--graphite-400);
   --ink-faint: var(--graphite-500);
-  --pinned: color-mix(in srgb, var(--accent) 8%, transparent);
 
   --accent: var(--brand);
   --accent-hover: var(--brand-hover);
@@ -119,7 +118,6 @@
   --color-ink-secondary: var(--ink-secondary);
   --color-ink-muted: var(--ink-muted);
   --color-ink-faint: var(--ink-faint);
-  --color-pinned: var(--pinned);
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-ink: var(--accent-ink);

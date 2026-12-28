@@ -150,8 +150,6 @@ function Name({ ws, className, children }: { ws: Workspace; className: string; c
   );
 }
 
-const PINNED = "bg-pinned";
-
 const PR_TONE = {
   failed: "text-danger",
   running: "text-warn",
@@ -281,7 +279,7 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
   const stale = isStale(ws);
   return (
     <Tip label={<About ws={ws} />} side="right">
-      <Row {...rowActions(ws, onDrag)} active={ws.id === place.active} data-stale={stale || undefined} className={cn(ws.pinned && ws.id !== place.active && PINNED, stale && STALE)}>
+      <Row {...rowActions(ws, onDrag)} active={ws.id === place.active} data-stale={stale || undefined} className={cn(stale && STALE)}>
         <PullRequestColumn pr={ws.pullRequest} />
         <Name ws={ws} className="text-lg">
           <span data-ws-name className="min-w-0 flex-1 truncate text-lg">
@@ -312,7 +310,7 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
         data-level={level}
         data-stale={stale || undefined}
         style={{ paddingLeft: `calc(var(--spacing) * 3 + ${indent(level, narrow)}px)` }}
-        className={cn(!active && "text-ink-secondary", ws.pinned && !active && PINNED, stale && STALE)}
+        className={cn(!active && "text-ink-secondary", stale && STALE)}
       >
         <PullRequestColumn pr={ws.pullRequest} always />
         <Name ws={ws} className="text-xs">
