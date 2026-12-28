@@ -579,9 +579,11 @@ impl Core {
                     commands.push(format!("/effort {effort}"));
                 }
                 pane.moved = None;
+                let term = self.terms.get(tab);
+                let idle = pane.status == "idle" && term.is_some_and(|t| t.handover.is_none());
+                pane.chosen_waits = term.is_some() && !idle;
                 let _ = self.bus.save_pane(&pane);
                 let term = self.terms.get_mut(tab).ok_or("There is no such tab")?;
-                let idle = pane.status == "idle" && term.handover.is_none();
                 if idle {
                     let now = bus::now();
                     for (i, c) in commands.into_iter().enumerate() {

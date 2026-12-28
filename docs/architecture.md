@@ -604,6 +604,9 @@ the command, so nothing it started stays behind, also when the command is killed
 with 124, and 125 means it could not be run. A program on that desktop sees only that desktop: a picture
 of its window has to be taken from inside (`PrintWindow`, or the debug port of a WebView). What another,
 already running program does for it (a second instance, COM, `ShellExecute`) happens on the user's desktop.
+A release build is a program without a console, so PowerShell and an interactive `cmd` only wait for it
+and get its exit code if its output is piped or redirected; otherwise call it with `Start-Process -Wait
+-PassThru` or `start /wait`.
 On macOS and Linux the command says that it is not supported and runs nothing.
 
 ## Between computers

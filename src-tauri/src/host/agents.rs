@@ -442,6 +442,10 @@ impl Core {
                 term.typed.push((now + 1.0 + 2.0 * i as f64, c));
             }
         }
+        if let Some(mut pane) = self.bus.pane(tab).filter(|p| p.chosen_waits) {
+            pane.chosen_waits = false;
+            let _ = self.bus.save_pane(&pane);
+        }
     }
 
     pub(super) fn find_sessions(&mut self) {

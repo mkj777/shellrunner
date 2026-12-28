@@ -79,16 +79,41 @@ fn quote(arg: &str) -> String {
     out
 }
 
+/// The argument for the line of a batch file, quoted as Rust's standard library does it: backslashes
+/// before a quote are doubled, and `%` is followed by an empty variable so that nothing expands.
+#[cfg(any(windows, test))]
+fn quote_for_cmd(arg: &str) -> String {
+    let mut out = String::from("\"");
+    let mut slashes = 0;
+    for c in arg.chars() {
+        match c {
+            '\\' => slashes += 1,
+            '"' => {
+                out.extend(std::iter::repeat_n('\\', slashes));
+                out.push('"');
+                slashes = 0;
+            }
+            '%' => {
+                out.push_str("%%cd:~,");
+                slashes = 0;
+            }
+            _ => slashes = 0,
+        }
+        out.push(c);
+    }
+    out.extend(std::iter::repeat_n('\\', slashes));
+    out.push('"');
+    out
+}
+
 /// The command line that runs `program`, through `cmd` if it is a batch file.
 #[cfg(any(windows, test))]
 fn command_line(program: &str, args: &[String]) -> String {
     let all = std::iter::once(program).chain(args.iter().map(String::as_str));
     let lower = program.to_ascii_lowercase();
     if lower.ends_with(".cmd") || lower.ends_with(".bat") {
-        let inner: Vec<String> = all
-            .map(|a| format!("\"{}\"", a.replace('"', "\"\"")))
-            .collect();
-        return format!("cmd.exe /d /s /c \"{}\"", inner.join(" "));
+        let inner: Vec<String> = all.map(quote_for_cmd).collect();
+        return format!("cmd.exe /e:ON /v:OFF /d /s /c \"{}\"", inner.join(" "));
     }
     all.map(quote).collect::<Vec<_>>().join(" ")
 }
@@ -98,10 +123,11 @@ fn command_line(program: &str, args: &[String]) -> String {
 fn resolve(program: &str) -> Option<std::path::PathBuf> {
     use std::path::{Path, PathBuf};
     let extensions = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
-    let endings: Vec<&str> = match Path::new(program).extension() {
-        Some(_) => vec![""],
-        None => extensions.split(';').filter(|e| !e.is_empty()).collect(),
-    };
+    let exact = Path::new(program).extension().map(|_| "");
+    let endings: Vec<&str> = exact
+        .into_iter()
+        .chain(extensions.split(';').filter(|e| !e.is_empty()))
+        .collect();
     let folders: Vec<PathBuf> = if program.contains(['\\', '/']) {
         vec![PathBuf::new()]
     } else {
@@ -321,7 +347,11 @@ mod tests {
     fn a_batch_file_runs_through_cmd() {
         assert_eq!(
             command_line("pnpm.CMD", &words(&["a&b"])),
-            r#"cmd.exe /d /s /c ""pnpm.CMD" "a&b"""#
+            r#"cmd.exe /e:ON /v:OFF /d /s /c ""pnpm.CMD" "a&b"""#
+        );
+        assert_eq!(
+            command_line("x.bat", &words(&[r"C:\my dir\", r#"a\"b"#, "%PATH%"])),
+            r#"cmd.exe /e:ON /v:OFF /d /s /c ""x.bat" "C:\my dir\\" "a\\""b" "%%cd:~,%PATH%%cd:~,%"""#
         );
     }
 }
