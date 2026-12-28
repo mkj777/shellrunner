@@ -38,12 +38,13 @@ fn listed(h: &Host, tab: &str) -> Value {
 }
 
 async fn agent_is(h: &Host, tab: &str, what: &str, check: impl Fn(&Value) -> bool) -> Value {
-    for _ in 0..100 {
+    let end = std::time::Instant::now() + PATIENCE;
+    while std::time::Instant::now() < end {
         let a = listed(h, tab);
         if check(&a) {
             return a;
         }
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        pause().await;
     }
     panic!("never: {what}\n{:#}", listed(h, tab));
 }
@@ -80,7 +81,7 @@ async fn an_idle_notice_is_not_a_question() {
     let (h, mut c, tab) = claude_agent().await;
     type_line(&mut c, &tab, "idleprompt").await;
     expect_text(&mut c, &tab, "IDLE NOTIFIED").await;
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    let_pass(Duration::from_secs(1)).await;
     let a = listed(&h, &tab);
     assert_eq!(a["status"], "idle");
     assert!(a["waiting_for"].is_null());

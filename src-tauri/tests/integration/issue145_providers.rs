@@ -97,7 +97,7 @@ async fn runs(c: &mut Client, tab: &str, kind: &str) {
 async fn call_of(h: &Host, tab: &str) -> (Value, Vec<String>) {
     // The process is found before the stand-in has noted how it was started.
     let noted = || !h.agent_calls(tab).is_empty();
-    assert!(eventually(30, noted).await, "it noted no start");
+    assert!(eventually(noted).await, "it noted no start");
     let calls = h.agent_calls(tab);
     assert_eq!(calls.len(), 1, "{calls:#?}");
     let args = serde_json::from_value(calls[0]["args"].clone()).unwrap();
@@ -196,7 +196,7 @@ async fn agents_of_all_three_providers_start_below_the_session_that_asked() {
         let said = h.tool(&by, "send_message", sent);
         let there = || h.typed_to_agents().contains(&format!("hello {tab}"));
         assert!(
-            eventually(30, there).await,
+            eventually(there).await,
             "{said}\n{}\n{}",
             text(&mut c, tab).await,
             h.log()
@@ -208,14 +208,15 @@ async fn agents_of_all_three_providers_start_below_the_session_that_asked() {
                 .contains(&format!("back from {tab}"))
         };
         let seen = || h.prompt_context().contains(&format!("back from {tab}")) || read();
-        assert!(eventually(30, seen).await);
+        assert!(eventually(seen).await);
+        box_free(&mut c, tab).await;
         let said = h.tool(
             &by,
             "control_agent",
             json!({"agent": tab, "action": "close"}),
         );
         until(&mut c, "it is closed", |s| s["tabs"][tab].is_null()).await;
-        assert!(!said.is_empty());
+        assert!(said.contains("are closed"), "{said}");
         let left = h.data().join("state-dev").join("start");
         assert!(left.exists() && !left.join(format!("{tab}.md")).exists());
     }
@@ -241,7 +242,7 @@ async fn their_row_shows_the_pull_request_of_their_worktree() {
     }
     let list = json!([{"number": 7, "url": "https://github.com/o/app/pull/7", "state": "OPEN",
         "isDraft": true, "headRefOid": "", "isCrossRepository": false}]);
-    std::fs::write(h.bin().join("gh-pr.json"), list.to_string()).unwrap();
+    put(&h.bin().join("gh-pr.json"), &list.to_string());
     until(&mut c, "both rows show it", |s| {
         let rows = s["workspaces"].as_array().unwrap();
         tabs.iter().all(|tab| {

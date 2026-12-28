@@ -135,7 +135,7 @@ fn with_id_of(ids: &[u32], parent: u32, line: &str) -> Started {
 
 async fn answer(file: &Path) -> String {
     let there = || std::fs::read_to_string(file).is_ok_and(|t| !t.is_empty());
-    eventually(30, there).await;
+    eventually(there).await;
     std::fs::read_to_string(file).unwrap_or_default()
 }
 

@@ -3,7 +3,6 @@
 use crate::common::*;
 use serde_json::{json, Value};
 use shellrunner_lib::proto::Client;
-use std::time::Duration;
 
 async fn consent(c: &mut Client) {
     c.request("setup.consent", json!({"allowTools": false}))
@@ -61,7 +60,10 @@ async fn a_former_chef_goes_on_as_a_session_the_user_opened() {
     let worker = start(&h, &former, json!({"task": "build it", "folder": h.work()}));
     let worker = worker["id"].as_str().unwrap().to_string();
     idle(&mut c, &worker).await;
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    h.saved("its session", |l| {
+        l["tabs"][&worker]["agent"]["session"].is_string()
+    })
+    .await;
 
     h.kill();
     let state_dir = h.data().join("state-dev");
@@ -160,7 +162,7 @@ async fn between_computers_every_session_talks_without_a_chef() {
     );
     assert!(sent.contains("Sent to"), "{sent}");
     assert!(
-        eventually(30, || {
+        eventually(|| {
             hb.tool(&theirs, "read_messages", json!({}))
                 .contains("are you there")
                 || hb.prompt_context().contains("are you there")
@@ -209,7 +211,7 @@ async fn close_requests_of_one_caller_are_one_question_and_only_a_resting_agent_
     )
     .await
     .unwrap();
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    expect_text(&mut c, &started[0], "my draft").await;
     let drafted = h.tool(
         &mine,
         "control_agent",
@@ -306,7 +308,7 @@ async fn a_session_the_user_opened_closes_resting_agents_of_other_sessions() {
     )
     .await
     .unwrap();
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    expect_text(&mut c, one, "my draft").await;
     let prompt = json!({"hook_event_name": "UserPromptSubmit", "session_id": "11111111-2222-3333-4444-555555555555", "cwd": h.work()});
     h.helper(&["hook"], busy, &prompt.to_string());
     until(&mut c, "it works", |s| {
@@ -323,7 +325,10 @@ async fn a_session_the_user_opened_closes_resting_agents_of_other_sessions() {
     let said = act(&h, &mine, two, "close");
     assert!(said.contains("are closed"), "{said}");
 
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    h.saved("the closed one and the transcript", |l| {
+        l["tabs"].get(two).is_none() && l["tabs"][&users]["agent"]["transcript"].is_string()
+    })
+    .await;
     h.kill();
     let file = h.data().join("state-dev").join("layout.json");
     let layout: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();

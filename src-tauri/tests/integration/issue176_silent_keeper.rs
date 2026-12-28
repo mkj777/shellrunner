@@ -82,7 +82,7 @@ async fn restarting_everything_ends_a_keeper_that_hangs() {
     let mut c = h.connect().await;
     until(&mut c, "it hangs", |s| s["stuck"] == true).await;
     let _ = c.request("background.quit", json!({})).await;
-    assert!(eventually(15, || !alive(keeper.0)).await, "the keeper ends");
+    assert!(eventually(|| !alive(keeper.0)).await, "the keeper ends");
     drop(c);
     h.kill();
 
@@ -118,7 +118,7 @@ async fn a_terminal_that_takes_no_sizes_does_not_hold_up_the_others() {
         if connected.is_some() {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        pause().await;
     }
     let mut k = connected.expect("the keeper answers");
     k.request("hello", json!({"host": true})).await.unwrap();
@@ -151,13 +151,13 @@ async fn a_new_host_answers_what_a_terminal_asked_when_nobody_was_there() {
     let (_, tab) = workspace(&h, &mut c).await;
     let layout = h.data().join("state-dev/layout.json");
     let saved = || std::fs::read_to_string(&layout).is_ok_and(|l| l.contains(&tab));
-    assert!(eventually(10, saved).await, "the layout is saved");
+    assert!(eventually(saved).await, "the layout is saved");
     drop(c);
     h.kill();
     let mut k = Client::connect(&h.keeper_endpoint()).await.unwrap();
     k.request("kill", json!({"tab": tab})).await.unwrap();
     spawn(&h, &mut k, &tab).await;
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    let_pass(Duration::from_secs(2)).await;
     drop(k);
     h.run();
     let mut c = h.connect().await;

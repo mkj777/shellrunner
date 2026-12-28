@@ -2,7 +2,6 @@
 
 use crate::common::*;
 use serde_json::{json, Value};
-use std::time::Duration;
 
 fn usage(h: &Host, account: &str, five_hour: u64, weekly: u64) {
     let now = std::time::SystemTime::now()
@@ -41,7 +40,7 @@ async fn start(h: &Host, c: &mut shellrunner_lib::proto::Client) -> String {
     tab
 }
 
-fn new_task_account(h: &Host, from: &str) -> String {
+async fn new_task_account(h: &Host, from: &str) -> String {
     let before = h.claude_calls().len();
     let out = h.tool(
         from,
@@ -49,20 +48,8 @@ fn new_task_account(h: &Host, from: &str) -> String {
         json!({"task": "x", "folder": h.work()}),
     );
     assert!(out.contains("\"id\""), "{out}");
-    for _ in 0..80 {
-        let calls = h.claude_calls();
-        if let Some(call) = calls.get(before..).and_then(|c| {
-            c.iter().find(|c| {
-                c["args"][0]
-                    .as_str()
-                    .is_some_and(|a| a.contains("New task"))
-            })
-        }) {
-            return call["config"].as_str().unwrap_or("").to_string();
-        }
-        std::thread::sleep(Duration::from_millis(250));
-    }
-    panic!("no new agent started");
+    let call = new_start(h, before).await;
+    call["config"].as_str().unwrap_or("").to_string()
 }
 
 #[tokio::test]
@@ -78,7 +65,7 @@ async fn new_tasks_go_to_the_other_accounts_before_the_main_one() {
     })
     .await;
     assert!(
-        new_task_account(&h, &tab).ends_with(".claude2"),
+        new_task_account(&h, &tab).await.ends_with(".claude2"),
         "main stays free although it has more room"
     );
 }
@@ -96,7 +83,7 @@ async fn the_main_account_is_used_once_the_others_are_full_but_keeps_its_reserve
     })
     .await;
     assert!(
-        new_task_account(&h, &tab).ends_with(".claude"),
+        new_task_account(&h, &tab).await.ends_with(".claude"),
         "main has room"
     );
 
@@ -106,7 +93,7 @@ async fn the_main_account_is_used_once_the_others_are_full_but_keeps_its_reserve
     })
     .await;
     assert!(
-        new_task_account(&h, &tab).ends_with(".claude2"),
+        new_task_account(&h, &tab).await.ends_with(".claude2"),
         "at 80% the main account's 25% reserve is touched"
     );
 
@@ -114,7 +101,7 @@ async fn the_main_account_is_used_once_the_others_are_full_but_keeps_its_reserve
         .await
         .unwrap();
     assert!(
-        new_task_account(&h, &tab).ends_with(".claude"),
+        new_task_account(&h, &tab).await.ends_with(".claude"),
         "with a 10% reserve 80% is fine"
     );
 }
@@ -139,26 +126,9 @@ async fn the_settings_reject_an_unknown_main_account_and_keep_the_choice() {
     assert_eq!(s["settings"]["reserve"], 40);
 }
 
-fn last_start_args(h: &Host, before: usize) -> Vec<String> {
-    for _ in 0..80 {
-        let calls = h.claude_calls();
-        if let Some(call) = calls.get(before..).and_then(|c| {
-            c.iter().find(|c| {
-                c["args"][0]
-                    .as_str()
-                    .is_some_and(|a| a.contains("New task"))
-            })
-        }) {
-            return call["args"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|a| a.as_str().unwrap_or("").to_string())
-                .collect();
-        }
-        std::thread::sleep(Duration::from_millis(250));
-    }
-    panic!("no new agent started");
+async fn last_start_args(h: &Host, before: usize) -> Vec<String> {
+    let call = new_start(h, before).await;
+    serde_json::from_value(call["args"].clone()).unwrap()
 }
 
 #[tokio::test]
@@ -174,7 +144,7 @@ async fn new_agents_get_sonnet_and_medium_unless_told_otherwise() {
         "start_agent",
         json!({"task": "x", "folder": h.work()}),
     );
-    let args = last_start_args(&h, before);
+    let args = last_start_args(&h, before).await;
     assert_eq!(&args[1..5], ["--model", "sonnet", "--effort", "medium"]);
 
     let before = h.claude_calls().len();
@@ -183,7 +153,7 @@ async fn new_agents_get_sonnet_and_medium_unless_told_otherwise() {
         "start_agent",
         json!({"task": "y", "folder": h.work(), "model": "haiku", "effort": "low"}),
     );
-    let args = last_start_args(&h, before);
+    let args = last_start_args(&h, before).await;
     assert_eq!(&args[1..5], ["--model", "haiku", "--effort", "low"]);
 
     for bad in [

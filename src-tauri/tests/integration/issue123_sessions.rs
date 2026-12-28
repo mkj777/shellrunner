@@ -54,7 +54,8 @@ async fn task_agents_stand_under_who_started_them_also_after_a_restart() {
         assert!(s.get("tasks").is_none());
     };
     as_expected(&state(&mut c).await);
-    tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+    let shown = order(&state(&mut c).await).join(" ");
+    h.saved("the order", |l| order(l).join(" ") == shown).await;
     h.kill();
     h.run();
     let mut c = h.connect().await;

@@ -65,7 +65,7 @@ async fn the_overview_follows_the_repository_and_the_accounts_and_keeps_what_the
         if row(&view, &id)["why"] == "From the repository." {
             break;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        pause().await;
     }
     assert_eq!(
         row(&view, &id)["why"],
@@ -108,7 +108,7 @@ async fn the_overview_follows_the_repository_and_the_accounts_and_keeps_what_the
         if view["error"].is_string() {
             break;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        pause().await;
     }
     assert!(
         view["error"].as_str().unwrap().contains("refused"),

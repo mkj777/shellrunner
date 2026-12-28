@@ -6,7 +6,6 @@ use crate::common::*;
 use serde_json::{json, Value};
 use shellrunner_lib::proto::Client;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 /// What the desktop app hears from a call that must work.
 fn heard(h: &Host, name: &str, args: Value) -> String {
@@ -63,7 +62,7 @@ async fn a_finished_agent_closes_and_its_merged_worktree_goes() {
     let end = std::time::Instant::now() + common::PATIENCE;
     while worktree.exists() {
         assert!(std::time::Instant::now() < end, "the worktree stayed");
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        pause().await;
     }
     assert!(!git(&repo, &["branch", "--list", "task/snooze-t1"]).is_empty());
     task_until(&mut c, "Snooze", "closed", |t| t["closed"] == true).await;
@@ -128,7 +127,7 @@ async fn the_chat_hears_what_happened_answers_adds_follows_and_stops() {
             break;
         }
         assert!(std::time::Instant::now() < end, "never asleep: {list}");
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        pause().await;
     }
     let said = heard(&h, "answer_task", answer.clone());
     assert!(said.contains("has your answer"), "{said}");
@@ -136,7 +135,7 @@ async fn the_chat_hears_what_happened_answers_adds_follows_and_stops() {
         h.prompt_context()
             .contains("The user answers your question")
     };
-    assert!(eventually(30, told).await, "{}", h.prompt_context());
+    assert!(eventually(told).await, "{}", h.prompt_context());
     let said = refused(&h, "answer_task", answer);
     assert!(said.contains("does not wait"), "{said}");
 
@@ -148,7 +147,7 @@ async fn the_chat_hears_what_happened_answers_adds_follows_and_stops() {
     );
     assert!(said.contains("next step"), "{said}");
     let added = || h.prompt_context().contains("Only the newest mails.");
-    assert!(eventually(30, added).await, "{}", h.prompt_context());
+    assert!(eventually(added).await, "{}", h.prompt_context());
 
     idle(&mut c, &tab).await;
     finish(&h, &tab, "It is the work inbox.", "Read the config.");

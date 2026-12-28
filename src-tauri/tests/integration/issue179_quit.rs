@@ -3,6 +3,7 @@ use serde_json::json;
 use shellrunner_lib::proto::Client;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::time::Duration;
 
 /// Starts two programs that run on in the background and writes down the id of each in a file of its
 /// own: Windows PowerShell cannot add to a file while the test reads it. The parent of the second
@@ -35,7 +36,7 @@ impl Running {
                 .into_iter()
                 .chain(self.inside.clone())
         };
-        let gone = eventually(10, || !everything().any(alive)).await;
+        let gone = eventually(|| !everything().any(alive)).await;
         let left: Vec<u64> = everything().filter(|pid| alive(*pid)).collect();
         assert!(
             gone,
@@ -54,7 +55,7 @@ async fn busy(h: &Host, c: &mut Client) -> Running {
         let read = |f: &PathBuf| std::fs::read_to_string(f).ok()?.trim().parse().ok();
         files.iter().filter_map(read).collect()
     };
-    assert!(eventually(30, || ids().len() == 2).await, "{:?}", ids());
+    assert!(eventually(|| ids().len() == 2).await, "{:?}", ids());
     let mut inside = ids();
     inside.push(shell_pid(c, &tab).await);
     #[cfg(windows)]
@@ -198,9 +199,9 @@ async fn a_program_with_a_window_that_was_opened_from_a_terminal_stays() {
     );
     type_line(&mut c, &tab, &line).await;
     let id = || -> Option<u64> { std::fs::read_to_string(&file).ok()?.trim().parse().ok() };
-    assert!(eventually(30, || id().is_some()).await);
+    assert!(eventually(|| id().is_some()).await);
     let window = id().unwrap();
-    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    let_pass(Duration::from_secs(1)).await;
     let _ = c.request("background.quit", json!({})).await;
     drop(c);
     h.wait();

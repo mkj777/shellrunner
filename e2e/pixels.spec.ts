@@ -27,7 +27,21 @@ const rows = (label: string) =>
 async function painted(tab: string, scratch: boolean): Promise<Buffer> {
   await app.page.evaluate(([t, s]) => (window as any).__shellrunnerTest.repaint(t, s), [tab, scratch] as const);
   await sleep(250);
-  return app.page.locator(`.term[data-tab="${tab}"] .xterm-screen`).screenshot();
+  return still(tab);
+}
+
+/** A picture of the terminal once two in a row are the same, as a busy computer draws late. */
+async function still(tab: string): Promise<Buffer> {
+  const picture = () => app.page.locator(`.term[data-tab="${tab}"] .xterm-screen`).screenshot();
+  let last = await picture();
+  await expect
+    .poll(async () => {
+      const before = last;
+      last = await picture();
+      return last.equals(before);
+    }, { intervals: [250] })
+    .toBe(true);
+  return last;
 }
 
 /** What is on the screen is what drawing the terminal from scratch would give. */

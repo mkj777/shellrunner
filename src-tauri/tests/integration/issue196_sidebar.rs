@@ -13,7 +13,7 @@ const QUICK: &[(&str, &str)] = &[("SHELLRUNNER_PULL_REQUEST_SECS", "1")];
 fn on_github(h: &Host, state: &str, draft: bool, closed: Option<&str>) {
     let list = json!([{"number": 7, "url": URL, "state": state, "isDraft": draft, "headRefOid": "",
         "isCrossRepository": false, "closedAt": closed}]);
-    std::fs::write(h.bin().join("gh-pr.json"), list.to_string()).unwrap();
+    put(&h.bin().join("gh-pr.json"), &list.to_string());
 }
 
 fn row<'a>(s: &'a Value, tab: &str) -> &'a Value {
@@ -86,7 +86,7 @@ async fn a_workspace_that_works_on_a_pull_request_itself_shows_it_and_stays_open
     on_github(&h, "OPEN", true, None);
     ran(&h, &tab, &h.work(), "gh pr view 7", URL);
     type_line(&mut c, &tab, "work on it").await;
-    tokio::time::sleep(Duration::from_secs(4)).await;
+    let_pass(Duration::from_secs(4)).await;
     assert!(
         shown(&state(&mut c).await, &tab).is_null(),
         "only looked at"
@@ -98,7 +98,11 @@ async fn a_workspace_that_works_on_a_pull_request_itself_shows_it_and_stays_open
         until(&mut c, "the row follows", |s| shown(s, &tab) == pr(draft)).await;
     }
 
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    h.saved("that it is ready", |l| {
+        let saved = l["tabs"][&tab].to_string();
+        saved.contains(URL) && saved.contains("\"draft\":false")
+    })
+    .await;
     drop(c);
     h.reboot();
     h.run();
@@ -126,7 +130,7 @@ async fn the_branch_checked_out_counts_and_a_subagent_keeps_its_pull_request_to_
     ran(&h, &lead, &repo, "git push origin feat/apart", PUSHED);
     type_line(&mut c, &lead, "work on").await;
     until(&mut c, "at the subagent", |s| shown(s, &sub) == pr(true)).await;
-    tokio::time::sleep(Duration::from_secs(4)).await;
+    let_pass(Duration::from_secs(4)).await;
     assert!(shown(&state(&mut c).await, &lead).is_null());
 
     git(&repo, &["checkout", "-q", "-b", "by-hand"]);

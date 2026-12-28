@@ -285,7 +285,7 @@ async fn no_agent_says_yes_or_pairs_a_device_that_could() {
         );
         type_line(&mut c, &agent, &line).await;
         let read = || std::fs::read_to_string(&out).unwrap_or_default();
-        assert!(eventually(60, || !read().trim().is_empty()).await);
+        assert!(eventually(|| !read().trim().is_empty()).await);
         assert!(read().contains("Only the user"), "{method}: {}", read());
     }
     assert_eq!(open(&mut c, "git push -f").await["id"], call["id"]);

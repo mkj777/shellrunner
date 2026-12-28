@@ -10,7 +10,7 @@ async fn switched(h: &Host, c: &mut Client, tab: &str) -> (Value, Value) {
     let before = h.claude_calls().len();
     type_line(c, tab, "limit").await;
     let resumed = || h.claude_calls().len() > before;
-    assert!(eventually(60, resumed).await, "no switch\n{}", h.log());
+    assert!(eventually(resumed).await, "no switch\n{}", h.log());
     until(c, "switched and idle", |s| {
         s["tabs"][tab]["switching"].is_null() && s["tabs"][tab]["status"] == "idle"
     })

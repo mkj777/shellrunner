@@ -745,6 +745,12 @@ expire the build in TestFlight; testers can install the previous one.
 
   When a test fails in CI, the artifact `e2e-failure` keeps the logs of the host and keeper of every app for 7 days.
 
+- A test waits for the state it needs, never for a time: `until`, `eventually`, `Host::saved` (before a host
+  ends), `box_free` (before closing a stand-in that was just typed into) and `new_start` in
+  `src-tauri/tests/common`; `let_pass` only before a check that something did not happen. A file a stand-in may
+  be reading is replaced with `put`, and stand-ins append with `note`. `scripts/test-waits.test.mjs` fails on a
+  `sleep` in an integration test and on a new fixed pause in `e2e`. With `SHELLRUNNER_TEST_LAG` (milliseconds)
+  every stand-in is as slow as a busy computer.
 - `pnpm shots`: takes pictures of the window in a headless browser, see `docs/screenshots.md`. CI runs it as a test of the tool itself.
 - `swift test` in `ios/Kit`: the phone's core against real debug hosts over loopback.
 - `ios/test.sh`: the iOS app in the simulator against a real debug host. It runs on the Mac, not in CI; CI only builds the app and its UI tests.

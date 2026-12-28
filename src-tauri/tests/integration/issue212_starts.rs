@@ -5,7 +5,7 @@ use crate::common::*;
 use serde_json::{json, Value};
 use shellrunner_lib::proto::Client;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// A host whose starts count as hanging after so many seconds. The first account asks before it
 /// begins, the second does not.
@@ -149,7 +149,7 @@ async fn a_hanging_claude_goes_on_as_codex_and_back() {
     let tab = new["id"].as_str().unwrap().to_string();
     until(&mut c, "it hangs", |s| waits(s, &tab)).await;
     let shown = || trust(&agent(&h, &me, &tab)["waiting_for"]);
-    assert!(eventually(60, shown).await, "{}", agent(&h, &me, &tab));
+    assert!(eventually(shown).await, "{}", agent(&h, &me, &tab));
     std::fs::write(h.bin().join("stand-in/asks"), "").unwrap();
     let to = |account: &str| json!({"agent": tab, "action": "switch", "account": account});
     let said = h.tool(&me, "control_agent", to("Codex"));
@@ -158,7 +158,7 @@ async fn a_hanging_claude_goes_on_as_codex_and_back() {
         s["tabs"][&tab]["agent"] == "codex" && waits(s, &tab)
     })
     .await;
-    assert!(eventually(20, || !h.agent_calls(&tab).is_empty()).await);
+    assert!(eventually(|| !h.agent_calls(&tab).is_empty()).await);
     let calls = h.agent_calls(&tab);
     let prompt = calls[0]["args"].as_array().unwrap().last().unwrap();
     let file = prompt
@@ -208,7 +208,7 @@ async fn a_hanging_agent_is_listed_with_its_place_and_can_be_closed() {
             let listed = agent(&h, &me, &tab);
             listed["status"] == "asking" && trust(&listed["waiting_for"])
         };
-        assert!(eventually(20, asks).await, "{}", agent(&h, &me, &tab));
+        assert!(eventually(asks).await, "{}", agent(&h, &me, &tab));
         let close = json!({"agent": tab, "action": "close"});
         let said = h.tool(&me, "control_agent", close);
         assert!(said.contains("are closed"), "{said}");
@@ -218,26 +218,36 @@ async fn a_hanging_agent_is_listed_with_its_place_and_can_be_closed() {
 
 #[tokio::test]
 async fn a_slow_start_and_a_normal_one_give_no_notice() {
-    let (h, mut c, _) = host("15").await;
+    const LIMIT: Duration = Duration::from_secs(15);
+    let (h, mut c, _) = host(&LIMIT.as_secs().to_string()).await;
     std::fs::write(h.home().join(".claude2/fake-claude-slow"), "5").unwrap();
     let me = session(&h, &mut c).await;
-    let mut tabs = Vec::new();
+    let mut starts = Vec::new();
     for args in [
         json!({"task": "x", "folder": h.work(), "account": "Claude 2"}),
         json!({"task": "x", "folder": h.work(), "provider": "codex"}),
         json!({"task": "x", "folder": h.work(), "provider": "antigravity"}),
     ] {
-        tabs.push(started(&h, &me, args)["id"].as_str().unwrap().to_string());
+        let asked = Instant::now();
+        let tab = started(&h, &me, args)["id"].as_str().unwrap().to_string();
+        starts.push((tab, asked, false));
     }
-    let end = std::time::Instant::now() + Duration::from_secs(18);
-    while std::time::Instant::now() < end {
-        for tab in &tabs {
+    // A notice may only come for a start that really took longer than the limit, which a busy
+    // computer can cause, and never for an agent that has begun.
+    let since = Instant::now();
+    let past = LIMIT + Duration::from_secs(3);
+    while since.elapsed() < past || starts.iter().any(|(.., begun)| !begun) {
+        assert!(since.elapsed() < PATIENCE, "not all began: {starts:?}");
+        for (tab, asked, begun) in &mut starts {
             let listed = agent(&h, &me, tab);
-            assert_ne!(listed["status"], "asking", "{listed}");
+            if listed["status"] == "asking" {
+                assert!(!*begun && asked.elapsed() >= LIMIT, "{listed}");
+            }
+            *begun |= listed["status"] == "idle";
         }
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        pause().await;
     }
-    for tab in &tabs {
+    for (tab, ..) in &starts {
         assert_eq!(state(&mut c).await["tabs"][tab]["status"], "idle");
     }
 }

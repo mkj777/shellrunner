@@ -1,5 +1,6 @@
 use crate::common::*;
 use serde_json::{json, Value};
+use std::time::Duration;
 
 fn desktop_dir(h: &Host) -> std::path::PathBuf {
     let dir = h.home().join("Claude desktop");
@@ -39,7 +40,7 @@ async fn the_desktop_app_is_connected_by_itself_and_stays_disconnected_until_con
         .await
         .unwrap();
     assert!(
-        eventually(30, || entries(&dir).get("shellrunner").is_some()).await,
+        eventually(|| entries(&dir).get("shellrunner").is_some()).await,
         "{}",
         h.log()
     );
@@ -60,7 +61,7 @@ async fn the_desktop_app_is_connected_by_itself_and_stays_disconnected_until_con
     h.reboot();
     h.run();
     let mut c = h.connect().await;
-    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    let_pass(Duration::from_secs(3)).await;
     assert!(entries(&dir).get("shellrunner").is_none());
     let still = c.request("desktop.status", json!({})).await.unwrap();
     assert_eq!(still["state"], "disconnected");
@@ -68,7 +69,7 @@ async fn the_desktop_app_is_connected_by_itself_and_stays_disconnected_until_con
     c.request("setup.consent", json!({"desktop": true}))
         .await
         .unwrap();
-    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    let_pass(Duration::from_secs(1)).await;
     assert!(entries(&dir).get("shellrunner").is_none());
     let after_setup = c.request("desktop.status", json!({})).await.unwrap();
     assert_eq!(after_setup["state"], "disconnected");
@@ -88,7 +89,7 @@ async fn an_entry_that_is_written_anew_is_not_connected_before_the_app_loads_it(
     c.request("setup.consent", json!({"desktop": true}))
         .await
         .unwrap();
-    assert!(eventually(30, || entries(&dir).get("shellrunner").is_some()).await);
+    assert!(eventually(|| entries(&dir).get("shellrunner").is_some()).await);
     h.desktop(&[hello()]);
     let connected = c.request("desktop.status", json!({})).await.unwrap();
     assert_eq!(connected["state"], "connected");
@@ -98,7 +99,7 @@ async fn an_entry_that_is_written_anew_is_not_connected_before_the_app_loads_it(
         json!({"mcpServers": {}}).to_string(),
     )
     .unwrap();
-    assert!(eventually(40, || entries(&dir).get("shellrunner").is_some()).await);
+    assert!(eventually(|| entries(&dir).get("shellrunner").is_some()).await);
     let again = c.request("desktop.status", json!({})).await.unwrap();
     assert_eq!(again["state"], "waiting", "{again}");
 }
@@ -114,7 +115,11 @@ async fn a_broken_settings_file_is_left_alone_and_the_state_says_why() {
     c.request("setup.consent", json!({"desktop": true}))
         .await
         .unwrap();
-    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    let end = std::time::Instant::now() + PATIENCE;
+    while c.request("desktop.status", json!({})).await.unwrap()["state"] != "failing" {
+        assert!(std::time::Instant::now() < end, "never failing");
+        pause().await;
+    }
     let status = c.request("desktop.status", json!({})).await.unwrap();
     assert_eq!(status["state"], "failing");
     assert!(status["reason"]
@@ -181,12 +186,13 @@ async fn setup_status_says_what_is_missing_and_names_the_desktop_consent() {
 }
 
 async fn until_setup(c: &mut shellrunner_lib::proto::Client, ok: impl Fn(&Value) -> bool) -> Value {
-    for _ in 0..100 {
+    let end = std::time::Instant::now() + PATIENCE;
+    while std::time::Instant::now() < end {
         let s = c.request("setup.status", json!({})).await.unwrap();
         if ok(&s) {
             return s;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        pause().await;
     }
     panic!("setup did not finish");
 }

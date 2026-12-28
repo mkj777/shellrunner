@@ -64,7 +64,7 @@ async fn typed(c: &mut Client, folder: &Path, line: &str) -> String {
 }
 
 async fn args_of(h: &Host, tab: &str) -> Vec<String> {
-    assert!(eventually(30, || !h.agent_calls(tab).is_empty()).await);
+    assert!(eventually(|| !h.agent_calls(tab).is_empty()).await);
     serde_json::from_value(h.agent_calls(tab)[0]["args"].clone()).unwrap()
 }
 
@@ -106,7 +106,7 @@ async fn a_program_the_user_types_trusts_exactly_its_folder() {
     let list = session["trustedWorkspaces"].to_string();
     assert!(list.contains("tree") && !list.contains("shöp"), "{list}");
     c.request("tab.close", json!({"tab": tab})).await.unwrap();
-    assert!(eventually(10, || !file.exists()).await);
+    assert!(eventually(|| !file.exists()).await);
 }
 
 #[tokio::test]
@@ -171,7 +171,10 @@ async fn an_agent_keeps_the_trust_after_a_restart_and_on_other_accounts() {
     let rests =
         |s: &Value| s["tabs"][&tab]["switching"].is_null() && s["tabs"][&tab]["status"] == "idle";
     until(&mut c, "it rests", rests).await;
-    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    h.saved("its session on the other account", |l| {
+        l["tabs"][&tab]["account"] == ".claude2" && l["tabs"][&tab]["agent"]["session"].is_string()
+    })
+    .await;
 
     drop(c);
     h.reboot();
@@ -189,7 +192,7 @@ async fn an_agent_keeps_the_trust_after_a_restart_and_on_other_accounts() {
     let calls = h.claude_calls().len();
     let said = h.tool(&me, "control_agent", to("Claude 3"));
     assert!(
-        eventually(60, || h.claude_calls().len() > calls).await,
+        eventually(|| h.claude_calls().len() > calls).await,
         "{said}"
     );
     until(&mut c, "it moved", rests).await;
@@ -202,7 +205,7 @@ async fn an_agent_keeps_the_trust_after_a_restart_and_on_other_accounts() {
 
     let said = h.tool(&me, "control_agent", to("Codex"));
     assert!(
-        eventually(60, || !h.agent_calls(&tab).is_empty()).await,
+        eventually(|| !h.agent_calls(&tab).is_empty()).await,
         "{said}"
     );
     let args = args_of(&h, &tab).await;

@@ -243,7 +243,11 @@ async fn layout_folders_and_names_are_restored() {
                 .is_some_and(|d| d.ends_with("kept"))
         })
         .await;
-        tokio::time::sleep(Duration::from_millis(800)).await;
+        h.saved("the folder", |l| {
+            let cwd = l["tabs"][&tab]["cwd"].as_str();
+            cwd.is_some_and(|d| d.ends_with("kept"))
+        })
+        .await;
         (id, tab, right)
     };
     h.kill();

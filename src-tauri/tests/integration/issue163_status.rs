@@ -38,7 +38,7 @@ async fn shows(h: &Host, c: &mut Client, tab: &str, wanted: &str) {
             return;
         }
         assert!(Instant::now() < end, "{now:?} instead of {wanted:?}");
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        pause().await;
     }
 }
 
@@ -48,7 +48,7 @@ async fn works_on(h: &Host, c: &mut Client, tab: &str, secs: u64) {
     let end = Instant::now() + Duration::from_secs(secs);
     while Instant::now() < end {
         assert_eq!(status(h, c, tab).await, ("working".into(), true));
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        pause().await;
     }
 }
 
@@ -80,7 +80,7 @@ async fn the_title_tells_of_work_the_hooks_say_is_over() {
     let end = Instant::now() + PATIENCE;
     while status(&h, &mut c, &tab).await != ("idle".into(), true) {
         assert!(Instant::now() < end, "its hook never said that it is done");
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        pause().await;
     }
     works_on(&h, &mut c, &tab, 2).await;
     expect_text(&mut c, &tab, "SHOWN: title early").await;
@@ -97,7 +97,7 @@ async fn a_resting_chat_rests_again_after_it_summarized_its_context() {
         let since = Instant::now();
         shows(&h, &mut c, &tab, "idle").await;
         assert!(since.elapsed() < Duration::from_secs(5), "{line}");
-        tokio::time::sleep(Duration::from_secs(5)).await;
+        let_pass(Duration::from_secs(5)).await;
         assert_eq!(
             status(&h, &mut c, &tab).await,
             ("idle".into(), false),
@@ -109,11 +109,10 @@ async fn a_resting_chat_rests_again_after_it_summarized_its_context() {
     type_line(&mut c, &tab, "idle-compact").await;
     expect_text(&mut c, &tab, "COMPACTED: idle-compact").await;
     c.request("host.shutdown", json!({})).await.unwrap();
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    h.kill();
+    h.wait();
     h.run();
     let mut c = h.connect().await;
-    tokio::time::sleep(Duration::from_secs(5)).await;
+    let_pass(Duration::from_secs(5)).await;
     shows(&h, &mut c, &tab, "idle").await;
 }
 
@@ -132,8 +131,7 @@ async fn a_claude_that_crashed_is_no_agent_any_more_also_after_a_new_host() {
     type_line(&mut c, &tab, "title crash").await;
     shows(&h, &mut c, &tab, "working").await;
     c.request("host.shutdown", json!({})).await.unwrap();
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    h.kill();
+    h.wait();
     h.run();
     let mut c = h.connect().await;
     shows(&h, &mut c, &tab, "ended").await;

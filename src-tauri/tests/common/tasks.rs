@@ -119,7 +119,7 @@ pub async fn asked(h: &Host, times: usize) {
     let count = || std::fs::read_to_string(&log).map_or(0, |l| l.lines().count());
     let from = count();
     assert!(
-        eventually(60, || count() >= from + times).await,
+        eventually(|| count() >= from + times).await,
         "GitHub was not asked {times} times\n{}",
         h.log()
     );

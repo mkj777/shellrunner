@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use shellrunner_lib::identity;
 use shellrunner_lib::proto::{Client, VERSION};
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -159,7 +159,7 @@ impl Host {
     /// Waits for a host that ends by itself, so that Unix does not keep it as a zombie.
     pub fn wait(&mut self) {
         if let Some(mut c) = self.child.take() {
-            let until = Instant::now() + Duration::from_secs(30);
+            let until = Instant::now() + PATIENCE;
             while c.try_wait().unwrap().is_none() {
                 assert!(
                     Instant::now() < until,
@@ -182,6 +182,22 @@ impl Host {
     pub fn reboot(&mut self) {
         self.kill();
         let _ = self.command().arg("quit").output();
+    }
+
+    /// Waits until the layout the host saved passes the check, so that a host that ends now knows
+    /// it when it comes back.
+    pub async fn saved(&self, what: &str, check: impl Fn(&Value) -> bool) {
+        let file = self.data().join("state-dev").join("layout.json");
+        let end = Instant::now() + PATIENCE;
+        loop {
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            let layout: Value = serde_json::from_str(&text).unwrap_or_default();
+            if check(&layout) {
+                return;
+            }
+            assert!(Instant::now() < end, "never saved: {what}\n{layout:#}");
+            pause().await;
+        }
     }
 
     pub fn log(&self) -> String {
@@ -355,9 +371,18 @@ Set-Content $out "Done: $task"
         std::fs::write(
             place.join("agent.ps1"),
             r#"$kind, $rest = $args
+# Several stand-ins write one file at once, and Add-Content then loses a line.
+function note($file, $line) {
+  while ($true) {
+    try { [IO.File]::AppendAllText($file, "$line`r`n"); return } catch { Start-Sleep -Milliseconds 20 }
+  }
+}
+# SHELLRUNNER_TEST_LAG makes every stand-in as slow as a busy computer, in milliseconds.
+function lag { if ($env:SHELLRUNNER_TEST_LAG) { Start-Sleep -Milliseconds $env:SHELLRUNNER_TEST_LAG } }
 $call = [ordered]@{ kind = $kind; pane = $env:SHELLRUNNER_PANE; home = $env:CODEX_HOME
   cwd = (Get-Location).Path; args = @($rest) }
-Add-Content (Join-Path $PSScriptRoot 'calls.jsonl') ($call | ConvertTo-Json -Compress)
+note (Join-Path $PSScriptRoot 'calls.jsonl') ($call | ConvertTo-Json -Compress)
+lag
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $esc = [char]27
 $rule = [string][char]0x2500 * 40
@@ -374,7 +399,8 @@ while ($true) {
   Write-Host -NoNewline "$esc]7501;state=idle:app=$kind$esc\$esc[2J$esc[H$rule`r`n$([char]0x203a) $esc[9;1H$rule$esc[2;3H"
   $line = [Console]::ReadLine()
   if ($null -eq $line -or $line -eq '/exit') { exit }
-  Add-Content (Join-Path $PSScriptRoot 'typed.txt') "$env:SHELLRUNNER_PANE $line"
+  note (Join-Path $PSScriptRoot 'typed.txt') "$env:SHELLRUNNER_PANE $line"
+  lag
 }
 "#,
         )
@@ -471,6 +497,14 @@ while ($true) {
     pub fn fake_claude(&self) {
         let script = r#"$exe = '@EXE@'
 $log = '@LOG@'
+# Several stand-ins write one file at once, and Add-Content then loses a line.
+function note($file, $line) {
+  while ($true) {
+    try { [IO.File]::AppendAllText($file, "$line`r`n"); return } catch { Start-Sleep -Milliseconds 20 }
+  }
+}
+# SHELLRUNNER_TEST_LAG makes every stand-in as slow as a busy computer, in milliseconds.
+function lag { if ($env:SHELLRUNNER_TEST_LAG) { Start-Sleep -Milliseconds $env:SHELLRUNNER_TEST_LAG } }
 function box {
   $rule = [string][char]0x2500 * 20
   Write-Host $rule
@@ -514,7 +548,7 @@ foreach ($a in $args) {
   if ($a -like '-*') { $open = $several -contains $a; $taken = 0; continue }
   if ($open) { $taken++ }
   if ($open -and $taken -gt 1) {
-    Add-Content $log (@{ args = @($args); swallowed = $a } | ConvertTo-Json -Compress)
+    note $log (@{ args = @($args); swallowed = $a } | ConvertTo-Json -Compress)
     Write-Host "Error: Invalid MCP configuration: MCP config file not found: $a"
     return
   }
@@ -527,7 +561,7 @@ $config = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Pat
 if ($i -ge 0) {
   $found = Get-ChildItem (Join-Path $config "projects/*/$sid.jsonl") -ErrorAction SilentlyContinue | Select-Object -First 1
   if (-not $found) {
-    Add-Content $log (@{ args = @($args); config = "$env:CLAUDE_CONFIG_DIR"; missing = $true } | ConvertTo-Json -Compress)
+    note $log (@{ args = @($args); config = "$env:CLAUDE_CONFIG_DIR"; missing = $true } | ConvertTo-Json -Compress)
     Write-Host "No conversation found with session ID: $sid"
     return
   }
@@ -542,7 +576,8 @@ if ($i -ge 0) {
   New-Item -ItemType Directory -Force $history | Out-Null
   'before the edit' | Set-Content (Join-Path $history 'checkpoint')
 }
-Add-Content $log (@{ args = @($args); config = "$env:CLAUDE_CONFIG_DIR"; cwd = (Get-Location).Path; pane = $env:SHELLRUNNER_PANE } | ConvertTo-Json -Compress)
+note $log (@{ args = @($args); config = "$env:CLAUDE_CONFIG_DIR"; cwd = (Get-Location).Path; pane = $env:SHELLRUNNER_PANE } | ConvertTo-Json -Compress)
+lag
 $slow = Join-Path $config 'fake-claude-slow'
 if (Test-Path $slow) { Start-Sleep -Seconds ([int](Get-Content $slow -Raw)) }
 if (Test-Path (Join-Path $config 'fake-claude-asks')) {
@@ -550,7 +585,7 @@ if (Test-Path (Join-Path $config 'fake-claude-asks')) {
   while ([Console]::ReadKey($true).KeyChar -ne [char]13) {}
 }
 $context = hook 'SessionStart' @{ source = $(if ($i -ge 0) { 'resume' } else { 'startup' }) }
-if ($context) { Add-Content ($log + '.context') $context }
+if ($context) { note ($log + '.context') $context }
 Write-Host "FAKE CLAUDE READY $sid"
 box
 if (-not $commands) { [Console]::TreatControlCAsInput = $true }
@@ -615,7 +650,7 @@ while ($true) {
     continue
   }
   $ctx = hook 'UserPromptSubmit' @{ prompt = $line }
-  if ($ctx) { Add-Content ($log + '.prompts') $ctx }
+  if ($ctx) { note ($log + '.prompts') $ctx }
   if ($line -like 'title *') {
     # Shows in its title what the real one does, while its hooks miss the end of a turn.
     $title = { param($sign) Write-Host -NoNewline "$([char]27)]0;$sign Fake$([char]7)" }
@@ -977,16 +1012,87 @@ impl Drop for Halted {
     }
 }
 
-/// Waits until `check` holds, up to the given seconds.
-pub async fn eventually(seconds: u64, check: impl Fn() -> bool) -> bool {
-    let end = Instant::now() + Duration::from_secs(seconds);
+// A test never sleeps: it waits for the state it needs with `until`, `eventually`, `Host::saved`
+// or one of the others here. `scripts/test-waits.test.mjs` holds the tests to that.
+
+/// The time between two looks of a wait that a test writes itself. Its end is `PATIENCE`.
+pub async fn pause() {
+    tokio::time::sleep(Duration::from_millis(100)).await;
+}
+
+/// Lets time pass before a check that something did not happen, or for a rule of the app that is
+/// about time. A slow computer can make such a check weaker, never red: nothing that has to have
+/// happened by then may depend on it.
+pub async fn let_pass(time: Duration) {
+    tokio::time::sleep(time).await;
+}
+
+/// Makes a stand-in that a test runs itself answer late, as a real server does.
+pub fn answer_after(time: Duration) {
+    std::thread::sleep(time);
+}
+
+/// Waits until `check` holds, up to `PATIENCE`.
+pub async fn eventually(check: impl Fn() -> bool) -> bool {
+    within(PATIENCE, check).await
+}
+
+/// `eventually` for what takes longer than `PATIENCE`, or must happen before another limit.
+pub async fn within(time: Duration, check: impl Fn() -> bool) -> bool {
+    let end = Instant::now() + time;
     while Instant::now() < end {
         if check() {
             return true;
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        pause().await;
     }
     check()
+}
+
+/// The first Claude started for a handed out task after `before` other starts.
+pub async fn new_start(h: &Host, before: usize) -> Value {
+    let new = |c: &&Value| {
+        c["args"][0]
+            .as_str()
+            .is_some_and(|a| a.contains("New task"))
+    };
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let calls = h.claude_calls();
+        if let Some(call) = calls.get(before..).and_then(|c| c.iter().find(new)) {
+            return call.clone();
+        }
+        assert!(Instant::now() < end, "no new agent started\n{}", h.log());
+        pause().await;
+    }
+}
+
+/// Waits until the input box of a stand-in of `fake_agents` is empty again. The stand-in notes a
+/// typed line before it has drawn the box anew, and while the line still stands there the agent does
+/// not rest: a close or a sleep would ask the user.
+pub async fn box_free(c: &mut Client, tab: &str) {
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let t = text(c, tab).await;
+        let input = t.lines().rev().find(|l| l.starts_with('\u{203a}'));
+        if input.is_some_and(|l| l.trim_end() == "\u{203a}") {
+            return;
+        }
+        assert!(Instant::now() < end, "its input box stayed full:\n{t}");
+        pause().await;
+    }
+}
+
+/// Replaces a file that a stand-in may be reading right now, so that it never sees half of it.
+pub fn put(path: &Path, content: &str) {
+    let mut next = path.as_os_str().to_owned();
+    next.push(".next");
+    std::fs::write(&next, content).unwrap();
+    let end = Instant::now() + PATIENCE;
+    while let Err(e) = std::fs::rename(&next, path) {
+        assert!(Instant::now() < end, "{path:?} stays in use: {e}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// What the fake got as context at its start, once it holds all the parts.

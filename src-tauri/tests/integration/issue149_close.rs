@@ -27,7 +27,7 @@ async fn keeper_client(h: &Host) -> Client {
         if let Ok(c) = Client::connect(&endpoint).await {
             return c;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        pause().await;
     }
     panic!("the keeper is not reachable");
 }
@@ -79,7 +79,7 @@ async fn closing_a_workspace_closes_its_subagents_and_leaves_all_other_terminals
         c.request("host.shutdown", json!({})).await.unwrap();
     }
     let layout = h.data().join("state-dev/layout.json");
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    h.wait();
     h.reboot();
     let mut saved: Value =
         serde_json::from_str(&std::fs::read_to_string(&layout).unwrap()).unwrap();
@@ -119,13 +119,13 @@ async fn closing_a_workspace_closes_its_subagents_and_leaves_all_other_terminals
             };
             write_frame(&mut pipe, &typed).await.unwrap();
         }
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        let noted = || std::fs::read_to_string(&pids).unwrap_or_default();
+        assert!(eventually(|| noted().lines().count() == CHILDREN).await);
     }
     let children = || -> Vec<u32> {
         let text = std::fs::read_to_string(&pids).unwrap_or_default();
         text.lines().filter_map(|l| l.trim().parse().ok()).collect()
     };
-    assert!(eventually(60, || children().len() == CHILDREN).await);
     let children = children();
     end_with(shells[0], &children);
 
@@ -138,10 +138,10 @@ async fn closing_a_workspace_closes_its_subagents_and_leaves_all_other_terminals
         .await
         .unwrap();
     assert!(
-        eventually(15, || !alive(children[0].into())).await,
+        eventually(|| !alive(children[0].into())).await,
         "what the closed terminal started ends"
     );
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    let_pass(Duration::from_secs(2)).await;
     let s = state(&mut c).await;
     let left: Vec<bool> = made
         .iter()
@@ -185,7 +185,7 @@ impl Between {
                 let (to, faults, wait) = (to.clone(), faults.subscribe(), wait.clone());
                 tokio::spawn(async move {
                     let wait = wait.load(Ordering::SeqCst);
-                    tokio::time::sleep(Duration::from_millis(wait)).await;
+                    let_pass(Duration::from_millis(wait)).await;
                     Between::carry(host, &to, faults).await;
                 });
             }
@@ -252,11 +252,12 @@ async fn comes_back_after(fault: Fault) {
         .await
         .unwrap();
     type_line(&mut c, shown, "Start-Sleep 1; echo \"while-$(1+1)-away\"").await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    expect_text(&mut c, shown, "Start-Sleep 1").await;
 
     between.delay.store(2000, Ordering::SeqCst);
     between.fault.send(fault).unwrap();
-    tokio::time::sleep(Duration::from_secs(4)).await;
+    // What it printed while the keeper was away shows once the host is connected again.
+    expect_text(&mut c, shown, "while-2-away").await;
     let s = state(&mut c).await;
     for (tab, pid) in &tabs {
         assert!(!s["tabs"][tab].is_null(), "the workspace stays");
@@ -311,8 +312,20 @@ async fn workspaces_stay_when_the_keeper_ends() {
     })
     .await;
     expect_text(&mut c, &shell, "> ").await;
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    assert_ne!(shell_pid(&mut c, &shell).await, before);
+    let end = std::time::Instant::now() + PATIENCE;
+    loop {
+        let status = c.request("background.status", json!({})).await.unwrap();
+        let held = status["keeper"]["terminals"].as_array();
+        let new = |t: &Value| t["tab"] == shell.as_str() && t["pid"] != before;
+        if held.is_some_and(|all| all.iter().any(new)) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < end,
+            "the same shell: {status:#}"
+        );
+        pause().await;
+    }
     type_line(&mut c, &shell, print_mark()).await;
     expect_text(&mut c, &shell, "mark-2").await;
 

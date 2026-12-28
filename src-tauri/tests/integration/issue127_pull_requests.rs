@@ -11,7 +11,7 @@ const FAILS: &str = "@echo off\r\necho no network 1>&2\r\nexit /b 1\r\n";
 fn on_github(h: &Host, draft: bool) {
     let list = json!([{"number": 7, "url": URL, "state": "OPEN", "isDraft": draft,
         "headRefOid": "", "isCrossRepository": false}]);
-    std::fs::write(h.bin().join("gh-pr.json"), list.to_string()).unwrap();
+    put(&h.bin().join("gh-pr.json"), &list.to_string());
 }
 
 /// The pull request in the row of the workspace that holds `tab`.
@@ -43,7 +43,7 @@ async fn the_row_of_an_agent_follows_its_pull_request() {
     }
     assert!(shown(&state(&mut c).await, &mine).is_null());
 
-    std::fs::write(h.bin().join("gh-pr.json"), "[]").unwrap();
+    put(&h.bin().join("gh-pr.json"), "[]");
     until(&mut c, "the row is empty", |s| shown(s, &tab).is_null()).await;
 }
 
@@ -61,17 +61,17 @@ async fn a_sleeping_agent_keeps_its_pull_request_after_a_restart_without_github(
         h.tool(&mine, "list_agents", json!({}))
             .contains("\"asleep\"")
     };
-    assert!(eventually(60, sleeps).await, "never asleep");
+    assert!(eventually(sleeps).await, "never asleep");
     on_github(&h, true);
     until(&mut c, "a draft again", |s| shown(s, &tab) == pr(true)).await;
 
     replace_gh(&h, FAILS);
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    let_pass(Duration::from_secs(3)).await;
     assert_eq!(shown(&state(&mut c).await, &tab), pr(true));
     drop(c);
     h.reboot();
     h.run();
     let mut c = h.connect().await;
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    let_pass(Duration::from_secs(3)).await;
     assert_eq!(shown(&state(&mut c).await, &tab), pr(true));
 }

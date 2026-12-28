@@ -34,7 +34,7 @@ fn usage_server() -> (String, Seen) {
                 log.push((Instant::now(), token.to_string()));
                 log.len()
             };
-            std::thread::sleep(Duration::from_millis(200));
+            answer_after(Duration::from_millis(200));
             let body = json!({
                 "five_hour": {"utilization": used, "resets_at": "2099-01-01T00:00:00Z"},
                 "seven_day": {"utilization": 3.0, "resets_at": "2099-01-05T00:00:00Z"}
@@ -170,10 +170,10 @@ async fn one_computer_fetches_per_interval_and_each_does_when_alone() {
     let mut a = hosts[0].connect().await;
     let mut b = hosts[1].connect().await;
     join(&mut b, &mut a).await;
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    let_pass(Duration::from_secs(2)).await;
 
     let from = seen.lock().unwrap().len();
-    tokio::time::sleep(Duration::from_secs_f64(5.0 * EVERY)).await;
+    let_pass(Duration::from_secs_f64(5.0 * EVERY)).await;
     let times: Vec<Instant> = seen.lock().unwrap()[from..].iter().map(|s| s.0).collect();
     assert!(times.len() >= 3, "still fetched: {}", times.len());
     for pair in times.windows(2) {
@@ -181,10 +181,11 @@ async fn one_computer_fetches_per_interval_and_each_does_when_alone() {
         assert!(gap > EVERY - 1.0, "twice in one interval, {gap} s apart");
     }
     let mut same = false;
-    for _ in 0..50 {
+    let end = Instant::now() + PATIENCE;
+    while !same && Instant::now() < end {
         let shown = percent(&mut a, ".claude").await;
         same |= shown.is_number() && shown == percent(&mut b, ".claude").await;
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        pause().await;
     }
     assert!(same, "both show the same values");
 
@@ -193,7 +194,7 @@ async fn one_computer_fetches_per_interval_and_each_does_when_alone() {
     until(&mut b, "a offline", |s| s["peers"][0]["online"] == false).await;
     let alone = by(&seen, "token-2");
     assert!(
-        eventually(30, || by(&seen, "token-2") >= alone + 2).await,
+        eventually(|| by(&seen, "token-2") >= alone + 2).await,
         "alone, b fetches for itself"
     );
 }
@@ -224,12 +225,12 @@ async fn a_click_fetches_at_once_although_the_other_computer_just_did() {
     let mut b = hosts[1].connect().await;
     until(&mut b, "a online", |s| s["peers"][0]["online"] == true).await;
     // Values that are newer by less than 2 seconds count as the same.
-    tokio::time::sleep(Duration::from_secs(4)).await;
+    let_pass(Duration::from_secs(4)).await;
     assert_eq!(by(&seen, "token-2"), before, "the limits are new enough");
     b.request("usage.refresh", json!({"account": ".claude"}))
         .await
         .unwrap();
-    assert!(eventually(5, || by(&seen, "token-2") == before + 1).await);
+    assert!(eventually(|| by(&seen, "token-2") == before + 1).await);
     let newest = seen.lock().unwrap().len() as f64;
     until(&mut a, "what b fetched, at a", |s| {
         s["usage"][".claude"]["fiveHour"]["utilization"] == newest
@@ -247,7 +248,7 @@ async fn ask(ws: &mut Socket, method: &str, params: Value) -> Value {
     let message = json!({"id": id, "method": method, "params": params});
     ws.send(Message::text(message.to_string())).await.unwrap();
     loop {
-        let frame = tokio::time::timeout(Duration::from_secs(10), ws.next()).await;
+        let frame = tokio::time::timeout(PATIENCE, ws.next()).await;
         if let Message::Text(text) = frame.unwrap().unwrap().unwrap() {
             let v: Value = serde_json::from_str(text.as_str()).unwrap();
             if v["id"] == id {
@@ -324,7 +325,7 @@ async fn older_limits_never_replace_newer_ones_and_no_secret_is_sent() {
     assert_eq!(percent(&mut c, ".claude").await, 1.0, "another account");
     ask(&mut other, "limits.sync", offer(&account, 90.0, -60_000.0)).await;
     assert_eq!(percent(&mut c, ".claude").await, 1.0, "from the future");
-    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let_pass(Duration::from_millis(2500)).await;
     ask(&mut other, "limits.sync", offer(&account, 60.0, 0.0)).await;
     assert_eq!(percent(&mut c, ".claude").await, 60.0, "newer");
 }
