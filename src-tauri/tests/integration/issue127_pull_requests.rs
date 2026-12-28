@@ -65,7 +65,7 @@ async fn a_sleeping_agent_keeps_its_pull_request_after_a_restart_without_github(
     on_github(&h, true);
     until(&mut c, "a draft again", |s| shown(s, &tab) == pr(true)).await;
 
-    std::fs::write(h.bin().join("gh.cmd"), FAILS).unwrap();
+    replace_gh(&h, FAILS);
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert_eq!(shown(&state(&mut c).await, &tab), pr(true));
     drop(c);

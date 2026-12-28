@@ -285,6 +285,17 @@ async fn a_link_opens_in_the_browser_tab_or_a_new_pane() {
     let browser = all[1]["tabs"][0].as_str().unwrap();
     assert_eq!(all[1]["tabs"].as_array().unwrap().len(), 1);
     assert_eq!(s["tabs"][browser]["url"], "http://localhost:1/b");
+    let late = json!({"tab": browser, "url": "http://localhost:1/a", "title": "A"});
+    c.request("tab.url", late).await.unwrap();
+    let to = json!({"tab": browser, "url": "http://localhost:1/b"});
+    let told = |c: &shellrunner_lib::proto::Client| {
+        let mut all = c.events.iter();
+        all.any(|e| e["event"] == "navigate" && e["data"] == to)
+    };
+    assert!(
+        c.wait(PATIENCE, told).await,
+        "a late report of the page before takes the link away"
+    );
     let err = c
         .request(
             "tab.link",
