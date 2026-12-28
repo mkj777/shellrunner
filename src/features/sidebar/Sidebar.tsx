@@ -42,7 +42,7 @@ import { ComputerLoad } from "./ComputerLoad";
 /** Below this width of the sidebar a short line drops its repository. */
 const NARROW = 270;
 
-const ROW = "group relative flex w-full items-center gap-2 pr-2 pl-5";
+const ROW = "group flex w-full items-center gap-2 pr-2 pl-3";
 
 const RowAction = ({ children }: { children: ReactNode }) => <span className="hidden group-focus-within:flex group-hover:flex">{children}</span>;
 
@@ -149,10 +149,9 @@ function Name({ ws, className, children }: { ws: Workspace; className: string; c
   );
 }
 
-/** At the left edge, before everything else, so that it moves nothing. */
 function Pinned() {
   return (
-    <span data-pinned role="img" aria-label="Pinned" className="absolute inset-y-0 left-1 flex items-center text-ink-muted">
+    <span data-pinned role="img" aria-label="Pinned" className="-mr-0.5 shrink-0 text-ink-muted">
       <Icon node={Pin} size={10} />
     </span>
   );
@@ -317,7 +316,7 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
         data-opened
         data-level={level}
         data-stale={stale || undefined}
-        style={{ paddingLeft: `calc(var(--spacing) * 5 + ${indent(level, narrow)}px)` }}
+        style={{ paddingLeft: `calc(var(--spacing) * 3 + ${indent(level, narrow)}px)` }}
         className={cn(!active && "text-ink-secondary", stale && STALE)}
       >
         {ws.pinned && <Pinned />}
