@@ -95,9 +95,9 @@ impl Git<'_> {
             .is_ok_and(|o| o.status.success())
     }
 
-    /// Whether `head`, the head of a merged pull request, has `commit`: others may have pushed to
+    /// Whether `head`, the head of a pull request, has `commit`: others may have pushed to
     /// it after this worktree did.
-    fn was_merged_with(&self, commit: &str, head: &str) -> bool {
+    fn is_part_of(&self, commit: &str, head: &str) -> bool {
         if commit == head {
             return true;
         }
@@ -275,18 +275,18 @@ pub fn is_covered(repo: &str, path: &str, branch: &str, head: &str) -> bool {
         format!("refs/heads/{branch}")
     };
     match git.commit(&tip) {
-        Some(commit) => git.was_merged_with(&commit, head),
+        Some(commit) => git.is_part_of(&commit, head),
         None => !here,
     }
 }
 
 /// Removes the worktree at `path` if everything in it is committed and `branch` and the checked
-/// out commit are merged: into the default branch, or with a head `merged` gives for a branch,
-/// which is none if it could not be asked. Says why it stays otherwise. Deletes no branch.
+/// out commit are in the default branch or in a head that `kept` gives for a branch, which is none
+/// if it could not be asked. Says why it stays otherwise. Deletes no branch.
 pub fn retire(
     path: &str,
     branch: &str,
-    merged: impl Fn(&str) -> Option<Vec<String>>,
+    kept: impl Fn(&str) -> Option<Vec<String>>,
 ) -> Result<(), Stays> {
     if !std::path::Path::new(path).is_dir() {
         if !std::path::Path::new(&aside(path)).is_dir() {
@@ -323,9 +323,11 @@ pub fn retire(
         {
             continue;
         }
-        let heads = merged(&name).ok_or(Stays::ForNow("GitHub could not be asked"))?;
-        if !heads.iter().any(|h| there.was_merged_with(&commit, h)) {
-            return Err(Stays::Needed("its branch is not merged"));
+        let heads = kept(&name).ok_or(Stays::ForNow("GitHub could not be asked"))?;
+        if !heads.iter().any(|h| there.is_part_of(&commit, h)) {
+            return Err(Stays::Needed(
+                "it has commits that are in no merged or closed pull request",
+            ));
         }
     }
     let git = Git { folder: &common };
@@ -674,7 +676,9 @@ mod tests {
         git(path, &["commit", "-q", "-m", "work"]);
         assert_eq!(
             retire(&made.path, "task/x", none),
-            Err(Stays::Needed("its branch is not merged"))
+            Err(Stays::Needed(
+                "it has commits that are in no merged or closed pull request"
+            ))
         );
         let head = git(path, &["rev-parse", "HEAD"]);
         let older = head.clone();
@@ -682,7 +686,9 @@ mod tests {
         git(path, &["commit", "-q", "-am", "after the merge"]);
         assert_eq!(
             retire(&made.path, "task/x", |_| Some(vec![older.clone()])),
-            Err(Stays::Needed("its branch is not merged"))
+            Err(Stays::Needed(
+                "it has commits that are in no merged or closed pull request"
+            ))
         );
         assert_eq!(
             retire(&made.path, "task/x", |_| None),
@@ -724,7 +730,9 @@ mod tests {
         commit(path, "only here");
         assert_eq!(
             retire(&made.path, "task/x", merged),
-            Err(Stays::Needed("its branch is not merged"))
+            Err(Stays::Needed(
+                "it has commits that are in no merged or closed pull request"
+            ))
         );
     }
 
@@ -789,7 +797,9 @@ mod tests {
         git(&r.local, &["update-ref", "-d", "refs/remotes/origin/main"]);
         assert_eq!(
             retire(&made.path, "task/x", |_| Some(Vec::new())),
-            Err(Stays::Needed("its branch is not merged"))
+            Err(Stays::Needed(
+                "it has commits that are in no merged or closed pull request"
+            ))
         );
     }
 
