@@ -29,12 +29,15 @@ export function sections(list: Workspace[]): { name: "Workspaces" | "Tasks"; lis
   ].filter((s) => s.list.length > 0);
 }
 
-/** What closes with a workspace: how many subagents, how many of them work, and whether it works itself. */
+/** What stands under a workspace that closes: how many subagents, how many of them work, and whether it works itself. */
 export interface Closing {
   subagents: number;
   working: number;
   itself: boolean;
 }
+
+/** What the user closes: the workspace with its subagents, only the workspace, or nothing. */
+export type CloseAnswer = "all" | "alone" | null;
 
 const below = (family: Family): Family[] => family.opened.flatMap((f) => [f, ...below(f)]);
 

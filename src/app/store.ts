@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { IconNode } from "lucide";
-import type { Closing } from "../domain/families";
+import type { CloseAnswer, Closing } from "../domain/families";
 import type { HostInfo } from "../domain/lifecycle";
 import type { SetupStatus, State } from "../domain/types";
 import type { Offer } from "../domain/update";
@@ -18,7 +18,7 @@ export interface Menu {
 
 export type Dialog =
   | { kind: "confirm"; title: string; text: string; ok: string; cancel: string; answer: (yes: boolean) => void }
-  | { kind: "close"; name: string; closing: Closing; answer: (yes: boolean) => void }
+  | { kind: "close"; name: string; closing: Closing; answer: (which: CloseAnswer) => void }
   | { kind: "error"; text: string }
   | { kind: "update"; offer: Offer; info: HostInfo | null; answer: (pick: "app" | "everything" | null) => void }
   | { kind: "settings" }
@@ -117,8 +117,8 @@ export function dialogsClosed(except?: Dialog["kind"]): Promise<void> {
 }
 
 function dismiss(dialog: Dialog | null) {
-  if (dialog?.kind === "confirm" || dialog?.kind === "close") dialog.answer(false);
-  if (dialog?.kind === "update") dialog.answer(null);
+  if (dialog?.kind === "confirm") dialog.answer(false);
+  if (dialog?.kind === "close" || dialog?.kind === "update") dialog.answer(null);
   if (dialog?.kind === "setup") dialog.onSkip();
 }
 
@@ -127,8 +127,8 @@ export function ask(title: string, text: string, ok: string, cancel = "Cancel"):
   return new Promise((resolve) => openDialog({ kind: "confirm", title, text, ok, cancel, answer: resolve }));
 }
 
-/** Asks whether to close a workspace together with its subagents. */
-export function askClose(name: string, closing: Closing): Promise<boolean> {
+/** Asks whether to close a workspace alone or together with its subagents. */
+export function askClose(name: string, closing: Closing): Promise<CloseAnswer> {
   return new Promise((resolve) => openDialog({ kind: "close", name, closing, answer: resolve }));
 }
 

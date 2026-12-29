@@ -34,15 +34,33 @@ export async function request<T = any>(method: string, params: object = {}): Pro
   }
 }
 
-/** Closes something, asking first if an agent works there; `ws` is the workspace that goes with its subagents. */
+/** Asks whether the subagents of a workspace close with it or stay open. */
+async function closeWithSubagents(ws: Workspace) {
+  const shown = closingWith(listedWorkspaces(), ws.id);
+  const which = await askClose(ws.name, shown);
+  if (!which) return;
+  const method = which === "all" ? "workspace.close" : "workspace.close_alone";
+  const works = ({ itself, working }: typeof shown) => itself || (which === "all" && working > 0);
+  try {
+    await call(method, { workspace: ws.id, force: works(shown) });
+  } catch (e) {
+    if (!String(e).startsWith("agent_running")) return showError(String(e));
+    const now = closingWith(listedWorkspaces(), ws.id);
+    if (now.subagents > 0 && works(now)) return closeWithSubagents(ws);
+    if (await ask(`Close "${ws.name}"?`, "An agent is still working there.", "Close")) await request(method, { workspace: ws.id, force: true });
+  }
+}
+
+/** Closes something, asking first if an agent works there or, with the workspace `ws` that goes with it, if subagents stand under that one. */
 async function close(method: "tab.close" | "workspace.close", params: object, what: string, ws?: Workspace) {
+  const leads = () => !!ws && closingWith(listedWorkspaces(), ws.id).subagents > 0;
+  if (ws && leads()) return closeWithSubagents(ws);
   try {
     await call(method, params);
   } catch (e) {
     if (!String(e).startsWith("agent_running")) return showError(String(e));
-    const closing = ws && closingWith(listedWorkspaces(), ws.id);
-    const yes = ws && closing?.subagents ? askClose(ws.name, closing) : ask(`Close "${what}"?`, "An agent is still working there.", "Close");
-    if (await yes) await request(method, { ...params, force: true });
+    if (ws && leads()) return closeWithSubagents(ws);
+    if (await ask(`Close "${what}"?`, "An agent is still working there.", "Close")) await request(method, { ...params, force: true });
   }
 }
 
