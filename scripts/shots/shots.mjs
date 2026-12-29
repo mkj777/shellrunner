@@ -95,6 +95,7 @@ function fakeTauri({ state, screens, answers }) {
     invoke: async (command, a) => tauri[command]?.(a) ?? null,
   };
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+  window.__answer = (method, value) => (answers[method] = value);
   window.__state = (change) => send({ event: "state", data: Object.assign(state, change) });
 }
 
@@ -115,7 +116,7 @@ async function shoot(browser, url, name) {
     await page.addInitScript((place) => localStorage.setItem("shellrunner.ui.v1", JSON.stringify(place)), data.place);
     const broken = page.waitForEvent("pageerror", { timeout: 0 }).then(() => Promise.reject(new Error("the app did not start")));
     broken.catch(() => {});
-    await page.goto(url);
+    await page.goto(url, { waitUntil: "commit", timeout: 60_000 });
     await Promise.race([page.locator("[data-ws]").first().waitFor({ timeout: 60_000 }), broken]);
     await page.locator(".term.visible .xterm-screen").waitFor();
     await page.waitForTimeout(600);

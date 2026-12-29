@@ -1,9 +1,9 @@
 name: Claude Review
 
-# When a review starts is decided here; the review itself, its model and its rules are in mkj777/claude-review.
+# When a review starts is decided here (a push starts none, it only lets a waiting auto-merge go on); the review itself, its model and its rules are in mkj777/claude-review.
 on:
   pull_request:
-    types: [ready_for_review, labeled]
+    types: [ready_for_review, labeled, synchronize]
 
 jobs:
   review:
@@ -14,7 +14,7 @@ jobs:
       checks: read
       statuses: read
     with:
-      check: bash scripts/check.sh "$BASE"
+      check: bash scripts/check.sh --fast "$BASE"
       check-docs: bash scripts/check.sh --decisions "$BASE"
       tests-on: windows-latest
     secrets:

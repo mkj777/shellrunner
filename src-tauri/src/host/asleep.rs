@@ -117,18 +117,24 @@ impl Core {
             .is_some_and(|p| !matches!(p.status.as_str(), "ended" | "asleep" | "starting"))
     }
 
+    /// Whether the agent of a terminal that started a moment ago has yet to report in. Until then
+    /// its state may be that of the process before.
+    pub(super) fn comes_up(&self, tab: &str) -> bool {
+        let agent = self.layout.tabs.get(tab).is_some_and(|l| l.agent.is_some());
+        let started = self
+            .terms
+            .get(tab)
+            .is_some_and(|t| t.starting || agent && bus::now() - t.started < COMES_UP_WITHIN);
+        started && !self.is_up(tab)
+    }
+
     /// A message for a sleeping agent wakes it; it is handed over once the agent is up.
     pub(super) fn deliver_or_hold(&mut self, tab: &str, ev: Value) {
         let now = bus::now();
         if self.asleep.contains(tab) {
             self.wake_sleeper(tab);
         }
-        let coming = self.terms.get(tab).is_some_and(|t| {
-            now - t.started < COMES_UP_WITHIN
-                && self.layout.tabs.get(tab).is_some_and(|l| l.agent.is_some())
-        });
-        let starting = self.terms.get(tab).is_some_and(|t| t.starting);
-        if (coming || starting) && !self.is_up(tab) {
+        if self.comes_up(tab) {
             self.held_events
                 .push((tab.to_string(), ev, now + COMES_UP_WITHIN));
         } else if self.terms.contains_key(tab) {

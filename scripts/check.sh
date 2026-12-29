@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Checks everything that can run without opening a window: scripts/check.sh [--decisions] [base]
+# Checks everything that can run without opening a window: scripts/check.sh [--decisions | --fast] [base]
 #   base         commit whose decisions (docs/decisions.md, docs/decisions/) must be kept (default: origin/main)
 #   --decisions  only that check; needs nothing but git and node
+#   --fast       everything but the unit tests of the host, for the fixer: the CI runs them right after its push
 # The parts run side by side; the exit status is 1 when one of them fails and 2 when a tool is missing.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
@@ -12,10 +13,13 @@ SHELLCHECK=0.11.0
 die() { echo "check.sh: $1" >&2; exit 2; }
 need() { command -v "$1" > /dev/null 2>&1 || die "$1 is missing: $2"; }
 
-only_decisions=false
-if [ "${1:-}" = --decisions ]; then only_decisions=true; shift; fi
+only_decisions=false fast=false
+case "${1:-}" in
+  --decisions) only_decisions=true; shift ;;
+  --fast) fast=true; shift ;;
+esac
 case "${1:-}" in -*) die "unknown option $1" ;; esac
-[ $# -le 1 ] || die "usage: scripts/check.sh [--decisions] [base]"
+[ $# -le 1 ] || die "usage: scripts/check.sh [--decisions | --fast] [base]"
 base=${1:-origin/main}
 
 need git "https://git-scm.com"
@@ -96,7 +100,7 @@ part "script tests" node --test scripts/*.test.mjs
 part "actionlint" "$actionlint" -no-color -shellcheck="$shellcheck" .github/workflows/*.yml
 part "cargo fmt" in_tauri cargo fmt --check
 part "cargo clippy" in_tauri cargo clippy --all-targets -- -D warnings
-part "cargo test" in_tauri cargo test --lib --bins
+$fast || part "cargo test" in_tauri cargo test --lib --bins
 
 failed=()
 for i in "${!names[@]}"; do

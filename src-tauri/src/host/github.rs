@@ -141,10 +141,10 @@ pub(super) struct Quota {
 const NEWEST: &str = "orderBy:{field:CREATED_AT,direction:DESC}";
 /// The checks of the newest commit, and the workflows that run for it: a job that waits for another
 /// has no check yet, but its workflow is not done.
-const CHECKS: &str = "fragment c on PullRequest{mergeable baseRefName commits(last:1){nodes{commit{oid checkSuites(first:20){nodes{databaseId createdAt status conclusion workflowRun{event workflow{name}}}} statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name status conclusion startedAt detailsUrl checkSuite{databaseId workflowRun{workflow{name}}}} ...on StatusContext{context state createdAt targetUrl}}}}}}}}";
+const CHECKS: &str = "fragment c on PullRequest{mergeable baseRefName commits(last:1){nodes{commit{oid checkSuites(first:20){nodes{databaseId createdAt status conclusion workflowRun{event workflow{name}}}} statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name status conclusion startedAt completedAt detailsUrl checkSuite{databaseId workflowRun{workflow{name}}}} ...on StatusContext{context state createdAt targetUrl}}}}}}}}";
 /// The workflows of the commits before the newest one too: a review or fixer of one of them may
 /// still be at work. Asked only of pull requests with something to fix, as it costs more.
-const EARLIER: &str = "fragment e on PullRequest{earlier:commits(last:5){nodes{commit{checkSuites(first:20){nodes{status workflowRun{workflow{name}}}}}}}}";
+const EARLIER: &str = "fragment e on PullRequest{earlier:commits(last:5){nodes{commit{oid checkSuites(first:20){nodes{status workflowRun{workflow{name}}}}}}}}";
 
 /// One question about the pull requests of all `branches`, each with the number of its place.
 fn question(branches: &[Branch], back: &BTreeSet<Branch>) -> String {
@@ -215,6 +215,13 @@ fn answered(answer: &Value, branches: &[Branch]) -> Lists {
 /// Copies the checks of the open pull requests, asked apart, to those in `list`.
 /// Sorts behind every time, as a run that has not started is the newest.
 const NOT_STARTED: &str = "~";
+/// Seconds after its start in which a check fails that did not compile or broke a rule of a linter;
+/// the slow test suites take longer.
+const EARLY: f64 = 120.0;
+/// How the jobs of mkj777/claude-review start, some of which push.
+const REVIEW: &str = "review / ";
+/// Its job that waits for all checks and pushes no fix.
+const MERGE: &str = "review / merge";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Checked {
@@ -251,6 +258,8 @@ struct Latest {
     at: String,
     now: Checked,
     link: String,
+    /// It failed within `EARLY`.
+    early: bool,
 }
 
 fn nodes(of: &Value) -> impl Iterator<Item = &Value> {
@@ -390,7 +399,17 @@ fn evaluated(pr: &Value) -> Evaluated {
             cancelled_ones.insert(key);
             continue;
         }
-        let new = Latest { at, now, link };
+        let time = |key: &str| check[key].as_str().and_then(crate::limits::unix_time);
+        let took = time("completedAt").zip(time("startedAt"));
+        let early = !pending
+            && check["conclusion"] == "FAILURE"
+            && took.is_some_and(|(end, start)| end - start <= EARLY);
+        let new = Latest {
+            at,
+            now,
+            link,
+            early,
+        };
         match latest.entry(key) {
             Entry::Vacant(e) => {
                 e.insert(new);
@@ -423,6 +442,31 @@ impl Evaluated {
 
     fn running(&self) -> bool {
         !self.open.is_empty() || self.is(Checked::Pending).next().is_some()
+    }
+
+    /// Whether a check failed early and nothing else runs that may push a fix.
+    fn early(&self) -> bool {
+        let mut failed = self.latest.iter();
+        let failed: BTreeSet<&String> = failed
+            .by_ref()
+            .filter(|((_, name), l)| l.early && !name.starts_with(REVIEW))
+            .map(|((workflow, _), _)| workflow)
+            .collect();
+        let only_merges = |workflow: &String| {
+            let pending = self.latest.iter();
+            let mut pending = pending
+                .filter(|((of, _), l)| of == workflow && l.now == Checked::Pending)
+                .map(|((_, name), _)| name == MERGE)
+                .peekable();
+            pending.peek().is_some() && pending.all(|merge| merge)
+        };
+        let may_run = |workflow: &String| {
+            !workflow.is_empty() && failed.contains(workflow) || only_merges(workflow)
+        };
+        let pending = self.latest.iter();
+        let pending = pending.filter(|(_, l)| l.now == Checked::Pending);
+        let mut running = self.open.iter().chain(pending.map(|((of, _), _)| of));
+        !failed.is_empty() && running.all(may_run)
     }
 }
 
@@ -461,9 +505,11 @@ pub(super) fn report(list: &[Value]) -> Option<Report> {
         name: name.clone(),
         link: String::new(),
     }));
-    let busy_before = pr
-        .get("earlier")
-        .map(|earlier| nodes(earlier).any(|n| open_workflows(&n["commit"]).next().is_some()));
+    let busy_before = pr.get("earlier").map(|earlier| {
+        nodes(earlier)
+            .filter(|n| n["commit"]["oid"] != commit["oid"])
+            .any(|n| open_workflows(&n["commit"]).next().is_some())
+    });
     Some(Report {
         number: pr["number"].as_u64()?,
         url: pr["url"].as_str()?.to_string(),
@@ -472,6 +518,7 @@ pub(super) fn report(list: &[Value]) -> Option<Report> {
         base: pr["baseRefName"].as_str().unwrap_or_default().to_string(),
         passed: checks_of(&of) == Some(Checks::Passed),
         running: of.running(),
+        early: of.early(),
         red,
         conflict: match pr["mergeable"].as_str() {
             Some("CONFLICTING") => Some(true),
@@ -981,7 +1028,48 @@ mod tests {
             assert!(found.red.is_empty());
             assert_eq!(found.busy_before, Some(busy));
         }
+        let mut newest = pr(vec![cancelled], "IN_PROGRESS");
+        newest["earlier"]["nodes"][0]["commit"]["oid"] = json!("abc");
+        assert_eq!(report(&[newest]).unwrap().busy_before, Some(false));
         assert!(report(&[json!({"state": "MERGED"})]).is_none());
+    }
+
+    #[test]
+    fn a_failure_is_early_if_it_came_fast_and_no_fixer_may_run() {
+        let check = |workflow: &str, name: &str, secs: Option<u32>| {
+            let mut check = run(name, "IN_PROGRESS", "", "2026-12-28T17:00:00Z");
+            if let Some(secs) = secs {
+                check["status"] = json!("COMPLETED");
+                check["conclusion"] = json!("FAILURE");
+                let end = format!("2026-12-28T17:{:02}:{:02}Z", secs / 60, secs % 60);
+                check["completedAt"] = json!(end);
+            }
+            check["checkSuite"]["workflowRun"]["workflow"]["name"] = json!(workflow);
+            check
+        };
+        let early = |checks: Vec<Value>, open: &[&str]| {
+            let suites = open.iter().map(
+                |w| json!({"status": "IN_PROGRESS", "workflowRun": {"workflow": {"name": w}}}),
+            );
+            let pr = json!({"number": 7, "url": "u", "state": "OPEN",
+                "commits": {"nodes": [{"commit": {"oid": "abc",
+                    "checkSuites": {"nodes": suites.collect::<Vec<_>>()},
+                    "statusCheckRollup": {"contexts": {"nodes": checks}}}}]}});
+            report(&[pr]).unwrap().early
+        };
+        let lint = || check("CI", "rust", Some(76));
+        let e2e = || check("CI", "e2e", None);
+        assert!(early(vec![lint(), e2e()], &["CI"]));
+        assert!(!early(vec![check("CI", "rust", Some(200)), e2e()], &["CI"]));
+        let with = |name: &str| vec![lint(), e2e(), check("Review", name, None)];
+        assert!(early(with("review / merge"), &["CI", "Review"]));
+        assert!(!early(with("review / fix / fix"), &["CI", "Review"]));
+        assert!(!early(vec![lint(), e2e()], &["CI", "Review"]));
+        let tested = check("Review", "review / test / test", Some(60));
+        assert!(!early(vec![tested, e2e()], &["CI", "Review"]));
+        let app = json!({"__typename": "StatusContext", "context": "pre-commit.ci",
+            "state": "PENDING", "createdAt": "2026-12-28T17:00:00Z"});
+        assert!(!early(vec![lint(), app], &["CI"]));
     }
 
     #[test]

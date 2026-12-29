@@ -35,6 +35,8 @@ pub struct Usage {
     pub monthly: Option<Window>,
     /// The subscription as the limits answer names it.
     pub plan: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan_changed_at: Option<f64>,
     pub fetched_at: Option<f64>,
     pub error: Option<String>,
     pub loading: bool,
@@ -55,6 +57,8 @@ pub struct Reading {
     pub seven_day: Option<Window>,
     pub monthly: Option<Window>,
     pub plan: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan_changed_at: Option<f64>,
 }
 
 impl Window {
@@ -80,6 +84,7 @@ impl Usage {
         let mut usage = self.clone();
         usage.owner = None;
         usage.from_other = false;
+        usage.plan_changed_at = None;
         for window in [
             &mut usage.five_hour,
             &mut usage.seven_day,
@@ -108,6 +113,7 @@ impl Usage {
             seven_day: self.seven_day.clone(),
             monthly: self.monthly.clone(),
             plan: self.plan.clone(),
+            plan_changed_at: self.plan_changed_at,
         })
     }
 
@@ -121,12 +127,27 @@ impl Usage {
         self.five_hour = reading.five_hour.clone();
         self.seven_day = reading.seven_day.clone();
         self.monthly = reading.monthly.clone();
-        self.plan = reading.plan.clone();
+        let changed_at = reading
+            .plan_changed_at
+            .filter(|changed| *changed <= reading.fetched_at)
+            .map(|changed| at - (reading.fetched_at - changed));
+        self.set_plan(reading.plan.clone(), at, changed_at);
         self.fetched_at = Some(at);
         self.owner = Some(reading.account.clone());
         self.from_other = true;
         self.error = None;
         true
+    }
+
+    pub fn set_plan(&mut self, plan: Option<String>, at: f64, changed_at: Option<f64>) {
+        let Some(plan) = plan else { return };
+        let since = match &self.plan {
+            Some(before) if *before == plan => self.plan_changed_at,
+            Some(_) => Some(changed_at.unwrap_or(at)),
+            None => None,
+        };
+        self.plan_changed_at = since.into_iter().chain(changed_at).reduce(f64::max);
+        self.plan = Some(plan);
     }
 
     /// Whether a window reset after `from` and by `to`.

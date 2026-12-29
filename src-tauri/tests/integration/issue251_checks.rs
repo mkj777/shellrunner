@@ -9,17 +9,33 @@ const URL: &str = "https://github.com/o/app/pull/7";
 
 /// GitHub has one open pull request, whose newest commit `head` has the check `test`.
 fn on_github(h: &Host, draft: bool, head: &str, conclusion: &str) {
+    checked(h, draft, head, conclusion, false);
+}
+
+/// The same; with `running`, the check took a minute and another one of its workflow still runs.
+fn checked(h: &Host, draft: bool, head: &str, conclusion: &str, running: bool) {
     let pr = json!({"number": 7, "url": URL, "state": "OPEN", "isDraft": draft,
         "headRefOid": head, "isCrossRepository": false});
     put(&h.bin().join("gh-pr.json"), &json!([pr]).to_string());
+    let workflow = json!({"workflow": {"name": "CI"}});
     let check = json!({"__typename": "CheckRun", "name": "test", "status": "COMPLETED",
-        "conclusion": conclusion, "startedAt": "1",
+        "conclusion": conclusion, "startedAt": "2026-12-28T17:00:00Z",
+        "completedAt": "2026-12-28T17:01:00Z",
         "detailsUrl": "https://github.com/o/app/actions/runs/1/job/22",
-        "checkSuite": {"workflowRun": {"workflow": {"name": "CI"}}}});
+        "checkSuite": {"workflowRun": workflow}});
+    let mut checks = vec![check];
+    let mut suites = Vec::new();
+    if running {
+        checks.push(
+            json!({"__typename": "CheckRun", "name": "e2e", "status": "IN_PROGRESS",
+            "startedAt": "2026-12-28T17:00:00Z", "checkSuite": {"workflowRun": workflow}}),
+        );
+        suites.push(json!({"status": "IN_PROGRESS", "workflowRun": workflow}));
+    }
     let open = json!({"number": 7, "mergeable": "MERGEABLE", "baseRefName": "main",
-        "commits": {"nodes": [{"commit": {"oid": head, "checkSuites": {"nodes": []},
-            "statusCheckRollup": {"contexts": {"nodes": [check]}}}}]},
-        "earlier": {"nodes": []}});
+        "commits": {"nodes": [{"commit": {"oid": head, "checkSuites": {"nodes": &suites},
+            "statusCheckRollup": {"contexts": {"nodes": checks}}}}]},
+        "earlier": {"nodes": [{"commit": {"oid": head, "checkSuites": {"nodes": suites}}}]}});
     let answer = json!({"data": {"r0": {"defaultBranchRef": {"name": "main"},
         "b0": {"nodes": [pr]}, "o0": {"nodes": [open]}}}});
     put(&h.bin().join("gh-graphql.json"), &answer.to_string());
@@ -73,6 +89,18 @@ async fn a_sleeping_agent_is_told_once_of_a_red_check_also_of_a_draft() {
     );
 
     on_github(&h, false, "ddd", "FAILURE");
+    asked(&h, 2).await;
+    let_pass(Duration::from_secs(3)).await;
+    assert_eq!(told(&h, "ddd"), 1);
+
+    checked(&h, false, "eee", "FAILURE", true);
+    assert!(
+        eventually(|| told(&h, "eee") == 1).await,
+        "{}",
+        h.prompt_context()
+    );
+    on_github(&h, false, "eee", "FAILURE");
+
     idle(&mut c, &tab).await;
     drop(c);
     h.reboot();
@@ -80,7 +108,7 @@ async fn a_sleeping_agent_is_told_once_of_a_red_check_also_of_a_draft() {
     let mut c = h.connect().await;
     asked(&h, 2).await;
     let_pass(Duration::from_secs(3)).await;
-    assert_eq!(told(&h, "ddd"), 1);
+    assert_eq!((told(&h, "ddd"), told(&h, "eee")), (1, 1));
     let answers = state(&mut c).await["workspaces"].to_string();
     assert!(
         answers.contains(&format!("\"answersFor\":[\"{URL}\"]")),
