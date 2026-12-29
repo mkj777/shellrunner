@@ -269,7 +269,6 @@ async fn only_a_pull_request_of_this_work_closes_an_agent_of_start_agent() {
 #[tokio::test]
 async fn work_that_is_in_no_merge_keeps_the_worktree_and_the_task_says_why() {
     let (h, mut c, repo) = quick().await;
-    let (_, mine) = workspace(&h, &mut c).await;
     let (tab, worktree) = handed_in(&h, &mut c, "Half", &repo).await;
     let head = git(&worktree, &["rev-parse", "HEAD"]);
     std::fs::write(worktree.join("new.txt"), "n").unwrap();
@@ -279,17 +278,53 @@ async fn work_that_is_in_no_merge_keeps_the_worktree_and_the_task_says_why() {
     let t = task_until(&mut c, "Half", "kept", why).await;
     assert!(t["note"].as_str().unwrap().contains("uncommitted"), "{t}");
     assert!(worktree.join("new.txt").is_file());
+}
+
+#[tokio::test]
+async fn the_worktree_of_a_discarded_pull_request_goes_unless_it_has_more_than_github() {
+    let (h, mut c, repo) = quick().await;
+    let (_, mine) = workspace(&h, &mut c).await;
+    let (tab, worktree) = handed_in(&h, &mut c, "Dropped", &repo).await;
+    let head = git(&worktree, &["rev-parse", "HEAD"]);
+    on_github(&h, "CLOSED", &head);
+    closed(&mut c, &tab).await;
+    gone(&worktree).await;
+    let branch = git(&repo, &["rev-parse", "task/dropped-t1"]);
+    assert_eq!(branch, head);
+    let (said, error) = from_desktop(&h, "open_task", json!({"task": "Dropped"}));
+    assert!(!error && said.contains("open again"), "{said}");
+    let again = opened(&mut c, "Dropped").await;
+    idle(&mut c, &again).await;
+    assert!(worktree.join("b.txt").is_file());
+
+    let (tab, worktree) = handed_in(&h, &mut c, "Ahead", &repo).await;
+    let pushed = git(&worktree, &["rev-parse", "HEAD"]);
+    git(
+        &worktree,
+        &["commit", "-q", "--allow-empty", "-m", "only here"],
+    );
+    on_github(&h, "CLOSED", &pushed);
+    closed(&mut c, &tab).await;
+    let why = |t: &Value| t["note"].as_str().is_some_and(|n| n.contains("stays"));
+    let t = task_until(&mut c, "Ahead", "kept", why).await;
+    assert!(
+        t["note"]
+            .as_str()
+            .unwrap()
+            .contains("in no merged or closed"),
+        "{t}"
+    );
+    assert!(worktree.join("b.txt").is_file());
 
     let (tab, worktree) = started(&h, &mut c, &mine, &repo, "refused").await;
     on_github(&h, "CLOSED", &work_in(&worktree));
     closed(&mut c, &tab).await;
-    let t = task_until(&mut c, "refused", "kept", why).await;
-    assert!(t["note"].as_str().unwrap().contains("not merged"), "{t}");
+    gone(&worktree).await;
+    let t = task_until(&mut c, "refused", "closed", |t| t["closed"] == true).await;
     assert_eq!(
         t["result"]["summary"],
         "Its pull request was closed without a merge."
     );
-    assert!(worktree.join("b.txt").is_file());
 }
 
 #[tokio::test]

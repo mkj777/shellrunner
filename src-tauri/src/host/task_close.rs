@@ -1,5 +1,5 @@
-//! What happens to the agent of a task that is over: its terminal closes, its merged worktree goes,
-//! and its conversation stays to be opened again.
+//! What happens to the agent of a task that is over: its terminal closes, its worktree goes if
+//! nothing is lost, and its conversation stays to be opened again.
 
 use serde_json::{json, Value};
 use std::path::Path;
@@ -124,7 +124,7 @@ impl Core {
             std::thread::sleep(Duration::from_secs(1));
             let kept = crate::worktree::retire(&path, &branch, |branch| match helping {
                 true => Some(crate::worktree::pushed_commits(&repo, branch)),
-                false => github::merged_heads(&project, &repo, branch),
+                false => github::kept_heads(&project, &repo, branch),
             });
             let _ = tx.send(Msg::Run(Box::new(move |core| core.retired(&id, kept))));
         });
