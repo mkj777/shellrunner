@@ -95,19 +95,52 @@ fn codex_models(cache: &Value) -> Option<Listed> {
     (!all.is_empty()).then_some(all)
 }
 
-fn codex_cache_is_current(cache: &Value, usage: Option<&Usage>, now: f64) -> bool {
-    let Some(usage) = usage.filter(|u| u.plan.is_some()) else {
-        return true;
-    };
+fn fetched_at(cache: &Value) -> Option<f64> {
     cache["fetched_at"]
         .as_str()
         .and_then(crate::limits::unix_time)
-        .is_some_and(|at| {
-            (0.0..MODEL_TTL).contains(&(now - at))
-                && usage
-                    .plan_changed_at
-                    .is_none_or(|changed| at > (changed / 1000.0).floor())
-        })
+}
+
+fn codex_cache_fits_plan(cache: &Value, usage: Option<&Usage>) -> bool {
+    let changed = usage
+        .filter(|u| u.plan.is_some())
+        .and_then(|u| u.plan_changed_at);
+    changed
+        .is_none_or(|changed| fetched_at(cache).is_some_and(|at| at > (changed / 1000.0).floor()))
+}
+
+fn codex_cache_is_current(cache: &Value, usage: Option<&Usage>, now: f64) -> bool {
+    if usage.is_none_or(|u| u.plan.is_none()) {
+        return true;
+    }
+    codex_cache_fits_plan(cache, usage)
+        && fetched_at(cache).is_some_and(|at| (0.0..MODEL_TTL).contains(&(now - at)))
+}
+
+/// What the plan alone says about a start; nothing if the catalog does not know plan or model.
+fn check_by_plan(
+    catalog: &Catalog,
+    plan: &str,
+    model: &str,
+    effort: &str,
+) -> Option<Result<(), String>> {
+    let mut codex = catalog.models.iter().filter(|m| m.provider == "codex");
+    let mut plans = codex.clone().flat_map(|m| m.plans.iter().flatten());
+    if !plans.any(|p| p == plan) {
+        return None;
+    }
+    let entry = codex.find(|m| m.cli.as_deref() == Some(model))?;
+    Some(
+        Catalog::for_plan(entry, Some(plan), false).and_then(|efforts| {
+            if effort.is_empty() || efforts.iter().any(|e| e == effort) {
+                return Ok(());
+            }
+            Err(format!(
+                "{effort:?} is not an effort of {model} in Codex: use {}",
+                efforts.join(", ")
+            ))
+        }),
+    )
 }
 
 impl Guide {
@@ -177,6 +210,21 @@ impl Core {
         if (now - self.guide.asked).abs() >= wait {
             self.fetch_guide();
         }
+        if (now - self.guide.antigravity_asked).abs() >= self.antigravity_wait() {
+            self.fetch_antigravity(now);
+        }
+    }
+
+    fn antigravity_wait(&self) -> f64 {
+        match self.guide.antigravity {
+            Some(_) => EVERY,
+            None => AGAIN,
+        }
+    }
+
+    /// Asks Antigravity more often while someone looks at the overview.
+    pub(super) fn look_at_guide(&mut self) {
+        let now = bus::now();
         if (now - self.guide.antigravity_asked).abs() >= MODEL_TTL {
             self.fetch_antigravity(now);
         }
@@ -234,8 +282,34 @@ impl Core {
     }
 
     fn codex_cache(&self, account: &crate::accounts::Account) -> Option<Value> {
-        let cache = bus::read_json(&account.config_dir.join("models_cache.json"))?;
-        codex_cache_is_current(&cache, self.codex_usage(account), bus::now()).then_some(cache)
+        bus::read_json(&account.config_dir.join("models_cache.json"))
+    }
+
+    /// The account's list. An older one does not hide what the plan has besides it, and one from
+    /// before a plan change does not count.
+    fn codex_listed(&self, account: &crate::accounts::Account) -> Option<Listed> {
+        let cache = self.codex_cache(account)?;
+        let usage = self.codex_usage(account);
+        if !codex_cache_fits_plan(&cache, usage) {
+            return None;
+        }
+        let mut list = codex_models(&cache)?;
+        if !codex_cache_is_current(&cache, usage, bus::now()) {
+            let plan = usage.and_then(|u| u.plan.as_deref());
+            let codex = self.guide.now.models.iter();
+            for model in codex.filter(|m| m.provider == "codex") {
+                let Some(cli) = model.cli.as_ref() else {
+                    continue;
+                };
+                if list.iter().any(|(slug, _)| slug == cli) {
+                    continue;
+                }
+                if let Ok(efforts) = Catalog::for_plan(model, plan, false) {
+                    list.push((cli.clone(), efforts.to_vec()));
+                }
+            }
+        }
+        Some(list)
     }
 
     pub(super) fn check_codex_model(
@@ -249,29 +323,26 @@ impl Core {
         if !codex::uses_openai(&config) {
             return codex::check_model(&config, None, model, effort);
         }
-        let cache = self.codex_cache(account);
-        let known = cache
-            .as_ref()
-            .and_then(|cache| cache["models"].as_array())
+        let cache = self.codex_cache(account).unwrap_or_default();
+        let known = cache["models"]
+            .as_array()
             .map(Vec::as_slice)
             .filter(|models| !models.is_empty());
-        if known.is_none() {
-            let plan = self.codex_usage(account).and_then(|u| u.plan.as_deref());
-            let entry = self
-                .guide
-                .now
-                .models
-                .iter()
-                .find(|m| m.provider == "codex" && m.cli.as_deref() == Some(model));
-            if let (Some(plan), Some(entry)) = (plan, entry) {
-                let efforts = Catalog::for_plan(entry, Some(plan), false)?;
-                if effort.is_empty() || efforts.iter().any(|e| e == effort) {
-                    return Ok(());
-                }
-                return Err(format!(
-                    "{effort:?} is not an effort of {model} in Codex: use {}",
-                    efforts.join(", ")
-                ));
+        let usage = self.codex_usage(account);
+        let wanted = match model {
+            "" if effort.is_empty() => "",
+            "" => config["model"].as_str().unwrap_or(""),
+            model => model,
+        };
+        let listed = codex_cache_fits_plan(&cache, usage)
+            && known.is_some_and(|all| all.iter().any(|m| m["slug"] == wanted));
+        let current = known.is_some() && codex_cache_is_current(&cache, usage, bus::now());
+        if !current && !listed {
+            let plan = usage.and_then(|u| u.plan.as_deref());
+            let said =
+                plan.and_then(|plan| check_by_plan(&self.guide.shipped, plan, wanted, effort));
+            if let Some(said) = said {
+                return said;
             }
         }
         codex::check_model(&config, known, model, effort)
@@ -302,7 +373,7 @@ impl Core {
                 _ => None,
             },
             models: match a.kind {
-                "codex" => self.codex_cache(a).as_ref().and_then(codex_models),
+                "codex" => self.codex_listed(a),
                 "antigravity" => self.guide.antigravity.clone(),
                 _ => None,
             },
@@ -420,6 +491,18 @@ mod tests {
     }
 
     #[test]
+    fn the_plan_refuses_only_what_the_catalog_knows() {
+        let shipped = parse(SHIPPED, i64::MAX - 2).unwrap();
+        let check =
+            |plan, model, effort| check_by_plan(&shipped, plan, model, effort).map(|r| r.is_ok());
+        assert_eq!(check("go", "gpt-6.3-astra", ""), Some(false));
+        assert_eq!(check("plus", "gpt-6.3-astra", "max"), Some(true));
+        assert_eq!(check("plus", "gpt-6.3-astra", "ultra"), Some(false));
+        assert_eq!(check("a-new-plan", "gpt-6.3-astra", ""), None);
+        assert_eq!(check("plus", "gpt-9", ""), None);
+    }
+
+    #[test]
     fn a_fresh_codex_list_takes_precedence_after_the_subscription_changed() {
         let mut usage = Usage::default();
         let now = crate::limits::unix_time("2026-12-29T12:00:00Z").unwrap();
@@ -430,6 +513,8 @@ mod tests {
         assert!(!codex_cache_is_current(&cache(61), Some(&usage), now));
         assert!(codex_cache_is_current(&cache(59), Some(&usage), now));
         assert!(!codex_cache_is_current(&cache(301), Some(&usage), now));
+        assert!(codex_cache_fits_plan(&cache(59), Some(&usage)));
+        assert!(!codex_cache_fits_plan(&cache(61), Some(&usage)));
         usage.set_plan(Some("go".into()), now * 1000.0, None);
         assert!(!codex_cache_is_current(&cache(59), Some(&usage), now));
     }

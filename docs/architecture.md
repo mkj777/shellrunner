@@ -357,9 +357,13 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
     future, a wrong reference, a name with more than words in it or hidden characters; what is refused or older than the known one
     changes nothing. The last good state is kept in `models.json` in the data folder, and the shipped one counts if it is newer.
     After 60 days a state is called old. `SHELLRUNNER_MODELS_URL` names another address; an isolated host asks nobody without it.
-  - **What runs here:** Codex' `models_cache.json` takes precedence for five minutes if it was fetched after the last known
-    plan change. Otherwise the overview uses the plan from the usage endpoint, which computers with the same login already share.
-    Antigravity reads `agy models` every five minutes and again when checking a start. Claude uses the plan in its login, with
+  - **What runs here:** Codex' `models_cache.json` counts alone for five minutes if it was fetched after the last known
+    plan change. After that it still counts for the models and efforts it lists, and the plan from the usage endpoint,
+    which computers with the same login already share, adds what it lacks. One from before a plan change does not count
+    in the overview, and at a start only for models the plan says nothing about. A start is refused by plan only with the
+    shipped overview and for a plan it knows.
+    Antigravity reads `agy models` every 12 hours (hourly while no list is known), every five minutes while the Models
+    page is open, and again when checking a start. Claude uses the plan in its login, with
     Team Premium told apart from Team Standard by the tier. Saved choices stay in the settings.
     The open Models page rereads this state every five seconds. Its refresh button also asks for the Codex plan and Antigravity list.
     An effort an account lacks is lowered to the next one it has. `has_room` decides what agents are told, so order, reserve and
