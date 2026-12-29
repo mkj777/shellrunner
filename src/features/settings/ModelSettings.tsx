@@ -1,6 +1,6 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ChevronRight, Plus, RefreshCw, SquarePen, Undo2 } from "lucide";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { showError } from "../../app/store";
 import { bestPick, effortFor, pickPlace, shortDate, type ModelGuide, type ModelInfo, type ModelPick, type ModelProvider, type ModelSource, type ModelTask } from "../../domain/models";
 import { call } from "../../infra/host";
@@ -70,7 +70,8 @@ function Change({ task, models, onSave, onCancel }: { task: ModelTask | null; mo
   const [model, setModel] = useState(from.id);
   const [effort, setEffort] = useState(effortFor(from.efforts, wanted));
   const [note, setNote] = useState(task?.own?.note ?? "");
-  const { efforts } = models.find((m) => m.id === model)!;
+  const selected = models.find((m) => m.id === model);
+  const efforts = selected?.efforts ?? [];
   const named = !task || task.added;
   const choose = (id: string) => {
     setModel(id);
@@ -92,7 +93,7 @@ function Change({ task, models, onSave, onCancel }: { task: ModelTask | null; mo
       </div>
       <TextField aria-label="Note" placeholder="Note, optional" maxLength={200} value={note} onValueChange={setNote} />
       <div className="flex gap-2">
-        <Button type="submit" size="sm" variant="primary" disabled={named && !name.trim()}>
+        <Button type="submit" size="sm" variant="primary" disabled={!selected || (named && !name.trim())}>
           Save
         </Button>
         <Button size="sm" onClick={onCancel}>
@@ -109,13 +110,22 @@ export function ModelSettings() {
   const [problem, setProblem] = useState("");
   const [open, setOpen] = useState("");
   const [changing, setChanging] = useState("");
-  const read = useCallback(() => call<ModelGuide>("models.get").then(setGuide, (e) => setProblem(String(e))), []);
+  const latest = useRef(0);
+  const read = useCallback(async () => {
+    const request = ++latest.current;
+    try {
+      const current = await call<ModelGuide>("models.get");
+      if (request === latest.current) setGuide(current);
+    } catch (e) {
+      if (request === latest.current) setProblem(String(e));
+    }
+  }, []);
   useEffect(() => void read(), [read]);
+  const loading = guide?.loading ?? false;
   useEffect(() => {
-    if (!guide?.loading) return;
-    const again = setTimeout(read, 500);
-    return () => clearTimeout(again);
-  }, [guide, read]);
+    const again = setInterval(read, loading ? 500 : 5_000);
+    return () => clearInterval(again);
+  }, [loading, read]);
   if (!guide) return problem ? <Warning>{problem}</Warning> : null;
 
   const toggle = (id: string) => {
@@ -135,7 +145,7 @@ export function ModelSettings() {
         <p className="m-0 text-ink-muted">What suits which task, on your accounts.</p>
         <span className="flex items-center gap-1 text-sm whitespace-nowrap text-ink-muted">
           As of {shortDate(guide.updated)}
-          <IconButton label="Look for a newer state" icon={RefreshCw} size="sm" disabled={guide.loading} onClick={refresh} />
+          <IconButton label="Refresh models and accounts" icon={RefreshCw} size="sm" disabled={loading} onClick={refresh} />
         </span>
       </div>
       {guide.old && <Warning>This state is more than 60 days old. Newer models may be missing.</Warning>}
