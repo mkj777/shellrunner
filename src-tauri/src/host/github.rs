@@ -838,12 +838,12 @@ mod tests {
         let pr = json!({"number": 7, "url": "u", "state": "OPEN", "isDraft": false,
             "commits": {"nodes": [{"commit": {"oid": "abc", "checkSuites": {"nodes": suites},
                 "statusCheckRollup": {"contexts": {"nodes": checks}}}}]}});
-        let red = report(&[pr.clone()]).unwrap().red.len();
+        let red = report(std::slice::from_ref(&pr)).unwrap().red.len();
         let shown = stand_of(&[pr]).shown().unwrap();
         (shown.checks, shown.cancelled, red)
     }
 
-    /// #122, red for over an hour until it was merged: cancelled before its matrix was known.
+    /// #122, red for over an hour until the next push: cancelled before its matrix was known.
     const CUT_OFF: Run = (
         "CANCELLED",
         &[
