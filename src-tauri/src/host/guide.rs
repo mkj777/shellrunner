@@ -111,6 +111,10 @@ impl Guide {
         }
     }
 
+    pub(super) fn models(&self) -> &[crate::guide::Model] {
+        &self.now.models
+    }
+
     fn took(&mut self, answer: Result<String, String>) {
         self.loading = false;
         self.asked = bus::now();

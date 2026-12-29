@@ -4012,6 +4012,7 @@ dependencies = [
  "getrandom 0.4.4",
  "jpeg-encoder",
  "libc",
+ "memchr",
  "portable-pty",
  "qrcode",
  "reqwest 0.12.28",
