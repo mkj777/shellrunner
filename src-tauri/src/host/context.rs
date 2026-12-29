@@ -1126,4 +1126,53 @@ mod tests {
         assert!(!book.sessions.contains_key(&gone) && book.tabs.is_empty());
         assert!(seen.contexts.is_empty() && seen.shares.unwrap().is_empty());
     }
+
+    #[test]
+    fn the_state_says_what_the_session_of_a_terminal_holds_and_used() {
+        use crate::host::codex_flow::{Stage, TAB};
+        let mut s = Stage::new(&[".claude", ".codex"]);
+        let day = s.core.accounts[1].config_dir.join("sessions/2027/01/15");
+        std::fs::create_dir_all(&day).unwrap();
+        let now = bus::now();
+        let turn = json!({"type": "event_msg", "timestamp": crate::codex::iso(now as i64 - 5), "payload": {
+            "type": "token_count", "info": {"total_token_usage": {"total_tokens": 1},
+            "last_token_usage": {"input_tokens": 150_000, "cached_input_tokens": 0, "output_tokens": 9}}}});
+        let paths = ["own", "other"].map(|id| {
+            let path = day.join(format!("rollout-{id}.jsonl"));
+            let meta = json!({"type": "session_meta", "payload": {"id": id}});
+            std::fs::write(&path, format!("{meta}\n{turn}\n")).unwrap();
+            path
+        });
+        let pane = s.core.layout.workspaces[0].root.panes()[0].0.to_string();
+        s.core.layout.show(TAB, &pane, "").unwrap();
+        let tab = s.core.layout.tabs.get_mut(TAB).unwrap();
+        tab.agent = Some(crate::model::Agent {
+            kind: "codex".into(),
+            transcript: Some(paths[0].to_string_lossy().into_owned()),
+            ..Default::default()
+        });
+        let state = s.core.snapshot();
+        assert!(state["tabs"][TAB]["context"].is_null());
+        assert_eq!(state["workspaces"][0]["spent"], json!([]));
+
+        let five_hour = Some(Window {
+            utilization: Some(40.0),
+            resets_at: Some(crate::codex::iso(now as i64 + 3600)),
+        });
+        let usage = Usage {
+            five_hour,
+            ..Usage::default()
+        };
+        s.core.usage.by_account.insert(".codex".into(), usage);
+        let ask = s.core.context_ask(true);
+        let mut book = Box::new(Book::load(&ask.file));
+        let seen = book.look(&ask, PIECE);
+        s.core.saw_contexts(book, seen);
+        let state = s.core.snapshot();
+        assert_eq!(state["tabs"][TAB]["context"]["tokens"], 150_000);
+        assert_eq!(
+            state["workspaces"][0]["spent"],
+            json!([{"account": ".codex", "fiveHour": 20.0, "sevenDay": null}])
+        );
+    }
 }
