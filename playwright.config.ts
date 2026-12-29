@@ -8,6 +8,7 @@ export default defineConfig({
   testDir: "e2e",
   workers: 1,
   timeout: 45_000,
+  globalTimeout: process.env.CI ? 8 * 60_000 : 0,
   expect: { timeout: 10_000 },
   use: { actionTimeout: 10_000 },
   reporter: "list",

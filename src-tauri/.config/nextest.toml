@@ -1,0 +1,3 @@
+[profile.default]
+# A single wait of a test lasts up to 60 seconds (PATIENCE), the slowest test about 45.
+slow-timeout = { period = "60s", terminate-after = 3 }
