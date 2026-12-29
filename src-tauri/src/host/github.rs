@@ -593,24 +593,42 @@ pub(super) fn stand(
     chosen(list, covers)
 }
 
-/// The heads of the merged pull requests of `branch`; none if GitHub could not be asked.
-pub(super) fn merged_heads(project: &str, folder: &str, branch: &str) -> Option<Vec<String>> {
+/// The heads of the pull requests of `branch` that are over, which GitHub keeps for good, also of a
+/// deleted branch; none if it could not be asked.
+pub(super) fn kept_heads(project: &str, folder: &str, branch: &str) -> Option<Vec<String>> {
     let list = match pull_requests(project, folder, branch) {
         Ok(list) => list,
         Err(_) if repository(project).is_some() => return None,
         Err(_) => Vec::new(),
     };
-    let merged = list.iter().filter(|pr| pr["state"] == "MERGED");
-    Some(
-        merged
-            .filter_map(|pr| pr["headRefOid"].as_str().map(str::to_owned))
-            .collect(),
-    )
+    Some(heads_over(&list))
+}
+
+/// The heads of the merged pull requests in `list`, and of those closed without a merge unless
+/// another one is open.
+fn heads_over(list: &[Value]) -> Vec<String> {
+    let open = list.iter().any(|pr| pr["state"] == "OPEN");
+    list.iter()
+        .filter(|pr| pr["state"] == "MERGED" || (pr["state"] == "CLOSED" && !open))
+        .filter_map(|pr| pr["headRefOid"].as_str().map(str::to_owned))
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_discarded_pull_request_counts_unless_another_is_open() {
+        let pr = |state: &str| json!({"state": state, "headRefOid": state});
+        let (open, merged, closed) = (pr("OPEN"), pr("MERGED"), pr("CLOSED"));
+        assert_eq!(
+            heads_over(&[merged.clone(), closed.clone()]),
+            ["MERGED", "CLOSED"]
+        );
+        assert_eq!(heads_over(&[open.clone(), merged, closed]), ["MERGED"]);
+        assert!(heads_over(&[open]).is_empty());
+    }
 
     #[test]
     fn a_row_shows_whether_its_pull_request_is_a_draft_or_over() {
