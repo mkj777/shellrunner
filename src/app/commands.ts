@@ -36,8 +36,19 @@ export async function request<T = any>(method: string, params: object = {}): Pro
 
 /** Asks whether the subagents of a workspace close with it or stay open. */
 async function closeWithSubagents(ws: Workspace) {
-  const which = await askClose(ws.name, closingWith(listedWorkspaces(), ws.id));
-  if (which) await request(which === "all" ? "workspace.close" : "workspace.close_alone", { workspace: ws.id, force: true });
+  const shown = closingWith(listedWorkspaces(), ws.id);
+  const which = await askClose(ws.name, shown);
+  if (!which) return;
+  const method = which === "all" ? "workspace.close" : "workspace.close_alone";
+  const works = ({ itself, working }: typeof shown) => itself || (which === "all" && working > 0);
+  try {
+    await call(method, { workspace: ws.id, force: works(shown) });
+  } catch (e) {
+    if (!String(e).startsWith("agent_running")) return showError(String(e));
+    const now = closingWith(listedWorkspaces(), ws.id);
+    if (now.subagents > 0 && works(now)) return closeWithSubagents(ws);
+    if (await ask(`Close "${ws.name}"?`, "An agent is still working there.", "Close")) await request(method, { workspace: ws.id, force: true });
+  }
 }
 
 /** Closes something, asking first if an agent works there or, with the workspace `ws` that goes with it, if subagents stand under that one. */
