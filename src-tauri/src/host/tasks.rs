@@ -83,6 +83,8 @@ pub struct Task {
     /// All of them had the label `autopilot` when it was handed out: its agent marks the pull
     /// request ready and sets `auto-merge` itself.
     pub autopilot: bool,
+    /// The address of the repository the issues are in.
+    pub issues_at: String,
     pub question: Option<Question>,
     pub result: Option<Outcome>,
     /// The last answer of an agent that ended without a result.
@@ -690,6 +692,7 @@ impl Core {
             mcp: list("mcp"),
             issues: issues.numbers,
             autopilot: issues.autopilot,
+            issues_at: issues.at,
             account,
             at: now,
             changed: now,

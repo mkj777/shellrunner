@@ -60,6 +60,7 @@ fn brief(t: &Task, account: Option<String>, now: f64) -> Value {
         "question": t.question, "result": t.result,
         "link": t.pull_request.as_ref().and_then(|pr| pr["url"].as_str()), "note": t.note,
         "repository": t.project, "issues": t.issues, "waits": t.waits_for_merge(),
+        "branch": t.branch,
         "follows": t.follows, "started": t.agent.is_some(), "changed": t.changed,
         "minutes": ((now - t.at) / 60.0).max(0.0) as u64, "heard": t.told})
 }
@@ -386,9 +387,14 @@ impl Core {
             .rev()
             .filter(|t| {
                 over += usize::from(!t.open());
-                t.open() || over <= 30
+                let holds_issue = t.state == STOPPED && !t.issues.is_empty();
+                t.open() || over <= 30 || t.waits_for_merge() || holds_issue
             })
-            .map(|t| brief(t, self.account_of_task(t), now))
+            .map(|t| {
+                let mut told = brief(t, self.account_of_task(t), now);
+                told["agent"] = json!(self.has_agent(t).is_some());
+                told
+            })
             .collect();
         Ok(json!({"tasks": tasks}))
     }

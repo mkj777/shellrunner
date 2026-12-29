@@ -92,7 +92,7 @@ async fn a_task_knows_its_issues_and_no_second_one_starts_for_them() {
     let pr = |state: &str| {
         let list = json!([{"number": 7, "url": "https://github.com/o/app/pull/7", "state": state,
             "isDraft": true, "headRefOid": head, "isCrossRepository": false, "closedAt": null}]);
-        std::fs::write(h.bin().join("gh-pr.json"), list.to_string()).unwrap();
+        put(&h.bin().join("gh-pr.json"), &list.to_string());
     };
     pr("OPEN");
     let done = json!({"summary": "Done.", "decided": "-", "verified": "-"});
