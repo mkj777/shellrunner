@@ -32,6 +32,8 @@ pub(super) struct Report {
     pub base: String,
     pub passed: bool,
     pub running: bool,
+    /// A check failed soon after its start, and nothing that still runs may push a fix.
+    pub early: bool,
     /// Without the cancelled ones.
     pub red: Vec<Red>,
     /// None while GitHub does not know.
@@ -114,7 +116,7 @@ pub(super) fn decide(
     }
     let finding = report.finding();
     let green = !finding && (report.passed || report.conflict == Some(false));
-    if report.running || !finding && !green {
+    if report.running && !report.early || !finding && !green {
         entry.quiet = None;
         return None;
     }
@@ -225,6 +227,13 @@ pub(super) fn message(project: &str, report: &Report) -> String {
                 report.number
             ));
         }
+    }
+    if report.running {
+        lines.push(format!(
+            "Other checks of this commit still run. You are not told if they fail too, so look \
+             once before you push: gh pr checks {} -R {project}",
+            report.number
+        ));
     }
     if report.conflict == Some(true) {
         lines.push(format!(
@@ -481,6 +490,35 @@ mod tests {
         assert_eq!(after(&mut entry, &red("a"), Agent::Busy, 200.0), None);
         let act = decide(&mut entry, &red("a"), Agent::Free, 300.0, 60.0);
         assert_eq!(act, Some(Act::Tell));
+    }
+
+    #[test]
+    fn an_early_failure_is_told_of_while_others_run_and_counts_once_for_its_commit() {
+        let mut entry = Entry::default();
+        let early = |head: &str| Report {
+            running: true,
+            early: true,
+            ..red(head)
+        };
+        let act = after(&mut entry, &early("a"), Agent::Free, 0.0);
+        assert_eq!(act, Some(Act::Tell));
+        let mut all = red("a");
+        all.red.push(Red {
+            name: "e2e".into(),
+            link: String::new(),
+        });
+        assert_eq!(after(&mut entry, &all, Agent::Free, 100.0), None);
+        let fixing = Report {
+            busy_before: Some(true),
+            ..early("b")
+        };
+        assert_eq!(after(&mut entry, &fixing, Agent::Free, 200.0), None);
+        let act = after(&mut entry, &early("b"), Agent::Free, 300.0);
+        assert_eq!(act, Some(Act::Tell));
+        let act = after(&mut entry, &early("c"), Agent::Free, 400.0);
+        assert_eq!(act, Some(Act::Warn(Why::GaveUp)));
+        assert!(message("o/app", &early("a")).contains("once before you push: gh pr checks 7"));
+        assert!(!message("o/app", &red("a")).contains("still run"));
     }
 
     #[test]
