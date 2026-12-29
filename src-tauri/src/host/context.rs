@@ -282,7 +282,9 @@ impl Session {
                 if let Some(id) = p["id"].as_str() {
                     self.id = id.into();
                 }
-                self.parent = p["parent_thread_id"].as_str().map(str::to_owned);
+                let spawned = &p["source"]["subagent"]["thread_spawn"]["parent_thread_id"];
+                let parent = p["parent_thread_id"].as_str().or_else(|| spawned.as_str());
+                self.parent = parent.map(str::to_owned);
             }
             (Some("turn_context"), _) => {
                 self.model = p["model"].as_str().unwrap_or("").into();
@@ -406,9 +408,10 @@ struct Ask {
     prices: Prices,
 }
 
-/// The part of an account's used limits that belongs to a terminal, from 0 to 1.
+/// The part of an account's used limits that belongs to a session of a terminal, from 0 to 1.
 #[derive(Clone, Debug, PartialEq)]
 struct Share {
+    session: String,
     account: String,
     five_hour: Option<f64>,
     seven_day: Option<f64>,
@@ -575,6 +578,12 @@ impl Book {
             let Some(s) = self.sessions.get_mut(&path) else {
                 continue;
             };
+            // A folder of Codex or Antigravity may have changed its login.
+            if s.kind != Kind::Claude {
+                if let Some(root) = ask.roots.iter().find(|r| path.starts_with(&r.dir)) {
+                    s.owner.clone_from(&root.owner);
+                }
+            }
             if let Some(owner) = s.parent.as_ref().and_then(|p| owners.get(p)) {
                 s.owner = owner.clone();
             }
@@ -591,27 +600,27 @@ impl Book {
     fn shares(&self, windows: &[Windows]) -> HashMap<String, Vec<Share>> {
         let mut out: HashMap<String, Vec<Share>> = HashMap::new();
         for w in windows {
-            let used = |since: Option<f64>, ids: Option<&Vec<String>>| {
-                let mine = |s: &&Session| {
-                    ids.is_none_or(|ids| {
-                        ids.contains(&s.id) || s.parent.as_ref().is_some_and(|p| ids.contains(p))
-                    })
-                };
+            let used = |since: Option<f64>, id: Option<&String>| {
+                let mine =
+                    |s: &&Session| id.is_none_or(|id| s.id == *id || s.parent.as_ref() == Some(id));
                 let of = self.sessions.values().filter(mine);
                 since.map(|since| of.map(|s| s.used_since(&w.owner, since)).sum::<f64>())
             };
             let all = [w.five_hour, w.seven_day].map(|since| (since, used(since, None)));
             for (tab, ids) in &self.tabs {
-                let [five_hour, seven_day] = all.map(|(since, all)| {
-                    let share = used(since, Some(ids))? / all.filter(|all| *all > 0.0)?;
-                    Some((share * 1000.0).round() / 1000.0)
-                });
-                if five_hour.unwrap_or(0.0) > 0.0 || seven_day.unwrap_or(0.0) > 0.0 {
-                    out.entry(tab.clone()).or_default().push(Share {
-                        account: w.account.clone(),
-                        five_hour,
-                        seven_day,
+                for id in ids {
+                    let [five_hour, seven_day] = all.map(|(since, all)| {
+                        let share = used(since, Some(id))? / all.filter(|all| *all > 0.0)?;
+                        Some((share * 10_000.0).round() / 10_000.0)
                     });
+                    if five_hour.unwrap_or(0.0) > 0.0 || seven_day.unwrap_or(0.0) > 0.0 {
+                        out.entry(tab.clone()).or_default().push(Share {
+                            session: id.clone(),
+                            account: w.account.clone(),
+                            five_hour,
+                            seven_day,
+                        });
+                    }
                 }
             }
         }
@@ -650,7 +659,12 @@ impl Contexts {
     /// How many percent of the limits of each account these terminals used together.
     pub(super) fn spent(&self, tabs: &[String], usage: &HashMap<String, Usage>) -> Value {
         let mut by_account: BTreeMap<&str, [Option<f64>; 2]> = BTreeMap::new();
+        // Two terminals may have had the same session.
+        let mut counted = HashSet::new();
         for share in tabs.iter().filter_map(|t| self.shares.get(t)).flatten() {
+            if !counted.insert((&share.session, &share.account)) {
+                continue;
+            }
             let Some(usage) = usage.get(&share.account) else {
                 continue;
             };
@@ -727,7 +741,7 @@ impl Core {
             };
             let (folder, owner) = match kind {
                 Kind::Claude => ("projects", a.owner.clone()),
-                Kind::Codex => ("sessions", Some(a.id.clone())),
+                Kind::Codex => ("sessions", a.owner.clone().or_else(|| Some(a.id.clone()))),
                 Kind::Antigravity => ("antigravity-cli/brain", Some(a.id.clone())),
             };
             if let Ok(dir) = std::fs::canonicalize(a.config_dir.join(folder)) {
@@ -934,6 +948,11 @@ mod tests {
         assert_eq!(s.context, 58_000);
         assert!(near(cost(&s), (13_000.0 * 8.0 + 1000.0 * 40.0) / 1e6));
 
+        let spawned = json!({"type": "session_meta", "payload": {"id": "c2",
+            "source": {"subagent": {"thread_spawn": {"parent_thread_id": "c0"}}}}});
+        let s = read(Kind::Codex, &[spawned]);
+        assert_eq!(s.parent.as_deref(), Some("c0"));
+
         let step = json!({"step_index": 4, "type": "PLANNER_RESPONSE", "created_at": iso(60.0), "model": "gemini-4-neon-high",
             "input_tokens": 3000, "cache_read_tokens": 17_000, "output_tokens": 100});
         let s = read(Kind::Antigravity, &[step]);
@@ -1034,6 +1053,7 @@ mod tests {
             .shares
             .unwrap();
         let share = Share {
+            session: "own".into(),
             account: ".claude".into(),
             five_hour: Some(0.5),
             seven_day: Some(0.75),
@@ -1047,7 +1067,6 @@ mod tests {
         );
         let seen = book.look(&folder.ask(&[("t", &next)]), PIECE);
         assert_eq!(seen.contexts["t"].tokens, 4000);
-        assert_eq!(seen.shares.as_ref().unwrap()["t"][0].five_hour, Some(0.75));
 
         let known = Contexts {
             shares: seen.shares.unwrap(),
@@ -1069,6 +1088,41 @@ mod tests {
             json!([{"account": ".claude", "fiveHour": 30.0, "sevenDay": null}])
         );
         assert_eq!(known.spent(&["u".into()], &usage), json!([]));
+
+        // Another terminal resumes the session; together they used it once.
+        let ask = folder.ask(&[("t", &next), ("u", &own)]);
+        let known = Contexts {
+            shares: book.look(&ask, PIECE).shares.unwrap(),
+            ..Contexts::default()
+        };
+        assert_eq!(
+            known.spent(&["t".into(), "u".into()], &usage),
+            json!([{"account": ".claude", "fiveHour": 30.0, "sevenDay": null}])
+        );
+    }
+
+    #[test]
+    fn a_codex_folder_with_another_login_counts_for_that_one() {
+        let folder = Folder::new();
+        let turn = |total: u64| {
+            json!({"type": "event_msg", "timestamp": iso(60.0), "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"total_tokens": total},
+                "last_token_usage": {"input_tokens": 1000, "cached_input_tokens": 0, "output_tokens": 0}}}})
+        };
+        let path = folder.add("s.jsonl", &[turn(1)]);
+        let ask = |owner: &str| {
+            let mut ask = folder.ask(&[]);
+            ask.roots[0].kind = Kind::Codex;
+            ask.roots[0].owner = owner.into();
+            ask
+        };
+        let mut book = Book::default();
+        book.look(&ask("old"), PIECE);
+        folder.add("s.jsonl", &[turn(2)]);
+        book.look(&ask("new"), PIECE);
+        let s = &book.sessions[&path];
+        let of = |owner| s.used_since(owner, 0.0);
+        assert!(near(of("old"), of("new")) && of("new") > 0.0);
     }
 
     #[test]
