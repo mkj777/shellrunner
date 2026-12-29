@@ -47,7 +47,9 @@ export default function change(data) {
 - `shots`: one picture per entry. Its function gets the Playwright page and brings the window there; `null` leaves it as it opens.
 
 In the page, `window.__state({ accounts: [...] })` sends a changed part of `state` as the host does, and
-`window.__sent` holds what the app sent to the host.
+`window.__answer(method, value)` changes an answer of the host. `window.__sent` holds what the app sent to the host.
+
+`pnpm shots --data scripts/shots/model-plan.mjs` also checks an upgrade, downgrade and manual refresh while Models stays open.
 
 The terminals are drawn without WebGL, because headless WebGL draws them at twice their size.
 

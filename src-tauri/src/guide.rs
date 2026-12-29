@@ -307,12 +307,27 @@ impl Catalog {
         if m.cli.is_some() && here.kind == "antigravity" {
             return Err("Antigravity has not listed its models yet".into());
         }
-        match (&m.plans, &here.plan) {
-            (None, _) => Ok(m.efforts.clone()),
-            _ if any_plan => Ok(m.efforts.clone()),
-            (Some(plans), Some(plan)) if plans.contains(plan) => Ok(m.efforts.clone()),
-            _ => Err(needs()),
+        Self::for_plan(m, here.plan.as_deref(), any_plan).map(<[String]>::to_vec)
+    }
+
+    pub(crate) fn for_plan<'a>(
+        model: &'a Model,
+        plan: Option<&str>,
+        any_plan: bool,
+    ) -> Result<&'a [String], String> {
+        if any_plan
+            || model
+                .plans
+                .as_ref()
+                .is_none_or(|plans| plan.is_some_and(|plan| plans.iter().any(|p| p == plan)))
+        {
+            return Ok(&model.efforts);
         }
+        Err(if model.needs.is_empty() {
+            "Not on this account".into()
+        } else {
+            format!("Needs {}", model.needs)
+        })
     }
 
     pub fn choice(&self, pick: &Pick, here: &[Here], own: bool) -> Option<Choice> {
@@ -332,7 +347,8 @@ impl Catalog {
         let mut efforts: Option<Vec<String>> = None;
         let of_kind = || here.iter().filter(|a| a.kind == m.provider);
         // A plan may still have the model, with usage credits say: the user's own pick stays.
-        let any_plan = own && !of_kind().any(|a| self.runs(m, a, false).is_ok());
+        let any_plan =
+            own && m.provider == "claude" && !of_kind().any(|a| self.runs(m, a, false).is_ok());
         for account in of_kind() {
             match self.runs(m, account, any_plan) {
                 Ok(has) => {

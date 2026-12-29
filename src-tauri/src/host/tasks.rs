@@ -708,7 +708,7 @@ impl Core {
         };
         let (tx, id) = (self.tx.clone(), id.to_string());
         self.runtime.spawn_blocking(move || {
-            let made = prepare.run();
+            let made = prepare.run(&tx);
             let _ = tx.send(Msg::Run(Box::new(move |core| {
                 let base = made.as_ref().ok().and_then(Option::as_ref);
                 let base = base.map(|m| (m.path.clone(), m.commit.clone()));

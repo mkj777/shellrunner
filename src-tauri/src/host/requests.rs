@@ -1116,12 +1116,15 @@ impl Core {
                 let (line, key) = self.limits_brief(bus::now());
                 Ok(json!({"line": line, "key": key}))
             }
-            "models.get" => Ok(self.guide_view()),
+            "models.get" => {
+                self.look_at_guide();
+                Ok(self.guide_view())
+            }
             "models.brief" => Ok(json!(self.guide_brief())),
             "models.tell" => self.guide_tell(p["about"].as_str().unwrap_or("")).map(Value::from),
             "models.own" => self.set_own_model(p),
             "models.refresh" => {
-                self.fetch_guide();
+                self.refresh_guide();
                 ok
             }
             "desktop.status" => Ok(self.desktop_report()),

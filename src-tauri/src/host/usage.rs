@@ -333,7 +333,7 @@ impl Core {
         match result {
             Ok(fetched) => {
                 [usage.five_hour, usage.seven_day, usage.monthly] = fetched.windows;
-                usage.plan = fetched.plan;
+                usage.set_plan(fetched.plan, now * 1000.0, None);
                 usage.fetched_at = Some(now * 1000.0);
                 usage.error = None;
                 usage.owner = fetched.owner.clone();

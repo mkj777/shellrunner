@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 use super::agents::{agent_name, working_tools};
-use super::Core;
+use super::{Core, Msg};
 use crate::accounts::Account;
 use crate::bus::{self, Message, PaneState};
 use crate::held::{antigravity, codex, Hold};
@@ -84,9 +84,18 @@ pub(super) struct Prepare {
 }
 
 impl Prepare {
-    pub(super) fn run(&self) -> Result<Option<crate::worktree::Made>, String> {
+    pub(super) fn run(
+        &self,
+        tx: &std::sync::mpsc::Sender<Msg>,
+    ) -> Result<Option<crate::worktree::Made>, String> {
         if let Some((model, effort)) = &self.model {
-            antigravity::check_model(model, effort)?;
+            let asked = bus::now();
+            let list = antigravity::listed()?;
+            let fits = antigravity::fits(&list, model, effort);
+            let _ = tx.send(Msg::Run(Box::new(move |core| {
+                core.take_antigravity_models(asked, &list)
+            })));
+            fits?;
         }
         let Some(branch) = &self.branch else {
             return Ok(None);
@@ -112,6 +121,15 @@ impl Core {
 
     /// The account of that name, or the one of this provider with the most room.
     pub(super) fn account_with(&self, kind: &'static str, name: &str) -> Result<String, String> {
+        self.account_matching(kind, name, |_| Ok(()))
+    }
+
+    fn account_matching(
+        &self,
+        kind: &'static str,
+        name: &str,
+        check: impl Fn(&Account) -> Result<(), String>,
+    ) -> Result<String, String> {
         let (here, called) = (self.computer_name(), agent_name(kind));
         let all: Vec<&Account> = self.visible_accounts().filter(|a| a.kind == kind).collect();
         if all.is_empty() {
@@ -121,14 +139,34 @@ impl Core {
             });
         }
         if !name.is_empty() {
-            return self
+            let id = self
                 .named_account(name, Some(kind))
-                .map_err(|e| format!("{e} Nothing was started."));
+                .map_err(|e| format!("{e} Nothing was started."))?;
+            let account = all
+                .into_iter()
+                .find(|a| a.id == id)
+                .ok_or("The account is no longer available.")?;
+            check(account)?;
+            return Ok(id);
         }
         let now = bus::now();
-        let free = all.iter().filter(|a| self.has_room(a, now));
-        if let Some(best) = free.min_by(|a, b| self.before(&a.id, &b.id, now)) {
-            return Ok(best.id.clone());
+        let mut free: Vec<_> = all
+            .iter()
+            .copied()
+            .filter(|a| self.has_room(a, now))
+            .collect();
+        free.sort_by(|a, b| self.before(&a.id, &b.id, now));
+        let mut refused = None;
+        for account in free {
+            match check(account) {
+                Ok(()) => return Ok(account.id.clone()),
+                Err(error) => {
+                    refused.get_or_insert(error);
+                }
+            }
+        }
+        if let Some(error) = refused {
+            return Err(error);
         }
         let held = all.iter().find(|a| self.full_account(&a.id, now).is_none());
         Err(match held {
@@ -165,7 +203,6 @@ impl Core {
                 "{name} is not installed on {here}. Nothing was started."
             ));
         }
-        let account = self.account_with(kind, &word("account"))?;
         for key in ["tools", "skills"] {
             if params[key].as_array().is_some_and(|l| !l.is_empty()) {
                 return Err(format!(
@@ -190,13 +227,18 @@ impl Core {
         if !lite && !mcp.is_empty() {
             return Err("mcp only applies to the lite profile".into());
         }
+        let check = |account: &Account| {
+            self.check_codex_model(account, &model, &effort)
+                .map_err(|e| self.guide.explain(kind, &model, e))
+        };
+        let account_name = word("account");
+        let account = match kind {
+            "codex" => self.account_matching(kind, &account_name, check)?,
+            _ => self.account_with(kind, &account_name)?,
+        };
         let home = self.home_of_account(&account);
         let servers = match kind {
-            "codex" => {
-                codex::check_model(&home, &model, &effort)
-                    .map_err(|e| self.guide.explain(kind, &model, e))?;
-                codex::servers(&home, folder)?
-            }
+            "codex" => codex::servers(&home, folder)?,
             _ => {
                 antigravity::check_effort(&model, &effort)?;
                 antigravity::servers(&home, folder)?
