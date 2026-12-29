@@ -33,9 +33,9 @@ fn checked(h: &Host, draft: bool, head: &str, conclusion: &str, running: bool) {
         suites.push(json!({"status": "IN_PROGRESS", "workflowRun": workflow}));
     }
     let open = json!({"number": 7, "mergeable": "MERGEABLE", "baseRefName": "main",
-        "commits": {"nodes": [{"commit": {"oid": head, "checkSuites": {"nodes": suites},
+        "commits": {"nodes": [{"commit": {"oid": head, "checkSuites": {"nodes": &suites},
             "statusCheckRollup": {"contexts": {"nodes": checks}}}}]},
-        "earlier": {"nodes": []}});
+        "earlier": {"nodes": [{"commit": {"oid": head, "checkSuites": {"nodes": suites}}}]}});
     let answer = json!({"data": {"r0": {"defaultBranchRef": {"name": "main"},
         "b0": {"nodes": [pr]}, "o0": {"nodes": [open]}}}});
     put(&h.bin().join("gh-graphql.json"), &answer.to_string());

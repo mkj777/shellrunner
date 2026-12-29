@@ -144,7 +144,7 @@ const NEWEST: &str = "orderBy:{field:CREATED_AT,direction:DESC}";
 const CHECKS: &str = "fragment c on PullRequest{mergeable baseRefName commits(last:1){nodes{commit{oid checkSuites(first:20){nodes{status conclusion workflowRun{workflow{name}}}} statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name status conclusion startedAt completedAt detailsUrl checkSuite{workflowRun{workflow{name}}}} ...on StatusContext{context state createdAt targetUrl}}}}}}}}";
 /// The workflows of the commits before the newest one too: a review or fixer of one of them may
 /// still be at work. Asked only of pull requests with something to fix, as it costs more.
-const EARLIER: &str = "fragment e on PullRequest{earlier:commits(last:5){nodes{commit{checkSuites(first:20){nodes{status workflowRun{workflow{name}}}}}}}}";
+const EARLIER: &str = "fragment e on PullRequest{earlier:commits(last:5){nodes{commit{oid checkSuites(first:20){nodes{status workflowRun{workflow{name}}}}}}}}";
 
 /// One question about the pull requests of all `branches`, each with the number of its place.
 fn question(branches: &[Branch], back: &BTreeSet<Branch>) -> String {
@@ -367,7 +367,7 @@ impl Evaluated {
         !self.open.is_empty() || self.is(Checked::Pending).next().is_some()
     }
 
-    /// Whether a check failed early and no other workflow runs, which may be a fixer.
+    /// Whether a check failed early and nothing else runs that may push a fix.
     fn early(&self) -> bool {
         let mut failed = self.latest.iter();
         let failed: BTreeSet<&String> = failed
@@ -383,8 +383,13 @@ impl Evaluated {
                 .peekable();
             pending.peek().is_some() && pending.all(|merge| merge)
         };
-        let mut open = self.open.iter();
-        !failed.is_empty() && open.all(|w| failed.contains(w) || only_merges(w))
+        let may_run = |workflow: &String| {
+            !workflow.is_empty() && failed.contains(workflow) || only_merges(workflow)
+        };
+        let pending = self.latest.iter();
+        let pending = pending.filter(|(_, l)| l.now == Checked::Pending);
+        let mut running = self.open.iter().chain(pending.map(|((of, _), _)| of));
+        !failed.is_empty() && running.all(may_run)
     }
 }
 
@@ -421,9 +426,11 @@ pub(super) fn report(list: &[Value]) -> Option<Report> {
         name: name.clone(),
         link: String::new(),
     }));
-    let busy_before = pr
-        .get("earlier")
-        .map(|earlier| nodes(earlier).any(|n| open_workflows(&n["commit"]).next().is_some()));
+    let busy_before = pr.get("earlier").map(|earlier| {
+        nodes(earlier)
+            .filter(|n| n["commit"]["oid"] != commit["oid"])
+            .any(|n| open_workflows(&n["commit"]).next().is_some())
+    });
     Some(Report {
         number: pr["number"].as_u64()?,
         url: pr["url"].as_str()?.to_string(),
@@ -811,6 +818,9 @@ mod tests {
             assert!(found.red.is_empty());
             assert_eq!(found.busy_before, Some(busy));
         }
+        let mut newest = pr(vec![cancelled], "IN_PROGRESS");
+        newest["earlier"]["nodes"][0]["commit"]["oid"] = json!("abc");
+        assert_eq!(report(&[newest]).unwrap().busy_before, Some(false));
         assert!(report(&[json!({"state": "MERGED"})]).is_none());
     }
 
@@ -847,6 +857,9 @@ mod tests {
         assert!(!early(vec![lint(), e2e()], &["CI", "Review"]));
         let tested = check("Review", "review / test / test", Some(60));
         assert!(!early(vec![tested, e2e()], &["CI", "Review"]));
+        let app = json!({"__typename": "StatusContext", "context": "pre-commit.ci",
+            "state": "PENDING", "createdAt": "2026-12-28T17:00:00Z"});
+        assert!(!early(vec![lint(), app], &["CI"]));
     }
 
     #[test]
