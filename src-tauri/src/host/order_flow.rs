@@ -82,6 +82,21 @@ fn full_work_accounts_leave_the_main_one_alone_and_say_when_it_goes_on() {
 }
 
 #[test]
+fn the_model_overview_names_no_main_account_to_agents() {
+    let mut s = stage();
+    for id in [".claude2", ".claude3", ".claude4"] {
+        limits(&mut s, id, 100.0, 100.0, Some(1.0));
+    }
+    let view = s.core.guide_view();
+    let tasks = view["tasks"].as_array().unwrap().iter();
+    let told: String = tasks
+        .map(|t| s.core.guide_tell(t["id"].as_str().unwrap()).unwrap())
+        .collect();
+    assert!(told.contains("Claude 2"), "{told}");
+    assert!(!told.contains("Claude 1"), "{told}");
+}
+
+#[test]
 fn takes_over_does_not_matter_for_a_new_task() {
     let mut s = stage();
     limits(&mut s, ".claude2", 0.0, 0.0, Some(1.0));

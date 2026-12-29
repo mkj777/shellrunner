@@ -62,6 +62,23 @@ impl Limits {
     }
 }
 
+/// Changes the values of an account. A limit that was met is forgotten once they show that a full
+/// window has room again before its reset.
+fn renew<T>(
+    usage: &mut Usage,
+    met: &mut HashMap<String, f64>,
+    id: &str,
+    change: impl FnOnce(&mut Usage) -> T,
+) -> T {
+    let now = bus::now();
+    let was_full = crate::limits::full_until(usage, now).is_some();
+    let changed = change(usage);
+    if was_full && crate::limits::full_until(usage, now).is_none() {
+        met.remove(id);
+    }
+    changed
+}
+
 struct Fetched {
     /// The 5-hour, weekly and monthly window.
     windows: [Option<Window>; 3],
@@ -88,8 +105,10 @@ impl Core {
         if usage.fetched_at.is_some_and(|have| have >= at * 1000.0) {
             return false;
         }
-        usage.five_hour = five_hour;
-        usage.set_week(seven_day);
+        renew(usage, &mut self.exhausted, id, |usage| {
+            usage.five_hour = five_hour;
+            usage.set_week(seven_day);
+        });
         usage.fetched_at = Some(at * 1000.0);
         usage.error = None;
         usage.owner = None;
@@ -263,7 +282,9 @@ impl Core {
                 let budget = self.usage.budgets.entry(account.id.clone()).or_default();
                 budget.shared(at / 1000.0);
                 let usage = self.usage.by_account.entry(account.id.clone()).or_default();
-                changed |= usage.take(reading, at);
+                changed |= renew(usage, &mut self.exhausted, &account.id, |usage| {
+                    usage.take(reading, at)
+                });
             }
         }
         if changed {
@@ -333,8 +354,10 @@ impl Core {
         match result {
             Ok(fetched) => {
                 let [five_hour, seven_day, monthly] = fetched.windows;
-                (usage.five_hour, usage.monthly) = (five_hour, monthly);
-                usage.set_week(seven_day);
+                renew(usage, &mut self.exhausted, id, |usage| {
+                    (usage.five_hour, usage.monthly) = (five_hour, monthly);
+                    usage.set_week(seven_day);
+                });
                 usage.set_plan(fetched.plan, now * 1000.0, None);
                 usage.fetched_at = Some(now * 1000.0);
                 usage.error = None;
@@ -452,6 +475,25 @@ impl Core {
     pub(super) fn refresh_usage(&mut self, id: &str) {
         if !self.read_statusline(id) {
             self.fetch(id, Asked::ByUser);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_met_limit_is_forgotten_once_its_window_has_room_again() {
+        let week = |used: f64| Window {
+            utilization: Some(used),
+            resets_at: Some(crate::codex::iso((bus::now() + 86_400.0) as i64)),
+        };
+        let mut met = HashMap::from([("a".to_string(), bus::now() + 86_400.0)]);
+        let mut usage = Usage::default();
+        for (used, kept) in [(50.0, true), (100.0, true), (1.0, false)] {
+            renew(&mut usage, &mut met, "a", |u| u.set_week(Some(week(used))));
+            assert_eq!(met.contains_key("a"), kept, "{used}");
         }
     }
 }
