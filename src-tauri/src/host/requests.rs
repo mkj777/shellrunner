@@ -27,7 +27,7 @@ const TYPING: [&str; 2] = ["term.input", "term.send"];
 const USER: [&str; 4] = ["calls.decide", "group.invite", "group.join", "models.own"];
 
 /// What a paired phone may do.
-const REMOTE: [&str; 41] = [
+const REMOTE: [&str; 42] = [
     "hello",
     "state",
     "term.attach",
@@ -43,6 +43,7 @@ const REMOTE: [&str; 41] = [
     "workspace.rename",
     "workspace.pin",
     "workspace.close",
+    "workspace.close_alone",
     "tab.new",
     "tab.close",
     "tab.split",
@@ -747,6 +748,10 @@ impl Core {
             }
             "workspace.close" => {
                 self.close_workspace(text(p, "workspace")?, flag(p, "force"))?;
+                ok
+            }
+            "workspace.close_alone" => {
+                self.close_workspace_alone(text(p, "workspace")?, flag(p, "force"))?;
                 ok
             }
             "tab.new" => {

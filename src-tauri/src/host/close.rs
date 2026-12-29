@@ -1,5 +1,6 @@
-//! Closing by the user: a workspace takes along every agent that stands under it in the sidebar.
-//! Whatever ends by itself goes through `drop_tab` alone and leaves them open.
+//! Closing by the user: a workspace takes along every agent that stands under it in the sidebar, or
+//! leaves them open if the user says so. Whatever ends by itself goes through `drop_tab` alone and
+//! leaves them open too.
 
 use super::Core;
 
@@ -10,6 +11,11 @@ impl Core {
         let family = self.layout.family(ws);
         let tabs = family.iter().flat_map(|w| self.layout.tabs_of(w));
         self.close_all(tabs.collect(), force)
+    }
+
+    /// Closes only the workspace itself; what stands under it stays open and runs on.
+    pub(super) fn close_workspace_alone(&mut self, ws: &str, force: bool) -> Result<(), String> {
+        self.close_all(self.layout.tabs_of(ws), force)
     }
 
     /// Closes a tab; the last one of a workspace closes the workspace.
@@ -177,6 +183,42 @@ mod tests {
         s.core.close_workspace(&ws, false).unwrap();
         assert_eq!(s.left().len(), 6);
         assert!(s.left().contains(&"main"));
+    }
+
+    #[test]
+    fn a_workspace_closes_alone_and_what_stands_under_it_runs_on() {
+        let mut s = stage();
+        s.works("one");
+        let (ws, first) = s.made["main"].clone();
+        let layout = &mut s.core.layout;
+        layout.add_tab(&ws, None, Tab::default(), "").unwrap();
+        s.core.close_workspace_alone(&ws, false).unwrap();
+        assert!(s.core.layout.workspace(&ws).is_none());
+        assert!(!s.core.layout.tabs.contains_key(&first));
+        let left = ["asleep", "deep", "its one", "its two", "one", "other"];
+        assert_eq!(s.left(), left);
+        assert_eq!(s.core.terms[&s.made["one"].1].status, "working");
+        assert!(s.core.asleep.contains(&s.made["asleep"].1));
+        let layout = &s.core.layout;
+        let parents = layout.parents();
+        for name in ["one", "asleep"] {
+            let ws = &s.made[name].0;
+            assert!(!parents.contains_key(ws));
+            assert!(layout.opened_by_agent(layout.workspace(ws).unwrap()));
+        }
+        assert_eq!(parents[&s.made["deep"].0], s.made["one"].0);
+    }
+
+    #[test]
+    fn a_workspace_that_works_itself_is_asked_about_before_it_closes_alone() {
+        let mut s = stage();
+        s.works("main");
+        let (ws, _) = s.made["main"].clone();
+        let asked = s.core.close_workspace_alone(&ws, false);
+        assert!(asked.unwrap_err().starts_with("agent_running"));
+        assert_eq!(s.left().len(), 7);
+        s.core.close_workspace_alone(&ws, true).unwrap();
+        assert_eq!(s.left().len(), 6);
     }
 
     #[test]
