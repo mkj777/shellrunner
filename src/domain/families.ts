@@ -62,16 +62,19 @@ export function pullRequestName(pr: PullRequest): string {
   return `Pull request #${pr.number}, ${stand}${pr.stays ? `. Agent stays: ${pr.stays}` : ""}`;
 }
 
-/** What the sign of a pull request says by its color: a failed check before a running one, and both before draft or ready. */
+/** What the sign of a pull request says by its color: a running check before draft or ready, a failed or cancelled one only where it is ready, as the agent takes care of a draft. */
 export function pullRequestLook(pr: PullRequest) {
   if (pr.over) return pr.over;
-  if (pr.checks?.state === "failed" || pr.checks?.state === "running") return pr.checks.state;
-  return pr.draft ? "draft" : "ready";
+  if (pr.checks?.state === "running") return "running";
+  if (pr.draft) return "draft";
+  if (pr.checks?.state === "failed") return "failed";
+  return pr.cancelled?.length ? "cancelled" : "ready";
 }
 
 /** What the checks and the review of an open pull request came to, in words; empty where there is nothing to say. */
 export function checksName(pr: PullRequest): string {
-  if (pr.over || !pr.checks) return "";
+  if (pr.over) return "";
+  if (!pr.checks) return pr.cancelled?.length ? `Cancelled: ${pr.cancelled.join(", ")}` : "";
   const { state, failed = [] } = pr.checks;
   if (state === "running") return "Checks or review running";
   if (state === "failed") return `Failed: ${failed.join(", ")}`;

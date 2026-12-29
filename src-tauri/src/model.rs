@@ -55,6 +55,10 @@ pub struct PullRequest {
     /// Where the checks and the review of its newest commit stand, while it is open.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub checks: Option<Checks>,
+    /// The checks that were cancelled and have no other result. Not a state of `checks`: an
+    /// earlier version could not read a layout with one it does not know.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cancelled: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

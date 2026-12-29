@@ -31,7 +31,7 @@ fn told(h: &Host, head: &str) -> usize {
 }
 
 #[tokio::test]
-async fn a_sleeping_agent_is_told_once_of_a_red_check_of_its_ready_pull_request() {
+async fn a_sleeping_agent_is_told_once_of_a_red_check_also_of_a_draft() {
     let envs = [
         ("SHELLRUNNER_PULL_REQUEST_SECS", "1"),
         ("SHELLRUNNER_CHECKS_QUIET_SECS", "2"),
@@ -39,7 +39,7 @@ async fn a_sleeping_agent_is_told_once_of_a_red_check_of_its_ready_pull_request(
     let (mut h, mut c, repo) = host_with(&envs).await;
     let (_, mine) = workspace(&h, &mut c).await;
     let tab = handed_out(&h, &mut c, "Redden", &repo).await;
-    on_github(&h, true, "aaa", "FAILURE");
+    on_github(&h, true, "aaa", "SUCCESS");
     let result = json!({"summary": "It works.", "decided": "", "verified": "Ran it."});
     let said = h.tool(&tab, "finish_task", result);
     assert!(said.contains("Handed in"), "{said}");
@@ -60,7 +60,7 @@ async fn a_sleeping_agent_is_told_once_of_a_red_check_of_its_ready_pull_request(
     );
     assert!(sleeps());
 
-    on_github(&h, false, "ddd", "FAILURE");
+    on_github(&h, true, "ddd", "FAILURE");
     assert!(
         eventually(|| told(&h, "ddd") == 1).await,
         "{}",
@@ -72,6 +72,7 @@ async fn a_sleeping_agent_is_told_once_of_a_red_check_of_its_ready_pull_request(
         "{context}"
     );
 
+    on_github(&h, false, "ddd", "FAILURE");
     idle(&mut c, &tab).await;
     drop(c);
     h.reboot();

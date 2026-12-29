@@ -155,6 +155,7 @@ const PR_TONE = {
   failed: "text-danger",
   running: "text-warn",
   draft: "text-ink-muted hover:text-ink",
+  cancelled: "text-ink-muted hover:text-ink",
   ready: "text-ok",
   merged: "text-ink-muted hover:text-ink",
   closed: "text-ink-muted hover:text-ink",

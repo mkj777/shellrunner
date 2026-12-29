@@ -1,4 +1,4 @@
-//! Red checks and conflicts of ready pull requests: their agents are told, so none waits for them.
+//! Red checks of open pull requests and conflicts of ready ones: their agents are told, so none waits for them.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -42,7 +42,7 @@ pub(super) struct Report {
 
 impl Report {
     pub(super) fn finding(&self) -> bool {
-        !self.draft && (!self.red.is_empty() || self.conflict == Some(true))
+        !self.red.is_empty() || !self.draft && self.conflict == Some(true)
     }
 }
 
@@ -106,12 +106,6 @@ pub(super) fn decide(
     now: f64,
     quiet: f64,
 ) -> Option<Act> {
-    if report.draft {
-        entry.attempts = 0;
-        entry.given_up = false;
-        entry.quiet = None;
-        return None;
-    }
     let finding = report.finding();
     let green = !finding && (report.passed || report.conflict == Some(false));
     if report.running || !finding && !green {
@@ -349,7 +343,7 @@ impl Core {
                 continue;
             }
             let known = self.checks.get(&report.url);
-            if known.is_none() && (report.draft || !self.layout.tabs.contains_key(&tab)) {
+            if known.is_none() && !self.layout.tabs.contains_key(&tab) {
                 continue;
             }
             let mut entry = known.cloned().unwrap_or_default();
@@ -484,11 +478,12 @@ mod tests {
     }
 
     #[test]
-    fn green_drafts_and_unknown_merges_wake_nobody() {
+    fn green_checks_conflicts_of_drafts_and_unknown_merges_wake_nobody() {
         let mut entry = Entry::default();
         let draft = Report {
             draft: true,
-            ..red("a")
+            conflict: Some(true),
+            ..green("a")
         };
         let unknown = Report {
             conflict: None,
@@ -504,6 +499,23 @@ mod tests {
         };
         let act = after(&mut entry, &conflict, Agent::Free, 100.0);
         assert_eq!(act, Some(Act::Tell));
+    }
+
+    #[test]
+    fn a_red_draft_is_told_of_once_and_its_attempts_count_on_when_it_is_ready() {
+        let mut entry = Entry::default();
+        let draft = |head: &str| Report {
+            draft: true,
+            ..red(head)
+        };
+        let act = after(&mut entry, &draft("a"), Agent::Free, 0.0);
+        assert_eq!(act, Some(Act::Tell));
+        assert_eq!(after(&mut entry, &draft("a"), Agent::Free, 100.0), None);
+        assert_eq!(after(&mut entry, &red("a"), Agent::Free, 200.0), None);
+        let act = after(&mut entry, &draft("b"), Agent::Free, 300.0);
+        assert_eq!(act, Some(Act::Tell));
+        let act = after(&mut entry, &red("c"), Agent::Free, 400.0);
+        assert_eq!(act, Some(Act::Warn(Why::GaveUp)));
     }
 
     #[test]
