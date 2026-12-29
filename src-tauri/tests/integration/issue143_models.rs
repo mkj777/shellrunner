@@ -1,5 +1,6 @@
 #![cfg(windows)]
 
+use crate::common::tasks::idle;
 use crate::common::*;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
@@ -138,4 +139,116 @@ async fn the_overview_follows_the_repository_and_the_accounts_and_keeps_what_the
     let view = c.request("models.get", json!({})).await.unwrap();
     assert_eq!(row(&view, &id)["picks"][0]["own"], false);
     println!("{} characters: {brief}", brief.len());
+}
+
+#[tokio::test]
+async fn a_codex_plan_change_is_used_on_both_computers_without_refreshing_the_cli_cache() {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let response = Host::dirs();
+    let file = response.home().join("usage.json");
+    let set_plan = |plan: &str| {
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+        let usage = json!({"plan_type": plan, "rate_limit": {"primary_window": {
+            "used_percent": 0, "reset_at": now
+        }}});
+        std::fs::write(&file, usage.to_string()).unwrap();
+    };
+    set_plan("go");
+    let url = server(file.clone(), response.home().join("asked.txt"));
+    let n = AtomicUsize::new(0);
+    let hosts = computers(2, |h| {
+        let first = n.fetch_add(1, Ordering::Relaxed) == 0;
+        h.only_own_programs();
+        h.claude_account(".claude");
+        h.fake_claude();
+        h.fake_agents(&["codex"]);
+        h.set_env("SHELLRUNNER_USAGE_URL", "http://127.0.0.1:9/usage");
+        h.set_env("SHELLRUNNER_LIMITS_EVERY", if first { "3" } else { "300" });
+        h.set_env(
+            "SHELLRUNNER_CODEX_USAGE_URL",
+            if first {
+                &url
+            } else {
+                "http://127.0.0.1:9/usage"
+            },
+        );
+        let home = h.codex_account(".codex");
+        std::fs::write(
+            home.join("config.toml"),
+            "[mcp_servers.shellrunner]\ncommand = 'sample'\n",
+        )
+        .unwrap();
+        let claims = json!({"https://api.openai.com/auth": {"chatgpt_user_id": "sample-user"}});
+        let claims = URL_SAFE_NO_PAD.encode(claims.to_string());
+        let auth = json!({"tokens": {
+            "access_token": "sample-token", "account_id": "sample-account", "id_token": format!("sample.{claims}.sample")
+        }});
+        std::fs::write(home.join("auth.json"), auth.to_string()).unwrap();
+        let cache = json!({"fetched_at": "2025-01-01T00:00:00Z", "models": [
+            {"slug": "gpt-6-luna", "visibility": "list", "supported_reasoning_levels": [{"effort": "medium"}]}
+        ]});
+        std::fs::write(home.join("models_cache.json"), cache.to_string()).unwrap();
+    });
+    let (a, b) = (&hosts[0], &hosts[1]);
+    let (mut ca, mut cb) = (a.connect().await, b.connect().await);
+    join(&mut cb, &mut ca).await;
+    cb.request("setup.consent", json!({"allowTools": false}))
+        .await
+        .unwrap();
+    let (_, by) = workspace(b, &mut cb).await;
+    type_line(&mut cb, &by, "claude").await;
+    expect_text(&mut cb, &by, "FAKE CLAUDE READY").await;
+    idle(&mut cb, &by).await;
+
+    let start = || {
+        b.tool(
+            &by,
+            "start_agent",
+            json!({
+                "task": "Translate the menu", "folder": b.work(), "provider": "codex",
+            "model": "gpt-6.3-astra", "effort": "max"
+            }),
+        )
+    };
+    for (plan, blocked) in [("go", true), ("plus", false), ("go", true)] {
+        set_plan(plan);
+        for client in [&mut ca, &mut cb] {
+            until(client, plan, |s| s["usage"][".codex"]["plan"] == plan).await;
+            let view = client.request("models.get", json!({})).await.unwrap();
+            let pick = &row(&view, "web-design")["picks"][0];
+            assert_eq!(pick["blocked"].is_string(), blocked, "{pick}");
+            let guide = client
+                .request("models.tell", json!({"about": "web-design"}))
+                .await
+                .unwrap();
+            assert_eq!(
+                guide.as_str().unwrap().contains("Needs ChatGPT Plus"),
+                blocked,
+                "{guide}"
+            );
+        }
+        let said = start();
+        if blocked {
+            assert!(
+                said.contains("Needs ChatGPT Plus"),
+                "{plan}: {said}\nAccounts: {}\n{}",
+                state(&mut cb).await["accounts"],
+                b.log()
+            );
+        } else {
+            // Write the Plus cache after the upgrade, so the downgrade has to invalidate it in turn.
+            let usage = std::fs::read_to_string(b.data().join("state-dev/usage.json")).unwrap();
+            let usage: Value = serde_json::from_str(&usage).unwrap();
+            let fetched_at = &usage[".codex"]["fiveHour"]["resetsAt"];
+            assert!(fetched_at.is_string());
+            let cache = json!({"fetched_at": fetched_at, "models": [
+                {"slug": "gpt-6.3-astra", "visibility": "list", "supported_reasoning_levels": [{"effort": "max"}]}
+            ]});
+            std::fs::write(b.home().join(".codex/models_cache.json"), cache.to_string()).unwrap();
+            let result: Value = serde_json::from_str(&said).unwrap_or_else(|_| panic!("{said}"));
+            assert!(result["id"].is_string(), "{result}");
+        }
+    }
 }

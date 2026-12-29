@@ -1117,7 +1117,7 @@ impl Core {
             "models.tell" => self.guide_tell(p["about"].as_str().unwrap_or("")).map(Value::from),
             "models.own" => self.set_own_model(p),
             "models.refresh" => {
-                self.fetch_guide();
+                self.refresh_guide();
                 ok
             }
             "desktop.status" => Ok(self.desktop_report()),

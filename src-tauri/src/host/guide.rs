@@ -1,20 +1,20 @@
 //! The state of the model overview that counts here: the shipped or the last downloaded one, the
 //! user's own changes and what the accounts can run.
 
-use std::path::Path;
-
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{state_file, Core, Msg};
 use crate::bus;
 use crate::guide::{day, parse, plain, Catalog, Here, Own, Pick, LARGEST, SHIPPED};
-use crate::held::antigravity;
+use crate::held::{antigravity, codex};
+use crate::limits::Usage;
 
 const URL: &str = "https://raw.githubusercontent.com/mkj777/shellrunner/main/models/catalog.json";
 /// Seconds between two downloads, and after one that failed.
 const EVERY: f64 = 12.0 * 3600.0;
 const AGAIN: f64 = 3600.0;
+const MODEL_TTL: f64 = 300.0;
 /// How many tasks the user can change or add.
 const MOST_OWN: usize = 50;
 
@@ -39,6 +39,8 @@ pub(super) struct Guide {
     /// The models `agy` listed.
     antigravity: Option<Listed>,
     antigravity_asked: f64,
+    antigravity_read_at: f64,
+    antigravity_loading: bool,
 }
 
 fn today() -> i64 {
@@ -80,8 +82,7 @@ async fn download(url: String) -> Result<String, String> {
 }
 
 /// The models and efforts Codex lists for an account; none if it has not asked yet.
-fn codex_models(home: &Path) -> Option<Listed> {
-    let cache: Value = bus::read_json(&home.join("models_cache.json"))?;
+fn codex_models(cache: &Value) -> Option<Listed> {
     let shown = cache["models"].as_array()?.iter();
     let shown = shown.filter(|m| m["visibility"] == "list");
     let one = |m: &Value| {
@@ -92,6 +93,21 @@ fn codex_models(home: &Path) -> Option<Listed> {
     };
     let all: Listed = shown.filter_map(one).collect();
     (!all.is_empty()).then_some(all)
+}
+
+fn codex_cache_is_current(cache: &Value, usage: Option<&Usage>, now: f64) -> bool {
+    let Some(usage) = usage.filter(|u| u.plan.is_some()) else {
+        return true;
+    };
+    cache["fetched_at"]
+        .as_str()
+        .and_then(crate::limits::unix_time)
+        .is_some_and(|at| {
+            (0.0..MODEL_TTL).contains(&(now - at))
+                && usage
+                    .plan_changed_at
+                    .is_none_or(|changed| at > (changed / 1000.0).floor())
+        })
 }
 
 impl Guide {
@@ -108,6 +124,8 @@ impl Guide {
             loading: false,
             antigravity: None,
             antigravity_asked: 0.0,
+            antigravity_read_at: 0.0,
+            antigravity_loading: false,
         }
     }
 
@@ -159,25 +177,104 @@ impl Core {
         if (now - self.guide.asked).abs() >= wait {
             self.fetch_guide();
         }
-        let signed_in = self.visible_accounts().any(|a| a.kind == "antigravity");
-        let wait = if self.guide.antigravity.is_some() {
-            EVERY
-        } else {
-            AGAIN
-        };
-        if !signed_in || url().is_none() || (now - self.guide.antigravity_asked).abs() < wait {
+        if (now - self.guide.antigravity_asked).abs() >= MODEL_TTL {
+            self.fetch_antigravity(now);
+        }
+    }
+
+    fn fetch_antigravity(&mut self, now: f64) {
+        if self.guide.antigravity_loading
+            || url().is_none()
+            || !self.visible_accounts().any(|a| a.kind == "antigravity")
+            || antigravity::exe().is_none()
+        {
             return;
         }
         self.guide.antigravity_asked = now;
+        self.guide.antigravity_loading = true;
         let tx = self.tx.clone();
         self.runtime.spawn_blocking(move || {
-            let list = antigravity::listed().map(|text| antigravity::models(&text));
+            let list = antigravity::listed();
             let _ = tx.send(Msg::Run(Box::new(move |core| {
-                if let Some(list) = list.ok().filter(|l| !l.is_empty()) {
-                    core.guide.antigravity = Some(list);
+                core.guide.antigravity_loading = false;
+                if let Ok(list) = list {
+                    core.take_antigravity_models(now, &list);
                 }
             })));
         });
+    }
+
+    pub(super) fn take_antigravity_models(&mut self, asked: f64, text: &str) {
+        let list = antigravity::models(text);
+        if asked >= self.guide.antigravity_read_at && !list.is_empty() {
+            self.guide.antigravity_read_at = asked;
+            self.guide.antigravity_asked = self.guide.antigravity_asked.max(asked);
+            self.guide.antigravity = Some(list);
+        }
+    }
+
+    pub(super) fn refresh_guide(&mut self) {
+        self.fetch_guide();
+        self.fetch_antigravity(bus::now());
+        let accounts: Vec<_> = self
+            .visible_accounts()
+            .filter(|a| a.kind == "codex")
+            .map(|a| a.id.clone())
+            .collect();
+        for id in accounts {
+            self.refresh_usage(&id);
+        }
+    }
+
+    fn codex_usage(&self, account: &crate::accounts::Account) -> Option<&Usage> {
+        self.usage
+            .by_account
+            .get(&account.id)
+            .filter(|u| u.owner == account.owner)
+    }
+
+    fn codex_cache(&self, account: &crate::accounts::Account) -> Option<Value> {
+        let cache = bus::read_json(&account.config_dir.join("models_cache.json"))?;
+        codex_cache_is_current(&cache, self.codex_usage(account), bus::now()).then_some(cache)
+    }
+
+    pub(super) fn check_codex_model(
+        &self,
+        account: &crate::accounts::Account,
+        model: &str,
+        effort: &str,
+    ) -> Result<(), String> {
+        let config =
+            crate::codex_config::read(&account.config_dir.join("config.toml")).unwrap_or_default();
+        if !codex::uses_openai(&config) {
+            return codex::check_model(&config, None, model, effort);
+        }
+        let cache = self.codex_cache(account);
+        let known = cache
+            .as_ref()
+            .and_then(|cache| cache["models"].as_array())
+            .map(Vec::as_slice)
+            .filter(|models| !models.is_empty());
+        if known.is_none() {
+            let plan = self.codex_usage(account).and_then(|u| u.plan.as_deref());
+            let entry = self
+                .guide
+                .now
+                .models
+                .iter()
+                .find(|m| m.provider == "codex" && m.cli.as_deref() == Some(model));
+            if let (Some(plan), Some(entry)) = (plan, entry) {
+                let efforts = Catalog::for_plan(entry, Some(plan), false)?;
+                if effort.is_empty() || efforts.iter().any(|e| e == effort) {
+                    return Ok(());
+                }
+                return Err(format!(
+                    "{effort:?} is not an effort of {model} in Codex: use {}",
+                    efforts.join(", ")
+                ));
+            }
+        }
+        codex::check_model(&config, known, model, effort)
     }
 
     pub(super) fn fetch_guide(&mut self) {
@@ -201,14 +298,11 @@ impl Core {
             kind: a.kind,
             plan: match a.kind {
                 "claude" => crate::accounts::plan(&a.config_dir),
-                _ => self
-                    .usage
-                    .by_account
-                    .get(&a.id)
-                    .and_then(|u| u.plan.clone()),
+                "codex" => self.codex_usage(a).and_then(|u| u.plan.clone()),
+                _ => None,
             },
             models: match a.kind {
-                "codex" => codex_models(&a.config_dir),
+                "codex" => self.codex_cache(a).as_ref().and_then(codex_models),
                 "antigravity" => self.guide.antigravity.clone(),
                 _ => None,
             },
@@ -230,7 +324,11 @@ impl Core {
             .view(&self.settings.own_models, &here, today());
         view["checked"] = json!(self.guide.kept.checked);
         view["error"] = json!(self.guide.kept.error);
-        view["loading"] = json!(self.guide.loading);
+        let reading_plan = self.visible_accounts().any(|a| {
+            a.kind == "codex" && self.usage.by_account.get(&a.id).is_some_and(|u| u.loading)
+        });
+        view["loading"] =
+            json!(self.guide.loading || self.guide.antigravity_loading || reading_plan);
         view
     }
 
@@ -319,5 +417,20 @@ mod tests {
         assert_eq!(updated(&dated("2026-12-01")), Ok(None));
         assert!(updated(&dated("2028-01-01")).is_err());
         assert!(updated("404: Not Found").is_err());
+    }
+
+    #[test]
+    fn a_fresh_codex_list_takes_precedence_after_the_subscription_changed() {
+        let mut usage = Usage::default();
+        let now = crate::limits::unix_time("2026-12-29T12:00:00Z").unwrap();
+        let cache = |age| json!({"fetched_at": crate::codex::iso(now as i64 - age)});
+        usage.set_plan(Some("go".into()), (now - 90.0) * 1000.0, None);
+        usage.set_plan(Some("plus".into()), (now - 60.0) * 1000.0, None);
+        usage.set_plan(Some("plus".into()), (now - 10.0) * 1000.0, None);
+        assert!(!codex_cache_is_current(&cache(61), Some(&usage), now));
+        assert!(codex_cache_is_current(&cache(59), Some(&usage), now));
+        assert!(!codex_cache_is_current(&cache(301), Some(&usage), now));
+        usage.set_plan(Some("go".into()), now * 1000.0, None);
+        assert!(!codex_cache_is_current(&cache(59), Some(&usage), now));
     }
 }

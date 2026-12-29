@@ -680,7 +680,7 @@ impl Core {
         };
         let tx = self.tx.clone();
         self.runtime.spawn_blocking(move || {
-            let made = prepare.run();
+            let made = prepare.run(&tx);
             let _ = tx.send(Msg::Run(Box::new(move |core| {
                 let made = made.map_err(|e| core.guide.explain(start.kind, &start.model, e));
                 let result = made.and_then(|made| core.launch_start(start, made));

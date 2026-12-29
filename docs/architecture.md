@@ -333,8 +333,8 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
 - **Starting Codex and Antigravity** (`host/providers.rs`, `held.rs`): `start_agent` and `start_task` take `provider` (`claude`
   without it). The way is the same (`plan_start`, `launch_start`, workspace, worktree, `starter`); only the command line differs.
   - **Checked first,** without starting anything: the CLI is installed, the account exists and has room (`account_with`: the same
-    order and reserve as for Claude, "takes over" is not needed as the provider was named), and what the provider cannot do (`tools`, `skills`) is not asked. Codex' models and efforts stand in the
-    `models_cache.json` of the account; Antigravity is asked with `agy models` on another thread (`Prepare`), because it only
+    order and reserve as for Claude, "takes over" is not needed as the provider was named), and what the provider cannot do (`tools`, `skills`) is not asked. Codex starts use the same availability as the
+    model overview, and automatic account selection looks for an account that can run the request. Antigravity is asked with `agy models` on another thread (`Prepare`), because it only
     warns about an unknown model and takes another. Without `model` and `effort` the CLI's own default applies.
   - **The task** stands in `start/<tab>.md` in the state folder, which the first prompt names, as a command line keeps neither
     lines nor length. The file goes with the tab.
@@ -357,8 +357,11 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
     future, a wrong reference, a name with more than words in it or hidden characters; what is refused or older than the known one
     changes nothing. The last good state is kept in `models.json` in the data folder, and the shipped one counts if it is newer.
     After 60 days a state is called old. `SHELLRUNNER_MODELS_URL` names another address; an isolated host asks nobody without it.
-  - **What runs here:** Codex' `models_cache.json` and `agy models` say it with the efforts of the account; for Claude the plan does,
-    with Team Premium told apart from Team Standard by the tier in the login. The plan alone never takes away a model the user chose.
+  - **What runs here:** Codex' `models_cache.json` takes precedence for five minutes if it was fetched after the last known
+    plan change. Otherwise the overview uses the plan from the usage endpoint, which computers with the same login already share.
+    Antigravity reads `agy models` every five minutes and again when checking a start. Claude uses the plan in its login, with
+    Team Premium told apart from Team Standard by the tier. Saved choices stay in the settings.
+    The open Models page rereads this state every five seconds. Its refresh button also asks for the Codex plan and Antigravity list.
     An effort an account lacks is lowered to the next one it has. `has_room` decides what agents are told, so order, reserve and
     limits stay as they are.
   - **For agents:** at `tools/list` the helper asks `models.brief` and puts the line behind the description of `model` in

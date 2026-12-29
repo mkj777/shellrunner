@@ -145,15 +145,19 @@ pub mod codex {
         })
     }
 
+    pub fn uses_openai(config: &Value) -> bool {
+        config["model_provider"]
+            .as_str()
+            .is_none_or(|p| p == "openai")
+    }
+
     /// Refuses a model or an effort that the account's list of models does not have.
-    pub fn check_model(home: &Path, model: &str, effort: &str) -> Result<(), String> {
-        let config = read(&home.join("config.toml")).unwrap_or_default();
-        let known: Value =
-            crate::bus::read_json(&home.join("models_cache.json")).unwrap_or_default();
-        let known = known["models"].as_array().filter(|_| {
-            let provider = config["model_provider"].as_str();
-            provider.is_none_or(|p| p == "openai")
-        });
+    pub fn check_model(
+        config: &Value,
+        known: Option<&[Value]>,
+        model: &str,
+        effort: &str,
+    ) -> Result<(), String> {
         let slug = |m: &Value| m["slug"].as_str().unwrap_or("").to_string();
         let wanted = match model {
             "" => config["model"].as_str().unwrap_or(""),
@@ -338,12 +342,6 @@ pub mod antigravity {
         Ok(())
     }
 
-    /// Refuses what `agy` does not have: it would only warn and take another model. Asks the CLI,
-    /// which takes a moment.
-    pub fn check_model(model: &str, effort: &str) -> Result<(), String> {
-        fits(&listed()?, model, effort)
-    }
-
     /// What `agy models` prints.
     pub fn listed() -> Result<String, String> {
         let unread = "The models of Antigravity could not be read, so nothing was started.";
@@ -387,7 +385,7 @@ pub mod antigravity {
     }
 
     /// Whether the list of `agy models` has the model, whose name may end with its effort.
-    pub(super) fn fits(list: &str, model: &str, effort: &str) -> Result<(), String> {
+    pub(crate) fn fits(list: &str, model: &str, effort: &str) -> Result<(), String> {
         let slugs: Vec<&str> = list
             .lines()
             .filter_map(|line| line.split('\t').next())
@@ -696,7 +694,18 @@ mod tests {
     #[test]
     fn codex_refuses_a_model_or_effort_it_does_not_have() {
         let d = Dir::new();
-        let check = |model: &str, effort: &str| codex::check_model(&d.home(), model, effort);
+        let check = |model: &str, effort: &str| {
+            let config =
+                crate::codex_config::read(&d.home().join("config.toml")).unwrap_or_default();
+            let cache: Value =
+                crate::bus::read_json(&d.home().join("models_cache.json")).unwrap_or_default();
+            codex::check_model(
+                &config,
+                cache["models"].as_array().map(Vec::as_slice),
+                model,
+                effort,
+            )
+        };
         assert!(check("whatever", "high").is_ok(), "nothing is known yet");
         assert!(check("", "none").unwrap_err().contains("low, medium"));
         let levels =
