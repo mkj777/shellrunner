@@ -70,6 +70,9 @@ pub(super) struct Entry {
     attempts: u32,
     /// The user was told and the agent is left alone until the checks pass.
     given_up: bool,
+    given_up_on_draft: bool,
+    /// Told of or given up on while a draft, with no conflict named to the agent.
+    drafts: Vec<String>,
     /// The commit and whether it has something to fix, and since when it stands so.
     #[serde(skip)]
     quiet: Option<(String, bool, f64)>,
@@ -132,10 +135,14 @@ pub(super) fn decide(
         }
         return None;
     }
-    if entry.given_up {
+    let new_conflict = !report.draft
+        && report.conflict == Some(true)
+        && (entry.drafts.contains(&report.head)
+            || entry.given_up && entry.given_up_on_draft && !entry.told.contains(&report.head));
+    if entry.given_up && !new_conflict {
         return None;
     }
-    if entry.told.contains(&report.head) {
+    if entry.told.contains(&report.head) && !new_conflict {
         let last = entry.told.last() == Some(&report.head);
         return match agent {
             Agent::Gone if last => Some(Act::Warn(Why::Gone)),
@@ -159,18 +166,30 @@ pub(super) fn decide(
     }
 }
 
-pub(super) fn done(entry: &mut Entry, act: Act, head: &str, now: f64) {
-    if !entry.told.iter().any(|t| t == head) {
-        entry.told.push(head.to_string());
+pub(super) fn done(entry: &mut Entry, act: Act, report: &Report, now: f64) {
+    let head = &report.head;
+    let new = !entry.told.contains(head);
+    if new {
+        entry.told.push(head.clone());
         let over = entry.told.len().saturating_sub(20);
         entry.told.drain(..over);
     }
+    if !report.draft || act == Act::Tell && report.conflict == Some(true) {
+        entry.drafts.retain(|h| h != head);
+    } else if new {
+        entry.drafts.push(head.clone());
+    }
+    entry.drafts.retain(|h| entry.told.contains(h));
     match act {
         Act::Tell => {
             entry.told_at = now;
             entry.attempts += 1;
+            entry.given_up = false;
         }
-        Act::Warn(_) => entry.given_up = true,
+        Act::Warn(_) => {
+            entry.given_up = true;
+            entry.given_up_on_draft = report.draft;
+        }
     }
 }
 
@@ -297,7 +316,9 @@ impl Core {
 
     /// The pull requests that no agent is asked about for, which are asked about by number.
     pub(super) fn checks_left(&self) -> Vec<(String, u64)> {
-        let lost = |e: &&Entry| !e.given_up && !(e.followed && self.runs_agent(&e.tab));
+        let lost = |e: &&Entry| {
+            (!e.given_up || e.given_up_on_draft) && !(e.followed && self.runs_agent(&e.tab))
+        };
         let left = self.checks.values().filter(lost);
         left.filter(|_| self.settings.check_watch)
             .map(|e| (e.project.clone(), e.number))
@@ -371,13 +392,16 @@ impl Core {
             let due = due.filter(|_| !self.answered_elsewhere(&report.url));
             if let Some(act) = due {
                 if self.carry_out(act, &entry, &report) {
-                    done(&mut entry, act, &report.head, now);
+                    done(&mut entry, act, &report, now);
                 }
             }
             let old = self.checks.insert(report.url.clone(), entry.clone());
             changed |= old.is_none_or(|old| {
-                (old.tab, old.told, old.attempts, old.given_up)
-                    != (entry.tab, entry.told, entry.attempts, entry.given_up)
+                let was = (old.tab, old.told, old.drafts, old.attempts);
+                let is = (entry.tab, entry.told, entry.drafts, entry.attempts);
+                was != is
+                    || (old.given_up, old.given_up_on_draft)
+                        != (entry.given_up, entry.given_up_on_draft)
             });
         }
         while self.checks.len() > KEPT {
@@ -449,7 +473,7 @@ mod tests {
         assert_eq!(decide(entry, report, agent, now, 60.0), None, "not at once");
         let act = decide(entry, report, agent, now + 60.0, 60.0);
         if let Some(act) = act {
-            done(entry, act, &report.head, now + 60.0);
+            done(entry, act, report, now + 60.0);
         }
         act
     }
@@ -557,6 +581,55 @@ mod tests {
         assert_eq!(act, Some(Act::Tell));
         let act = after(&mut entry, &red("c"), Agent::Free, 400.0);
         assert_eq!(act, Some(Act::Warn(Why::GaveUp)));
+    }
+
+    #[test]
+    fn a_conflict_that_first_counts_when_ready_is_told_once() {
+        let draft = |head: &str| Report {
+            draft: true,
+            ..red(head)
+        };
+        let conflict = |head: &str| Report {
+            conflict: Some(true),
+            ..red(head)
+        };
+        let now_due = |entry: &mut Entry, report: &Report, agent: Agent, now: f64| {
+            let act = decide(entry, report, agent, now, 60.0);
+            if let Some(act) = act {
+                done(entry, act, report, now);
+            }
+            act
+        };
+
+        let mut entry = Entry::default();
+        let act = after(&mut entry, &draft("a"), Agent::Free, 0.0);
+        assert_eq!(act, Some(Act::Tell));
+        let act = now_due(&mut entry, &conflict("a"), Agent::Free, 100.0);
+        assert_eq!(act, Some(Act::Tell));
+        assert_eq!(after(&mut entry, &conflict("a"), Agent::Free, 200.0), None);
+
+        let mut entry = Entry::default();
+        let act = after(&mut entry, &draft("a"), Agent::Free, 0.0);
+        assert_eq!(act, Some(Act::Tell));
+        let act = now_due(&mut entry, &draft("a"), Agent::Free, 1000.0);
+        assert_eq!(act, Some(Act::Warn(Why::Stuck)));
+        let act = now_due(&mut entry, &conflict("a"), Agent::Free, 1100.0);
+        assert_eq!(act, Some(Act::Tell));
+
+        let mut entry = Entry::default();
+        let act = after(&mut entry, &draft("a"), Agent::Gone, 0.0);
+        assert_eq!(act, Some(Act::Warn(Why::Gone)));
+        let act = after(&mut entry, &conflict("b"), Agent::Free, 100.0);
+        assert_eq!(act, Some(Act::Tell));
+
+        let mut entry = Entry::default();
+        let named = Report {
+            draft: true,
+            ..conflict("a")
+        };
+        let act = after(&mut entry, &named, Agent::Free, 0.0);
+        assert_eq!(act, Some(Act::Tell));
+        assert_eq!(after(&mut entry, &conflict("a"), Agent::Free, 100.0), None);
     }
 
     #[test]

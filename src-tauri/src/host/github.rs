@@ -298,8 +298,9 @@ fn job(check: &Value) -> &str {
 }
 
 /// The checks of `commit` without what a run of a workflow left behind that another run of it
-/// replaced: everything red once a newer run is on its way, and of a cancelled run, if another one
-/// has results for its jobs, the cancelled checks and those that failed because of them.
+/// replaced: everything red once a newer run is on its way. Of a cancelled run, a cancelled check
+/// is replaced if another run has a result for its job, or skipped it as a matrix it never
+/// expanded; what failed because of a cancelled check, if another run has a result for one of them.
 fn standing(commit: &Value) -> Vec<&Value> {
     let suites: Vec<&Value> = nodes(&commit["checkSuites"])
         .filter(|s| s["databaseId"].is_u64() && workflow_of(s).is_some())
@@ -325,7 +326,7 @@ fn standing(commit: &Value) -> Vec<&Value> {
                 check["conclusion"].as_str(),
                 Some("SUCCESS" | "SKIPPED" | "NEUTRAL")
             );
-        let mut others = suites
+        let others = suites
             .iter()
             .filter(|s| s["databaseId"] != *id && s["workflowRun"] == suite["workflowRun"]);
         if !red || suite["status"] != "COMPLETED" {
@@ -340,12 +341,24 @@ fn standing(commit: &Value) -> Vec<&Value> {
         let cancelled = || of(suite).filter(|c| c["conclusion"] == "CANCELLED");
         let since = cancelled().map(|c| text(&c["completedAt"])).min();
         let after = since.is_some_and(|at| text(&check["startedAt"]) >= at);
-        suite["conclusion"] == "CANCELLED"
-            && (check["conclusion"] == "CANCELLED" || after)
-            && others.any(|s| {
-                s["conclusion"] != "CANCELLED"
-                    && of(s).any(|r| is_result(r) && cancelled().any(|c| job(c) == job(r)))
-            })
+        if suite["conclusion"] != "CANCELLED" {
+            return false;
+        }
+        let mut others = others.filter(|s| s["conclusion"] != "CANCELLED");
+        let unexpanded = |c: &Value| c["name"].as_str().is_some_and(|n| n.contains("${{"));
+        let made_up = |c: &Value, r: &Value| {
+            let skipped = r["conclusion"] == "SKIPPED" && (unexpanded(c) || unexpanded(r));
+            job(c) == job(r) && (is_result(r) || skipped)
+        };
+        match check["conclusion"] == "CANCELLED" {
+            true => others.any(|s| of(s).any(|r| made_up(check, r))),
+            false => {
+                after
+                    && others.any(|s| {
+                        of(s).any(|r| is_result(r) && cancelled().any(|c| job(c) == job(r)))
+                    })
+            }
+        }
     };
     let kept = checks.iter().copied().filter(|c| !left_behind(c));
     kept.collect()
@@ -974,6 +987,11 @@ mod tests {
         );
         let named = (None, vec!["review".to_string()], 0);
         assert_eq!(of_runs(&[review, label]), named);
+        let both: Run = (
+            "CANCELLED",
+            &[("start", "CANCELLED", 0, 9), ("review", "CANCELLED", 9, 9)],
+        );
+        assert_eq!(of_runs(&[both, label]), named);
     }
 
     #[test]
