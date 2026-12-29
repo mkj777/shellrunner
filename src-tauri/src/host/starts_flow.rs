@@ -2,6 +2,7 @@
 
 use serde_json::json;
 
+use super::checks::Agent;
 use super::codex_flow::{Stage, TAB};
 use super::starts::{START, STARTING};
 use super::tasks::{Task, NEEDS_YOU, WORKING};
@@ -214,6 +215,21 @@ fn an_account_that_was_picked_is_not_asked_for_by_name() {
     assert_eq!(s.core.start_params(&task).0["account"], "");
     task.picked = false;
     assert_eq!(s.core.start_params(&task).0["account"], ".claude2");
+}
+
+#[test]
+fn an_agent_that_is_woken_is_not_gone_because_its_last_process_ended() {
+    let mut s = started("claude");
+    let pane = PaneState {
+        status: "ended".into(),
+        ..s.pane()
+    };
+    s.core.bus.save_pane(&pane).unwrap();
+    let term = s.core.terms.get_mut(TAB).unwrap();
+    (term.starting, term.started) = (false, bus::now());
+    assert_eq!(s.core.checks_agent(TAB), Agent::Busy);
+    s.core.terms.get_mut(TAB).unwrap().started -= 600.0;
+    assert_eq!(s.core.checks_agent(TAB), Agent::Gone);
 }
 
 #[test]

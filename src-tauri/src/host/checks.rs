@@ -268,9 +268,12 @@ impl Core {
         let _ = bus::write_json(&book_file(), &self.checks);
     }
 
-    fn checks_agent(&self, tab: &str) -> Agent {
+    pub(super) fn checks_agent(&self, tab: &str) -> Agent {
         if self.layout.tabs.get(tab).is_none_or(|t| t.agent.is_none()) {
             return Agent::Gone;
+        }
+        if self.comes_up(tab) {
+            return Agent::Busy;
         }
         let pane = self.bus.pane(tab).map(|p| p.status).unwrap_or_default();
         if pane == "ended" && !self.asleep.contains(tab) {
