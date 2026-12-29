@@ -18,8 +18,9 @@ import {
   startRename,
 } from "../../app/commands";
 import { app, changed, keepPlace, useApp } from "../../app/store";
+import { contextLook, shortTokens, spentName } from "../../domain/context";
 import { checksName, indent, numberWidth, pullRequestLook, pullRequestName, sections, type Family, type Session } from "../../domain/families";
-import { agentsIn, focusedPane, shownAgents, type AgentGroup } from "../../domain/layout";
+import { agentsIn, contextOf, focusedPane, shownAgents, type AgentGroup } from "../../domain/layout";
 import { when } from "../../domain/limits";
 import type { Peer, PullRequest, System, Workspace } from "../../domain/types";
 import { IconButton } from "../../ui/Button";
@@ -223,6 +224,38 @@ function CloseWorkspace({ ws }: { ws: Workspace }) {
   );
 }
 
+const CONTEXT_TONE = { calm: "text-ink-muted", large: "text-warn", "too-large": "text-danger" };
+
+/** How large the context of a row's agent is, once it is large enough to do something about it. */
+function ContextSize({ ws }: { ws: Workspace }) {
+  const context = contextOf(ws, app.host?.tabs ?? {});
+  const look = context && contextLook(context);
+  if (!look || look === "calm") return null;
+  const size = shortTokens(context.tokens);
+  return (
+    <span data-context={look} role="img" aria-label={`Context ${size}`} className={cn("shrink-0 font-mono text-micro font-normal", CONTEXT_TONE[look])}>
+      {size}
+    </span>
+  );
+}
+
+/** What the tooltip says about the context and the used limits. */
+function Usage({ ws }: { ws: Workspace }) {
+  const context = contextOf(ws, app.host?.tabs ?? {});
+  const spent = (ws.spent ?? []).map((s) => ({ ...s, said: spentName(s), name: ws.peer ? "" : app.host?.accounts.find((a) => a.id === s.account)?.name })).filter((s) => s.said);
+  return (
+    <>
+      {context && <div className={CONTEXT_TONE[contextLook(context)]}>Context {shortTokens(context.tokens)}</div>}
+      {context?.cold && <div className="text-ink-muted">Cache cold: next prompt costs more</div>}
+      {spent.map(({ account, said, name }) => (
+        <div key={account} className="text-ink-muted">
+          {name && spent.length > 1 ? `${name}: ${said}` : said}
+        </div>
+      ))}
+    </>
+  );
+}
+
 /** An older computer does not say which terminal has a question, only that one in the workspace does. */
 function groupsOf(ws: Workspace): AgentGroup[] {
   const groups = agentsIn(ws.root, app.host?.tabs ?? {}, ws.peer ? [] : app.host?.accounts);
@@ -271,6 +304,7 @@ function About({ ws, startedBy, none }: { ws: Workspace; startedBy?: string | nu
           {agentLine(group)}
         </div>
       ))}
+      <Usage ws={ws} />
     </>
   );
 }
@@ -288,6 +322,7 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
           </span>
         </Name>
         {!ws.pinned && <CloseWorkspace ws={ws} />}
+        <ContextSize ws={ws} />
         <Agents ws={ws} />
       </Row>
     </Tip>
@@ -319,6 +354,7 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
           </span>
         </Name>
         {!ws.pinned && <CloseWorkspace ws={ws} />}
+        <ContextSize ws={ws} />
         <Agents ws={ws} />
       </Row>
     </Tip>

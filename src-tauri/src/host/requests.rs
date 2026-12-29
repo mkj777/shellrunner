@@ -330,6 +330,8 @@ impl Core {
     }
 
     pub(super) fn snapshot(&self) -> Value {
+        let now = bus::now();
+        let usage = self.usage.as_of(now);
         let tabs: serde_json::Map<String, Value> = self
             .layout
             .tabs
@@ -364,6 +366,7 @@ impl Core {
                     "switchAsked": self.switch_asked.get(id).map(|to| self.settings.name_of(to)),
                     "startedBy": t.started_by,
                     "size": term.map(|x| x.screen.size()),
+                    "context": self.contexts.of(id, now),
                 });
                 (id.clone(), state)
             })
@@ -424,6 +427,7 @@ impl Core {
                     })
                     .map(|(t, pr, _)| (pr, self.stays(t)));
                 v["pullRequest"] = json!(with_pr.map(|(pr, _)| pr));
+                v["spent"] = self.contexts.spent(&mine, &usage);
                 v["answersFor"] = json!(self.answers_for(&mine));
                 if let Some((_, Some(why))) = with_pr {
                     v["pullRequest"]["stays"] = json!(why);
@@ -461,7 +465,7 @@ impl Core {
             "tabs": tabs,
             "detached": self.layout.detached,
             "accounts": accounts,
-            "usage": self.usage.as_of(bus::now()),
+            "usage": usage,
             "forecast": crate::limits::forecast(claude, bus::now()),
             "remote": self.remote_state(),
             "settings": {

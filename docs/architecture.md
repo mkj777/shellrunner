@@ -36,6 +36,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `host/own_work.rs`, `worked.rs` | The pull requests of agents that work without a task or own worktree, found by what their session says they pushed and opened. |
 | `clis.rs`, `host/clis.rs` | Which agent CLIs are installed here, looked up again every 30 seconds while a window is open. |
 | `guide.rs`, `host/guide.rs` | The model overview: checking a state, what of it runs on the accounts here, what agents are told; its download and the user's own changes. |
+| `host/context.rs` | How large the context of each agent is and which share of the limits each terminal used, read from the session files. |
 | `host/usage.rs` | Fetches and caches the limits and shares them with the computers of the group. |
 | `host/remote.rs` | WebSocket server, codes, who is let in, keeping a Windows computer awake while remote control is on. |
 | `host/group.rs` | The device group: members, joining, leaving, keeping the list the same everywhere. |
@@ -234,6 +235,14 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   in it; one that appears later or a folder that was in use is linked within seconds. Prompt history,
   settings and logins stay per account. Claude Code's own clean-up (`cleanupPeriodDays`) of any
   account removes old sessions from the shared folders.
+- **Context and used limits** (`host/context.rs`): while a window is connected, a thread reads on in the session files of the
+  terminals every 3 seconds, and once a minute in all sessions of the last 8 days of every account. Each file is read from where the
+  last look ended, only lines with a mark such as `"usage":{` are parsed, and one look reads at most 64 MB, so the first
+  pass over gigabytes takes minutes in small pieces. Offsets and sums stand in `<state>/contexts.json`, so a restart goes on
+  from there. The state carries `context` for each tab (`tokens`, `at`, `cold`) and `spent` for each workspace. `spent` is
+  the part of the priced turns (prices of the model overview; cache reads count 0.1, cache writes 1.25 or 2 times the input) since
+  the window began, times what the account says is used; it is missing until all sessions are read. Subagents count for their session,
+  and a terminal keeps the sessions it had before `/clear`. Whose limits a Claude session uses is told by its `session-owner` lines.
 - **Bus** (`<data>/bus`): per terminal the session, folder, transcript, account, status, last prompt
   and note; an inbox per terminal; events for the host. A helper that lost the variables
   finds its terminal through its parent processes.
