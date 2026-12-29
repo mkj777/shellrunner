@@ -18,6 +18,7 @@ jobs:
   plan:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
@@ -53,7 +54,7 @@ jobs:
             # shellcheck disable=SC2143
             if [ -z "$(echo "$files" | grep -v '\.md$' | grep -E '^(src-tauri|models)/|^\.github/(workflows/ci\.yml|actions/win-fast/)')" ]; then rust=false; fi
             # shellcheck disable=SC2143
-            if [ -z "$(echo "$files" | grep -v '\.md$' | grep -E '^(src|src-tauri|e2e)/|^(package\.json|pnpm-lock\.yaml|playwright\.config\.ts|vite\.config\.ts|index\.html)$|^\.github/(workflows/ci\.yml|actions/win-fast/)')" ]; then e2e=false; fi
+            if [ -z "$(echo "$files" | grep -vE '\.md$|^src-tauri/(tests|\.config)/' | grep -E '^(src|src-tauri|e2e)/|^(package\.json|pnpm-lock\.yaml|playwright\.config\.ts|vite\.config\.ts|index\.html)$|^\.github/(workflows/ci\.yml|actions/win-fast/)')" ]; then e2e=false; fi
             # shellcheck disable=SC2143
             if [ -z "$(echo "$files" | grep -v '\.md$' | grep -E '^(src|scripts/shots)/|^(package\.json|pnpm-lock\.yaml|vite\.config\.ts|index\.html)$|^\.github/workflows/ci\.yml$')" ]; then shots=false; fi
           fi
@@ -72,6 +73,7 @@ jobs:
       matrix:
         os: [windows-latest]
     runs-on: ${{ needs.plan.outputs.code == 'true' && matrix.os || 'ubuntu-latest' }}
+    timeout-minutes: 15
     env:
       RUN: ${{ needs.plan.outputs.code }}
     steps:
@@ -120,6 +122,7 @@ jobs:
     if: needs.plan.outputs.rust == 'true' && needs.plan.outputs.full != 'true'
     name: rust (macos-latest)
     runs-on: macos-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -140,9 +143,12 @@ jobs:
 
   rust-windows-build:
     needs: plan
-    if: needs.plan.outputs.rust == 'true' && needs.plan.outputs.full != 'true'
+    if: needs.plan.outputs.e2e == 'true' || (needs.plan.outputs.rust == 'true' && needs.plan.outputs.full != 'true')
     name: rust build (windows-latest)
     runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      TESTS: ${{ needs.plan.outputs.rust == 'true' && needs.plan.outputs.full != 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -153,15 +159,31 @@ jobs:
           shared-key: tests
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+        if: env.TESTS == 'true'
         with:
           tool: cargo-nextest
-      - run: cargo nextest archive --zstd-long --archive-file "$RUNNER_TEMP/nextest-archive.tar.zst"
+      - name: Build the tests and the app
+        if: env.TESTS == 'true'
+        run: cargo nextest archive --zstd-long --archive-file "$RUNNER_TEMP/nextest-archive.tar.zst"
         shell: bash
         working-directory: src-tauri
+      - name: Build only the app
+        if: env.TESTS != 'true'
+        run: cargo build
+        working-directory: src-tauri
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.plan.outputs.e2e == 'true'
+        with:
+          name: app-windows
+          path: src-tauri/target/debug/shellrunner.exe
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.TESTS == 'true'
         with:
           name: nextest-archive-windows
           path: ${{ runner.temp }}/nextest-archive.tar.zst
+          if-no-files-found: error
           retention-days: 1
 
   rust-windows:
@@ -170,9 +192,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
-    name: rust (windows-latest, ${{ matrix.shard }}/3)
+        shard: [1, 2, 3, 4]
+    name: rust (windows-latest, ${{ matrix.shard }}/4)
     runs-on: windows-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/win-fast
@@ -183,14 +206,26 @@ jobs:
         with:
           name: nextest-archive-windows
           path: ${{ runner.temp }}
-      - run: cargo nextest run --archive-file "$RUNNER_TEMP/nextest-archive.tar.zst" --workspace-remap . --extract-to . --extract-overwrite --no-fail-fast --partition count:${{ matrix.shard }}/3
+      - run: cargo nextest run --archive-file "$RUNNER_TEMP/nextest-archive.tar.zst" --workspace-remap . --extract-to . --extract-overwrite --no-fail-fast --partition count:${{ matrix.shard }}/4
         shell: bash
         working-directory: src-tauri
 
   e2e:
-    needs: plan
+    needs: [plan, rust-windows-build]
     if: needs.plan.outputs.e2e == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+            files: limits order pixels
+          - shard: 2
+            files: app released redraw
+          - shard: 3
+            files: settings devices tasks update
+    name: e2e (${{ matrix.shard }}/3)
     runs-on: windows-latest
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -200,12 +235,11 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - uses: ./.github/actions/win-fast
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          workspaces: src-tauri
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          name: app-windows
+          path: src-tauri/target/debug
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - name: Open the debug port of the elevated window
@@ -215,6 +249,7 @@ jobs:
           New-Item $key -Force | Out-Null
           Set-ItemProperty $key -Name shellrunner.exe -Value '--remote-debugging-port=9333'
       - name: Unpack the last released version, from which one test updates
+        if: contains(matrix.files, 'released')
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -225,11 +260,20 @@ jobs:
           7z x -y "-o$env:RUNNER_TEMP\released" $setup
           if ($LASTEXITCODE) { exit 1 }
           "SHELLRUNNER_RELEASED=$env:RUNNER_TEMP\released\shellrunner.exe" >> $env:GITHUB_ENV
-      - run: pnpm ${{ needs.plan.outputs.full == 'true' && 'e2e:full' || 'e2e' }}
+      - name: Run the tests of this shard
+        shell: bash
+        env:
+          FILES: ${{ matrix.files }}
+          FULL: ${{ needs.plan.outputs.full }}
+        run: |
+          args=()
+          for file in $FILES; do args+=("e2e/$file.spec.ts"); done
+          if [ "$FULL" != true ]; then args+=(--grep-invert @extended); fi
+          pnpm exec playwright test "${args[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: e2e-failure
+          name: e2e-failure-${{ matrix.shard }}
           path: test-results
           retention-days: 7
 
@@ -269,6 +313,7 @@ jobs:
     needs: [plan, rust-macos, rust-windows-build, rust-windows, full, e2e, shots]
     if: always() && needs.plan.result != 'skipped'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Follows the host tests, the e2e tests, the pictures and the full run, green at once when none was needed
         env:
@@ -298,6 +343,7 @@ jobs:
         os: [windows-latest, macos-latest]
     name: full (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

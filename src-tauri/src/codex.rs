@@ -5,6 +5,7 @@ use std::process::Stdio;
 use std::time::{Duration, SystemTime};
 
 use crate::bus::{self, now, Bus, Message};
+use crate::settings::Settings;
 
 pub fn homes() -> Vec<(String, PathBuf)> {
     let Some(home) = crate::paths::home() else {
@@ -48,21 +49,27 @@ pub fn codex_exe() -> Option<PathBuf> {
     })
 }
 
-fn resolve_home(account: Option<&str>) -> Result<Option<PathBuf>, String> {
-    let all = homes();
+fn resolve_home(
+    settings: &Settings,
+    account: Option<&str>,
+) -> Result<(String, Option<PathBuf>), String> {
+    let default = bus::default_account(Some("codex"));
     let Some(want) = account.map(str::trim).filter(|a| !a.is_empty()) else {
-        return Ok(None);
+        return Ok((default.into(), None));
     };
+    let all = homes();
+    let name = want.to_lowercase();
     all.iter()
-        .find(|(id, _)| {
-            id.eq_ignore_ascii_case(want) || bus::account_name(Some(id)).eq_ignore_ascii_case(want)
+        .find(|(id, _)| settings.name_of(id).to_lowercase() == name)
+        .or_else(|| {
+            all.iter().find(|(id, _)| {
+                id.eq_ignore_ascii_case(want)
+                    || bus::account_name(Some(id)).eq_ignore_ascii_case(want)
+            })
         })
-        .map(|(id, p)| (id != ".codex").then(|| p.clone()))
+        .map(|(id, p)| (id.clone(), (id != default).then(|| p.clone())))
         .ok_or_else(|| {
-            let names: Vec<String> = all
-                .iter()
-                .map(|(id, _)| bus::account_name(Some(id)))
-                .collect();
+            let names: Vec<String> = all.iter().map(|(id, _)| settings.name_of(id)).collect();
             format!("No Codex account {want:?}. Accounts: {}", names.join(", "))
         })
 }
@@ -102,13 +109,15 @@ pub fn start_job(
     account: Option<&str>,
     model: Option<&str>,
     notify: Option<(PathBuf, String)>,
-) -> Result<String, String> {
+) -> Result<(String, String), String> {
     let exe = codex_exe().ok_or("The Codex CLI is not installed.")?;
     let folder = &std::path::absolute(folder).map_err(|e| e.to_string())?;
     if !folder.is_dir() {
         return Err(format!("Folder not found: {}", folder.display()));
     }
-    let codex_home = resolve_home(account)?;
+    let settings = Settings::load();
+    let (account_id, codex_home) = resolve_home(&settings, account)?;
+    let account_name = settings.name_of(&account_id);
     let id = format!("cx-{}", &bus::unique()[8..20]);
     let dir = jobs_dir().join(&id);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -175,7 +184,7 @@ pub fn start_job(
                 &pane,
                 &Message {
                     from: "codex".into(),
-                    from_account: "Codex".into(),
+                    from_account: Settings::load().name_of(&account_id),
                     from_folder: job.folder.clone(),
                     text: format!("Codex job {job_id} {state}. Get the result with codex_result."),
                     at: now(),
@@ -185,7 +194,7 @@ pub fn start_job(
             );
         }
     });
-    Ok(id)
+    Ok((id, account_name))
 }
 
 fn new_images(job: &Job) -> Vec<PathBuf> {

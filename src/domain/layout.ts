@@ -1,4 +1,4 @@
-import type { Account, AgentKind, Node, Pane, State, Tab, Workspace } from "./types";
+import type { Account, AgentKind, Context, Node, Pane, State, Tab, Workspace } from "./types";
 
 /** Terminals of a workspace with the same agent and account; `agent` is null for one that works without an agent. */
 export interface AgentGroup {
@@ -33,6 +33,12 @@ export function shownAgents(groups: AgentGroup[], room: number): { shown: AgentG
   const weight = (g: AgentGroup) => (g.waiting ? 2 : g.working ? 1 : 0);
   const first = [...groups].sort((a, b) => weight(b) - weight(a));
   return { shown: first.slice(0, room), more: first.slice(room) };
+}
+
+/** The largest context among the agents of a workspace; none where no session says it. */
+export function contextOf(ws: Workspace, tabs: Record<string, Tab>): Context | null {
+  const all = panes(ws.root).flatMap((pane) => pane.tabs.map((id) => tabs[id]?.context ?? null));
+  return all.reduce((most, c) => (c && c.tokens > (most?.tokens ?? 0) ? c : most), null);
 }
 
 export function panes(node: Node): Pane[] {

@@ -1,4 +1,4 @@
-# 2026-12-23 A workspace closes with its subagents
+# [superseded 2026-12-29] 2026-12-23 A workspace closes with its subagents
 
 When the user closes a workspace, every subagent that stands under it in the sidebar closes too, over all levels, sleeping and pinned ones included. If one of them still works, the window asks once for all of them. A single subagent can still be closed alone. Branches, pull requests, worktrees with unmerged work and conversations stay.
 

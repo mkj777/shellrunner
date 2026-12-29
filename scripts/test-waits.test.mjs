@@ -63,7 +63,7 @@ test("what makes a test flaky is found, and what waits well is not", () => {
 });
 
 // What the end-to-end tests sleep on today is input they time on purpose, or a picture that settles.
-const E2E = { "app.spec.ts": 2, "app.ts": 1, "pixels.spec.ts": 3, "redraw.spec.ts": 16 };
+const E2E = { "app.spec.ts": 1, "app.ts": 1, "devices.spec.ts": 1, "pixels.spec.ts": 3, "redraw.spec.ts": 16 };
 
 test("the end-to-end tests get no new fixed pauses", () => {
   const sleeps = /\b(waitForTimeout|setTimeout|sleep)\(/;

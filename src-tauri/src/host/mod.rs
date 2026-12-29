@@ -10,6 +10,7 @@ mod clis;
 mod close;
 #[cfg(test)]
 mod codex_flow;
+mod context;
 mod desktop;
 mod feed;
 mod github;
@@ -253,6 +254,7 @@ pub struct Core {
     accounts: Vec<Account>,
     usage: usage::Limits,
     clis: clis::Clis,
+    contexts: context::Contexts,
     guide: guide::Guide,
     exhausted: HashMap<String, f64>,
     remote: remote::Remote,
@@ -334,9 +336,7 @@ impl Core {
             tx,
             runtime,
             layout,
-            settings: bus::read_json::<Settings>(&state_file("settings.json"))
-                .unwrap_or_default()
-                .migrated(),
+            settings: Settings::load(),
             recent: bus::read_json(&state_file("recent.json")).unwrap_or_default(),
             #[cfg(windows)]
             awake: None,
@@ -346,6 +346,7 @@ impl Core {
             accounts: crate::accounts::list(),
             usage: usage::Limits::load(),
             clis: Default::default(),
+            contexts: Default::default(),
             guide: guide::Guide::load(),
             exhausted: HashMap::new(),
             remote: Default::default(),
@@ -1233,6 +1234,9 @@ impl Core {
         }
         if self.ticks.is_multiple_of(10) {
             self.watch_pull_requests(now);
+        }
+        if self.ticks % context::EVERY == 3 {
+            self.watch_contexts();
         }
         if self.ticks.is_multiple_of(50) {
             self.deliver_helper_results();

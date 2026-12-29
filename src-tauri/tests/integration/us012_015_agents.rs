@@ -570,13 +570,20 @@ async fn claude_gives_codex_a_task_and_is_told_when_it_ends() {
     use std::io::Write;
     let h = Host::start();
     h.fake_codex();
+    h.codex_account(".codex");
     let mut c = h.connect().await;
+    c.request(
+        "account.set",
+        json!({"account": ".codex", "name": "Art studio"}),
+    )
+    .await
+    .unwrap();
     let (_, tab) = workspace(&h, &mut c).await;
     let folder = h.work().to_string_lossy().into_owned();
 
     let mut server = h.mcp(&tab);
     let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-        "params": {"name": "codex_start", "arguments": {"task": "draw a cat", "folder": folder}}});
+        "params": {"name": "codex_start", "arguments": {"task": "draw a cat", "folder": folder, "account": "Art studio"}}});
     writeln!(server.stdin.as_mut().unwrap(), "{call}").unwrap();
     let mut told = String::new();
     let end = std::time::Instant::now() + common::PATIENCE;
@@ -587,6 +594,7 @@ async fn claude_gives_codex_a_task_and_is_told_when_it_ends() {
         }
         pause().await;
     }
+    assert!(told.contains("Art studio"), "{told}");
     let text = told[told.find("Codex job").expect(&told)..].to_string();
     let _ = server.kill();
     let _ = server.wait();

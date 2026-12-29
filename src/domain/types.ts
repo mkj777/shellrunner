@@ -51,6 +51,22 @@ export interface Forecast {
   at: number | null;
 }
 
+/** How much an agent's session holds, as its session file says. */
+export interface Context {
+  tokens: number;
+  /** When its last turn was, in seconds. */
+  at: number;
+  /** Whether its prompt cache is gone, so that the next prompt pays for all of it again. */
+  cold: boolean;
+}
+
+/** About how many percent of an account's limits something used. */
+export interface Spent {
+  account: string;
+  fiveHour: number | null;
+  sevenDay: number | null;
+}
+
 export interface Tab {
   kind: "term" | "browser";
   name: string | null;
@@ -77,6 +93,8 @@ export interface Tab {
   /** The workspace of the agent that started it. */
   startedBy?: string | null;
   size: [number, number] | null;
+  /** Missing where no session says it, and from an older computer. */
+  context?: Context | null;
   /** The other computer it runs on; none for this one. */
   peer?: string;
 }
@@ -128,6 +146,8 @@ export interface Workspace {
   opened?: boolean;
   /** The pull request of its agent, open or over. */
   pullRequest?: PullRequest | null;
+  /** What its agents used of the limits, for each account. */
+  spent?: Spent[];
 }
 
 /** The operating system of a computer. */

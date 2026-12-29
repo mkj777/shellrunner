@@ -7,7 +7,7 @@ use crate::peers::{Event, Handle};
 use crate::proto::Frame;
 
 /// What may be asked of another computer for one of its terminals or workspaces.
-const FORWARDED: [&str; 15] = [
+const FORWARDED: [&str; 16] = [
     "term.attach",
     "term.detach",
     "term.input",
@@ -21,6 +21,7 @@ const FORWARDED: [&str; 15] = [
     "tab.split",
     "tab.rename",
     "workspace.close",
+    "workspace.close_alone",
     "workspace.rename",
     "workspace.create",
 ];

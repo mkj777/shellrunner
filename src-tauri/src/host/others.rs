@@ -190,27 +190,20 @@ impl Core {
         };
         let state = self.bus.pane(&pane).unwrap_or_default();
         let tab = self.layout.tabs.get(&pane);
-        let account = match state.kind.as_deref() {
-            kind if bus::no_hooks(kind) => bus::account_name(Some(
-                state
-                    .account
-                    .as_deref()
-                    .unwrap_or(bus::default_account(kind)),
-            )),
-            _ => bus::account_name(
-                state
-                    .account
-                    .as_deref()
-                    .or(tab.map(|t| t.account.as_str()).filter(|a| !a.is_empty())),
-            ),
-        };
+        let kind = state.kind.as_deref();
+        let account = state.account.as_deref().or_else(|| match tab {
+            Some(t) if !bus::no_hooks(kind) && !t.account.is_empty() => Some(t.account.as_str()),
+            _ => None,
+        });
         let folder = state
             .cwd
             .or_else(|| tab.map(|t| t.cwd.clone()))
             .unwrap_or_default();
         Ok(Message {
             from: pane.clone(),
-            from_account: account,
+            from_account: self
+                .settings
+                .name_of(account.unwrap_or(bus::default_account(kind))),
             from_folder: crate::agent_cli::tilde(&folder),
             text,
             at: bus::now(),
@@ -1052,7 +1045,7 @@ impl Core {
             let agents: Vec<Value> = agents
                 .iter()
                 .map(|a| {
-                    let mut agent = crate::agent_cli::describe(&names, a);
+                    let mut agent = crate::agent_cli::describe(&self.settings, &names, a);
                     if let Some(fields) = agent.as_object_mut().filter(|_| !takes) {
                         fields.remove("last_prompt");
                     }

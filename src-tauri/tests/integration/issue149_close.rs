@@ -72,7 +72,7 @@ fn end_with(owner: u32, children: &[u32]) {
 /// The terminals run in a keeper that a host without the shared job left behind, as after the
 /// update from 0.6.1. Two workspaces have two subagents each.
 #[tokio::test]
-async fn closing_a_workspace_closes_its_subagents_and_leaves_all_other_terminals_running() {
+async fn a_workspace_closes_with_its_subagents_or_alone_and_all_other_terminals_run_on() {
     let mut h = Host::start();
     let mut made = Vec::new();
     {
@@ -156,6 +156,19 @@ async fn closing_a_workspace_closes_its_subagents_and_leaves_all_other_terminals
         assert_eq!(shell_pid(&mut c, tab).await, u64::from(*shell));
         type_line(&mut c, tab, print_mark()).await;
         expect_text(&mut c, tab, "mark-2").await;
+    }
+
+    c.request("workspace.close_alone", json!({"workspace": made[3].0}))
+        .await
+        .unwrap();
+    let s = state(&mut c).await;
+    assert!(s["tabs"][&made[3].1].is_null());
+    for ((ws, tab), shell) in made.iter().zip(&shells).skip(4) {
+        assert_eq!(shell_pid(&mut c, tab).await, u64::from(*shell));
+        let all = s["workspaces"].as_array().unwrap();
+        let own = all.iter().find(|w| w["id"] == ws.as_str()).unwrap();
+        assert!(own["parent"].is_null());
+        assert_eq!(own["opened"], true, "it stands among the tasks");
     }
 }
 
