@@ -118,11 +118,10 @@ impl Core {
         if line.is_empty() {
             return (String::new(), key);
         }
-        let reserve = self.settings.reserve;
         let star = if rows.iter().any(|r| r.main) {
-            format!("; * = main, {reserve}% reserve")
+            "; * = main, gets a task only by name"
         } else {
-            String::new()
+            ""
         };
         (
             format!("Usage limits (percent used, time until reset{star}): {line}"),

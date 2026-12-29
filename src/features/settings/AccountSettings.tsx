@@ -9,8 +9,6 @@ import { SectionLabel, SettingRow } from "../../ui/Parts";
 import { TextField } from "../../ui/TextField";
 import { InfoMark } from "../../ui/Tooltip";
 
-const RESERVES = [0, 10, 25, 50].map((n) => ({ value: n, text: `${n} %` }));
-
 const COLUMNS = "grid grid-cols-[1fr_4rem_7rem] items-center gap-3";
 
 function AccountRow({ account }: { account: Account }) {
@@ -71,7 +69,7 @@ export function AccountSettings() {
       </div>
       {host.accounts.some((a) => a.kind === "claude") && (
         <div data-main-account className="divide-y divide-line border-t border-line">
-          <SettingRow title="Main account" info="Used last: new tasks and takeovers go to the other accounts first.">
+          <SettingRow title="Main account" info="For your own sessions: tasks go to the other accounts, unless you name this one.">
             <Select
               label="Main account"
               value={host.settings.mainAccount}
@@ -79,11 +77,6 @@ export function AccountSettings() {
               onChange={(mainAccount) => call("settings.set", { mainAccount })}
             />
           </SettingRow>
-          {host.settings.mainAccount && (
-            <SettingRow title="Reserve" info="Left on the main account in the 5-hour and the weekly limit.">
-              <Select label="Reserve" value={host.settings.reserve} options={RESERVES} onChange={(reserve) => call("settings.set", { reserve })} />
-            </SettingRow>
-          )}
         </div>
       )}
     </>

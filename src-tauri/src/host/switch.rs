@@ -43,11 +43,12 @@ impl Core {
     pub(super) fn full_account(&self, id: &str, now: f64) -> Option<f64> {
         let usage = self.usage.by_account.get(id);
         let met = self.exhausted.get(id).copied().filter(|until| *until > now);
-        met.or_else(|| usage.and_then(|u| crate::limits::full_until(u, now)))
+        let used_up = usage.and_then(|u| crate::limits::full_until(u, now));
+        met.into_iter().chain(used_up).reduce(f64::max)
     }
 
     /// The id of the account somebody named, or why nothing can run there. A named account counts
-    /// as the user's own choice: neither the reserve nor "takes over" hold it back.
+    /// as the user's own choice: it may be the main one, and "takes over" does not matter.
     pub(super) fn named_account(&self, name: &str, kind: Option<&str>) -> Result<String, String> {
         let fits = |a: &&Account| kind.is_none_or(|kind| a.kind == kind);
         let named = self.account_named(name);
@@ -88,7 +89,7 @@ impl Core {
         }
     }
 
-    /// The account `tab` can go on with, by its name or, without one, the one with the most room.
+    /// The account `tab` can go on with, by its name or, without one, the one `pick` takes.
     fn way_to(&self, tab: &str, name: &str) -> Result<String, String> {
         let pane = self.bus.pane(tab).ok_or("This agent is not known yet.")?;
         if pane.kind.as_deref() == Some("opencode") {
@@ -98,9 +99,13 @@ impl Core {
         let from_name = self.settings.name_of(&from);
         let stays = |why: String| format!("{why} The agent stays on {from_name}.");
         let to = match name.trim() {
-            "" => self
-                .pick(&from, bus::now(), true)
-                .ok_or_else(|| stays("No other account has room.".into()))?,
+            "" => {
+                let (now, handed_out) = (bus::now(), self.is_handed_out(tab));
+                self.pick(&from, now, handed_out).ok_or_else(|| {
+                    let why = self.why_none(&from, handed_out, now);
+                    stays(format!("No other account has room.{why}"))
+                })?
+            }
             name if self.account_named(name).is_some_and(|a| a.id == from) => {
                 return Err(format!("The agent already runs on {from_name}."));
             }

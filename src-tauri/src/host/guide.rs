@@ -407,15 +407,26 @@ impl Core {
         view
     }
 
+    /// Names no main account, as an agent would then ask for it by that name.
+    fn accounts_for_agents(&self) -> Vec<Here> {
+        let mut here = self.accounts_for_guide();
+        let main = &self.settings.main_account;
+        if self.is_kept_free(main) {
+            let name = self.settings.name_of(main);
+            here.retain(|a| a.kind != "claude" || a.name != name);
+        }
+        here
+    }
+
     pub(super) fn guide_brief(&self) -> String {
-        let here = self.accounts_for_guide();
+        let here = self.accounts_for_agents();
         self.guide
             .now
             .brief(&self.settings.own_models, &here, today())
     }
 
     pub(super) fn guide_tell(&self, about: &str) -> Result<String, String> {
-        let here = self.accounts_for_guide();
+        let here = self.accounts_for_agents();
         self.guide
             .now
             .tell(about, &self.settings.own_models, &here, today())

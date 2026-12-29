@@ -239,7 +239,7 @@ export interface State {
   /** The agent CLIs installed on this computer. */
   clis?: Cli[];
   remote: { enabled: boolean; address: string | null; error: string | null };
-  settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; leanMcp: boolean; sharedMcp: string[]; mainAccount: string; reserve: number; cpuLimit: number | null; cpuAll: number; checkWatch: boolean };
+  settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; leanMcp: boolean; sharedMcp: string[]; mainAccount: string; cpuLimit: number | null; cpuAll: number; checkWatch: boolean };
   calls?: HeldCall[];
   /** The terminals do not answer; they may still run. */
   stuck?: boolean;

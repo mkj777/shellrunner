@@ -746,6 +746,7 @@ impl Core {
             return;
         }
         let draft = term.unsent(no_hooks);
+        let handed_out = self.is_handed_out(tab);
         let target = ev["target"].as_str().unwrap_or("").trim().to_lowercase();
         let named = (!limit && !target.is_empty()).then(|| {
             let account = self.account_named(&target);
@@ -761,16 +762,20 @@ impl Core {
                 let text = format!("There is no account \"{target}\".");
                 return self.notify(Some(tab), "Handover failed", &text);
             }
-            None => self.pick(&from, now, true),
+            None => self.pick(&from, now, handed_out),
         };
         let Some(to) = to else {
+            let why = self.why_none(&from, handed_out, now);
             let (title, body) = if limit {
                 (
                     "No account left",
-                    format!("{from_name} reached its limit and no other account that may take over has room."),
+                    format!("{from_name} reached its limit and no other account that may take over has room.{why}"),
                 )
             } else {
-                ("Handover failed", "No other account has room.".to_string())
+                (
+                    "Handover failed",
+                    format!("No other account has room.{why}"),
+                )
             };
             return self.notify(Some(tab), title, &body);
         };
@@ -807,49 +812,117 @@ impl Core {
         }
     }
 
-    /// The Claude account of that name, or the one with the most room.
+    /// The Claude account of that name, or the work account whose week ends first.
     pub(super) fn account_for(&self, name: &str) -> Result<String, String> {
-        let mut claude = self.visible_accounts().filter(|a| a.kind == "claude");
         if !name.is_empty() {
             return self
                 .named_account(name, Some("claude"))
                 .map_err(|e| format!("{e} Nothing was started."));
         }
-        let picked = self.pick("", bus::now(), true);
-        let others: Vec<String> = self
-            .visible_accounts()
-            .filter(|a| a.kind == "claude" && a.id != self.settings.main_account)
-            .map(|a| a.id.clone())
-            .collect();
-        Ok(picked
-            .filter(|id| claude.any(|a| &a.id == id))
-            .unwrap_or_else(|| {
-                let default = self.default_account();
-                match others.first() {
-                    Some(other) if default == self.settings.main_account => other.clone(),
-                    _ => default,
-                }
-            }))
-    }
-
-    /// Whether the main account is above its reserve in both windows; other accounts always are.
-    pub(super) fn above_reserve(&self, id: &str, now: f64) -> bool {
-        if id != self.settings.main_account {
-            return true;
+        let now = bus::now();
+        let free = self
+            .work_accounts("claude")
+            .filter(|a| self.has_room(a, now));
+        if let Some(first) = free.min_by(|a, b| self.before(&a.id, &b.id, now)) {
+            return Ok(first.id.clone());
         }
-        let Some(usage) = self.usage.by_account.get(id).map(|u| u.as_of(now)) else {
-            return true;
-        };
-        let left = f64::from(100 - self.settings.reserve.min(100));
-        let windows = [usage.five_hour, usage.seven_day];
-        windows
-            .iter()
-            .flatten()
-            .filter_map(|w| w.utilization)
-            .all(|used| used < left)
+        if !self.is_kept_free(&self.settings.main_account) {
+            return Ok(self.default_account());
+        }
+        let work = self.work_accounts("claude").map(|a| a.id.as_str());
+        Err(format!(
+            "Every work account is at its usage limit.{}{} Nothing was started.",
+            self.next_room(work, now),
+            self.main_stays_free()
+        ))
     }
 
-    /// Which of two accounts of one provider is taken first: the main one last, else by its room.
+    /// Whether an account gets no agent that was handed out unless somebody names it: the main
+    /// one, if there is another Claude account to work on.
+    pub(super) fn is_kept_free(&self, id: &str) -> bool {
+        let main = &self.settings.main_account;
+        let mut others = self.visible_accounts().filter(|a| a.id != *main);
+        !main.is_empty() && id == main && others.any(|a| a.kind == "claude")
+    }
+
+    /// The accounts of a provider that handed-out agents may run on without being named.
+    pub(super) fn work_accounts<'a>(
+        &'a self,
+        kind: &'a str,
+    ) -> impl Iterator<Item = &'a crate::accounts::Account> {
+        self.visible_accounts()
+            .filter(move |a| a.kind == kind && !self.is_kept_free(&a.id))
+    }
+
+    fn main_stays_free(&self) -> String {
+        let main = self.settings.name_of(&self.settings.main_account);
+        format!(" {main} is the main account and gets a task only by its name.")
+    }
+
+    /// Which of these accounts has room again first, and when.
+    fn next_room<'a>(&self, ids: impl Iterator<Item = &'a str>, now: f64) -> String {
+        ids.filter_map(|id| Some((id, self.full_account(id, now)?)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map_or(String::new(), |(id, until)| {
+                format!(
+                    " {} has room again in {}.",
+                    self.settings.name_of(id),
+                    super::brief::say((until - now).max(0.0) as u64)
+                )
+            })
+    }
+
+    /// When an agent that found no other account can go on, and why the main one is none.
+    pub(super) fn why_none(&self, from: &str, handed_out: bool, now: f64) -> String {
+        let kept = |id: &str| handed_out && self.is_kept_free(id);
+        let may = |id: &str| id == from || self.settings.takes_over(id) && !kept(id);
+        let ids = self.visible_accounts().map(|a| a.id.as_str());
+        let mut why = self.next_room(ids.filter(|id| may(id)), now);
+        let main = &self.settings.main_account;
+        if from != main && kept(main) {
+            why.push_str(&self.main_stays_free());
+        }
+        why
+    }
+
+    /// Why an account was taken for a task that named none, to follow its name in a sentence.
+    pub(super) fn why_picked(&self, id: &str, now: f64) -> String {
+        let kind = bus::kind_of(id);
+        let what = match self.is_kept_free(&self.settings.main_account) && kind == "claude" {
+            true => "work account".to_string(),
+            false => format!("{} account", agent_name(kind)),
+        };
+        let mut free: Vec<_> = self
+            .work_accounts(kind)
+            .filter(|a| self.has_room(a, now))
+            .collect();
+        free.sort_by(|a, b| self.before(&a.id, &b.id, now));
+        let week = self.week_ends(id, now).filter(|_| self.has_main());
+        match (free.as_slice(), week) {
+            _ if self.work_accounts(kind).count() < 2 => format!("the only {what}"),
+            ([], _) => "as none has room".into(),
+            ([_], _) => format!("the only {what} with room"),
+            ([first, ..], _) if first.id != id => format!("the first {what} that can run it"),
+            (_, Some(end)) => format!(
+                "the {what} whose week ends first, in {}",
+                super::brief::say((end - now).max(0.0) as u64)
+            ),
+            _ => format!("the {what} with the most room"),
+        }
+    }
+
+    fn has_main(&self) -> bool {
+        !self.settings.main_account.is_empty()
+    }
+
+    fn week_ends(&self, id: &str, now: f64) -> Option<f64> {
+        let week = self.usage.by_account.get(id)?.as_of(now).seven_day?;
+        Some(now + week.resets_in(now)? as f64)
+    }
+
+    /// Which of two accounts of one provider is taken first: the main one last, else the one whose
+    /// week ends first, as what is left of it is lost then. Without a main account, and where the
+    /// weeks do not tell, the one with the most room in its 5-hour limit.
     pub(super) fn before(&self, a: &str, b: &str, now: f64) -> std::cmp::Ordering {
         let main = |id: &str| id == self.settings.main_account;
         let used = |id: &str| {
@@ -857,15 +930,23 @@ impl Core {
             let window = usage.and_then(|u| u.as_of(now).five_hour);
             window.and_then(|w| w.utilization).unwrap_or(50.0)
         };
-        main(a).cmp(&main(b)).then(used(a).total_cmp(&used(b)))
+        let ends = |id: &str| {
+            let end = self.week_ends(id, now).filter(|_| self.has_main());
+            end.unwrap_or(f64::INFINITY)
+        };
+        main(a)
+            .cmp(&main(b))
+            .then(ends(a).total_cmp(&ends(b)))
+            .then(used(a).total_cmp(&used(b)))
     }
 
-    /// The allowed account with the most room: other Claude accounts, then the main one while it
-    /// keeps its reserve, then Codex and last Antigravity where they may take over.
-    pub(super) fn pick(&self, from: &str, now: f64, others: bool) -> Option<String> {
+    /// The account a running agent goes on with, among those that may take over: another Claude
+    /// account, the main one last and never for an agent that was handed out, then Codex and
+    /// last Antigravity.
+    pub(super) fn pick(&self, from: &str, now: f64, handed_out: bool) -> Option<String> {
         self.visible_accounts()
             .filter(|a| a.id != from && self.settings.takes_over(&a.id))
-            .filter(|a| others || a.kind == "claude")
+            .filter(|a| !(handed_out && self.is_kept_free(&a.id)))
             .filter(|a| self.has_room(a, now))
             .min_by(|a, b| {
                 let turn = |kind: &str| ["claude", "codex"].iter().position(|k| *k == kind);
@@ -875,6 +956,16 @@ impl Core {
                     .then(self.before(&a.id, &b.id, now))
             })
             .map(|a| a.id.clone())
+    }
+
+    /// Whether another agent, the desktop app or a task started the agent of a terminal.
+    pub(super) fn is_handed_out(&self, tab: &str) -> bool {
+        let opened = self.layout.tabs.get(tab);
+        opened.is_some_and(|t| t.started_by.is_some())
+            || self
+                .bus
+                .pane(tab)
+                .is_some_and(|p| super::providers::was_handed_out(&p))
     }
 
     fn end_handover(&mut self, tab: &str, error: Option<&str>) {

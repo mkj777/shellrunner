@@ -18,6 +18,8 @@ mod group;
 mod guide;
 mod handoff;
 mod inbox;
+#[cfg(test)]
+mod order_flow;
 mod others;
 mod own_work;
 mod peers;

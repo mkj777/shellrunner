@@ -71,39 +71,35 @@ async fn new_tasks_go_to_the_other_accounts_before_the_main_one() {
 }
 
 #[tokio::test]
-async fn the_main_account_is_used_once_the_others_are_full_but_keeps_its_reserve() {
+async fn full_work_accounts_start_nothing_on_the_main_one_unless_it_is_named() {
     let mut h = two_accounts();
     usage(&h, ".claude", 10, 10);
-    usage(&h, ".claude2", 100, 40);
+    usage(&h, ".claude2", 0, 100);
     h.run();
     let mut c = h.connect().await;
     let tab = start(&h, &mut c).await;
     until(&mut c, "limits", |s| {
-        s["usage"][".claude2"]["fiveHour"]["utilization"] == 100.0
+        s["usage"][".claude2"]["sevenDay"]["utilization"] == 100.0
     })
     .await;
-    assert!(
-        new_task_account(&h, &tab).await.ends_with(".claude"),
-        "main has room"
-    );
+    let before = h.claude_calls().len();
+    let mut args = json!({"task": "x", "folder": h.work()});
+    let out = h.tool(&tab, "start_agent", args.clone());
+    for part in [
+        "Every work account is at its usage limit",
+        "Claude 2 has room again in 1 day",
+        "Claude 1 is the main account",
+        "Nothing was started",
+    ] {
+        assert!(out.contains(part), "{part} is missing in {out}");
+    }
+    assert_eq!(h.claude_calls().len(), before);
 
-    usage(&h, ".claude", 80, 10);
-    until(&mut c, "limits", |s| {
-        s["usage"][".claude"]["fiveHour"]["utilization"] == 80.0
-    })
-    .await;
-    assert!(
-        new_task_account(&h, &tab).await.ends_with(".claude2"),
-        "at 80% the main account's 25% reserve is touched"
-    );
-
-    c.request("settings.set", json!({"reserve": 10}))
-        .await
-        .unwrap();
-    assert!(
-        new_task_account(&h, &tab).await.ends_with(".claude"),
-        "with a 10% reserve 80% is fine"
-    );
+    args["account"] = json!("Claude 1");
+    let out = h.tool(&tab, "start_agent", args);
+    assert!(out.contains("\"id\""), "{out}");
+    let call = new_start(&h, before).await;
+    assert!(call["config"].as_str().unwrap().ends_with(".claude"));
 }
 
 #[tokio::test]
@@ -115,15 +111,11 @@ async fn the_settings_reject_an_unknown_main_account_and_keep_the_choice() {
         .request("settings.set", json!({"mainAccount": ".nobody"}))
         .await
         .is_err());
-    c.request(
-        "settings.set",
-        json!({"mainAccount": ".claude2", "reserve": 40}),
-    )
-    .await
-    .unwrap();
+    c.request("settings.set", json!({"mainAccount": ".claude2"}))
+        .await
+        .unwrap();
     let s: Value = c.request("state", json!({})).await.unwrap();
     assert_eq!(s["settings"]["mainAccount"], ".claude2");
-    assert_eq!(s["settings"]["reserve"], 40);
 }
 
 async fn last_start_args(h: &Host, before: usize) -> Vec<String> {

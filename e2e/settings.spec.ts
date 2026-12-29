@@ -35,19 +35,16 @@ test("accounts can be renamed, hidden and added", async () => {
   await app.expectScreen(await app.focused(), "FAKE CLAUDE");
 });
 
-test("a main account can be chosen and keeps a reserve", async () => {
+test("a main account can be chosen", async () => {
   await page().getByRole("button", { name: "Settings" }).click();
   await settingsTab("Accounts & agents");
-  await expect(dialog().getByRole("combobox", { name: "Reserve" })).toHaveCount(0);
-  await dialog().getByRole("combobox", { name: "Main account" }).click();
+  const main = dialog().getByRole("combobox", { name: "Main account" });
+  await main.click();
   await page().getByRole("option", { name: "Claude 1" }).click();
-  await expect(dialog().getByRole("combobox", { name: "Reserve" })).toContainText("25 %");
-  await dialog().getByRole("combobox", { name: "Reserve" }).click();
-  await page().getByRole("option", { name: "10 %" }).click();
-  await expect(dialog().getByRole("combobox", { name: "Reserve" })).toContainText("10 %");
-  await dialog().getByRole("combobox", { name: "Main account" }).click();
+  await expect(main).toContainText("Claude 1");
+  await main.click();
   await page().getByRole("option", { name: "None" }).click();
-  await expect(dialog().getByRole("combobox", { name: "Reserve" })).toHaveCount(0);
+  await expect(main).toContainText("None");
   await page().keyboard.press("Escape");
 });
 

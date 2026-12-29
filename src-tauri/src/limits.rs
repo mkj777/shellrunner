@@ -4,6 +4,8 @@ const DEMAND: f64 = 60.0;
 const PAUSE: f64 = 600.0;
 const WEEK: f64 = 7.0 * 86_400.0;
 const MIN_ELAPSED: f64 = 6.0 * 3600.0;
+/// Percent a weekly limit falls at least when it begins anew; less is rounding.
+const FELL: f64 = 2.0;
 /// Milliseconds by which another computer's values must be newer to replace the ones here: more
 /// than a message takes, so the same values never come back as newer ones.
 const NEWER: f64 = 2000.0;
@@ -38,6 +40,9 @@ pub struct Usage {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan_changed_at: Option<f64>,
     pub fetched_at: Option<f64>,
+    /// When the weekly limit began anew in the middle of its week, in milliseconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub week_began: Option<f64>,
     pub error: Option<String>,
     pub loading: bool,
     /// The login the values were fetched with, if that is certain.
@@ -85,6 +90,7 @@ impl Usage {
         usage.owner = None;
         usage.from_other = false;
         usage.plan_changed_at = None;
+        usage.week_began = None;
         for window in [
             &mut usage.five_hour,
             &mut usage.seven_day,
@@ -125,7 +131,10 @@ impl Usage {
             return false;
         }
         self.five_hour = reading.five_hour.clone();
-        self.seven_day = reading.seven_day.clone();
+        if !same {
+            (self.seven_day, self.week_began) = (None, None);
+        }
+        self.set_week(reading.seven_day.clone());
         self.monthly = reading.monthly.clone();
         let changed_at = reading
             .plan_changed_at
@@ -137,6 +146,19 @@ impl Usage {
         self.from_other = true;
         self.error = None;
         true
+    }
+
+    /// Takes new values of the weekly limit, before `fetched_at` is set to their time. If much
+    /// less is used though the next reset is the same, the limit began anew since the last ones.
+    pub fn set_week(&mut self, week: Option<Window>) {
+        let of = |w: &Option<Window>| w.as_ref().and_then(|w| Some((w.utilization?, w.reset()?)));
+        if let (Some((had, reset)), Some((used, next))) = (of(&self.seven_day), of(&week)) {
+            let same_week = (reset - next).abs() < 3600.0;
+            if same_week && had - used > FELL && used < had / 2.0 {
+                self.week_began = self.fetched_at;
+            }
+        }
+        self.seven_day = week;
     }
 
     pub fn set_plan(&mut self, plan: Option<String>, at: f64, changed_at: Option<f64>) {
@@ -234,10 +256,11 @@ pub fn unix_time(iso: &str) -> Option<f64> {
 /// Until when an account is used up, if it is.
 pub fn full_until(usage: &Usage, now: f64) -> Option<f64> {
     let usage = usage.as_of(now);
-    let window = usage
+    usage
         .windows()
-        .find(|w| w.utilization.unwrap_or(0.0) >= 100.0)?;
-    Some(window.reset().unwrap_or(now + 1800.0))
+        .filter(|w| w.utilization.unwrap_or(0.0) >= 100.0)
+        .map(|w| w.reset().unwrap_or(now + 1800.0))
+        .reduce(f64::max)
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -264,7 +287,8 @@ pub fn forecast<'a>(accounts: impl Iterator<Item = &'a Usage>, now: f64) -> Opti
             remaining += 100.0;
             continue;
         }
-        let elapsed = f64::max(MIN_ELAPSED, now - (reset - WEEK));
+        let began = usage.week_began.map_or(0.0, |ms| ms / 1000.0);
+        let elapsed = f64::max(MIN_ELAPSED, now - f64::max(reset - WEEK, began));
         remaining += f64::max(0.0, 100.0 - used);
         rate += used / elapsed;
         first_reset = first_reset.min(reset);
@@ -378,6 +402,44 @@ mod tests {
             ..u.clone()
         };
         assert!(unknown.reading("a").is_none());
+    }
+
+    #[test]
+    fn a_week_that_began_anew_in_its_middle_is_forecast_from_there() {
+        let reset = "2026-01-08T00:00:00Z";
+        let at = |iso: &str| unix_time(iso).unwrap() * 1000.0;
+        let mut u = Usage {
+            fetched_at: Some(at("2026-01-05T00:00:00Z")),
+            ..week(80.0, reset)
+        };
+        u.set_week(week(79.0, reset).seven_day);
+        assert_eq!(u.week_began, None, "rounding");
+        u.set_week(week(1.0, "2026-01-08T00:00:01Z").seven_day);
+        assert_eq!(u.week_began, u.fetched_at);
+        u.fetched_at = Some(at("2026-01-06T00:00:00Z"));
+        u.set_week(week(50.0, reset).seven_day);
+        let now = unix_time("2026-01-06T00:00:00Z").unwrap();
+        let said = |u: &Usage| forecast([u].into_iter(), now).unwrap();
+        assert_eq!(said(&u).at, Some(now + 86_400.0), "half of it in one day");
+        assert_eq!(said(&week(50.0, reset)).level, "green");
+        assert_eq!(u.as_of(now).week_began, None, "never shown");
+        u.set_week(week(3.0, "2026-01-15T00:00:00Z").seven_day);
+        let next = unix_time("2026-01-10T00:00:00Z").unwrap();
+        assert_eq!(
+            forecast([&u].into_iter(), next),
+            forecast([&week(3.0, "2026-01-15T00:00:00Z")].into_iter(), next),
+            "the next week counts from its start"
+        );
+    }
+
+    #[test]
+    fn an_account_is_full_until_its_last_full_limit_resets() {
+        let now = unix_time("2026-01-04T00:00:00Z").unwrap();
+        let mut u = week(100.0, "2026-01-08T00:00:00Z");
+        u.five_hour = week(100.0, "2026-01-04T03:00:00Z").seven_day;
+        assert_eq!(full_until(&u, now), unix_time("2026-01-08T00:00:00Z"));
+        u.seven_day = week(20.0, "2026-01-08T00:00:00Z").seven_day;
+        assert_eq!(full_until(&u, now), unix_time("2026-01-04T03:00:00Z"));
     }
 
     #[test]
