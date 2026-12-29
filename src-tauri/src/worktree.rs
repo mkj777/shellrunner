@@ -465,6 +465,13 @@ pub fn pushed(folder: &str, branch: &str) -> Result<(), String> {
     }
 }
 
+/// Whether nothing was changed in `folder` since its worktree was made at `base`.
+pub fn untouched(folder: &str, base: &str) -> bool {
+    let git = Git { folder };
+    let clean = git.ask(&["status", "--porcelain"]);
+    clean.is_some_and(|c| c.is_empty()) && git.commit("HEAD").is_some_and(|head| head == base)
+}
+
 /// Adds a worktree on a branch that `origin` has, at its newest commit, and lets it track it, so
 /// that a plain push goes there. A local branch of that name is moved only if `origin` has all
 /// of it. Waits for `origin`.

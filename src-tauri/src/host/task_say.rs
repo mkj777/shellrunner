@@ -59,6 +59,7 @@ fn brief(t: &Task, account: Option<String>, now: f64) -> Value {
         "model": super::providers::worker(&t.provider, &t.model), "account": account,
         "question": t.question, "result": t.result,
         "link": t.pull_request.as_ref().and_then(|pr| pr["url"].as_str()), "note": t.note,
+        "repository": t.project, "issues": t.issues, "waits": t.waits_for_merge(),
         "follows": t.follows, "started": t.agent.is_some(), "changed": t.changed,
         "minutes": ((now - t.at) / 60.0).max(0.0) as u64, "heard": t.told})
 }
@@ -189,6 +190,11 @@ fn whole(t: &Value) -> String {
         &word(&t["result"]["verified"]),
     );
     add("It follows ", &word(&t["follows"]));
+    let issues = t["issues"].as_array().into_iter().flatten();
+    let issues: Vec<String> = issues.map(Value::to_string).collect();
+    if !issues.is_empty() {
+        add("", &format!("Issues it solves: {}", issues.join(", ")));
+    }
     add("", &word(&t["note"]));
     if let Some(link) = t["link"].as_str() {
         said.push_str(&format!(" The pull request is {link}"));

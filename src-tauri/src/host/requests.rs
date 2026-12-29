@@ -27,7 +27,7 @@ const TYPING: [&str; 2] = ["term.input", "term.send"];
 const USER: [&str; 4] = ["calls.decide", "group.invite", "group.join", "models.own"];
 
 /// What a paired phone may do.
-const REMOTE: [&str; 42] = [
+const REMOTE: [&str; 43] = [
     "hello",
     "state",
     "term.attach",
@@ -67,6 +67,7 @@ const REMOTE: [&str; 42] = [
     "peer.tasks",
     "peer.task",
     "peer.task_with_provider",
+    "peer.task_with_issues",
     "peer.helper",
     "peer.helper_result",
     "calls.decide",
@@ -191,7 +192,13 @@ impl Core {
         {
             return self.start_for_peer(client, message);
         }
-        if remote && greeted && matches!(method.as_str(), "peer.task" | "peer.task_with_provider") {
+        if remote
+            && greeted
+            && matches!(
+                method.as_str(),
+                "peer.task" | "peer.task_with_provider" | "peer.task_with_issues"
+            )
+        {
             return self.task_for_peer(client, message);
         }
         if remote && greeted && method == "peer.helper" {

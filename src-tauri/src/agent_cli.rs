@@ -481,13 +481,14 @@ fn task_tools() -> Value {
     json!([
         {
             "name": "start_task",
-            "description": "Hands out a task for the user: shellrunner starts one agent for it, in a new worktree of the project unless worktree is false, with the model, effort and account you pass, and keeps it in the task list. Its agent works up to the pull request; the user merges. First clear up what should come out, in which project and how to see that it works, and say the task back to the user in one sentence. Answers with one sentence to read out.",
+            "description": "Hands out a task for the user: shellrunner starts one agent for it, in a new worktree of the project unless worktree is false, with the model, effort and account you pass, and keeps it in the task list. Its agent works up to the pull request; the user merges, unless its issues carry the label autopilot. First clear up what should come out, in which project and how to see that it works, and say the task back to the user in one sentence. Answers with one sentence to read out.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "title": {"type": "string", "description": "A short name as the user would say it, best at most 40 characters"},
                     "task": {"type": "string", "description": "Everything the agent needs: what should come out and how to see that it works. It does not see this conversation."},
                     "project": {"type": "string", "description": "Name of the project, or its folder"},
+                    "issues": {"type": "array", "items": {"type": "integer"}, "description": "Numbers of the GitHub issues of the project that the task solves, several only if one pull request closes them all. Its agent reads them itself. If all carry the label autopilot, it brings its pull request to the merge without the user, else it leaves a draft. An issue that has a task already is refused, with the name of that task"},
                     "computer": {"type": "string", "description": "Name of another computer of the user that should run the task, for example the Mac for macOS or iOS work; this computer by default. The task is handed to that computer and shows in the same list."},
                     "follows": {"type": "string", "description": "Title of an earlier task this one continues. Its agent is given that task's result, decisions and pull request, not its conversation."},
                     "skills": {"type": "array", "items": {"type": "string"}, "description": "Names of skills in a skills folder that the task needs, e.g. tdd; the agent has only these. Letters, digits, dots, dashes and underscores. Only for claude."},
@@ -565,7 +566,7 @@ fn task_tools() -> Value {
         },
         {
             "name": "finish_task",
-            "description": "Hands in your task with your result for the task list. If you changed anything, first push your branch and open its pull request; the user reviews and merges it. End your turn right after.",
+            "description": "Hands in your task with your result for the task list. If you changed anything, first push your branch and open its pull request the way your task says. End your turn right after.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -584,7 +585,8 @@ fn task_tools() -> Value {
                 "type": "object",
                 "properties": {
                     "question": {"type": "string"},
-                    "options": {"type": "array", "items": {"type": "string"}, "maxItems": 3, "description": "Up to three answers to choose from"}
+                    "options": {"type": "array", "items": {"type": "string"}, "maxItems": 3, "description": "Up to three answers to choose from"},
+                    "comment": {"type": "string", "description": "Only for a task with issues, needed there: link of the comment in the issue with this question"}
                 },
                 "required": ["question"]
             }
@@ -1192,7 +1194,8 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
         "ask_user" => {
             let answer = ask_host(
                 "tasks.ask",
-                json!({"pane": me, "question": args["question"], "options": args["options"]}),
+                json!({"pane": me, "question": args["question"], "options": args["options"],
+                    "comment": args["comment"]}),
             )?;
             Ok(answer.as_str().unwrap_or("").to_string())
         }
@@ -1298,6 +1301,7 @@ pub(crate) fn describe(
         "for_seconds": a.since.map(|t| (now() - t).max(0.0) as u64),
         "last_prompt": a.last_prompt,
         "started_by": a.started_by,
+        "issues": a.issues,
         "profile": a.profile.as_ref().filter(|_| own),
         "model": a.model.as_ref().filter(|_| own),
         "effort": a.effort.as_ref().filter(|_| own),

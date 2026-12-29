@@ -23,9 +23,14 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
 const GH: &str = r#"@echo off
 cd /d "%~dp0"
 if "%~1"=="pr" if "%~2"=="list" goto single
+if "%~1"=="issue" goto issue
 if "%~1"=="api" if "%~2"=="graphql" goto together
 echo []
 exit /b 0
+:issue
+if exist issue-%~3.json (type issue-%~3.json & exit /b 0)
+echo GraphQL: Could not resolve to an issue 1>&2
+exit /b 1
 :single
 echo asked>>asked.log
 goto list
@@ -59,6 +64,15 @@ pub fn replace_gh(h: &Host, script: &str) {
     let written = h.bin().join("gh-next.cmd");
     std::fs::write(&written, script).unwrap();
     std::fs::rename(written, h.bin().join("gh-now.cmd")).unwrap();
+}
+
+/// Puts an issue of `o/app` where the stand-in for gh finds it.
+pub fn issue(h: &Host, number: u64, state: &str, labels: &[&str]) {
+    let labels: Vec<Value> = labels.iter().map(|l| json!({ "name": l })).collect();
+    let url = format!("https://github.com/o/app/issues/{number}");
+    let said = json!({"state": state, "url": url, "labels": labels});
+    let file = h.bin().join(format!("issue-{number}.json"));
+    std::fs::write(file, said.to_string()).unwrap();
 }
 
 /// A repository of `o/app` the accounts trust, whose remote is a folder here, and the stand-in for gh.

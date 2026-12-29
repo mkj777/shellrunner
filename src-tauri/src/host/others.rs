@@ -875,6 +875,11 @@ impl Core {
         }
         pane.model = Some(model.clone()).filter(|m| !m.is_empty());
         pane.effort = Some(effort.clone()).filter(|e| !e.is_empty());
+        pane.issues = task
+            .as_ref()
+            .and_then(|id| self.task_mut(id))
+            .map(|t| t.issues.clone())
+            .unwrap_or_default();
         pane.task = task;
         pane.helper = helper;
         pane.started_by = Some(from.clone());

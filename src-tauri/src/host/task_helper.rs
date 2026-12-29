@@ -213,7 +213,7 @@ impl Core {
             Ok(method) => method,
             Err(e) => return self.answer(client, request, Err(e)),
         };
-        let asked = json!({"provider": args["provider"]});
+        let asked = json!({"provider": args["provider"], "issues": args["issues"]});
         let answer = link.request(method, json!({"args": args, "from": asker.from, "by": by}));
         let (tx, name) = (self.tx.clone(), self.member_name(&peer));
         self.runtime.spawn(async move {
