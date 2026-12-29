@@ -74,7 +74,7 @@ pub(super) fn agent_name(kind: &str) -> &'static str {
 
 /// The account folder name of a `CLAUDE_CONFIG_DIR` value.
 pub(super) fn account_of(dir: Option<&str>) -> String {
-    dir.and_then(|d| d.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next())
+    dir.map(bus::account_id)
         .filter(|n| !n.is_empty())
         .unwrap_or(".claude")
         .to_string()
@@ -675,9 +675,6 @@ impl Core {
 
     /// How a message names its sender to the user and the receiving agent.
     pub(super) fn sender_name(&self, from: &str, account: &str, from_name: Option<&str>) -> String {
-        if from == "codex" {
-            return "Codex".to_string();
-        }
         match self
             .workspace_name_of(from)
             .or_else(|| from_name.map(str::to_owned))
@@ -1140,11 +1137,11 @@ impl Core {
 
     /// Resumes the session on the other account in the same shell.
     fn launch(&mut self, tab: &str, mut pane: PaneState, now: f64) {
-        let Some((to, limit, quiet)) = self
+        let Some((from, to, limit, quiet)) = self
             .terms
             .get(tab)
             .and_then(|t| t.handover.as_ref())
-            .map(|h| (h.to.clone(), h.limit, h.quiet))
+            .map(|h| (h.from.clone(), h.to.clone(), h.limit, h.quiet))
         else {
             return;
         };
@@ -1154,11 +1151,12 @@ impl Core {
         let kind = pane.kind.clone().unwrap_or_else(|| "claude".into());
         let no_hooks = bus::no_hooks(Some(&kind));
         let to_kind = bus::kind_of(&to);
+        let from_name = self.settings.name_of(&from);
         let to_name = self.settings.name_of(&to);
         let reason = if limit {
-            "the previous account reached its usage limit"
+            format!("{from_name} reached its usage limit")
         } else {
-            "the previous agent handed it over"
+            format!("the previous agent handed it over from {from_name}")
         };
         crate::choices::read_on(&mut pane);
         if !no_hooks && to_kind == "claude" && pane.chosen_for.is_none() {
@@ -1173,7 +1171,7 @@ impl Core {
                 "claude" => "Claude Code",
                 other => agent_name(other),
             };
-            told = super::takeover::prompt(&pane, source, reason);
+            told = super::takeover::prompt(&pane, source, &reason);
             let missed = self.terms.get_mut(tab).map(|t| t.input.undelivered());
             for line in missed.into_iter().flatten() {
                 told.push_str(&format!(" Not delivered before: «{line}»"));

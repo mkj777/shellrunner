@@ -139,6 +139,10 @@ fn a_new_conversation_takes_the_place_of_the_old_one() {
 #[test]
 fn a_full_one_goes_on_with_a_free_claude() {
     let mut s = stage(&[".claude", ".claude2", ID]);
+    s.core
+        .settings
+        .account_names
+        .insert(ID.into(), "Google work".into());
     s.uses(".claude", 100.0);
     s.uses(".claude2", 10.0);
     full(&mut s);
@@ -153,7 +157,7 @@ fn a_full_one_goes_on_with_a_free_claude() {
     assert!(!typed.contains("--resume"));
     for part in [
         "You take over a task from an Antigravity agent",
-        "the previous account reached its usage limit",
+        "Google work reached its usage limit",
         "Translate the menu",
         "the footer is open",
         "transcript.jsonl",
