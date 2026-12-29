@@ -90,7 +90,7 @@ export function GeneralSettings({ status }: { status: SettingsStatus }) {
         <SettingRow title="Notifications" info="When a terminal is done or asks.">
           <Switch label="Notifications" checked={preferences.notifications} onChange={(notifications) => setPreferences({ notifications })} />
         </SettingRow>
-        <SettingRow title="Fix failed checks" info="Tells the agent when a ready pull request has a red check or a conflict.">
+        <SettingRow title="Fix failed checks" info="Tells the agent when its pull request has a red check, or a conflict once it is ready.">
           <Switch label="Fix failed checks" checked={checkWatch} onChange={(on) => set({ checkWatch: on })} />
         </SettingRow>
         <SettingRow title="Version" value={update.status ?? update.current}>

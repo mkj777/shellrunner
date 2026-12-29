@@ -713,6 +713,7 @@ mod tests {
             draft: over.is_none(),
             over: over.map(Into::into),
             checks: None,
+            cancelled: Vec::new(),
         })
     }
 
@@ -721,6 +722,7 @@ mod tests {
             pr: json!({"number": 7, "url": "u"}),
             draft: true,
             checks: None,
+            cancelled: Vec::new(),
         }
     }
 
@@ -769,6 +771,7 @@ mod tests {
             pr: json!({"number": 7, "url": "u"}),
             draft: false,
             checks: None,
+            cancelled: Vec::new(),
         };
         for stand in [ready, over(false)] {
             stage.answer(&stand);

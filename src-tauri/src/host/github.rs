@@ -141,7 +141,7 @@ pub(super) struct Quota {
 const NEWEST: &str = "orderBy:{field:CREATED_AT,direction:DESC}";
 /// The checks of the newest commit, and the workflows that run for it: a job that waits for another
 /// has no check yet, but its workflow is not done.
-const CHECKS: &str = "fragment c on PullRequest{mergeable baseRefName commits(last:1){nodes{commit{oid checkSuites(first:20){nodes{status conclusion workflowRun{workflow{name}}}} statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name status conclusion startedAt completedAt detailsUrl checkSuite{workflowRun{workflow{name}}}} ...on StatusContext{context state createdAt targetUrl}}}}}}}}";
+const CHECKS: &str = "fragment c on PullRequest{mergeable baseRefName commits(last:1){nodes{commit{oid checkSuites(first:20){nodes{databaseId createdAt status conclusion workflowRun{event workflow{name}}}} statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name status conclusion startedAt completedAt detailsUrl checkSuite{databaseId workflowRun{workflow{name}}}} ...on StatusContext{context state createdAt targetUrl}}}}}}}}";
 /// The workflows of the commits before the newest one too: a review or fixer of one of them may
 /// still be at work. Asked only of pull requests with something to fix, as it costs more.
 const EARLIER: &str = "fragment e on PullRequest{earlier:commits(last:5){nodes{commit{oid checkSuites(first:20){nodes{status workflowRun{workflow{name}}}}}}}}";
@@ -247,6 +247,8 @@ fn with_checks(mut list: Vec<Value>, open: &Value) -> Vec<Value> {
 
 /// The latest run of each check of the newest commit, and the workflows that still run for it.
 struct Evaluated {
+    /// The checks that were cancelled and have no other result.
+    cancelled: BTreeSet<String>,
     latest: BTreeMap<(String, String), Latest>,
     open: BTreeSet<String>,
     unstarted: BTreeSet<String>,
@@ -256,8 +258,6 @@ struct Latest {
     at: String,
     now: Checked,
     link: String,
-    /// It was cancelled, which is nothing to fix.
-    cancelled: bool,
     /// It failed within `EARLY`.
     early: bool,
 }
@@ -282,13 +282,96 @@ fn open_workflows(commit: &Value) -> impl Iterator<Item = String> + '_ {
         .filter_map(workflow_of)
 }
 
+fn is_result(check: &Value) -> bool {
+    check["status"] == "COMPLETED"
+        && !matches!(
+            check["conclusion"].as_str(),
+            Some("SKIPPED" | "NEUTRAL" | "CANCELLED")
+        )
+}
+
+/// The name of a job without its matrix: one cancelled before it started is called
+/// `rust (${{ matrix.os }})`, or just `rust`, and not `rust (macos-latest)`.
+fn job(check: &Value) -> &str {
+    let name = check["name"].as_str().unwrap_or_default();
+    name.split(" (").next().unwrap_or(name)
+}
+
+/// The checks of `commit` without what a run of a workflow left behind that another run of it
+/// replaced: everything red once a newer run is on its way. Of a cancelled run, a cancelled check
+/// is replaced if another run has a result for its job, or skipped it as a matrix it never
+/// expanded; what failed because of a cancelled check, if another run has a result for one of them.
+fn standing(commit: &Value) -> Vec<&Value> {
+    let suites: Vec<&Value> = nodes(&commit["checkSuites"])
+        .filter(|s| s["databaseId"].is_u64() && workflow_of(s).is_some())
+        .collect();
+    let checks: Vec<&Value> = nodes(&commit["statusCheckRollup"]["contexts"]).collect();
+    let of = |suite: &Value| {
+        let id = suite["databaseId"].clone();
+        let checks = checks.iter().copied();
+        checks.filter(move |c| c["checkSuite"]["databaseId"] == id)
+    };
+    let age = |s: &Value| {
+        let at = s["createdAt"].as_str().unwrap_or_default().to_string();
+        (at, s["databaseId"].as_u64())
+    };
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    let left_behind = |check: &Value| {
+        let id = &check["checkSuite"]["databaseId"];
+        let Some(suite) = suites.iter().find(|s| s["databaseId"] == *id) else {
+            return false;
+        };
+        let red = check["status"] == "COMPLETED"
+            && !matches!(
+                check["conclusion"].as_str(),
+                Some("SUCCESS" | "SKIPPED" | "NEUTRAL")
+            );
+        let others = suites
+            .iter()
+            .filter(|s| s["databaseId"] != *id && s["workflowRun"] == suite["workflowRun"]);
+        if !red || suite["status"] != "COMPLETED" {
+            return false;
+        }
+        if others
+            .clone()
+            .any(|s| s["status"] != "COMPLETED" && age(s) > age(suite))
+        {
+            return true;
+        }
+        let cancelled = || of(suite).filter(|c| c["conclusion"] == "CANCELLED");
+        let since = cancelled().map(|c| text(&c["completedAt"])).min();
+        let after = since.is_some_and(|at| text(&check["startedAt"]) >= at);
+        if suite["conclusion"] != "CANCELLED" {
+            return false;
+        }
+        let mut others = others.filter(|s| s["conclusion"] != "CANCELLED");
+        let unexpanded = |c: &Value| c["name"].as_str().is_some_and(|n| n.contains("${{"));
+        let made_up = |c: &Value, r: &Value| {
+            let skipped = r["conclusion"] == "SKIPPED" && (unexpanded(c) || unexpanded(r));
+            job(c) == job(r) && (is_result(r) || skipped)
+        };
+        match check["conclusion"] == "CANCELLED" {
+            true => others.any(|s| of(s).any(|r| made_up(check, r))),
+            false => {
+                after
+                    && others.any(|s| {
+                        of(s).any(|r| is_result(r) && cancelled().any(|c| job(c) == job(r)))
+                    })
+            }
+        }
+    };
+    let kept = checks.iter().copied().filter(|c| !left_behind(c));
+    kept.collect()
+}
+
 /// Of several runs of a check the latest counts, skipped ones not at all.
 fn evaluated(pr: &Value) -> Evaluated {
     let commit = &pr["commits"]["nodes"][0]["commit"];
     let skipped = |c: &Value| matches!(c["conclusion"].as_str(), Some("SKIPPED" | "NEUTRAL"));
     let open: BTreeSet<String> = open_workflows(commit).collect();
     let mut latest: BTreeMap<(String, String), Latest> = BTreeMap::new();
-    for check in nodes(&commit["statusCheckRollup"]["contexts"]) {
+    let mut cancelled_ones = BTreeSet::new();
+    for check in standing(commit) {
         let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
         let run = check["__typename"] == "CheckRun";
         let pending = match run {
@@ -324,6 +407,11 @@ fn evaluated(pr: &Value) -> Evaluated {
             (_, true) => Checked::Green,
             _ => Checked::Red,
         };
+        let key = (workflow, name);
+        if cancelled {
+            cancelled_ones.insert(key);
+            continue;
+        }
         let time = |key: &str| check[key].as_str().and_then(crate::limits::unix_time);
         let took = time("completedAt").zip(time("startedAt"));
         let early = !pending
@@ -333,10 +421,9 @@ fn evaluated(pr: &Value) -> Evaluated {
             at,
             now,
             link,
-            cancelled,
             early,
         };
-        match latest.entry((workflow, name)) {
+        match latest.entry(key) {
             Entry::Vacant(e) => {
                 e.insert(new);
             }
@@ -350,7 +437,10 @@ fn evaluated(pr: &Value) -> Evaluated {
         .filter(|s| s["conclusion"] == "STARTUP_FAILURE")
         .filter_map(workflow_of)
         .collect();
+    let cancelled = cancelled_ones.into_iter();
+    let cancelled = cancelled.filter(|key| !latest.contains_key(key));
     Evaluated {
+        cancelled: cancelled.map(|(_, name)| name).collect(),
         latest,
         open,
         unstarted,
@@ -393,17 +483,19 @@ impl Evaluated {
     }
 }
 
-/// Where the checks of the newest commit of `pr` stand; none without any that ran. A red one
-/// counts before those still running.
-fn checks_of(pr: &Value) -> Option<Checks> {
-    let of = evaluated(pr);
+/// Where the checks of the newest commit of a pull request stand; none without any that ran, or if some were
+/// cancelled and none failed. A red one counts before those still running.
+fn checks_of(of: &Evaluated) -> Option<Checks> {
     let red = of.is(Checked::Red).map(|(name, _)| name.clone());
     let failed: BTreeSet<String> = red.chain(of.unstarted.iter().cloned()).collect();
     if !failed.is_empty() {
         let failed = failed.into_iter().collect();
         return Some(Checks::Failed { failed });
     }
-    match (of.running(), of.latest.is_empty()) {
+    match (
+        of.running(),
+        of.latest.is_empty() || !of.cancelled.is_empty(),
+    ) {
         (true, _) => Some(Checks::Running),
         (false, false) => Some(Checks::Passed),
         (false, true) => None,
@@ -415,8 +507,8 @@ pub(super) fn report(list: &[Value]) -> Option<Report> {
     let pr = list.iter().find(|pr| pr["state"] == "OPEN")?;
     let commit = &pr["commits"]["nodes"][0]["commit"];
     let of = evaluated(pr);
-    let failed = of.is(Checked::Red).filter(|(_, l)| !l.cancelled);
-    let mut red: Vec<Red> = failed
+    let mut red: Vec<Red> = of
+        .is(Checked::Red)
         .map(|(name, l)| Red {
             name: name.clone(),
             link: l.link.clone(),
@@ -437,7 +529,7 @@ pub(super) fn report(list: &[Value]) -> Option<Report> {
         draft: pr["isDraft"] == true,
         head: commit["oid"].as_str()?.to_string(),
         base: pr["baseRefName"].as_str().unwrap_or_default().to_string(),
-        passed: checks_of(pr) == Some(Checks::Passed),
+        passed: checks_of(&of) == Some(Checks::Passed),
         running: of.running(),
         early: of.early(),
         red,
@@ -502,6 +594,7 @@ pub(super) enum Stand {
         pr: Value,
         draft: bool,
         checks: Option<Checks>,
+        cancelled: Vec<String>,
     },
     Over {
         pr: Value,
@@ -512,11 +605,17 @@ pub(super) enum Stand {
 impl Stand {
     /// The pull request as the row of its agent shows it.
     pub(super) fn shown(&self) -> Option<PullRequest> {
-        let (pr, draft, over, checks) = match self {
+        let none = Vec::new;
+        let (pr, draft, over, checks, cancelled) = match self {
             Stand::Missing => return None,
-            Stand::Open { pr, draft, checks } => (pr, *draft, None, checks.clone()),
-            Stand::Over { pr, merged: true } => (pr, false, Some("merged"), None),
-            Stand::Over { pr, .. } => (pr, false, Some("closed"), None),
+            Stand::Open {
+                pr,
+                draft,
+                checks,
+                cancelled,
+            } => (pr, *draft, None, checks.clone(), cancelled.clone()),
+            Stand::Over { pr, merged: true } => (pr, false, Some("merged"), None, none()),
+            Stand::Over { pr, .. } => (pr, false, Some("closed"), None, none()),
         };
         Some(PullRequest {
             number: pr["number"].as_u64()?,
@@ -524,6 +623,7 @@ impl Stand {
             draft,
             over: over.map(Into::into),
             checks,
+            cancelled,
         })
     }
 }
@@ -551,10 +651,12 @@ pub(super) fn stand_of(list: &[Value]) -> Stand {
     let named = |pr: &Value| json!({"number": pr["number"], "url": pr["url"]});
     let with = |state: &str| list.iter().find(|pr| pr["state"] == state);
     if let Some(pr) = with("OPEN") {
+        let of = evaluated(pr);
         return Stand::Open {
             pr: named(pr),
             draft: pr["isDraft"] == true,
-            checks: checks_of(pr),
+            checks: checks_of(&of),
+            cancelled: of.cancelled.into_iter().collect(),
         };
     }
     match with("MERGED").or(with("CLOSED")) {
@@ -640,15 +742,18 @@ mod tests {
                 draft,
                 over: over.map(Into::into),
                 checks: None,
+                cancelled: Vec::new(),
             })
         };
         for draft in [true, false] {
             let pr = pr.clone();
-            let checks = None;
-            assert_eq!(
-                Stand::Open { pr, draft, checks }.shown(),
-                shown(draft, None)
-            );
+            let open = Stand::Open {
+                pr,
+                draft,
+                checks: None,
+                cancelled: Vec::new(),
+            };
+            assert_eq!(open.shown(), shown(draft, None));
         }
         for (merged, over) in [(true, "merged"), (false, "closed")] {
             let pr = pr.clone();
@@ -720,10 +825,10 @@ mod tests {
                     "workflowRun": {"workflow": {"name": "CI"}}})
             })
             .collect();
-        checks_of(&json!({"commits": {"nodes": [{"commit": {
+        checks_of(&evaluated(&json!({"commits": {"nodes": [{"commit": {
             "checkSuites": {"nodes": suites},
             "statusCheckRollup": {"contexts": {"nodes": checks}},
-        }}]}}))
+        }}]}})))
     }
 
     #[test]
@@ -735,7 +840,7 @@ mod tests {
                 failed: vec![name.into()],
             })
         };
-        assert_eq!(checks_of(&json!({"number": 1})), None);
+        assert_eq!(checks_of(&evaluated(&json!({"number": 1}))), None);
         assert_eq!(of(&[], vec![]), None);
         assert_eq!(of(&over, vec![done("review", "SKIPPED", "1")]), None);
         assert_eq!(of(&over, vec![green.clone()]), Some(Checks::Passed));
@@ -747,10 +852,12 @@ mod tests {
         assert_eq!(of(&[], vec![status("PENDING")]), Some(Checks::Running));
         assert_eq!(of(&[], vec![status("SUCCESS")]), Some(Checks::Passed));
         assert_eq!(of(&[], vec![status("ERROR")]), failed("deploy"));
-        for conclusion in ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"] {
+        for conclusion in ["FAILURE", "TIMED_OUT", "ACTION_REQUIRED"] {
             let red = done("lint", conclusion, "1");
             assert_eq!(of(&over, vec![green.clone(), red]), failed("lint"));
         }
+        let cancelled = done("ios", "CANCELLED", "1");
+        assert_eq!(of(&over, vec![green, cancelled]), None);
         let still = run("e2e", "IN_PROGRESS", "", "");
         assert_eq!(
             of(&over, vec![done("lint", "FAILURE", "1"), still]),
@@ -784,6 +891,127 @@ mod tests {
         assert_eq!(of(&again, cancelled), Some(Checks::Running));
     }
 
+    /// Runs of the workflow `CI` on one commit, as GitHub answered for pull requests of this
+    /// repository: conclusion of the run, then name, conclusion, start and end of its jobs.
+    type Run<'a> = (&'a str, &'a [(&'a str, &'a str, u32, u32)]);
+
+    fn of_runs(runs: &[Run]) -> (Option<Checks>, Vec<String>, usize) {
+        let at = |secs: u32| format!("2026-12-21T23:{:02}:{:02}Z", secs / 60, secs % 60);
+        let ci = json!({"event": "pull_request", "workflow": {"name": "CI"}});
+        let status = |conclusion: &str| match conclusion {
+            "" => "IN_PROGRESS",
+            _ => "COMPLETED",
+        };
+        let (mut suites, mut checks) = (Vec::new(), Vec::new());
+        for (id, (conclusion, jobs)) in runs.iter().enumerate() {
+            suites.push(json!({"databaseId": id, "createdAt": at(id as u32),
+                "status": status(conclusion), "conclusion": conclusion, "workflowRun": ci}));
+            for (name, conclusion, start, end) in *jobs {
+                let mut check = run(name, status(conclusion), conclusion, &at(*start));
+                check["completedAt"] = json!(at(*end));
+                check["checkSuite"]["databaseId"] = json!(id);
+                checks.push(check);
+            }
+        }
+        let pr = json!({"number": 7, "url": "u", "state": "OPEN", "isDraft": false,
+            "commits": {"nodes": [{"commit": {"oid": "abc", "checkSuites": {"nodes": suites},
+                "statusCheckRollup": {"contexts": {"nodes": checks}}}}]}});
+        let red = report(std::slice::from_ref(&pr)).unwrap().red.len();
+        let shown = stand_of(&[pr]).shown().unwrap();
+        (shown.checks, shown.cancelled, red)
+    }
+
+    /// #122, red for over an hour until the next push: cancelled before its matrix was known.
+    const CUT_OFF: Run = (
+        "CANCELLED",
+        &[
+            ("plan", "CANCELLED", 0, 8),
+            ("check", "CANCELLED", 9, 8),
+            ("rust (${{ matrix.os }})", "CANCELLED", 9, 8),
+            ("full (${{ matrix.os }})", "CANCELLED", 9, 8),
+            ("check (macos-latest)", "FAILURE", 14, 16),
+        ],
+    );
+    const THROUGH: Run = (
+        "SUCCESS",
+        &[
+            ("plan", "SUCCESS", 24, 28),
+            ("check (windows-latest)", "SUCCESS", 30, 210),
+            ("rust (windows-latest)", "SUCCESS", 30, 456),
+            ("full (${{ matrix.os }})", "SKIPPED", 30, 30),
+            ("check (macos-latest)", "SUCCESS", 460, 464),
+        ],
+    );
+
+    #[test]
+    fn a_cancelled_run_leaves_nothing_red_once_another_one_went_through() {
+        let passed = (Some(Checks::Passed), vec![], 0);
+        assert_eq!(of_runs(&[CUT_OFF, THROUGH]), passed);
+        // #217: a label cancelled a second run after the first was green.
+        let again: Run = (
+            "CANCELLED",
+            &[
+                ("rust (windows-latest)", "CANCELLED", 500, 520),
+                ("check (macos-latest)", "FAILURE", 526, 529),
+            ],
+        );
+        assert_eq!(of_runs(&[THROUGH, again]), passed);
+    }
+
+    #[test]
+    fn a_newer_run_of_a_workflow_replaces_what_is_red_at_once() {
+        // #199 and #202: the last job, which sums up the others, starts minutes later.
+        let started: Run = ("", &[("rust (windows-latest)", "", 600, 0)]);
+        let failed: Run = ("FAILURE", &[("check (macos-latest)", "FAILURE", 460, 464)]);
+        let running = (Some(Checks::Running), vec![], 0);
+        assert_eq!(of_runs(&[CUT_OFF, started]), running);
+        assert_eq!(of_runs(&[failed, started]), running);
+        let red = |found: (Option<Checks>, Vec<String>, usize)| {
+            matches!(found.0, Some(Checks::Failed { .. })) && found.2 == 1
+        };
+        assert!(
+            red(of_runs(&[started, failed])),
+            "an older run says nothing"
+        );
+    }
+
+    #[test]
+    fn a_failure_stays_red_and_a_check_nobody_ran_again_is_named() {
+        // #192: a job ran into its time limit, and the one that sums up failed.
+        let out_of_time: Run = (
+            "CANCELLED",
+            &[
+                ("e2e", "CANCELLED", 0, 900),
+                ("check (macos-latest)", "FAILURE", 904, 906),
+            ],
+        );
+        let failed = Some(Checks::Failed {
+            failed: vec!["check (macos-latest)".into()],
+        });
+        assert_eq!(of_runs(&[out_of_time]), (failed, vec!["e2e".into()], 1));
+        let real: Run = (
+            "CANCELLED",
+            &[
+                ("lint", "FAILURE", 470, 480),
+                ("rust (windows-latest)", "CANCELLED", 470, 500),
+            ],
+        );
+        assert_eq!(of_runs(&[THROUGH, real]).2, 1, "it failed by itself");
+        // A review that was cancelled is not made up for by a run that only looked at a label.
+        let review: Run = ("CANCELLED", &[("review", "CANCELLED", 0, 9)]);
+        let label: Run = (
+            "SUCCESS",
+            &[("start", "SUCCESS", 20, 22), ("review", "SKIPPED", 23, 23)],
+        );
+        let named = (None, vec!["review".to_string()], 0);
+        assert_eq!(of_runs(&[review, label]), named);
+        let both: Run = (
+            "CANCELLED",
+            &[("start", "CANCELLED", 0, 9), ("review", "CANCELLED", 9, 9)],
+        );
+        assert_eq!(of_runs(&[both, label]), named);
+    }
+
     #[test]
     fn a_failed_check_is_named_once() {
         let of_docs = |mut check: Value| {
@@ -806,7 +1034,7 @@ mod tests {
         let suite = json!({"status": "QUEUED", "conclusion": null, "workflowRun": null});
         let pr = json!({"commits": {"nodes": [{"commit": {"checkSuites": {"nodes": [suite]},
             "statusCheckRollup": null}}]}});
-        assert_eq!(checks_of(&pr), None);
+        assert_eq!(checks_of(&evaluated(&pr)), None);
     }
 
     #[test]
@@ -914,7 +1142,8 @@ mod tests {
             Stand::Open {
                 pr: named(2),
                 draft: false,
-                checks: None
+                checks: None,
+                cancelled: Vec::new()
             }
         );
         assert_eq!(
@@ -922,7 +1151,8 @@ mod tests {
             Stand::Open {
                 pr: named(9),
                 draft: true,
-                checks: None
+                checks: None,
+                cancelled: Vec::new()
             }
         );
         assert_eq!(

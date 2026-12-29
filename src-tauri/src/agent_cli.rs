@@ -369,8 +369,8 @@ told when the user said yes to make that call again.";
 pub(crate) const NO_WAITING: &str = "Never wait for the checks, the review or the merge of a \
 pull request and never ask for them again and again: no `gh pr checks --watch`, `gh run watch` or \
 `gh event listen` (also where `gh` suggests it), no loop, timer, wakeup or schedule. Once your \
-work is pushed, end your turn. shellrunner watches a pull request from \"ready for review\" on \
-and writes to the agent that works on it if a check fails or it has a merge conflict.";
+work is pushed, end your turn. shellrunner watches your pull request and writes to \
+you if a check fails, also on a draft, or if it has a merge conflict once it is ready for review.";
 
 const START_AGENT: &str = " With start_agent you open a new Claude, Codex or Antigravity session \
 yourself, here or on another computer, and give it its task.";

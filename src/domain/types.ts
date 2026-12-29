@@ -116,6 +116,8 @@ export interface PullRequest {
   stays?: string;
   /** Where the checks and the review of its newest commit stand; missing without any. */
   checks?: Checks | null;
+  /** The names of the checks that were cancelled and have no other result. */
+  cancelled?: string[];
 }
 
 export interface Checks {
