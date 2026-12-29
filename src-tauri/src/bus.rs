@@ -657,14 +657,16 @@ pub struct InboxSocket {
     pub session: Option<String>,
 }
 
-/// Display name of a config folder: `.claude2` becomes `Claude 2`.
-pub fn account_name(dir: Option<&str>) -> String {
-    let base = dir
-        .unwrap_or(".claude")
-        .trim_end_matches(['/', '\\'])
+pub fn account_id(dir: &str) -> &str {
+    dir.trim_end_matches(['/', '\\'])
         .rsplit(['/', '\\'])
         .next()
-        .unwrap_or(".claude");
+        .unwrap_or_default()
+}
+
+/// Display name of a config folder: `.claude2` becomes `Claude 2`.
+pub fn account_name(dir: Option<&str>) -> String {
+    let base = account_id(dir.unwrap_or(".claude"));
     if base == crate::antigravity::ID {
         return "Antigravity".into();
     }

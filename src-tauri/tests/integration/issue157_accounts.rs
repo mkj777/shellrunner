@@ -101,6 +101,7 @@ async fn a_task_runs_on_the_account_it_was_given() {
         ("One", "Claude 1", ".claude", "Claude 1"),
         ("Two", "claude 2", ".claude2", "Claude 2"),
         ("Three", "Team", ".claude3", "Team"),
+        ("By folder", "Claude 3", ".claude3", "Team"),
     ] {
         let args = json!({"title": title, "task": "Do it.", "project": repo, "account": named});
         let (said, error) = from_desktop(&h, "start_task", args);
@@ -138,7 +139,7 @@ async fn a_task_runs_on_the_account_it_was_given() {
             .iter()
             .filter_map(|w| w["name"].as_str())
             .collect();
-        names.starts_with(&["Five", "Three", "Two", "One"])
+        names.starts_with(&["Five", "By folder", "Three", "Two", "One"])
     })
     .await;
 }

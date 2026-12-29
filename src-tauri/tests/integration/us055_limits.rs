@@ -138,6 +138,25 @@ async fn agents_get_the_limits_at_the_start_and_again_only_when_they_change_much
         h.prompt_context()
     );
 
+    c.request(
+        "account.set",
+        json!({"account": ".claude", "name": "Work (reviews)"}),
+    )
+    .await
+    .unwrap();
+    let agents: Value = serde_json::from_str(&h.tool(&tab, "list_agents", json!({}))).unwrap();
+    let (text, all) = account_limits(&h, &tab);
+    let renamed = all["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["account"] == "Work (reviews)")
+        .expect(&text);
+    assert_eq!(agents["you"]["account"], renamed["account"]);
+    type_line(&mut c, &tab, "renamed").await;
+    expect_text(&mut c, &tab, "GOT: renamed").await;
+    assert!(h.prompt_context().contains("Work (reviews)* 5h 20%"));
+
     write_usage(&h, ".claude2", 100, 20);
     until(&mut c, "the full account", |s| {
         s["usage"][".claude2"]["fiveHour"]["utilization"] == 100.0
@@ -151,8 +170,8 @@ async fn agents_get_the_limits_at_the_start_and_again_only_when_they_change_much
     expect_text(&mut c, &tab, "GOT: fourth").await;
     assert_eq!(
         h.prompt_context().matches("Usage limits").count(),
-        1,
-        "told once for this change"
+        2,
+        "told once for the rename and once for the limit change"
     );
 }
 

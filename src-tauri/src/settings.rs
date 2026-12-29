@@ -119,10 +119,17 @@ impl Settings {
     }
 
     pub fn name_of(&self, id: &str) -> String {
+        let id = crate::bus::account_id(id);
         self.account_names
             .get(id)
             .cloned()
             .unwrap_or_else(|| crate::bus::account_name(Some(id)))
+    }
+
+    pub fn load() -> Self {
+        crate::bus::read_json::<Self>(&crate::paths::state_dir().join("settings.json"))
+            .unwrap_or_default()
+            .migrated()
     }
 }
 

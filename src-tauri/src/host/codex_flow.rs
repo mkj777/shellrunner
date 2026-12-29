@@ -272,6 +272,10 @@ fn a_restarted_host_still_knows_that_codex_works() {
 #[test]
 fn a_full_codex_goes_on_with_a_free_claude() {
     let mut s = Stage::new(&[".claude", ".claude2", ".codex"]);
+    s.core
+        .settings
+        .account_names
+        .insert(".codex".into(), "Night shift".into());
     s.uses(".claude", 100.0);
     s.uses(".claude2", 10.0);
     s.full();
@@ -285,7 +289,7 @@ fn a_full_codex_goes_on_with_a_free_claude() {
     assert!(!typed.contains("--resume"));
     for part in [
         "You take over a task from a Codex agent",
-        "the previous account reached its usage limit",
+        "Night shift reached its usage limit",
         "Translate the menu",
         "the footer is open",
         "rollout-",

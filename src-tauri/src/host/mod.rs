@@ -334,9 +334,7 @@ impl Core {
             tx,
             runtime,
             layout,
-            settings: bus::read_json::<Settings>(&state_file("settings.json"))
-                .unwrap_or_default()
-                .migrated(),
+            settings: Settings::load(),
             recent: bus::read_json(&state_file("recent.json")).unwrap_or_default(),
             #[cfg(windows)]
             awake: None,

@@ -6,6 +6,7 @@ use crate::bus::SYSTEM;
 use crate::bus::{self, format_messages_to, now, Bus, Message, PaneState};
 use crate::codex;
 use crate::proto::{Client, VERSION};
+use crate::settings::Settings;
 
 pub fn run(args: &[String]) -> i32 {
     match args.first().map(String::as_str) {
@@ -942,7 +943,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                 None => std::env::current_dir().map_err(|e| e.to_string())?,
             };
             let notify = here.map(|(b, p)| (b.dir.clone(), p.clone()));
-            let id = codex::start_job(
+            let (id, account) = codex::start_job(
                 task,
                 &folder,
                 args["account"].as_str(),
@@ -950,7 +951,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                 notify,
             )?;
             return Ok(format!(
-                "Codex job {id} started in {}. You get a message when it is done; then call codex_result.",
+                "Codex job {id} started in {} with the account {account}. You get a message when it is done; then call codex_result.",
                 folder.display()
             ));
         }
@@ -1010,18 +1011,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
     let from_desktop = desktop();
     let message = |text: &str| Message {
         from: me.clone(),
-        from_account: if from_desktop {
-            "Claude desktop app".into()
-        } else if bus::no_hooks(mine.kind.as_deref()) {
-            let default = bus::default_account(mine.kind.as_deref());
-            bus::account_name(Some(mine.account.as_deref().unwrap_or(default)))
-        } else {
-            bus::account_name(
-                mine.account
-                    .as_deref()
-                    .or(env("CLAUDE_CONFIG_DIR").as_deref()),
-            )
-        },
+        from_account: String::new(),
         from_folder: if from_desktop {
             String::new()
         } else {
@@ -1048,6 +1038,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
     };
     match name {
         "list_agents" => {
+            let settings = Settings::load();
             let mut you = mine.clone();
             you.pane = me.clone();
             if from_desktop {
@@ -1056,7 +1047,7 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
             if you.kind.is_none() && you.account.is_none() {
                 you.account = env("CLAUDE_CONFIG_DIR");
             }
-            let mut you = describe(&names, &you);
+            let mut you = describe(&settings, &names, &you);
             if let Some(o) = you.as_object_mut() {
                 o.remove("status");
                 o.remove("last_prompt");
@@ -1072,7 +1063,10 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                 agent
             };
             let you = here(you);
-            let mut others: Vec<Value> = others.iter().map(|a| here(describe(&names, a))).collect();
+            let mut others: Vec<Value> = others
+                .iter()
+                .map(|a| here(describe(&settings, &names, a)))
+                .collect();
             others.extend(group["agents"].as_array().cloned().unwrap_or_default());
             let mut out = json!({"you": you, "others": others});
             if group["computers"].as_array().is_some_and(|c| !c.is_empty()) {
@@ -1274,19 +1268,17 @@ fn ask_for_task(method: &str, me: &str, args: &Value) -> Result<String, String> 
 
 /// One agent as the tools list it.
 pub(crate) fn describe(
+    settings: &Settings,
     names: &std::collections::HashMap<String, bus::PaneName>,
     a: &PaneState,
 ) -> Value {
     let n = names.get(&a.pane).cloned().unwrap_or_default();
     let kind = a.kind.as_deref().unwrap_or("claude");
     let account = match kind {
-        "codex" | "antigravity" => {
+        "claude" | "codex" | "antigravity" => {
             let default = bus::default_account(Some(kind));
-            Some(bus::account_name(Some(
-                a.account.as_deref().unwrap_or(default),
-            )))
+            Some(settings.name_of(a.account.as_deref().unwrap_or(default)))
         }
-        "claude" => Some(bus::account_name(a.account.as_deref())),
         _ => None,
     };
     let own = a.chosen_for.as_deref().unwrap_or("claude") == kind;

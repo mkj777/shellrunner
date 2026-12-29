@@ -58,7 +58,7 @@ impl Stage {
     }
 
     fn listed(&self) -> serde_json::Value {
-        crate::agent_cli::describe(&self.core.bus.names(), &self.pane())
+        crate::agent_cli::describe(&self.core.settings, &self.core.bus.names(), &self.pane())
     }
 }
 

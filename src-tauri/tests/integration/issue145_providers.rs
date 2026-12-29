@@ -191,7 +191,31 @@ async fn agents_of_all_three_providers_start_below_the_session_that_asked() {
     assert_eq!(listed(&codex)["model"], "gpt-6-luna");
     assert_eq!(listed(&agy)["effort"], "low");
 
-    for tab in [&codex, &agy] {
+    for (account, name) in [(".codex", "Code reviews"), (".gemini", "Google work")] {
+        c.request("account.set", json!({"account": account, "name": name}))
+            .await
+            .unwrap();
+    }
+    let agents: Value = serde_json::from_str(&h.tool(&by, "list_agents", json!({}))).unwrap();
+    let limits: Value = serde_json::from_str(&h.tool(&by, "account_limits", json!({}))).unwrap();
+    for (tab, name) in [(&codex, "Code reviews"), (&agy, "Google work")] {
+        let agent = agents["others"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == *tab)
+            .unwrap();
+        assert_eq!(agent["account"], name);
+        assert!(limits["accounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["account"] == agent["account"]));
+        let own: Value = serde_json::from_str(&h.tool(tab, "list_agents", json!({}))).unwrap();
+        assert_eq!(own["you"]["account"], name);
+    }
+
+    for (tab, name) in [(&codex, "Code reviews"), (&agy, "Google work")] {
         let sent = json!({"to": tab, "message": format!("hello {tab}")});
         let said = h.tool(&by, "send_message", sent);
         let there = || h.typed_to_agents().contains(&format!("hello {tab}"));
@@ -203,11 +227,15 @@ async fn agents_of_all_three_providers_start_below_the_session_that_asked() {
         );
         let back = json!({"to": by, "message": format!("back from {tab}")});
         h.tool(tab, "send_message", back);
-        let read = || {
-            h.tool(&by, "read_messages", json!({}))
-                .contains(&format!("back from {tab}"))
+        let back = format!("back from {tab}");
+        let seen = || {
+            let context = h.prompt_context();
+            let read = h.tool(&by, "read_messages", json!({}));
+            [context, read].iter().any(|out| {
+                out.lines()
+                    .any(|line| line.contains(name) && line.contains(&back))
+            })
         };
-        let seen = || h.prompt_context().contains(&format!("back from {tab}")) || read();
         assert!(eventually(seen).await);
         box_free(&mut c, tab).await;
         let said = h.tool(
@@ -390,6 +418,26 @@ async fn a_codex_agent_starts_on_another_computer_of_the_group() {
     runs(&mut b, &tab, "codex").await;
     let (_, args) = call_of(&hb, &tab).await;
     assert!(args.join(" ").contains("--no-daemon"));
+    a.request(
+        "account.set",
+        json!({"account": ".codex", "name": "Local Codex"}),
+    )
+    .await
+    .unwrap();
+    b.request(
+        "account.set",
+        json!({"account": ".codex", "name": "Remote Codex"}),
+    )
+    .await
+    .unwrap();
+    let agents: Value = serde_json::from_str(&ha.tool(&by, "list_agents", json!({}))).unwrap();
+    let remote = agents["others"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == id)
+        .unwrap();
+    assert_eq!(remote["account"], "Remote Codex");
     let args =
         json!({"computer": there, "folder": hb.work(), "task": "no", "provider": "antigravity"});
     let said = ha.tool(&by, "start_agent", args);
