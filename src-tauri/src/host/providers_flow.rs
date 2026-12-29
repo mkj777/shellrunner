@@ -119,23 +119,15 @@ fn a_codex_that_takes_over_a_task_starts_like_one_that_was_handed_out() {
 }
 
 #[test]
-fn an_account_with_room_is_taken_and_a_full_or_reserved_one_only_by_its_name() {
+fn the_account_with_the_most_room_is_taken_and_a_full_one_refused() {
     let mut s = Stage::new(&[".claude", ".codex", ".codex2"]);
     let of = |s: &Stage, name: &str| s.core.account_with("codex", name);
     s.uses(".codex", 60.0);
     s.uses(".codex2", 20.0);
     assert_eq!(of(&s, ""), Ok(".codex2".into()));
-    s.core.settings.main_account = ".codex2".into();
-    assert_eq!(of(&s, ""), Ok(".codex".into()), "the main one comes last");
     s.uses(".codex", 100.0);
     s.uses(".codex2", 99.0);
-    let why = of(&s, "").unwrap_err();
-    assert!(
-        why.contains("as a reserve") && why.contains("Nothing was started"),
-        "{why}"
-    );
-    let named = s.core.settings.name_of(".codex2");
-    assert_eq!(of(&s, &named), Ok(".codex2".into()));
+    assert_eq!(of(&s, ""), Ok(".codex2".into()), "no reserve is kept");
     s.uses(".codex2", 100.0);
     let why = of(&s, "").unwrap_err();
     assert!(why.contains("usage limit"), "{why}");

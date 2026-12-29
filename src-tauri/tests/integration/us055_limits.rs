@@ -53,6 +53,7 @@ async fn agents_read_the_limits_of_every_account_without_any_secret() {
     assert!(first["full_until"].is_number());
     assert!(first["weekly_forecast"]["text"].is_string());
     assert_eq!(first["may_take_over"], true);
+    assert_eq!(first["main_account"], false);
     let second = all["accounts"]
         .as_array()
         .unwrap()
@@ -116,7 +117,7 @@ async fn agents_get_the_limits_at_the_start_and_again_only_when_they_change_much
         .to_string();
     assert!(line.contains("Claude 1* 5h 20%"), "{line}");
     assert!(line.contains("Claude 2 5h 30%"), "{line}");
-    assert!(line.contains("reserve"), "{line}");
+    assert!(line.contains("* = main"), "{line}");
     eprintln!(
         "LIMITS LINE ({} chars, about {} tokens): {line}",
         line.len(),
@@ -153,6 +154,7 @@ async fn agents_get_the_limits_at_the_start_and_again_only_when_they_change_much
         .find(|a| a["account"] == "Work (reviews)")
         .expect(&text);
     assert_eq!(agents["you"]["account"], renamed["account"]);
+    assert_eq!(renamed["main_account"], true);
     type_line(&mut c, &tab, "renamed").await;
     expect_text(&mut c, &tab, "GOT: renamed").await;
     assert!(h.prompt_context().contains("Work (reviews)* 5h 20%"));

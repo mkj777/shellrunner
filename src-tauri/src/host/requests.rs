@@ -314,6 +314,7 @@ impl Core {
                 json!({
                     "account": self.settings.name_of(&a.id),
                     "kind": a.kind,
+                    "main_account": a.id == self.settings.main_account,
                     "plan": usage.as_ref().and_then(|u| u.plan.clone()).or_else(|| a.subscription.clone()),
                     "five_hour": usage.as_ref().and_then(|u| window(&u.five_hour)),
                     "seven_day": usage.as_ref().and_then(|u| window(&u.seven_day)),
@@ -478,7 +479,6 @@ impl Core {
                 "checkWatch": self.settings.check_watch,
                 "sharedMcp": self.settings.shared_mcp,
                 "mainAccount": self.settings.main_account,
-                "reserve": self.settings.reserve,
                 "cpuLimit": self.cpu_limit(),
                 "cpuAll": crate::cpu::threads(),
             },
@@ -1084,9 +1084,6 @@ impl Core {
                         return Err("There is no such Claude account".into());
                     }
                     self.settings.main_account = main.into();
-                }
-                if let Some(reserve) = p["reserve"].as_u64() {
-                    self.settings.reserve = reserve.min(90) as u8;
                 }
                 if let Some(on) = p["checkWatch"].as_bool() {
                     self.settings.check_watch = on;

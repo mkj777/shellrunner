@@ -179,7 +179,7 @@ This file is the archive of the decisions up to 2026-12-21 and takes no new line
 - [superseded 2026-12-22] 2026-12-16 What an agent waits for comes from Claude's Notification hook only; Codex says nothing, so list_agents leaves it unknown instead of guessing.
 - 2026-12-18 Agents get the limits as one line per account at the start and later only when a threshold (50, 75, 90, 100 %), a reset or the weekly forecast changed; the line is for planning, not an alarm.
 - 2026-12-18 `account_limits` answers the Claude desktop app with sentences for reading aloud and everyone else with JSON, never with a token.
-- 2026-12-18 The main account is used last and keeps a reserve (default 25 %) in the 5-hour and the weekly window; Codex takes over only where the user turned it on.
+- [superseded 2026-12-29] 2026-12-18 The main account is used last and keeps a reserve (default 25 %) in the 5-hour and the weekly window; Codex takes over only where the user turned it on.
 - 2026-12-18 `start_agent` runs `--model sonnet --effort medium` unless the caller says otherwise; the names are checked, not trusted, because they reach a command line.
 - 2026-12-18 Model and effort of a running Claude session are changed by typing `/model` and `/effort` into it, after its turn if it works, and are put on every resume and takeover; Codex is left out for now.
 - [superseded 2026-12-19] 2026-12-18 An agent closes another one at once only if it started it or is the Claude desktop app, judged by the host from the caller's process chain and not by an argument; everyone else asks the user. The chief setting comes with feat/chef.

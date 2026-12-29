@@ -109,9 +109,9 @@ impl Prepare {
 }
 
 impl Core {
-    /// Whether an account has room and keeps its reserve.
+    /// Whether an account is not at one of its limits.
     pub(super) fn has_room(&self, account: &Account, now: f64) -> bool {
-        self.above_reserve(&account.id, now) && self.full_account(&account.id, now).is_none()
+        self.full_account(&account.id, now).is_none()
     }
 
     /// The folder of an account of Codex or Antigravity.
@@ -119,7 +119,7 @@ impl Core {
         crate::paths::home().unwrap_or_default().join(account)
     }
 
-    /// The account of that name, or the one of this provider with the most room.
+    /// The account of that name, or the one of this provider that comes first.
     pub(super) fn account_with(&self, kind: &'static str, name: &str) -> Result<String, String> {
         self.account_matching(kind, name, |_| Ok(()))
     }
@@ -168,21 +168,12 @@ impl Core {
         if let Some(error) = refused {
             return Err(error);
         }
-        let held = all.iter().find(|a| self.full_account(&a.id, now).is_none());
-        Err(match held {
-            Some(a) => {
-                let name = self.settings.name_of(&a.id);
-                format!("{name} keeps the rest of its limit as a reserve; name it in account to use it anyway. Nothing was started.")
-            }
-            None => {
-                let until = all.iter().filter_map(|a| self.full_account(&a.id, now));
-                let next = until.fold(f64::INFINITY, f64::min);
-                format!(
-                    "{called} is at its usage limit on {here} and has room again in {}. Nothing was started.",
-                    super::brief::say((next - now).max(0.0) as u64)
-                )
-            }
-        })
+        let until = all.iter().filter_map(|a| self.full_account(&a.id, now));
+        let next = until.fold(f64::INFINITY, f64::min);
+        Err(format!(
+            "{called} is at its usage limit on {here} and has room again in {}. Nothing was started.",
+            super::brief::say((next - now).max(0.0) as u64)
+        ))
     }
 
     /// Checks a Codex or Antigravity agent that is to be started, without starting anything.

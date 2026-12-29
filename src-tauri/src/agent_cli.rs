@@ -495,7 +495,7 @@ fn task_tools() -> Value {
                     "provider": {"type": "string", "enum": ["claude", "codex", "antigravity"], "description": "Whose agent works on it: claude (default), codex or antigravity. Pass another than claude when the user wants it or a suggestion at model names it for this kind of task."},
                     "model": {"type": "string", "description": "The model of its agent, e.g. opus, sonnet or haiku (default sonnet); for codex and antigravity a model of theirs (default: the one set there)"},
                     "effort": {"type": "string", "description": "low, medium (default), high, xhigh or max; for codex and antigravity one their model has (default: the one set there), for antigravity only together with model"},
-                    "account": {"type": "string", "description": "Account of that provider its agent runs on, by its name in account_limits, e.g. \"Claude 2\"; with computer, an account there. Pass it when the user names one, or when one should carry the task. A full or unknown one is refused and nothing starts. Default: shellrunner takes the one with the most room"},
+                    "account": {"type": "string", "description": "Account of that provider its agent runs on, by its name in account_limits, e.g. \"Claude 2\"; with computer, an account there. Pass it when the user names one, or when one should carry the task. A full or unknown one is refused and nothing starts. Leave it out otherwise: shellrunner takes the work account whose week ends first, never the main one, and the answer says which and why"},
                     "worktree": {"type": "boolean", "description": "false for work that changes nothing, such as a lookup: the agent then works in the project's folder without a branch. Default true"}
                 },
                 "required": ["title", "task", "project"]
@@ -637,7 +637,7 @@ fn agent_tools() -> Value {
                     "computer": {"type": "string", "description": "Computer name from list_agents (default: this one)"},
                     "folder": {"type": "string", "description": "Folder to work in, on that computer (default on this one: your folder; needed for another)"},
                     "provider": {"type": "string", "enum": ["claude", "codex", "antigravity"], "description": "claude (default), codex or antigravity. Codex and Antigravity show up, take messages and are steered like a Claude; what they may do is set in their own config"},
-                    "account": {"type": "string", "description": "Account of that provider, e.g. \"Claude 2\" (default: an account other than the main one, the one with the most room); a full or unknown one is refused"},
+                    "account": {"type": "string", "description": "Account of that provider, e.g. \"Claude 2\" (default: the work account whose week ends first, never the main one); a full or unknown one is refused"},
                     "model": {"type": "string", "description": "A model of that provider, e.g. opus, sonnet (default) or haiku for claude; without one codex and antigravity take the one set there; an unknown one is refused"},
                     "effort": {"type": "string", "description": "low, medium (default), high, xhigh or max; for codex and antigravity one their model has, for antigravity only together with model"},
                     "profile": {"type": "string", "enum": ["lite", "full"], "description": "lite (default): only the shellrunner MCP server plus those named in mcp, no plugin MCP servers; full: everything the account has"},
@@ -661,7 +661,7 @@ fn agent_tools() -> Value {
         },
         {
             "name": "account_limits",
-            "description": "The usage limits of every Claude, Codex and Antigravity account on this computer: percent used and time to reset of the 5-hour, the 7-day and (for plans that have one) the monthly window, the weekly forecast (whether the week lasts until its reset), until when an account that is full stays full, whether it may take over sessions of other accounts and which one is the main account (used last, keeps a reserve). In the Claude desktop app it answers in plain sentences. Use it to decide which account has room for more agents. It never shows tokens or credentials.",
+            "description": "The usage limits of every Claude, Codex and Antigravity account on this computer: percent used and time to reset of the 5-hour, the 7-day and (for plans that have one) the monthly window, the weekly forecast (whether the week lasts until its reset), until when an account that is full stays full, whether it may take over sessions of other accounts and which one is the main account (for the user's own sessions; it gets a task only by its name). In the Claude desktop app it answers in plain sentences. Use it to decide which account has room for more agents. It never shows tokens or credentials.",
             "inputSchema": {"type": "object", "properties": {}}
         },
         {
@@ -711,7 +711,7 @@ fn agent_tools() -> Value {
         },
         {
             "name": "hand_over",
-            "description": "Continues this conversation on another account: once your turn ends, shellrunner stops this agent and goes on with the account with the most room, or the named one. From Claude to Claude it is the same session. Where Codex or Antigravity is on either side, a new agent gets the task, the folder, the state of the work and a pointer to this transcript. Use it when your account is close to its usage limit or the user wants another one, at any time. If that account is full or unknown you are told and stay. End your turn right after calling it.",
+            "description": "Continues this conversation on another account: once your turn ends, shellrunner stops this agent and goes on with the account that comes first, or the named one. From Claude to Claude it is the same session. Where Codex or Antigravity is on either side, a new agent gets the task, the folder, the state of the work and a pointer to this transcript. Use it when your account is close to its usage limit or the user wants another one, at any time. If that account is full or unknown you are told and stay. End your turn right after calling it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

@@ -89,7 +89,7 @@ impl Core {
             return false;
         }
         usage.five_hour = five_hour;
-        usage.seven_day = seven_day;
+        usage.set_week(seven_day);
         usage.fetched_at = Some(at * 1000.0);
         usage.error = None;
         usage.owner = None;
@@ -332,7 +332,9 @@ impl Core {
         let mut owner = None;
         match result {
             Ok(fetched) => {
-                [usage.five_hour, usage.seven_day, usage.monthly] = fetched.windows;
+                let [five_hour, seven_day, monthly] = fetched.windows;
+                (usage.five_hour, usage.monthly) = (five_hour, monthly);
+                usage.set_week(seven_day);
                 usage.set_plan(fetched.plan, now * 1000.0, None);
                 usage.fetched_at = Some(now * 1000.0);
                 usage.error = None;

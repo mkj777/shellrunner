@@ -788,7 +788,7 @@ impl Core {
     }
 
     /// The answer to `start_task`: one sentence that reads well aloud.
-    fn sentence(&self, t: &Task) -> String {
+    pub(super) fn sentence(&self, t: &Task) -> String {
         let mut said = format!(
             "The task \"{}\" is starting in {} on {}",
             t.title,
@@ -800,6 +800,9 @@ impl Core {
                 "{ON_ACCOUNT}{}",
                 self.settings.name_of(&t.account)
             ));
+            if t.picked {
+                said.push_str(&format!(", {}", self.why_picked(&t.account, bus::now())));
+            }
         }
         said.push('.');
         said
