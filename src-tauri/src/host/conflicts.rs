@@ -71,7 +71,18 @@ pub(super) struct Line {
     /// The repositories whose open pull requests are asked for, as one of them has a conflict.
     pub asked: BTreeSet<String>,
     waits: HashMap<String, Front>,
-    still: HashMap<String, Still>,
+    /// By repository, so that one that is not asked about for a while keeps its times.
+    still: HashMap<String, HashMap<String, Still>>,
+}
+
+#[cfg(test)]
+impl Line {
+    /// Lets the one at `url` stand as it does until it holds nobody.
+    pub(super) fn settle(&mut self, url: &str) {
+        for stands in self.still.values_mut().filter_map(|s| s.get_mut(url)) {
+            stands.since -= HOLDS_FOR;
+        }
+    }
 }
 
 /// Who waits for whom among the open pull requests of a repository. One that has no conflict is
@@ -101,20 +112,25 @@ fn line_up(
                 files,
             })
         });
-        let stands = still.entry(o.url.clone()).or_insert_with(|| Still {
-            head: o.head.clone(),
-            conflict,
-            since: now,
-        });
-        let moved = stands.head != o.head || o.conflict.is_some_and(|c| c != stands.conflict);
-        if moved || front.is_some() {
-            *stands = Still {
+        let since = if front.is_some() {
+            still.remove(&o.url);
+            now
+        } else {
+            let stands = still.entry(o.url.clone()).or_insert_with(|| Still {
                 head: o.head.clone(),
                 conflict,
                 since: now,
-            };
-        }
-        let goes_on = !k.given_up && (!conflict || k.answered) && now - stands.since < HOLDS_FOR;
+            });
+            if stands.head != o.head || o.conflict.is_some_and(|c| c != stands.conflict) {
+                *stands = Still {
+                    head: o.head.clone(),
+                    conflict,
+                    since: now,
+                };
+            }
+            stands.since
+        };
+        let goes_on = !k.given_up && (!conflict || k.answered) && now - since < HOLDS_FOR;
         if o.auto_merge && goes_on {
             ahead.push(o);
         }
@@ -139,12 +155,13 @@ impl Core {
             .map(|s| (s.report.url.as_str(), s.tab.as_str()))
             .collect();
         let mut still = std::mem::take(&mut self.line.still);
-        still.retain(|url, _| open.values().flatten().any(|o| o.url == *url));
         let now = bus::now();
         let mut waits = HashMap::new();
-        for list in open.values() {
+        for (project, list) in open {
+            let still = still.entry(project.clone()).or_default();
+            still.retain(|url, _| list.iter().any(|o| o.url == *url));
             let known = |o: &Open| self.known_of(o, tabs.get(o.url.as_str()).copied());
-            waits.extend(line_up(list, known, &mut still, now));
+            waits.extend(line_up(list, known, still, now));
         }
         for s in seen.iter_mut().filter(|s| open.contains_key(&s.project)) {
             s.report.turn = Some(match waits.get(&s.report.url) {
@@ -292,6 +309,17 @@ mod tests {
         assert_eq!(at(&open, HOLDS_FOR + 1.0), [(3, 2)], "GitHub thinks");
         open[0].head = "b".into();
         assert_eq!(at(&open, HOLDS_FOR + 2.0), [(2, 1), (3, 1)]);
+    }
+
+    #[test]
+    fn the_hour_of_one_that_waited_begins_when_it_is_first_seen_at_the_front() {
+        let mut open = vec![pr(1, &["a"]), pr(2, &["a"])];
+        let mut still = HashMap::new();
+        let waits = line_up(&open, answered, &mut still, 0.0);
+        assert_eq!(pairs(&open, waits), [(2, 1)]);
+        open = vec![pr(2, &["a"]), pr(3, &["a"])];
+        let waits = line_up(&open, answered, &mut still, HOLDS_FOR * 2.0);
+        assert_eq!(pairs(&open, waits), [(3, 2)]);
     }
 
     #[test]
