@@ -36,6 +36,7 @@ import { SleepSwitch } from "./SleepSwitch";
 import { syncBrowsers } from "../browser/BrowserView";
 import { CallsBar } from "../calls/CallsDialog";
 import { UpdateBar } from "../updates/UpdateBar";
+import { FlowMark, flowOf, needsUser, proto, Switcher, WaitingBar, WaitingList } from "../waiting/Prototype";
 import { listMenu, workspaceMenu } from "../workspaces/menus";
 import { AccountLimits } from "./AccountLimits";
 import { ComputerLoad } from "./ComputerLoad";
@@ -163,7 +164,7 @@ const PR_TONE = {
 const PR_OVER = { merged: GitMerge, closed: GitPullRequestClosed };
 
 /** Opens the pull request of a row's agent, without the row taking the click. */
-function PullRequestLink({ pr, digits }: { pr: PullRequest; digits: number }) {
+function PullRequestLink({ pr, digits, waits }: { pr: PullRequest; digits: number; waits?: boolean }) {
   const stop = (e: React.MouseEvent) => e.stopPropagation();
   const look = pullRequestLook(pr);
   const icon = pr.over ? PR_OVER[pr.over] : pr.draft ? GitPullRequestDraft : GitPullRequest;
@@ -173,7 +174,7 @@ function PullRequestLink({ pr, digits }: { pr: PullRequest; digits: number }) {
       type="button"
       data-pull-request={look}
       aria-label={name}
-      className={cn("-mx-1 flex shrink-0 items-center gap-0.5 self-center rounded-xs px-1 py-0.5 font-mono text-micro font-medium focus-ring hover:bg-hover", PR_TONE[look])}
+      className={cn("-mx-1 flex shrink-0 items-center gap-0.5 self-center rounded-xs px-1 py-0.5 font-mono text-micro font-medium focus-ring hover:bg-hover", waits ? "text-accent" : PR_TONE[look])}
       onClick={(e) => {
         e.stopPropagation();
         void openUrl(pr.url);
@@ -198,12 +199,12 @@ function NoPullRequest({ digits }: { digits: number }) {
 }
 
 /** The column before the name that signs and names line up by; a workspace of the user's own has it only with a pull request. */
-function PullRequestColumn({ pr, always }: { pr: PullRequest | null | undefined; always?: boolean }) {
+function PullRequestColumn({ pr, always, waits }: { pr: PullRequest | null | undefined; always?: boolean; waits?: boolean }) {
   const digits = numberWidth(useApp().host?.workspaces ?? []);
   if (!pr && !always) return null;
   return (
     <span className="flex shrink-0 font-mono text-micro" style={{ width: `calc(12px + ${digits}ch)` }}>
-      {pr ? <PullRequestLink pr={pr} digits={digits} /> : <NoPullRequest digits={digits} />}
+      {pr ? <PullRequestLink pr={pr} digits={digits} waits={waits} /> : <NoPullRequest digits={digits} />}
     </span>
   );
 }
@@ -333,7 +334,7 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
 /** A workspace an agent or the Claude desktop app opened: one short line, under its session if that one is here. */
 function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Session; level: number; onDrag?: OnDrag }) {
   const { place } = useApp();
-  const stale = isStale(ws);
+  const stale = isStale(ws) && !needsUser(ws);
   const active = ws.id === place.active;
   const narrow = place.sidebarWidth < NARROW;
   return (
@@ -346,9 +347,9 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
         data-level={level}
         data-stale={stale || undefined}
         style={{ paddingLeft: `calc(var(--spacing) * 3 + ${indent(level, narrow)}px)` }}
-        className={cn(!active && "text-ink-secondary", stale && STALE)}
+        className={cn(!active && (needsUser(ws) ? "text-ink" : "text-ink-secondary"), stale && STALE)}
       >
-        <PullRequestColumn pr={ws.pullRequest} always />
+        <PullRequestColumn pr={ws.pullRequest} always waits={needsUser(ws)} />
         <Name ws={ws} className="text-xs">
           <span data-ws-name className="min-w-0 flex-1 truncate">
             {ws.name}
@@ -356,6 +357,7 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
         </Name>
         {!ws.pinned && <CloseWorkspace ws={ws} />}
         <ContextSize ws={ws} />
+        <FlowMark ws={ws} />
         <Agents ws={ws} />
       </Row>
     </Tip>
@@ -369,7 +371,7 @@ function Families({ list, zone, session, level = 0, drop, onDrop }: { list: Fami
     <>
       {list.map(({ ws, opened }) => {
         const onDrag: OnDrag | undefined = onDrop && ((e) => drag(e, ws, zone, onDrop));
-        const task = zone === "Tasks" ? { id: "", name: ws.desktop ? "Claude desktop" : (ws.startedBy ?? "another agent") } : undefined;
+        const task = zone !== "Workspaces" && !session ? { id: "", name: ws.desktop ? "Claude desktop" : (ws.startedBy ?? "another agent") } : undefined;
         const under = session ?? task;
         const at = task ? 1 : level;
         return (
@@ -379,7 +381,12 @@ function Families({ list, zone, session, level = 0, drop, onDrop }: { list: Fami
               {under ? <OpenedRow ws={ws} session={under} level={at} onDrag={onDrag} /> : <WorkspaceRow ws={ws} onDrag={onDrag} />}
               {opened.length > 0 && (
                 <div role="group" aria-label={`Started by ${ws.name}`} className="bg-canvas">
-                  <Families list={opened} zone={ws.id} session={ws} level={at + 1} drop={drop} onDrop={onDrop} />
+                  {split(opened).map(({ name, list }) => (
+                    <Fragment key={name}>
+                      {name && <div className="flex items-center gap-2 pt-1 pr-2 pl-3 font-mono text-micro text-ink-faint after:h-px after:flex-1 after:bg-line">{name}</div>}
+                      <Families list={list} zone={ws.id} session={ws} level={at + 1} drop={drop} onDrop={onDrop} />
+                    </Fragment>
+                  ))}
                 </div>
               )}
             </div>
@@ -391,9 +398,31 @@ function Families({ list, zone, session, level = 0, drop, onDrop }: { list: Fami
   );
 }
 
+const through = (ws: Workspace) => flowOf(ws) === "auto" && !needsUser(ws);
+
+/** Variant C: what one session opened, in two groups. */
+function split(list: Family[]): { name: string; list: Family[] }[] {
+  if (proto()?.variant !== "c" || !list.some((f) => flowOf(f.ws))) return [{ name: "", list }];
+  return [
+    { name: "needs your review", list: list.filter((f) => !through(f.ws)) },
+    { name: "goes to main by itself", list: list.filter((f) => through(f.ws)) },
+  ].filter((g) => g.list.length);
+}
+
+/** Variant A: tasks leave their session and stand in two sections. */
+function shownSections(all: Workspace[]): { name: string; list: Family[] }[] {
+  const variant = proto()?.variant;
+  if (variant === "c") return sections(all).flatMap((s) => (s.name === "Tasks" ? split(s.list).map((g) => ({ name: g.name ? `Tasks: ${g.name}` : "Tasks", list: g.list })) : [s]));
+  if (variant !== "a") return sections(all);
+  const alone = (list: Workspace[]) => list.map((ws) => ({ ws, opened: [] }));
+  const tasks = all.filter(flowOf);
+  const mine = tasks.filter((w) => !through(w)).sort((a, b) => Number(needsUser(b)) - Number(needsUser(a)));
+  return [...sections(all.filter((w) => !flowOf(w))), { name: "Needs your review", list: alone(mine) }, { name: "Goes to main by itself", list: alone(tasks.filter(through)) }].filter((s) => s.list.length);
+}
+
 /** What stands under a computer, each kind below its heading. */
 function Sections({ workspaces, drop, onDrop }: { workspaces: Workspace[]; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
-  return sections(workspaces).map(({ name, list }) => (
+  return shownSections(workspaces).map(({ name, list }) => (
     <section key={name} aria-label={name} data-section={name}>
       <div aria-hidden className="label-mono px-3 pt-1.5 pb-0.5 text-ink-faint">
         {name}
@@ -566,8 +595,11 @@ export function Sidebar() {
     <aside className="relative flex min-w-0 shrink-0 flex-col border-r border-line bg-chrome" style={{ width: place.sidebarWidth }}>
       {isMac && <div data-tauri-drag-region className="h-titlebar shrink-0 border-b border-line" />}
       <AccountLimits />
-      <WorkspaceList />
+      <WaitingBar at="top" />
+      <Switcher />
+      {proto()?.variant === "c" && proto()?.open ? <WaitingList /> : <WorkspaceList />}
       <Detached />
+      <WaitingBar at="bottom" />
       <CallsBar />
       <UpdateBar />
       <div data-sidebar-bar className="flex h-titlebar shrink-0 items-center gap-1 border-t border-line px-2">
