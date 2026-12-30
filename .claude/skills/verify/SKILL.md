@@ -27,6 +27,8 @@ It begins with `mod common; use common::*;`. The tests that stay are modules of 
 - `fake_agents(&["codex", "antigravity"])` puts stand-ins for the terminals of Codex and Antigravity on the PATH; `agent_calls`
   shows how they were started. With `only_own_programs()` first, the real ones are never found.
 - The fake Claude knows lines such as `limit`, `permission` and `work …`. A handover blocks the next one for about 6 seconds.
+- Issues that start by themselves, on the real GitHub: only with `SHELLRUNNER_START_LABEL` set to a label of your own, as the
+  user's issues carry `start`. Close your test issues and delete the label afterwards.
 - Set `SHELLRUNNER_USAGE_URL` to `http://127.0.0.1:1/`, or the made-up login is sent to the real server.
 
 ## A real window: `run-hidden` (Windows)

@@ -87,7 +87,7 @@ async fn issues_start_one_after_the_other_and_never_twice() {
     for number in [12, 13] {
         issue(&h, number, "OPEN", &["start"]);
     }
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    let_pass(Duration::from_secs(2)).await;
     assert!(!h.bin().join("searched.log").exists(), "it is off");
 
     let_start(&mut c, 1).await;
@@ -138,12 +138,10 @@ async fn issues_start_one_after_the_other_and_never_twice() {
 
     let_start(&mut c, 2).await;
     list(&h, &[listed(12, false, 31)]);
-    let twice = |all: &[Value]| all.iter().filter(|t| t["issues"] == json!([12])).count();
-    let end = std::time::Instant::now() + PATIENCE;
-    while twice(&tasks(&mut c).await) < 2 {
-        assert!(std::time::Instant::now() < end, "its label was set again");
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
+    task_until(&mut c, "#12 Issue 12", "its label was set again", |t| {
+        t["id"] == "T3" && t["agent"].is_string()
+    })
+    .await;
     let_start(&mut c, 0).await;
     until(&mut c, "it is off", |s| s["queue"].is_null()).await;
 }
@@ -184,11 +182,12 @@ async fn two_computers_start_an_issue_once() {
     list(hb, &both);
     let mut all = Vec::new();
     for c in [&mut a, &mut b] {
-        let end = std::time::Instant::now() + PATIENCE;
-        while tasks(c).await.is_empty() {
-            assert!(std::time::Instant::now() < end, "each computer starts one");
-            tokio::time::sleep(Duration::from_millis(200)).await;
-        }
+        until(c, "each computer starts one", |s| {
+            let all = s["workspaces"].as_array().into_iter().flatten();
+            let mut names = all.filter_map(|w| w["name"].as_str());
+            names.any(|name| name.starts_with("#1"))
+        })
+        .await;
     }
     searched(ha, 3).await;
     for c in [&mut a, &mut b] {
