@@ -207,21 +207,16 @@ impl Core {
                  instead. Nothing was changed."
             ));
         }
-        let ready = t
-            .pull_request
-            .as_ref()
-            .is_some_and(|pr| pr["isDraft"] == false);
-        let after = match ready {
-            true => " It starts once no check, review or fixer runs on its pull request.",
-            false => "",
-        };
+        let after =
+            "If a check, review or fixer runs on that pull request and it is no draft, it waits \
+                     for them.";
         self.rework(&id, Due::note(note));
         Ok(match who {
             Who::Fresh => format!(
                 "A new agent goes on with \"{title}\" on the same pull request, as the earlier one \
-                 is gone or paused for over an hour.{after}"
+                 is gone or paused for over an hour. {after}"
             ),
-            _ => format!("The agent of \"{title}\" reads it at its next step.{after}"),
+            _ => format!("The agent of \"{title}\" reads it at its next step. {after}"),
         })
     }
 
