@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { needName, sections, shownOf, waitingFor } from "../src/domain/waiting.ts";
+import { inSidebarOrder, needName, sections, shownOf, waitingFor } from "../src/domain/waiting.ts";
 
 const ws = (id, extra = {}) => ({ id, name: id, parent: null, ...extra });
 const task = (id, flow, extra = {}) => ws(id, { opened: true, flow, ...extra });
@@ -61,4 +61,15 @@ test("a need says why, if there is a reason", () => {
 
 test("a host of an earlier version has nothing that waits", () => {
   assert.deepEqual(waitingFor({ workspaces: [ws("own")] }), []);
+});
+
+test("no pull request of a terminal here counts as one without an agent", () => {
+  const two = ws("two", { pullRequest: pr(7), pullRequestUrls: ["u7", "u8"] });
+  assert.deepEqual(waiting([two], [pr(7), pr(8)]), []);
+});
+
+test("pinned ones stand first in their section, and the shortcuts number the rows as they stand", () => {
+  const list = [ws("own"), task("a", "review", { parent: "own" }), task("b", "review", { pinned: true }), ws("there", { peer: "mac" }), task("asks", "auto", { needs: need("question") })];
+  assert.deepEqual(named(list.slice(0, 3)), [["Workspaces", ["own"]], ["Later for you", ["b", "a"]]]);
+  assert.deepEqual(inSidebarOrder({ workspaces: list, peers: [{ id: "mac" }] }).map((w) => w.id), ["asks", "own", "b", "a", "there"]);
 });

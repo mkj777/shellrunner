@@ -53,7 +53,18 @@ function sectionOf(ws: Workspace): SectionName {
 export function sections(list: Workspace[]): { name: SectionName; list: Family[] }[] {
   const all = families(list, apart).filter((f) => !comesUp(f.ws));
   const names: SectionName[] = ["Workspaces", "Later for you", "Tasks", "Autopilot"];
-  return names.map((name) => ({ name, list: all.filter((f) => sectionOf(f.ws) === name) })).filter((s) => s.list.length > 0);
+  const pinnedFirst = (a: Family, b: Family) => Number(!!b.ws.pinned) - Number(!!a.ws.pinned);
+  return names.map((name) => ({ name, list: all.filter((f) => sectionOf(f.ws) === name).sort(pinnedFirst) })).filter((s) => s.list.length > 0);
+}
+
+const rows = (family: Family): Workspace[] => [family.ws, ...family.opened.flatMap(rows)];
+
+/** The workspaces from top to bottom as their rows stand in the sidebar, also the folded ones. */
+export function inSidebarOrder(state: Pick<State, "workspaces" | "calls" | "mine" | "peers">): Workspace[] {
+  const top = waitingFor(state).flatMap((w) => (w.family ? rows(w.family) : []));
+  const computers = [undefined, ...(state.peers ?? []).map((p) => p.id)];
+  const below = computers.flatMap((id) => sections(state.workspaces.filter((w) => (w.peer || undefined) === id)).flatMap((s) => s.list.flatMap(rows)));
+  return [...top, ...below];
 }
 
 const asRow = (pr: OpenPullRequest): PullRequest => ({ number: pr.number, url: pr.url, draft: pr.draft });
@@ -64,7 +75,7 @@ export function waitingFor(state: Pick<State, "workspaces" | "calls" | "mine">):
   const byId = new Map(families(workspaces, apart).map((f) => [f.ws.id, f]));
   const here = workspaces.filter((w) => w.needs).map((ws): Waiting => ({ key: ws.id, name: ws.name, need: ws.needs!, project: ws.repos?.[0], pullRequest: ws.pullRequest, ws, family: comesUp(ws) ? byId.get(ws.id) : undefined }));
   const detached = calls.filter((c) => !c.workspace).map((c): Waiting => ({ key: c.id, name: c.tool, need: { kind: "call", text: c.tool, since: c.at } }));
-  const known = new Set(workspaces.map((w) => w.pullRequest?.url));
+  const known = new Set(workspaces.flatMap((w) => w.pullRequestUrls ?? [w.pullRequest?.url]));
   const left = (mine?.list ?? []).filter((pr) => pr.needs && !known.has(pr.url)).map((pr): Waiting => ({ key: pr.url, name: pr.title, need: pr.needs!, project: pr.project, pullRequest: asRow(pr) }));
   const later = ({ need }: Waiting) => (need.kind === "look" || need.kind === "merge" ? 1 : 0);
   return [...here, ...detached, ...left].sort((a, b) => later(a) - later(b) || (b.need.since ?? 0) - (a.need.since ?? 0));

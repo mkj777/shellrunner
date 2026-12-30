@@ -65,6 +65,9 @@ fn of_ready(mine: &Mine, since: Option<f64>, now: f64) -> Option<Need> {
     if let Some((why, at)) = &mine.stopped {
         return Some(Need::new("blocked", why.clone(), Some(*at)));
     }
+    if mine.conflict {
+        return Some(Need::new("fix", "It has a merge conflict.", since));
+    }
     since
         .filter(|at| now - at >= SETTLED)
         .map(|at| Need::new("merge", "", Some(at)))
@@ -144,12 +147,24 @@ impl Core {
             .into_iter()
             .map(|m| {
                 let ready = self.all.ready.get(&m.url).copied();
-                let need = of_left(m, self.gave_up_on(&m.url), ready, now);
+                let need = match self.detached_with(&m.url) {
+                    Some((tab, pr)) => self.left_to_user(tab, pr, now),
+                    None => of_left(m, self.gave_up_on(&m.url), ready, now),
+                };
                 json!({"number": m.number, "url": m.url, "title": m.title, "project": m.project,
                     "draft": m.draft, "needs": need.map(Need::value)})
             })
             .collect();
         json!({"list": list, "at": self.all.answered, "error": self.all.error})
+    }
+
+    /// The detached terminal whose agent works on the pull request at `url`.
+    fn detached_with(&self, url: &str) -> Option<(&String, &PullRequest)> {
+        self.layout.detached.iter().find_map(|id| {
+            let tab = self.layout.tabs.get(id)?;
+            let pr = tab.pull_request.as_ref()?;
+            (tab.agent.is_some() && pr.url == url).then_some((id, pr))
+        })
     }
 
     /// The task of the agent in `tab` whose work ends in a pull request.
@@ -172,26 +187,34 @@ impl Core {
         let released = pr
             .and_then(|pr| self.all.list.get(&pr.url))
             .is_some_and(|m| m.auto_merge);
-        Some(match released || task.is_some_and(|t| t.autopilot) {
-            true => "auto",
-            false => "review",
-        })
+        if released || task.is_some_and(|t| t.autopilot) {
+            return Some("auto");
+        }
+        // One that is over leaves nothing to look at.
+        pr.is_none_or(|pr| pr.over.is_none()).then_some("review")
     }
 
-    /// What the agents in `tabs` need from the user; `pr` is the pull request of one of them.
+    /// What the agents in `tabs` need from the user; `pr` is the pull request their row shows.
     pub(super) fn needs(&self, tabs: &[String], pr: Option<(&String, &PullRequest)>) -> Value {
         let now = bus::now();
-        let need = tabs
-            .iter()
-            .find_map(|tab| self.asked_of_user(tab))
-            .or_else(|| pr.and_then(|(tab, pr)| self.left_to_user(tab, pr, now)));
+        let call = tabs.iter().find_map(|tab| self.open_call(tab));
+        let others = tabs.iter().filter_map(|tab| {
+            let other = self.layout.tabs.get(tab)?.pull_request.as_ref()?;
+            let shown = pr.is_some_and(|(_, pr)| pr.url == other.url);
+            (!shown).then_some((tab, other))
+        });
+        let need = call
+            .map(|(tool, at)| Need::new("call", tool, Some(at)))
+            .or_else(|| tabs.iter().find_map(|tab| self.asked_of_user(tab)))
+            .or_else(|| {
+                pr.into_iter()
+                    .chain(others)
+                    .find_map(|(tab, pr)| self.left_to_user(tab, pr, now))
+            });
         json!(need.map(Need::value))
     }
 
     fn asked_of_user(&self, tab: &str) -> Option<Need> {
-        if let Some((tool, at)) = self.open_call(tab) {
-            return Some(Need::new("call", tool, Some(at)));
-        }
         let task = self.task_of(tab);
         if let Some(t) = task.filter(|t| t.state == NEEDS_YOU) {
             let question = t.question.clone().unwrap_or_default();
@@ -230,7 +253,12 @@ impl Core {
             let told = self.settings.check_watch;
             return (!told).then(|| Need::new("fix", "A check failed.", pushed));
         }
-        of_ready(known?, self.all.ready.get(&pr.url).copied(), now)
+        let known = known?;
+        // Its agent is told of a conflict too.
+        if known.conflict && known.stopped.is_none() && self.settings.check_watch {
+            return None;
+        }
+        of_ready(known, self.all.ready.get(&pr.url).copied(), now)
     }
 
     /// Until when the agent in one of `tabs` stands still because its account is full.
@@ -299,6 +327,11 @@ mod tests {
             ..mine()
         };
         assert_eq!(kind(&stopped, None, NOW), Some("blocked"));
+        let conflicting = Mine {
+            conflict: true,
+            ..mine()
+        };
+        assert_eq!(kind(&conflicting, None, NOW), Some("fix"));
         let again = Mine {
             auto_merge: true,
             ..stopped

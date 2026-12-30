@@ -6,6 +6,7 @@ import {
   activeWs,
   closeTab,
   closeWorkspace,
+  findWs,
   finishRename,
   fold,
   openLauncher,
@@ -21,7 +22,7 @@ import { app, changed, keepPlace, useApp } from "../../app/store";
 import { contextLook, shortTokens, spentName } from "../../domain/context";
 import { checksName, indent, numberWidth, pullRequestLook, pullRequestName, type Family, type Session } from "../../domain/families";
 import { agentsIn, contextOf, focusedPane, shownAgents, type AgentGroup } from "../../domain/layout";
-import { clock, when } from "../../domain/limits";
+import { hitAt, when } from "../../domain/limits";
 import type { Need, Peer, PullRequest, State, System, Workspace } from "../../domain/types";
 import { needName, sections } from "../../domain/waiting";
 import { IconButton } from "../../ui/Button";
@@ -56,25 +57,29 @@ function DropLine() {
   );
 }
 
-/** Where a dragged workspace would land: before a sibling, or at the end (`null`) of its `zone`: a section, or what the session of that id opened. */
+/** Where a dragged workspace would land: the line stands above `line`, or at the end (`null`) of its `zone`: a section, or what the session of that id opened. */
 interface Drop {
   zone: string;
+  line: string | null;
   before: string | null;
 }
 
-/** Follows a workspace being dragged, with all it opened, among those that stand beside it. */
+/** Follows a workspace being dragged, with all it opened. The host keeps it with its session and the pinned ones first, so it lands only among those of its own session that are pinned like it. */
 function drag(e: React.PointerEvent<HTMLElement>, ws: Workspace, zone: string, mark: (drop: Drop | null) => void) {
   if (e.button !== 0 || (e.target as HTMLElement).closest("button, input")) return;
   const family = e.currentTarget.closest<HTMLElement>("[data-family]")!;
   const start = e.clientY;
   let drop: Drop | null = null;
+  const beside = (f: Element): f is HTMLElement => f !== family && f instanceof HTMLElement && !!f.dataset.family && !!f.dataset.first === !!ws.pinned && findWs(f.dataset.family)?.parent === ws.parent;
   const move = (ev: PointerEvent) => {
     if (!drop && Math.abs(ev.clientY - start) < 5) return;
-    const others = [...family.parentElement!.children].filter((f): f is HTMLElement => f !== family && f instanceof HTMLElement && !!f.dataset.family);
+    const all = [...family.parentElement!.children].filter((f): f is HTMLElement => f !== family && f instanceof HTMLElement && !!f.dataset.family);
+    const others = all.filter(beside);
+    if (!others.length) return;
     const above = others.filter((f) => ev.clientY > f.getBoundingClientRect().top + f.offsetHeight / 2).length;
-    const pinned = others.filter((f) => f.dataset.first).length;
-    const to = ws.pinned ? Math.min(above, pinned) : Math.max(above, pinned);
-    drop = { zone, before: others[to]?.dataset.family ?? null };
+    const next = others[above];
+    const line = next ?? all[all.indexOf(others[above - 1]) + 1];
+    drop = { zone, line: line?.dataset.family ?? null, before: next?.dataset.family ?? null };
     mark(drop);
   };
   const end = (ev: PointerEvent) => {
@@ -345,6 +350,17 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
   );
 }
 
+/** When the full account of a row's agent has room again, with the day if that is not today. */
+function StuckUntil({ at }: { at: number }) {
+  const { day, time } = hitAt(at);
+  return (
+    <span data-stuck className="shrink-0 font-mono text-micro text-warn">
+      until {day && `${day} `}
+      {time}
+    </span>
+  );
+}
+
 /** A workspace an agent or the Claude desktop app opened: one short line, under its session if that one is here. `quiet` steps back, `todo` says what the user does about it. */
 export function OpenedRow({ ws, session, level, quiet, todo, onDrag }: { ws: Workspace; session: Session; level: number; quiet?: boolean; todo?: ReactNode; onDrag?: OnDrag }) {
   const { place } = useApp();
@@ -371,7 +387,7 @@ export function OpenedRow({ ws, session, level, quiet, todo, onDrag }: { ws: Wor
         </Name>
         {!ws.pinned && <CloseWorkspace ws={ws} />}
         <ContextSize ws={ws} />
-        {ws.stuckUntil && <span data-stuck className="shrink-0 font-mono text-micro text-warn">until {clock(ws.stuckUntil)}</span>}
+        {ws.stuckUntil && <StuckUntil at={ws.stuckUntil} />}
         {todo}
         <Agents ws={ws} />
       </Row>
@@ -394,7 +410,7 @@ export function Families({ list, zone, session, level = 0, tasks, quiet, drop, o
         const at = task ? 1 : level;
         return (
           <Fragment key={ws.id}>
-            {here?.before === ws.id && <DropLine />}
+            {here?.line === ws.id && <DropLine />}
             <div data-family={ws.id} data-first={ws.pinned || undefined}>
               {under ? <OpenedRow ws={ws} session={under} level={at} quiet={quiet} onDrag={onDrag} /> : <WorkspaceRow ws={ws} onDrag={onDrag} />}
               {opened.length > 0 && (
@@ -406,7 +422,7 @@ export function Families({ list, zone, session, level = 0, tasks, quiet, drop, o
           </Fragment>
         );
       })}
-      {here && here.before === null && <DropLine />}
+      {here && here.line === null && <DropLine />}
     </>
   );
 }

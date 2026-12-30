@@ -435,6 +435,10 @@ impl Core {
                     })
                     .map(|(t, pr, _)| (t, pr, self.stays(t)));
                 v["pullRequest"] = json!(with_pr.map(|(_, pr, _)| pr));
+                v["pullRequestUrls"] = json!(mine
+                    .iter()
+                    .filter_map(|t| Some(&self.layout.tabs.get(t)?.pull_request.as_ref()?.url))
+                    .collect::<Vec<_>>());
                 v["flow"] = json!(self.flow(&mine, with_pr.map(|(_, pr, _)| pr)));
                 v["needs"] = self.needs(&mine, with_pr.map(|(tab, pr, _)| (tab, pr)));
                 v["stuckUntil"] = json!(self.stuck_until(&mine));

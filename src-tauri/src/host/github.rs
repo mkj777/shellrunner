@@ -589,6 +589,8 @@ pub(super) struct Mine {
     pub draft: bool,
     /// It has the label `auto-merge`.
     pub auto_merge: bool,
+    /// GitHub refuses to merge it for a conflict.
+    pub conflict: bool,
     pub running: bool,
     pub red: bool,
     /// When its newest commit was made.
@@ -597,7 +599,7 @@ pub(super) struct Mine {
     pub stopped: Option<(String, f64)>,
 }
 
-const MINE: &str = "query{rateLimit{limit remaining resetAt} search(query:\"is:pr is:open author:@me archived:false sort:updated-desc\",type:ISSUE,first:100){nodes{...on PullRequest{number url title isDraft repository{nameWithOwner viewerPermission} labels(first:20){nodes{name}} comments(last:10){nodes{createdAt body author{login}}} commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}}}}}}";
+const MINE: &str = "query{rateLimit{limit remaining resetAt} search(query:\"is:pr is:open author:@me archived:false sort:updated-desc\",type:ISSUE,first:100){nodes{...on PullRequest{number url title isDraft mergeable repository{nameWithOwner viewerPermission} labels(first:20){nodes{name}} comments(last:10){nodes{createdAt body author{login}}} commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}}}}}}";
 /// How the line for programs starts in a comment of mkj777/claude-review.
 const MERGE_STATE: &str = "<!-- claude-review-merge ";
 
@@ -628,6 +630,7 @@ fn mine_of(pr: &Value) -> Option<Mine> {
         project: pr["repository"]["nameWithOwner"].as_str()?.to_string(),
         draft: pr["isDraft"] == true,
         auto_merge: nodes(&pr["labels"]).any(|l| l["name"] == "auto-merge"),
+        conflict: pr["mergeable"] == "CONFLICTING",
         running: matches!(state, Some("PENDING" | "EXPECTED")),
         red: matches!(state, Some("FAILURE" | "ERROR")),
         pushed: time(&commit["committedDate"]),
@@ -640,14 +643,21 @@ pub(super) fn mine() -> Result<(Vec<Mine>, Option<Quota>), Trouble> {
     let mut cmd = gh();
     cmd.args(["api", "--hostname", "github.com", "graphql", "-f"])
         .arg(format!("query={MINE}"));
-    let answer: Value = serde_json::from_str(&output(cmd, ANSWERS_WITHIN)?)
-        .map_err(|_| Trouble::passing("gh gave no answer"))?;
-    let found = &answer["data"]["search"];
-    if !found["nodes"].is_array() {
-        return Err(Trouble::passing("GitHub gave no list"));
-    }
+    let (status, out, err) = finished(cmd, ANSWERS_WITHIN)?;
+    // `gh` fails when GitHub left out a single repository, and still prints the others.
+    let answer = serde_json::from_str::<Value>(&out)
+        .ok()
+        .filter(|a| a["data"]["search"]["nodes"].is_array());
+    let Some(answer) = answer else {
+        return Err(match status.success() {
+            true => Trouble::passing("GitHub gave no list"),
+            false => trouble_of(status, &err),
+        });
+    };
     Ok((
-        nodes(found).filter_map(mine_of).collect(),
+        nodes(&answer["data"]["search"])
+            .filter_map(mine_of)
+            .collect(),
         quota_of(&answer),
     ))
 }

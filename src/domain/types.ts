@@ -168,6 +168,8 @@ export interface Workspace {
   opened?: boolean;
   /** The pull request of its agent, open or over. */
   pullRequest?: PullRequest | null;
+  /** Of all its terminals; an older computer does not say. */
+  pullRequestUrls?: string[];
   /** Whether what it builds waits for the user's look or goes on to the merge without it; missing where it builds nothing. */
   flow?: "review" | "auto" | null;
   needs?: Need | null;
