@@ -3,6 +3,7 @@ import { open as pickPath } from "@tauri-apps/plugin-dialog";
 import { closingWith } from "../domain/families";
 import { focusedPane, panes, placeOf } from "../domain/layout";
 import type { Pane, Peer, Workspace } from "../domain/types";
+import { inSidebarOrder } from "../domain/waiting";
 import { call } from "../infra/host";
 import { savePreferences, type Preferences } from "../infra/preferences";
 import { app, ask, askClose, changed, closeMenu, keepPlace, openDialog, showError } from "./store";
@@ -16,8 +17,10 @@ export const focus = { shown: "", reported: undefined as string | null | undefin
 export const activeWs = (): Workspace | undefined => app.host?.workspaces.find((w) => w.id === app.place.active);
 export const findWs = (id?: string) => app.host?.workspaces.find((w) => w.id === id);
 export const peerOf = (id?: string) => app.host?.peers.find((p) => p.id === id);
-/** All workspaces in the order the shortcuts number them, those of other computers last. */
+/** All workspaces in the host's order, those of other computers last. */
 export const listedWorkspaces = () => app.host?.workspaces ?? [];
+/** All workspaces in the order the shortcuts number them: as the sidebar shows them. */
+export const numberedWorkspaces = () => (app.host ? inSidebarOrder(app.host) : []);
 export const ownWorkspaces = () => listedWorkspaces().filter((w) => !w.peer);
 export const claudeAccounts = () => app.host?.accounts.filter((a) => a.kind === "claude" && !a.hidden) ?? [];
 
@@ -224,7 +227,7 @@ export function finishRename(keep: boolean) {
 }
 
 export function cycleWorkspace(d: number) {
-  const list = listedWorkspaces();
+  const list = numberedWorkspaces();
   const i = list.findIndex((w) => w.id === app.place.active);
   if (i >= 0 && list.length > 1) activate(list[(i + d + list.length) % list.length].id);
   else if (i < 0 && list.length) activate(list[d > 0 ? 0 : list.length - 1].id);

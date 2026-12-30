@@ -165,7 +165,7 @@ test("a call Claude Code blocked is shown in full and denied in the window", asy
     JSON.stringify({ hook_event_name: "PermissionDenied", session_id: "s1", tool_name: "Bash", tool_input: { command: "git push --force origin main" }, cwd: app.root, reason: "[Git Destructive]" }),
   );
   await app.call("term.input", { tab: made.tab, data: `Get-Content '${input}' | & '${EXE}' agent hook\r`, user: true });
-  await page().locator("[data-calls-bar]").click();
+  await page().locator('[data-todo="call"]').click();
   const entry = dialog().locator('[data-call="blocked"]');
   await expect(entry).toContainText("Blocked by auto mode: Bash");
   await expect(entry).toContainText("git push --force origin main");
@@ -173,7 +173,7 @@ test("a call Claude Code blocked is shown in full and denied in the window", asy
   await expect(entry.getByRole("button", { name: "Approve once" })).toBeEnabled();
   await entry.getByRole("button", { name: "Deny" }).click();
   await expect(dialog()).toHaveCount(0);
-  await expect(page().locator("[data-calls-bar]")).toHaveCount(0);
+  await expect(page().locator('[data-todo="call"]')).toHaveCount(0);
   const said = async () => (await app.call<{ text: string }>("term.text", { tab: made.tab, lines: 200 })).text;
   await expect.poll(said, { message: "the hook tells the agent" }).toContain("The user said no in shellrunner");
   await app.call("workspace.close", { workspace: made.workspace });

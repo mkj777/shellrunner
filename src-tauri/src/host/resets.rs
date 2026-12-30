@@ -429,6 +429,9 @@ impl Core {
             }
         }
         if let Some(to) = to {
+            let Some(pane) = self.with_session(tab, pane) else {
+                return self.waits_here(tab);
+            };
             let mut event = serde_json::to_value(pane).unwrap_or_default();
             event["again"] = json!(true);
             event["target"] = json!(to);
@@ -462,6 +465,22 @@ impl Core {
             w.sent = Some(now);
             w.told = false;
         });
+    }
+
+    /// The state of an agent with its session, which a woken Codex or Antigravity reports only with
+    /// its next turn. Without one no other account could take over what is ended here.
+    fn with_session(&self, tab: &str, pane: &PaneState) -> Option<PaneState> {
+        let mut pane = pane.clone();
+        if pane.session_id.is_none() {
+            let agent = self.layout.tabs.get(tab)?.agent.clone()?;
+            pane.session_id = agent.session;
+            pane.transcript = agent.transcript;
+            pane.cwd = agent.cwd.or(pane.cwd);
+            pane.account = agent.config_dir.or(pane.account);
+            self.bus.save_pane(&pane).ok()?;
+        }
+        let known = pane.session_id.as_deref();
+        known.is_some_and(bus::valid_session_id).then_some(pane)
     }
 
     fn note_wait(&mut self, tab: &str, change: impl FnOnce(&mut Wait)) {

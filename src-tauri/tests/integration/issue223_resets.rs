@@ -54,6 +54,10 @@ fn told(h: &Host) -> usize {
         .count()
 }
 
+fn bus_file(h: &Host, name: &str) -> String {
+    std::fs::read_to_string(h.data().join("bus-dev").join(name)).unwrap_or_default()
+}
+
 fn host() -> Host {
     Host::dirs()
         .env("SHELLRUNNER_USAGE_URL", "http://127.0.0.1:9/usage")
@@ -83,6 +87,8 @@ async fn a_restart_before_the_reset_loses_no_waiting_agent() {
     let mut h = host();
     let reset = seconds() + 40;
     let tab = limited(&mut h, reset).await;
+    h.saved("the agent", |s| s["tabs"][&tab]["agent"].is_object())
+        .await;
     h.reboot();
     h.run();
     let mut c = h.connect().await;
@@ -97,7 +103,11 @@ async fn a_restart_before_the_reset_loses_no_waiting_agent() {
     }
     assert!(
         within(Duration::from_secs(90), || told(&h) == 1).await,
-        "{}",
+        "calls: {:?}\nwaits: {}\npane: {}\ntab: {}\n{}",
+        h.claude_calls(),
+        bus_file(&h, "waits.json"),
+        bus_file(&h, &format!("panes/{tab}.json")),
+        state(&mut c).await["tabs"][&tab],
         h.log()
     );
     let calls: Vec<Value> = h.claude_calls();
@@ -111,6 +121,8 @@ async fn wakes(kind: &str, account: &str, resumed: &[&str]) {
     const SESSION: &str = "01a29dc2-8b3b-7572-a6e9-12fc17e9951b";
     let mut h = host();
     h.claude_account(".claude");
+    // With room there, that account would take over.
+    full_until(&h, ".claude", seconds() + 86_400);
     let usage = match kind {
         "codex" => h.codex_account(account).join("none.json"),
         _ => h.antigravity_account(json!({})),
@@ -148,8 +160,11 @@ async fn wakes(kind: &str, account: &str, resumed: &[&str]) {
     };
     assert!(
         within(Duration::from_secs(90), || typed() == 1).await,
-        "{kind}: {:?}\n{}",
+        "{kind}: {:?}\ntyped: {}\nwaits: {}\npane: {}\n{}",
         h.agent_calls(&tab),
+        h.typed_to_agents(),
+        bus_file(&h, "waits.json"),
+        bus_file(&h, &format!("panes/{tab}.json")),
         h.log()
     );
     assert!(seconds() >= reset, "{kind}");

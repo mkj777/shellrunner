@@ -579,6 +579,89 @@ pub(super) fn pull_requests_of(
     Ok((found, quota))
 }
 
+/// An open pull request of the user, in a repository they may write to.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(super) struct Mine {
+    pub number: u64,
+    pub url: String,
+    pub title: String,
+    pub project: String,
+    pub draft: bool,
+    /// It has the label `auto-merge`.
+    pub auto_merge: bool,
+    /// GitHub refuses to merge it for a conflict.
+    pub conflict: bool,
+    pub running: bool,
+    pub red: bool,
+    /// When its newest commit was made.
+    pub pushed: Option<f64>,
+    /// Why mkj777/claude-review will not merge it, and since when.
+    pub stopped: Option<(String, f64)>,
+}
+
+const MINE: &str = "query{rateLimit{limit remaining resetAt} search(query:\"is:pr is:open author:@me archived:false sort:updated-desc\",type:ISSUE,first:100){nodes{...on PullRequest{number url title isDraft mergeable repository{nameWithOwner viewerPermission} labels(first:20){nodes{name}} comments(last:10){nodes{createdAt body author{login}}} commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}}}}}}";
+/// How the line for programs starts in a comment of mkj777/claude-review.
+const MERGE_STATE: &str = "<!-- claude-review-merge ";
+
+fn mine_of(pr: &Value) -> Option<Mine> {
+    let writes = pr["repository"]["viewerPermission"].as_str();
+    if !matches!(writes, Some("ADMIN" | "MAINTAIN" | "WRITE")) {
+        return None;
+    }
+    let commit = &pr["commits"]["nodes"][0]["commit"];
+    let time = |v: &Value| v.as_str().and_then(crate::limits::unix_time);
+    let state = commit["statusCheckRollup"]["state"].as_str();
+    let said = nodes(&pr["comments"])
+        .filter(|c| c["author"]["login"] == "github-actions")
+        .filter_map(|c| {
+            let (text, state) = c["body"].as_str()?.rsplit_once(MERGE_STATE)?;
+            let state = state.split("-->").next()?.trim();
+            let state: Value = serde_json::from_str(state).ok()?;
+            Some((state, text, time(&c["createdAt"])?))
+        })
+        .last();
+    let stopped = said
+        .filter(|(state, ..)| state["state"] == "stopped")
+        .map(|(_, text, at)| (super::tasks::text(&json!(text), 300), at));
+    Some(Mine {
+        number: pr["number"].as_u64()?,
+        url: pr["url"].as_str()?.to_string(),
+        title: super::tasks::text(&pr["title"], 200),
+        project: pr["repository"]["nameWithOwner"].as_str()?.to_string(),
+        draft: pr["isDraft"] == true,
+        auto_merge: nodes(&pr["labels"]).any(|l| l["name"] == "auto-merge"),
+        conflict: pr["mergeable"] == "CONFLICTING",
+        running: matches!(state, Some("PENDING" | "EXPECTED")),
+        red: matches!(state, Some("FAILURE" | "ERROR")),
+        pushed: time(&commit["committedDate"]),
+        stopped,
+    })
+}
+
+/// The open pull requests of the user in all repositories, and what is left of the quota.
+pub(super) fn mine() -> Result<(Vec<Mine>, Option<Quota>), Trouble> {
+    let mut cmd = gh();
+    cmd.args(["api", "--hostname", "github.com", "graphql", "-f"])
+        .arg(format!("query={MINE}"));
+    let (status, out, err) = finished(cmd, ANSWERS_WITHIN)?;
+    // `gh` fails when GitHub left out a single repository, and still prints the others.
+    let answer = serde_json::from_str::<Value>(&out)
+        .ok()
+        .filter(|a| a["data"]["search"]["nodes"].is_array());
+    let Some(answer) = answer else {
+        return Err(match status.success() {
+            true => Trouble::passing("GitHub gave no list"),
+            false => trouble_of(status, &err),
+        });
+    };
+    Ok((
+        nodes(&answer["data"]["search"])
+            .filter_map(mine_of)
+            .collect(),
+        quota_of(&answer),
+    ))
+}
+
 /// The pull requests that do not come from a fork, which may have a branch of the same name.
 fn own(mut list: Vec<Value>) -> Vec<Value> {
     list.retain(|pr| pr["isCrossRepository"] != true);
@@ -719,6 +802,36 @@ fn heads_over(list: &[Value]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pull_request_of_the_user_says_why_it_is_not_merged() {
+        let pr = |labels: Value, comments: Value, may: &str| {
+            json!({"number": 7, "url": "u7", "title": "Faster", "isDraft": false,
+                "repository": {"nameWithOwner": "o/app", "viewerPermission": may},
+                "labels": {"nodes": labels}, "comments": {"nodes": comments},
+                "commits": {"nodes": [{"commit": {"committedDate": "2026-12-29T10:00:00Z",
+                    "statusCheckRollup": {"state": "SUCCESS"}}}]}})
+        };
+        let said = |login: &str, state: &str| {
+            json!({"author": {"login": login}, "createdAt": "2026-12-29T11:00:00Z",
+                "body": format!("A finding is open.\n\n<!-- claude-review-merge {{\"state\":\"{state}\"}} -->")})
+        };
+        let stopped = said("github-actions", "stopped");
+        let m = mine_of(&pr(json!([]), json!([stopped]), "ADMIN")).unwrap();
+        assert_eq!(m.stopped.unwrap().0, "A finding is open.");
+        assert!(!m.auto_merge && !m.draft && !m.running && !m.red && m.pushed.is_some());
+        let later = json!([stopped, said("github-actions", "waiting")]);
+        let label = json!([{"name": "auto-merge"}]);
+        let m = mine_of(&pr(label, later, "WRITE")).unwrap();
+        assert!(m.auto_merge && m.stopped.is_none());
+        let other = mine_of(&pr(
+            json!([]),
+            json!([said("somebody", "stopped")]),
+            "ADMIN",
+        ));
+        assert_eq!(other.unwrap().stopped, None);
+        assert_eq!(mine_of(&pr(json!([]), json!([]), "READ")), None);
+    }
 
     #[test]
     fn a_discarded_pull_request_counts_unless_another_is_open() {

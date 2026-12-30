@@ -289,6 +289,54 @@ fn an_account_that_gets_room_earlier_takes_over() {
 }
 
 #[test]
+fn a_woken_agent_whose_session_is_not_reported_yet_can_be_taken_over() {
+    for id in &ALL[1..] {
+        let now = bus::now();
+        let mut s = Stage::new(&[".claude", id]);
+        fill(&mut s, id, false, now + 9.0 * HOUR);
+        fill(&mut s, ".claude", false, now + HOUR);
+        s.app = bus::kind_of(id);
+        s.put(Some(bus::kind_of(id)), "idle");
+        s.report("idle");
+        let agent = s.core.layout.tabs.get_mut(TAB).unwrap();
+        let agent = agent.agent.as_mut().unwrap();
+        agent.session = Some(SESSION.into());
+        assert!(s.pane().session_id.is_none());
+        let wait = Wait {
+            account: id.to_string(),
+            session: Some(SESSION.into()),
+            restarted: true,
+            woken: Some(now),
+            ..Wait::default()
+        };
+        s.core.resets.waits.insert(TAB.into(), wait);
+        s.shows("", "");
+        pass(&mut s, now + HOUR, now + HOUR + 300.0);
+        assert!(s.term().handover.is_some(), "{id}");
+        assert_eq!(s.pane().session_id.as_deref(), Some(SESSION), "{id}");
+        s.shows("", "");
+        assert!(s.wait(5.0).contains("/exit"), "{id}");
+        s.put(Some(bus::kind_of(id)), "ended");
+        assert!(s.wait(3.0).contains("You take over a task"), "{id}");
+    }
+}
+
+#[test]
+fn an_agent_without_a_known_session_is_not_ended_for_a_move() {
+    let now = bus::now();
+    let mut s = stopped(&[".codex", ".claude"], ".codex", false, now + 9.0 * HOUR);
+    s.core.end_handover(TAB, None);
+    let mut pane = s.pane();
+    pane.session_id = None;
+    s.core.bus.save_pane(&pane).unwrap();
+    let agent = s.core.layout.tabs.get_mut(TAB).unwrap();
+    agent.agent.as_mut().unwrap().session = None;
+    pass(&mut s, now, now + 600.0);
+    assert!(s.term().handover.is_none());
+    assert!(waits(&s));
+}
+
+#[test]
 fn after_a_failed_move_only_its_own_reset_counts() {
     let now = bus::now();
     let mut s = Stage::new(&[".claude", ".claude2"]);
