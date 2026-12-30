@@ -26,6 +26,15 @@ async fn workspaces_are_created_renamed_pinned_and_closed() {
     assert_eq!(s["workspaces"][0]["id"], second.as_str(), "pinned first");
     assert_eq!(ws(&s, &second)["name"], "release");
     assert_eq!(ws(&s, &first)["name"], "work", "named after the folder");
+    assert_eq!(ws(&s, &second)["renamed"], true);
+    c.request(
+        "workspace.rename",
+        json!({"workspace": first, "name": "work"}),
+    )
+    .await
+    .unwrap();
+    let s = state(&mut c).await;
+    assert_eq!(ws(&s, &first)["renamed"], false, "the name was kept");
 
     c.request("workspace.close", json!({"workspace": second}))
         .await

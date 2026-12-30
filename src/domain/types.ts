@@ -151,6 +151,7 @@ export interface OpenPullRequest {
 export interface Workspace {
   id: string;
   name: string;
+  renamed?: boolean;
   pinned: boolean;
   root: Node;
   waiting: number;

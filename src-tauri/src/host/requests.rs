@@ -755,9 +755,14 @@ impl Core {
             "workspace.create" => self.create_workspace(p),
             "workspace.rename" => {
                 let name = p["name"].as_str().map(str::trim).filter(|n| !n.is_empty());
-                self.layout
-                    .workspace_mut(text(p, "workspace")?)?
-                    .custom_name = name.map(str::to_owned);
+                let id = text(p, "workspace")?;
+                let was = self
+                    .layout
+                    .workspace(id)
+                    .map(|w| self.layout.workspace_name(w, &self.home));
+                let ws = self.layout.workspace_mut(id)?;
+                ws.renamed = name.is_some_and(|n| ws.renamed || was.as_deref() != Some(n));
+                ws.custom_name = name.map(str::to_owned);
                 self.changed();
                 self.save();
                 ok

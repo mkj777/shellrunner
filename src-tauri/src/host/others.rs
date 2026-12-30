@@ -466,7 +466,9 @@ impl Core {
                     t.name = Some(name);
                 } else {
                     let (ws, _) = self.layout.place_of(tab).ok_or("There is no such tab")?;
-                    self.layout.workspace_mut(&ws)?.custom_name = Some(name);
+                    let ws = self.layout.workspace_mut(&ws)?;
+                    ws.custom_name = Some(name);
+                    ws.renamed = false;
                 }
                 self.changed();
                 self.save();
