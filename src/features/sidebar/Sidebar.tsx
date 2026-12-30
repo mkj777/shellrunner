@@ -5,7 +5,6 @@ import {
   activate,
   activeWs,
   closeTab,
-  closeWorkspace,
   findWs,
   finishRename,
   fold,
@@ -20,7 +19,7 @@ import {
 } from "../../app/commands";
 import { app, changed, keepPlace, useApp } from "../../app/store";
 import { contextLook, shortTokens, spentName } from "../../domain/context";
-import { checksName, indent, numberWidth, openedName, pullRequestLook, pullRequestName, type Family, type Session } from "../../domain/families";
+import { checksName, indent, numberWidth, openedName, pullRequestLook, pullRequestName, turnName, type Family, type Session } from "../../domain/families";
 import { agentsIn, contextOf, focusedPane, panes, shownAgents, type AgentGroup } from "../../domain/layout";
 import { hitAt, when } from "../../domain/limits";
 import type { Need, Peer, PullRequest, State, System, Workspace } from "../../domain/types";
@@ -126,9 +125,6 @@ function rowActions(ws: Workspace, onDrag?: OnDrag) {
     onPointerDown: onDrag,
     onClick: () => activate(ws.id),
     onDoubleClick: () => startRename("ws", ws.id),
-    onAuxClick: (e: React.MouseEvent) => {
-      if (e.button === 1 && !ws.pinned) closeWorkspace(ws);
-    },
     onContextMenu: (e: React.MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
@@ -173,7 +169,7 @@ function PullRequestLink({ pr, digits }: { pr: PullRequest; digits: number }) {
   const stop = (e: React.MouseEvent) => e.stopPropagation();
   const look = pullRequestLook(pr);
   const icon = pr.over ? PR_OVER[pr.over] : pr.draft ? GitPullRequestDraft : GitPullRequest;
-  const name = [pullRequestName(pr), checksName(pr)].filter(Boolean).join(". ");
+  const name = [pullRequestName(pr), checksName(pr), turnName(pr)].filter(Boolean).join(". ");
   return (
     <button
       type="button"
@@ -185,7 +181,6 @@ function PullRequestLink({ pr, digits }: { pr: PullRequest; digits: number }) {
         void openUrl(pr.url);
       }}
       onDoubleClick={stop}
-      onAuxClick={stop}
     >
       <Icon node={icon} size={10} />
       {`${pr.number}`.padStart(digits, "0")}
@@ -217,23 +212,6 @@ export function PullRequestColumn({ pr, always }: { pr: PullRequest | null | und
 /** Every pull request that may stand in the sidebar, so that all numbers have the same width. */
 const rowsWithNumbers = (host: State | null) => [...(host?.workspaces ?? []), ...(host?.mine?.list ?? []).filter((pr) => pr.needs).map((pr) => ({ pullRequest: pr }))];
 
-function CloseWorkspace({ ws }: { ws: Workspace }) {
-  return (
-    <RowAction>
-      <IconButton
-        label="Close"
-        icon={X}
-        size="xs"
-        tip={false}
-        onClick={(e) => {
-          e.stopPropagation();
-          closeWorkspace(ws);
-        }}
-      />
-    </RowAction>
-  );
-}
-
 const CONTEXT_TONE = { calm: "text-ink-muted", large: "text-warn", "too-large": "text-danger" };
 
 /** How large the context of a row's agent is, once it is large enough to do something about it. */
@@ -264,6 +242,17 @@ function WaitsForReset({ ws }: { ws: Workspace }) {
     <span data-goes-on role="img" aria-label={`Waits for its limit to reset, goes on ${when(at)}`} className="flex shrink-0 items-center gap-0.5 font-mono text-micro font-normal text-ink-muted">
       <Icon node={Hourglass} size={10} />
       {day || time}
+    </span>
+  );
+}
+
+/** Which pull request is merged before the conflict of this row's is solved. */
+function WaitsForTurn({ ws }: { ws: Workspace }) {
+  const pr = ws.pullRequest;
+  if (!pr || !turnName(pr)) return null;
+  return (
+    <span data-waits-for role="img" aria-label={turnName(pr)} className="shrink-0 font-mono text-micro font-normal text-ink-muted">
+      after #{pr.waitsFor!.number}
     </span>
   );
 }
@@ -328,6 +317,7 @@ export const AboutNeed = ({ need }: { need: Need }) => (
 export function About({ ws, startedBy, none }: { ws: Workspace; startedBy?: string | null; none?: boolean }) {
   const pr = ws.pullRequest;
   const checks = pr ? checksName(pr) : "";
+  const turn = pr ? turnName(pr) : "";
   const waits = goesOn(ws);
   return (
     <>
@@ -340,6 +330,7 @@ export function About({ ws, startedBy, none }: { ws: Workspace; startedBy?: stri
       <div className="font-mono text-micro text-ink-muted">{ws.repos?.join(", ") || "No repository"}</div>
       {(pr || none) && <div className="text-ink-muted">{pr ? pullRequestName(pr) : "No pull request"}</div>}
       {checks && <div className="text-ink-muted">{checks}</div>}
+      {turn && <div className="[overflow-wrap:anywhere] text-ink-muted">{turn}</div>}
       {groupsOf(ws).map((group) => (
         <div key={`${group.agent} ${group.account}`} className={group.waiting ? "text-accent" : group.working ? "text-working" : "text-ink-muted"}>
           {agentLine(group)}
@@ -363,7 +354,7 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
             {ws.name}
           </span>
         </Name>
-        {!ws.pinned && <CloseWorkspace ws={ws} />}
+        <WaitsForTurn ws={ws} />
         <WaitsForReset ws={ws} />
         <ContextSize ws={ws} />
         <Agents ws={ws} />
@@ -407,7 +398,7 @@ export function OpenedRow({ ws, session, level, quiet, todo, onDrag }: { ws: Wor
             {openedName(ws)}
           </span>
         </Name>
-        {!ws.pinned && <CloseWorkspace ws={ws} />}
+        <WaitsForTurn ws={ws} />
         <WaitsForReset ws={ws} />
         <ContextSize ws={ws} />
         {ws.stuckUntil && goesOn(ws) === null && <StuckUntil at={ws.stuckUntil} />}

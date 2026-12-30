@@ -75,6 +75,14 @@ export function checksName(pr: PullRequest): string {
   return pr.draft ? "Checks passed. A draft has no review yet." : "All checks passed";
 }
 
+/** Why nobody solves the merge conflict of a pull request yet; empty where it waits for no other. */
+export function turnName(pr: PullRequest): string {
+  if (pr.over || !pr.waitsFor) return "";
+  const { number, files } = pr.waitsFor;
+  const more = files.length > 1 ? ` and ${files.length - 1} more` : "";
+  return `Merge conflict, solved after #${number} is merged. Both change ${files[0]}${more}`;
+}
+
 /** How many digits the numbers of the pull requests have in the sidebar: those of the longest, and at least four, so that names stay where they are. */
 export const numberWidth = (list: Pick<Workspace, "pullRequest">[]): number => Math.max(4, ...list.map((ws) => `${ws.pullRequest?.number ?? ""}`.length));
 

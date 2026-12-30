@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checksName, closingWith, families, indent, numberWidth, openedName, othersOf, pullRequestLook, pullRequestName } from "../src/domain/families.ts";
+import { checksName, closingWith, families, indent, numberWidth, openedName, othersOf, pullRequestLook, pullRequestName, turnName } from "../src/domain/families.ts";
 import { agentsIn, shownAgents } from "../src/domain/layout.ts";
 
 const ws = (id, parent, extra = {}) => ({ id, name: "same", parent, ...extra });
@@ -66,6 +66,14 @@ test("the checks of a pull request are named, and nothing without any or once it
   assert.equal(checksName(pr({ draft: true, checks: { state: "failed", failed: ["lint"] } })), "Failed: lint");
   assert.equal(checksName(pr({ cancelled: ["ios"] })), "Cancelled: ios");
   assert.equal(checksName(pr({ over: "merged", checks: { state: "passed" } })), "");
+});
+
+test("a pull request with a conflict says which one is merged before it and why", () => {
+  const pr = (files, extra) => ({ number: 7, url: "", draft: false, waitsFor: { number: 5, url: "", files }, ...extra });
+  assert.equal(turnName(pr(["src/menu.ts"])), "Merge conflict, solved after #5 is merged. Both change src/menu.ts");
+  assert.match(turnName(pr(["a.ts", "b.ts", "c.ts"])), /Both change a\.ts and 2 more$/);
+  assert.equal(turnName(pr(["a.ts"], { over: "merged" })), "");
+  assert.equal(turnName({ number: 7, url: "", draft: false }), "");
 });
 
 test("the sign of a pull request is colored by its checks, and a draft with a failed one stays gray", () => {

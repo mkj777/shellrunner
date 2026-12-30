@@ -12,6 +12,11 @@ const URL: &str = "https://github.com/o/app/pull/7";
 /// GitHub has one open pull request, whose newest commit `head` has the check `test`, or a conflict
 /// if that is its `conclusion`; with `running`, a workflow on it goes on.
 fn on_github(h: &Host, draft: bool, head: &str, conclusion: &str, running: bool) {
+    behind(h, draft, head, conclusion, running, false);
+}
+
+/// The same; with `front`, another one that changes the same file is about to be merged.
+fn behind(h: &Host, draft: bool, head: &str, conclusion: &str, running: bool, front: bool) {
     let pr = json!({"number": 7, "url": URL, "state": "OPEN", "isDraft": draft,
         "headRefOid": head, "isCrossRepository": false});
     put(&h.bin().join("gh-pr.json"), &json!([pr]).to_string());
@@ -29,7 +34,16 @@ fn on_github(h: &Host, draft: bool, head: &str, conclusion: &str, running: bool)
         "commits": {"nodes": [{"commit": {"oid": head, "checkSuites": {"nodes": suites},
             "statusCheckRollup": {"contexts": {"nodes": [check]}}}}]},
         "earlier": {"nodes": []}});
+    let listed = |number: u64, mergeable: &str| {
+        json!({"number": number, "url": URL.replace('7', &number.to_string()), "isDraft": false,
+            "mergeable": mergeable, "headRefOid": head, "baseRefName": "main",
+            "labels": {"nodes": [{"name": "auto-merge"}]},
+            "files": {"nodes": [{"path": "menu.ts"}]}})
+    };
+    let mut line = vec![listed(7, mergeable)];
+    line.extend(front.then(|| listed(5, "MERGEABLE")));
     let answer = json!({"data": {"r0": {"defaultBranchRef": {"name": "main"},
+        "line": {"nodes": line},
         "b0": {"nodes": [pr]}, "o0": {"nodes": [open]}}}});
     put(&h.bin().join("gh-graphql.json"), &answer.to_string());
 }
@@ -111,12 +125,25 @@ async fn red_checks_after_a_long_pause_go_to_fresh_agents_until_the_user_is_aske
     let_pass(Duration::from_secs(3)).await;
     assert_eq!(starts(&h, &worktree).len(), 2, "told of a commit twice");
 
+    behind(&h, false, "ccc", "CONFLICT", false, true);
+    until(&mut c, "it waits for the merge of another", |s| {
+        let mut all = s["workspaces"].as_array().unwrap().iter();
+        let front = |w: &Value| w["pullRequest"]["waitsFor"].clone();
+        all.any(|w| front(w)["number"] == 5 && front(w)["files"] == json!(["menu.ts"]))
+    })
+    .await;
+    asked(&h, 2).await;
+    let_pass(Duration::from_secs(3)).await;
+    assert_eq!(starts(&h, &worktree).len(), 2, "it is not its turn");
     on_github(&h, false, "ccc", "CONFLICT", false);
     fresh(&h, &mut c, "Redden", &worktree, 3).await;
     let told = context_with(&h, &["merge conflict with its target branch `main`"]).await;
     assert!(told.contains("merge conflict"), "{told}");
     hand_in(&h, &tab);
     on_github(&h, false, "ddd", "FAILURE", false);
+    fresh(&h, &mut c, "Redden", &worktree, 4).await;
+    hand_in(&h, &tab);
+    on_github(&h, false, "eee", "FAILURE", false);
     let given_up = |c: &Client| {
         c.events.iter().any(|e| {
             let body = e["data"]["body"].as_str().unwrap_or("");
@@ -124,7 +151,7 @@ async fn red_checks_after_a_long_pause_go_to_fresh_agents_until_the_user_is_aske
         })
     };
     assert!(c.wait(PATIENCE, given_up).await, "the user never heard");
-    assert_eq!(starts(&h, &worktree).len(), 3);
+    assert_eq!(starts(&h, &worktree).len(), 4, "a conflict is no attempt");
 }
 
 #[tokio::test]

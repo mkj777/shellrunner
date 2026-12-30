@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+use super::conflicts::Turn;
 use super::github::Branch;
 use super::rework::Due;
 use super::{state_file, Core};
@@ -31,6 +32,8 @@ pub(super) struct Report {
     pub draft: bool,
     pub head: String,
     pub base: String,
+    /// The newest commit of the branch it goes to.
+    pub base_head: String,
     pub passed: bool,
     pub running: bool,
     /// A check failed soon after its start, and nothing that still runs may push a fix.
@@ -39,13 +42,33 @@ pub(super) struct Report {
     pub red: Vec<Red>,
     /// None while GitHub does not know.
     pub conflict: Option<bool>,
+    /// Whether its conflict is due; none if that was not asked.
+    pub turn: Option<Turn>,
     /// Whether a workflow of an earlier commit still runs; none if that was not asked.
     pub busy_before: Option<bool>,
 }
 
 impl Report {
     pub(super) fn finding(&self) -> bool {
-        !self.red.is_empty() || !self.draft && self.conflict == Some(true)
+        !self.red.is_empty() || self.conflicts()
+    }
+
+    /// Whether it has a conflict that keeps it from its merge.
+    pub(super) fn conflicts(&self) -> bool {
+        !self.draft && self.conflict == Some(true)
+    }
+
+    /// The number of the pull request that is merged before its conflict is solved.
+    fn waits_for(&self) -> Option<u64> {
+        match self.turn {
+            Some(Turn::After(number)) if self.conflicts() => Some(number),
+            _ => None,
+        }
+    }
+
+    /// Whether it needs something now, and not only a conflict solved that is not due yet.
+    fn due(&self) -> bool {
+        !self.red.is_empty() || self.conflicts() && self.waits_for().is_none()
     }
 }
 
@@ -72,8 +95,15 @@ pub(super) struct Entry {
     /// The user was told and the agent is left alone until the checks pass.
     given_up: bool,
     given_up_on_draft: bool,
-    /// Told of or given up on while a draft, with no conflict named to the agent.
-    drafts: Vec<String>,
+    /// Told of or given up on while its conflict did not count yet, without naming it to the
+    /// agent: as a draft, or while it waited for another pull request.
+    #[serde(alias = "drafts")]
+    unnamed: Vec<String>,
+    /// The conflict its agent was last told of, until it is solved.
+    solving: Option<Solving>,
+    /// The user has to hear of it, but no window or phone is there.
+    #[serde(skip)]
+    unheard: bool,
     /// The commit and whether it has something to fix, and since when it stands so.
     #[serde(skip)]
     quiet: Option<(String, bool, f64)>,
@@ -81,6 +111,54 @@ pub(super) struct Entry {
     #[serde(skip)]
     followed: bool,
     seen_at: f64,
+}
+
+#[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+struct Solving {
+    /// The newest commit of the target branch at that time.
+    base: String,
+    /// It counts as an attempt only if it was in vain: not once it was solved, or once the target
+    /// branch has moved and may have brought a new one.
+    refund: bool,
+}
+
+impl Entry {
+    /// Whether an agent was told of its conflict and has not solved it yet.
+    pub(super) fn solving(&self) -> bool {
+        self.solving.is_some()
+    }
+
+    pub(super) fn left_to_user(&self) -> bool {
+        self.given_up || self.unheard
+    }
+
+    /// Whether the agent knows all that the commit `head` needs.
+    pub(super) fn told_all(&self, head: &str) -> bool {
+        let has = |list: &[String]| list.iter().any(|h| h == head);
+        has(&self.told) && !has(&self.unnamed)
+    }
+
+    /// Lets the commit stand as it does for long enough.
+    #[cfg(test)]
+    pub(super) fn settle(&mut self) {
+        if let Some((_, _, since)) = &mut self.quiet {
+            *since -= 3600.0;
+        }
+    }
+
+    fn look_at_conflict(&mut self, report: &Report) {
+        let Some(solving) = &mut self.solving else {
+            return;
+        };
+        let solved = report.conflict == Some(false);
+        if (solved || solving.base != report.base_head) && std::mem::take(&mut solving.refund) {
+            self.attempts = self.attempts.saturating_sub(1);
+        }
+        if solved {
+            self.solving = None;
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -112,7 +190,11 @@ pub(super) fn decide(
     now: f64,
     quiet: f64,
 ) -> Option<Act> {
-    let finding = report.finding();
+    entry.look_at_conflict(report);
+    if report.conflicts() && report.turn.is_none() {
+        return None;
+    }
+    let finding = report.due();
     let green = !finding && (report.passed || report.conflict == Some(false));
     if report.running && !report.early || !finding && !green {
         entry.quiet = None;
@@ -136,9 +218,9 @@ pub(super) fn decide(
         }
         return None;
     }
-    let new_conflict = !report.draft
-        && report.conflict == Some(true)
-        && (entry.drafts.contains(&report.head)
+    let new_conflict = report.conflicts()
+        && report.waits_for().is_none()
+        && (entry.unnamed.contains(&report.head)
             || entry.given_up && entry.given_up_on_draft && !entry.told.contains(&report.head));
     if entry.given_up && !new_conflict {
         return None;
@@ -175,12 +257,24 @@ pub(super) fn done(entry: &mut Entry, act: Act, report: &Report, now: f64) {
         let over = entry.told.len().saturating_sub(20);
         entry.told.drain(..over);
     }
-    if !report.draft || act == Act::Tell && report.conflict == Some(true) {
-        entry.drafts.retain(|h| h != head);
-    } else if new {
-        entry.drafts.push(head.clone());
+    let tells = act == Act::Tell;
+    let waits = report.waits_for().is_some();
+    let named = match report.draft {
+        true => tells && report.conflict == Some(true),
+        false => !waits,
+    };
+    if named {
+        entry.unnamed.retain(|h| h != head);
+    } else if (new || waits) && !entry.unnamed.contains(head) {
+        entry.unnamed.push(head.clone());
     }
-    entry.drafts.retain(|h| entry.told.contains(h));
+    entry.unnamed.retain(|h| entry.told.contains(h));
+    if tells && report.conflict == Some(true) && !waits {
+        entry.solving = Some(Solving {
+            base: report.base_head.clone(),
+            refund: report.red.is_empty(),
+        });
+    }
     match act {
         Act::Tell => {
             entry.told_at = now;
@@ -189,7 +283,7 @@ pub(super) fn done(entry: &mut Entry, act: Act, report: &Report, now: f64) {
         }
         Act::Warn(_) => {
             entry.given_up = true;
-            entry.given_up_on_draft = report.draft;
+            entry.given_up_on_draft = report.draft || waits;
         }
     }
 }
@@ -256,11 +350,17 @@ pub(super) fn needs(project: &str, report: &Report) -> String {
             report.number
         ));
     }
-    if report.conflict == Some(true) {
-        lines.push(format!(
-            "It has a merge conflict with its target branch `{}`.",
-            outside(&report.base)
-        ));
+    let base = outside(&report.base);
+    match report.waits_for() {
+        Some(number) => lines.push(format!(
+            "It also has a merge conflict with its target branch `{base}`. Leave that alone for \
+             now: #{number} changes the same files and is merged first, and you get a message when \
+             it is your turn."
+        )),
+        None if report.conflict == Some(true) => lines.push(format!(
+            "It has a merge conflict with its target branch `{base}`."
+        )),
+        None => {}
     }
     lines.push(
         "Find out whether the code is the cause: an outage, a full limit or a flaky test needs no \
@@ -426,7 +526,9 @@ impl Core {
             let agent = answers(&entry.tab);
             let due = decide(&mut entry, &report, agent, now, quiet);
             let due = due.filter(|_| !self.answered_elsewhere(&report.url));
-            let due = due.filter(|act| *act == Act::Tell || self.somebody_listens());
+            let heard = |act: &Act| *act == Act::Tell || self.somebody_listens();
+            entry.unheard = due.as_ref().is_some_and(|act| !heard(act));
+            let due = due.filter(heard);
             if let Some(act) = due {
                 done(&mut entry, act, &report, now);
                 // Noted before it is told: a restart in between must not tell of a commit twice.
@@ -436,9 +538,10 @@ impl Core {
             }
             let old = self.checks.insert(report.url.clone(), entry.clone());
             changed |= old.is_none_or(|old| {
-                let was = (old.tab, old.told, old.drafts, old.attempts);
-                let is = (entry.tab, entry.told, entry.drafts, entry.attempts);
+                let was = (old.tab, old.told, old.unnamed, old.attempts);
+                let is = (entry.tab, entry.told, entry.unnamed, entry.attempts);
                 was != is
+                    || old.solving != entry.solving
                     || (old.given_up, old.given_up_on_draft)
                         != (entry.given_up, entry.given_up_on_draft)
             });
@@ -498,6 +601,7 @@ mod tests {
                 link: "https://github.com/o/app/actions/runs/1/job/22".into(),
             }],
             conflict: Some(false),
+            turn: Some(Turn::Now),
             busy_before: Some(false),
             ..Report::default()
         }
@@ -673,6 +777,119 @@ mod tests {
         let act = after(&mut entry, &named, Agent::Free, 0.0);
         assert_eq!(act, Some(Act::Tell));
         assert_eq!(after(&mut entry, &conflict("a"), Agent::Free, 100.0), None);
+    }
+
+    fn conflict(head: &str, base_head: &str) -> Report {
+        Report {
+            conflict: Some(true),
+            base_head: base_head.into(),
+            ..green(head)
+        }
+    }
+
+    #[test]
+    fn a_conflict_waits_for_its_turn_also_over_a_restart_and_is_told_once() {
+        let mut entry = Entry::default();
+        let waits = Report {
+            turn: Some(Turn::After(3)),
+            ..conflict("a", "m1")
+        };
+        let unknown = Report {
+            turn: None,
+            ..waits.clone()
+        };
+        for report in [&unknown, &waits] {
+            assert_eq!(after(&mut entry, report, Agent::Free, 0.0), None);
+        }
+        assert!(!entry.solving());
+        let text = serde_json::to_string(&entry).unwrap();
+        let mut entry: Entry = serde_json::from_str(&text).unwrap();
+        assert_eq!(after(&mut entry, &waits, Agent::Free, 100.0), None);
+        let turn = conflict("a", "m2");
+        let act = after(&mut entry, &turn, Agent::Free, 200.0);
+        assert_eq!(act, Some(Act::Tell));
+        assert!(entry.solving() && entry.told_all("a"));
+        assert_eq!(after(&mut entry, &turn, Agent::Free, 300.0), None);
+    }
+
+    #[test]
+    fn one_given_up_on_while_it_waited_is_told_when_its_turn_comes() {
+        let both = |head: &str| Report {
+            conflict: Some(true),
+            turn: Some(Turn::After(3)),
+            ..red(head)
+        };
+        for head in ["a", "b"] {
+            let mut entry = Entry::default();
+            let act = after(&mut entry, &both("a"), Agent::Free, 0.0);
+            assert_eq!(act, Some(Act::Tell));
+            let act = decide(&mut entry, &both("a"), Agent::Free, 1000.0, 60.0);
+            assert_eq!(act, Some(Act::Warn(Why::Stuck)));
+            done(&mut entry, Act::Warn(Why::Stuck), &both("a"), 1000.0);
+            entry.quiet = None;
+            let act = after(&mut entry, &conflict(head, "m1"), Agent::Free, 1100.0);
+            assert_eq!(act, Some(Act::Tell), "{head}");
+        }
+    }
+
+    #[test]
+    fn checks_that_pass_while_a_conflict_waits_start_the_attempts_anew() {
+        let mut entry = Entry::default();
+        for (i, head) in ["a", "b"].into_iter().enumerate() {
+            let act = after(&mut entry, &red(head), Agent::Free, 100.0 * i as f64);
+            assert_eq!(act, Some(Act::Tell), "{head}");
+        }
+        let waits = Report {
+            turn: Some(Turn::After(3)),
+            ..conflict("c", "m1")
+        };
+        assert_eq!(after(&mut entry, &waits, Agent::Free, 200.0), None);
+        let act = after(&mut entry, &conflict("c", "m2"), Agent::Free, 300.0);
+        assert_eq!(act, Some(Act::Tell));
+    }
+
+    #[test]
+    fn a_red_check_does_not_wait_for_the_turn_of_a_conflict() {
+        let mut entry = Entry::default();
+        let both = |turn: Turn| Report {
+            conflict: Some(true),
+            turn: Some(turn),
+            ..red("a")
+        };
+        let waits = both(Turn::After(3));
+        let act = after(&mut entry, &waits, Agent::Free, 0.0);
+        assert_eq!(act, Some(Act::Tell));
+        assert!(!entry.solving() && !entry.told_all("a"));
+        let text = needs("o/app", &waits);
+        assert!(text.contains("`test`") && text.contains("#3 changes the same files"));
+        assert_eq!(after(&mut entry, &waits, Agent::Free, 100.0), None);
+        let act = decide(&mut entry, &both(Turn::Now), Agent::Free, 200.0, 60.0);
+        assert_eq!(act, Some(Act::Tell), "its turn has come");
+    }
+
+    #[test]
+    fn a_conflict_counts_as_an_attempt_only_if_the_target_did_not_move() {
+        let mut entry = Entry::default();
+        for i in 0..5 {
+            let report = conflict(&format!("a{i}"), &format!("m{i}"));
+            let act = after(&mut entry, &report, Agent::Free, 100.0 * i as f64);
+            assert_eq!(act, Some(Act::Tell), "{i}");
+        }
+        let solved = Report {
+            running: true,
+            conflict: Some(false),
+            ..conflict("b", "m4")
+        };
+        assert_eq!(after(&mut entry, &solved, Agent::Free, 600.0), None);
+        assert_eq!((entry.attempts, entry.solving()), (0, false));
+
+        for (head, at) in [("c", 700.0), ("d", 800.0)] {
+            let act = after(&mut entry, &conflict(head, "m5"), Agent::Free, at);
+            assert_eq!(act, Some(Act::Tell), "{head}");
+        }
+        let act = after(&mut entry, &conflict("e", "m5"), Agent::Free, 900.0);
+        assert_eq!(act, Some(Act::Warn(Why::GaveUp)), "twice in vain");
+        assert!(entry.left_to_user());
     }
 
     #[test]

@@ -1,5 +1,11 @@
-import { expect } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
 import type { App } from "./app";
+
+/** Closes the workspace of a row in the sidebar, which only its menu does. */
+export async function closeByMenu(row: Locator) {
+  await row.click({ button: "right" });
+  await row.page().getByRole("menuitem", { name: "Close", exact: true }).click();
+}
 
 /** The parts of the window that several test files use. */
 export function parts(app: App) {

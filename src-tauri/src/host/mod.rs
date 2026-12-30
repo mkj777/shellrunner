@@ -10,6 +10,9 @@ mod clis;
 mod close;
 #[cfg(test)]
 mod codex_flow;
+mod conflicts;
+#[cfg(test)]
+mod conflicts_flow;
 mod context;
 mod desktop;
 mod feed;
@@ -293,6 +296,8 @@ pub struct Core {
     idle_since: Option<Instant>,
     tasks: tasks::Book,
     watch: pull_requests::Watch,
+    /// The order in which conflicts are solved.
+    line: conflicts::Line,
     queue: queue::Queue,
     /// The open pull requests of the user, with or without an agent here.
     all: waiting::All,
@@ -387,6 +392,7 @@ impl Core {
             idle_since: None,
             tasks: tasks::Book::load(),
             watch: Default::default(),
+            line: Default::default(),
             queue: Default::default(),
             all: Default::default(),
             checks: checks::load(),

@@ -8,7 +8,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use super::checks::Seen;
-use super::github::{self, Branch, Lists, Quota, Stand, Trouble};
+use super::conflicts::Open;
+use super::github::{self, Answers, Branch, Lists, Quota, Stand, Trouble};
 use super::own_work::{Found, Own};
 use super::tasks::{short_title, text, Outcome, Task, DONE, TITLE};
 use super::{Core, Msg};
@@ -81,6 +82,8 @@ struct Round {
     left: Vec<Seen>,
     /// The pull requests that are merged or closed, by project and number.
     over: Vec<(String, u64)>,
+    /// All open ones of the repositories where one has a conflict.
+    open: HashMap<String, Vec<Open>>,
     quota: Option<Quota>,
     /// Why there is no answer at all.
     trouble: Option<Trouble>,
@@ -163,7 +166,7 @@ fn ask(
     waiting: Vec<Waiting>,
     mut own: Vec<Own>,
     left: Vec<(String, u64)>,
-    back: BTreeSet<Branch>,
+    (back, lines): (BTreeSet<Branch>, BTreeSet<String>),
     all: bool,
     keep: f64,
 ) -> Round {
@@ -182,6 +185,7 @@ fn ask(
         own: Vec::new(),
         left: Vec::new(),
         over: Vec::new(),
+        open: HashMap::new(),
         quota: None,
         trouble: None,
     };
@@ -192,9 +196,10 @@ fn ask(
     let mut found = Some(Lists::new());
     if !branches.is_empty() {
         let branches: Vec<Branch> = branches.into_iter().collect();
-        match github::pull_requests_of(&branches, &back) {
-            Ok((lists, quota)) => {
+        match github::pull_requests_of(&branches, &back, &lines) {
+            Ok(Answers { lists, open, quota }) => {
                 round.quota = quota;
+                round.open = open;
                 for (mut w, place) in together {
                     if let Some(list) = lists.get(&place) {
                         w.look_at_checks(list, &place);
@@ -291,9 +296,9 @@ impl Core {
         }
         self.watch.asking = true;
         let tx = self.tx.clone();
-        let back = self.watch.back.clone();
+        let more = (self.watch.back.clone(), self.line.asked.clone());
         self.runtime.spawn_blocking(move || {
-            let round = ask(waiting, own, left, back, all, every * SELDOM);
+            let round = ask(waiting, own, left, more, all, every * SELDOM);
             let _ = tx.send(Msg::Run(Box::new(move |core| {
                 core.pull_requests_stand(round, now)
             })));
@@ -333,6 +338,9 @@ impl Core {
             }
         }
         seen.extend(self.note_own_work(round.own));
+        if round.trouble.is_none() {
+            self.line_up(&mut seen, &round.open);
+        }
         self.note_checks(seen, round.over);
         let tabs = &self.layout.tabs;
         self.watch.covered.retain(|tab, _| tabs.contains_key(tab));
@@ -699,6 +707,7 @@ mod tests {
                 own: Vec::new(),
                 left: Vec::new(),
                 over: Vec::new(),
+                open: HashMap::new(),
                 quota: None,
                 trouble: None,
             };

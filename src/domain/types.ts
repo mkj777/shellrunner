@@ -120,6 +120,8 @@ export interface PullRequest {
   checks?: Checks | null;
   /** The names of the checks that were cancelled and have no other result. */
   cancelled?: string[];
+  /** The one that is merged before its merge conflict is solved, as both change `files`. */
+  waitsFor?: { number: number; url: string; files: string[] };
 }
 
 export interface Checks {
