@@ -167,7 +167,18 @@ impl Core {
             return stuck.then(|| Need::new("fix", NO_AGENT, mine.pushed));
         }
         let gave_up = self.gave_up_on(&mine.url);
-        let comes = || self.settings.check_watch && self.fixer("", &mine.url) != Agent::Gone;
+        let comes = || {
+            let url = &mine.url;
+            let answering = self.answering(url).unwrap_or_default();
+            let here = self.settings.check_watch
+                && (self.fixer("", url) != Agent::Gone
+                    || self.fixer(answering, url) != Agent::Gone);
+            let mut peers = self.peers.values().filter(|p| p.online());
+            here || peers.any(|p| {
+                p.answered().any(|theirs| theirs == url)
+                    && !p.conflicts("gaveUp").any(|theirs| theirs == url)
+            })
+        };
         of_left(mine, gave_up, ready, now)
             .filter(|need| need.kind != "fix" || gave_up.is_some() || !comes())
     }

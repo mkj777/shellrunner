@@ -195,7 +195,7 @@ pub(super) fn decide(
         return None;
     }
     let finding = report.due();
-    let green = !report.finding() && (report.passed || report.conflict == Some(false));
+    let green = !finding && (report.passed || report.conflict == Some(false));
     if report.running && !report.early || !finding && !green {
         entry.quiet = None;
         return None;
@@ -261,11 +261,11 @@ pub(super) fn done(entry: &mut Entry, act: Act, report: &Report, now: f64) {
     let waits = report.waits_for().is_some();
     let named = match report.draft {
         true => tells && report.conflict == Some(true),
-        false => !(tells && waits),
+        false => !waits,
     };
     if named {
         entry.unnamed.retain(|h| h != head);
-    } else if new {
+    } else if (new || waits) && !entry.unnamed.contains(head) {
         entry.unnamed.push(head.clone());
     }
     entry.unnamed.retain(|h| entry.told.contains(h));
@@ -283,7 +283,7 @@ pub(super) fn done(entry: &mut Entry, act: Act, report: &Report, now: f64) {
         }
         Act::Warn(_) => {
             entry.given_up = true;
-            entry.given_up_on_draft = report.draft;
+            entry.given_up_on_draft = report.draft || waits;
         }
     }
 }
@@ -810,6 +810,42 @@ mod tests {
         assert_eq!(act, Some(Act::Tell));
         assert!(entry.solving() && entry.told_all("a"));
         assert_eq!(after(&mut entry, &turn, Agent::Free, 300.0), None);
+    }
+
+    #[test]
+    fn one_given_up_on_while_it_waited_is_told_when_its_turn_comes() {
+        let both = |head: &str| Report {
+            conflict: Some(true),
+            turn: Some(Turn::After(3)),
+            ..red(head)
+        };
+        for head in ["a", "b"] {
+            let mut entry = Entry::default();
+            let act = after(&mut entry, &both("a"), Agent::Free, 0.0);
+            assert_eq!(act, Some(Act::Tell));
+            let act = decide(&mut entry, &both("a"), Agent::Free, 1000.0, 60.0);
+            assert_eq!(act, Some(Act::Warn(Why::Stuck)));
+            done(&mut entry, Act::Warn(Why::Stuck), &both("a"), 1000.0);
+            entry.quiet = None;
+            let act = after(&mut entry, &conflict(head, "m1"), Agent::Free, 1100.0);
+            assert_eq!(act, Some(Act::Tell), "{head}");
+        }
+    }
+
+    #[test]
+    fn checks_that_pass_while_a_conflict_waits_start_the_attempts_anew() {
+        let mut entry = Entry::default();
+        for (i, head) in ["a", "b"].into_iter().enumerate() {
+            let act = after(&mut entry, &red(head), Agent::Free, 100.0 * i as f64);
+            assert_eq!(act, Some(Act::Tell), "{head}");
+        }
+        let waits = Report {
+            turn: Some(Turn::After(3)),
+            ..conflict("c", "m1")
+        };
+        assert_eq!(after(&mut entry, &waits, Agent::Free, 200.0), None);
+        let act = after(&mut entry, &conflict("c", "m2"), Agent::Free, 300.0);
+        assert_eq!(act, Some(Act::Tell));
     }
 
     #[test]
