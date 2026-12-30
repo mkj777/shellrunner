@@ -413,10 +413,17 @@ impl Core {
         if now - pane.at < RESTS || self.terms.get(tab).is_none_or(|t| t.works()) {
             return;
         }
-        self.go_on(tab, &wait, &pane, to.as_deref(), now);
+        self.go_on_after_reset(tab, &wait, &pane, to.as_deref(), now);
     }
 
-    fn go_on(&mut self, tab: &str, wait: &Wait, pane: &PaneState, to: Option<&str>, now: f64) {
+    fn go_on_after_reset(
+        &mut self,
+        tab: &str,
+        wait: &Wait,
+        pane: &PaneState,
+        to: Option<&str>,
+        now: f64,
+    ) {
         let typed = no_hooks(pane);
         let free = self.resets.free.get(&wait.account).copied().unwrap_or(now);
         let since = free.max(self.resets.awake);

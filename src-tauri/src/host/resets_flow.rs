@@ -5,6 +5,7 @@ use serde_json::json;
 
 use super::super::antigravity_flow;
 use super::super::codex_flow::{Stage, SESSION, TAB};
+use super::super::rework::Who;
 use super::*;
 use crate::limits::{Usage, Window};
 
@@ -384,6 +385,38 @@ fn a_wait_outlives_the_host_and_wakes_the_agent() {
         assert_eq!(next.bus.agents()[0].goes_on_at, at, "{id}");
         assert_eq!(next.bus.agents()[0].status, "asleep", "{id}");
     }
+}
+
+#[test]
+fn a_fresh_agent_is_not_told_to_go_on_for_the_one_that_waited() {
+    for id in ALL {
+        let mut s = stopped(&[id], id, false, bus::now() + HOUR);
+        assert!(waits(&s), "{id}");
+        let folder = s.root.to_string_lossy().into_owned();
+        s.core.empty_for(TAB, id, &folder);
+        assert!(!waits(&s), "{id}");
+    }
+}
+
+#[test]
+fn a_sleeping_agent_that_waits_is_not_replaced_for_rework() {
+    let now = bus::now();
+    let mut s = stopped(&[".claude"], ".claude", false, now + HOUR);
+    s.core.tasks.list.push(super::super::tasks::Task {
+        waits: true,
+        agent: Some(TAB.into()),
+        branch: Some("task/menu".into()),
+        worktree: Some(s.root.join("tree").to_string_lossy().into_owned()),
+        ..Default::default()
+    });
+    s.core.layout.tabs.get_mut(TAB).unwrap().used = Some(now - 2.0 * HOUR);
+    s.core.terms.remove(TAB);
+    s.core.put_to_sleep(TAB);
+    claude(&mut s, "ended");
+    let who = |s: &Stage| s.core.who_goes_on(&s.core.tasks.list[0], now);
+    assert_eq!(who(&s), Who::Same(TAB.into()));
+    s.core.stop_waiting(TAB);
+    assert_eq!(who(&s), Who::Fresh);
 }
 
 #[test]

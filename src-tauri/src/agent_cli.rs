@@ -516,7 +516,7 @@ fn task_tools() -> Value {
         },
         {
             "name": "answer_task",
-            "description": "Gives the user's answer to a task that needs them; its agent wakes and goes on. Only with what the user themself said to you.",
+            "description": "Gives the user's answer to a task that needs them; its agent goes on, or a new one if that paused long or is gone. Only with what the user themself said to you.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -529,7 +529,7 @@ fn task_tools() -> Value {
         },
         {
             "name": "add_note",
-            "description": "Adds something the user said to a task that is still being worked on; its agent reads it at its next step. For a task that is over, hand out a follow-up with start_task and follows.",
+            "description": "Adds something the user said to a task that is being worked on or whose pull request is open; its agent does it, or a new one for the same pull request if that paused long or is gone. For a task that is over, hand out a follow-up with start_task and follows.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

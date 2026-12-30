@@ -50,11 +50,18 @@ impl Peer {
 
     /// The pull requests whose agents that computer tells of red checks.
     pub(super) fn answered(&self) -> impl Iterator<Item = &str> {
-        let workspaces = self.state["workspaces"].as_array().into_iter().flatten();
-        workspaces
-            .flat_map(|w| w["answersFor"].as_array().into_iter().flatten())
-            .filter_map(Value::as_str)
+        answered_in(&self.state)
     }
+}
+
+/// Those of its agents, and those it starts a fresh agent for.
+fn answered_in(state: &Value) -> impl Iterator<Item = &str> {
+    let workspaces = state["workspaces"].as_array().into_iter().flatten();
+    let gone = state["answersFor"].as_array().into_iter().flatten();
+    workspaces
+        .flat_map(|w| w["answersFor"].as_array().into_iter().flatten())
+        .chain(gone)
+        .filter_map(Value::as_str)
 }
 
 impl Drop for Peer {
@@ -511,6 +518,14 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_computer_answers_for_pull_requests_with_and_without_an_agent() {
+        let state = json!({"workspaces": [{"answersFor": ["a"]}, {}], "answersFor": ["b"]});
+        assert_eq!(answered_in(&state).collect::<Vec<_>>(), ["a", "b"]);
+        let older = json!({"workspaces": [{"answersFor": ["a"]}]});
+        assert_eq!(answered_in(&older).collect::<Vec<_>>(), ["a"]);
+    }
 
     #[test]
     fn the_system_is_what_a_computer_says_or_its_home_folder_shows() {
