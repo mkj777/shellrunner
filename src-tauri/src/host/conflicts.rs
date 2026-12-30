@@ -112,20 +112,25 @@ fn line_up(
                 files,
             })
         });
-        let stands = still.entry(o.url.clone()).or_insert_with(|| Still {
-            head: o.head.clone(),
-            conflict,
-            since: now,
-        });
-        let moved = stands.head != o.head || o.conflict.is_some_and(|c| c != stands.conflict);
-        if moved || front.is_some() {
-            *stands = Still {
+        let since = if front.is_some() {
+            still.remove(&o.url);
+            now
+        } else {
+            let stands = still.entry(o.url.clone()).or_insert_with(|| Still {
                 head: o.head.clone(),
                 conflict,
                 since: now,
-            };
-        }
-        let goes_on = !k.given_up && (!conflict || k.answered) && now - stands.since < HOLDS_FOR;
+            });
+            if stands.head != o.head || o.conflict.is_some_and(|c| c != stands.conflict) {
+                *stands = Still {
+                    head: o.head.clone(),
+                    conflict,
+                    since: now,
+                };
+            }
+            stands.since
+        };
+        let goes_on = !k.given_up && (!conflict || k.answered) && now - since < HOLDS_FOR;
         if o.auto_merge && goes_on {
             ahead.push(o);
         }
@@ -304,6 +309,17 @@ mod tests {
         assert_eq!(at(&open, HOLDS_FOR + 1.0), [(3, 2)], "GitHub thinks");
         open[0].head = "b".into();
         assert_eq!(at(&open, HOLDS_FOR + 2.0), [(2, 1), (3, 1)]);
+    }
+
+    #[test]
+    fn the_hour_of_one_that_waited_begins_when_it_is_first_seen_at_the_front() {
+        let mut open = vec![pr(1, &["a"]), pr(2, &["a"])];
+        let mut still = HashMap::new();
+        let waits = line_up(&open, answered, &mut still, 0.0);
+        assert_eq!(pairs(&open, waits), [(2, 1)]);
+        open = vec![pr(2, &["a"]), pr(3, &["a"])];
+        let waits = line_up(&open, answered, &mut still, HOLDS_FOR * 2.0);
+        assert_eq!(pairs(&open, waits), [(3, 2)]);
     }
 
     #[test]
