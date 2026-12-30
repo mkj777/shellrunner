@@ -26,6 +26,7 @@ export default function change(data) {
       task("wb", "Price table for phones", "review", many && need("look", 5), { by: review, repos: [SITE], pullRequest: pr(188) }),
       task("w2", "Login page forgets the language", "auto", null),
       task("w5", "Tests for the export", "auto", null, { pullRequest: pr(209, false, { state: "running" }) }),
+      task("wd", "Rename the exports", "auto", null, { busy: false, pullRequest: { ...pr(212, false, { state: "passed" }), waitsFor: { number: 209, url: "", files: ["src/export.ts", "src/menu.ts"] } } }),
       task("w7", "Speed up the search", "auto", many && need("fix", 1, "Still not green after two tries to fix it."), { pullRequest: pr(203, false, many ? { state: "failed", failed: ["check"] } : { state: "running" }) }),
       task("wa", "Fix the footer", "auto", null, { by: review, repos: [SITE] }),
       ...(many ? [task("wc", "Sort the archive", "auto", null, { busy: false, stuckUntil: now + 5400 })] : []),
@@ -52,6 +53,10 @@ export default function change(data) {
     folded: show(many, (page) => page.locator('[data-section="Autopilot"] button[aria-expanded]').first().click()),
     pointed: show(many, async (page) => {
       await page.locator('[data-ws="w7"]').hover();
+      await page.waitForTimeout(700);
+    }),
+    turn: show(few, async (page) => {
+      await page.locator('[data-ws="wd"]').hover();
       await page.waitForTimeout(700);
     }),
     silent: show({ ...none, mine: { list: [], at: now - 1800, error: "gh did not answer in time" } }),

@@ -67,6 +67,7 @@ fn of_ready(mine: &Mine, since: Option<f64>, now: f64) -> Option<Need> {
     if let Some((why, at)) = mine.stopped.as_ref().filter(|_| !mine.auto_merge) {
         return Some(Need::new("blocked", why.clone(), Some(*at)));
     }
+    // Also with `auto-merge`, which waits for ever if nobody solves it.
     if mine.conflict {
         return Some(Need::new("fix", "It has a merge conflict.", since));
     }
@@ -166,7 +167,18 @@ impl Core {
             return stuck.then(|| Need::new("fix", NO_AGENT, mine.pushed));
         }
         let gave_up = self.gave_up_on(&mine.url);
-        let comes = || self.settings.check_watch && self.fixer("", &mine.url) != Agent::Gone;
+        let comes = || {
+            let url = &mine.url;
+            let answering = self.answering(url).unwrap_or_default();
+            let here = self.settings.check_watch
+                && (self.fixer("", url) != Agent::Gone
+                    || self.fixer(answering, url) != Agent::Gone);
+            let mut peers = self.peers.values().filter(|p| p.online());
+            here || peers.any(|p| {
+                p.answered().any(|theirs| theirs == url)
+                    && !p.conflicts("gaveUp").any(|theirs| theirs == url)
+            })
+        };
         of_left(mine, gave_up, ready, now)
             .filter(|need| need.kind != "fix" || gave_up.is_some() || !comes())
     }
@@ -273,7 +285,7 @@ impl Core {
             return (!told).then(|| Need::new("fix", "A check failed.", pushed));
         }
         let known = known?;
-        // Its agent is told of a conflict too.
+        // Its agent is told of a conflict too, once it is its turn.
         let goes_on = known.stopped.is_none() || known.auto_merge;
         if known.conflict && goes_on && self.settings.check_watch {
             return None;

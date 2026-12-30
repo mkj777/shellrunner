@@ -452,6 +452,9 @@ impl Core {
                 if let Some((_, _, Some(why))) = with_pr {
                     v["pullRequest"]["stays"] = json!(why);
                 }
+                if let Some(front) = with_pr.and_then(|(_, pr, _)| self.waits_for(&pr.url)) {
+                    v["pullRequest"]["waitsFor"] = json!(front);
+                }
                 v["used"] = json!(mine
                     .iter()
                     .filter_map(|t| self.layout.tabs.get(t)?.used)
@@ -483,6 +486,7 @@ impl Core {
         json!({
             "workspaces": workspaces,
             "answersFor": self.answers_without_agent(),
+            "conflicts": self.conflicts_state(),
             "tabs": tabs,
             "detached": self.layout.detached,
             "accounts": accounts,

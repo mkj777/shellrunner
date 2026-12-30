@@ -19,7 +19,7 @@ import {
 } from "../../app/commands";
 import { app, changed, keepPlace, useApp } from "../../app/store";
 import { contextLook, shortTokens, spentName } from "../../domain/context";
-import { checksName, indent, numberWidth, pullRequestLook, pullRequestName, type Family, type Session } from "../../domain/families";
+import { checksName, indent, numberWidth, pullRequestLook, pullRequestName, turnName, type Family, type Session } from "../../domain/families";
 import { agentsIn, contextOf, focusedPane, panes, shownAgents, type AgentGroup } from "../../domain/layout";
 import { hitAt, when } from "../../domain/limits";
 import type { Need, Peer, PullRequest, State, System, Workspace } from "../../domain/types";
@@ -169,7 +169,7 @@ function PullRequestLink({ pr, digits }: { pr: PullRequest; digits: number }) {
   const stop = (e: React.MouseEvent) => e.stopPropagation();
   const look = pullRequestLook(pr);
   const icon = pr.over ? PR_OVER[pr.over] : pr.draft ? GitPullRequestDraft : GitPullRequest;
-  const name = [pullRequestName(pr), checksName(pr)].filter(Boolean).join(". ");
+  const name = [pullRequestName(pr), checksName(pr), turnName(pr)].filter(Boolean).join(". ");
   return (
     <button
       type="button"
@@ -246,6 +246,17 @@ function WaitsForReset({ ws }: { ws: Workspace }) {
   );
 }
 
+/** Which pull request is merged before the conflict of this row's is solved. */
+function WaitsForTurn({ ws }: { ws: Workspace }) {
+  const pr = ws.pullRequest;
+  if (!pr || !turnName(pr)) return null;
+  return (
+    <span data-waits-for role="img" aria-label={turnName(pr)} className="shrink-0 font-mono text-micro font-normal text-ink-muted">
+      after #{pr.waitsFor!.number}
+    </span>
+  );
+}
+
 /** What the tooltip says about the context and the used limits. */
 function Usage({ ws }: { ws: Workspace }) {
   const context = contextOf(ws, app.host?.tabs ?? {});
@@ -306,6 +317,7 @@ export const AboutNeed = ({ need }: { need: Need }) => (
 export function About({ ws, startedBy, none }: { ws: Workspace; startedBy?: string | null; none?: boolean }) {
   const pr = ws.pullRequest;
   const checks = pr ? checksName(pr) : "";
+  const turn = pr ? turnName(pr) : "";
   const waits = goesOn(ws);
   return (
     <>
@@ -318,6 +330,7 @@ export function About({ ws, startedBy, none }: { ws: Workspace; startedBy?: stri
       <div className="font-mono text-micro text-ink-muted">{ws.repos?.join(", ") || "No repository"}</div>
       {(pr || none) && <div className="text-ink-muted">{pr ? pullRequestName(pr) : "No pull request"}</div>}
       {checks && <div className="text-ink-muted">{checks}</div>}
+      {turn && <div className="[overflow-wrap:anywhere] text-ink-muted">{turn}</div>}
       {groupsOf(ws).map((group) => (
         <div key={`${group.agent} ${group.account}`} className={group.waiting ? "text-accent" : group.working ? "text-working" : "text-ink-muted"}>
           {agentLine(group)}
@@ -341,6 +354,7 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
             {ws.name}
           </span>
         </Name>
+        <WaitsForTurn ws={ws} />
         <WaitsForReset ws={ws} />
         <ContextSize ws={ws} />
         <Agents ws={ws} />
@@ -384,6 +398,7 @@ export function OpenedRow({ ws, session, level, quiet, todo, onDrag }: { ws: Wor
             {ws.name}
           </span>
         </Name>
+        <WaitsForTurn ws={ws} />
         <WaitsForReset ws={ws} />
         <ContextSize ws={ws} />
         {ws.stuckUntil && goesOn(ws) === null && <StuckUntil at={ws.stuckUntil} />}
