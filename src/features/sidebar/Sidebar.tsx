@@ -20,7 +20,7 @@ import {
 } from "../../app/commands";
 import { app, changed, keepPlace, useApp } from "../../app/store";
 import { contextLook, shortTokens, spentName } from "../../domain/context";
-import { checksName, indent, numberWidth, pullRequestLook, pullRequestName, type Family, type Session } from "../../domain/families";
+import { checksName, indent, numberWidth, openedName, pullRequestLook, pullRequestName, type Family, type Session } from "../../domain/families";
 import { agentsIn, contextOf, focusedPane, panes, shownAgents, type AgentGroup } from "../../domain/layout";
 import { hitAt, when } from "../../domain/limits";
 import type { Need, Peer, PullRequest, State, System, Workspace } from "../../domain/types";
@@ -404,7 +404,7 @@ export function OpenedRow({ ws, session, level, quiet, todo, onDrag }: { ws: Wor
         <PullRequestColumn pr={ws.pullRequest} always />
         <Name ws={ws} className="text-xs">
           <span data-ws-name className="min-w-0 flex-1 truncate">
-            {ws.name}
+            {openedName(ws)}
           </span>
         </Name>
         {!ws.pinned && <CloseWorkspace ws={ws} />}

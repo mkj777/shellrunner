@@ -17,6 +17,9 @@ export function families(list: Workspace[], apart: (ws: Workspace) => boolean = 
   return roots;
 }
 
+/** What the row of a task or subagent is called: its GitHub repository, else its own name. */
+export const openedName = (ws: Pick<Workspace, "name" | "repos">) => ws.repos?.[0]?.split("/")[1] ?? ws.name;
+
 /** Whether an agent or the Claude desktop app opened it; an older computer says only by whom. */
 export const byAgent = (ws: Workspace) => ws.opened ?? (ws.desktop || !!ws.startedBy);
 
