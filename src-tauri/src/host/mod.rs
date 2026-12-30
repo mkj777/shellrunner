@@ -27,6 +27,7 @@ mod providers;
 #[cfg(test)]
 mod providers_flow;
 mod pull_requests;
+mod queue;
 mod reconnect;
 pub(crate) use others::valid_model;
 pub(crate) use peers::system_name;
@@ -291,6 +292,7 @@ pub struct Core {
     idle_since: Option<Instant>,
     tasks: tasks::Book,
     watch: pull_requests::Watch,
+    queue: queue::Queue,
     /// The open pull requests of the user, with or without an agent here.
     all: waiting::All,
     /// The ready pull requests that are watched for red checks and conflicts, by link.
@@ -379,6 +381,7 @@ impl Core {
             idle_since: None,
             tasks: tasks::Book::load(),
             watch: Default::default(),
+            queue: Default::default(),
             all: Default::default(),
             checks: checks::load(),
             posted: HashMap::new(),
@@ -1195,6 +1198,8 @@ impl Core {
             Some("this computer is in a group")
         } else if self.settings.autostart && !crate::paths::is_isolated() {
             Some("start at login is on")
+        } else if self.settings.start_issues > 0 {
+            Some("issues start by themselves")
         } else {
             None
         }
@@ -1244,6 +1249,7 @@ impl Core {
         }
         if self.ticks.is_multiple_of(10) {
             self.watch_pull_requests(now);
+            self.watch_queue(now);
             self.watch_rework(now);
             self.watch_waiting(now);
         }

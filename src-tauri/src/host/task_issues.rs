@@ -311,6 +311,21 @@ impl Core {
         if numbers.is_empty() {
             return self.start_with(client, request, asker, Issues::default());
         }
+        self.check_issues(folder, project, numbers, move |core, issues| match issues {
+            Ok(issues) => core.start_with(client, request, asker, issues),
+            Err(e) => core.answer(client, request, Err(e)),
+        });
+    }
+
+    /// Asks GitHub about the issues of a new task and the other computers whether one of them works
+    /// on them, and goes on with what they say.
+    pub(super) fn check_issues(
+        &mut self,
+        folder: String,
+        project: String,
+        numbers: Vec<u64>,
+        then: impl FnOnce(&mut Core, Result<Issues, String>) + Send + 'static,
+    ) {
         let links: Vec<_> = self
             .online_links()
             .into_iter()
@@ -351,10 +366,7 @@ impl Core {
             let read = read.await;
             let read = read.unwrap_or_else(|_| Err("The issues could not be read.".into()));
             let issues = why.map_or(read, Err);
-            let _ = tx.send(Msg::Run(Box::new(move |core| match issues {
-                Ok(issues) => core.start_with(client, request, asker, issues),
-                Err(e) => core.answer(client, request, Err(e)),
-            })));
+            let _ = tx.send(Msg::Run(Box::new(move |core| then(core, issues))));
         });
     }
 

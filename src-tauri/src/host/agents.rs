@@ -860,7 +860,7 @@ impl Core {
     }
 
     /// Which of these accounts has room again first, and when.
-    fn next_room<'a>(&self, ids: impl Iterator<Item = &'a str>, now: f64) -> String {
+    pub(super) fn next_room<'a>(&self, ids: impl Iterator<Item = &'a str>, now: f64) -> String {
         ids.filter_map(|id| Some((id, self.full_account(id, now)?)))
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map_or(String::new(), |(id, until)| {

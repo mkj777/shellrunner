@@ -14,10 +14,11 @@ import { Select } from "../../ui/Select";
 import { Switch } from "../../ui/Switch";
 import { TextField } from "../../ui/TextField";
 import { BackgroundRows } from "./BackgroundRows";
+import { IssueQueue } from "./IssueQueue";
 
 const FONT_SIZES = [12, 13, 14, 15, 16, 17, 18, 20].map((n) => ({ value: n, text: `${n} px` }));
 
-const set = (patch: { startDir?: string; autostart?: boolean; cpuLimit?: boolean; cpuThreads?: number; checkWatch?: boolean }) => call("settings.set", patch).catch((e) => showError(String(e)));
+const set = (patch: { startDir?: string; autostart?: boolean; cpuLimit?: boolean; cpuThreads?: number; checkWatch?: boolean; startIssues?: number }) => call("settings.set", patch).catch((e) => showError(String(e)));
 
 function CpuLimit({ limit, all }: { limit: number | null; all: number }) {
   if (isMac)
@@ -55,7 +56,7 @@ function PowerShellNotice({ install }: { install: string }) {
 export function GeneralSettings({ status }: { status: SettingsStatus }) {
   const { host, preferences, update } = useApp();
   if (!host) return null;
-  const { startDir, autostart, checkWatch } = host.settings;
+  const { startDir, autostart, checkWatch, startIssues } = host.settings;
   const install = missingPowerShell(status.setup);
 
   const pickStartDir = async () => {
@@ -93,6 +94,7 @@ export function GeneralSettings({ status }: { status: SettingsStatus }) {
         <SettingRow title="Fix failed checks" info="Tells the agent when its pull request has a red check, or a conflict once it is ready.">
           <Switch label="Fix failed checks" checked={checkWatch} onChange={(on) => set({ checkWatch: on })} />
         </SettingRow>
+        <IssueQueue most={startIssues} queue={host.queue} onChange={(startIssues) => set({ startIssues })} />
         <SettingRow title="Version" value={update.status ?? update.current}>
           {update.version ? (
             <Button variant="primary" disabled={update.installing} onClick={installNow}>

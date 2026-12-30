@@ -31,7 +31,7 @@ impl Trouble {
         }
     }
 
-    fn passing(said: impl Into<String>) -> Trouble {
+    pub(super) fn passing(said: impl Into<String>) -> Trouble {
         Trouble {
             said: said.into(),
             lasting: false,
@@ -542,12 +542,28 @@ pub(super) fn report(list: &[Value]) -> Option<Report> {
     })
 }
 
-fn quota_of(answer: &Value) -> Option<Quota> {
+pub(super) fn quota_of(answer: &Value) -> Option<Quota> {
     let said = &answer["data"]["rateLimit"];
     Some(Quota {
         left: said["remaining"].as_f64()?,
         limit: said["limit"].as_f64()?,
         resets: crate::limits::unix_time(said["resetAt"].as_str()?)?,
+    })
+}
+
+/// What GitHub answers to one question.
+pub(super) fn graphql(query: &str) -> Result<Value, Trouble> {
+    let mut cmd = gh();
+    cmd.args(["api", "graphql", "--hostname", "github.com", "-f"])
+        .arg(format!("query={query}"));
+    let (status, out, err) = finished(cmd, ANSWERS_WITHIN)?;
+    // `gh` fails when GitHub left out a single repository, and still prints the others.
+    let answer = serde_json::from_str::<Value>(&out)
+        .ok()
+        .filter(|a| a["data"].is_object());
+    answer.ok_or_else(|| match status.success() {
+        true => Trouble::passing("gh gave no answer"),
+        false => trouble_of(status, &err),
     })
 }
 
@@ -559,20 +575,7 @@ pub(super) fn pull_requests_of(
     let mut found = HashMap::new();
     let mut quota = None;
     for some in branches.chunks(AT_ONCE) {
-        let mut cmd = gh();
-        cmd.args(["api", "graphql", "--hostname", "github.com", "-f"])
-            .arg(format!("query={}", question(some, back)));
-        let (status, out, err) = finished(cmd, ANSWERS_WITHIN)?;
-        // `gh` fails when GitHub left out a single repository, and still prints the others.
-        let answer = serde_json::from_str::<Value>(&out)
-            .ok()
-            .filter(|a| a["data"].is_object());
-        let Some(answer) = answer else {
-            return Err(match status.success() {
-                true => Trouble::passing("gh gave no answer"),
-                false => trouble_of(status, &err),
-            });
-        };
+        let answer = graphql(&question(some, back))?;
         found.extend(answered(&answer, some));
         quota = quota_of(&answer).or(quota);
     }
