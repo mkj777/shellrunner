@@ -542,8 +542,8 @@ impl Core {
                 let is = (entry.tab, entry.told, entry.unnamed, entry.attempts);
                 was != is
                     || old.solving != entry.solving
-                    || (old.given_up, old.given_up_on_draft)
-                        != (entry.given_up, entry.given_up_on_draft)
+                    || (old.given_up, old.given_up_on_draft, old.unheard)
+                        != (entry.given_up, entry.given_up_on_draft, entry.unheard)
             });
         }
         while self.checks.len() > KEPT {
