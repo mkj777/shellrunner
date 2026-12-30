@@ -270,6 +270,14 @@ impl Core {
         })
     }
 
+    /// Whether something is due for the pull request at `url` that has not reached an agent yet,
+    /// and if so, whether none could start for it.
+    pub(super) fn rework_at(&self, url: &str) -> Option<bool> {
+        let of = |t: &&Task| t.pull_request.as_ref().is_some_and(|pr| pr["url"] == url);
+        let mut due = self.tasks.list.iter().filter(of);
+        due.find_map(|t| t.rework.as_ref()).map(|r| r.told)
+    }
+
     /// What can be said of the agent that has to fix the pull request at `url`: one that can be
     /// started counts as free.
     pub(super) fn fixer(&self, tab: &str, url: &str) -> Agent {
@@ -594,6 +602,8 @@ impl Core {
             t.reminded = false;
             t.changed = bus::now();
             if let Who::Same(tab) = &who {
+                // A session of the user takes it over and is not closed with the task.
+                t.made_workspace |= t.agent.as_ref() != Some(tab);
                 t.agent = Some(tab.clone());
             }
             if left {

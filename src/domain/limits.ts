@@ -37,6 +37,8 @@ export function resetIn(iso: string | null): string {
 }
 
 /** A moment given in seconds, as day and time. */
+export const clock = (at: number) => new Date(at * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
 export const when = (at: number) => new Date(at * 1000).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /** When the 7-day limit will be used up, short enough to stand beside a name; `day` alone where even that is too long. */

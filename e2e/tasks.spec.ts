@@ -59,7 +59,7 @@ test("agents stand under the session that started them, those of the desktop app
   await expect(page().getByRole("group", { name: "Started by Agent one" }).locator("[data-ws]")).toHaveText([/Agent deep/]);
   await expect(page().locator("[data-ws-list]")).not.toContainText("Desktop Session");
   await expect(row("two")).toHaveAttribute("data-level", "1");
-  await expect(page().locator('[data-section="Tasks"] [data-ws]')).toHaveText([/Agent two/]);
+  await expect(page().locator('[data-section="For you"] [data-ws]')).toHaveText([/Agent two/]);
   await expect(row("two").locator("[data-waiting]")).toBeVisible();
 });
 
@@ -119,7 +119,7 @@ test("an agent of the desktop app is renamed, pinned and closed like any workspa
   await expect(row("two").locator("[data-ws-name]")).toHaveText("Colour of the button");
   await app.call("workspace.pin", { workspace: "two", pinned: true });
   await expect(row("two")).toHaveAttribute("data-pinned", "true");
-  await expect(page().locator("[data-ws]").last()).toHaveAttribute("data-ws", "two");
+  await expect(page().locator("[data-ws]").first()).toHaveAttribute("data-ws", "two");
   await app.call("workspace.pin", { workspace: "two", pinned: false });
   await app.call("workspace.close", { workspace: "two", force: true });
   await expect(row("two")).toHaveCount(0);

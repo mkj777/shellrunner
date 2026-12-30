@@ -352,6 +352,15 @@ impl Core {
         self.checks.get(url).map(|e| e.tab.as_str())
     }
 
+    /// Why the pull request at `url` is left to the user, if its agent does not go on with it.
+    pub(super) fn gave_up_on(&self, url: &str) -> Option<&'static str> {
+        let entry = self.checks.get(url).filter(|e| e.given_up)?;
+        Some(match entry.attempts >= ATTEMPTS {
+            true => "Still not green after two tries to fix it.",
+            false => "It needs a fix and its agent does not go on.",
+        })
+    }
+
     /// Whether another computer of the group, the one that goes first, answers for `url` too.
     fn answered_elsewhere(&self, url: &str) -> bool {
         let me = &self.devices.group.me;

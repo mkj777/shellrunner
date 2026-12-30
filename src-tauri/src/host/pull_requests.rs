@@ -247,7 +247,7 @@ fn over_in(lists: &Lists) -> Vec<(String, u64)> {
 }
 
 /// Seconds until the next question, which grow as the quota runs out: the agents need it too.
-fn pause(quota: Option<Quota>, every: f64, now: f64) -> f64 {
+pub(super) fn pause(quota: Option<Quota>, every: f64, now: f64) -> f64 {
     let Some(quota) = quota.filter(|q| q.limit > 0.0) else {
         return every;
     };
@@ -261,7 +261,7 @@ fn pause(quota: Option<Quota>, every: f64, now: f64) -> f64 {
 }
 
 /// Seconds until GitHub is asked again after it could not be asked `failed` times in a row.
-fn retry(trouble: &Trouble, failed: i32, every: f64) -> f64 {
+pub(super) fn retry(trouble: &Trouble, failed: i32, every: f64) -> f64 {
     match trouble.lasting {
         true => every * AFTER_TROUBLE,
         false => every * 2f64.powi(failed.min(10)).min(AFTER_TROUBLE),

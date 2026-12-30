@@ -105,6 +105,35 @@ fn a_session_of_the_user_is_neither_replaced_nor_joined_by_a_second_agent() {
 }
 
 #[test]
+fn a_session_of_the_user_that_takes_an_answer_is_not_closed_with_the_task() {
+    let mut s = handed_in(bus::now(), 0.0);
+    close(&mut s);
+    let tab = Tab {
+        cwd: s.root.join("tree").to_string_lossy().into_owned(),
+        agent: Some(crate::model::Agent::default()),
+        ..Tab::default()
+    };
+    let (_, opened) = s.core.layout.create_workspace(tab, ".claude");
+    let t = &mut s.core.tasks.list[0];
+    (t.state, t.waits) = (STOPPED.into(), false);
+    t.question = Some(Question {
+        text: "Blue?".into(),
+        kind: "question".into(),
+        ..Question::default()
+    });
+    let who = s.core.take_answer("T1", "red".into());
+    assert_eq!(who, Ok(Who::Same(opened.clone())));
+    assert!(s.core.bus.has_messages(&opened));
+    let t = &mut s.core.tasks.list[0];
+    assert_eq!(
+        (t.agent.as_ref(), t.state.as_str()),
+        (Some(&opened), WORKING)
+    );
+    t.state = DONE.into();
+    assert!(!t.agent_to_close());
+}
+
+#[test]
 fn nobody_goes_on_with_a_task_that_is_over_or_has_no_branch() {
     let now = bus::now();
     for change in [

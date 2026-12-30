@@ -27,6 +27,7 @@ mod issue234_effort;
 mod issue239_hidden;
 mod issue251_checks;
 mod issue275_issues;
+mod issue276_waiting;
 mod issue277_rework;
 mod us002_003_terminal;
 mod us004_007_workspaces;
