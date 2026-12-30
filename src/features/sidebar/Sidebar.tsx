@@ -6,6 +6,7 @@ import {
   activeWs,
   closeTab,
   closeWorkspace,
+  findWs,
   finishRename,
   fold,
   openLauncher,
@@ -19,10 +20,11 @@ import {
 } from "../../app/commands";
 import { app, changed, keepPlace, useApp } from "../../app/store";
 import { contextLook, shortTokens, spentName } from "../../domain/context";
-import { checksName, indent, numberWidth, pullRequestLook, pullRequestName, sections, type Family, type Session } from "../../domain/families";
+import { checksName, indent, numberWidth, pullRequestLook, pullRequestName, type Family, type Session } from "../../domain/families";
 import { agentsIn, contextOf, focusedPane, shownAgents, type AgentGroup } from "../../domain/layout";
-import { when } from "../../domain/limits";
-import type { Peer, PullRequest, System, Workspace } from "../../domain/types";
+import { hitAt, when } from "../../domain/limits";
+import type { Need, Peer, PullRequest, State, System, Workspace } from "../../domain/types";
+import { needName, sections } from "../../domain/waiting";
 import { IconButton } from "../../ui/Button";
 import { NAMES, ProviderIcon } from "../../ui/brand/ProviderIcon";
 import { SystemMark } from "../../ui/brand/SystemMark";
@@ -34,11 +36,11 @@ import { Tip } from "../../ui/Tooltip";
 import { isMac } from "../../infra/platform";
 import { SleepSwitch } from "./SleepSwitch";
 import { syncBrowsers } from "../browser/BrowserView";
-import { CallsBar } from "../calls/CallsDialog";
 import { UpdateBar } from "../updates/UpdateBar";
 import { listMenu, workspaceMenu } from "../workspaces/menus";
 import { AccountLimits } from "./AccountLimits";
 import { ComputerLoad } from "./ComputerLoad";
+import { ForYou } from "./ForYou";
 
 /** Below this width of the sidebar rows show fewer agents and smaller steps. */
 const NARROW = 270;
@@ -55,25 +57,29 @@ function DropLine() {
   );
 }
 
-/** Where a dragged workspace would land: before a sibling, or at the end (`null`) of its `zone`: a section, or what the session of that id opened. */
+/** Where a dragged workspace would land: the line stands above `line`, or at the end (`null`) of its `zone`: a section, or what the session of that id opened. */
 interface Drop {
   zone: string;
+  line: string | null;
   before: string | null;
 }
 
-/** Follows a workspace being dragged, with all it opened, among those that stand beside it. */
+/** Follows a workspace being dragged, with all it opened. The host keeps it with its session and the pinned ones first, so it lands only among those of its own session that are pinned like it. */
 function drag(e: React.PointerEvent<HTMLElement>, ws: Workspace, zone: string, mark: (drop: Drop | null) => void) {
   if (e.button !== 0 || (e.target as HTMLElement).closest("button, input")) return;
   const family = e.currentTarget.closest<HTMLElement>("[data-family]")!;
   const start = e.clientY;
   let drop: Drop | null = null;
+  const beside = (f: Element): f is HTMLElement => f !== family && f instanceof HTMLElement && !!f.dataset.family && !!f.dataset.first === !!ws.pinned && findWs(f.dataset.family)?.parent === ws.parent;
   const move = (ev: PointerEvent) => {
     if (!drop && Math.abs(ev.clientY - start) < 5) return;
-    const others = [...family.parentElement!.children].filter((f): f is HTMLElement => f !== family && f instanceof HTMLElement && !!f.dataset.family);
+    const all = [...family.parentElement!.children].filter((f): f is HTMLElement => f !== family && f instanceof HTMLElement && !!f.dataset.family);
+    const others = all.filter(beside);
+    if (!others.length) return;
     const above = others.filter((f) => ev.clientY > f.getBoundingClientRect().top + f.offsetHeight / 2).length;
-    const pinned = others.filter((f) => f.dataset.first).length;
-    const to = ws.pinned ? Math.min(above, pinned) : Math.max(above, pinned);
-    drop = { zone, before: others[to]?.dataset.family ?? null };
+    const next = others[above];
+    const line = next ?? all[all.indexOf(others[above - 1]) + 1];
+    drop = { zone, line: line?.dataset.family ?? null, before: next?.dataset.family ?? null };
     mark(drop);
   };
   const end = (ev: PointerEvent) => {
@@ -92,7 +98,7 @@ function drag(e: React.PointerEvent<HTMLElement>, ws: Workspace, zone: string, m
   window.addEventListener("pointercancel", end);
 }
 
-function Row({ active, short, className, children, ...props }: { active?: boolean; short?: boolean; children: ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
+export function Row({ active, short, className, children, ...props }: { active?: boolean; short?: boolean; children: ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       {...props}
@@ -198,8 +204,8 @@ function NoPullRequest({ digits }: { digits: number }) {
 }
 
 /** The column before the name that signs and names line up by; a workspace of the user's own has it only with a pull request. */
-function PullRequestColumn({ pr, always }: { pr: PullRequest | null | undefined; always?: boolean }) {
-  const digits = numberWidth(useApp().host?.workspaces ?? []);
+export function PullRequestColumn({ pr, always }: { pr: PullRequest | null | undefined; always?: boolean }) {
+  const digits = numberWidth(rowsWithNumbers(useApp().host));
   if (!pr && !always) return null;
   return (
     <span className="flex shrink-0 font-mono text-micro" style={{ width: `calc(12px + ${digits}ch)` }}>
@@ -207,6 +213,9 @@ function PullRequestColumn({ pr, always }: { pr: PullRequest | null | undefined;
     </span>
   );
 }
+
+/** Every pull request that may stand in the sidebar, so that all numbers have the same width. */
+const rowsWithNumbers = (host: State | null) => [...(host?.workspaces ?? []), ...(host?.mine?.list ?? []).filter((pr) => pr.needs).map((pr) => ({ pullRequest: pr }))];
 
 function CloseWorkspace({ ws }: { ws: Workspace }) {
   return (
@@ -288,13 +297,24 @@ function agentLine({ agent, account, open, working, waiting }: AgentGroup) {
   return said || open > 1 ? `${name}: ${said || `${open} open`}` : name;
 }
 
+/** What the user has to do, why, and since when it waits. */
+export const AboutNeed = ({ need }: { need: Need }) => (
+  <>
+    <div className="[overflow-wrap:anywhere] text-accent">{needName(need)}</div>
+    {need.since && <div className="text-ink-muted">Waits since {when(need.since)}</div>}
+  </>
+);
+
 /** What a row says when pointed at: all it has no room for. */
-function About({ ws, startedBy, none }: { ws: Workspace; startedBy?: string | null; none?: boolean }) {
+export function About({ ws, startedBy, none }: { ws: Workspace; startedBy?: string | null; none?: boolean }) {
   const pr = ws.pullRequest;
   const checks = pr ? checksName(pr) : "";
   return (
     <>
       <div>{ws.name}</div>
+      {ws.needs && <AboutNeed need={ws.needs} />}
+      {!ws.needs && ws.flow && <div className="text-ink-muted">{ws.flow === "auto" ? "Goes to the merge without you" : "Will need your look"}</div>}
+      {ws.stuckUntil && <div className="text-warn">Limit is full until {when(ws.stuckUntil)}</div>}
       {ws.pinned && <div className="text-ink-muted">Pinned</div>}
       {startedBy && <div className="text-ink-muted">Started by {startedBy}</div>}
       <div className="font-mono text-micro text-ink-muted">{ws.repos?.join(", ") || "No repository"}</div>
@@ -330,10 +350,21 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
   );
 }
 
-/** A workspace an agent or the Claude desktop app opened: one short line, under its session if that one is here. */
-function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Session; level: number; onDrag?: OnDrag }) {
+/** When the full account of a row's agent has room again, with the day if that is not today. */
+function StuckUntil({ at }: { at: number }) {
+  const { day, time } = hitAt(at);
+  return (
+    <span data-stuck className="shrink-0 font-mono text-micro text-warn">
+      until {day && `${day} `}
+      {time}
+    </span>
+  );
+}
+
+/** A workspace an agent or the Claude desktop app opened: one short line, under its session if that one is here. `quiet` steps back, `todo` says what the user does about it. */
+export function OpenedRow({ ws, session, level, quiet, todo, onDrag }: { ws: Workspace; session: Session; level: number; quiet?: boolean; todo?: ReactNode; onDrag?: OnDrag }) {
   const { place } = useApp();
-  const stale = isStale(ws);
+  const stale = !todo && isStale(ws);
   const active = ws.id === place.active;
   const narrow = place.sidebarWidth < NARROW;
   return (
@@ -346,7 +377,7 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
         data-level={level}
         data-stale={stale || undefined}
         style={{ paddingLeft: `calc(var(--spacing) * 3 + ${indent(level, narrow)}px)` }}
-        className={cn(!active && "text-ink-secondary", stale && STALE)}
+        className={cn(!active && (todo ? "text-ink" : "text-ink-secondary"), (stale || (quiet && !active && !ws.stuckUntil)) && STALE)}
       >
         <PullRequestColumn pr={ws.pullRequest} always />
         <Name ws={ws} className="text-xs">
@@ -356,53 +387,75 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
         </Name>
         {!ws.pinned && <CloseWorkspace ws={ws} />}
         <ContextSize ws={ws} />
+        {ws.stuckUntil && <StuckUntil at={ws.stuckUntil} />}
+        {todo}
         <Agents ws={ws} />
       </Row>
     </Tip>
   );
 }
 
+/** Whom a task without a session over it names as the one that started it. */
+export const starterOf = (ws: Workspace): Session => ({ id: "", name: ws.desktop ? "Claude desktop" : (ws.startedBy ?? "another agent") });
+
 /** Workspaces that stand beside each other, each with what it opened under it. */
-function Families({ list, zone, session, level = 0, drop, onDrop }: { list: Family[]; zone: string; session?: Session; level?: number; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
+export function Families({ list, zone, session, level = 0, tasks, quiet, drop, onDrop }: { list: Family[]; zone: string; session?: Session; level?: number; tasks?: boolean; quiet?: boolean; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
   const here = drop && drop.zone === zone ? drop : null;
   return (
     <>
       {list.map(({ ws, opened }) => {
         const onDrag: OnDrag | undefined = onDrop && ((e) => drag(e, ws, zone, onDrop));
-        const task = zone === "Tasks" ? { id: "", name: ws.desktop ? "Claude desktop" : (ws.startedBy ?? "another agent") } : undefined;
+        const task = tasks ? starterOf(ws) : undefined;
         const under = session ?? task;
         const at = task ? 1 : level;
         return (
           <Fragment key={ws.id}>
-            {here?.before === ws.id && <DropLine />}
+            {here?.line === ws.id && <DropLine />}
             <div data-family={ws.id} data-first={ws.pinned || undefined}>
-              {under ? <OpenedRow ws={ws} session={under} level={at} onDrag={onDrag} /> : <WorkspaceRow ws={ws} onDrag={onDrag} />}
+              {under ? <OpenedRow ws={ws} session={under} level={at} quiet={quiet} onDrag={onDrag} /> : <WorkspaceRow ws={ws} onDrag={onDrag} />}
               {opened.length > 0 && (
                 <div role="group" aria-label={`Started by ${ws.name}`} className="bg-canvas">
-                  <Families list={opened} zone={ws.id} session={ws} level={at + 1} drop={drop} onDrop={onDrop} />
+                  <Families list={opened} zone={ws.id} session={ws} level={at + 1} quiet={quiet} drop={drop} onDrop={onDrop} />
                 </div>
               )}
             </div>
           </Fragment>
         );
       })}
-      {here && here.before === null && <DropLine />}
+      {here && here.line === null && <DropLine />}
     </>
   );
 }
 
-/** What stands under a computer, each kind below its heading. */
-function Sections({ workspaces, drop, onDrop }: { workspaces: Workspace[]; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
-  return sections(workspaces).map(({ name, list }) => (
-    <section key={name} aria-label={name} data-section={name}>
-      <div aria-hidden className="label-mono px-3 pt-1.5 pb-0.5 text-ink-faint">
-        {name}
-      </div>
-      <div>
-        <Families list={list} zone={name} drop={drop} onDrop={onDrop} />
-      </div>
-    </section>
-  ));
+/** What stands under a computer, each kind below its heading; what goes on without the user steps back and folds away. */
+function Sections({ computer, workspaces, drop, onDrop }: { computer: string; workspaces: Workspace[]; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
+  const { place } = useApp();
+  const id = `autopilot ${computer}`;
+  return sections(workspaces).map(({ name, list }) => {
+    const auto = name === "Autopilot";
+    const folded = auto && place.collapsed.includes(id);
+    const label = "label-mono px-3 pt-1.5 pb-0.5 text-ink-faint";
+    return (
+      <section key={name} aria-label={name} data-section={name}>
+        {auto ? (
+          <button type="button" aria-expanded={!folded} className={cn(label, "group flex w-full items-center gap-2 text-left focus-ring hover:text-ink-muted")} onClick={() => fold(id)}>
+            {name}
+            <span>{list.length}</span>
+            <Icon node={folded ? ChevronRight : ChevronDown} size={12} className={cn(!folded && "opacity-0 group-focus-visible:opacity-100 group-hover:opacity-100")} />
+          </button>
+        ) : (
+          <div aria-hidden className={label}>
+            {name}
+          </div>
+        )}
+        {!folded && (
+          <div>
+            <Families list={list} zone={name} tasks={name !== "Workspaces"} quiet={auto} drop={drop} onDrop={onDrop} />
+          </div>
+        )}
+      </section>
+    );
+  });
 }
 
 /** A computer's line: folds its workspaces away, and keeps saying what needs the user while they are. */
@@ -464,6 +517,7 @@ function WorkspaceList() {
         listMenu();
       }}
     >
+      <ForYou />
       <div data-own-computer>
         <ComputerRow id="self" name={host?.computer || "This computer"} system={host?.system} workspaces={own}>
           <IconButton label="New workspace" icon={Plus} size="xs" tip={false} onClick={openLauncher} />
@@ -471,7 +525,7 @@ function WorkspaceList() {
       </div>
       {!place.collapsed.includes("self") && (
         <div>
-          <Sections workspaces={own} drop={drop} onDrop={setDrop} />
+          <Sections computer="self" workspaces={own} drop={drop} onDrop={setDrop} />
         </div>
       )}
       {host?.peers.map((peer) => {
@@ -481,7 +535,7 @@ function WorkspaceList() {
             <PeerHeader peer={peer} workspaces={theirs} />
             {!place.collapsed.includes(peer.id) && (
               <div>
-                <Sections workspaces={theirs} />
+                <Sections computer={peer.id} workspaces={theirs} />
               </div>
             )}
           </Fragment>
@@ -568,7 +622,6 @@ export function Sidebar() {
       <AccountLimits />
       <WorkspaceList />
       <Detached />
-      <CallsBar />
       <UpdateBar />
       <div data-sidebar-bar className="flex h-titlebar shrink-0 items-center gap-1 border-t border-line px-2">
         <IconButton label="Settings" icon={Settings} tipSide="top" onClick={() => openSettings()} />

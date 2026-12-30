@@ -5,8 +5,6 @@ use crate::common::*;
 use serde_json::{json, Value};
 
 const URL: &str = "https://github.com/o/app/pull/7";
-const FAILS: &str =
-    "@echo off\r\necho asked>>\"%~dp0asked.log\"\r\necho no network 1>&2\r\nexit /b 1\r\n";
 
 fn on_github(h: &Host, draft: bool) {
     let list = json!([{"number": 7, "url": URL, "state": "OPEN", "isDraft": draft,
@@ -65,7 +63,7 @@ async fn a_sleeping_agent_keeps_its_pull_request_after_a_restart_without_github(
     on_github(&h, true);
     until(&mut c, "a draft again", |s| shown(s, &tab) == pr(true)).await;
 
-    replace_gh(&h, FAILS);
+    replace_gh(&h, OFFLINE);
     asked(&h, 2).await;
     assert_eq!(shown(&state(&mut c).await, &tab), pr(true));
     drop(c);

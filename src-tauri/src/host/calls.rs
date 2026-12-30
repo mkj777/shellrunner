@@ -423,6 +423,13 @@ impl Core {
             .any(|c| c.tab == tab && matches!(c.state, State::Open | State::Allowed))
     }
 
+    /// The tool of the call in `tab` that waits for the user, and since when it does.
+    pub(super) fn open_call(&self, tab: &str) -> Option<(String, f64)> {
+        let mut open = self.calls.iter();
+        let call = open.find(|c| c.tab == tab && c.state == State::Open)?;
+        Some((line(&call.tool), call.at))
+    }
+
     fn calls_changed(&mut self) {
         let closed = |c: &Call| matches!(c.state, State::Denied | State::Done);
         let mut over = self
