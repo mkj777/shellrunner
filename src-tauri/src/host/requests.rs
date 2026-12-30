@@ -437,11 +437,18 @@ impl Core {
                         let open = b.over.is_none().cmp(&a.over.is_none());
                         open.then(b_at.total_cmp(a_at))
                     })
-                    .map(|(t, pr, _)| (pr, self.stays(t)));
-                v["pullRequest"] = json!(with_pr.map(|(pr, _)| pr));
+                    .map(|(t, pr, _)| (t, pr, self.stays(t)));
+                v["pullRequest"] = json!(with_pr.map(|(_, pr, _)| pr));
+                v["pullRequestUrls"] = json!(mine
+                    .iter()
+                    .filter_map(|t| Some(&self.layout.tabs.get(t)?.pull_request.as_ref()?.url))
+                    .collect::<Vec<_>>());
+                v["flow"] = json!(self.flow(&mine, with_pr.map(|(_, pr, _)| pr)));
+                v["needs"] = self.needs(&mine, with_pr.map(|(tab, pr, _)| (tab, pr)));
+                v["stuckUntil"] = json!(self.stuck_until(&mine));
                 v["spent"] = self.contexts.spent(&mine, &usage);
                 v["answersFor"] = json!(self.answers_for(&mine));
-                if let Some((_, Some(why))) = with_pr {
+                if let Some((_, _, Some(why))) = with_pr {
                     v["pullRequest"]["stays"] = json!(why);
                 }
                 v["used"] = json!(mine
@@ -496,6 +503,7 @@ impl Core {
             },
             "queue": self.queue.shown(),
             "calls": self.calls_state(),
+            "mine": self.waiting_state(),
             "stuck": self.stuck,
             "home": self.home,
             "system": super::peers::own_system(),

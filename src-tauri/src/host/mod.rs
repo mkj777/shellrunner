@@ -51,6 +51,7 @@ mod task_steer;
 pub(crate) mod tasks;
 mod title;
 mod usage;
+mod waiting;
 
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -289,6 +290,8 @@ pub struct Core {
     tasks: tasks::Book,
     watch: pull_requests::Watch,
     queue: queue::Queue,
+    /// The open pull requests of the user, with or without an agent here.
+    all: waiting::All,
     /// The ready pull requests that are watched for red checks and conflicts, by link.
     checks: checks::Book,
     /// When messages were last handed to a Claude's inbox socket, by terminal.
@@ -376,6 +379,7 @@ impl Core {
             tasks: tasks::Book::load(),
             watch: Default::default(),
             queue: Default::default(),
+            all: Default::default(),
             checks: checks::load(),
             posted: HashMap::new(),
             sent: HashMap::new(),
@@ -1243,6 +1247,7 @@ impl Core {
         if self.ticks.is_multiple_of(10) {
             self.watch_pull_requests(now);
             self.watch_queue(now);
+            self.watch_waiting(now);
         }
         if self.ticks % context::EVERY == 3 {
             self.watch_contexts();

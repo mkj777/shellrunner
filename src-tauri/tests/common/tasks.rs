@@ -24,6 +24,7 @@ const GH: &str = r#"@echo off
 cd /d "%~dp0"
 if "%~1"=="pr" if "%~2"=="list" goto single
 if "%~1"=="issue" goto issue
+if "%~4"=="graphql" goto mine
 if "%~1"=="api" if "%~2"=="graphql" goto together
 echo []
 exit /b 0
@@ -31,6 +32,9 @@ exit /b 0
 if exist issue-%~3.json (type issue-%~3.json & exit /b 0)
 echo GraphQL: Could not resolve to an issue 1>&2
 exit /b 1
+:mine
+if exist gh-mine.json (type gh-mine.json) else (echo {"data":{"search":{"nodes":[]}}})
+exit /b 0
 :single
 echo asked>>asked.log
 goto list
@@ -63,6 +67,10 @@ const REPLACED: &str = concat!(
     "\"Start-Sleep -Milliseconds $env:SHELLRUNNER_TEST_LAG\" <nul\r\n",
     "@if exist \"%~dp0gh-now.cmd\" \"%~dp0gh-now.cmd\" %*\r\n",
 );
+
+/// A stand-in for gh without a network. Like the other one it does not count the question for the
+/// user's own pull requests, which has a rhythm of its own.
+pub const OFFLINE: &str = "@echo off\r\nif not \"%~4\"==\"graphql\" echo asked>>\"%~dp0asked.log\"\r\necho no network 1>&2\r\nexit /b 1\r\n";
 
 /// Lets another script answer for gh from now on. The host may be asking gh right now, and cmd holds
 /// a script while it reads it, so the stand-in itself cannot be written to.

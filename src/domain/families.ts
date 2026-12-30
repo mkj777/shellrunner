@@ -9,25 +9,16 @@ export interface Family {
   opened: Family[];
 }
 
-/** The workspaces as families, in their order; one whose parent is not in the list stands on its own. */
-export function families(list: Workspace[]): Family[] {
+/** The workspaces as families, in their order; one whose parent is not in the list, or that is `apart`, stands on its own. */
+export function families(list: Workspace[], apart: (ws: Workspace) => boolean = () => false): Family[] {
   const known = new Map(list.map((ws) => [ws.id, { ws, opened: [] } as Family]));
   const roots: Family[] = [];
-  for (const family of known.values()) (known.get(family.ws.parent ?? "")?.opened ?? roots).push(family);
+  for (const family of known.values()) ((apart(family.ws) ? undefined : known.get(family.ws.parent ?? "")?.opened) ?? roots).push(family);
   return roots;
 }
 
 /** Whether an agent or the Claude desktop app opened it; an older computer says only by whom. */
-const byAgent = (ws: Workspace) => ws.opened ?? (ws.desktop || !!ws.startedBy);
-
-/** What stands under a computer: the user's workspaces, and the tasks and agents no session is over. */
-export function sections(list: Workspace[]): { name: "Workspaces" | "Tasks"; list: Family[] }[] {
-  const all = families(list);
-  return [
-    { name: "Workspaces" as const, list: all.filter((f) => !byAgent(f.ws)) },
-    { name: "Tasks" as const, list: all.filter((f) => byAgent(f.ws)) },
-  ].filter((s) => s.list.length > 0);
-}
+export const byAgent = (ws: Workspace) => ws.opened ?? (ws.desktop || !!ws.startedBy);
 
 /** What stands under a workspace that closes: how many subagents, how many of them work, and whether it works itself. */
 export interface Closing {
@@ -82,7 +73,7 @@ export function checksName(pr: PullRequest): string {
 }
 
 /** How many digits the numbers of the pull requests have in the sidebar: those of the longest, and at least four, so that names stay where they are. */
-export const numberWidth = (list: Workspace[]): number => Math.max(4, ...list.map((ws) => `${ws.pullRequest?.number ?? ""}`.length));
+export const numberWidth = (list: Pick<Workspace, "pullRequest">[]): number => Math.max(4, ...list.map((ws) => `${ws.pullRequest?.number ?? ""}`.length));
 
 /** The first steps of the stair, which are the widest. */
 const STEPS = 3;
