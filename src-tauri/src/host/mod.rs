@@ -35,6 +35,7 @@ pub(crate) use providers::UNKNOWN_THERE;
 mod remote;
 mod reports;
 mod requests;
+mod resets;
 mod rework;
 #[cfg(test)]
 mod rework_flow;
@@ -312,6 +313,8 @@ pub struct Core {
     screens: HashMap<String, handoff::Saved>,
     /// Agents that are not running; they are resumed when somebody needs them.
     asleep: HashSet<String>,
+    /// Agents that go on once their limit has reset.
+    resets: resets::Resets,
     /// Messages for woken agents that wait until the agent is up: tab, event, give up at.
     held_events: Vec<(String, Value, f64)>,
     /// When another agent asked to close a tab and who asked, by tab; kept while the tab sleeps.
@@ -343,6 +346,8 @@ impl Core {
                 .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
                 .map(|since| since.as_secs_f64());
         }
+        let bus = Bus::new(crate::paths::bus_dir());
+        let resets = resets::Resets::load(&bus);
         Core {
             tx,
             runtime,
@@ -359,9 +364,10 @@ impl Core {
             clis: Default::default(),
             contexts: Default::default(),
             guide: guide::Guide::load(),
-            exhausted: HashMap::new(),
+            exhausted: resets.full(bus::now()),
+            resets,
             remote: Default::default(),
-            bus: Bus::new(crate::paths::bus_dir()),
+            bus,
             home: dirs::home_dir()
                 .map(|h| h.to_string_lossy().into_owned())
                 .unwrap_or_default(),
@@ -1118,6 +1124,7 @@ impl Core {
 
     fn type_queued(&mut self, tab: &str, now: f64) {
         let pane = self.bus.pane(tab);
+        let goes_on = self.told_to_go_on(tab);
         let Some(term) = self.terms.get_mut(tab) else {
             return;
         };
@@ -1134,9 +1141,10 @@ impl Core {
             } else {
                 let asks = no_hooks && pane.as_ref().is_some_and(|p| p.status == "asking");
                 let free = !next.wake && !asks
-                    || pane
-                        .as_ref()
-                        .is_some_and(|p| p.status == "idle" && term.handover.is_none());
+                    || pane.as_ref().is_some_and(|p| {
+                        let rests = p.status == "idle" || p.status == "limit" && goes_on;
+                        rests && term.handover.is_none()
+                    });
                 let free = free && !term.starting;
                 let boxed = crate::input::needs_box(
                     next.wake,
@@ -1248,6 +1256,7 @@ impl Core {
             self.tidy_worktrees(now);
         }
         if self.ticks.is_multiple_of(10) {
+            self.watch_resets(now);
             self.watch_pull_requests(now);
             self.watch_queue(now);
             self.watch_rework(now);

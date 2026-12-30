@@ -23,6 +23,7 @@ mod issue187_trust;
 mod issue196_sidebar;
 mod issue212_starts;
 mod issue215_screens;
+mod issue223_resets;
 mod issue234_effort;
 mod issue239_hidden;
 mod issue251_checks;

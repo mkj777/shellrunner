@@ -313,6 +313,7 @@ impl Core {
         self.close_asked.remove(tab);
         self.switch_asked.remove(tab);
         self.drop_calls(tab);
+        self.stop_waiting(tab);
         super::providers::forget(tab);
         let _ = self.bus.set_inbox_socket(tab, None);
         if let Some(t) = self.layout.tabs.get_mut(tab) {

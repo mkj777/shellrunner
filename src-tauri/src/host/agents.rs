@@ -364,6 +364,10 @@ impl Core {
         let before = std::mem::replace(&mut term.status, pane.status.clone());
         term.status_at = pane.at;
         self.state_dirty = true;
+        self.wait_turned(tab, &pane.status, now);
+        let Some(term) = self.terms.get_mut(tab) else {
+            return;
+        };
         let kind = pane.kind.as_deref().unwrap_or("claude");
         let (no_hooks, claude) = (bus::no_hooks(Some(kind)), kind == "claude");
         if pane.status == "ended" {
@@ -427,7 +431,7 @@ impl Core {
         {
             if self.asks_user(tab) {
                 self.mark(tab, None, &format!("{name} needs an answer"));
-            } else if has_run && self.task_of(tab).is_none() {
+            } else if has_run && self.task_of(tab).is_none() && self.goes_on_at(tab).is_none() {
                 self.mark(tab, None, &format!("{name} is done"));
             }
             if claude || kind == "antigravity" {
@@ -729,7 +733,8 @@ impl Core {
         let no_hooks = bus::no_hooks(ev["kind"].as_str());
         let from = account_of_kind(ev["kind"].as_str(), ev["account"].as_str());
         let from_name = self.settings.name_of(&from);
-        if limit {
+        // One that waited for a reset met its limit before, and an account was found for it.
+        if limit && ev["again"] != true {
             let until = self
                 .usage
                 .by_account
@@ -738,6 +743,9 @@ impl Core {
                 .unwrap_or(now + 1800.0);
             self.exhausted.insert(from.clone(), until);
             self.limit_before_switch(tab, now);
+            if let Ok(pane) = serde_json::from_value::<PaneState>(ev.clone()) {
+                self.waits_for_reset(tab, &pane, now);
+            }
         }
         let Some(term) = self.terms.get(tab) else {
             return;
@@ -748,7 +756,8 @@ impl Core {
         let draft = term.unsent(no_hooks);
         let handed_out = self.is_handed_out(tab);
         let target = ev["target"].as_str().unwrap_or("").trim().to_lowercase();
-        let named = (!limit && !target.is_empty()).then(|| {
+        let again = ev["again"] == true;
+        let named = ((!limit || again) && !target.is_empty()).then(|| {
             let account = self.account_named(&target);
             account.map(|a| a.id.clone())
         });
@@ -766,10 +775,14 @@ impl Core {
         };
         let Some(to) = to else {
             let why = self.why_none(&from, handed_out, now);
+            let goes_on = match self.goes_on_at(tab) {
+                Some(_) => " The agent waits and then goes on by itself.",
+                None => "",
+            };
             let (title, body) = if limit {
                 (
                     "No account left",
-                    format!("{from_name} reached its limit and no other account that may take over has room.{why}"),
+                    format!("{from_name} reached its limit and no other account that may take over has room.{why}{goes_on}"),
                 )
             } else {
                 (
@@ -968,12 +981,16 @@ impl Core {
                 .is_some_and(|p| super::providers::was_handed_out(&p))
     }
 
-    fn end_handover(&mut self, tab: &str, error: Option<&str>) {
+    pub(super) fn end_handover(&mut self, tab: &str, error: Option<&str>) {
         if let Some(term) = self.terms.get_mut(tab) {
             term.handover = None;
             if error.is_none() {
                 term.agent_ends_at = term.agent_ends_at.map(|_| bus::now() + 30.0);
             }
+        }
+        match error {
+            None => self.stop_waiting(tab),
+            Some(_) => self.waits_here(tab),
         }
         if let Some(error) = error {
             self.notify(Some(tab), "Handover failed", error);

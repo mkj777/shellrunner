@@ -371,6 +371,7 @@ impl Core {
                     "waiting": term.is_some_and(|x| x.waiting || x.hangs),
                     "asks": self.asks_user(id),
                     "account": t.account,
+                    "goesOnAt": self.goes_on_at(id),
                     "switching": term.and_then(|x| x.handover.as_ref()?.switching_to()).map(|a| self.settings.name_of(a)),
                     "closeAsked": self.close_asked.get(id).map(|(at, _)| at),
                     "closeWith": self.close_batch(id),
@@ -916,8 +917,9 @@ impl Core {
                     return ok;
                 }
                 let now = bus::now();
-                let term = self.terms.get_mut(tab).ok_or("There is no such terminal")?;
                 if user {
+                    self.wait_key(tab, data);
+                    let term = self.terms.get_mut(tab).ok_or("There is no such terminal")?;
                     term.input.typed(data, now);
                     if data == "\r"
                         || data == "\x1b"

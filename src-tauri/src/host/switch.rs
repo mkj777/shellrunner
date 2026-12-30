@@ -186,6 +186,10 @@ impl Core {
             return;
         };
         t.account = to.to_string();
+        self.waits_on(tab, to);
+        let Some(t) = self.layout.tabs.get_mut(tab) else {
+            return;
+        };
         let Some(agent) = t.agent.as_mut() else {
             return;
         };

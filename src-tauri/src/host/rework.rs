@@ -244,7 +244,8 @@ impl Core {
             return Who::Same(tab.unwrap_or(other));
         }
         let Some(tab) = tab else { return Who::Fresh };
-        let limited = self.bus.pane(&tab).is_some_and(|p| p.status == "limit");
+        let limited = self.bus.pane(&tab).is_some_and(|p| p.status == "limit")
+            || self.goes_on_at(&tab).is_some();
         let text = self.terms.get(&tab).is_some_and(Self::has_text);
         match self.checks_agent(&tab) {
             Agent::Gone => Who::Fresh,

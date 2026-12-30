@@ -82,6 +82,8 @@ export interface Tab {
   /** Its task has a question for the user, also after a look at the terminal. */
   asks?: boolean;
   account: string;
+  /** When it goes on after a full limit, in seconds since 1970; also while it sleeps. */
+  goesOnAt?: number | null;
   /** The account it is switching to right now; it takes no input meanwhile. */
   switching?: string | null;
   closeAsked?: number | null;

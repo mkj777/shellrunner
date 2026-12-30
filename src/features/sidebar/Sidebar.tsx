@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Monitor, Plus, Settings, Terminal, X } from "lucide";
+import { ChevronDown, ChevronRight, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Hourglass, Monitor, Plus, Settings, Terminal, X } from "lucide";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
@@ -21,7 +21,7 @@ import {
 import { app, changed, keepPlace, useApp } from "../../app/store";
 import { contextLook, shortTokens, spentName } from "../../domain/context";
 import { checksName, indent, numberWidth, pullRequestLook, pullRequestName, type Family, type Session } from "../../domain/families";
-import { agentsIn, contextOf, focusedPane, shownAgents, type AgentGroup } from "../../domain/layout";
+import { agentsIn, contextOf, focusedPane, panes, shownAgents, type AgentGroup } from "../../domain/layout";
 import { hitAt, when } from "../../domain/limits";
 import type { Need, Peer, PullRequest, State, System, Workspace } from "../../domain/types";
 import { needName, sections } from "../../domain/waiting";
@@ -249,6 +249,25 @@ function ContextSize({ ws }: { ws: Workspace }) {
   );
 }
 
+/** When the first agent of a workspace goes on that waits for its limit to reset. */
+function goesOn(ws: Workspace): number | null {
+  const tabs = app.host?.tabs ?? {};
+  const times = panes(ws.root).flatMap((pane) => pane.tabs.flatMap((id) => tabs[id]?.goesOnAt ?? []));
+  return times.length ? Math.min(...times) : null;
+}
+
+function WaitsForReset({ ws }: { ws: Workspace }) {
+  const at = goesOn(ws);
+  if (at === null) return null;
+  const { day, time } = hitAt(at);
+  return (
+    <span data-goes-on role="img" aria-label={`Waits for its limit to reset, goes on ${when(at)}`} className="flex shrink-0 items-center gap-0.5 font-mono text-micro font-normal text-ink-muted">
+      <Icon node={Hourglass} size={10} />
+      {day || time}
+    </span>
+  );
+}
+
 /** What the tooltip says about the context and the used limits. */
 function Usage({ ws }: { ws: Workspace }) {
   const context = contextOf(ws, app.host?.tabs ?? {});
@@ -309,12 +328,13 @@ export const AboutNeed = ({ need }: { need: Need }) => (
 export function About({ ws, startedBy, none }: { ws: Workspace; startedBy?: string | null; none?: boolean }) {
   const pr = ws.pullRequest;
   const checks = pr ? checksName(pr) : "";
+  const waits = goesOn(ws);
   return (
     <>
       <div>{ws.name}</div>
       {ws.needs && <AboutNeed need={ws.needs} />}
       {!ws.needs && ws.flow && <div className="text-ink-muted">{ws.flow === "auto" ? "Goes to the merge without you" : "Will need your look"}</div>}
-      {ws.stuckUntil && <div className="text-warn">Limit is full until {when(ws.stuckUntil)}</div>}
+      {ws.stuckUntil && waits === null && <div className="text-warn">Limit is full until {when(ws.stuckUntil)}</div>}
       {ws.pinned && <div className="text-ink-muted">Pinned</div>}
       {startedBy && <div className="text-ink-muted">Started by {startedBy}</div>}
       <div className="font-mono text-micro text-ink-muted">{ws.repos?.join(", ") || "No repository"}</div>
@@ -325,6 +345,7 @@ export function About({ ws, startedBy, none }: { ws: Workspace; startedBy?: stri
           {agentLine(group)}
         </div>
       ))}
+      {waits !== null && <div className="text-ink-muted">Limit reached: goes on by itself {when(waits)}</div>}
       <Usage ws={ws} />
     </>
   );
@@ -343,6 +364,7 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
           </span>
         </Name>
         {!ws.pinned && <CloseWorkspace ws={ws} />}
+        <WaitsForReset ws={ws} />
         <ContextSize ws={ws} />
         <Agents ws={ws} />
       </Row>
@@ -377,7 +399,7 @@ export function OpenedRow({ ws, session, level, quiet, todo, onDrag }: { ws: Wor
         data-level={level}
         data-stale={stale || undefined}
         style={{ paddingLeft: `calc(var(--spacing) * 3 + ${indent(level, narrow)}px)` }}
-        className={cn(!active && (todo ? "text-ink" : "text-ink-secondary"), (stale || (quiet && !active && !ws.stuckUntil)) && STALE)}
+        className={cn(!active && (todo ? "text-ink" : "text-ink-secondary"), (stale || (quiet && !active && !ws.stuckUntil && goesOn(ws) === null)) && STALE)}
       >
         <PullRequestColumn pr={ws.pullRequest} always />
         <Name ws={ws} className="text-xs">
@@ -386,8 +408,9 @@ export function OpenedRow({ ws, session, level, quiet, todo, onDrag }: { ws: Wor
           </span>
         </Name>
         {!ws.pinned && <CloseWorkspace ws={ws} />}
+        <WaitsForReset ws={ws} />
         <ContextSize ws={ws} />
-        {ws.stuckUntil && <StuckUntil at={ws.stuckUntil} />}
+        {ws.stuckUntil && goesOn(ws) === null && <StuckUntil at={ws.stuckUntil} />}
         {todo}
         <Agents ws={ws} />
       </Row>
