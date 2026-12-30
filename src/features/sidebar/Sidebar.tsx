@@ -5,7 +5,6 @@ import {
   activate,
   activeWs,
   closeTab,
-  closeWorkspace,
   findWs,
   finishRename,
   fold,
@@ -126,9 +125,6 @@ function rowActions(ws: Workspace, onDrag?: OnDrag) {
     onPointerDown: onDrag,
     onClick: () => activate(ws.id),
     onDoubleClick: () => startRename("ws", ws.id),
-    onAuxClick: (e: React.MouseEvent) => {
-      if (e.button === 1 && !ws.pinned) closeWorkspace(ws);
-    },
     onContextMenu: (e: React.MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
@@ -185,7 +181,6 @@ function PullRequestLink({ pr, digits }: { pr: PullRequest; digits: number }) {
         void openUrl(pr.url);
       }}
       onDoubleClick={stop}
-      onAuxClick={stop}
     >
       <Icon node={icon} size={10} />
       {`${pr.number}`.padStart(digits, "0")}
@@ -216,23 +211,6 @@ export function PullRequestColumn({ pr, always }: { pr: PullRequest | null | und
 
 /** Every pull request that may stand in the sidebar, so that all numbers have the same width. */
 const rowsWithNumbers = (host: State | null) => [...(host?.workspaces ?? []), ...(host?.mine?.list ?? []).filter((pr) => pr.needs).map((pr) => ({ pullRequest: pr }))];
-
-function CloseWorkspace({ ws }: { ws: Workspace }) {
-  return (
-    <RowAction>
-      <IconButton
-        label="Close"
-        icon={X}
-        size="xs"
-        tip={false}
-        onClick={(e) => {
-          e.stopPropagation();
-          closeWorkspace(ws);
-        }}
-      />
-    </RowAction>
-  );
-}
 
 const CONTEXT_TONE = { calm: "text-ink-muted", large: "text-warn", "too-large": "text-danger" };
 
@@ -376,7 +354,6 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
             {ws.name}
           </span>
         </Name>
-        {!ws.pinned && <CloseWorkspace ws={ws} />}
         <WaitsForTurn ws={ws} />
         <WaitsForReset ws={ws} />
         <ContextSize ws={ws} />
@@ -421,7 +398,6 @@ export function OpenedRow({ ws, session, level, quiet, todo, onDrag }: { ws: Wor
             {ws.name}
           </span>
         </Name>
-        {!ws.pinned && <CloseWorkspace ws={ws} />}
         <WaitsForTurn ws={ws} />
         <WaitsForReset ws={ws} />
         <ContextSize ws={ws} />
