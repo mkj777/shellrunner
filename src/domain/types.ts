@@ -126,6 +126,26 @@ export interface Checks {
   failed?: string[];
 }
 
+/** What the user has to do about a workspace or a pull request. */
+export interface Need {
+  /** `fix`: its agent does not get it green. `blocked`: its review ended without a merge. `merge`: it is ready and has no `auto-merge`. */
+  kind: "call" | "question" | "fix" | "blocked" | "merge" | "look";
+  text: string;
+  since?: number | null;
+  /** Where the question stands on GitHub. */
+  url?: string | null;
+}
+
+/** An open pull request of the user on GitHub, whether or not an agent is here for it. */
+export interface OpenPullRequest {
+  number: number;
+  url: string;
+  title: string;
+  project: string;
+  draft: boolean;
+  needs: Need | null;
+}
+
 export interface Workspace {
   id: string;
   name: string;
@@ -148,6 +168,11 @@ export interface Workspace {
   opened?: boolean;
   /** The pull request of its agent, open or over. */
   pullRequest?: PullRequest | null;
+  /** Whether what it builds waits for the user's look or goes on to the merge without it; missing where it builds nothing. */
+  flow?: "review" | "auto" | null;
+  needs?: Need | null;
+  /** Until when its agent stands still because its account is full. */
+  stuckUntil?: number | null;
   /** What its agents used of the limits, for each account. */
   spent?: Spent[];
 }
@@ -241,6 +266,8 @@ export interface State {
   remote: { enabled: boolean; address: string | null; error: string | null };
   settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; leanMcp: boolean; sharedMcp: string[]; mainAccount: string; cpuLimit: number | null; cpuAll: number; checkWatch: boolean };
   calls?: HeldCall[];
+  /** The open pull requests of the user, when GitHub last answered, and why it does not now. */
+  mine?: { list: OpenPullRequest[]; at: number | null; error: string | null };
   /** The terminals do not answer; they may still run. */
   stuck?: boolean;
   home: string;

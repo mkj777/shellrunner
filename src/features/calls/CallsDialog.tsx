@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { closeDialog, openDialog, showError, useApp } from "../../app/store";
+import { closeDialog, showError, useApp } from "../../app/store";
 import type { HeldCall } from "../../domain/types";
 import { call } from "../../infra/host";
 import { Button } from "../../ui/Button";
 import { Dialog, DialogBody } from "../../ui/Dialog";
-import { Badge, StatusDot } from "../../ui/Parts";
 
 function Entry({ held }: { held: HeldCall }) {
   const [busy, setBusy] = useState(false);
@@ -62,19 +61,5 @@ export function CallsDialog() {
         </div>
       </DialogBody>
     </Dialog>
-  );
-}
-
-/** The line in the sidebar while calls wait. */
-export function CallsBar() {
-  const { host } = useApp();
-  const count = host?.calls?.length ?? 0;
-  if (!count) return null;
-  return (
-    <button type="button" data-calls-bar className="flex shrink-0 items-center gap-2 border-t border-line py-2 pr-2 pl-3 text-left text-sm hover:bg-hover focus-ring" onClick={() => openDialog({ kind: "calls" })}>
-      <StatusDot tone="unread" />
-      <span className="min-w-0 flex-1 truncate">{count === 1 ? "1 call waits for you" : `${count} calls wait for you`}</span>
-      <Badge>{count}</Badge>
-    </button>
   );
 }

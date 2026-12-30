@@ -15,7 +15,6 @@ import { RenameInput } from "../../ui/RenameInput";
 import { Tip } from "../../ui/Tooltip";
 import { BrowserBar } from "../browser/BrowserBar";
 import { syncBrowsers } from "../browser/BrowserView";
-import { WaitingPage } from "../waiting/Prototype";
 import { Launcher } from "./Launcher";
 import { tabMenu } from "./menus";
 import { Trouble } from "./Trouble";
@@ -32,7 +31,6 @@ export function Stages() {
         </div>
       ))}
       <Trouble />
-      <WaitingPage />
       {launcher && <Launcher />}
       {[...views].map(([tab, view]) => (view.kind === "browser" ? createPortal(<BrowserBar view={view} onClose={() => closeTab(tab)} />, view.bar, tab) : null))}
     </div>

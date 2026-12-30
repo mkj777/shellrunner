@@ -14,7 +14,6 @@ import { UpdateDialog } from "./features/updates/UpdateDialog";
 import { ResizeEdges, TitleBar } from "./features/window/WindowFrame";
 import { Stages } from "./features/workspaces/Stages";
 import { CloseDialog } from "./features/workspaces/CloseDialog";
-import { WaitingDialog } from "./features/waiting/Prototype";
 import { views } from "./features/workspaces/views";
 import { isMac } from "./infra/platform";
 import { Button } from "./ui/Button";
@@ -151,7 +150,6 @@ export function App() {
           <Stages />
         </main>
       </div>
-      <WaitingDialog />
       <DialogHost />
       <MenuHost />
     </TooltipProvider>

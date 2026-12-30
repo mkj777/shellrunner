@@ -24,6 +24,7 @@ const GH: &str = r#"@echo off
 cd /d "%~dp0"
 if "%~1"=="pr" if "%~2"=="list" goto single
 if "%~1"=="issue" goto issue
+if "%~4"=="graphql" goto mine
 if "%~1"=="api" if "%~2"=="graphql" goto together
 echo []
 exit /b 0
@@ -31,6 +32,9 @@ exit /b 0
 if exist issue-%~3.json (type issue-%~3.json & exit /b 0)
 echo GraphQL: Could not resolve to an issue 1>&2
 exit /b 1
+:mine
+if exist gh-mine.json (type gh-mine.json) else (echo {"data":{"search":{"nodes":[]}}})
+exit /b 0
 :single
 echo asked>>asked.log
 goto list

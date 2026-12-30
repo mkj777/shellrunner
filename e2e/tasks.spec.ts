@@ -59,7 +59,7 @@ test("agents stand under the session that started them, those of the desktop app
   await expect(page().getByRole("group", { name: "Started by Agent one" }).locator("[data-ws]")).toHaveText([/Agent deep/]);
   await expect(page().locator("[data-ws-list]")).not.toContainText("Desktop Session");
   await expect(row("two")).toHaveAttribute("data-level", "1");
-  await expect(page().locator('[data-section="Tasks"] [data-ws]')).toHaveText([/Agent two/]);
+  await expect(page().locator('[data-section="For you"] [data-ws]')).toHaveText([/Agent two/]);
   await expect(row("two").locator("[data-waiting]")).toBeVisible();
 });
 
