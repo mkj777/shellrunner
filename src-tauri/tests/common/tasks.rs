@@ -62,6 +62,10 @@ const REPLACED: &str = concat!(
     "@if exist \"%~dp0gh-now.cmd\" \"%~dp0gh-now.cmd\" %*\r\n",
 );
 
+/// A stand-in for gh without a network. Like the other one it does not count the question for the
+/// user's own pull requests, which has a rhythm of its own.
+pub const OFFLINE: &str = "@echo off\r\nif not \"%~4\"==\"graphql\" echo asked>>\"%~dp0asked.log\"\r\necho no network 1>&2\r\nexit /b 1\r\n";
+
 /// Lets another script answer for gh from now on. The host may be asking gh right now, and cmd holds
 /// a script while it reads it, so the stand-in itself cannot be written to.
 pub fn replace_gh(h: &Host, script: &str) {
