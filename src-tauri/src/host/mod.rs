@@ -34,6 +34,9 @@ pub(crate) use providers::UNKNOWN_THERE;
 mod remote;
 mod reports;
 mod requests;
+mod rework;
+#[cfg(test)]
+mod rework_flow;
 mod rights;
 mod server;
 mod starts;
@@ -1241,6 +1244,7 @@ impl Core {
         }
         if self.ticks.is_multiple_of(10) {
             self.watch_pull_requests(now);
+            self.watch_rework(now);
             self.watch_waiting(now);
         }
         if self.ticks % context::EVERY == 3 {

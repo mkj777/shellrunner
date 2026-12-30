@@ -2,8 +2,9 @@
 
 use serde_json::{json, Value};
 
+use super::rework::{wants_answer, Due, Who};
 use super::task_say::Narrow;
-use super::tasks::{names_exactly, text, Task, NEEDS_YOU, STOPPED, WORKING};
+use super::tasks::{names_exactly, text, Task, STOPPED, WORKING};
 use super::Core;
 use crate::bus;
 
@@ -133,7 +134,7 @@ impl Core {
     }
 
     fn answer_task(&mut self, args: &Value) -> Result<String, String> {
-        let (i, waits) = self.named(args, |t| t.state == NEEDS_YOU)?;
+        let (i, waits) = self.named(args, wants_answer)?;
         let t = &self.tasks.list[i];
         let title = t.title.clone();
         if !waits {
@@ -153,34 +154,21 @@ impl Core {
         if answer.is_empty() {
             return Err("Say the user's answer in answer.".into());
         }
-        let Some(tab) = self.has_agent(t) else {
-            return Err(format!(
-                "The agent of \"{title}\" has ended. Hand out a follow-up with follows instead."
-            ));
-        };
         let short = t.short_project().to_string();
-        let t = &mut self.tasks.list[i];
-        t.state = WORKING.into();
-        t.question = None;
-        t.reminded = false;
-        t.changed = bus::now();
-        self.save_tasks();
-        self.tell_agent(
-            &tab,
-            &format!(
-                "The user answers your question \"{}\": {answer}\nGo on with your task.",
-                question.text
-            ),
-        );
+        let id = t.id.clone();
+        let fresh = match self.take_answer(&id, answer)? {
+            Who::Fresh => {
+                " A new agent does that, as the one that asked is gone or paused for over an hour."
+            }
+            _ => "",
+        };
         Ok(format!(
-            "\"{title}\" in {short} has your answer and goes on."
+            "\"{title}\" in {short} has your answer and goes on.{fresh}"
         ))
     }
 
     fn add_note(&mut self, args: &Value) -> Result<String, String> {
-        let (i, works) = self.named(args, |t| {
-            t.state == WORKING || self.has_agent(t).is_some() && t.waits_for_merge()
-        })?;
+        let (i, works) = self.named(args, |t| t.state == WORKING || t.waits_for_merge())?;
         let t = &self.tasks.list[i];
         let title = t.title.clone();
         if !works {
@@ -193,13 +181,10 @@ impl Core {
         if note.is_empty() {
             return Err("Say in note what to add.".into());
         }
-        let added = match t.waits_for_merge() {
-            true => format!(
-                "The user adds to your task, which you have handed in: {note}\nPush what you change \
-                 to its pull request and end your turn; do not hand in again."
-            ),
-            false => format!("The user adds to your task: {note}"),
-        };
+        if t.waits_for_merge() || t.rework.is_some() {
+            return self.change_task(i, note);
+        }
+        let added = format!("The user adds to your task: {note}");
         let tab = t.agent.clone().filter(|a| self.layout.tabs.contains_key(a));
         match &tab {
             Some(tab) => self.tell_agent(tab, &added),
@@ -211,6 +196,30 @@ impl Core {
         ))
     }
 
+    /// A change to work that is handed in, or that already waits for its agent.
+    fn change_task(&mut self, i: usize, note: String) -> Result<String, String> {
+        let t = &self.tasks.list[i];
+        let (id, title) = (t.id.clone(), t.title.clone());
+        let who = self.who_goes_on(t, bus::now());
+        if who == Who::Nobody {
+            return Err(format!(
+                "\"{title}\" has no agent any more. Hand out a follow-up with start_task and follows \
+                 instead. Nothing was changed."
+            ));
+        }
+        let after =
+            "If a check, review or fixer runs on that pull request and it is no draft, it waits \
+                     for them.";
+        self.rework(&id, Due::note(note));
+        Ok(match who {
+            Who::Fresh => format!(
+                "A new agent goes on with \"{title}\" on the same pull request, as the earlier one \
+                 is gone or paused for over an hour. {after}"
+            ),
+            _ => format!("The agent of \"{title}\" reads it at its next step. {after}"),
+        })
+    }
+
     fn stop_task(&mut self, args: &Value) -> Result<String, String> {
         let (i, open) = self.named(args, Task::open)?;
         let t = &mut self.tasks.list[i];
@@ -220,6 +229,7 @@ impl Core {
         }
         t.state = STOPPED.into();
         t.question = None;
+        t.rework = None;
         t.keep_worktree = true;
         t.note = Some("The user stopped it.".into());
         t.changed = bus::now();

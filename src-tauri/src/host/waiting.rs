@@ -4,6 +4,7 @@
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
+use super::checks::Agent;
 use super::github::{self, Mine};
 use super::pull_requests::{pause, retry};
 use super::tasks::{Task, DONE, NEEDS_YOU};
@@ -18,6 +19,7 @@ const SELDOM: f64 = 5.0;
 const SETTLED: f64 = 60.0;
 /// Seconds after the last commit of a draft without an agent here: one elsewhere may be at it.
 const UNTOUCHED: f64 = 600.0;
+const NO_AGENT: &str = "It needs more work, but no agent could start for it yet.";
 
 #[derive(Default)]
 pub(super) struct All {
@@ -149,13 +151,24 @@ impl Core {
                 let ready = self.all.ready.get(&m.url).copied();
                 let need = match self.detached_with(&m.url) {
                     Some((tab, pr)) => self.left_to_user(tab, pr, now),
-                    None => of_left(m, self.gave_up_on(&m.url), ready, now),
+                    None => self.left_alone(m, ready, now),
                 };
                 json!({"number": m.number, "url": m.url, "title": m.title, "project": m.project,
                     "draft": m.draft, "needs": need.map(Need::value)})
             })
             .collect();
         json!({"list": list, "at": self.all.answered, "error": self.all.error})
+    }
+
+    /// What a pull request without an agent here needs, unless a fresh one goes on with it.
+    fn left_alone(&self, mine: &Mine, ready: Option<f64>, now: f64) -> Option<Need> {
+        if let Some(stuck) = self.rework_at(&mine.url) {
+            return stuck.then(|| Need::new("fix", NO_AGENT, mine.pushed));
+        }
+        let gave_up = self.gave_up_on(&mine.url);
+        let comes = || self.settings.check_watch && self.fixer("", &mine.url) != Agent::Gone;
+        of_left(mine, gave_up, ready, now)
+            .filter(|need| need.kind != "fix" || gave_up.is_some() || !comes())
     }
 
     /// The detached terminal whose agent works on the pull request at `url`.
@@ -239,6 +252,9 @@ impl Core {
         if let Some(why) = self.gave_up_on(&pr.url) {
             return Some(Need::new("fix", why, pushed));
         }
+        if let Some(stuck) = self.rework_at(&pr.url) {
+            return stuck.then(|| Need::new("fix", NO_AGENT, pushed));
+        }
         let task = self.building(tab);
         let handed_in = task.is_some_and(|t| t.state == DONE);
         if task.is_some() && !handed_in || !handed_in && !self.rested(tab, SETTLED) {
@@ -311,6 +327,33 @@ mod tests {
             ..draft
         };
         assert_eq!(kind(&fresh, None, 0.0), None);
+    }
+
+    #[test]
+    fn what_a_fresh_agent_goes_on_with_does_not_need_the_user() {
+        let mut s = super::super::codex_flow::Stage::new(&[".claude"]);
+        let red = Mine {
+            red: true,
+            ..mine()
+        };
+        let needs = |core: &Core| {
+            let need = core.left_alone(&red, Some(NOW - 90.0), NOW);
+            need.map(|n| (n.kind, n.text))
+        };
+        assert_eq!(needs(&s.core).unwrap().1, "A check failed.");
+        s.core.tasks.list.push(Task {
+            state: DONE.into(),
+            waits: true,
+            branch: Some("b".into()),
+            worktree: Some("w".into()),
+            pull_request: Some(json!({"url": "u7"})),
+            ..Task::default()
+        });
+        assert_eq!(needs(&s.core), None, "one will be told");
+        s.core.settings.check_watch = false;
+        assert!(needs(&s.core).is_some());
+        s.core.tasks.list[0].rework = Some(Default::default());
+        assert_eq!(needs(&s.core), None, "one is on its way");
     }
 
     #[test]
