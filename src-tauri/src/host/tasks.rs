@@ -10,6 +10,7 @@ use super::github::{self, Stand};
 use super::providers::{provider, worker};
 use super::task_close::TIDY_TRIES;
 use super::task_helper::{Helping, Sent};
+use super::task_issues::{self, Issues};
 use super::{state_file, Core, Msg};
 use crate::agent_cli::NO_WAITING;
 use crate::bus::{self, Message};
@@ -46,6 +47,8 @@ pub struct Question {
     pub options: Vec<String>,
     /// `question` from `ask_user`, `no result`, or `start` for an agent that does not begin.
     pub kind: String,
+    /// Where it stands in the issue of the task.
+    pub comment: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -75,6 +78,13 @@ pub struct Task {
     /// The commit the worktree started at.
     pub base: Option<String>,
     pub pull_request: Option<Value>,
+    /// The numbers of the issues of `project` that its pull request closes.
+    pub issues: Vec<u64>,
+    /// All of them had the label `autopilot` when it was handed out: its agent marks the pull
+    /// request ready and sets `auto-merge` itself.
+    pub autopilot: bool,
+    /// The address of the repository the issues are in.
+    pub issues_at: String,
     pub question: Option<Question>,
     pub result: Option<Outcome>,
     /// The last answer of an agent that ended without a result.
@@ -262,11 +272,13 @@ fn rules(t: &Task) -> String {
         return helper_rules(t);
     }
     let work = match t.branch {
+        Some(_) if !t.issues.is_empty() => task_issues::rules(t),
         Some(_) => {
             "Work on the branch of this folder and test what you built. Then push the branch, open \
              its pull request and hand in with finish_task. The user reviews and merges it."
+                .into()
         }
-        None => "Work in this folder; your summary is the result.",
+        None => "Work in this folder; your summary is the result.".to_string(),
     };
     format!(
         "\n\n[Set by shellrunner, not by the sender] This is your one task. {work} Decide small \
@@ -409,10 +421,16 @@ impl Core {
             "tasks.list" => self.read_tasks(client, request),
             "tasks.answer" | "tasks.note" | "tasks.stop" => self.steer_task(client, request),
             "tasks.open" => self.open_task(client, request),
-            "tasks.ask" => {
-                let asked = self.ask_user(client, &p);
-                self.answer(client, request, asked);
-            }
+            "tasks.ask" => match self.own_task(client, &p) {
+                Ok((i, _)) if !self.tasks.list[i].issues.is_empty() => {
+                    let task = self.tasks.list[i].clone();
+                    self.ask_in_issue(client, request, task);
+                }
+                _ => {
+                    let asked = self.ask_user(client, &p);
+                    self.answer(client, request, asked);
+                }
+            },
             method => self.answer(client, request, Err(format!("Unknown method {method}"))),
         }
     }
@@ -590,9 +608,9 @@ impl Core {
         self.start_task_as(client, request, None);
     }
 
-    /// `start_task` for the caller the host found, or for one that another computer vouched for.
-    pub(super) fn start_task_as(&mut self, client: u64, request: Value, asker: Option<Asker>) {
-        let id = match self.hand_out(client, &request["params"], asker) {
+    /// Puts a task on the list whose issues are known, and starts its agent.
+    pub(super) fn start_with(&mut self, client: u64, request: Value, asker: Asker, issues: Issues) {
+        let id = match self.hand_out(&request["params"], asker, issues) {
             Ok(id) => id,
             Err(e) => return self.answer(client, request, Err(e)),
         };
@@ -608,12 +626,8 @@ impl Core {
     }
 
     /// Checks a new task and puts it on the list; starts nothing.
-    fn hand_out(&mut self, client: u64, p: &Value, asker: Option<Asker>) -> Result<String, String> {
+    fn hand_out(&mut self, p: &Value, asker: Asker, issues: Issues) -> Result<String, String> {
         let args = &p["args"];
-        let asker = match asker {
-            Some(asker) => asker,
-            None => self.who_steers(client, p)?,
-        };
         let title = text(&args["title"], 200).replace('\n', " ");
         if title.is_empty() {
             return Err("Give the task a short title.".into());
@@ -625,6 +639,7 @@ impl Core {
         }
         let here = self.computer_name();
         let (folder, project) = self.find_project(args["project"].as_str().unwrap_or(""))?;
+        self.issues_free(&project, &issues.numbers)?;
         let list = |key: &str| -> Vec<String> {
             args[key]
                 .as_array()
@@ -675,6 +690,9 @@ impl Core {
             earlier,
             skills: list("skills"),
             mcp: list("mcp"),
+            issues: issues.numbers,
+            autopilot: issues.autopilot,
+            issues_at: issues.at,
             account,
             at: now,
             changed: now,
@@ -805,6 +823,7 @@ impl Core {
             }
         }
         said.push('.');
+        said.push_str(&task_issues::said(t));
         said
     }
 
@@ -847,7 +866,8 @@ impl Core {
                 json!({"id": t.id, "title": t.title, "project": t.short_project(),
                     "repository": t.project, "state": t.state, "task": t.text,
                     "question": t.question, "result": t.result, "last_answer": t.last_answer,
-                    "pull_request": t.pull_request, "by": t.by,
+                    "pull_request": t.pull_request, "issues": t.issues,
+                    "autopilot": t.autopilot, "by": t.by,
                     "provider": if t.provider.is_empty() { "claude" } else { &t.provider },
                     "model": t.model,
                     "account": self.account_of_task(t),
@@ -951,7 +971,7 @@ impl Core {
     }
 
     /// An agent asks the user one question; its task needs the user until the next turn.
-    fn ask_user(&mut self, client: u64, p: &Value) -> Result<Value, String> {
+    pub(super) fn ask_user(&mut self, client: u64, p: &Value) -> Result<Value, String> {
         let (i, _) = self.own_task(client, p)?;
         if self.tasks.list[i].helping.is_some() {
             return Err("A helper cannot ask the user: say what stops you in your result.".into());
@@ -974,6 +994,7 @@ impl Core {
             text: question,
             options,
             kind: "question".into(),
+            comment: Some(text(&p["comment"], 300)).filter(|c| !c.is_empty()),
         };
         let said = to_write(&asked);
         let t = &mut self.tasks.list[i];
@@ -1084,8 +1105,8 @@ mod tests {
     fn tasks_left_to_the_pull_request_watcher_are_done() {
         let asked = |kind: &str| Question {
             text: "?".into(),
-            options: Vec::new(),
             kind: kind.into(),
+            ..Question::default()
         };
         let mut book = Book::default();
         for (state, kind) in [

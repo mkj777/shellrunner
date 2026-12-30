@@ -44,6 +44,7 @@ mod sync;
 mod takeover;
 mod task_close;
 mod task_helper;
+mod task_issues;
 mod task_say;
 mod task_steer;
 pub(crate) mod tasks;

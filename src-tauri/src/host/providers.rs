@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 use super::agents::{agent_name, working_tools};
+use super::task_issues::named;
 use super::{Core, Msg};
 use crate::accounts::Account;
 use crate::bus::{self, Message, PaneState};
@@ -432,9 +433,11 @@ pub(super) fn worker(provider: &str, model: &str) -> String {
     }
 }
 
-/// The two methods of older computers that would start a Claude, as they know no provider.
+/// Older computers would start a Claude, as they know no provider, or leave out the issues: they
+/// refuse the methods they do not know.
 pub(super) fn method_for(plain: &'static str, params: &Value) -> Result<&'static str, String> {
     Ok(match (provider(params)?, plain) {
+        (_, "peer.task") if named(params) => "peer.task_with_issues",
         ("claude", plain) => plain,
         (_, "peer.task") => "peer.task_with_provider",
         _ => "peer.start_with_provider",
@@ -445,6 +448,9 @@ pub(super) fn method_for(plain: &'static str, params: &Value) -> Result<&'static
 pub(crate) const UNKNOWN_THERE: &str = "Only the computer itself may do this";
 
 pub(super) fn too_old(error: String, params: &Value) -> String {
+    if error.contains(UNKNOWN_THERE) && named(params) {
+        return "That computer runs an older shellrunner, which knows no issues: update shellrunner there. Nothing was started.".into();
+    }
     if error.contains(UNKNOWN_THERE) && !matches!(provider(params), Ok("claude")) {
         return "That computer runs an older shellrunner, which only starts Claude agents: update shellrunner there. Nothing was started.".into();
     }
@@ -481,6 +487,12 @@ mod tests {
             Ok("peer.task_with_provider")
         );
         assert!(too_old(UNKNOWN_THERE.into(), &codex).contains("update shellrunner there"));
+        let issues = json!({"provider": "codex", "issues": [12]});
+        assert_eq!(
+            method_for("peer.task", &issues),
+            Ok("peer.task_with_issues")
+        );
+        assert!(too_old(UNKNOWN_THERE.into(), &issues).contains("knows no issues"));
         assert_eq!(too_old(UNKNOWN_THERE.into(), &claude), UNKNOWN_THERE);
     }
 

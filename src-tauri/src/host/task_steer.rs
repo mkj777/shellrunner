@@ -126,7 +126,7 @@ impl Core {
         Ok(found)
     }
 
-    fn has_agent(&self, t: &Task) -> Option<String> {
+    pub(super) fn has_agent(&self, t: &Task) -> Option<String> {
         let tab = t.agent.as_ref()?;
         self.layout.tabs.get(tab)?.agent.as_ref()?;
         Some(tab.clone())

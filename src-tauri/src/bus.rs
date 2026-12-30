@@ -77,6 +77,8 @@ pub struct PaneState {
     pub skills: Vec<String>,
     /// The task this agent was started for.
     pub task: Option<String>,
+    /// The numbers of the issues that task solves.
+    pub issues: Vec<u64>,
     /// Whether that task is a helper's part of a task of another computer.
     pub helper: bool,
     /// When this agent was started on what it was handed; none once it has begun.

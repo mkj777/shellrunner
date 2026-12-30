@@ -366,12 +366,21 @@ fn branch(cwd: &str) -> String {
 async fn a_task_is_worked_on_by_codex_and_antigravity_in_a_worktree_of_its_own() {
     let kinds = ["codex", "antigravity"];
     let (h, mut c, repo) = set_up(&kinds, &kinds).await;
-    for (title, kind, model, says) in [
-        ("One", "codex", "gpt-6-luna", "Codex with gpt-6-luna"),
-        ("Two", "antigravity", "", "Antigravity"),
+    issue(&h, 1, "OPEN", &["autopilot"]);
+    issue(&h, 2, "OPEN", &[]);
+    for (title, kind, model, says, number, told) in [
+        (
+            "One",
+            "codex",
+            "gpt-6-luna",
+            "Codex with gpt-6-luna",
+            1,
+            "`gh pr ready`",
+        ),
+        ("Two", "antigravity", "", "Antigravity", 2, "stays a draft"),
     ] {
         let args = json!({"title": title, "task": TASK, "project": repo, "provider": kind,
-            "model": model});
+            "model": model, "issues": [number]});
         let (said, error) = from_desktop(&h, "start_task", args);
         assert!(!error && said.contains(says), "{said}");
         let t = task_until(&mut c, title, "an agent", |t| t["agent"].is_string()).await;
@@ -379,7 +388,9 @@ async fn a_task_is_worked_on_by_codex_and_antigravity_in_a_worktree_of_its_own()
         runs(&mut c, &tab, kind).await;
         let (call, args) = call_of(&h, &tab).await;
         assert!(branch(call["cwd"].as_str().unwrap()).starts_with("task/"));
-        assert!(task_of(args.last().unwrap()).contains(TASK));
+        let task = task_of(args.last().unwrap());
+        assert!(task.contains(TASK) && task.contains(told), "{task}");
+        assert!(task.contains(&format!("`Closes #{number}`")), "{task}");
         let done =
             json!({"summary": format!("{title} is ready."), "decided": "-", "verified": "-"});
         h.tool(&tab, "finish_task", done);
