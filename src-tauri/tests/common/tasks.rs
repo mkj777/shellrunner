@@ -19,7 +19,7 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 /// A stand-in for gh that lists the pull request from `gh-pr.json` next to it, for a single branch and
-/// for each of up to four that are asked about together.
+/// for each of up to four that are asked about together. A search for issues gets `gh-search.json`.
 const GH: &str = r#"@echo off
 cd /d "%~dp0"
 if "%~1"=="pr" if "%~2"=="list" goto single
@@ -39,6 +39,7 @@ exit /b 0
 echo asked>>asked.log
 goto list
 :together
+echo %* | findstr /c:"search(query" >nul && goto search
 echo asked>>asked.log
 if exist gh-graphql.json (type gh-graphql.json & exit /b 0)
 echo {"data":{"r0":{"b0":{"nodes":
@@ -49,6 +50,11 @@ call :list
 )
 echo }}}}
 exit /b 0
+:search
+echo asked>>searched.log
+if exist gh-search.json (type gh-search.json & exit /b 0)
+echo gh: HTTP 502 1>&2
+exit /b 1
 :list
 if exist gh-pr.json (type gh-pr.json) else (echo [])
 exit /b 0
@@ -61,6 +67,10 @@ const REPLACED: &str = concat!(
     "\"Start-Sleep -Milliseconds $env:SHELLRUNNER_TEST_LAG\" <nul\r\n",
     "@if exist \"%~dp0gh-now.cmd\" \"%~dp0gh-now.cmd\" %*\r\n",
 );
+
+/// A stand-in for gh without a network. Like the other one it does not count the question for the
+/// user's own pull requests, which has a rhythm of its own.
+pub const OFFLINE: &str = "@echo off\r\nif not \"%~4\"==\"graphql\" echo asked>>\"%~dp0asked.log\"\r\necho no network 1>&2\r\nexit /b 1\r\n";
 
 /// Lets another script answer for gh from now on. The host may be asking gh right now, and cmd holds
 /// a script while it reads it, so the stand-in itself cannot be written to.

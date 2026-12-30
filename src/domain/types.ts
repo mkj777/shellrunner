@@ -82,6 +82,8 @@ export interface Tab {
   /** Its task has a question for the user, also after a look at the terminal. */
   asks?: boolean;
   account: string;
+  /** When it goes on after a full limit, in seconds since 1970; also while it sleeps. */
+  goesOnAt?: number | null;
   /** The account it is switching to right now; it takes no input meanwhile. */
   switching?: string | null;
   closeAsked?: number | null;
@@ -256,6 +258,24 @@ export interface HeldCall {
   at: number;
 }
 
+/** An issue that waits for its start. */
+export interface WaitingIssue {
+  /** `owner/repo` */
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  why: string;
+  /** Only the user can change what holds it up. */
+  stuck: boolean;
+}
+
+export interface Queue {
+  waiting: WaitingIssue[];
+  /** Why GitHub could not be asked. */
+  error: string | null;
+}
+
 export interface State {
   workspaces: Workspace[];
   tabs: Record<string, Tab>;
@@ -266,7 +286,9 @@ export interface State {
   /** The agent CLIs installed on this computer. */
   clis?: Cli[];
   remote: { enabled: boolean; address: string | null; error: string | null };
-  settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; leanMcp: boolean; sharedMcp: string[]; mainAccount: string; cpuLimit: number | null; cpuAll: number; checkWatch: boolean };
+  settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; leanMcp: boolean; sharedMcp: string[]; mainAccount: string; cpuLimit: number | null; cpuAll: number; checkWatch: boolean; startIssues: number };
+  /** The issues with the label `start`; none while they do not start by themselves or before GitHub answered. */
+  queue?: Queue | null;
   calls?: HeldCall[];
   /** The open pull requests of the user, when GitHub last answered, and why it does not now. */
   mine?: { list: OpenPullRequest[]; at: number | null; error: string | null };

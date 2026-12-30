@@ -26,7 +26,7 @@ export default function change(data) {
       task("wb", "Price table for phones", "review", many && need("look", 5), { by: review, repos: [SITE], pullRequest: pr(188) }),
       task("w2", "Login page forgets the language", "auto", null),
       task("w5", "Tests for the export", "auto", null, { pullRequest: pr(209, false, { state: "running" }) }),
-      task("w7", "Speed up the search", "auto", many && need("fix", 1, "Still not green after two fixes of its agent."), { pullRequest: pr(203, false, many ? { state: "failed", failed: ["check"] } : { state: "running" }) }),
+      task("w7", "Speed up the search", "auto", many && need("fix", 1, "Still not green after two tries to fix it."), { pullRequest: pr(203, false, many ? { state: "failed", failed: ["check"] } : { state: "running" }) }),
       task("wa", "Fix the footer", "auto", null, { by: review, repos: [SITE] }),
       ...(many ? [task("wc", "Sort the archive", "auto", null, { busy: false, stuckUntil: now + 5400 })] : []),
     ];

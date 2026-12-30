@@ -111,7 +111,7 @@ impl Core {
     }
 
     /// Whether the agent of a woken terminal has reported in since it started.
-    fn is_up(&self, tab: &str) -> bool {
+    pub(super) fn is_up(&self, tab: &str) -> bool {
         self.bus
             .pane(tab)
             .is_some_and(|p| !matches!(p.status.as_str(), "ended" | "asleep" | "starting"))

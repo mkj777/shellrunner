@@ -386,6 +386,35 @@ impl Catalog {
             .collect()
     }
 
+    /// The first choice for a task that runs on an account here, whether that has room or not; else
+    /// the first one with why it does not.
+    pub fn first(&self, task: &str, own: Option<&Own>, here: &[Here]) -> Option<Choice> {
+        let task = self.tasks.iter().find(|t| t.id == task);
+        let mut all = self.choices(task, own, here);
+        all.retain(|c| c.cli.is_some());
+        let at = all.iter().position(|c| c.blocked.is_none()).unwrap_or(0);
+        (!all.is_empty()).then(|| all.swap_remove(at))
+    }
+
+    /// The model a label names by its id, its name or its name for the CLI, however it is spelled.
+    pub fn labelled(&self, label: &str) -> Option<&Model> {
+        let plain = |s: &str| -> String {
+            let letters = s.chars().filter(char::is_ascii_alphanumeric);
+            letters.map(|c| c.to_ascii_lowercase()).collect()
+        };
+        let wanted = plain(label);
+        let short = wanted.strip_prefix("claude").unwrap_or(&wanted);
+        let named = |s: &str, m: &Model| {
+            let s = plain(s);
+            s == wanted || m.provider == "claude" && s == short
+        };
+        self.models.iter().find(|m| {
+            m.cli.as_deref().is_some_and(|cli| named(cli, m))
+                || named(&m.id, m)
+                || named(&m.name, m)
+        })
+    }
+
     /// Says that a model is gone and what to use instead; `model` is its id or its name for the CLI.
     pub fn gone(&self, provider: &str, model: &str) -> Option<String> {
         let r = self

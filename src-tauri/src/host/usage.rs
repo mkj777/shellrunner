@@ -73,8 +73,15 @@ fn renew<T>(
     let now = bus::now();
     let was_full = crate::limits::full_until(usage, now).is_some();
     let changed = change(usage);
-    if was_full && crate::limits::full_until(usage, now).is_none() {
-        met.remove(id);
+    match crate::limits::full_until(usage, now) {
+        None if was_full => {
+            met.remove(id);
+        }
+        // They know the reset, where the agent that met the limit may have had to guess.
+        Some(until) if met.contains_key(id) => {
+            met.insert(id.into(), until);
+        }
+        _ => {}
     }
     changed
 }

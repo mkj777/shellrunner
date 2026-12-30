@@ -352,10 +352,8 @@ async fn without_an_answer_from_github_nothing_happens_and_nobody_is_told() {
     let (h, mut c, repo) = quick().await;
     let (_, mine) = workspace(&h, &mut c).await;
     let log = h.bin().join("asked.log");
-    let fails =
-        "@echo off\r\necho asked>>\"%~dp0asked.log\"\r\necho no network 1>&2\r\nexit /b 1\r\n";
     let (tab, worktree) = handed_in(&h, &mut c, "Snooze", &repo).await;
-    replace_gh(&h, fails);
+    replace_gh(&h, OFFLINE);
     asleep(&h, &mine).await;
     let count = || std::fs::read_to_string(&log).map_or(0, |l| l.lines().count());
     assert!(eventually(|| count() > 0).await, "gh was never asked");

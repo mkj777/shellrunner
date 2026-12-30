@@ -516,7 +516,7 @@ fn task_tools() -> Value {
         },
         {
             "name": "answer_task",
-            "description": "Gives the user's answer to a task that needs them; its agent wakes and goes on. Only with what the user themself said to you.",
+            "description": "Gives the user's answer to a task that needs them; its agent goes on, or a new one if that paused long or is gone. Only with what the user themself said to you.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -529,7 +529,7 @@ fn task_tools() -> Value {
         },
         {
             "name": "add_note",
-            "description": "Adds something the user said to a task that is still being worked on; its agent reads it at its next step. For a task that is over, hand out a follow-up with start_task and follows.",
+            "description": "Adds something the user said to a task that is being worked on or whose pull request is open; its agent does it, or a new one for the same pull request if that paused long or is gone. For a task that is over, hand out a follow-up with start_task and follows.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -614,7 +614,7 @@ fn agent_tools() -> Value {
     json!([
         {
             "name": "list_agents",
-            "description": "Lists the agents running in shellrunner, in all workspaces and on the other computers of the user's group: you (this agent) and the others with id, computer, system (Windows or macOS), kind (claude, codex, antigravity or opencode), workspace and tab (as the user names them in shellrunner), project (git repository), folder, account, status (starting = not begun yet, working, idle = finished and waiting for the next prompt, asking, limit), waiting_for (only with status asking: permission, question or unknown, or a sentence for an agent whose start waits for the user in its terminal; reported by Claude Code, OpenCode, Codex and Antigravity), for_seconds (how long it has had this status) and the last prompt the user typed.",
+            "description": "Lists the agents running in shellrunner, in all workspaces and on the other computers of the user's group: you (this agent) and the others with id, computer, system (Windows or macOS), kind (claude, codex, antigravity or opencode), workspace and tab (as the user names them in shellrunner), project (git repository), folder, account, status (starting = not begun yet, working, idle = finished and waiting for the next prompt, asking, limit), waiting_for (only with status asking: permission, question or unknown, or a sentence for an agent whose start waits for the user in its terminal; reported by Claude Code, OpenCode, Codex and Antigravity), for_seconds (how long it has had this status), goes_on_after_reset_in_seconds (only for an agent that a full limit stopped, also asleep: shellrunner lets it go on by itself then) and the last prompt the user typed.",
             "inputSchema": {"type": "object", "properties": {}}
         },
         {
@@ -1298,6 +1298,7 @@ pub(crate) fn describe(
             Some(why) => Some(why.as_str()),
             None => (a.status == "asking").then(|| a.asks.as_deref().unwrap_or("unknown")),
         },
+        "goes_on_after_reset_in_seconds": a.goes_on_at.map(|at| (at - now()).max(0.0) as u64),
         "for_seconds": a.since.map(|t| (now() - t).max(0.0) as u64),
         "last_prompt": a.last_prompt,
         "started_by": a.started_by,

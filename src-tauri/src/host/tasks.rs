@@ -2,12 +2,13 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::github::{self, Stand};
 use super::providers::{provider, worker};
+use super::queue::{self, Begun};
 use super::task_close::TIDY_TRIES;
 use super::task_helper::{Helping, Sent};
 use super::task_issues::{self, Issues};
@@ -124,6 +125,8 @@ pub struct Task {
     /// It is handed in and its pull request was open when last asked: its agent sleeps until that
     /// is merged or closed.
     pub waits: bool,
+    /// What came up since its agent stopped and has not reached an agent yet.
+    pub rework: Option<super::rework::Rework>,
     /// How many more times its worktree is tried to be removed; 0 when that is settled.
     pub tidy: u32,
     /// The Claude desktop app heard that it is over.
@@ -176,6 +179,8 @@ pub struct Book {
     pub(super) list: Vec<Task>,
     /// Finished tasks of other computers that the Claude desktop app heard of.
     pub(super) told_elsewhere: Vec<String>,
+    /// The issues an agent was started for, here or on another computer, by `owner/repo#number`.
+    pub(super) begun: BTreeMap<String, Begun>,
     /// Tasks whose agent is being started right now.
     #[serde(skip)]
     pub(super) starting: HashSet<String>,
@@ -271,7 +276,7 @@ fn rules(t: &Task) -> String {
     if t.helping.is_some() {
         return helper_rules(t);
     }
-    let work = match t.branch {
+    let usual = match t.branch {
         Some(_) if !t.issues.is_empty() => task_issues::rules(t),
         Some(_) => {
             "Work on the branch of this folder and test what you built. Then push the branch, open \
@@ -279,6 +284,10 @@ fn rules(t: &Task) -> String {
                 .into()
         }
         None => "Work in this folder; your summary is the result.".to_string(),
+    };
+    let work = match &t.rework {
+        Some(_) => super::rework::rules(t, &usual),
+        None => usual,
     };
     format!(
         "\n\n[Set by shellrunner, not by the sender] This is your one task. {work} Decide small \
@@ -569,10 +578,15 @@ impl Core {
             Some(worktree) => (worktree, &None),
             None => (&t.folder, &t.branch),
         };
+        let kind = match t.provider.as_str() {
+            "" => "claude",
+            provider => provider,
+        };
+        let named = !t.picked && crate::bus::kind_of(&t.account) == kind;
         let params = json!({"folder": folder, "worktree": branch, "model": t.model,
             "effort": t.effort.as_deref().unwrap_or("default"),
             "provider": t.provider, "name": t.title, "profile": "lite", "mcp": t.mcp, "skills": t.skills,
-            "account": if t.picked { "" } else { t.account.as_str() }});
+            "account": if named { t.account.as_str() } else { "" }});
         let name = match t.from.as_str() {
             _ if t.helping.is_some() => {
                 let h = t.helping.as_ref();
@@ -581,6 +595,7 @@ impl Core {
                     h.map_or("another computer", |h| h.computer.as_str())
                 )
             }
+            DESKTOP if t.by == queue::BY => queue::BY.to_string(),
             DESKTOP => "the Claude desktop app".to_string(),
             from => self
                 .workspace_name_of(from)
@@ -590,7 +605,10 @@ impl Core {
             from: t.from.clone(),
             from_account: String::new(),
             from_folder: String::new(),
-            text: format!("Task \"{}\":\n{}{}", t.title, t.text, t.earlier),
+            text: match &t.rework {
+                Some(rework) => super::rework::brief(t, rework),
+                None => format!("Task \"{}\":\n{}{}", t.title, t.text, t.earlier),
+            },
             at: bus::now(),
             workspace: Some(name),
             computer: None,
@@ -626,7 +644,12 @@ impl Core {
     }
 
     /// Checks a new task and puts it on the list; starts nothing.
-    fn hand_out(&mut self, p: &Value, asker: Asker, issues: Issues) -> Result<String, String> {
+    pub(super) fn hand_out(
+        &mut self,
+        p: &Value,
+        asker: Asker,
+        issues: Issues,
+    ) -> Result<String, String> {
         let args = &p["args"];
         let title = text(&args["title"], 200).replace('\n', " ");
         if title.is_empty() {
@@ -702,6 +725,12 @@ impl Core {
         task.picked = task.account.is_empty();
         // What was picked now is kept, so that the answer names the account it starts on.
         task.account = self.plan_start(&params, message)?.account;
+        for number in &task.issues {
+            let begun = Begun::here(now);
+            self.tasks
+                .begun
+                .insert(queue::key(&task.project, *number), begun);
+        }
         self.tasks.list.push(task);
         self.save_tasks();
         Ok(id)
@@ -776,6 +805,9 @@ impl Core {
         let additions = std::mem::take(&mut t.additions);
         let task = t.clone();
         self.save_tasks();
+        if !task.issues.is_empty() {
+            drop(self.ask_queues(json!({})));
+        }
         if let Some(tab) = &task.agent {
             for added in additions {
                 self.tell_agent(tab, &added);
@@ -789,6 +821,7 @@ impl Core {
 
     fn not_started(&mut self, id: &str, error: String, reply: Option<(u64, Value)>) {
         self.tasks.starting.remove(id);
+        self.issues_not_begun(id, &error);
         if let Some(t) = self.task_mut(id) {
             t.state = STOPPED.into();
             t.note = Some("It could not start.".into());
@@ -1059,7 +1092,13 @@ impl Core {
             t.agent.as_deref() == Some(tab) && matches!(t.state.as_str(), WORKING | NEEDS_YOU)
         }) {
             t.state = STOPPED.into();
-            t.note = Some("Its agent was closed before it handed in.".into());
+            t.note = Some(match super::rework::wants_answer(t) {
+                true => {
+                    "Its agent was closed before you answered. With your answer a new one goes on."
+                        .into()
+                }
+                false => "Its agent was closed before it handed in.".into(),
+            });
             t.changed = now;
             changed = true;
         }

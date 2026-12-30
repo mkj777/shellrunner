@@ -80,7 +80,7 @@ fn settings_files(config_dir: &Path, cwd: Option<&str>) -> Vec<PathBuf> {
     files
 }
 
-fn tail(path: &str) -> String {
+pub(super) fn tail(path: &str) -> String {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(mut f) = std::fs::File::open(path) else {
         return String::new();
@@ -194,7 +194,8 @@ impl Core {
                 }
             }
             let gone = !self.terms.contains_key(&tab) || pane.status == "ended";
-            let idle = pane.status == "idle" && now - at.max(pane.since.unwrap_or(0.0)) > UNSEEN;
+            let rests = pane.status == "idle" || pane.status == "limit" && self.told_to_go_on(&tab);
+            let idle = rests && now - at.max(pane.since.unwrap_or(0.0)) > UNSEEN;
             if !open.is_empty() && (gone || idle) {
                 self.unseen(&tab, &open);
             } else if open.is_empty() {

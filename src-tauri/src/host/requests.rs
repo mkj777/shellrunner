@@ -27,7 +27,7 @@ const TYPING: [&str; 2] = ["term.input", "term.send"];
 const USER: [&str; 4] = ["calls.decide", "group.invite", "group.join", "models.own"];
 
 /// What a paired phone may do.
-const REMOTE: [&str; 43] = [
+const REMOTE: [&str; 44] = [
     "hello",
     "state",
     "term.attach",
@@ -70,6 +70,7 @@ const REMOTE: [&str; 43] = [
     "peer.task_with_issues",
     "peer.helper",
     "peer.helper_result",
+    "peer.queue",
     "calls.decide",
 ];
 
@@ -203,6 +204,9 @@ impl Core {
         }
         if remote && greeted && method == "peer.helper" {
             return self.helper_for_peer(client, message);
+        }
+        if remote && greeted && method == "peer.queue" {
+            return self.queue_for_peer(client, message);
         }
         let result = if method == "hello" {
             self.hello(client, remote, params)
@@ -367,6 +371,7 @@ impl Core {
                     "waiting": term.is_some_and(|x| x.waiting || x.hangs),
                     "asks": self.asks_user(id),
                     "account": t.account,
+                    "goesOnAt": self.goes_on_at(id),
                     "switching": term.and_then(|x| x.handover.as_ref()?.switching_to()).map(|a| self.settings.name_of(a)),
                     "closeAsked": self.close_asked.get(id).map(|(at, _)| at),
                     "closeWith": self.close_batch(id),
@@ -477,6 +482,7 @@ impl Core {
             .filter_map(|a| self.usage.by_account.get(&a.id));
         json!({
             "workspaces": workspaces,
+            "answersFor": self.answers_without_agent(),
             "tabs": tabs,
             "detached": self.layout.detached,
             "accounts": accounts,
@@ -491,11 +497,13 @@ impl Core {
                 "awake": self.settings.awake,
                 "leanMcp": self.settings.lean_mcp,
                 "checkWatch": self.settings.check_watch,
+                "startIssues": self.settings.start_issues,
                 "sharedMcp": self.settings.shared_mcp,
                 "mainAccount": self.settings.main_account,
                 "cpuLimit": self.cpu_limit(),
                 "cpuAll": crate::cpu::threads(),
             },
+            "queue": self.queue.shown(),
             "calls": self.calls_state(),
             "mine": self.waiting_state(),
             "stuck": self.stuck,
@@ -909,8 +917,9 @@ impl Core {
                     return ok;
                 }
                 let now = bus::now();
-                let term = self.terms.get_mut(tab).ok_or("There is no such terminal")?;
                 if user {
+                    self.wait_key(tab, data);
+                    let term = self.terms.get_mut(tab).ok_or("There is no such terminal")?;
                     term.input.typed(data, now);
                     if data == "\r"
                         || data == "\x1b"
@@ -1102,6 +1111,9 @@ impl Core {
                 }
                 if let Some(on) = p["checkWatch"].as_bool() {
                     self.settings.check_watch = on;
+                }
+                if let Some(most) = p["startIssues"].as_u64() {
+                    self.settings.start_issues = most.min(super::queue::MOST) as usize;
                 }
                 let before = self.cpu_limit();
                 if let Some(on) = p["cpuLimit"].as_bool() {

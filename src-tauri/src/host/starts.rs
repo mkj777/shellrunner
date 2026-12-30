@@ -307,6 +307,24 @@ impl Core {
         Ok(())
     }
 
+    /// Ends the agent in `tab` for good and gives its terminal a new shell, for another agent that
+    /// starts there with nothing of the earlier one.
+    pub(super) fn empty_for(&mut self, tab: &str, account: &str, folder: &str) {
+        self.close_asked.remove(tab);
+        self.switch_asked.remove(tab);
+        self.drop_calls(tab);
+        self.stop_waiting(tab);
+        super::providers::forget(tab);
+        let _ = self.bus.set_inbox_socket(tab, None);
+        if let Some(t) = self.layout.tabs.get_mut(tab) {
+            t.account = account.to_string();
+            t.cwd = folder.to_string();
+            t.agent = None;
+            t.session = Default::default();
+        }
+        self.fresh_term(tab);
+    }
+
     /// Takes the messages that were still to be typed into `tab`, also those held until it is up.
     pub(super) fn take_undelivered(&mut self, tab: &str) -> Vec<String> {
         let (held, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.held_events)
