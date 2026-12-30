@@ -6,4 +6,4 @@
 - An agent that finds the limit still full waits for the next reset. Where no reset is known, it tries again after 30 minutes, then after twice as long, at most 6 hours.
 - An agent that waits for a reset does not count as waiting for the user.
 
-Why: Claude Code does not plan to go on while Remote Control is connected (anthropics/claude-code#100650), and says nothing about it. In the conversations looked at, every limit without its note "set to continue automatically" was left standing until somebody wrote. Codex and Antigravity never go on by themselves. The first point and the limits of the second and third are the user's (#223), the times were chosen by the agent.
+Why: Claude Code does not plan to go on while Remote Control is connected (anthropics/claude-code#100650), and says nothing about it. In the conversations looked at, no session without its note "set to continue automatically" went on because of the reset; it stood until somebody or something else started a turn. Codex and Antigravity never go on by themselves. The first point and the limits of the second and third are the user's (#223), the times were chosen by the agent.
