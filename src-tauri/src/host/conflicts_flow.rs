@@ -131,6 +131,36 @@ fn the_line_goes_on_past_one_that_lost_its_label_or_was_given_up() {
 }
 
 #[test]
+fn the_hour_of_the_first_goes_on_while_github_does_not_know_of_a_conflict() {
+    let (mut s, open) = first_told();
+    s.core.line.settle(&url(1));
+    let mut thinks = open.clone();
+    thinks.iter_mut().for_each(|o| o.conflict = None);
+    github_says(&mut s, &ALL, &thinks, "m2");
+    for _ in 0..2 {
+        github_says(&mut s, &ALL, &open, "m2");
+    }
+    assert_eq!(told(&s, &ALL), [1, 2]);
+    assert_eq!(ALL.map(|n| waits(&s, n)), [None, None, Some(2)]);
+}
+
+#[test]
+fn giving_up_without_a_window_or_phone_is_sent_to_the_other_computers() {
+    let mut s = stage(&[1]);
+    let open = [pr(1)];
+    for _ in 0..2 {
+        github_says(&mut s, &[1], &open, "m1");
+    }
+    assert_eq!(told(&s, &[1]), [1]);
+    s.core.layout.tabs.remove("p1");
+    s.core.state_dirty = false;
+    github_says(&mut s, &[1], &open, "m1");
+    assert!(s.core.state_dirty);
+    let gave_up = s.core.snapshot()["conflicts"]["gaveUp"].clone();
+    assert_eq!(gave_up, json!([url(1)]));
+}
+
+#[test]
 fn without_a_common_file_all_are_told() {
     let mut s = stage(&ALL);
     let mut open: Vec<Open> = ALL.map(pr).to_vec();
