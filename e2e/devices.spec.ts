@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { App, Computer } from "./app";
-import { parts } from "./parts";
+import { closeByMenu, parts } from "./parts";
 
 const app = new App();
 const { page, items, item, visible, dialog, settingsTab, firstStart, newWorkspace } = parts(app);
@@ -180,8 +180,7 @@ test("another computer is shown as online and its terminals can be used", async 
   await head.getByRole("button", { name: "New workspace there" }).click();
   await expect(page.locator("[data-ws]")).toHaveCount(before + 1);
   await expect(page.locator("[data-title]")).toContainText("·");
-  await page.locator("[data-ws][data-active]").hover();
-  await page.locator("[data-ws][data-active]").getByRole("button", { name: "Close" }).click();
+  await closeByMenu(page.locator("[data-ws][data-active]"));
   await expect(page.locator("[data-ws]")).toHaveCount(before);
   await page.locator("[data-ws]", { hasText: "over there" }).click();
   await expect(visible().locator(".pane.term.visible .xterm")).toBeVisible();
