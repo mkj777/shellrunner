@@ -52,6 +52,13 @@ impl Peer {
     pub(super) fn answered(&self) -> impl Iterator<Item = &str> {
         answered_in(&self.state)
     }
+
+    /// Those it has told an agent to solve the conflict of (`solving`) or left to the user
+    /// (`gaveUp`).
+    pub(super) fn conflicts(&self, key: &str) -> impl Iterator<Item = &str> {
+        let urls = self.state["conflicts"][key].as_array();
+        urls.into_iter().flatten().filter_map(Value::as_str)
+    }
 }
 
 /// Those of its agents, and those it starts a fresh agent for.
@@ -191,6 +198,14 @@ impl Core {
             },
         );
         self.peers_dirty = true;
+    }
+
+    /// Another computer that is online and sent `state`.
+    #[cfg(test)]
+    pub(super) fn put_peer(&mut self, id: &str, state: Value) {
+        self.link(id, String::new());
+        let peer = self.peers.get_mut(id).unwrap();
+        (peer.online, peer.state) = (true, state);
     }
 
     /// Keeps one link to every other computer of the group, and no other.

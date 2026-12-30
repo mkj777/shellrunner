@@ -61,17 +61,18 @@ impl Need {
 
 /// What a pull request that is ready for review needs from the user, if its checks are done.
 fn of_ready(mine: &Mine, since: Option<f64>, now: f64) -> Option<Need> {
-    if mine.draft || mine.auto_merge {
+    if mine.draft {
         return None;
     }
-    if let Some((why, at)) = &mine.stopped {
+    if let Some((why, at)) = mine.stopped.as_ref().filter(|_| !mine.auto_merge) {
         return Some(Need::new("blocked", why.clone(), Some(*at)));
     }
+    // Also with `auto-merge`, which waits for ever if nobody solves it.
     if mine.conflict {
         return Some(Need::new("fix", "It has a merge conflict.", since));
     }
     since
-        .filter(|at| now - at >= SETTLED)
+        .filter(|at| !mine.auto_merge && now - at >= SETTLED)
         .map(|at| Need::new("merge", "", Some(at)))
 }
 
@@ -270,8 +271,9 @@ impl Core {
             return (!told).then(|| Need::new("fix", "A check failed.", pushed));
         }
         let known = known?;
-        // Its agent is told of a conflict too.
-        if known.conflict && known.stopped.is_none() && self.settings.check_watch {
+        // Its agent is told of a conflict too, once it is its turn.
+        let stopped = known.stopped.is_some() && !known.auto_merge;
+        if known.conflict && !stopped && self.settings.check_watch {
             return None;
         }
         of_ready(known, self.all.ready.get(&pr.url).copied(), now)
@@ -380,5 +382,10 @@ mod tests {
             ..stopped
         };
         assert_eq!(kind(&again, None, 0.0), None);
+        let left = Mine {
+            conflict: true,
+            ..again
+        };
+        assert_eq!(kind(&left, None, NOW), Some("fix"), "nobody solves it");
     }
 }

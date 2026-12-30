@@ -6,6 +6,7 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use super::checks::{Red, Report};
+use super::conflicts::Open;
 use crate::model::{Checks, PullRequest};
 use crate::worked::Head;
 
@@ -129,6 +130,15 @@ pub(super) type Branch = (String, Head);
 /// The pull requests of each branch.
 pub(super) type Lists = HashMap<Branch, Vec<Value>>;
 
+/// What GitHub said to one question.
+#[derive(Default)]
+pub(super) struct Answers {
+    pub lists: Lists,
+    /// All open pull requests of the repositories that were asked for them.
+    pub open: HashMap<String, Vec<Open>>,
+    pub quota: Option<Quota>,
+}
+
 /// What is left of the questions GitHub answers in an hour, to shellrunner and all agents together.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Quota {
@@ -141,13 +151,18 @@ pub(super) struct Quota {
 const NEWEST: &str = "orderBy:{field:CREATED_AT,direction:DESC}";
 /// The checks of the newest commit, and the workflows that run for it: a job that waits for another
 /// has no check yet, but its workflow is not done.
-const CHECKS: &str = "fragment c on PullRequest{mergeable baseRefName commits(last:1){nodes{commit{oid checkSuites(first:20){nodes{databaseId createdAt status conclusion workflowRun{event workflow{name}}}} statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name status conclusion startedAt completedAt detailsUrl checkSuite{databaseId workflowRun{workflow{name}}}} ...on StatusContext{context state createdAt targetUrl}}}}}}}}";
+const CHECKS: &str = "fragment c on PullRequest{mergeable baseRefName baseRef{target{oid}} commits(last:1){nodes{commit{oid checkSuites(first:20){nodes{databaseId createdAt status conclusion workflowRun{event workflow{name}}}} statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name status conclusion startedAt completedAt detailsUrl checkSuite{databaseId workflowRun{workflow{name}}}} ...on StatusContext{context state createdAt targetUrl}}}}}}}}";
 /// The workflows of the commits before the newest one too: a review or fixer of one of them may
 /// still be at work. Asked only of pull requests with something to fix, as it costs more.
 const EARLIER: &str = "fragment e on PullRequest{earlier:commits(last:5){nodes{commit{oid checkSuites(first:20){nodes{status workflowRun{workflow{name}}}}}}}}";
 
-/// One question about the pull requests of all `branches`, each with the number of its place.
-fn question(branches: &[Branch], back: &BTreeSet<Branch>) -> String {
+/// All open pull requests of a repository with what they change, as conflicts are solved in turn. Asked
+/// only while one has a conflict; fifty of them count as a single point.
+const LINE: &str = "line:pullRequests(states:OPEN,first:50,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number url isDraft mergeable headRefOid baseRefName labels(first:20){nodes{name}} files(first:100){nodes{path}}}}";
+
+/// One question about the pull requests of all `branches`, each with the number of its place, and
+/// about all open ones of the repositories in `lines`.
+fn question(branches: &[Branch], back: &BTreeSet<Branch>, lines: &BTreeSet<String>) -> String {
     let mut projects: Vec<(&str, Vec<String>)> = Vec::new();
     for (i, (project, head)) in branches.iter().enumerate() {
         let back = back.contains(&branches[i]);
@@ -172,7 +187,10 @@ fn question(branches: &[Branch], back: &BTreeSet<Branch>) -> String {
         .enumerate()
         .filter_map(|(i, (project, parts))| {
             let (owner, name) = repository(project)?;
-            let parts = parts.join(" ");
+            let mut parts = parts.join(" ");
+            if lines.contains(*project) {
+                parts = format!("{parts} {LINE}");
+            }
             Some(format!(
                 "r{i}:repository(owner:{},name:{}){{defaultBranchRef{{name}} {parts}}}",
                 json!(owner),
@@ -236,7 +254,7 @@ fn with_checks(mut list: Vec<Value>, open: &Value) -> Vec<Value> {
         let Some(found) = found.find(|o| o["number"] == pr["number"]) else {
             continue;
         };
-        for key in ["commits", "earlier", "mergeable", "baseRefName"] {
+        for key in ["commits", "earlier", "mergeable", "baseRefName", "baseRef"] {
             if let Some(value) = found.get(key) {
                 pr[key] = value.clone();
             }
@@ -502,6 +520,51 @@ fn checks_of(of: &Evaluated) -> Option<Checks> {
     }
 }
 
+/// None while GitHub does not know.
+fn conflict_of(pr: &Value) -> Option<bool> {
+    match pr["mergeable"].as_str() {
+        Some("CONFLICTING") => Some(true),
+        Some("MERGEABLE") => Some(false),
+        _ => None,
+    }
+}
+
+fn is_auto_merge(pr: &Value) -> bool {
+    nodes(&pr["labels"]).any(|l| l["name"] == "auto-merge")
+}
+
+/// The open pull requests in the answer to `question` of each repository in `lines` that a branch
+/// is in; none of one that GitHub did not list.
+fn lines_in(
+    answer: &Value,
+    branches: &[Branch],
+    lines: &BTreeSet<String>,
+) -> HashMap<String, Vec<Open>> {
+    let open = |pr: &Value| {
+        let text = |key: &str| pr[key].as_str().unwrap_or_default().to_string();
+        let files = nodes(&pr["files"]).filter_map(|f| f["path"].as_str());
+        Some(Open {
+            number: pr["number"].as_u64()?,
+            url: pr["url"].as_str()?.to_string(),
+            draft: pr["isDraft"] == true,
+            auto_merge: is_auto_merge(pr),
+            head: text("headRefOid"),
+            base: text("baseRefName"),
+            conflict: conflict_of(pr),
+            files: files.map(str::to_string).collect(),
+        })
+    };
+    let of = lines.iter().filter_map(|project| {
+        let place = branches.iter().position(|(p, _)| p == project)?;
+        let key = format!("b{place}");
+        let mut found = answer["data"].as_object()?.values();
+        let repository = found.find(|r| r.get(&key).is_some())?;
+        let list = nodes(&repository["line"]).filter_map(open).collect();
+        Some((project.clone(), list))
+    });
+    of.collect()
+}
+
 /// What the newest commit of an open pull request needs from its agent.
 pub(super) fn report(list: &[Value]) -> Option<Report> {
     let pr = list.iter().find(|pr| pr["state"] == "OPEN")?;
@@ -529,15 +592,16 @@ pub(super) fn report(list: &[Value]) -> Option<Report> {
         draft: pr["isDraft"] == true,
         head: commit["oid"].as_str()?.to_string(),
         base: pr["baseRefName"].as_str().unwrap_or_default().to_string(),
+        base_head: pr["baseRef"]["target"]["oid"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string(),
         passed: checks_of(&of) == Some(Checks::Passed),
         running: of.running(),
         early: of.early(),
         red,
-        conflict: match pr["mergeable"].as_str() {
-            Some("CONFLICTING") => Some(true),
-            Some("MERGEABLE") => Some(false),
-            _ => None,
-        },
+        conflict: conflict_of(pr),
+        turn: None,
         busy_before,
     })
 }
@@ -567,19 +631,23 @@ pub(super) fn graphql(query: &str) -> Result<Value, Trouble> {
     })
 }
 
-/// The pull requests of all `branches`, asked together, and what is left of the quota.
+/// The pull requests of all `branches`, asked together, and all open ones of the repositories in
+/// `lines`.
 pub(super) fn pull_requests_of(
     branches: &[Branch],
     back: &BTreeSet<Branch>,
-) -> Result<(Lists, Option<Quota>), Trouble> {
-    let mut found = HashMap::new();
-    let mut quota = None;
+    lines: &BTreeSet<String>,
+) -> Result<Answers, Trouble> {
+    let mut all = Answers::default();
+    let mut lines = lines.clone();
     for some in branches.chunks(AT_ONCE) {
-        let answer = graphql(&question(some, back))?;
-        found.extend(answered(&answer, some));
-        quota = quota_of(&answer).or(quota);
+        let answer = graphql(&question(some, back, &lines))?;
+        all.lists.extend(answered(&answer, some));
+        all.open.extend(lines_in(&answer, some, &lines));
+        lines.retain(|project| !all.open.contains_key(project));
+        all.quota = quota_of(&answer).or(all.quota);
     }
-    Ok((found, quota))
+    Ok(all)
 }
 
 /// An open pull request of the user, in a repository they may write to.
@@ -632,7 +700,7 @@ fn mine_of(pr: &Value) -> Option<Mine> {
         title: super::tasks::text(&pr["title"], 200),
         project: pr["repository"]["nameWithOwner"].as_str()?.to_string(),
         draft: pr["isDraft"] == true,
-        auto_merge: nodes(&pr["labels"]).any(|l| l["name"] == "auto-merge"),
+        auto_merge: is_auto_merge(pr),
         conflict: pr["mergeable"] == "CONFLICTING",
         running: matches!(state, Some("PENDING" | "EXPECTED")),
         red: matches!(state, Some("FAILURE" | "ERROR")),
@@ -837,6 +905,37 @@ mod tests {
     }
 
     #[test]
+    fn all_open_ones_are_asked_for_only_in_a_repository_with_a_conflict() {
+        let branch = |project: &str| (project.to_string(), Head::Branch("x".into()));
+        let branches = [branch("o/other"), branch("o/app")];
+        let lines = BTreeSet::from(["o/app".to_string()]);
+        let asked = question(&branches, &BTreeSet::new(), &lines);
+        assert_eq!(asked.matches("line:pullRequests").count(), 1);
+        assert!(asked.find("line:").unwrap() > asked.find("\"app\"").unwrap());
+
+        let pr = json!({"number": 7, "url": "u7", "isDraft": false, "mergeable": "UNKNOWN",
+            "headRefOid": "abc", "baseRefName": "main",
+            "labels": {"nodes": [{"name": "auto-merge"}]},
+            "files": {"nodes": [{"path": "src/a.rs"}]}});
+        let answer = json!({"data": {"r0": {"b0": {"nodes": []}},
+            "r1": {"b1": {"nodes": []}, "line": {"nodes": [pr]}}}});
+        let open = lines_in(&answer, &branches, &lines);
+        let expected = Open {
+            number: 7,
+            url: "u7".into(),
+            auto_merge: true,
+            head: "abc".into(),
+            base: "main".into(),
+            files: BTreeSet::from(["src/a.rs".to_string()]),
+            ..Open::default()
+        };
+        assert_eq!(open, HashMap::from([("o/app".to_string(), vec![expected])]));
+        let silent = json!({"data": {"r1": {"b1": {"nodes": []}, "line": null}}});
+        let none = HashMap::from([("o/app".to_string(), Vec::new())]);
+        assert_eq!(lines_in(&silent, &branches, &lines), none);
+    }
+
+    #[test]
     fn a_discarded_pull_request_counts_unless_another_is_open() {
         let pr = |state: &str| json!({"state": state, "headRefOid": state});
         let (open, merged, closed) = (pr("OPEN"), pr("MERGED"), pr("CLOSED"));
@@ -889,10 +988,10 @@ mod tests {
             ("o/one".to_string(), Head::Number(9)),
             of("o/one", "main"),
         ];
-        let asked = question(&branches, &BTreeSet::new());
+        let asked = question(&branches, &BTreeSet::new(), &BTreeSet::new());
         assert!(!asked.contains("earlier:"));
         let back: BTreeSet<Branch> = [branches[0].clone(), branches[4].clone()].into();
-        let more = question(&branches, &back);
+        let more = question(&branches, &back, &BTreeSet::new());
         assert_eq!(more.matches("...e}").count(), 2);
         assert!(more.contains("fragment e on PullRequest{earlier:"));
         assert_eq!(asked.matches(":repository(").count(), 3);

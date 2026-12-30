@@ -364,8 +364,9 @@ impl Core {
         let (id, tx) = (id.to_string(), self.tx.clone());
         self.runtime.spawn_blocking(move || {
             let back = BTreeSet::from([place.clone()]);
-            let asked = github::pull_requests_of(std::slice::from_ref(&place), &back);
-            let list = asked.ok().and_then(|(mut lists, _)| lists.remove(&place));
+            let none = BTreeSet::new();
+            let asked = github::pull_requests_of(std::slice::from_ref(&place), &back, &none);
+            let list = asked.ok().and_then(|mut found| found.lists.remove(&place));
             let said = list.map(|list| {
                 let over = matches!(github::stand_of(&list), Stand::Over { .. });
                 let report = github::report(&list);
