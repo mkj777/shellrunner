@@ -481,6 +481,7 @@ impl Core {
             .filter_map(|a| self.usage.by_account.get(&a.id));
         json!({
             "workspaces": workspaces,
+            "answersFor": self.answers_without_agent(),
             "tabs": tabs,
             "detached": self.layout.detached,
             "accounts": accounts,

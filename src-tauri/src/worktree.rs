@@ -359,6 +359,49 @@ pub fn restore(folder: &str, path: &str, branch: &str) -> Result<(), String> {
     std::fs::create_dir_all(path).map_err(|e| format!("Its folder could not be made again: {e}"))
 }
 
+/// Makes sure that the worktree of `branch` is at `path`: one that is there stays as it is, one that
+/// was removed comes back on the branch, which is fetched if only `origin` has it.
+pub fn again(folder: &str, path: &str, branch: &str) -> Result<(), String> {
+    let there = std::path::Path::new(path);
+    if there.join(".git").exists() {
+        return Ok(());
+    }
+    if there
+        .read_dir()
+        .is_ok_and(|mut files| files.next().is_some())
+    {
+        return Err(format!("{path:?} is no git worktree any more"));
+    }
+    let git = Git { folder };
+    let local = format!("refs/heads/{branch}");
+    let tracked = format!("refs/remotes/origin/{branch}");
+    let onto = format!("origin/{branch}");
+    let mut args = vec!["worktree", "add"];
+    match git.commit(&local) {
+        Some(_) => args.extend([path, branch]),
+        None => {
+            let spec = format!("+{local}:{tracked}");
+            let until = Instant::now() + ORIGIN_WITHIN;
+            git.ask_until(&["fetch", "--quiet", "origin", &spec], until)
+                .ok_or_else(|| format!("The branch {branch} is neither here nor on origin"))?;
+            args.extend(["--track", "-b", branch, path, &onto]);
+        }
+    }
+    let mut made = git.run(&args)?;
+    if !made.status.success() {
+        // A folder that was deleted by hand is still known to git.
+        git.run(&["worktree", "prune"])?;
+        made = git.run(&args)?;
+    }
+    match made.status.success() {
+        true => Ok(()),
+        false => Err(format!(
+            "git could not add the worktree: {}",
+            String::from_utf8_lossy(&made.stderr).trim()
+        )),
+    }
+}
+
 /// Adds a git worktree on a new branch next to the repository of `folder`; never touches an
 /// existing one. Waits for `origin`, so it does not belong on the host's loop.
 pub fn add(folder: &str, branch: &str) -> Result<Made, String> {
@@ -843,6 +886,34 @@ mod tests {
         git(path, &["push", "-q", "origin", "task/x"]);
         std::fs::write(path.join("new.txt"), "n").unwrap();
         assert!(say(pushed(&made.path, "task/x")).contains("uncommitted"));
+    }
+
+    #[test]
+    fn a_worktree_comes_back_with_its_commits_and_one_that_is_there_stays() {
+        let r = repos();
+        let folder = r.local.to_string_lossy().into_owned();
+        let made = added(&r, "task/x");
+        let path = Path::new(&made.path);
+        std::fs::write(path.join("half.txt"), "h").unwrap();
+        assert_eq!(again(&folder, &made.path, "task/x"), Ok(()));
+        assert!(path.join("half.txt").is_file());
+
+        let work = commit(path, "not pushed");
+        std::fs::remove_dir_all(path).unwrap();
+        assert_eq!(again(&folder, &made.path, "task/x"), Ok(()));
+        assert_eq!(git(path, &["rev-parse", "HEAD"]), work);
+
+        git(path, &["push", "-q", "origin", "task/x"]);
+        git(&r.local, &["worktree", "remove", "--force", &made.path]);
+        git(&r.local, &["branch", "-D", "task/x"]);
+        assert_eq!(again(&folder, &made.path, "task/x"), Ok(()));
+        assert_eq!(git(path, &["rev-parse", "HEAD"]), work);
+
+        git(&r.local, &["worktree", "remove", "--force", &made.path]);
+        std::fs::create_dir_all(path).unwrap();
+        std::fs::write(path.join("mine.txt"), "m").unwrap();
+        assert!(again(&folder, &made.path, "task/x").is_err());
+        assert!(path.join("mine.txt").is_file());
     }
 
     #[test]

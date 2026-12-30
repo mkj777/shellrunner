@@ -141,6 +141,16 @@ pub fn checks_quiet_secs() -> f64 {
         .unwrap_or(60.0)
 }
 
+/// Seconds after its last turn from which a fresh agent goes on in place of the earlier one: Claude
+/// keeps a conversation in its cache for an hour.
+pub fn fresh_secs() -> f64 {
+    std::env::var("SHELLRUNNER_FRESH_SECS")
+        .ok()
+        .filter(|_| cfg!(debug_assertions))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3600.0)
+}
+
 /// Seconds an agent that handed in is idle before it sleeps, so that no message on its way is lost.
 pub fn rested_secs() -> f64 {
     std::env::var("SHELLRUNNER_RESTED_SECS")
