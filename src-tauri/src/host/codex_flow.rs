@@ -9,7 +9,7 @@ use super::*;
 use crate::bus::PaneState;
 use crate::limits::{Usage, Window};
 
-const SESSION: &str = "01a29dc2-8b3b-7572-a6e9-12fc17e9951b";
+pub(super) const SESSION: &str = "01a29dc2-8b3b-7572-a6e9-12fc17e9951b";
 pub(super) const TAB: &str = "p-test";
 
 pub(super) struct Stage {
@@ -180,7 +180,7 @@ impl Stage {
     }
 
     /// Runs a Codex into its full limit.
-    fn full(&mut self) {
+    pub(super) fn full(&mut self) {
         self.put(Some("codex"), "idle");
         self.report("working");
         self.session(".codex", None);

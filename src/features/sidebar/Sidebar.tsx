@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Monitor, Plus, Settings, Terminal, X } from "lucide";
+import { ChevronDown, ChevronRight, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Hourglass, Monitor, Plus, Settings, Terminal, X } from "lucide";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
@@ -20,8 +20,8 @@ import {
 import { app, changed, keepPlace, useApp } from "../../app/store";
 import { contextLook, shortTokens, spentName } from "../../domain/context";
 import { checksName, indent, numberWidth, pullRequestLook, pullRequestName, sections, type Family, type Session } from "../../domain/families";
-import { agentsIn, contextOf, focusedPane, shownAgents, type AgentGroup } from "../../domain/layout";
-import { when } from "../../domain/limits";
+import { agentsIn, contextOf, focusedPane, panes, shownAgents, type AgentGroup } from "../../domain/layout";
+import { hitAt, when } from "../../domain/limits";
 import type { Peer, PullRequest, System, Workspace } from "../../domain/types";
 import { IconButton } from "../../ui/Button";
 import { NAMES, ProviderIcon } from "../../ui/brand/ProviderIcon";
@@ -240,6 +240,25 @@ function ContextSize({ ws }: { ws: Workspace }) {
   );
 }
 
+/** When the first agent of a workspace goes on that waits for its limit to reset. */
+function goesOn(ws: Workspace): number | null {
+  const tabs = app.host?.tabs ?? {};
+  const times = panes(ws.root).flatMap((pane) => pane.tabs.flatMap((id) => tabs[id]?.goesOnAt ?? []));
+  return times.length ? Math.min(...times) : null;
+}
+
+function WaitsForReset({ ws }: { ws: Workspace }) {
+  const at = goesOn(ws);
+  if (at === null) return null;
+  const { day, time } = hitAt(at);
+  return (
+    <span data-goes-on role="img" aria-label={`Waits for its limit to reset, goes on ${when(at)}`} className="flex shrink-0 items-center gap-0.5 font-mono text-micro font-normal text-ink-muted">
+      <Icon node={Hourglass} size={10} />
+      {day || time}
+    </span>
+  );
+}
+
 /** What the tooltip says about the context and the used limits. */
 function Usage({ ws }: { ws: Workspace }) {
   const context = contextOf(ws, app.host?.tabs ?? {});
@@ -292,6 +311,7 @@ function agentLine({ agent, account, open, working, waiting }: AgentGroup) {
 function About({ ws, startedBy, none }: { ws: Workspace; startedBy?: string | null; none?: boolean }) {
   const pr = ws.pullRequest;
   const checks = pr ? checksName(pr) : "";
+  const waits = goesOn(ws);
   return (
     <>
       <div>{ws.name}</div>
@@ -305,6 +325,7 @@ function About({ ws, startedBy, none }: { ws: Workspace; startedBy?: string | nu
           {agentLine(group)}
         </div>
       ))}
+      {waits !== null && <div className="text-ink-muted">Limit reached: goes on by itself {when(waits)}</div>}
       <Usage ws={ws} />
     </>
   );
@@ -323,6 +344,7 @@ function WorkspaceRow({ ws, onDrag }: { ws: Workspace; onDrag?: OnDrag }) {
           </span>
         </Name>
         {!ws.pinned && <CloseWorkspace ws={ws} />}
+        <WaitsForReset ws={ws} />
         <ContextSize ws={ws} />
         <Agents ws={ws} />
       </Row>
@@ -355,6 +377,7 @@ function OpenedRow({ ws, session, level, onDrag }: { ws: Workspace; session: Ses
           </span>
         </Name>
         {!ws.pinned && <CloseWorkspace ws={ws} />}
+        <WaitsForReset ws={ws} />
         <ContextSize ws={ws} />
         <Agents ws={ws} />
       </Row>

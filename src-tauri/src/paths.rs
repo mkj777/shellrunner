@@ -151,6 +151,15 @@ pub fn switched_secs() -> f64 {
         .unwrap_or(20.0)
 }
 
+/// Seconds after a reset before an agent that waited for it is told to go on.
+pub fn reset_settles_secs() -> f64 {
+    std::env::var("SHELLRUNNER_RESET_SETTLES")
+        .ok()
+        .filter(|_| cfg!(debug_assertions))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(60.0)
+}
+
 /// Seconds without a sign of a new agent after which its start counts as hanging.
 pub fn start_secs() -> f64 {
     std::env::var("SHELLRUNNER_START_SECS")

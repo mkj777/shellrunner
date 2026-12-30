@@ -85,6 +85,9 @@ pub struct PaneState {
     pub launched: Option<f64>,
     /// What keeps it from beginning, once its start hangs.
     pub hangs: Option<String>,
+    /// When it goes on after a full limit; kept apart from the state, see `waits_path`.
+    #[serde(skip)]
+    pub goes_on_at: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
@@ -161,6 +164,11 @@ impl Bus {
 
     pub fn save_pane(&self, st: &PaneState) -> std::io::Result<()> {
         write_json(&self.pane_path(&st.pane), st)
+    }
+
+    /// The agents that wait for a reset, by pane; only the host writes it.
+    pub fn waits_path(&self) -> PathBuf {
+        self.dir.join("waits.json")
     }
 
     pub fn live(&self) -> Vec<String> {
@@ -304,6 +312,11 @@ impl Bus {
             .filter_map(|e| read_json::<PaneState>(&e.path()))
             .filter(|p| p.status != "ended" && live.contains(&p.pane))
             .collect();
+        let waits: Value = read_json(&self.waits_path()).unwrap_or_default();
+        for agent in &mut out {
+            let wait = &waits[&agent.pane];
+            agent.goes_on_at = wait["until"].as_f64().filter(|_| wait["sent"].is_null());
+        }
         out.sort_by(|a, b| a.pane.cmp(&b.pane));
         out
     }

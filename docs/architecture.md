@@ -31,6 +31,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `host/close.rs` | Closing by the user: a workspace with all that stand under it. |
 | `host/title.rs` | What the title of a Claude says about its status, and when it corrects the hooks. |
 | `host/asleep.rs` | Agents that are not running: put to sleep at start and when idle for 4 hours, woken by a click, a message or remote access. |
+| `host/resets.rs` | Agents a full limit stopped and no other account took over: they go on after the reset. |
 | `host/pull_requests.rs`, `host/github.rs` | What became of the pull requests agents wait for, asked through `gh`; an agent sleeps until its own is merged or closed. |
 | `host/checks.rs` | Red checks of open pull requests and conflicts of ready ones: when their agent or the user is told. |
 | `host/own_work.rs`, `worked.rs` | The pull requests of agents that work without a task or own worktree, found by what their session says they pushed and opened. |
@@ -217,7 +218,7 @@ screen when it wakes. No agent is put to sleep that could not be resumed
 all the same, the terminal says why and how to find the conversation. The processes a session carries (its MCP servers, shells and consoles) are
 what the Task Manager counts behind shellrunner, so sleeping sessions also shrink that number.
 
-**Waiting terminals:** a terminal is marked when its agent finishes a turn or hits a limit, when
+**Waiting terminals:** a terminal is marked when its agent finishes a turn, or hits a limit after which it does not go on by itself, when
 the title stops to show work and on bell, OSC 9 or OSC 777, unless a window is looking at it. Focus or input clears the mark.
 
 ## Agents and handover
@@ -422,6 +423,13 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   messages that came meanwhile; one that handed itself over is told to go on. A sleeping Claude is not started: its tab
   gets the new account and session owner, and it wakes there. Where Codex or Antigravity is on either side, a sleeping agent
   has to be woken first. A `start_task` for a computer whose version knows no `account` says so in its answer.
+- **After a full limit** (`host/resets.rs`): an agent with the status `limit` that no account took over is noted in
+  `waits.json` of the bus folder, which outlives the host; the tab state carries `goesOnAt`, `list_agents`
+  `goes_on_after_reset_in_seconds`. Once a second the host looks whether its account, or another that may take over, has room.
+  A reset counts 60 seconds later and once newly fetched limits confirm it, which also proves the network after the
+  computer slept; without an answer after 4 minutes. Then a sleeping agent is woken, one per second, and told once to go on: a Claude
+  through its inbox, the others by a typed line. Whether a Claude goes on by itself, or the user called that off, stands in its
+  transcript as a `system` record. A new turn or another session ends the wait, a failed move leaves only its own reset.
 - **Handover:** the account the agent named, or the visible one with the lowest 5-hour use that may
   take over and is not full, Claude before Codex before Antigravity. The host waits until unsent input is sent or
   cleared (30 minutes) and the turn is over, and types `/exit`. A Claude that is still there after 6 seconds
