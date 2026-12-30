@@ -791,6 +791,9 @@ impl Core {
         let additions = std::mem::take(&mut t.additions);
         let task = t.clone();
         self.save_tasks();
+        if !task.issues.is_empty() {
+            drop(self.ask_queues(json!({})));
+        }
         if let Some(tab) = &task.agent {
             for added in additions {
                 self.tell_agent(tab, &added);

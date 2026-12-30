@@ -11,7 +11,7 @@ use tokio::sync::oneshot::Receiver;
 use super::github::{self, Quota, Trouble};
 use super::pull_requests::{pause, retry};
 use super::task_issues::Issues;
-use super::tasks::{Asker, Task, WORKING};
+use super::tasks::{Asker, Task, STOPPED, WORKING};
 use super::{Core, Msg};
 use crate::bus;
 use crate::guide::{Own, Pick};
@@ -24,8 +24,13 @@ pub(super) const BY: &str = "the label start";
 pub(super) const MOST: u64 = 20;
 /// The task of the model overview whose model an issue without a label gets.
 const BUILD: &str = "build";
-/// How many issues GitHub is asked for, the oldest first.
+/// How many issues GitHub is asked for at once, the oldest first, and how often for more; its search
+/// lists no more than 1000.
 const ASKED: usize = 50;
+const PAGES: usize = 20;
+/// Seconds a computer with a smaller id has to find an issue stuck too, before this one tells it.
+const LEFT: f64 = 150.0;
+const COULD_NOT: &str = "It could not start and is tried again: ";
 /// How many repositories of others are asked about too.
 const OF_OTHERS: usize = 20;
 const PEERS_WITHIN: Duration = Duration::from_secs(5);
@@ -129,6 +134,8 @@ struct Other {
     knows: Vec<String>,
     busy: Vec<String>,
     waiting: HashMap<String, String>,
+    /// The issues only the user can change, as it sees them.
+    stuck: Vec<String>,
 }
 
 #[derive(Default)]
@@ -152,8 +159,10 @@ pub(super) struct Queue {
     unable: HashMap<String, (String, f64, i32)>,
     /// What else came in between in this round.
     skipped: HashMap<String, String>,
-    /// What the user was told.
-    told: HashSet<String>,
+    /// What the user was told about each issue.
+    told: HashMap<String, String>,
+    /// Since when a stuck issue waits for another computer to tell it.
+    left: HashMap<String, f64>,
     running: usize,
     shown: Value,
 }
@@ -164,20 +173,45 @@ impl Queue {
     }
 }
 
-fn question(label: &str, others: &[String]) -> String {
+fn question(label: &str, others: &[String], after: Option<&str>) -> String {
     let others: String = others.iter().map(|r| format!(" repo:{r}")).collect();
     let search = format!(
         "is:issue is:open archived:false label:{} user:@me{others} sort:created-asc",
         json!(label)
     );
+    let after = after.map_or_else(String::new, |a| format!(",after:{}", json!(a)));
     format!(
-        "query{{rateLimit{{limit remaining resetAt}} viewer{{login}} search(query:{},type:ISSUE,first:{ASKED}){{nodes{{...on Issue{{number title url author{{login}} editor{{login}} repository{{nameWithOwner}} labels(first:50){{nodes{{name}}}} issueDependenciesSummary{{blockedBy}} blockedBy(first:20){{nodes{{number state repository{{nameWithOwner}}}}}} closedByPullRequestsReferences(first:20,includeClosedPrs:true){{nodes{{state closedAt}}}} timelineItems(last:100,itemTypes:[LABELED_EVENT]){{nodes{{...on LabeledEvent{{createdAt actor{{login}} label{{name}}}}}}}}}}}}}}}}",
+        "query{{rateLimit{{limit remaining resetAt}} viewer{{login}} search(query:{},type:ISSUE,first:{ASKED}{after}){{pageInfo{{hasNextPage endCursor}} nodes{{...on Issue{{number title url author{{login}} editor{{login}} userContentEdits(first:100){{pageInfo{{hasNextPage}} nodes{{editor{{login}}}}}} renames:timelineItems(last:100,itemTypes:[RENAMED_TITLE_EVENT]){{pageInfo{{hasPreviousPage}} nodes{{...on RenamedTitleEvent{{actor{{login}}}}}}}} repository{{nameWithOwner}} labels(first:50){{nodes{{name}}}} issueDependenciesSummary{{blockedBy}} blockedBy(first:20){{nodes{{number state repository{{nameWithOwner}}}}}} closedByPullRequestsReferences(first:20,includeClosedPrs:true){{nodes{{state closedAt}}}} timelineItems(last:100,itemTypes:[LABELED_EVENT]){{nodes{{...on LabeledEvent{{createdAt actor{{login}} label{{name}}}}}}}}}}}}}}}}",
         json!(search)
     )
 }
 
 fn nodes(of: &Value) -> impl Iterator<Item = &Value> {
     of["nodes"].as_array().into_iter().flatten()
+}
+
+/// The answers to all pages of the search, as one.
+fn every_page(
+    mut ask: impl FnMut(Option<&str>) -> Result<Value, Trouble>,
+) -> Result<Value, Trouble> {
+    let mut answer = ask(None)?;
+    let mut page = answer["data"]["search"]["pageInfo"].clone();
+    for _ in 1..PAGES {
+        let after = page["endCursor"].as_str();
+        let (true, Some(after)) = (page["hasNextPage"] == true, after) else {
+            break;
+        };
+        let mut next = ask(Some(after))?;
+        let more = next["data"]["search"]["nodes"].as_array_mut();
+        let all = answer["data"]["search"]["nodes"].as_array_mut();
+        let (Some(more), Some(all)) = (more, all) else {
+            return Err(Trouble::passing("GitHub did not list the issues"));
+        };
+        all.append(more);
+        answer["data"]["rateLimit"] = next["data"]["rateLimit"].take();
+        page = next["data"]["search"]["pageInfo"].take();
+    }
+    Ok(answer)
 }
 
 /// The user's account and the issues in an answer to `question`.
@@ -206,10 +240,21 @@ fn issue(node: &Value, label: &str, me: &str) -> Option<Issue> {
         })
         .last();
     let since = set.and_then(|e| unix_time(e["createdAt"].as_str()?));
+    let (edits, renames) = (&node["userContentEdits"], &node["renames"]);
+    let edited = nodes(edits).map(|e| &e["editor"]);
+    let other = edited
+        .chain(nodes(renames).map(|e| &e["actor"]))
+        .find(|of| !is_me(of));
+    let unseen =
+        edits["pageInfo"]["hasNextPage"] == true || renames["pageInfo"]["hasPreviousPage"] == true;
     let foreign = if !is_me(&node["author"]) {
         Some(format!("Written by {}, not by you.", who(&node["author"])))
     } else if !node["editor"].is_null() && !is_me(&node["editor"]) {
         Some(format!("Changed by {}, not by you.", who(&node["editor"])))
+    } else if let Some(other) = other {
+        Some(format!("Changed by {}, not by you.", who(other)))
+    } else if unseen {
+        Some("Changed too often to see by whom.".into())
     } else {
         match set {
             Some(e) if is_me(&e["actor"]) => None,
@@ -324,10 +369,12 @@ impl Core {
         }
         self.queue.asking = true;
         let (tx, label) = (self.tx.clone(), label());
-        let question = question(&label, &self.repositories_of_others());
+        let (searched, others) = (label.clone(), self.repositories_of_others());
         let asked = self.ask_queues(json!({}));
         self.runtime.spawn(async move {
-            let mine = tokio::task::spawn_blocking(move || github::graphql(&question));
+            let mine = tokio::task::spawn_blocking(move || {
+                every_page(|after| github::graphql(&question(&searched, &others, after)))
+            });
             let others = heard(asked).await;
             let mine = mine.await;
             let mine = mine.unwrap_or_else(|_| Err(Trouble::passing("gh gave no answer")));
@@ -380,7 +427,7 @@ impl Core {
 
     /// Asks the other computers what they know, telling them what was started. `more` may name an
     /// issue this one is about to start.
-    fn ask_queues(&self, more: Value) -> Vec<(String, Answer)> {
+    pub(super) fn ask_queues(&self, more: Value) -> Vec<(String, Answer)> {
         let mut params = json!({"begun": self.begun_for_others()});
         for (name, value) in more.as_object().into_iter().flatten() {
             params[name] = value.clone();
@@ -393,7 +440,14 @@ impl Core {
 
     fn begun_for_others(&self) -> Value {
         let me = &self.devices.group.me;
-        let mut newest: Vec<_> = self.tasks.begun.iter().collect();
+        // An agent that is still starting may fail, and what was told cannot be taken back.
+        let starting = self.tasks.list.iter();
+        let starting = starting.filter(|t| self.tasks.starting.contains(&t.id));
+        let starting: HashSet<String> = starting
+            .flat_map(|t| t.issues.iter().map(|n| key(&t.project, *n)))
+            .collect();
+        let begun = self.tasks.begun.iter();
+        let mut newest: Vec<_> = begun.filter(|(key, _)| !starting.contains(*key)).collect();
         newest.sort_by(|a, b| b.1.at.total_cmp(&a.1.at));
         let told = newest.into_iter().take(TOLD).map(|(key, b)| {
             let by = if b.by.is_empty() { me } else { &b.by };
@@ -451,6 +505,7 @@ impl Core {
                 knows: list("knows"),
                 busy: list("busy"),
                 waiting: serde_json::from_value(said["waiting"].clone()).unwrap_or_default(),
+                stuck: list("stuck"),
             };
             self.queue.others.insert(id, other);
         }
@@ -480,7 +535,10 @@ impl Core {
 
     /// When an agent was last started for an issue, by any computer that told.
     fn begun_at(&self, issue: &Issue) -> f64 {
-        let tasks = self.tasks_with(&issue.repo, issue.number).map(|t| t.at);
+        // A task whose agent could not start stays on the list, but nobody worked on it.
+        let failed = |t: &Task| t.state == STOPPED && t.error.is_some() && t.agent.is_none();
+        let tasks = self.tasks_with(&issue.repo, issue.number);
+        let tasks = tasks.filter(|t| !failed(t)).map(|t| t.at);
         let noted = self.tasks.begun.get(&issue.key()).map(|b| b.at);
         tasks.chain(noted).fold(0.0, f64::max)
     }
@@ -544,9 +602,7 @@ impl Core {
         }
         let unable = self.queue.unable.get(&key);
         if let Some((why, _, _)) = unable.filter(|(_, at, _)| now < *at) {
-            return Some(Held::Stuck(format!(
-                "It could not start and is tried again: {why}"
-            )));
+            return Some(Held::Stuck(format!("{COULD_NOT}{why}")));
         }
         if let Some(why) = self.queue.skipped.get(&key) {
             return Some(Held::Waits(why.clone()));
@@ -712,7 +768,6 @@ impl Core {
             match issues.and_then(|issues| self.hand_out_issue(&issue, issues)) {
                 Ok(id) => {
                     self.launch_task(&id, None);
-                    drop(self.ask_queues(json!({})));
                 }
                 Err(e) => drop(self.queue.skipped.insert(key, reason(&e))),
             }
@@ -789,7 +844,12 @@ impl Core {
             .flat_map(|t| issues_of(t).into_iter().map(|n| key(&t.project, n)))
             .collect();
         let knows: Vec<String> = self.repositories().map(str::to_lowercase).collect();
-        let waiting = self.queue.shown["waiting"].as_array().into_iter().flatten();
+        let listed = || self.queue.shown["waiting"].as_array().into_iter().flatten();
+        let stuck: Vec<String> = listed()
+            .filter(|w| w["stuck"] == true)
+            .filter_map(|w| Some(key(w["repo"].as_str()?, w["number"].as_u64()?)))
+            .collect();
+        let waiting = listed();
         let waiting: BTreeMap<String, &Value> = waiting
             .filter_map(|w| {
                 let of = key(w["repo"].as_str()?, w["number"].as_u64()?);
@@ -797,7 +857,7 @@ impl Core {
             })
             .collect();
         let said = json!({"on": self.settings.start_issues > 0, "knows": knows, "busy": busy,
-            "begun": self.begun_for_others(), "waiting": waiting, "refused": refused});
+            "begun": self.begun_for_others(), "waiting": waiting, "stuck": stuck, "refused": refused});
         self.answer(client, request, Ok(said));
     }
 
@@ -845,7 +905,7 @@ impl Core {
             };
             if is_stuck {
                 let title = format!("#{} in {} does not start", issue.number, issue.short());
-                stuck.push((title, why.clone()));
+                stuck.push((issue.key(), title, why.clone()));
             }
             waiting.push(
                 json!({"repo": issue.repo, "number": issue.number, "title": issue.title,
@@ -857,17 +917,39 @@ impl Core {
             self.queue.shown = shown;
             self.state_dirty = true;
         }
-        let me = self.devices.group.me.as_str();
-        let mut others = self.queue.others.iter();
-        if others.any(|(id, o)| o.on && id.as_str() < me) {
-            return;
+        self.tell_stuck(stuck, now);
+    }
+
+    /// Tells each stuck issue once while it is on the list; a retry that fails in another way is
+    /// not news. A computer with a smaller id that finds it stuck too tells it instead.
+    fn tell_stuck(&mut self, stuck: Vec<(String, String, String)>, now: f64) {
+        let listed = self.queue.found.iter().flatten().map(Issue::key);
+        let listed: HashSet<String> = listed.collect();
+        self.queue.told.retain(|key, _| listed.contains(key));
+        let held: HashSet<&String> = stuck.iter().map(|(key, _, _)| key).collect();
+        self.queue.left.retain(|key, _| held.contains(key));
+        for (key, title, why) in &stuck {
+            let told = self.queue.told.get(key);
+            if told
+                .is_some_and(|t| t == why || t.starts_with(COULD_NOT) && why.starts_with(COULD_NOT))
+            {
+                continue;
+            }
+            let me = self.devices.group.me.as_str();
+            let others = self.queue.others.iter();
+            let mut earlier = others.filter(|(id, o)| o.on && id.as_str() < me).peekable();
+            if earlier.peek().is_some() {
+                if earlier.any(|(_, o)| o.stuck.contains(key)) {
+                    self.queue.left.remove(key);
+                    continue;
+                }
+                if now - *self.queue.left.entry(key.clone()).or_insert(now) < LEFT {
+                    continue;
+                }
+            }
+            self.notify(None, title, why);
+            self.queue.told.insert(key.clone(), why.clone());
         }
-        let of = |(title, why): &(String, String)| format!("{title}: {why}");
-        let told: HashSet<String> = stuck.iter().map(of).collect();
-        for one in stuck.iter().filter(|s| !self.queue.told.contains(&of(s))) {
-            self.notify(None, &one.0, &one.1);
-        }
-        self.queue.told = told;
     }
 }
 
@@ -1165,6 +1247,95 @@ mod tests {
             assert!((wait - AGAIN * times as f64).abs() < 5.0, "{wait}");
             assert_eq!(s.core.held(&issue, unable.1 + 1.0), None);
         }
+    }
+
+    #[test]
+    fn a_text_or_title_somebody_else_changed_at_any_time_does_not_start() {
+        let s = stage();
+        let edited = with(|n| {
+            n["editor"] = json!({"login": "me"});
+            n["userContentEdits"] =
+                json!({"nodes": [{"editor": {"login": "me"}}, {"editor": {"login": "x"}}]});
+        });
+        assert_eq!(why(&s, &edited), "Changed by x, not by you.");
+        let renamed = with(|n| n["renames"] = json!({"nodes": [{"actor": {"login": "x"}}]}));
+        assert_eq!(why(&s, &renamed), "Changed by x, not by you.");
+        let many = with(|n| n["userContentEdits"] = json!({"pageInfo": {"hasNextPage": true}}));
+        assert!(matches!(held(&s, &many), Some(Held::Stuck(_))));
+    }
+
+    #[test]
+    fn every_page_of_the_search_is_asked_for() {
+        let page = |n: u64, next: bool| {
+            json!({"data": {"search": {"nodes": [n],
+                "pageInfo": {"hasNextPage": next, "endCursor": format!("c{n}")}}}})
+        };
+        let all = every_page(|after| {
+            Ok(match after {
+                None => page(1, true),
+                Some("c1") => page(2, false),
+                other => panic!("{other:?}"),
+            })
+        });
+        assert_eq!(all.unwrap()["data"]["search"]["nodes"], json!([1, 2]));
+    }
+
+    #[test]
+    fn a_start_is_told_to_others_only_once_the_agent_runs() {
+        let mut s = stage();
+        let issue = with(|_| {});
+        let mut t = task(WORKING, "#12 Snooze", &[12]);
+        t.id = "T1".into();
+        s.core.tasks.list.push(t);
+        s.core.tasks.starting.insert("T1".into());
+        s.core
+            .tasks
+            .begun
+            .insert(issue.key(), Begun::here(at(LATER)));
+        assert_eq!(s.core.begun_for_others(), json!({}));
+        s.core.tasks.starting.clear();
+        assert!(s.core.begun_for_others()[issue.key()].is_object());
+    }
+
+    #[test]
+    fn a_task_that_never_got_an_agent_did_not_start_its_issue() {
+        let mut s = stage();
+        let mut t = task(STOPPED, "#12 Snooze", &[12]);
+        (t.at, t.error) = (at(LATER), Some("git failed".into()));
+        s.core.tasks.list.push(t);
+        assert_eq!(held(&s, &with(|_| {})), None);
+        s.core.tasks.list[0].error = None;
+        assert!(why(&s, &with(|_| {})).contains("started before"));
+    }
+
+    #[test]
+    fn a_stuck_issue_is_left_only_to_a_computer_that_finds_it_stuck() {
+        let mut s = stage();
+        let issue = with(|_| {});
+        s.core.queue.found = Some(vec![issue.clone()]);
+        let stuck = || vec![(issue.key(), "title".to_string(), "why".to_string())];
+        let other = |stuck: Vec<String>| Other {
+            on: true,
+            stuck,
+            ..Other::default()
+        };
+        s.core
+            .queue
+            .others
+            .insert("a".into(), other(vec![issue.key()]));
+        s.core.tell_stuck(stuck(), 0.0);
+        s.core.tell_stuck(stuck(), LEFT + 1.0);
+        assert!(s.core.queue.told.is_empty());
+        s.core.queue.others.insert("a".into(), other(Vec::new()));
+        s.core.tell_stuck(stuck(), 0.0);
+        assert!(s.core.queue.told.is_empty());
+        s.core.tell_stuck(stuck(), LEFT + 1.0);
+        assert_eq!(s.core.queue.told[&issue.key()], "why");
+        s.core.tell_stuck(Vec::new(), LEFT + 2.0);
+        assert_eq!(s.core.queue.told.len(), 1, "it is still on the list");
+        s.core.queue.found = Some(Vec::new());
+        s.core.tell_stuck(Vec::new(), LEFT + 3.0);
+        assert!(s.core.queue.told.is_empty());
     }
 
     #[test]
