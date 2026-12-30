@@ -47,6 +47,8 @@ pub(super) struct Wait {
     stays: bool,
     /// The user was told that it does not go on.
     told: bool,
+    /// The user called it off.
+    off: bool,
 }
 
 pub(super) struct Resets {
@@ -142,7 +144,7 @@ impl Core {
     /// When the agent in a terminal goes on, if it waits for a reset.
     pub(super) fn goes_on_at(&self, tab: &str) -> Option<f64> {
         let wait = self.resets.waits.get(tab)?;
-        (wait.sent.is_none() && wait.until > 0.0).then_some(wait.until)
+        (!wait.off && wait.sent.is_none() && wait.until > 0.0).then_some(wait.until)
     }
 
     /// Whether the agent was told to go on after a reset and has not begun yet.
@@ -169,7 +171,7 @@ impl Core {
             return;
         }
         let account = account_of_kind(pane.kind.as_deref(), pane.account.as_deref());
-        let before = self.resets.waits.get(tab);
+        let before = self.resets.waits.get(tab).filter(|w| !w.off);
         let told = before.and_then(|w| w.sent);
         let refused = match before {
             Some(w) if told.is_some_and(|at| now - at < REFUSED_WITHIN) => w.refused + 1,
@@ -243,8 +245,12 @@ impl Core {
         }
         let term = self.terms.get(tab);
         if term.is_some_and(|t| t.screen.input_empty() == Some(true)) {
-            self.stop_waiting(tab);
+            self.call_off(tab);
         }
+    }
+
+    fn call_off(&mut self, tab: &str) {
+        self.note_wait(tab, |w| w.off = true);
     }
 
     /// The other accounts that may take this agent over, with room or not.
@@ -343,6 +349,9 @@ impl Core {
             return;
         };
         let agent = self.layout.tabs.get(tab).map(|t| t.agent.is_some());
+        if wait.off && agent == Some(true) {
+            return;
+        }
         if agent != Some(true) || !self.has_work(tab) {
             let woken = wait.woken.filter(|at| now - at < BEGINS_WITHIN);
             if agent == Some(false) && woken.is_some() && wait.sent.is_none() {
@@ -414,7 +423,7 @@ impl Core {
         if !typed && !wait.restarted {
             let transcript = pane.transcript.as_deref().map(super::inbox::tail);
             match plan_in(&transcript.unwrap_or_default()) {
-                Plan::Cancelled => return self.stop_waiting(tab),
+                Plan::Cancelled => return self.call_off(tab),
                 Plan::GoesOn if to.is_none() && now < since + proven_within() => return,
                 _ => {}
             }

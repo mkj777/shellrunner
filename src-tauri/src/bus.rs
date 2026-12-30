@@ -315,7 +315,8 @@ impl Bus {
         let waits: Value = read_json(&self.waits_path()).unwrap_or_default();
         for agent in &mut out {
             let wait = &waits[&agent.pane];
-            agent.goes_on_at = wait["until"].as_f64().filter(|_| wait["sent"].is_null());
+            let pending = wait["sent"].is_null() && wait["off"] != true;
+            agent.goes_on_at = wait["until"].as_f64().filter(|at| *at > 0.0 && pending);
         }
         out.sort_by(|a, b| a.pane.cmp(&b.pane));
         out

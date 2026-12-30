@@ -429,7 +429,7 @@ Every terminal gets `SHELLRUNNER_PANE` (its id) and `SHELLRUNNER_BUS` (the bus f
   A reset counts 60 seconds later and once newly fetched limits confirm it, which also proves the network after the
   computer slept; without an answer after 4 minutes. Then a sleeping agent is woken, one per second, and told once to go on: a Claude
   through its inbox, the others by a typed line. Whether a Claude goes on by itself, or the user called that off, stands in its
-  transcript as a `system` record. A new turn or another session ends the wait, a failed move leaves only its own reset.
+  transcript as a `system` record. A new turn or another session ends the wait, a failed move leaves only its own reset. A wait the user called off stays in `waits.json`, marked `off`, until a new turn or the next limit, as the status stays `limit`.
 - **Handover:** the account the agent named, or the visible one with the lowest 5-hour use that may
   take over and is not full, Claude before Codex before Antigravity. The host waits until unsent input is sent or
   cleared (30 minutes) and the turn is over, and types `/exit`. A Claude that is still there after 6 seconds

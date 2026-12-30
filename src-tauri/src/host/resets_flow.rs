@@ -154,8 +154,8 @@ fn an_agent_that_works_again_waits_no_longer() {
 #[test]
 fn escape_in_the_empty_input_calls_it_off_but_not_in_a_menu() {
     for id in ALL {
-        let now = bus::now();
-        let mut s = stopped(&[id], id, false, now + HOUR);
+        let reset = bus::now() + HOUR;
+        let mut s = stopped(&[id], id, false, reset);
         s.core
             .output(TAB, b"\x1b[2J\x1b[HWhat do you want to do?\r\n 1. Wait");
         s.core.wait_key(TAB, "\x1b");
@@ -164,7 +164,9 @@ fn escape_in_the_empty_input_calls_it_off_but_not_in_a_menu() {
         s.core.wait_key(TAB, "\x1b[A");
         assert!(waits(&s), "{id}");
         s.core.wait_key(TAB, "\x1b");
-        assert!(!waits(&s), "{id}");
+        assert!(s.core.goes_on_at(TAB).is_none(), "{id}");
+        assert_eq!(pass(&mut s, reset, reset + 600.0), 0, "{id}");
+        assert!(s.core.goes_on_at(TAB).is_none(), "{id}");
     }
 }
 
@@ -207,7 +209,7 @@ fn what_the_user_called_off_in_claude_stays_off() {
         &said("Automatic continue cancelled · /rate-limit-options to wait again"),
     );
     assert_eq!(pass(&mut s, reset, reset + HOUR), 0);
-    assert!(!waits(&s));
+    assert!(s.core.goes_on_at(TAB).is_none());
 }
 
 #[test]
