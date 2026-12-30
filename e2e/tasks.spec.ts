@@ -119,7 +119,7 @@ test("an agent of the desktop app is renamed, pinned and closed like any workspa
   await expect(row("two").locator("[data-ws-name]")).toHaveText("Colour of the button");
   await app.call("workspace.pin", { workspace: "two", pinned: true });
   await expect(row("two")).toHaveAttribute("data-pinned", "true");
-  await expect(page().locator("[data-ws]").last()).toHaveAttribute("data-ws", "two");
+  await expect(page().locator("[data-ws]").first()).toHaveAttribute("data-ws", "two");
   await app.call("workspace.pin", { workspace: "two", pinned: false });
   await app.call("workspace.close", { workspace: "two", force: true });
   await expect(row("two")).toHaveCount(0);
