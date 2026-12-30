@@ -124,6 +124,8 @@ pub struct Task {
     /// It is handed in and its pull request was open when last asked: its agent sleeps until that
     /// is merged or closed.
     pub waits: bool,
+    /// What came up since its agent stopped and has not reached an agent yet.
+    pub rework: Option<super::rework::Rework>,
     /// How many more times its worktree is tried to be removed; 0 when that is settled.
     pub tidy: u32,
     /// The Claude desktop app heard that it is over.
@@ -271,7 +273,7 @@ fn rules(t: &Task) -> String {
     if t.helping.is_some() {
         return helper_rules(t);
     }
-    let work = match t.branch {
+    let usual = match t.branch {
         Some(_) if !t.issues.is_empty() => task_issues::rules(t),
         Some(_) => {
             "Work on the branch of this folder and test what you built. Then push the branch, open \
@@ -279,6 +281,10 @@ fn rules(t: &Task) -> String {
                 .into()
         }
         None => "Work in this folder; your summary is the result.".to_string(),
+    };
+    let work = match &t.rework {
+        Some(_) => super::rework::rules(t, &usual),
+        None => usual,
     };
     format!(
         "\n\n[Set by shellrunner, not by the sender] This is your one task. {work} Decide small \
@@ -590,7 +596,10 @@ impl Core {
             from: t.from.clone(),
             from_account: String::new(),
             from_folder: String::new(),
-            text: format!("Task \"{}\":\n{}{}", t.title, t.text, t.earlier),
+            text: match &t.rework {
+                Some(rework) => super::rework::brief(t, rework),
+                None => format!("Task \"{}\":\n{}{}", t.title, t.text, t.earlier),
+            },
             at: bus::now(),
             workspace: Some(name),
             computer: None,
@@ -1059,7 +1068,13 @@ impl Core {
             t.agent.as_deref() == Some(tab) && matches!(t.state.as_str(), WORKING | NEEDS_YOU)
         }) {
             t.state = STOPPED.into();
-            t.note = Some("Its agent was closed before it handed in.".into());
+            t.note = Some(match super::rework::wants_answer(t) {
+                true => {
+                    "Its agent was closed before you answered. With your answer a new one goes on."
+                        .into()
+                }
+                false => "Its agent was closed before it handed in.".into(),
+            });
             t.changed = now;
             changed = true;
         }

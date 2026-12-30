@@ -94,6 +94,8 @@ pub(super) struct Start {
     /// The MCP servers a light Codex or Antigravity keeps.
     mcp: Vec<String>,
     lite: bool,
+    /// The terminal of an earlier agent whose place it takes.
+    pub(super) into: Option<String>,
     /// The task it is started for.
     pub(super) task: Option<String>,
     /// Whether that task is a helper's part of a task of another computer.
@@ -728,6 +730,7 @@ impl Core {
                 servers: None,
                 mcp,
                 lite,
+                into: None,
                 task: None,
                 helper: false,
             });
@@ -792,6 +795,7 @@ impl Core {
             servers,
             mcp,
             lite,
+            into: None,
             task: None,
             helper: false,
         })
@@ -819,18 +823,25 @@ impl Core {
             servers,
             mcp,
             lite,
+            into,
             task,
             helper,
         } = start;
         let claude = kind == "claude";
         let folder = made.as_ref().map_or(folder, |m| m.path.clone());
-        let created = self.create_workspace(&json!({
-            "account": if claude { account.clone() } else { self.default_account() },
-            "cwd": folder,
-            "name": name,
-            "top": message.from.rsplit('/').next() == Some(crate::model::DESKTOP),
-        }))?;
+        let created = match &into {
+            Some(tab) => json!({ "tab": tab }),
+            None => self.create_workspace(&json!({
+                "account": if claude { account.clone() } else { self.default_account() },
+                "cwd": folder,
+                "name": name,
+                "top": message.from.rsplit('/').next() == Some(crate::model::DESKTOP),
+            }))?,
+        };
         let tab = created["tab"].as_str().unwrap_or("").to_string();
+        if into.is_some() {
+            self.empty_for(&tab, &account, &folder);
+        }
         let from = message
             .workspace
             .clone()
@@ -864,7 +875,8 @@ impl Core {
                 message.text.push_str(&told);
             }
         }
-        let mut pane = self.bus.pane(&tab).unwrap_or_default();
+        let known = self.bus.pane(&tab).filter(|_| into.is_none());
+        let mut pane = known.unwrap_or_default();
         pane.pane = tab.clone();
         pane.profile = Some(if lite { "lite" } else { "full" }.into());
         pane.skills = skills;
