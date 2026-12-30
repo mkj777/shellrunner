@@ -48,7 +48,7 @@ export const state = {
   usage: { personal: usage(34, 21), work: usage(12, 48) },
   forecast: null,
   remote: { enabled: false, address: null, error: null },
-  settings: { startDir: "C:\\code", autostart: true, consented: true, agentsFromOthers: true, awake: false, leanMcp: false, sharedMcp: [], mainAccount: "personal", cpuLimit: 12, cpuAll: 16, checkWatch: true },
+  settings: { startDir: "C:\\code", autostart: true, consented: true, agentsFromOthers: true, awake: false, leanMcp: false, sharedMcp: [], mainAccount: "personal", cpuLimit: 12, cpuAll: 16, checkWatch: true, startIssues: 0 },
   tasks: [],
   calls: [],
   home: "C:\\Users\\example",

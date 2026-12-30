@@ -27,7 +27,7 @@ const TYPING: [&str; 2] = ["term.input", "term.send"];
 const USER: [&str; 4] = ["calls.decide", "group.invite", "group.join", "models.own"];
 
 /// What a paired phone may do.
-const REMOTE: [&str; 43] = [
+const REMOTE: [&str; 44] = [
     "hello",
     "state",
     "term.attach",
@@ -70,6 +70,7 @@ const REMOTE: [&str; 43] = [
     "peer.task_with_issues",
     "peer.helper",
     "peer.helper_result",
+    "peer.queue",
     "calls.decide",
 ];
 
@@ -203,6 +204,9 @@ impl Core {
         }
         if remote && greeted && method == "peer.helper" {
             return self.helper_for_peer(client, message);
+        }
+        if remote && greeted && method == "peer.queue" {
+            return self.queue_for_peer(client, message);
         }
         let result = if method == "hello" {
             self.hello(client, remote, params)
@@ -484,11 +488,13 @@ impl Core {
                 "awake": self.settings.awake,
                 "leanMcp": self.settings.lean_mcp,
                 "checkWatch": self.settings.check_watch,
+                "startIssues": self.settings.start_issues,
                 "sharedMcp": self.settings.shared_mcp,
                 "mainAccount": self.settings.main_account,
                 "cpuLimit": self.cpu_limit(),
                 "cpuAll": crate::cpu::threads(),
             },
+            "queue": self.queue.shown(),
             "calls": self.calls_state(),
             "stuck": self.stuck,
             "home": self.home,
@@ -1094,6 +1100,9 @@ impl Core {
                 }
                 if let Some(on) = p["checkWatch"].as_bool() {
                     self.settings.check_watch = on;
+                }
+                if let Some(most) = p["startIssues"].as_u64() {
+                    self.settings.start_issues = most.min(super::queue::MOST) as usize;
                 }
                 let before = self.cpu_limit();
                 if let Some(on) = p["cpuLimit"].as_bool() {

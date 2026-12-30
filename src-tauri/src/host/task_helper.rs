@@ -165,7 +165,7 @@ impl Core {
     }
 
     /// The computer of the group behind `client`, by its id and the name the user gave it.
-    fn computer_behind(&self, client: u64) -> Result<(String, String), String> {
+    pub(super) fn computer_behind(&self, client: u64) -> Result<(String, String), String> {
         if !self.is_computer(client) {
             return Err("Only computers of the group may ask".into());
         }

@@ -19,7 +19,7 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 /// A stand-in for gh that lists the pull request from `gh-pr.json` next to it, for a single branch and
-/// for each of up to four that are asked about together.
+/// for each of up to four that are asked about together. A search for issues gets `gh-search.json`.
 const GH: &str = r#"@echo off
 cd /d "%~dp0"
 if "%~1"=="pr" if "%~2"=="list" goto single
@@ -35,6 +35,7 @@ exit /b 1
 echo asked>>asked.log
 goto list
 :together
+echo %* | findstr /c:"search(query" >nul && goto search
 echo asked>>asked.log
 if exist gh-graphql.json (type gh-graphql.json & exit /b 0)
 echo {"data":{"r0":{"b0":{"nodes":
@@ -45,6 +46,11 @@ call :list
 )
 echo }}}}
 exit /b 0
+:search
+echo asked>>searched.log
+if exist gh-search.json (type gh-search.json & exit /b 0)
+echo gh: HTTP 502 1>&2
+exit /b 1
 :list
 if exist gh-pr.json (type gh-pr.json) else (echo [])
 exit /b 0

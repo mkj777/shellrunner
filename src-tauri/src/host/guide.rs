@@ -166,6 +166,10 @@ impl Guide {
         &self.now.models
     }
 
+    pub(super) fn catalog(&self) -> &Catalog {
+        &self.now
+    }
+
     fn took(&mut self, answer: Result<String, String>) {
         self.loading = false;
         self.asked = bus::now();
@@ -408,7 +412,7 @@ impl Core {
     }
 
     /// Names no main account, as an agent would then ask for it by that name.
-    fn accounts_for_agents(&self) -> Vec<Here> {
+    pub(super) fn accounts_for_agents(&self) -> Vec<Here> {
         let mut here = self.accounts_for_guide();
         let main = &self.settings.main_account;
         if self.is_kept_free(main) {

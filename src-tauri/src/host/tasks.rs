@@ -2,12 +2,13 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::github::{self, Stand};
 use super::providers::{provider, worker};
+use super::queue::{self, Begun};
 use super::task_close::TIDY_TRIES;
 use super::task_helper::{Helping, Sent};
 use super::task_issues::{self, Issues};
@@ -176,6 +177,8 @@ pub struct Book {
     pub(super) list: Vec<Task>,
     /// Finished tasks of other computers that the Claude desktop app heard of.
     pub(super) told_elsewhere: Vec<String>,
+    /// The issues an agent was started for, here or on another computer, by `owner/repo#number`.
+    pub(super) begun: BTreeMap<String, Begun>,
     /// Tasks whose agent is being started right now.
     #[serde(skip)]
     pub(super) starting: HashSet<String>,
@@ -581,6 +584,7 @@ impl Core {
                     h.map_or("another computer", |h| h.computer.as_str())
                 )
             }
+            DESKTOP if t.by == queue::BY => queue::BY.to_string(),
             DESKTOP => "the Claude desktop app".to_string(),
             from => self
                 .workspace_name_of(from)
@@ -626,7 +630,12 @@ impl Core {
     }
 
     /// Checks a new task and puts it on the list; starts nothing.
-    fn hand_out(&mut self, p: &Value, asker: Asker, issues: Issues) -> Result<String, String> {
+    pub(super) fn hand_out(
+        &mut self,
+        p: &Value,
+        asker: Asker,
+        issues: Issues,
+    ) -> Result<String, String> {
         let args = &p["args"];
         let title = text(&args["title"], 200).replace('\n', " ");
         if title.is_empty() {
@@ -702,6 +711,12 @@ impl Core {
         task.picked = task.account.is_empty();
         // What was picked now is kept, so that the answer names the account it starts on.
         task.account = self.plan_start(&params, message)?.account;
+        for number in &task.issues {
+            let begun = Begun::here(now);
+            self.tasks
+                .begun
+                .insert(queue::key(&task.project, *number), begun);
+        }
         self.tasks.list.push(task);
         self.save_tasks();
         Ok(id)
@@ -789,6 +804,7 @@ impl Core {
 
     fn not_started(&mut self, id: &str, error: String, reply: Option<(u64, Value)>) {
         self.tasks.starting.remove(id);
+        self.issues_not_begun(id, &error);
         if let Some(t) = self.task_mut(id) {
             t.state = STOPPED.into();
             t.note = Some("It could not start.".into());
