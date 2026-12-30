@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { App } from "./app";
+import { closeByMenu } from "./parts";
 
 const app = new App();
 const page = (): Page => app.page;
@@ -132,10 +133,7 @@ test("a session closes with its agents, and the question says how many go along"
   await app.expectScreen("pone", ">");
   await app.type('$Host.UI.RawUI.WindowTitle = "$([char]0x25D0) review"; Start-Sleep 600');
   await expect.poll(async () => (await app.state()).tabs.pone.busy).toBe(true);
-  const close = async () => {
-    await row("lead").hover();
-    await row("lead").getByRole("button", { name: "Close" }).click();
-  };
+  const close = () => closeByMenu(row("lead"));
   await close();
   await expect(dialog()).toContainText("3 subagents");
   await expect(dialog()).toContainText("1 still working");

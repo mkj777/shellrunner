@@ -26,6 +26,7 @@ const Todo = ({ entry }: { entry: Waiting }) => (
       e.stopPropagation();
       open(entry);
     }}
+    onDoubleClick={(e) => e.stopPropagation()}
   >
     {DO[entry.need.kind]}
   </button>

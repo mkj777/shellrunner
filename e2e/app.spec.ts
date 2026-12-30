@@ -2,7 +2,7 @@ import { copyFileSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { App } from "./app";
-import { parts } from "./parts";
+import { closeByMenu, parts } from "./parts";
 
 const app = new App();
 const { page, items, item, visible, tabs, dialog, firstStart, newWorkspace } = parts(app);
@@ -55,11 +55,7 @@ test("workspaces are renamed, pinned and closed", async () => {
   await expect(items()).toHaveCount(count + 1);
   await expect(newest()).toHaveAttribute("data-active", "true");
   await expect(items().first()).toContainText("Project");
-  // The button shows only while hovered, which a pointer moving on this computer can end.
-  await expect(async () => {
-    await newest().hover();
-    await newest().getByRole("button", { name: "Close" }).click();
-  }).toPass();
+  await closeByMenu(newest());
   await expect(items()).toHaveCount(count);
 });
 
@@ -127,10 +123,7 @@ test("a computer's workspaces fold away, and plus offers a browser", async () =>
   await page().locator("[data-launcher] [data-choice]").filter({ hasText: "Browser" }).click();
   await expect(items()).toHaveCount(count + 1);
   await expect.poll(async () => (await app.state()).tabs[await app.focused()]?.kind).toBe("browser");
-  await expect(async () => {
-    await newest().hover();
-    await newest().getByRole("button", { name: "Close" }).click();
-  }).toPass();
+  await closeByMenu(newest());
   await expect(items()).toHaveCount(count);
 });
 
@@ -158,10 +151,7 @@ test("a workspace not worked in for a day steps back @extended", async () => {
     await page().keyboard.press("Escape");
     await expect(items().first().locator("[data-working]")).toHaveCount(1);
   }).toPass();
-  await expect(async () => {
-    await newest().hover();
-    await newest().getByRole("button", { name: "Close" }).click();
-  }).toPass();
+  await closeByMenu(newest());
   await expect(items()).toHaveCount(count);
 });
 
@@ -256,15 +246,11 @@ test("closing a workspace with a working agent asks first", async () => {
   await app.expectScreen(tab, ">");
   await app.type('$Host.UI.RawUI.WindowTitle = "$([char]0x2802) review"; Start-Sleep 600');
   await expect(tabs().locator('[data-provider="claude"]')).toBeVisible();
-  await newest().hover();
-  await newest().hover();
-  await newest().getByRole("button", { name: "Close" }).click();
+  await closeByMenu(newest());
   await expect(dialog()).toContainText("An agent is still working there");
   await dialog().getByRole("button", { name: "Cancel" }).click();
   await expect(items()).toHaveCount(count);
-  await newest().hover();
-  await newest().hover();
-  await newest().getByRole("button", { name: "Close" }).click();
+  await closeByMenu(newest());
   await dialog().getByRole("button", { name: "Close", exact: true }).last().click();
   await expect(items()).toHaveCount(count - 1);
 });
