@@ -61,17 +61,17 @@ impl Need {
 
 /// What a pull request that is ready for review needs from the user, if its checks are done.
 fn of_ready(mine: &Mine, since: Option<f64>, now: f64) -> Option<Need> {
-    if mine.draft || mine.auto_merge {
+    if mine.draft {
         return None;
     }
-    if let Some((why, at)) = &mine.stopped {
+    if let Some((why, at)) = mine.stopped.as_ref().filter(|_| !mine.auto_merge) {
         return Some(Need::new("blocked", why.clone(), Some(*at)));
     }
     if mine.conflict {
         return Some(Need::new("fix", "It has a merge conflict.", since));
     }
     since
-        .filter(|at| now - at >= SETTLED)
+        .filter(|at| !mine.auto_merge && now - at >= SETTLED)
         .map(|at| Need::new("merge", "", Some(at)))
 }
 
@@ -80,7 +80,7 @@ fn of_left(mine: &Mine, stuck: Option<&'static str>, ready: Option<f64>, now: f6
     if mine.running {
         return None;
     }
-    if let Some(why) = stuck {
+    if let Some(why) = stuck.filter(|_| mine.red || mine.conflict) {
         return Some(Need::new("fix", why, mine.pushed));
     }
     if mine.draft {
@@ -88,10 +88,10 @@ fn of_left(mine: &Mine, stuck: Option<&'static str>, ready: Option<f64>, now: f6
         return rests.then(|| Need::new("look", "", mine.pushed));
     }
     match of_ready(mine, ready, now) {
-        Some(need) if need.kind == "merge" && mine.red => {
-            Some(Need::new("fix", "A check failed.", need.since))
-        }
-        need => need,
+        Some(need) if need.kind != "merge" || !mine.red => Some(need),
+        _ => ready
+            .filter(|at| mine.red && now - at >= SETTLED)
+            .map(|at| Need::new("fix", "A check failed.", Some(at))),
     }
 }
 
@@ -249,7 +249,10 @@ impl Core {
         }
         let known = self.all.list.get(&pr.url);
         let pushed = known.and_then(|m| m.pushed);
-        if let Some(why) = self.gave_up_on(&pr.url) {
+        let failed = matches!(pr.checks, Some(Checks::Failed { .. }));
+        // It may have been fixed since, with nobody left to ask about it.
+        let broken = failed || known.is_none_or(|m| m.red || m.conflict);
+        if let Some(why) = self.gave_up_on(&pr.url).filter(|_| broken) {
             return Some(Need::new("fix", why, pushed));
         }
         if let Some(stuck) = self.rework_at(&pr.url) {
@@ -264,14 +267,15 @@ impl Core {
             let since = task.map(|t| t.changed);
             return Some(Need::new("look", "", since.or(pushed)));
         }
-        if matches!(pr.checks, Some(Checks::Failed { .. })) {
+        if failed {
             // Its agent is told, unless the user turned that off.
             let told = self.settings.check_watch;
             return (!told).then(|| Need::new("fix", "A check failed.", pushed));
         }
         let known = known?;
         // Its agent is told of a conflict too.
-        if known.conflict && known.stopped.is_none() && self.settings.check_watch {
+        let goes_on = known.stopped.is_none() || known.auto_merge;
+        if known.conflict && goes_on && self.settings.check_watch {
             return None;
         }
         of_ready(known, self.all.ready.get(&pr.url).copied(), now)
@@ -316,7 +320,12 @@ mod tests {
             ..mine()
         };
         assert_eq!(kind(&draft, None, NOW), Some("look"));
-        assert_eq!(kind(&draft, Some("stuck"), NOW), Some("fix"));
+        assert_eq!(kind(&draft, Some("stuck"), NOW), Some("look"));
+        let red = Mine {
+            red: true,
+            ..draft.clone()
+        };
+        assert_eq!(kind(&red, Some("stuck"), NOW), Some("fix"));
         let running = Mine {
             running: true,
             ..draft.clone()
@@ -380,5 +389,16 @@ mod tests {
             ..stopped
         };
         assert_eq!(kind(&again, None, 0.0), None);
+        let released_red = Mine {
+            red: true,
+            ..again.clone()
+        };
+        assert_eq!(kind(&released_red, None, NOW - 90.0), Some("fix"));
+        assert_eq!(kind(&released_red, None, NOW - 5.0), None);
+        let released_conflicting = Mine {
+            conflict: true,
+            ..again
+        };
+        assert_eq!(kind(&released_conflicting, None, NOW), Some("fix"));
     }
 }
