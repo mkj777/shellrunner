@@ -10,7 +10,7 @@ use std::time::Duration;
 const URL: &str = "https://github.com/o/app/pull/7";
 
 /// GitHub has one open pull request, whose newest commit `head` has the check `test`, or a conflict
-/// if that is its `conclusion`; with `running`, a workflow on it goes on.
+/// and no result of it if that is its `conclusion`; with `running`, a workflow on it goes on.
 fn on_github(h: &Host, draft: bool, head: &str, conclusion: &str, running: bool) {
     behind(h, draft, head, conclusion, running, false);
 }
@@ -21,7 +21,7 @@ fn behind(h: &Host, draft: bool, head: &str, conclusion: &str, running: bool, fr
         "headRefOid": head, "isCrossRepository": false});
     put(&h.bin().join("gh-pr.json"), &json!([pr]).to_string());
     let (conclusion, mergeable) = match conclusion {
-        "CONFLICT" => ("SUCCESS", "CONFLICTING"),
+        "CONFLICT" => ("CANCELLED", "CONFLICTING"),
         other => (other, "MERGEABLE"),
     };
     let suite = json!({"status": "IN_PROGRESS", "workflowRun": {"workflow": {"name": "Review"}}});
