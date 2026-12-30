@@ -883,6 +883,9 @@ impl Core {
         pane.chosen_for = (!claude).then(|| kind.into());
         pane.mcp = mcp;
         if claude {
+            if into.is_some() {
+                self.bus.save_pane(&pane).map_err(|e| e.to_string())?;
+            }
             self.bus.send(&tab, &message).map_err(|e| e.to_string())?;
         }
         pane.model = Some(model.clone()).filter(|m| !m.is_empty());

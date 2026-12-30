@@ -575,10 +575,15 @@ impl Core {
             Some(worktree) => (worktree, &None),
             None => (&t.folder, &t.branch),
         };
+        let kind = match t.provider.as_str() {
+            "" => "claude",
+            provider => provider,
+        };
+        let named = !t.picked && crate::bus::kind_of(&t.account) == kind;
         let params = json!({"folder": folder, "worktree": branch, "model": t.model,
             "effort": t.effort.as_deref().unwrap_or("default"),
             "provider": t.provider, "name": t.title, "profile": "lite", "mcp": t.mcp, "skills": t.skills,
-            "account": if t.picked { "" } else { t.account.as_str() }});
+            "account": if named { t.account.as_str() } else { "" }});
         let name = match t.from.as_str() {
             _ if t.helping.is_some() => {
                 let h = t.helping.as_ref();

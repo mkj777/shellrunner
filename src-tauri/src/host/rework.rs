@@ -299,7 +299,7 @@ impl Core {
         r.push(due);
         t.tidy = 0;
         self.save_tasks();
-        self.go_on(id, now);
+        self.go_on(id);
     }
 
     /// Tries again what has not reached an agent yet, also after a restart.
@@ -310,7 +310,7 @@ impl Core {
         });
         let due: Vec<String> = due.map(|t| t.id.clone()).collect();
         for id in due {
-            self.go_on(&id, now);
+            self.go_on(&id);
         }
     }
 
@@ -321,7 +321,7 @@ impl Core {
         }
     }
 
-    fn go_on(&mut self, id: &str, now: f64) {
+    fn go_on(&mut self, id: &str) {
         let Some(t) = self.tasks.list.iter().find(|t| t.id == id) else {
             return;
         };
@@ -341,9 +341,7 @@ impl Core {
             .zip(t.branch.clone())
             .map(|(_, branch)| (t.project.clone(), Head::Branch(branch)));
         match place {
-            Some(place) if changes && r.unanswered < UNANSWERED && now - r.since < WAITS_FOR => {
-                self.ask_for_fixer(id, place)
-            }
+            Some(place) if changes && r.unanswered < UNANSWERED => self.ask_for_fixer(id, place),
             _ => self.hand_on(id),
         }
     }
@@ -373,13 +371,21 @@ impl Core {
     /// Takes whether the pull request is over and whether something runs on it.
     fn fixer_runs(&mut self, id: &str, said: Option<(bool, bool)>) {
         let every = crate::paths::pull_request_secs();
+        let now = bus::now();
+        let waited = self
+            .tasks
+            .list
+            .iter()
+            .find(|t| t.id == id)
+            .and_then(|t| t.rework.as_ref())
+            .is_some_and(|r| now - r.since >= WAITS_FOR);
         match said {
             Some((true, _)) => self.came_too_late(id),
-            Some((_, false)) => {
+            Some((_, runs)) if !runs || waited => {
                 self.later(id, 0.0);
                 self.hand_on(id);
             }
-            Some((_, true)) => self.later(id, every),
+            Some(_) => self.later(id, every),
             None => {
                 if let Some(r) = self.task_mut(id).and_then(|t| t.rework.as_mut()) {
                     r.unanswered += 1;
@@ -500,7 +506,10 @@ impl Core {
             Who::Same(tab) => return self.tell_same(id, &tab),
             Who::Nobody => return self.no_agent(id, "Its agent is gone."),
         }
-        let into = self.has_agent(&task);
+        let earlier = task.agent.clone();
+        let into = earlier
+            .clone()
+            .filter(|tab| self.layout.tabs.contains_key(tab));
         let (params, message) = self.start_params(&task);
         let mut start = match self.plan_start(&params, message) {
             Ok(start) => start,
@@ -518,7 +527,13 @@ impl Core {
         }
         let launched = match self.launch_start(start, None) {
             Ok(launched) => launched,
-            Err(e) => return self.no_agent(id, &e),
+            Err(e) => {
+                if let Some(t) = self.task_mut(id) {
+                    t.agent = earlier;
+                }
+                self.save_tasks();
+                return self.no_agent(id, &e);
+            }
         };
         let now = bus::now();
         let tab = launched["id"].as_str().map(str::to_owned);
@@ -578,8 +593,16 @@ impl Core {
             t.question = None;
             t.reminded = false;
             t.changed = bus::now();
+            if let Who::Same(tab) = &who {
+                t.agent = Some(tab.clone());
+            }
             if left {
                 t.note = None;
+            }
+        }
+        if let Who::Same(tab) = &who {
+            if let Some(tab) = self.layout.tabs.get_mut(tab) {
+                tab.used = Some(bus::now());
             }
         }
         self.rework(id, Due::answer(question, answer));
