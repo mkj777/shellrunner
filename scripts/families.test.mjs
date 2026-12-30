@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checksName, closingWith, families, indent, numberWidth, othersOf, pullRequestLook, pullRequestName, turnName } from "../src/domain/families.ts";
+import { checksName, closingWith, families, indent, numberWidth, openedName, othersOf, pullRequestLook, pullRequestName, turnName } from "../src/domain/families.ts";
 import { agentsIn, shownAgents } from "../src/domain/layout.ts";
 
 const ws = (id, parent, extra = {}) => ({ id, name: "same", parent, ...extra });
@@ -117,4 +117,10 @@ test("where not all agents fit, those that wait stay before the working ones", (
   assert.deepEqual(shownAgents([a, b, c], 2), { shown: [c, a], more: [b] });
   const asking = group("claude", "Work", 1, 0, 1);
   assert.deepEqual(shownAgents([a, c, asking], 1), { shown: [asking], more: [c, a] });
+});
+
+test("the row of a task or subagent is called after its repository", () => {
+  assert.equal(openedName({ name: "Fix the footer", repos: ["example/website"] }), "website");
+  assert.equal(openedName({ name: "Read the logs", repos: [] }), "Read the logs");
+  assert.equal(openedName({ name: "Old computer" }), "Old computer");
 });

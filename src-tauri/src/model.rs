@@ -179,6 +179,8 @@ pub const DESKTOP: &str = "claude-desktop";
 pub struct Workspace {
     pub id: String,
     pub custom_name: Option<String>,
+    #[serde(default)]
+    pub renamed: bool,
     pub fixed_name: Option<String>,
     pub pinned: bool,
     pub account: String,
@@ -350,6 +352,7 @@ impl Layout {
         self.workspaces.push(Workspace {
             id: id.clone(),
             custom_name: None,
+            renamed: false,
             fixed_name: None,
             pinned: false,
             account: account.into(),
