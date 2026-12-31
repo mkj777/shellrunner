@@ -1,8 +1,8 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useApp } from "../../app/store";
 import type { Level } from "../../domain/limits";
-import { hungriest, levelsOf, memoryPercent, recent, settle, size, usedOf, type Levels, type Load, type Need } from "../../domain/load";
+import { HOLD, hungriest, levelsOf, memoryPercent, raise, size, usedOf, type Levels, type Load, type Need } from "../../domain/load";
 import { call } from "../../infra/host";
 import { cn } from "../../ui/cn";
 import { Tip } from "../../ui/Tooltip";
@@ -27,10 +27,10 @@ async function visible() {
 /** Asks the host again and again while the window can be seen; for the terminals only with `details`. */
 function useLoad(details: boolean) {
   const [state, setState] = useState<{ load: Load | null; levels: Levels }>({ load: null, levels: CALM });
-  const looks = useRef<{ at: number; levels: Levels }[]>([]);
   useEffect(() => {
     let over = false;
     let timer = 0;
+    let held = 0;
     let hurried = false;
     const look = async () => {
       let next = EVERY;
@@ -39,18 +39,19 @@ function useLoad(details: boolean) {
           const load = await call<Load | null>("load.get", { details });
           if (over) return;
           if (load) {
-            looks.current = recent([...looks.current, { at: performance.now(), levels: levelsOf(load) }]);
-            const of = (key: keyof Levels) => looks.current.map((l) => ({ at: l.at, level: l.levels[key] }));
-            setState(({ levels }) => ({ load, levels: { cpu: settle(levels.cpu, of("cpu")), gpu: settle(levels.gpu, of("gpu")), memory: settle(levels.memory, of("memory")), disk: of("disk").at(-1)!.level } }));
+            const now = levelsOf(load);
+            clearTimeout(held);
+            setState(({ levels }) => ({ load, levels: raise(levels, now) }));
+            held = window.setTimeout(() => setState({ load, levels: now }), HOLD);
             if (!hurried && (load.cpu === null || (load.terminals && load.terminals.cpu === null))) {
               next = SOON;
               hurried = true;
             }
           }
-        } else looks.current = [];
+        }
       } catch {
+        clearTimeout(held);
         if (!over) setState({ load: null, levels: CALM });
-        looks.current = [];
       }
       if (!over) timer = window.setTimeout(look, next);
     };
@@ -58,6 +59,7 @@ function useLoad(details: boolean) {
     return () => {
       over = true;
       clearTimeout(timer);
+      clearTimeout(held);
     };
   }, [details]);
   return state;
@@ -112,7 +114,7 @@ function Value({ label, value, level }: { label: string; value: string; level: L
   );
 }
 
-/** How busy this computer is: CPU and memory; pointing at it explains more. */
+/** How busy this computer is and the free disk space; pointing at it explains more. */
 export function ComputerLoad() {
   const [open, setOpen] = useState(false);
   const { load, levels } = useLoad(open);
@@ -128,6 +130,7 @@ export function ComputerLoad() {
         <Value label="CPU" value={percent(load.cpu)} level={levels.cpu} />
         {memory !== null && <Value label="MEM" value={percent(memory)} level={levels.memory} />}
         {load.gpu != null && <Value label="GPU" value={percent(load.gpu)} level={levels.gpu} />}
+        {load.disk && <Value label="FREE" value={size(load.disk.free)} level={levels.disk} />}
       </div>
     </Tip>
   );

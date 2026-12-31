@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hungriest, levelsOf, settle, size, usedOf } from "../src/domain/load.ts";
+import { hungriest, levelsOf, raise, size, usedOf } from "../src/domain/load.ts";
 
 const GB = 1024 ** 3;
 const load = (cpu, used, free) => ({ cpu, gpu: cpu, memory: { used: used * GB, total: 100 * GB }, disk: { name: "C:", free: free * GB, total: 1000 * GB } });
@@ -15,16 +15,11 @@ test("a value that is missing never stands out", () => {
   assert.deepEqual(levelsOf({ cpu: null, memory: null, disk: null }), { cpu: "ok", gpu: "ok", memory: "ok", disk: "ok" });
 });
 
-test("a short peak or dip changes no color, ten seconds in a row do", () => {
-  const every = (apart, ...levels) => levels.map((level, i) => ({ at: i * apart, level }));
-  const looks = (...levels) => every(2000, ...levels);
-  assert.equal(settle("ok", looks("danger", "danger", "danger", "danger", "danger")), "ok");
-  assert.equal(settle("ok", looks("danger", "danger", "ok", "danger", "danger", "danger")), "ok");
-  assert.equal(settle("ok", looks("danger", "danger", "warn", "danger", "danger", "danger")), "warn");
-  assert.equal(settle("ok", looks("ok", "danger", "danger", "danger", "danger", "danger", "danger")), "danger");
-  assert.equal(settle("danger", looks("danger", "ok", "ok", "ok", "ok", "ok")), "danger");
-  assert.equal(settle("danger", looks("ok", "ok", "ok", "ok", "ok", "ok")), "ok");
-  assert.equal(settle("ok", every(1000, "danger", "danger", "danger", "danger", "danger", "danger")), "ok");
+test("a color rises at once and never falls by itself", () => {
+  const calm = levelsOf(load(1, 1, 500));
+  const tight = levelsOf(load(95, 80, 20));
+  assert.deepEqual(raise(calm, tight), tight);
+  assert.deepEqual(raise(tight, calm), tight);
 });
 
 test("the workspaces with the largest share of CPU or memory come first, idle ones not at all", () => {

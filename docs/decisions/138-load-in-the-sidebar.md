@@ -1,4 +1,4 @@
-# 2026-12-22 The load of the computer at the bottom of the sidebar
+# [superseded 2027-01-01] 2026-12-22 The load of the computer at the bottom of the sidebar
 
 The sidebar bar shows CPU and memory in percent, and only their color changes when they get high. No further text appears then; the free disk space stands only in the explanation. The three buttons of the bar stand together on the left and the values alone on the right.
 
