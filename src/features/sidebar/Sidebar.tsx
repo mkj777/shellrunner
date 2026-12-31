@@ -301,9 +301,11 @@ function AgentMarks({ ws }: { ws: Workspace }) {
         return (
           <span key={agent ?? "terminal"} data-agent={agent ?? "terminal"} className="relative inline-flex">
             {working > 0 && <span data-working role="img" aria-label="Working" className="working-ring motion-safe:animate-working" />}
-            <span className={cn("inline-flex", working ? "text-working" : "text-ink-muted", !working && !needs && "opacity-55")}>
-              {agent ? <ProviderIcon provider={agent} size={12} plain className="text-inherit" /> : <Icon node={Terminal} size={12} />}
-            </span>
+            {agent ? (
+              <ProviderIcon provider={agent} size={12} plain className="text-accent!" />
+            ) : (
+              <Icon node={Terminal} size={12} className={cn(working ? "text-working" : "text-ink-muted", !working && !needs && "opacity-55")} />
+            )}
             {needs && <span className="absolute -top-[3px] -right-[3px] flex"><AttentionDot need={ws.needs} /></span>}
           </span>
         );
