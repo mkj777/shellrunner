@@ -81,14 +81,6 @@
   mask: radial-gradient(closest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
 }
 
-/* Ten boxes of whole pixels, so all have one size; what is left over stays free at the end. */
-@utility runway {
-  display: grid;
-  grid-template-columns: repeat(10, round(down, (100% - 9 * var(--spacing-segment-gap)) / 10, 1px));
-  column-gap: var(--spacing-segment-gap);
-  height: 4px;
-}
-
 @utility label-mono {
   font-family: var(--font-mono);
   font-size: var(--text-micro);

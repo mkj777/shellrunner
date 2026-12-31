@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ago, boxes, hitAt, since } from "../src/domain/limits.ts";
-
-test("every box of a limit stands for ten percent", () => {
-  assert.deepEqual([0, 0.4, 3, 14, 15, 50, 88, 100, 120].map(boxes), [0, 1, 1, 1, 2, 5, 9, 10, 10]);
-});
+import { ago, hitAt, since } from "../src/domain/limits.ts";
 
 test("the moment a limit is used up names the day only when it is not today", () => {
   const today = new Date();

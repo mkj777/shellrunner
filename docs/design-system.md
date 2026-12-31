@@ -11,7 +11,7 @@ one signal color. It is dense and quiet, and the terminal is the largest thing o
 | Signal color | Lime. It means "yours, selected, on": primary button, switch, focus ring, cursor bar |
 | Cursor bar | A 2 px lime bar marks the selected row or tab (`cursor-bar`), never a filled color |
 | Micro labels | Mono, uppercase, spaced, muted (`label-mono`) for section names and column heads |
-| Runway | Limits are ten boxes of one size with 2 px between them, one for every 10 %; a wider bar has wider boxes, not more; green below 50 %, amber from 50 %, red from 85 % |
+| Runway | A continuous track filled to the percentage used. Green below 50 %, amber from 50 %, red from 85 %. |
 | Voice | Short labels; at most one hint line per setting; no explanations of how it works |
 
 ## Tokens

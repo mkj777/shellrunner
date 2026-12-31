@@ -1,6 +1,6 @@
 import { Meter } from "@base-ui/react/meter";
 import type { ReactNode } from "react";
-import { boxes, type Level } from "../domain/limits";
+import type { Level } from "../domain/limits";
 import { cn } from "./cn";
 import { InfoMark } from "./Tooltip";
 
@@ -20,14 +20,11 @@ export const Kbd = ({ children }: { children: ReactNode }) => <kbd className="ro
 
 const FILL: Record<Level, string> = { ok: "bg-ok", warn: "bg-warn", danger: "bg-danger" };
 
-/** The runway: how much of a limit is used, in ten boxes of one size; a wider bar has wider ones. */
 export function Runway({ label, value, level }: { label: string; value: number; level: Level }) {
   const used = Math.min(100, Math.max(0, value));
   return (
-    <Meter.Root value={used} aria-label={label} className="runway">
-      {Array.from({ length: 10 }, (_, i) => (
-        <i key={i} data-filled={i < boxes(used) || undefined} className={i < boxes(used) ? FILL[level] : "bg-track"} />
-      ))}
+    <Meter.Root value={used} aria-label={label} className="h-1 overflow-hidden rounded-full bg-track">
+      <Meter.Indicator className={FILL[level]} />
     </Meter.Root>
   );
 }
