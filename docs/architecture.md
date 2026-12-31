@@ -547,7 +547,7 @@ The chat (the Claude desktop app, or a session the user opened) hands out tasks;
 
 ## Installed CLIs
 
-`clis.rs` finds the eight agent CLIs that the open limits show. It looks in the PATH a new terminal gets and in the
+`clis.rs` finds the eight agent CLIs that the settings show. It looks in the PATH a new terminal gets and in the
 folders of installers and package managers, because an app started from the Finder does not have the PATH of the shell.
 The name of a command proves nothing, so each find has to show whose it is, and the search goes on until one does:
 

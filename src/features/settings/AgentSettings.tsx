@@ -1,12 +1,16 @@
 import { useState } from "react";
 import { ask, openDialog, showError, useApp } from "../../app/store";
 import type { SettingsStatus } from "../../domain/settings";
-import type { DesktopStatus, SetupStatus } from "../../domain/types";
+import type { Cli, CliKind, DesktopStatus, SetupStatus } from "../../domain/types";
 import { call } from "../../infra/host";
+import { NAMES, ProviderIcon } from "../../ui/brand/ProviderIcon";
 import { Button } from "../../ui/Button";
+import { cn } from "../../ui/cn";
 import { SectionLabel, SettingRow } from "../../ui/Parts";
 
 const failed = (e: unknown) => showError(String(e));
+
+const COLORED: CliKind[] = ["codex", "antigravity"];
 
 const DESKTOP: Record<Exclude<DesktopStatus["state"], "absent">, { value?: string; info: string }> = {
   off: { value: "Set up shellrunner first", info: "Once connected, it sees your agents and hands out tasks." },
@@ -84,16 +88,36 @@ function SetupRow({ status, readSetup }: { status: SetupStatus | null; readSetup
   );
 }
 
+/** The agent CLIs installed on this computer. */
+function Installed({ clis }: { clis: Cli[] }) {
+  return (
+    <div data-clis className="py-2">
+      <div>Installed</div>
+      {clis.map(({ kind, version }) => (
+        <div key={kind} data-cli={kind} className="flex min-h-7 items-center gap-2.5">
+          <ProviderIcon provider={kind} size={16} className={cn(!COLORED.includes(kind) && "brightness-0 invert")} />
+          <span className="flex-1">{kind === "claude" ? "Claude Code" : NAMES[kind]}</span>
+          <span className="font-mono text-xs text-ink-muted select-text">{version}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 interface Props {
   status: SettingsStatus;
   update: (part: Partial<SettingsStatus>) => void;
   readSetup: () => void;
 }
 
-export const AgentSettings = ({ status, update, readSetup }: Props) => (
-  <div className="mt-4 divide-y divide-line">
-    <SectionLabel className="flex min-h-8 items-center">Agents</SectionLabel>
-    <SetupRow status={status.setup} readSetup={readSetup} />
-    <DesktopRow status={status.desktop} onChange={(desktop) => update({ desktop })} />
-  </div>
-);
+export function AgentSettings({ status, update, readSetup }: Props) {
+  const clis = useApp().host?.clis;
+  return (
+    <div className="mt-4 divide-y divide-line">
+      <SectionLabel className="flex min-h-8 items-center">Agents</SectionLabel>
+      <SetupRow status={status.setup} readSetup={readSetup} />
+      <DesktopRow status={status.desktop} onChange={(desktop) => update({ desktop })} />
+      {!!clis?.length && <Installed clis={clis} />}
+    </div>
+  );
+}

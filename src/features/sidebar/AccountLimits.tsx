@@ -2,13 +2,12 @@ import { ChevronDown, Clock, Gauge } from "lucide";
 import { useEffect, useState } from "react";
 import { openDialog, useApp } from "../../app/store";
 import { hitAt, level, limitPercent, resetIn, since } from "../../domain/limits";
-import type { Account, Cli, CliKind, Usage, UsageWindow } from "../../domain/types";
+import type { Account, Usage, UsageWindow } from "../../domain/types";
 import { Button } from "../../ui/Button";
-import { NAMES, ProviderIcon } from "../../ui/brand/ProviderIcon";
+import { ProviderIcon } from "../../ui/brand/ProviderIcon";
 import { cn } from "../../ui/cn";
 import { Icon } from "../../ui/Icon";
 import { Runway } from "../../ui/Parts";
-import { Tip } from "../../ui/Tooltip";
 
 const TEXT = { ok: "text-ink-secondary", warn: "text-warn", danger: "font-bold text-danger" };
 const SHUT = "invisible grid-rows-[0fr] group-hover:visible group-hover:grid-rows-[1fr] group-has-[:focus-visible]:visible group-has-[:focus-visible]:grid-rows-[1fr]";
@@ -16,7 +15,6 @@ const OPEN_ONLY = "hidden group-hover:inline group-has-[:focus-visible]:inline";
 const CLOSED_ONLY = "group-hover:hidden group-has-[:focus-visible]:hidden";
 /** One limit of the closed line, wide enough for "100%". */
 const COLUMN = "w-[4ch] shrink-0 text-right";
-const COLORED: CliKind[] = ["codex", "antigravity"];
 // Heights of the closed limits, which the list below keeps free.
 const [HEADER, ROW, PAD] = [29, 24, 5];
 
@@ -133,31 +131,6 @@ function AccountRow({ account, usage }: { account: Account; usage?: Usage }) {
   );
 }
 
-/** The agent CLIs installed on this computer; only in the open limits. */
-function Installed({ clis }: { clis: Cli[] }) {
-  return (
-    <div className={cn("grid transition-[grid-template-rows,visibility] duration-200 motion-reduce:transition-none", SHUT)}>
-      <div className="min-h-0 overflow-hidden">
-        <div data-clis className="flex items-center gap-2 border-t border-line px-3 py-2">
-          <span className="flex-1 shrink-0 text-xs text-ink-muted">Installed</span>
-          <div className="flex min-w-0 flex-wrap justify-end gap-2">
-            {clis.map(({ kind, version }) => {
-              const name = [kind === "claude" ? "Claude Code" : NAMES[kind], version].filter(Boolean).join(" ");
-              return (
-                <Tip key={kind} label={name}>
-                  <span tabIndex={0} role="img" aria-label={name} data-cli={kind} className="inline-flex rounded-xs focus-ring">
-                    <ProviderIcon provider={kind} size={12} className={cn("opacity-50", !COLORED.includes(kind) && "brightness-0 invert")} />
-                  </span>
-                </Tip>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 /** The limits of all accounts that are shown, closed until the pointer or the keyboard is on them. */
 export function AccountLimits() {
   const { host } = useApp();
@@ -198,7 +171,6 @@ export function AccountLimits() {
             <AccountRow key={a.id} account={a} usage={host.usage[a.id]} />
           ))}
         </div>
-        {!!host.clis?.length && <Installed clis={host.clis} />}
       </section>
     </div>
   );
