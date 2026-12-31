@@ -59,7 +59,8 @@ test("tasks stay in their repository and branchless subagents stay with their st
   await expect(personal.locator("[data-ws-name]")).toHaveText(["Agent lead", "Agent one", "Agent deep", "Agent three", "Agent solo"]);
   const tasks = page().locator('[data-repository="no-repository"]');
   await expect(tasks.locator("[data-ws-name]")).toHaveText(["Agent two"]);
-  await expect(row("two").getByRole("button", { name: "Answer" })).toBeVisible();
+  await expect(row("two").locator("[data-waiting]")).toBeVisible();
+  await expect(row("two").getByRole("button", { name: "Answer", exact: true })).toHaveCount(0);
   const fold = tasks.getByRole("button", { name: "No repository" });
   await fold.click();
   await expect(tasks.locator("[data-group-attention]")).toHaveText("1");
@@ -75,10 +76,12 @@ test("a workspace is one line and its hover details give the repository and pull
   await expect(tip).toContainText("Pull request #10, draft");
 });
 
-test("an agent's pull request opens from the row menu without changing the workspace", async () => {
+test("the pull request is linked before the name without changing the workspace", async () => {
   await row("lead").click();
-  await row("one").click({ button: "right" });
-  const pr = page().getByRole("menuitem", { name: "Open pull request #7" });
+  const task = row("one");
+  const pr = task.getByRole("button", { name: "Pull request #7, ready for review" });
+  const [link, name] = await Promise.all([pr.boundingBox(), task.locator("[data-ws-name]").boundingBox()]);
+  expect(link!.x + link!.width).toBeLessThanOrEqual(name!.x);
   const asked = page().waitForResponse((response) => response.url().includes("opener") && response.request().method() === "POST");
   await pr.click();
   expect((await asked).headers()["tauri-response"]).toBe("ok");

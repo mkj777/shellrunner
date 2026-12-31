@@ -1,8 +1,6 @@
 import { byAgent, families, type Family } from "./families.ts";
 import type { Need, State, Workspace } from "./types";
 
-export const DO: Record<Need["kind"], string> = { call: "Approve", question: "Answer", fix: "Decide", blocked: "Decide", merge: "Merge", look: "Look" };
-
 const SAID: Record<Need["kind"], string> = {
   call: "Asks for your approval",
   question: "Has a question for you",

@@ -1,4 +1,5 @@
-import { ChevronDown, ChevronRight, Eye, FastForward, Laptop, Monitor, Plus, Settings, ShieldAlert, X } from "lucide";
+import { ChevronDown, ChevronRight, Eye, FastForward, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Laptop, Monitor, Plus, Settings, ShieldAlert, Terminal, X } from "lucide";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
   activate,
@@ -19,12 +20,12 @@ import {
 import { app, changed, keepPlace, openDialog, openMenu, useApp, type MenuEntry } from "../../app/store";
 import { contextLook, shortTokens, spentName } from "../../domain/context";
 import { byAgent, checksName, pullRequestLook, pullRequestName, turnName } from "../../domain/families";
-import { agentsIn, contextOf, focusedPane, panes, type AgentGroup } from "../../domain/layout";
+import { agentsIn, contextOf, focusedPane, panes, shownAgents, type AgentGroup } from "../../domain/layout";
 import { when } from "../../domain/limits";
-import type { Need, Peer, Workspace } from "../../domain/types";
-import { DO, needName, needsAttention, repositoryGroups } from "../../domain/waiting";
+import type { Need, Peer, PullRequest, Workspace } from "../../domain/types";
+import { needName, needsAttention, repositoryGroups } from "../../domain/waiting";
 import { IconButton } from "../../ui/Button";
-import { NAMES } from "../../ui/brand/ProviderIcon";
+import { NAMES, ProviderIcon } from "../../ui/brand/ProviderIcon";
 import { SystemMark } from "../../ui/brand/SystemMark";
 import { cn } from "../../ui/cn";
 import { Icon } from "../../ui/Icon";
@@ -161,6 +162,30 @@ const PR_TONE = {
   merged: "text-ink-muted hover:text-ink",
   closed: "text-ink-muted hover:text-ink",
 };
+const PR_DONE = { merged: GitMerge, closed: GitPullRequestClosed };
+
+function PullRequestLink({ pr }: { pr: PullRequest }) {
+  const look = pullRequestLook(pr);
+  const icon = pr.over ? PR_DONE[pr.over] : pr.draft ? GitPullRequestDraft : GitPullRequest;
+  const label = [pullRequestName(pr), checksName(pr), turnName(pr)].filter(Boolean).join(". ");
+  return (
+    <button
+      type="button"
+      data-pull-request={look}
+      aria-label={label}
+      className={cn("-ml-1 inline-flex shrink-0 items-center gap-0.5 rounded-xs px-1 py-0.5 font-mono text-micro font-medium focus-ring hover:bg-selected", PR_TONE[look])}
+      onClick={(event) => {
+        event.stopPropagation();
+        void openUrl(pr.url);
+      }}
+      onDoubleClick={(event) => event.stopPropagation()}
+    >
+      <Icon node={icon} size={11} />
+      {pr.number}
+    </button>
+  );
+}
+
 const CONTEXT_TONE = { calm: "text-ink-muted", large: "text-warn", "too-large": "text-danger" };
 
 /** When the first agent of a workspace goes on that waits for its limit to reset. */
@@ -240,25 +265,54 @@ function About({ ws, startedBy }: { ws: Workspace; startedBy?: string | null }) 
   );
 }
 
-function Attention({ need, action }: { need: Need; action: () => void }) {
+function AttentionDot({ need }: { need?: Need | null }) {
   return (
-    <button
-      type="button"
-      data-todo={need.kind}
-      title={needName(need)}
-      className="shrink-0 rounded-xs px-1 text-xs font-medium text-accent focus-ring hover:bg-selected"
-      onClick={(event) => {
-        event.stopPropagation();
-        action();
-      }}
-      onDoubleClick={(event) => event.stopPropagation()}
-    >
-      {DO[need.kind]}
-    </button>
+    <span
+      data-waiting
+      data-need={need?.kind}
+      role="img"
+      aria-label={need ? needName(need) : "Waits for you"}
+      className="size-[7px] shrink-0 rounded-full bg-accent ring-1 ring-chrome"
+    />
   );
 }
 
-function WorkspaceRow({ ws, child, mixedDevices, onDrag }: { ws: Workspace; child: boolean; mixedDevices: boolean; onDrag?: OnDrag }) {
+function AgentMarks({ ws }: { ws: Workspace }) {
+  const tabs = app.host?.tabs ?? {};
+  const groups = agentsIn(ws.root, tabs);
+  const held = ws.needs?.kind === "call" && !ws.peer;
+  const waiting = !held && !!(ws.needs || ws.waiting);
+  const marked = groups.find((agent) => agent.waiting) ?? groups[0];
+  const { shown, more } = shownAgents(groups, 3);
+  const hiddenNeeds = waiting && more.includes(marked);
+  if (!groups.length && !waiting) return null;
+  return (
+    <span data-agents className="flex shrink-0 items-center justify-end gap-2">
+      {more.length > 0 && (
+        <span className={cn("relative font-mono text-micro text-ink-muted", more.some((g) => g.working) && "text-working")}>
+          +{more.length}
+          {hiddenNeeds && <span className="absolute -top-0.5 -right-0.5"><AttentionDot need={ws.needs} /></span>}
+        </span>
+      )}
+      {waiting && !marked && <AttentionDot need={ws.needs} />}
+      {shown.map((group) => {
+        const { agent, working } = group;
+        const needs = waiting && (group.waiting > 0 || group === marked);
+        return (
+          <span key={agent ?? "terminal"} data-agent={agent ?? "terminal"} className="relative inline-flex">
+            {working > 0 && <span data-working role="img" aria-label="Working" className="working-ring motion-safe:animate-working" />}
+            <span className={cn("inline-flex", working ? "text-working" : "text-ink-muted", !working && !needs && "opacity-55")}>
+              {agent ? <ProviderIcon provider={agent} size={12} plain className="text-inherit" /> : <Icon node={Terminal} size={12} />}
+            </span>
+            {needs && <span className="absolute -top-[3px] -right-[3px] flex"><AttentionDot need={ws.needs} /></span>}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+function WorkspaceRow({ ws, child, mixedDevices, prDigits, onDrag }: { ws: Workspace; child: boolean; mixedDevices: boolean; prDigits: number; onDrag?: OnDrag }) {
   const { host, place } = useApp();
   const peer = ws.peer ? host?.peers.find((computer) => computer.id === ws.peer) : undefined;
   const device = ws.peer ? peer?.name : host?.computer;
@@ -266,10 +320,7 @@ function WorkspaceRow({ ws, child, mixedDevices, onDrag }: { ws: Workspace; chil
   const active = ws.id === place.active;
   const start = ws.desktop ? "Claude desktop" : (findWs(ws.parent ?? undefined)?.name ?? ws.startedBy);
   const stale = !ws.needs && isStale(ws);
-  const wake = () => {
-    if (ws.needs?.kind === "call" && !ws.peer) openDialog({ kind: "calls" });
-    else activate(ws.id);
-  };
+  const held = ws.needs?.kind === "call" && !ws.peer;
   return (
     <Tip label={<><About ws={ws} startedBy={start} />{device && <div className="text-ink-muted">{device}</div>}</>} side="right">
       <Row
@@ -280,18 +331,35 @@ function WorkspaceRow({ ws, child, mixedDevices, onDrag }: { ws: Workspace; chil
         data-stale={stale || undefined}
         className={cn("gap-1.5 py-0.5 pl-4 text-base", child && "pl-6", stale && STALE)}
       >
-        <span className="flex w-3 shrink-0 items-center justify-center">
-          {ws.busy && <span data-working role="img" aria-label="Working" className="size-1.5 rounded-full bg-working" />}
-          {!ws.needs && !!ws.waiting && <span data-waiting role="img" aria-label="Waits for you" className="size-1.5 rounded-full bg-accent" />}
-        </span>
+        {prDigits > 0 && (
+          <span className="flex shrink-0 font-mono text-micro" style={{ width: `calc(13px + ${prDigits}ch)` }}>
+            {ws.pullRequest && <PullRequestLink pr={ws.pullRequest} />}
+          </span>
+        )}
         <Name ws={ws} className="text-base">
           <span data-ws-name className="min-w-0 flex-1 truncate">{ws.name}</span>
         </Name>
-        {ws.needs ? <Attention need={ws.needs} action={wake} /> : ws.flow && (
+        {held ? (
+          <button
+            type="button"
+            data-todo="call"
+            aria-label="Approve held call"
+            title="Approve held call"
+            className="inline-flex shrink-0 rounded-xs text-accent focus-ring hover:text-ink"
+            onClick={(event) => {
+              event.stopPropagation();
+              openDialog({ kind: "calls" });
+            }}
+            onDoubleClick={(event) => event.stopPropagation()}
+          >
+            <Icon node={ShieldAlert} size={13} />
+          </button>
+        ) : ws.flow && (
           <span data-flow={ws.flow} role="img" aria-label={ws.flow === "auto" ? "Autopilot" : "Needs your look later"} className="flex shrink-0 text-ink-faint">
             <Icon node={ws.flow === "auto" ? FastForward : Eye} size={11} />
           </span>
         )}
+        <AgentMarks ws={ws} />
         {mixedDevices && (
           <span data-workspace-device title={device} aria-label={device} className="flex w-3 shrink-0 text-ink-muted">
             {system ? <SystemMark system={system} /> : <Icon node={Monitor} size={12} />}
@@ -318,6 +386,7 @@ function Repositories({ groups, drop, onDrop }: { groups: ReturnType<typeof repo
         const id = `repository ${key}`;
         const folded = place.collapsed.includes(id);
         const here = drop?.zone === id ? drop : null;
+        const prDigits = Math.max(0, ...rows.map(({ ws }) => ws.pullRequest ? String(ws.pullRequest.number).length : 0));
         return (
           <section aria-label={name} data-repository={key} key={key} className="mb-2">
             <button type="button" aria-expanded={!folded} title={key.includes("/") ? key : undefined} onClick={() => fold(id)} className="group flex h-7 w-full items-center gap-1.5 px-3 text-left text-sm font-medium text-ink-muted focus-ring hover:text-ink">
@@ -334,6 +403,7 @@ function Repositories({ groups, drop, onDrop }: { groups: ReturnType<typeof repo
                       ws={ws}
                       child={child}
                       mixedDevices={mixedDevices}
+                      prDigits={prDigits}
                       onDrag={!ws.peer && onDrop ? (event) => drag(event, ws, id, onDrop) : undefined}
                     />
                   </div>
