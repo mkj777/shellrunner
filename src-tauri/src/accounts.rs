@@ -304,7 +304,11 @@ pub async fn fetch_usage(
 /// Limits a statusline wrote into the account folder, with their time.
 pub fn statusline(config_dir: &Path) -> Option<([Option<Window>; 2], f64)> {
     let text = std::fs::read_to_string(config_dir.join(STATUSLINE_FILE)).ok()?;
-    let v: Value = serde_json::from_str(&text).ok()?;
+    statusline_reading(&text)
+}
+
+fn statusline_reading(text: &str) -> Option<([Option<Window>; 2], f64)> {
+    let v: Value = serde_json::from_str(text).ok()?;
     let at = v["at"].as_f64()?;
     let one = |w: &Value| {
         Some(Window {
@@ -313,7 +317,8 @@ pub fn statusline(config_dir: &Path) -> Option<([Option<Window>; 2], f64)> {
         })
     };
     let limits = v.get("rate_limits")?;
-    Some(([one(&limits["five_hour"]), one(&limits["seven_day"])], at))
+    let windows = [one(&limits["five_hour"]), one(&limits["seven_day"])];
+    windows.iter().any(Option::is_some).then_some((windows, at))
 }
 
 pub(crate) fn slug(name: &str) -> Option<String> {
@@ -374,6 +379,17 @@ mod tests {
         assert!(!one.contains("acc-1") && !one.contains("token"));
         assert_eq!(of("", "org-1", "token-1"), None);
         assert_eq!(owner_of(&serde_json::json!({"claudeAiOauth": {}})), None);
+    }
+
+    #[test]
+    fn statusline_requires_at_least_one_reading() {
+        let empty = r#"{"at": 1000, "rate_limits": {"five_hour": {"resets_at": 2000}}}"#;
+        assert!(statusline_reading(empty).is_none());
+        let week = r#"{"at": 1000, "rate_limits": {"seven_day": {"used_percentage": 35, "resets_at": 2000}}}"#;
+        let ([five, week], at) = statusline_reading(week).unwrap();
+        assert_eq!(at, 1000.0);
+        assert!(five.is_none());
+        assert_eq!(week.unwrap().utilization, Some(35.0));
     }
 
     #[test]

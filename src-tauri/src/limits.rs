@@ -17,7 +17,7 @@ pub fn interval() -> f64 {
             .ok()
             .filter(|_| cfg!(debug_assertions))
             .and_then(|v| v.parse().ok())
-            .unwrap_or(300.0)
+            .unwrap_or(120.0)
     });
     *EVERY
 }
@@ -130,12 +130,18 @@ impl Usage {
         if same && self.fetched_at.is_some_and(|have| at <= have + NEWER) {
             return false;
         }
-        self.five_hour = reading.five_hour.clone();
+        if !same || reading.five_hour.is_some() {
+            self.five_hour = reading.five_hour.clone();
+        }
         if !same {
             (self.seven_day, self.week_began) = (None, None);
         }
-        self.set_week(reading.seven_day.clone());
-        self.monthly = reading.monthly.clone();
+        if reading.seven_day.is_some() {
+            self.set_week(reading.seven_day.clone());
+        }
+        if !same || reading.monthly.is_some() {
+            self.monthly = reading.monthly.clone();
+        }
         let changed_at = reading
             .plan_changed_at
             .filter(|changed| *changed <= reading.fetched_at)
@@ -144,7 +150,7 @@ impl Usage {
         self.fetched_at = Some(at);
         self.owner = Some(reading.account.clone());
         self.from_other = true;
-        self.error = None;
+        self.error = self.error.take().filter(|e| e.starts_with("Token expired"));
         true
     }
 
@@ -191,12 +197,16 @@ pub struct Budget {
 
 impl Budget {
     pub fn due(&self, now: f64) -> bool {
-        self.allows(now, interval()) && self.shared_before(now, interval())
+        self.due_after(now, interval())
+    }
+
+    pub fn due_after(&self, now: f64, gap: f64) -> bool {
+        self.allows(now, gap) && self.shared_before(now, gap)
     }
 
     /// After a turn: as on demand, but another computer's request counts too.
     pub fn after_turn(&self, now: f64) -> bool {
-        self.allows(now, DEMAND) && self.shared_before(now, DEMAND)
+        self.due_after(now, DEMAND)
     }
 
     pub fn on_demand(&self, now: f64) -> bool {
@@ -217,6 +227,10 @@ impl Budget {
 
     pub fn used_since(&self, since: f64) -> bool {
         self.last.is_some_and(|last| last >= since)
+    }
+
+    pub fn requested_at(&self, at: f64) -> bool {
+        self.last == Some(at)
     }
 
     pub fn used(&mut self, now: f64) {
@@ -347,9 +361,10 @@ mod tests {
         b.used(1000.0);
         assert!(!b.on_demand(1059.0));
         assert!(b.on_demand(1060.0));
-        assert!(!b.due(1299.0));
-        assert!(b.due(1300.0));
-        assert!(b.used_since(1000.0) && !b.used_since(1001.0));
+        assert!(!b.due(1000.0 + interval() - 1.0));
+        assert!(b.due(1000.0 + interval()));
+        assert!(!b.due_after(2799.0, 1800.0));
+        assert!(b.due_after(2800.0, 1800.0));
         b.too_many(1300.0);
         assert!(!b.on_demand(1899.0));
         assert!(b.on_demand(1900.0));
@@ -360,8 +375,8 @@ mod tests {
         let mut b = Budget::default();
         b.shared(1000.0);
         b.shared(900.0);
-        assert!(!b.due(1299.0));
-        assert!(b.due(1300.0));
+        assert!(!b.due(1000.0 + interval() - 1.0));
+        assert!(b.due(1000.0 + interval()));
         assert!(!b.after_turn(1059.0));
         assert!(b.after_turn(1060.0));
         assert!(b.on_demand(1001.0), "a click fetches at once");
@@ -390,7 +405,8 @@ mod tests {
         assert!(u.error.is_some());
         assert!(u.take(&reading("a", 20.0), 160_000.0));
         assert_eq!(used(&u), Some(20.0));
-        assert_eq!((u.fetched_at, &u.error), (Some(160_000.0), &None));
+        assert_eq!(u.fetched_at, Some(160_000.0));
+        assert_eq!(u.error.as_deref(), Some("Token expired"));
         let stored = serde_json::to_string(&u).unwrap();
         assert!(serde_json::from_str::<Usage>(&stored).unwrap().from_other);
         assert!(!u.as_of(0.0).from_other, "never shown");

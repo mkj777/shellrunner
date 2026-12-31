@@ -313,10 +313,6 @@ public final class Phone {
         update(computer) { $0.snapshot?.calls?.drop(id) }
     }
 
-    public func refreshLimits(_ computer: String, _ account: String) async throws {
-        try await request(computer, "usage.refresh", ["account": account])
-    }
-
     // MARK: Terminals
 
     @discardableResult

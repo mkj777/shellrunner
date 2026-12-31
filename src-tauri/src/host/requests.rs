@@ -444,6 +444,9 @@ impl Core {
                     .iter()
                     .filter_map(|t| Some(&self.layout.tabs.get(t)?.pull_request.as_ref()?.url))
                     .collect::<Vec<_>>());
+                let task = mine.iter().find_map(|tab| self.task_tab(tab));
+                v["task"] = json!(task.is_some());
+                v["taskRepo"] = json!(task.and_then(|t| crate::repo::github(&t.folder)));
                 v["flow"] = json!(self.flow(&mine, with_pr.map(|(_, pr, _)| pr)));
                 v["needs"] = self.needs(&mine, with_pr.map(|(tab, pr, _)| (tab, pr)));
                 v["stuckUntil"] = json!(self.stuck_until(&mine));
@@ -1095,10 +1098,7 @@ impl Core {
             }
             "account.add" => self.add_account(p),
             "account.set" => self.set_account(p),
-            "usage.refresh" => {
-                self.refresh_usage(text(p, "account")?);
-                ok
-            }
+            "usage.refresh" => ok,
             "settings.set" => {
                 if let Some(dir) = p["startDir"].as_str() {
                     self.settings.start_dir = dir.trim().into();

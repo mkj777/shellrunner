@@ -1,4 +1,4 @@
-# 2026-12-25 Subagents of subagents stand as a stair
+# [superseded 2026-12-31] 2026-12-25 Subagents of subagents stand as a stair
 
 Every level stands one step further in than the one above it, with its pull request sign. The first level under a workspace stays where it was. What a subagent starts stands right under it, with its other subagents, also when others opened something in between.
 

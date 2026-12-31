@@ -9,6 +9,7 @@ export interface Need {
 /** How busy this computer is, as the host measures it. */
 export interface Load {
   cpu: number | null;
+  gpu?: number | null;
   memory: { used: number; total: number } | null;
   /** The drive of the projects with the least space left. */
   disk: { name: string | null; free: number; total: number } | null;
@@ -18,6 +19,7 @@ export interface Load {
 
 export interface Levels {
   cpu: Level;
+  gpu: Level;
   memory: Level;
   disk: Level;
 }
@@ -36,6 +38,7 @@ export const memoryPercent = (load: Load) => load.memory && (load.memory.used / 
 export function levelsOf(load: Load): Levels {
   return {
     cpu: above(load.cpu ?? 0, 85, 95),
+    gpu: above(load.gpu ?? 0, 85, 95),
     memory: above(memoryPercent(load) ?? 0, 80, 90),
     disk: load.disk ? above(-load.disk.free / GB, -30, -10) : "ok",
   };

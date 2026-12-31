@@ -1,4 +1,4 @@
-# 2026-12-23 An expired login and the age of the limits show only when pointed at
+# [superseded 2026-12-31] 2026-12-23 An expired login and the age of the limits show only when pointed at
 
 Closed, the limits show only accounts and values. "token expired" stands no longer beside the name, only in the open limits. The line with the age of the values is gone; open, a refresh icon with the time since the last update stands there instead.
 

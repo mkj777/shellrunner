@@ -1,6 +1,8 @@
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
+use std::time::SystemTime;
 
 use super::{state_file, Core, Msg};
 use crate::accounts::Account;
@@ -15,7 +17,7 @@ const PATIENCE: Duration = Duration::from_secs(3);
 
 /// How often the limits are looked at, in ticks.
 pub(super) fn every() -> u64 {
-    ((interval() / 2.0) as u64).max(2)
+    ((interval() / 2.0) as u64).clamp(2, 50)
 }
 
 /// Why limits are fetched.
@@ -34,6 +36,7 @@ pub struct Limits {
     budgets: HashMap<String, Budget>,
     /// Accounts this computer wants to fetch once the others have said that they do not.
     claims: HashSet<String>,
+    transcripts: HashMap<PathBuf, SystemTime>,
 }
 
 impl Limits {
@@ -46,6 +49,7 @@ impl Limits {
             checked: bus::now(),
             budgets: HashMap::new(),
             claims: HashSet::new(),
+            transcripts: HashMap::new(),
         }
     }
 
@@ -108,20 +112,119 @@ impl Core {
         else {
             return false;
         };
-        let usage = self.usage.by_account.entry(id.to_string()).or_default();
-        if usage.fetched_at.is_some_and(|have| have >= at * 1000.0) {
+        let owner = account.owner.clone();
+        let reading = Fetched {
+            windows: [five_hour, seven_day, None],
+            plan: None,
+            owner,
+        };
+        self.note_reading(id, reading, at)
+    }
+
+    fn note_reading(&mut self, id: &str, reading: Fetched, at: f64) -> bool {
+        let now = bus::now();
+        if at > now || reading.windows.iter().all(Option::is_none) {
             return false;
         }
+        let usage = self.usage.by_account.entry(id.into()).or_default();
+        let at = at * 1000.0;
+        if usage.fetched_at.is_some_and(|have| have >= at) {
+            return false;
+        }
+        let [five_hour, seven_day, monthly] = reading.windows;
         renew(usage, &mut self.exhausted, id, |usage| {
-            usage.five_hour = five_hour;
-            usage.set_week(seven_day);
+            if five_hour.is_some() {
+                usage.five_hour = five_hour;
+            }
+            if seven_day.is_some() {
+                usage.set_week(seven_day);
+            }
+            if monthly.is_some() {
+                usage.monthly = monthly;
+            }
         });
-        usage.fetched_at = Some(at * 1000.0);
-        usage.error = None;
-        usage.owner = None;
+        usage.set_plan(reading.plan, at, None);
+        usage.fetched_at = Some(at);
+        usage.owner = reading.owner;
         usage.from_other = false;
+        self.usage.store();
         self.state_dirty = true;
         true
+    }
+
+    fn read_codex_limits(&mut self) {
+        let sessions: Vec<_> = self
+            .terms
+            .keys()
+            .filter_map(|tab| {
+                let agent = self.layout.tabs.get(tab)?.agent.as_ref()?;
+                if agent.kind != "codex" {
+                    return None;
+                }
+                let id = super::agents::account_of_kind(Some("codex"), agent.config_dir.as_deref());
+                let account = self.accounts.iter().find(|a| a.id == id)?;
+                Some((
+                    id,
+                    agent.transcript.clone()?,
+                    account.config_dir.join("auth.json"),
+                    account.owner.clone(),
+                ))
+            })
+            .collect();
+        self.usage.transcripts.retain(|path, _| {
+            sessions
+                .iter()
+                .any(|(_, file, _, _)| path == Path::new(file))
+        });
+        for (id, file, auth, owner) in sessions {
+            let path = PathBuf::from(file);
+            let Ok(modified) = path.metadata().and_then(|m| m.modified()) else {
+                continue;
+            };
+            if self.usage.transcripts.insert(path.clone(), modified) == Some(modified) {
+                continue;
+            }
+            let Some((windows, plan, at)) = crate::codex::transcript_limits(&path) else {
+                continue;
+            };
+            let login_changed = auth
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|m| m.duration_since(SystemTime::UNIX_EPOCH).ok())
+                .is_some_and(|m| m.as_secs_f64().floor() > at);
+            if !login_changed {
+                self.note_reading(
+                    &id,
+                    Fetched {
+                        windows,
+                        plan,
+                        owner,
+                    },
+                    at,
+                );
+            }
+        }
+    }
+
+    fn allowed_usage_request(&mut self, account: &Account, asked: Asked, now: f64) -> bool {
+        if self
+            .usage
+            .by_account
+            .get(&account.id)
+            .is_some_and(|usage| usage.loading)
+        {
+            return false;
+        }
+        let budget = self.usage.budgets.entry(account.id.clone()).or_default();
+        if account.kind == "antigravity" && asked != Asked::AfterTurn {
+            return budget.due_after(now, crate::antigravity::LIMITS_EVERY);
+        }
+        match asked {
+            Asked::ByUser => budget.on_demand(now),
+            Asked::AfterTurn => budget.after_turn(now),
+            Asked::InBackground => budget.due(now),
+        }
     }
 
     /// Asks for an account's limits if its budget allows it. In the background the computers that
@@ -130,21 +233,14 @@ impl Core {
         let Some(account) = self.accounts.iter().find(|a| a.id == id).cloned() else {
             return;
         };
-        let now = bus::now();
-        let budget = self.usage.budgets.entry(id.to_string()).or_default();
-        let allowed = match asked {
-            Asked::ByUser => budget.on_demand(now),
-            Asked::AfterTurn => budget.after_turn(now),
-            Asked::InBackground => budget.due(now),
-        };
-        if !allowed {
+        if !self.allowed_usage_request(&account, asked, bus::now()) {
             return;
         }
-        if asked == Asked::InBackground {
+        if asked != Asked::ByUser {
             if let Some(owner) = &account.owner {
                 let links = self.links_sharing(owner);
                 if !links.is_empty() {
-                    return self.claim(id, owner, links);
+                    return self.claim(id, owner, links, asked);
                 }
             }
         }
@@ -153,8 +249,9 @@ impl Core {
 
     fn fetch_now(&mut self, account: Account) {
         let id = account.id.clone();
+        let started = bus::now();
         let budget = self.usage.budgets.entry(id.clone()).or_default();
-        budget.used(bus::now());
+        budget.used(started);
         self.usage.by_account.entry(id).or_default().loading = true;
         self.state_dirty = true;
         let tx = self.tx.clone();
@@ -190,13 +287,15 @@ impl Core {
                 )
             };
             let id = account.id;
-            let _ = tx.send(Msg::Run(Box::new(move |core| core.fetched(&id, result))));
+            let _ = tx.send(Msg::Run(Box::new(move |core| {
+                core.fetched(&id, account.owner, started, result)
+            })));
         });
     }
 
     /// Tells the computers that share a login that this one is about to fetch its limits, and does
     /// so unless one of them is at it or has newer ones.
-    fn claim(&mut self, id: &str, owner: &str, links: Vec<(String, Handle)>) {
+    fn claim(&mut self, id: &str, owner: &str, links: Vec<(String, Handle)>, asked: Asked) {
         if !self.usage.claims.insert(id.to_string()) {
             return;
         }
@@ -205,12 +304,13 @@ impl Core {
         let id = id.to_string();
         self.ask_for_limits(links, message, move |core, busy| {
             let still = core.usage.claims.remove(&id);
-            let budget = core.usage.budgets.entry(id.clone()).or_default();
-            if !still || busy || !budget.due(bus::now()) {
+            if !still || busy {
                 return;
             }
             if let Some(account) = core.accounts.iter().find(|a| a.id == id).cloned() {
-                core.fetch_now(account);
+                if core.allowed_usage_request(&account, asked, bus::now()) {
+                    core.fetch_now(account);
+                }
             }
         });
     }
@@ -353,24 +453,48 @@ impl Core {
         }
     }
 
-    fn fetched(&mut self, id: &str, result: Result<Fetched, String>) {
+    fn fetched(
+        &mut self,
+        id: &str,
+        expected_owner: Option<String>,
+        started: f64,
+        result: Result<Fetched, String>,
+    ) {
+        if !self
+            .usage
+            .budgets
+            .get(id)
+            .is_some_and(|budget| budget.requested_at(started))
+        {
+            return;
+        }
         let now = bus::now();
         let usage = self.usage.by_account.entry(id.to_string()).or_default();
         usage.loading = false;
-        let mut owner = None;
+        self.state_dirty = true;
+        if !self
+            .accounts
+            .iter()
+            .any(|a| a.id == id && a.owner == expected_owner)
+        {
+            return;
+        }
         match result {
             Ok(fetched) => {
-                let [five_hour, seven_day, monthly] = fetched.windows;
-                renew(usage, &mut self.exhausted, id, |usage| {
-                    (usage.five_hour, usage.monthly) = (five_hour, monthly);
-                    usage.set_week(seven_day);
-                });
-                usage.set_plan(fetched.plan, now * 1000.0, None);
-                usage.fetched_at = Some(now * 1000.0);
-                usage.error = None;
-                usage.owner = fetched.owner.clone();
-                owner = fetched.owner;
-                usage.from_other = false;
+                let owner = fetched.owner.clone();
+                let plan_only = fetched.windows.iter().all(Option::is_none);
+                let newer = usage.fetched_at.is_some_and(|at| at > started * 1000.0);
+                if !newer {
+                    usage.error = None;
+                    if plan_only {
+                        usage.set_plan(fetched.plan, started * 1000.0, None);
+                    } else {
+                        self.note_reading(id, fetched, started);
+                    }
+                }
+                if let Some(owner) = owner {
+                    self.sync_limits(self.links_sharing(&owner));
+                }
             }
             Err(e) => {
                 if e == "Too many requests" {
@@ -383,14 +507,13 @@ impl Core {
                 let recent = usage
                     .fetched_at
                     .is_some_and(|at| now * 1000.0 - at < 2000.0 * interval());
-                usage.error = (!usage.from_other || !recent).then_some(e);
+                if !usage.from_other || !recent || e.starts_with("Token expired") {
+                    usage.error = Some(e);
+                }
             }
         }
         self.usage.store();
         self.state_dirty = true;
-        if let Some(owner) = owner {
-            self.sync_limits(self.links_sharing(&owner));
-        }
     }
 
     /// Shows a limit that has just reset and asks for its new values.
@@ -409,55 +532,47 @@ impl Core {
         }
     }
 
-    /// Whether Antigravity's limits are looked at in the background: once, then only while it is
-    /// used or may take over.
-    fn wants_antigravity(&self) -> bool {
-        let id = crate::antigravity::ID;
-        let runs = |tab: &crate::model::Tab| {
-            let agent = tab.agent.as_ref();
-            agent.is_some_and(|a| a.kind == "antigravity")
-        };
-        !self.usage.by_account.contains_key(id)
-            || self.settings.takes_over(id)
-            || self.layout.tabs.values().any(runs)
-    }
-
-    /// Reads statusline files and fetches what is due. Just started, it lets the other computers
-    /// say first what they know.
     pub(super) fn refresh_limits(&mut self) {
+        self.read_codex_limits();
         let linking = self.ticks < LINKING && !self.peers.is_empty();
-        let ids: Vec<(String, bool)> = self
+        let ids: Vec<_> = self
             .accounts
             .iter()
-            .map(|a| (a.id.clone(), a.owner.is_some()))
+            .map(|a| (a.id.clone(), a.kind, a.owner.is_some()))
+            .collect();
+        let active_claude: HashSet<_> = self
+            .terms
+            .iter()
+            .filter_map(|(tab, term)| {
+                let agent = self.layout.tabs.get(tab)?.agent.as_ref()?;
+                (agent.kind == "claude" && term.works())
+                    .then(|| super::agents::account_of(agent.config_dir.as_deref()))
+            })
             .collect();
         let unclear = self
             .terms
             .values()
             .filter_map(|t| t.reports.unclear_since())
             .reduce(f64::max);
-        for (id, shared) in ids {
+        for (id, kind, shared) in ids {
             self.read_statusline(&id);
-            let antigravity = id == crate::antigravity::ID;
-            if antigravity {
-                if !self.wants_antigravity() {
-                    continue;
-                }
-                let budget = self.usage.budgets.get(&id);
-                let asked = |since| budget.is_some_and(|b| b.used_since(since));
-                // Asks again if the request after an unclear error was refused.
-                if unclear.is_some_and(|ended| !asked(ended)) {
-                    self.fetch(&id, Asked::AfterTurn);
-                    continue;
-                }
-                // A failed request counts too, as each one starts the CLI.
-                if asked(bus::now() - crate::antigravity::LIMITS_EVERY) {
-                    continue;
-                }
+            if kind == "antigravity"
+                && unclear.is_some_and(|ended| {
+                    !self
+                        .usage
+                        .budgets
+                        .get(&id)
+                        .is_some_and(|budget| budget.used_since(ended))
+                })
+            {
+                self.fetch(&id, Asked::AfterTurn);
+                continue;
             }
-            let age = match antigravity {
-                true => crate::antigravity::LIMITS_EVERY,
-                false => 0.8 * interval(),
+            let active = kind == "claude" && active_claude.contains(&id);
+            let age = match kind {
+                "antigravity" => crate::antigravity::LIMITS_EVERY,
+                _ if active => 60.0,
+                _ => 0.8 * interval(),
             };
             let fresh = self
                 .usage
@@ -465,8 +580,15 @@ impl Core {
                 .get(&id)
                 .and_then(|u| u.fetched_at)
                 .is_some_and(|at| bus::now() * 1000.0 - at < 1000.0 * age);
-            if !fresh && !(shared && linking) {
-                self.fetch(&id, Asked::InBackground);
+            if !(fresh || shared && linking) {
+                self.fetch(
+                    &id,
+                    if active {
+                        Asked::AfterTurn
+                    } else {
+                        Asked::InBackground
+                    },
+                );
             }
         }
     }

@@ -3,16 +3,16 @@ import { test } from "node:test";
 import { hungriest, levelsOf, settle, size, usedOf } from "../src/domain/load.ts";
 
 const GB = 1024 ** 3;
-const load = (cpu, used, free) => ({ cpu, memory: { used: used * GB, total: 100 * GB }, disk: { name: "C:", free: free * GB, total: 1000 * GB } });
+const load = (cpu, used, free) => ({ cpu, gpu: cpu, memory: { used: used * GB, total: 100 * GB }, disk: { name: "C:", free: free * GB, total: 1000 * GB } });
 
 test("values stand out only once they get tight", () => {
-  assert.deepEqual(levelsOf(load(84, 79, 31)), { cpu: "ok", memory: "ok", disk: "ok" });
-  assert.deepEqual(levelsOf(load(85, 80, 30)), { cpu: "warn", memory: "warn", disk: "warn" });
-  assert.deepEqual(levelsOf(load(95, 90, 10)), { cpu: "danger", memory: "danger", disk: "danger" });
+  assert.deepEqual(levelsOf(load(84, 79, 31)), { cpu: "ok", gpu: "ok", memory: "ok", disk: "ok" });
+  assert.deepEqual(levelsOf(load(85, 80, 30)), { cpu: "warn", gpu: "warn", memory: "warn", disk: "warn" });
+  assert.deepEqual(levelsOf(load(95, 90, 10)), { cpu: "danger", gpu: "danger", memory: "danger", disk: "danger" });
 });
 
 test("a value that is missing never stands out", () => {
-  assert.deepEqual(levelsOf({ cpu: null, memory: null, disk: null }), { cpu: "ok", memory: "ok", disk: "ok" });
+  assert.deepEqual(levelsOf({ cpu: null, memory: null, disk: null }), { cpu: "ok", gpu: "ok", memory: "ok", disk: "ok" });
 });
 
 test("a short peak or dip changes no color, ten seconds in a row do", () => {

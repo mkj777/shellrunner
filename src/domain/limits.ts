@@ -50,3 +50,9 @@ export function hitAt(at: number): { day: string; time: string } {
     time: d.toLocaleString("en-GB", { hour: "2-digit", minute: "2-digit" }),
   };
 }
+
+export function limitPercent(utilization?: number | null, resetsAt?: string | null, now = Date.now()): number | null {
+  if (utilization == null || !Number.isFinite(utilization)) return null;
+  if (resetsAt && Date.parse(resetsAt) <= now) return 0;
+  return Math.round(Math.min(100, Math.max(0, utilization)));
+}

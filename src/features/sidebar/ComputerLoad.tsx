@@ -12,7 +12,7 @@ const EVERY = 2000;
 /** The first share of the CPU needs a second look. */
 const SOON = 1000;
 const COLOR: Record<Level, string> = { ok: "", warn: "text-warn", danger: "font-bold text-danger" };
-const CALM: Levels = { cpu: "ok", memory: "ok", disk: "ok" };
+const CALM: Levels = { cpu: "ok", gpu: "ok", memory: "ok", disk: "ok" };
 
 const percent = (value: number | null) => (value === null ? "–" : `${Math.round(value)}%`);
 
@@ -41,7 +41,7 @@ function useLoad(details: boolean) {
           if (load) {
             looks.current = recent([...looks.current, { at: performance.now(), levels: levelsOf(load) }]);
             const of = (key: keyof Levels) => looks.current.map((l) => ({ at: l.at, level: l.levels[key] }));
-            setState(({ levels }) => ({ load, levels: { cpu: settle(levels.cpu, of("cpu")), memory: settle(levels.memory, of("memory")), disk: of("disk").at(-1)!.level } }));
+            setState(({ levels }) => ({ load, levels: { cpu: settle(levels.cpu, of("cpu")), gpu: settle(levels.gpu, of("gpu")), memory: settle(levels.memory, of("memory")), disk: of("disk").at(-1)!.level } }));
             if (!hurried && (load.cpu === null || (load.terminals && load.terminals.cpu === null))) {
               next = SOON;
               hurried = true;
@@ -86,6 +86,7 @@ function Details({ load, levels }: { load: Load; levels: Levels }) {
       <span className="text-right label-mono">CPU</span>
       <span className="text-right label-mono">Memory</span>
       <Row name="Computer" need={{ cpu: load.cpu, memory: memory?.used ?? null }} memory={memory ? usedOf(memory.used, memory.total) : undefined} levels={levels} />
+      {load.gpu != null && <div className="col-span-3 flex justify-between"><span>GPU</span><span className={cn("font-mono text-xs", COLOR[levels.gpu])}>{percent(load.gpu)}</span></div>}
       {terminals && <Row name="Terminals" need={terminals} />}
       {hungriest(named, memory?.total).map((w) => (
         <Row key={w.id} name={w.name} need={w} className="text-ink-muted" />
@@ -104,9 +105,9 @@ function Details({ load, levels }: { load: Load; levels: Levels }) {
 
 function Value({ label, value, level }: { label: string; value: string; level: Level }) {
   return (
-    <span data-level={level} className={cn("flex w-[calc(7ch+4px)] justify-between gap-1 @min-[116px]:w-auto", COLOR[level])}>
+    <span data-level={level} className={cn("flex justify-between gap-0.5", COLOR[level])}>
       <span>{label}</span>
-      <span className="min-w-[3ch] text-right">{value}</span>
+      <span className="text-right">{value}</span>
     </span>
   );
 }
@@ -115,7 +116,7 @@ function Value({ label, value, level }: { label: string; value: string; level: L
 export function ComputerLoad() {
   const [open, setOpen] = useState(false);
   const { load, levels } = useLoad(open);
-  const shown = !!load && (load.cpu !== null || !!load.memory || !!load.disk);
+  const shown = !!load && (load.cpu !== null || load.gpu != null || !!load.memory || !!load.disk);
   useEffect(() => {
     if (!shown) setOpen(false);
   }, [shown]);
@@ -123,9 +124,10 @@ export function ComputerLoad() {
   const memory = memoryPercent(load);
   return (
     <Tip side="top" label={<Details load={load} levels={levels} />} onOpenChange={setOpen} onPlace={setOccluder}>
-      <div data-load tabIndex={0} role="group" aria-label="Load of this computer" className="flex h-control flex-col justify-center rounded-sm font-mono text-micro leading-[13px] whitespace-nowrap text-ink-muted hover:text-ink-secondary focus-ring @min-[116px]:flex-row @min-[116px]:items-center @min-[116px]:gap-3">
+      <div data-load tabIndex={0} role="group" aria-label="Load of this computer" className="flex w-full flex-wrap items-center justify-end gap-x-2 gap-y-0 rounded-sm font-mono text-micro leading-[12px] whitespace-nowrap text-ink-muted hover:text-ink-secondary focus-ring">
         <Value label="CPU" value={percent(load.cpu)} level={levels.cpu} />
         {memory !== null && <Value label="MEM" value={percent(memory)} level={levels.memory} />}
+        {load.gpu != null && <Value label="GPU" value={percent(load.gpu)} level={levels.gpu} />}
       </div>
     </Tip>
   );

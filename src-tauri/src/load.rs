@@ -53,6 +53,8 @@ struct Terminals {
 #[derive(Serialize)]
 pub struct Load {
     cpu: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gpu: Option<f64>,
     memory: Option<Memory>,
     disk: Option<Disk>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -215,6 +217,7 @@ pub fn measure(folders: &[String], of: Option<&Vec<(Option<String>, u32)>>) -> L
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     Load {
         cpu: cpu(&mut last),
+        gpu: crate::gpu::percent(),
         memory: system::memory(),
         disk,
         terminals: of.map(|of| terminals(&mut last, of)),

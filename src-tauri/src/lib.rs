@@ -15,6 +15,7 @@ mod cpu;
 mod ending;
 #[cfg(windows)]
 mod firewall;
+mod gpu;
 mod guide;
 mod held;
 mod hidden;

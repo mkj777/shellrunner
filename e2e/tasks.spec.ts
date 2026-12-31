@@ -54,24 +54,24 @@ test("the first start ends with one welcome screen that says what to say to Clau
   await expect(dialog()).toHaveCount(0);
 });
 
-test("agents stand under the session that started them, those of the desktop app on their own, and there is no task list", async () => {
-  await expect(page().locator("[data-task-list]")).toHaveCount(0);
-  await expect(page().getByRole("group", { name: "Started by Agent lead" }).locator("[data-ws]")).toHaveText([/Agent one/, /Agent deep/, /Agent three/]);
-  await expect(page().getByRole("group", { name: "Started by Agent one" }).locator("[data-ws]")).toHaveText([/Agent deep/]);
-  await expect(page().locator("[data-ws-list]")).not.toContainText("Desktop Session");
-  await expect(row("two")).toHaveAttribute("data-level", "1");
-  await expect(page().locator('[data-section="For you"] [data-ws]')).toHaveText([/Agent two/]);
-  await expect(row("two").locator("[data-waiting]")).toBeVisible();
+test("tasks stay in their repository and branchless subagents stay with their starter", async () => {
+  const personal = page().locator('[data-repository="workspaces"]');
+  await expect(personal.locator("[data-ws-name]")).toHaveText(["Agent lead", "Agent one", "Agent deep", "Agent three", "Agent solo"]);
+  const tasks = page().locator('[data-repository="no-repository"]');
+  await expect(tasks.locator("[data-ws-name]")).toHaveText(["Agent two"]);
+  await expect(row("two").getByRole("button", { name: "Answer" })).toBeVisible();
+  const fold = tasks.getByRole("button", { name: "No repository" });
+  await fold.click();
+  await expect(tasks.locator("[data-group-attention]")).toHaveText("1");
+  await fold.click();
 });
 
-test("a workspace is one line, with its pull request before the name and its repository on hover", async () => {
+test("a workspace is one line, with its pull request after the name and its repository on hover", async () => {
   const sign = row("solo").getByRole("button", { name: "Pull request #10, draft" });
-  await expect(sign).toHaveText("0010");
+  await expect(sign).toHaveText("10");
   const [at, name, line] = (await Promise.all([sign, row("solo").locator("[data-ws-name]"), row("solo")].map((l) => l.boundingBox()))).map((b) => b!);
   expect(line.height).toBeLessThanOrEqual(30);
-  expect(at.x + at.width).toBeLessThanOrEqual(name.x);
-  expect(at.x).toBe((await row("one").locator("[data-pull-request]").boundingBox())!.x);
-  await expect(row("solo")).not.toContainText("No repository");
+  expect(at.x).toBeGreaterThanOrEqual(name.x + name.width);
   await row("solo").hover();
   await expect(page().locator(".layer-tooltip")).toContainText("No repository");
   await row("lead").click();
@@ -81,11 +81,9 @@ test("a workspace is one line, with its pull request before the name and its rep
 
 test("an agent's row shows its pull request and opens it without going to the workspace", async () => {
   const ready = row("one").getByRole("button", { name: "Pull request #7, ready for review" });
-  await expect(ready).toHaveText("0007");
-  await expect(row("two").getByRole("button", { name: "Pull request #8, draft" })).toHaveText("0008");
+  await expect(ready).toHaveText("7");
+  await expect(row("two").getByRole("button", { name: "Pull request #8, draft" })).toHaveText("8");
   await expect(row("lead").locator("[data-pull-request]")).toHaveCount(0);
-  const [sign, name] = await Promise.all(["[data-pull-request]", "[data-ws-name]"].map((part) => row("one").locator(part).boundingBox()));
-  expect(sign!.x + sign!.width).toBeLessThanOrEqual(name!.x);
   await row("lead").click();
   for (const open of [() => ready.click(), () => ready.press("Enter")]) {
     const asked = page().waitForResponse((r) => r.url().includes("opener") && r.request().method() === "POST");
@@ -95,17 +93,12 @@ test("an agent's row shows its pull request and opens it without going to the wo
   }
 });
 
-test("an agent without a pull request has a sign in its place, and its name stands where the others do", async () => {
-  await expect(row("three").getByRole("img", { name: "No pull request" })).toBeVisible();
+test("deep subagents keep the same shallow indent and their names line up", async () => {
   await expect(row("three").locator("[data-pull-request]")).toHaveCount(0);
-  await expect(page().locator("[data-no-pull-request]")).toHaveCount(1);
   const left = async (id: string) => (await row(id).locator("[data-ws-name]").boundingBox())!.x;
   expect(await left("three")).toBe(await left("one"));
-});
-
-test("what a subagent started stands further in, with its pull request", async () => {
-  const left = async (id: string, part: string) => (await row(id).locator(part).boundingBox())!.x;
-  for (const part of ["[data-pull-request]", "[data-ws-name]"]) expect(await left("deep", part)).toBeGreaterThan(await left("one", part));
+  expect(await left("deep")).toBe(await left("one"));
+  expect(await left("deep")).toBeGreaterThan(await left("lead"));
 });
 
 test("the line of a computer says which system it runs", async () => {
@@ -120,7 +113,7 @@ test("an agent of the desktop app is renamed, pinned and closed like any workspa
   await expect(row("two").locator("[data-ws-name]")).toHaveText("Colour of the button");
   await app.call("workspace.pin", { workspace: "two", pinned: true });
   await expect(row("two")).toHaveAttribute("data-pinned", "true");
-  await expect(page().locator("[data-ws]").first()).toHaveAttribute("data-ws", "two");
+  await expect(page().locator('[data-repository="no-repository"] [data-ws]').first()).toHaveAttribute("data-ws", "two");
   await app.call("workspace.pin", { workspace: "two", pinned: false });
   await app.call("workspace.close", { workspace: "two", force: true });
   await expect(row("two")).toHaveCount(0);

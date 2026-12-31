@@ -1,8 +1,7 @@
 import { ChevronDown, Gauge, RefreshCw } from "lucide";
 import { useEffect, useState } from "react";
-import { request } from "../../app/commands";
 import { openDialog, useApp } from "../../app/store";
-import { hitAt, level, resetIn, since } from "../../domain/limits";
+import { hitAt, level, limitPercent, resetIn, since } from "../../domain/limits";
 import type { Account, Cli, CliKind, Usage, UsageWindow } from "../../domain/types";
 import { Button } from "../../ui/Button";
 import { NAMES, ProviderIcon } from "../../ui/brand/ProviderIcon";
@@ -16,14 +15,14 @@ const SHUT = "invisible grid-rows-[0fr] group-hover:visible group-hover:grid-row
 const OPEN_ONLY = "hidden group-hover:inline group-has-[:focus-visible]:inline";
 const CLOSED_ONLY = "group-hover:hidden group-has-[:focus-visible]:hidden";
 /** One limit of the closed line, wide enough for "100%". */
-const COLUMN = "min-w-[4ch]";
+const COLUMN = "w-[4ch] shrink-0 text-right";
 const COLORED: CliKind[] = ["codex", "antigravity"];
 // Heights of the closed limits, which the list below keeps free.
-const [HEADER, ROW, OVERLAP] = [36, 28, 8];
+const [HEADER, ROW, PAD] = [24, 19, 5];
 
 const expired = (usage?: Usage) => !!usage?.error?.startsWith("Token expired");
 
-const percent = (window?: UsageWindow | null) => (window?.utilization == null ? null : Math.round(window.utilization));
+const percent = (window?: UsageWindow | null) => limitPercent(window?.utilization, window?.resetsAt);
 
 /** The limits an account has, by name. */
 function limitsOf(usage?: Usage): [string, UsageWindow | null | undefined][] {
@@ -42,14 +41,14 @@ function idle(usage: Usage | undefined, pct: number | null): string {
 function Limit({ label, window, usage }: { label: string; window: UsageWindow | null | undefined; usage?: Usage }) {
   const pct = percent(window);
   const state = level(pct ?? 0);
-  const reset = pct === null ? "" : resetIn(window!.resetsAt);
+  const reset = pct === null ? "" : resetIn(window?.resetsAt ?? null);
   return (
     <div className="flex items-center gap-2 font-mono text-micro whitespace-nowrap">
       <span className="w-[3ch] shrink-0 text-ink-muted">{label}</span>
       <div className="min-w-0 flex-1">
         <Runway label={`${label} limit`} value={pct ?? 0} level={state} />
       </div>
-      <span className={cn("w-[4ch] shrink-0 text-right", pct === null ? "text-ink-muted" : TEXT[state])}>{pct === null ? "–" : `${pct}%`}</span>
+      <span className={cn(COLUMN, pct === null ? "text-ink-faint" : TEXT[state])}>{pct ?? 0}%</span>
       <span data-reset className="w-[7ch] shrink-0 text-right text-ink-muted @min-[240px]:w-[10ch]">
         {reset && reset !== "soon" && <span className="hidden @min-[240px]:inline">in </span>}
         {reset || idle(usage, pct)}
@@ -58,17 +57,14 @@ function Limit({ label, window, usage }: { label: string; window: UsageWindow | 
   );
 }
 
-/** The limits of the closed line, each in its column under "5h" and "7d"; a monthly limit alone names itself. An expired login has dashes, never its old values. */
 function Columns({ usage }: { usage?: Usage }) {
   const limits = limitsOf(usage);
-  if (!expired(usage) && limits.every(([, window]) => percent(window) === null)) return <span className={cn("text-ink-muted", CLOSED_ONLY)}>{idle(usage, null)}</span>;
-  const columns = limits.length > 1 ? limits.slice(0, 2) : limits;
-  return columns.map(([label, window]) => {
-    const pct = expired(usage) ? null : percent(window);
+  return limits.slice(0, 2).map(([label, window]) => {
+    const pct = percent(window);
     return (
-      <span key={label} data-closed-limit={label} className={cn("text-right", COLUMN, CLOSED_ONLY)}>
-        <span className={columns.length > 1 ? "sr-only" : "text-ink-muted"}>{label} </span>
-        <span className={pct === null ? "text-ink-muted" : TEXT[level(pct)]}>{pct === null ? "–" : `${pct}%`}</span>
+      <span key={label} data-closed-limit={label} className={cn("flex items-baseline justify-end gap-1", limits.length > 1 && COLUMN, CLOSED_ONLY)}>
+        <span className={limits.length > 1 ? "sr-only" : "text-ink-muted"}>{label}</span>
+        <span title={pct === null ? "No reading yet" : undefined} className={pct === null || !!usage?.error ? "text-ink-faint" : TEXT[level(pct)]}>{pct ?? 0}%</span>
       </span>
     );
   });
@@ -103,40 +99,38 @@ function AccountRow({ account, usage }: { account: Account; usage?: Usage }) {
   const plan = usage?.plan ?? account.subscription;
   const hit = !expired(usage) && account.forecast?.at;
   return (
-    <Tip label={expired(usage) ? "Token expired" : "Click to refresh"} side="right">
-      <button type="button" data-account={account.id} className={cn("@container block w-full px-3 text-left hover:bg-hover focus-ring", usage?.loading && "opacity-70")} onClick={() => request("usage.refresh", { account: account.id })}>
-        <div className="flex h-[28px] items-center gap-1.5 text-sm">
-          <ProviderIcon provider={account.kind} />
-          <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-            <span className="truncate">{account.name}</span>
-            {plan && (
-              <span data-plan className="hidden shrink-0 text-xs text-ink-faint capitalize @min-[240px]:group-hover:inline @min-[240px]:group-has-[:focus-visible]:inline">
-                {plan}
-              </span>
+    <div data-account={account.id} className={cn("@container w-full px-3", usage?.loading && "opacity-70")}>
+      <div className="flex h-[19px] items-center gap-1.5 text-xs">
+        <ProviderIcon provider={account.kind} size={11} plain className="shrink-0 text-ink-faint" />
+        <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+          <span className="truncate">{account.name}</span>
+          {plan && (
+            <span data-plan className="hidden shrink-0 text-xs text-ink-faint capitalize @min-[240px]:group-hover:inline @min-[240px]:group-has-[:focus-visible]:inline">
+              {plan}
+            </span>
+          )}
+        </span>
+        <span className="flex shrink-0 gap-3 font-mono text-micro whitespace-nowrap">
+          {hit && <Hit at={hit} />}
+          <Columns usage={usage} />
+          {usage?.fetchedAt && <Age at={usage.fetchedAt} />}
+        </span>
+      </div>
+      <div className={cn("grid transition-[grid-template-rows,visibility] duration-200 motion-reduce:transition-none", SHUT)}>
+        <div className="min-h-0 overflow-hidden">
+          <div data-detail className="flex flex-col gap-1 pb-2">
+            {limitsOf(usage).map(([label, window]) => (
+              <Limit key={label} label={label} window={window} usage={usage} />
+            ))}
+            {usage?.error && (
+              <div data-problem className={cn("text-xs [overflow-wrap:anywhere]", expired(usage) ? "text-warn" : "text-ink-faint")}>
+                {usage.error}
+              </div>
             )}
-          </span>
-          <span className="flex shrink-0 gap-3 font-mono text-micro whitespace-nowrap">
-            {hit && <Hit at={hit} />}
-            <Columns usage={usage} />
-            {usage?.fetchedAt && <Age at={usage.fetchedAt} />}
-          </span>
-        </div>
-        <div className={cn("grid transition-[grid-template-rows,visibility] duration-200 motion-reduce:transition-none", SHUT)}>
-          <div className="min-h-0 overflow-hidden">
-            <div data-detail className="flex flex-col gap-1 pb-2">
-              {limitsOf(usage).map(([label, window]) => (
-                <Limit key={label} label={label} window={window} usage={usage} />
-              ))}
-              {usage?.error && (
-                <div data-problem className={cn("truncate text-xs", expired(usage) ? "text-warn" : "text-ink-faint")}>
-                  {expired(usage) ? "token expired" : usage.error}
-                </div>
-              )}
-            </div>
           </div>
         </div>
-      </button>
-    </Tip>
+      </div>
+    </div>
   );
 }
 
@@ -177,7 +171,7 @@ export function AccountLimits() {
   const shown = host.accounts.filter((a) => !a.hidden);
   if (!shown.length)
     return (
-      <section className="flex flex-col items-start gap-1.5 border-b border-line-strong bg-canvas px-3 py-3">
+      <section className="flex flex-col items-start gap-1.5 border-t border-line bg-chrome px-3 py-3">
         <div className="font-semibold">No account yet</div>
         <div className="mb-1 text-sm text-ink-muted">Add one and log in to see its limits here.</div>
         <Button variant="primary" size="sm" onClick={() => openDialog({ kind: "account" })}>
@@ -186,12 +180,12 @@ export function AccountLimits() {
       </section>
     );
   return (
-    <div className="relative shrink-0" style={{ height: HEADER + shown.length * ROW - OVERLAP + 1 }}>
-      <section data-limits className="group absolute inset-x-0 top-0 layer-notice max-h-[80vh] overflow-y-auto scroll-thin border-b border-line-strong bg-canvas">
-        <div tabIndex={0} className="flex h-titlebar items-center gap-2 px-3 focus-ring">
-          <Icon node={Gauge} size={13} className="shrink-0 text-ink-muted" />
+    <div className="relative shrink-0" style={{ height: HEADER + shown.length * ROW + PAD }}>
+      <section data-limits className="group absolute inset-x-0 bottom-0 layer-notice max-h-[min(70vh,540px)] overflow-y-auto scroll-thin border-t border-line bg-chrome pb-1">
+        <div tabIndex={0} className="flex h-[24px] items-center gap-1.5 px-3 focus-ring">
+          <Icon node={Gauge} size={12} className="shrink-0 text-ink-muted" />
           <span className="label-mono">Limits</span>
-          <Icon node={ChevronDown} size={12} className="shrink-0 text-ink-muted group-hover:rotate-180" />
+          <Icon node={ChevronDown} size={12} className="shrink-0 text-ink-muted rotate-180 group-hover:rotate-0 group-has-[:focus-visible]:rotate-0" />
           <span aria-hidden className={cn("ml-auto flex gap-3 font-mono text-micro text-ink-muted", CLOSED_ONLY)}>
             {["5h", "7d"].map((label) => (
               <span key={label} className={cn("text-right", COLUMN)}>
@@ -200,7 +194,7 @@ export function AccountLimits() {
             ))}
           </span>
         </div>
-        <div className="-mt-[8px]">
+        <div>
           {shown.map((a) => (
             <AccountRow key={a.id} account={a} usage={host.usage[a.id]} />
           ))}

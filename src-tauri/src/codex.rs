@@ -1,3 +1,4 @@
+use crate::limits::Window;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -490,10 +491,64 @@ pub fn last_turn(path: &Path) -> Option<Turn> {
     from_end(path, turn_in)
 }
 
-/// What `find` makes of a session file, given more of its end until it finds something.
-pub fn from_end(path: &Path, find: impl Fn(&str) -> Option<Turn>) -> Option<Turn> {
+pub fn transcript_limits(path: &Path) -> Option<([Option<Window>; 3], Option<String>, f64)> {
+    read_end(path, 256 * 1024, limits_in)
+}
+
+fn limits_in(lines: &str) -> Option<([Option<Window>; 3], Option<String>, f64)> {
+    let mut newest = None;
+    for line in lines
+        .lines()
+        .rev()
+        .filter(|line| line.contains("\"rate_limits\""))
+    {
+        let Ok(record) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let payload = &record["payload"];
+        let limits = &payload["rate_limits"];
+        if record["type"] != "event_msg"
+            || payload["type"] != "token_count"
+            || !(limits["limit_id"].is_null() || limits["limit_id"] == "codex")
+        {
+            continue;
+        }
+        let Some(at) = record["timestamp"]
+            .as_str()
+            .and_then(crate::limits::unix_time)
+        else {
+            continue;
+        };
+        let mut windows = [None, None, None];
+        for window in [&limits["primary"], &limits["secondary"]] {
+            let slot = match window["window_minutes"].as_u64() {
+                Some(300) => 0,
+                Some(10080) => 1,
+                Some(43200) => 2,
+                _ => continue,
+            };
+            let Some(used) = window["used_percent"]
+                .as_f64()
+                .filter(|p| (0.0..=100.0).contains(p))
+            else {
+                continue;
+            };
+            windows[slot] = Some(Window {
+                utilization: Some(used),
+                resets_at: window["resets_at"].as_i64().filter(|t| *t > 0).map(iso),
+            });
+        }
+        if windows.iter().any(Option::is_some)
+            && newest.as_ref().is_none_or(|(_, _, last)| at > *last)
+        {
+            newest = Some((windows, limits["plan_type"].as_str().map(str::to_owned), at));
+        }
+    }
+    newest
+}
+
+fn read_end<T>(path: &Path, most: u64, find: impl Fn(&str) -> Option<T>) -> Option<T> {
     use std::io::{Read, Seek, SeekFrom};
-    const MOST: u64 = 64 * 1024 * 1024;
     let mut file = std::fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
     let mut want = 256 * 1024;
@@ -501,12 +556,17 @@ pub fn from_end(path: &Path, find: impl Fn(&str) -> Option<Turn>) -> Option<Turn
         file.seek(SeekFrom::Start(len.saturating_sub(want))).ok()?;
         let mut buf = Vec::new();
         file.by_ref().take(want).read_to_end(&mut buf).ok()?;
-        let turn = find(&String::from_utf8_lossy(&buf));
-        if turn.is_some() || want >= len.min(MOST) {
-            return turn;
+        let result = find(&String::from_utf8_lossy(&buf));
+        if result.is_some() || want >= len.min(most) {
+            return result;
         }
         want *= 4;
     }
+}
+
+/// What `find` makes of a session file, given more of its end until it finds something.
+pub fn from_end(path: &Path, find: impl Fn(&str) -> Option<Turn>) -> Option<Turn> {
+    read_end(path, 64 * 1024 * 1024, find)
 }
 
 /// A session a turn was found in.
@@ -733,6 +793,39 @@ mod tests {
         assert_eq!(five, Some((12.0, Some("2025-12-07T00:00:00Z".into()))));
         assert_eq!(week, Some((40.0, Some(iso(1060)))));
         assert_eq!(parse_usage(&json!({}), 0).windows, [None, None, None]);
+    }
+
+    #[test]
+    fn transcript_limits_use_the_newest_main_quota_with_a_known_window() {
+        let event = |time: &str, limits: Value| {
+            json!({"timestamp": time, "type": "event_msg", "payload": {"type": "token_count", "rate_limits": limits}}).to_string()
+        };
+        let latest = "2026-12-31T12:00:02Z";
+        let lines = [
+            event(
+                latest,
+                json!({"limit_id": "codex", "plan_type": "plus", "secondary": {"window_minutes": 10080, "used_percent": 42.0, "resets_at": 1_798_900_000}}),
+            ),
+            event(
+                "2026-12-31T12:00:01Z",
+                json!({"limit_id": "codex", "primary": {"window_minutes": 300, "used_percent": 15}}),
+            ),
+            event(
+                "2026-12-31T12:00:03Z",
+                json!({"limit_id": "premium", "primary": {"window_minutes": 300, "used_percent": 99}}),
+            ),
+            event(
+                "2026-12-31T12:00:04Z",
+                json!({"limit_id": "codex", "primary": {"window_minutes": 300}, "secondary": null}),
+            ),
+            "{".into(),
+        ];
+        let ([five, week, month], plan, at) = limits_in(&lines.join("\n")).unwrap();
+        assert_eq!(crate::limits::unix_time(latest), Some(at));
+        assert_eq!(plan.as_deref(), Some("plus"));
+        assert!(five.is_none() && month.is_none());
+        assert_eq!(week.unwrap().utilization, Some(42.0));
+        assert!(limits_in(&lines[2..].join("\n")).is_none());
     }
 
     #[test]

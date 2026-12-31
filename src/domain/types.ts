@@ -177,6 +177,8 @@ export interface Workspace {
   pullRequestUrls?: string[];
   /** Whether what it builds waits for the user's look or goes on to the merge without it; missing where it builds nothing. */
   flow?: "review" | "auto" | null;
+  task?: boolean;
+  taskRepo?: string | null;
   needs?: Need | null;
   /** Until when its agent stands still because its account is full. */
   stuckUntil?: number | null;

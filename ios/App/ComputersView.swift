@@ -18,10 +18,7 @@ struct ComputersView: View {
     var body: some View {
         List {
             if !accounts.isEmpty {
-                LimitsBand(lines: accounts) { line in
-                    run { try await phone.refreshLimits(line.computer, line.account.id) }
-                }
-                .rowStyle()
+                LimitsBand(lines: accounts).rowStyle()
             }
             if let hint = phone.unreachableHint {
                 Notice(text: hint).rowStyle()
