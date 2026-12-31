@@ -1,3 +1,4 @@
+import { DeviceChoice } from "./features/workspaces/DeviceChoice";
 import { useEffect, useRef } from "react";
 import { focus, focusedTab, reportFocus } from "./app/commands";
 import { app, closeDialog, closeMenu, finishDialog, useApp } from "./app/store";
@@ -31,6 +32,8 @@ function DialogHost() {
       return <SettingsDialog />;
     case "calls":
       return <CallsDialog />;
+    case "device":
+      return <DeviceChoice />;
     case "update":
       return <UpdateDialog offer={dialog.offer} info={dialog.info} answer={dialog.answer} />;
     case "close":

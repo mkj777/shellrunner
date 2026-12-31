@@ -23,6 +23,7 @@ export type Dialog =
   | { kind: "update"; offer: Offer; info: HostInfo | null; answer: (pick: "app" | "everything" | null) => void }
   | { kind: "settings" }
   | { kind: "calls" }
+  | { kind: "device" }
   | { kind: "compare"; peer?: string; connected?: string }
   | { kind: "account" }
   | { kind: "setup"; status: SetupStatus; onSkip: () => void }

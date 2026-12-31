@@ -188,6 +188,19 @@ function PullRequestLink({ pr }: { pr: PullRequest }) {
 
 const CONTEXT_TONE = { calm: "text-ink-muted", large: "text-warn", "too-large": "text-danger" };
 
+/** How large the context of a row's agent is, once it is large enough to do something about it. */
+function ContextSize({ ws }: { ws: Workspace }) {
+  const context = contextOf(ws, app.host?.tabs ?? {});
+  const look = context && contextLook(context);
+  if (!look || look === "calm") return null;
+  const size = shortTokens(context.tokens);
+  return (
+    <span data-context={look} role="img" aria-label={`Context ${size}`} className={cn("shrink-0 font-mono text-micro font-normal", CONTEXT_TONE[look])}>
+      {size}
+    </span>
+  );
+}
+
 /** When the first agent of a workspace goes on that waits for its limit to reset. */
 function goesOn(ws: Workspace): number | null {
   const tabs = app.host?.tabs ?? {};
@@ -301,11 +314,13 @@ function AgentMarks({ ws }: { ws: Workspace }) {
         return (
           <span key={agent ?? "terminal"} data-agent={agent ?? "terminal"} className="relative inline-flex">
             {working > 0 && <span data-working role="img" aria-label="Working" className="working-ring motion-safe:animate-working" />}
-            {agent ? (
-              <ProviderIcon provider={agent} size={12} plain className="text-accent!" />
-            ) : (
-              <Icon node={Terminal} size={12} className={cn(working ? "text-working" : "text-ink-muted", !working && !needs && "opacity-55")} />
-            )}
+            <span className={cn("inline-flex", !working && !needs && "opacity-45")}>
+              {agent ? (
+                <ProviderIcon provider={agent} size={12} plain className={working ? "text-working" : "text-ink-muted"} />
+              ) : (
+                <Icon node={Terminal} size={12} className={working ? "text-working" : "text-ink-muted"} />
+              )}
+            </span>
             {needs && <span className="absolute -top-[3px] -right-[3px] flex"><AttentionDot need={ws.needs} /></span>}
           </span>
         );
@@ -341,6 +356,7 @@ function WorkspaceRow({ ws, child, mixedDevices, prDigits, onDrag }: { ws: Works
         <Name ws={ws} className="text-base">
           <span data-ws-name className="min-w-0 flex-1 truncate">{ws.name}</span>
         </Name>
+        <ContextSize ws={ws} />
         {held ? (
           <button
             type="button"
@@ -464,7 +480,7 @@ function WorkspaceList() {
       <div data-workspace-list-header className="flex h-9 items-center gap-1 px-2.5">
         <span className="flex-1 text-sm font-semibold">Sessions</span>
         <ComputerActions peers={host?.peers ?? []} />
-        <IconButton label="New workspace" icon={Plus} size="xs" onClick={openLauncher} />
+        <IconButton label="New workspace" icon={Plus} size="xs" onClick={() => (host?.peers.length ? openDialog({ kind: "device" }) : openLauncher())} />
       </div>
       <Repositories groups={groups} drop={drop} onDrop={setDrop} />
     </nav>
