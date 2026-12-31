@@ -207,6 +207,39 @@ impl Core {
         }
     }
 
+    fn read_antigravity_limits(&mut self) {
+        use crate::antigravity::{status_limits_path, StatusLimits, ID};
+        let latest = self
+            .terms
+            .keys()
+            .filter(|tab| {
+                self.layout
+                    .tabs
+                    .get(*tab)
+                    .and_then(|t| t.agent.as_ref())
+                    .is_some_and(|a| a.kind == "antigravity")
+            })
+            .filter_map(|tab| {
+                bus::read_json::<StatusLimits>(&status_limits_path(&self.bus.dir, tab))
+            })
+            .max_by(|a, b| a.at.total_cmp(&b.at));
+        if let Some(StatusLimits {
+            at,
+            windows: [five, week],
+        }) = latest
+        {
+            self.note_reading(
+                ID,
+                Fetched {
+                    windows: [five, week, None],
+                    plan: None,
+                    owner: None,
+                },
+                at,
+            );
+        }
+    }
+
     fn allowed_usage_request(&mut self, account: &Account, asked: Asked, now: f64) -> bool {
         if self
             .usage
@@ -534,6 +567,7 @@ impl Core {
 
     pub(super) fn refresh_limits(&mut self) {
         self.read_codex_limits();
+        self.read_antigravity_limits();
         let linking = self.ticks < LINKING && !self.peers.is_empty();
         let ids: Vec<_> = self
             .accounts
@@ -595,6 +629,13 @@ impl Core {
 
     /// Brings an account up to date after one of its turns.
     pub(super) fn after_turn(&mut self, id: &str) {
+        if id == crate::antigravity::ID {
+            self.read_antigravity_limits();
+            let at = self.usage.by_account.get(id).and_then(|u| u.fetched_at);
+            if at.is_some_and(|at| bus::now() * 1000.0 - at < 60_000.0) {
+                return;
+            }
+        }
         if !self.read_statusline(id) {
             self.fetch(id, Asked::AfterTurn);
         }

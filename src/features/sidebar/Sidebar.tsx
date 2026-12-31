@@ -1,5 +1,4 @@
-import { ChevronDown, ChevronRight, CircleAlert, Eye, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Monitor, Plus, Settings, ShieldAlert, X } from "lucide";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { ChevronDown, ChevronRight, Eye, FastForward, Laptop, Monitor, Plus, Settings, ShieldAlert, X } from "lucide";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
   activate,
@@ -17,13 +16,13 @@ import {
   showScreens,
   startRename,
 } from "../../app/commands";
-import { app, changed, keepPlace, openDialog, useApp } from "../../app/store";
+import { app, changed, keepPlace, openDialog, openMenu, useApp, type MenuEntry } from "../../app/store";
 import { contextLook, shortTokens, spentName } from "../../domain/context";
 import { byAgent, checksName, pullRequestLook, pullRequestName, turnName } from "../../domain/families";
 import { agentsIn, contextOf, focusedPane, panes, type AgentGroup } from "../../domain/layout";
-import { clock, when } from "../../domain/limits";
-import type { Need, OpenPullRequest, Peer, PullRequest, System, Workspace } from "../../domain/types";
-import { DO, needName, needsAttention, repositoryGroups, type RepositoryRow } from "../../domain/waiting";
+import { when } from "../../domain/limits";
+import type { Need, Peer, Workspace } from "../../domain/types";
+import { DO, needName, needsAttention, repositoryGroups } from "../../domain/waiting";
 import { IconButton } from "../../ui/Button";
 import { NAMES } from "../../ui/brand/ProviderIcon";
 import { SystemMark } from "../../ui/brand/SystemMark";
@@ -65,7 +64,11 @@ function drag(e: React.PointerEvent<HTMLElement>, ws: Workspace, zone: string, m
   const family = e.currentTarget.closest<HTMLElement>("[data-family]")!;
   const start = e.clientY;
   let drop: Drop | null = null;
-  const beside = (f: Element): f is HTMLElement => f !== family && f instanceof HTMLElement && !!f.dataset.family && !!f.dataset.first === !!ws.pinned && findWs(f.dataset.family)?.parent === ws.parent;
+  const beside = (f: Element): f is HTMLElement => {
+    if (f === family || !(f instanceof HTMLElement) || !!f.dataset.first !== !!ws.pinned) return false;
+    const other = findWs(f.dataset.family);
+    return !!other && other.peer === ws.peer && other.parent === ws.parent;
+  };
   const move = (ev: PointerEvent) => {
     if (!drop && Math.abs(ev.clientY - start) < 5) return;
     const all = [...family.parentElement!.children].filter((f): f is HTMLElement => f !== family && f instanceof HTMLElement && !!f.dataset.family);
@@ -158,32 +161,6 @@ const PR_TONE = {
   merged: "text-ink-muted hover:text-ink",
   closed: "text-ink-muted hover:text-ink",
 };
-const PR_OVER = { merged: GitMerge, closed: GitPullRequestClosed };
-
-/** Opens the pull request of a row's agent, without the row taking the click. */
-function PullRequestLink({ pr }: { pr: PullRequest }) {
-  const stop = (e: React.MouseEvent) => e.stopPropagation();
-  const look = pullRequestLook(pr);
-  const icon = pr.over ? PR_OVER[pr.over] : pr.draft ? GitPullRequestDraft : GitPullRequest;
-  const name = [pullRequestName(pr), checksName(pr), turnName(pr)].filter(Boolean).join(". ");
-  return (
-    <button
-      type="button"
-      data-pull-request={look}
-      aria-label={name}
-      className={cn("-mx-1 flex shrink-0 items-center gap-0.5 self-center rounded-xs px-1 py-0.5 font-mono text-micro font-medium focus-ring hover:bg-hover", PR_TONE[look])}
-      onClick={(e) => {
-        e.stopPropagation();
-        void openUrl(pr.url);
-      }}
-      onDoubleClick={stop}
-    >
-      <Icon node={icon} size={10} />
-      {pr.number}
-    </button>
-  );
-}
-
 const CONTEXT_TONE = { calm: "text-ink-muted", large: "text-warn", "too-large": "text-danger" };
 
 /** When the first agent of a workspace goes on that waits for its limit to reset. */
@@ -249,7 +226,7 @@ function About({ ws, startedBy }: { ws: Workspace; startedBy?: string | null }) 
       {ws.pinned && <div className="text-ink-muted">Pinned</div>}
       {startedBy && <div className="text-ink-muted">Started by {startedBy}</div>}
       <div className="font-mono text-micro text-ink-muted">{ws.repos?.join(", ") || "No repository"}</div>
-      {(pr || byAgent(ws)) && <div className="text-ink-muted">{pr ? pullRequestName(pr) : "No pull request"}</div>}
+      {(pr || byAgent(ws)) && <div className={pr ? PR_TONE[pullRequestLook(pr)] : "text-ink-muted"}>{pr ? pullRequestName(pr) : "No pull request"}</div>}
       {checks && <div className="text-ink-muted">{checks}</div>}
       {turn && <div className="[overflow-wrap:anywhere] text-ink-muted">{turn}</div>}
       {groupsOf(ws).map((group) => (
@@ -281,8 +258,11 @@ function Attention({ need, action }: { need: Need; action: () => void }) {
   );
 }
 
-function WorkspaceRow({ ws, child, onDrag }: { ws: Workspace; child: boolean; onDrag?: OnDrag }) {
-  const { place } = useApp();
+function WorkspaceRow({ ws, child, mixedDevices, onDrag }: { ws: Workspace; child: boolean; mixedDevices: boolean; onDrag?: OnDrag }) {
+  const { host, place } = useApp();
+  const peer = ws.peer ? host?.peers.find((computer) => computer.id === ws.peer) : undefined;
+  const device = ws.peer ? peer?.name : host?.computer;
+  const system = ws.peer ? peer?.system : host?.system;
   const active = ws.id === place.active;
   const start = ws.desktop ? "Claude desktop" : (findWs(ws.parent ?? undefined)?.name ?? ws.startedBy);
   const stale = !ws.needs && isStale(ws);
@@ -291,43 +271,32 @@ function WorkspaceRow({ ws, child, onDrag }: { ws: Workspace; child: boolean; on
     else activate(ws.id);
   };
   return (
-    <Tip label={<About ws={ws} startedBy={start} />} side="right">
+    <Tip label={<><About ws={ws} startedBy={start} />{device && <div className="text-ink-muted">{device}</div>}</>} side="right">
       <Row
         {...rowActions(ws, onDrag)}
         active={active}
-        short
         data-opened={byAgent(ws) || undefined}
         data-level={child ? 2 : 1}
         data-stale={stale || undefined}
-        className={cn("gap-1.5 py-0.5 pl-4", child && "pl-6", stale && STALE)}
+        className={cn("gap-1.5 py-0.5 pl-4 text-base", child && "pl-6", stale && STALE)}
       >
         <span className="flex w-3 shrink-0 items-center justify-center">
           {ws.busy && <span data-working role="img" aria-label="Working" className="size-1.5 rounded-full bg-working" />}
           {!ws.needs && !!ws.waiting && <span data-waiting role="img" aria-label="Waits for you" className="size-1.5 rounded-full bg-accent" />}
         </span>
-        <Name ws={ws} className="text-xs">
+        <Name ws={ws} className="text-base">
           <span data-ws-name className="min-w-0 flex-1 truncate">{ws.name}</span>
         </Name>
         {ws.needs ? <Attention need={ws.needs} action={wake} /> : ws.flow && (
           <span data-flow={ws.flow} role="img" aria-label={ws.flow === "auto" ? "Autopilot" : "Needs your look later"} className="flex shrink-0 text-ink-faint">
-            <Icon node={ws.flow === "auto" ? GitMerge : Eye} size={11} />
+            <Icon node={ws.flow === "auto" ? FastForward : Eye} size={11} />
           </span>
         )}
-        {ws.pullRequest && <PullRequestLink pr={ws.pullRequest} />}
-      </Row>
-    </Tip>
-  );
-}
-
-function UnattachedPullRequest({ pr }: { pr: OpenPullRequest }) {
-  const open = () => void openUrl(pr.url);
-  return (
-    <Tip label={<><div>{pr.title}</div><AboutNeed need={pr.needs!} /><div className="text-ink-muted">Opens on GitHub · no agent here</div></>} side="right">
-      <Row short data-unattached-pr className="gap-1.5 pl-4" onClick={open}>
-        <span className="w-3 shrink-0" />
-        <span className="min-w-0 flex-1 truncate">{pr.title}</span>
-        <Attention need={pr.needs!} action={open} />
-        <PullRequestLink pr={pr} />
+        {mixedDevices && (
+          <span data-workspace-device title={device} aria-label={device} className="flex w-3 shrink-0 text-ink-muted">
+            {system ? <SystemMark system={system} /> : <Icon node={Monitor} size={12} />}
+          </span>
+        )}
       </Row>
     </Tip>
   );
@@ -341,34 +310,35 @@ function GroupAttention({ count }: { count: number }) {
   );
 }
 
-function Repositories({ computer, groups, drop, onDrop }: { computer: string; groups: ReturnType<typeof repositoryGroups>; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
+function Repositories({ groups, drop, onDrop }: { groups: ReturnType<typeof repositoryGroups>; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
   const { place } = useApp();
   return (
     <div className="pb-1">
-      {groups.map(({ key, name, rows }) => {
-        const id = `repository ${computer} ${key}`;
+      {groups.map(({ key, name, rows, mixedDevices }) => {
+        const id = `repository ${key}`;
         const folded = place.collapsed.includes(id);
         const here = drop?.zone === id ? drop : null;
         return (
-          <section aria-label={name} data-repository={key} key={key} className="mb-1">
-            <button type="button" aria-expanded={!folded} title={key.includes("/") ? key : undefined} onClick={() => fold(id)} className="group flex h-6 w-full items-center gap-1.5 px-3 text-left text-xs font-medium text-ink-muted focus-ring hover:text-ink">
+          <section aria-label={name} data-repository={key} key={key} className="mb-2">
+            <button type="button" aria-expanded={!folded} title={key.includes("/") ? key : undefined} onClick={() => fold(id)} className="group flex h-7 w-full items-center gap-1.5 px-3 text-left text-sm font-medium text-ink-muted focus-ring hover:text-ink">
               <Icon node={folded ? ChevronRight : ChevronDown} size={11} className="shrink-0 text-ink-faint" />
               <span className="min-w-0 flex-1 truncate">{name}</span>
               {folded && <GroupAttention count={rows.filter(needsAttention).length} />}
             </button>
             {!folded && <div>
-              {rows.map((row) => {
-                if ("pr" in row) return <UnattachedPullRequest key={row.pr.url} pr={row.pr} />;
-                const { ws, child } = row;
-                return (
-                  <Fragment key={ws.id}>
-                    {here?.line === ws.id && <DropLine />}
-                    <div data-family={ws.id} data-first={ws.pinned || undefined}>
-                      <WorkspaceRow ws={ws} child={child} onDrag={onDrop && ((event) => drag(event, ws, id, onDrop))} />
-                    </div>
-                  </Fragment>
-                );
-              })}
+              {rows.map(({ ws, child }) => (
+                <Fragment key={ws.id}>
+                  {here?.line === ws.id && <DropLine />}
+                  <div data-family={ws.id} data-first={ws.pinned || undefined}>
+                    <WorkspaceRow
+                      ws={ws}
+                      child={child}
+                      mixedDevices={mixedDevices}
+                      onDrag={!ws.peer && onDrop ? (event) => drag(event, ws, id, onDrop) : undefined}
+                    />
+                  </div>
+                </Fragment>
+              ))}
               {here?.line === null && <DropLine />}
             </div>}
           </section>
@@ -384,49 +354,26 @@ function UnattachedCalls() {
   return <IconButton label={`Approve held calls (${count})`} icon={ShieldAlert} className="text-accent" tipSide="top" onClick={() => openDialog({ kind: "calls" })} />;
 }
 
-/** A computer's line: folds its workspaces away, and keeps saying what needs the user while they are. */
-function ComputerRow({ id, name, system, rows, children }: { id: string; name: string; system?: System | null; rows: RepositoryRow[]; children: ReactNode }) {
-  const { place } = useApp();
-  const folded = place.collapsed.includes(id);
-  const waiting = rows.filter(needsAttention).length;
-  return (
-    <div data-computer className="group flex h-7 items-center gap-2 px-2.5 text-ink-secondary">
-      <button type="button" aria-expanded={!folded} className="flex min-w-0 flex-1 items-center gap-2 self-stretch text-left focus-ring" onClick={() => fold(id)}>
-        {system && <SystemMark system={system} />}
-        <span className="min-w-0 truncate text-sm font-semibold">{name}</span>
-        <Icon node={folded ? ChevronRight : ChevronDown} size={12} className={cn("shrink-0 text-ink-muted", !folded && "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100")} />
-      </button>
-      {folded && <GroupAttention count={waiting} />}
-      {children}
-    </div>
-  );
-}
-
-function PeerHeader({ peer, rows }: { peer: Peer; rows: RepositoryRow[] }) {
-  const seen = peer.lastSeen ? `, last seen ${when(peer.lastSeen)}` : "";
-  const status = peer.online ? "Online" : `Offline${seen}${peer.error ? ` (${peer.error})` : ""}`;
-  return (
-    <Tip label={status} side="right">
-      <div data-peer={peer.id} data-online={peer.online || undefined} data-status={status} className="mt-3 border-t border-line/60 pt-1.5">
-        <ComputerRow id={peer.id} name={peer.name} system={peer.system} rows={rows}>
-          {peer.online ? (
-            <>
-              {peer.windows && <IconButton label="Show its screens" icon={Monitor} size="xs" tip={false} onClick={() => showScreens(peer)} />}
-              <IconButton label="New workspace there" icon={Plus} size="xs" tip={false} onClick={() => newWorkspaceOn(peer.id)} />
-            </>
-          ) : (
-            <span className="font-mono text-micro text-ink-faint">offline</span>
-          )}
-        </ComputerRow>
-      </div>
-    </Tip>
-  );
+function ComputerActions({ peers }: { peers: Peer[] }) {
+  if (!peers.length) return null;
+  const open = (event: React.MouseEvent<HTMLButtonElement>) => {
+    const { left, bottom } = event.currentTarget.getBoundingClientRect();
+    const items = peers.flatMap((peer): MenuEntry[] => {
+      if (!peer.online) return [{ text: `${peer.name} · offline`, icon: Monitor, enabled: false, action: () => {} }];
+      return [
+        { text: `New workspace on ${peer.name}`, icon: Plus, action: () => newWorkspaceOn(peer.id) },
+        ...(peer.windows ? [{ text: `Show screens on ${peer.name}`, icon: Monitor, action: () => showScreens(peer) }] : []),
+      ];
+    });
+    openMenu(items, { x: left, y: bottom });
+  };
+  return <IconButton label="Computers" icon={Laptop} size="xs" onClick={open} />;
 }
 
 function WorkspaceList() {
-  const { host, place } = useApp();
+  const { host } = useApp();
   const [drop, setDrop] = useState<Drop | null>(null);
-  const own = host ? repositoryGroups(host) : [];
+  const groups = host ? repositoryGroups(host) : [];
   const [, setMinute] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => setMinute((m) => m + 1), 60_000);
@@ -442,34 +389,12 @@ function WorkspaceList() {
         listMenu();
       }}
     >
-      <div data-own-computer>
-        <ComputerRow id="self" name={host?.computer || "This computer"} system={host?.system} rows={own.flatMap((group) => group.rows)}>
-          {host?.mine?.error && (
-            <Tip side="right" label={`GitHub could not update pull requests${host.mine.at ? `, last checked ${clock(host.mine.at)}` : ""}. ${host.mine.error}`}>
-              <span tabIndex={0} role="img" aria-label="GitHub could not update pull requests" className="shrink-0 rounded-sm text-warn focus-ring"><Icon node={CircleAlert} size={12} /></span>
-            </Tip>
-          )}
-          <IconButton label="New workspace" icon={Plus} size="xs" tip={false} onClick={openLauncher} />
-        </ComputerRow>
+      <div data-workspace-list-header className="flex h-9 items-center gap-1 px-2.5">
+        <span className="flex-1 text-sm font-semibold">Sessions</span>
+        <ComputerActions peers={host?.peers ?? []} />
+        <IconButton label="New workspace" icon={Plus} size="xs" onClick={openLauncher} />
       </div>
-      {!place.collapsed.includes("self") && (
-        <div>
-          <Repositories computer="self" groups={own} drop={drop} onDrop={setDrop} />
-        </div>
-      )}
-      {host?.peers.map((peer) => {
-        const theirs = repositoryGroups(host, peer.id);
-        return (
-          <Fragment key={peer.id}>
-            <PeerHeader peer={peer} rows={theirs.flatMap((group) => group.rows)} />
-            {!place.collapsed.includes(peer.id) && (
-              <div>
-                <Repositories computer={peer.id} groups={theirs} />
-              </div>
-            )}
-          </Fragment>
-        );
-      })}
+      <Repositories groups={groups} drop={drop} onDrop={setDrop} />
     </nav>
   );
 }

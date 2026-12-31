@@ -320,7 +320,9 @@ pub mod antigravity {
 
     /// The options with which a session of the user trusts `folder`, written to `file`.
     pub fn trust(home: &Path, folder: &str, file: &Path) -> Result<Vec<String>, String> {
-        let trusted = json!({"trustedWorkspaces": trusting(&settings(home)?, folder)});
+        let user = settings(home)?;
+        let mut trusted = json!({"trustedWorkspaces": trusting(&user, folder)});
+        crate::antigravity::status_line(&user, &mut trusted);
         crate::bus::write_json(file, &trusted).map_err(|e| e.to_string())?;
         let file = file.to_string_lossy().into_owned();
         Ok(vec!["--settings".into(), file])
@@ -446,10 +448,12 @@ pub mod antigravity {
         if hold.tools_allowed {
             allow.push(json!("mcp(shellrunner/*)"));
         }
-        Ok(json!({
+        let mut options = json!({
             "trustedWorkspaces": trusting(&user, folder),
             "permissions": {"allow": allow, "ask": rules("ask"), "deny": deny},
-        }))
+        });
+        crate::antigravity::status_line(&user, &mut options);
+        Ok(options)
     }
 }
 
@@ -576,7 +580,11 @@ mod tests {
         let wt = d.path("shop-wt");
         let s = antigravity::session(&d.home(), &wt, &hold(&docs, true, false)).unwrap();
         let keys: Vec<&String> = s.as_object().unwrap().keys().collect();
-        assert_eq!(keys, ["trustedWorkspaces", "permissions"], "no rights");
+        assert_eq!(
+            keys,
+            ["trustedWorkspaces", "permissions", "statusLine"],
+            "only session settings"
+        );
         assert_eq!(s["permissions"]["allow"], json!(["command(*)"]));
         assert_eq!(s["permissions"]["ask"], json!(["command(git push)"]));
         assert_eq!(
@@ -681,7 +689,7 @@ mod tests {
         assert_eq!(args, ["--settings".to_string(), d.path("session.json")]);
         let session: Value = crate::bus::read_json(&file).unwrap();
         let keys: Vec<&String> = session.as_object().unwrap().keys().collect();
-        assert_eq!(keys, ["trustedWorkspaces"]);
+        assert_eq!(keys, ["trustedWorkspaces", "statusLine"]);
         let trusted = session["trustedWorkspaces"].as_array().unwrap();
         assert!(trusted.contains(&json!("/mine")) && trusted.contains(&json!(d.path("shop-wt"))));
         assert!(!trusted.contains(&json!(d.path("shop"))));

@@ -386,6 +386,18 @@ async fn a_task_is_worked_on_by_codex_and_antigravity_in_a_worktree_of_its_own()
         let t = task_until(&mut c, title, "an agent", |t| t["agent"].is_string()).await;
         let tab = t["agent"].as_str().unwrap().to_string();
         runs(&mut c, &tab, kind).await;
+        if kind == "antigravity" {
+            let frame = json!({"product":"antigravity", "quota":{"gemini-5h": {
+                "remaining_fraction":0.75, "reset_time":"2099-01-01T00:00:00Z"
+            }}});
+            assert!(h
+                .helper(&["antigravity-limits"], &tab, &frame.to_string())
+                .is_empty());
+            until(&mut c, "live Antigravity quota", |state| {
+                state["usage"][".gemini"]["fiveHour"]["utilization"] == 25.0
+            })
+            .await;
+        }
         let (call, args) = call_of(&h, &tab).await;
         assert!(branch(call["cwd"].as_str().unwrap()).starts_with("task/"));
         let task = task_of(args.last().unwrap());

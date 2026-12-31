@@ -1,4 +1,4 @@
-# 2026-12-31 The sidebar keeps attention with the work
+# [superseded 2026-12-31] 2026-12-31 The sidebar keeps attention with the work
 
 Each computer lists personal workspaces and then its tasks by repository. Rows use their given names. Tasks without a repository have a group of their own, and branchless subagents stay with their starter. A single indent keeps deep families readable. There is no separate attention list. A row carries its own action, a folded repository or computer counts waiting rows, and a held call without a workspace uses the approval control in the footer. A pull request without a local or remote agent stands under its repository and opens on GitHub.
 

@@ -61,10 +61,10 @@ test("limits of every account show with a weekly forecast", async () => {
 
 for (const { what, error, problem, closed } of [
   { what: "old values", error: null, problem: null, closed: /\d%/ },
-  { what: "an expired login", error: "Token expired – start claude once", problem: "Token expired – start claude once", closed: /^5h ?\d+%$/ },
+  { what: "an expired login", error: "Token expired – start claude once", problem: null, closed: /^5h ?\d+%$/ },
   { what: "a failed fetch", error: "No connection", problem: "No connection", closed: /\d%/ },
 ])
-  test(`${what} show only in the open limits`, async () => {
+  test(`${what} retain the expected limit details`, async () => {
     const account = accounts().first();
     // A state the host sends meanwhile puts the real values back.
     await expect(async () => {

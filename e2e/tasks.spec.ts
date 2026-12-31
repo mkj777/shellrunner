@@ -66,44 +66,34 @@ test("tasks stay in their repository and branchless subagents stay with their st
   await fold.click();
 });
 
-test("a workspace is one line, with its pull request after the name and its repository on hover", async () => {
-  const sign = row("solo").getByRole("button", { name: "Pull request #10, draft" });
-  await expect(sign).toHaveText("10");
-  const [at, name, line] = (await Promise.all([sign, row("solo").locator("[data-ws-name]"), row("solo")].map((l) => l.boundingBox()))).map((b) => b!);
-  expect(line.height).toBeLessThanOrEqual(30);
-  expect(at.x).toBeGreaterThanOrEqual(name.x + name.width);
+test("a workspace is one line and its hover details give the repository and pull request", async () => {
+  const box = await row("solo").boundingBox();
+  expect(box!.height).toBeLessThanOrEqual(30);
   await row("solo").hover();
-  await expect(page().locator(".layer-tooltip")).toContainText("No repository");
+  const tip = page().locator(".layer-tooltip");
+  await expect(tip).toContainText("No repository");
+  await expect(tip).toContainText("Pull request #10, draft");
+});
+
+test("an agent's pull request opens from the row menu without changing the workspace", async () => {
   await row("lead").click();
-  await sign.click();
+  await row("one").click({ button: "right" });
+  const pr = page().getByRole("menuitem", { name: "Open pull request #7" });
+  const asked = page().waitForResponse((response) => response.url().includes("opener") && response.request().method() === "POST");
+  await pr.click();
+  expect((await asked).headers()["tauri-response"]).toBe("ok");
   await expect(row("lead")).toHaveAttribute("data-active", "true");
 });
 
-test("an agent's row shows its pull request and opens it without going to the workspace", async () => {
-  const ready = row("one").getByRole("button", { name: "Pull request #7, ready for review" });
-  await expect(ready).toHaveText("7");
-  await expect(row("two").getByRole("button", { name: "Pull request #8, draft" })).toHaveText("8");
-  await expect(row("lead").locator("[data-pull-request]")).toHaveCount(0);
-  await row("lead").click();
-  for (const open of [() => ready.click(), () => ready.press("Enter")]) {
-    const asked = page().waitForResponse((r) => r.url().includes("opener") && r.request().method() === "POST");
-    await open();
-    expect((await asked).headers()["tauri-response"]).toBe("ok");
-    await expect(row("lead")).toHaveAttribute("data-active", "true");
-  }
-});
-
 test("deep subagents keep the same shallow indent and their names line up", async () => {
-  await expect(row("three").locator("[data-pull-request]")).toHaveCount(0);
   const left = async (id: string) => (await row(id).locator("[data-ws-name]").boundingBox())!.x;
   expect(await left("three")).toBe(await left("one"));
   expect(await left("deep")).toBe(await left("one"));
   expect(await left("deep")).toBeGreaterThan(await left("lead"));
 });
 
-test("the line of a computer says which system it runs", async () => {
-  const mark = page().locator("[data-own-computer]").getByRole("img", { name: process.platform === "darwin" ? "macOS" : "Windows" });
-  await expect(mark).toBeVisible();
+test("a repository on a single computer has no repeated system icons", async () => {
+  await expect(page().locator("[data-workspace-device]")).toHaveCount(0);
 });
 
 test("an agent of the desktop app is renamed, pinned and closed like any workspace", async () => {

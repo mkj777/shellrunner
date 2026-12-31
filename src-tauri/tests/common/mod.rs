@@ -82,6 +82,8 @@ impl Host {
         cmd.env("PATH", std::env::join_paths(paths).unwrap())
             .env("SHELLRUNNER_DATA", self.data())
             .env("SHELLRUNNER_HOME", self.home())
+            .env("SHELLRUNNER_USAGE_URL", "http://127.0.0.1:1/")
+            .env("SHELLRUNNER_CODEX_USAGE_URL", "http://127.0.0.1:1/")
             .env("SHELLRUNNER_NO_PROFILE", "1")
             .env("SHELLRUNNER_SWITCHED_SECS", "6")
             .env("SHELLRUNNER_TRUST_CLAIMED", "1")

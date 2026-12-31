@@ -17,6 +17,14 @@ pub fn run(args: &[String]) -> i32 {
             0
         }
         Some("gate") => 0,
+        Some("antigravity-limits") => {
+            if let Some((bus, pane)) = here() {
+                if let Ok(data) = serde_json::from_reader(std::io::stdin().take(128 * 1024)) {
+                    crate::antigravity::save_status_limits(&bus.dir, &pane, &data);
+                }
+            }
+            0
+        }
         Some("trust") => crate::trust::run(&args[1..]),
         Some("install") => {
             for line in crate::install::install(true) {

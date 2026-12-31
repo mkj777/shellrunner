@@ -1,4 +1,4 @@
-import { ChevronDown, Gauge, RefreshCw } from "lucide";
+import { ChevronDown, Clock, Gauge } from "lucide";
 import { useEffect, useState } from "react";
 import { openDialog, useApp } from "../../app/store";
 import { hitAt, level, limitPercent, resetIn, since } from "../../domain/limits";
@@ -18,7 +18,7 @@ const CLOSED_ONLY = "group-hover:hidden group-has-[:focus-visible]:hidden";
 const COLUMN = "w-[4ch] shrink-0 text-right";
 const COLORED: CliKind[] = ["codex", "antigravity"];
 // Heights of the closed limits, which the list below keeps free.
-const [HEADER, ROW, PAD] = [24, 19, 5];
+const [HEADER, ROW, PAD] = [29, 24, 5];
 
 const expired = (usage?: Usage) => !!usage?.error?.startsWith("Token expired");
 
@@ -33,7 +33,6 @@ function limitsOf(usage?: Usage): [string, UsageWindow | null | undefined][] {
 
 /** What stands in for the time to reset while there is none. */
 function idle(usage: Usage | undefined, pct: number | null): string {
-  if (expired(usage)) return "expired";
   if (pct !== null) return "unused";
   return usage?.loading ? "loading" : "no data";
 }
@@ -64,7 +63,7 @@ function Columns({ usage }: { usage?: Usage }) {
     return (
       <span key={label} data-closed-limit={label} className={cn("flex items-baseline justify-end gap-1", limits.length > 1 && COLUMN, CLOSED_ONLY)}>
         <span className={limits.length > 1 ? "sr-only" : "text-ink-muted"}>{label}</span>
-        <span title={pct === null ? "No reading yet" : undefined} className={pct === null || !!usage?.error ? "text-ink-faint" : TEXT[level(pct)]}>{pct ?? 0}%</span>
+        <span title={pct === null ? "No reading yet" : undefined} className={pct === null ? "text-ink-faint" : TEXT[level(pct)]}>{pct ?? 0}%</span>
       </span>
     );
   });
@@ -87,7 +86,7 @@ function Age({ at }: { at: number }) {
     <span data-age className={cn("text-ink-muted", OPEN_ONLY)}>
       <span className="flex items-center gap-1">
         <span role="img" aria-label="Last update" className="flex">
-          <Icon node={RefreshCw} size={10} />
+          <Icon node={Clock} size={10} />
         </span>
         {since(at) || "now"}
       </span>
@@ -99,9 +98,9 @@ function AccountRow({ account, usage }: { account: Account; usage?: Usage }) {
   const plan = usage?.plan ?? account.subscription;
   const hit = !expired(usage) && account.forecast?.at;
   return (
-    <div data-account={account.id} className={cn("@container w-full px-3", usage?.loading && "opacity-70")}>
-      <div className="flex h-[19px] items-center gap-1.5 text-xs">
-        <ProviderIcon provider={account.kind} size={11} plain className="shrink-0 text-ink-faint" />
+    <div data-account={account.id} className={cn("@container w-full px-3", usage?.loading && !usage.fetchedAt && "opacity-70")}>
+      <div className="flex h-[24px] items-center gap-2 text-sm">
+        <ProviderIcon provider={account.kind} className="shrink-0" />
         <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
           <span className="truncate">{account.name}</span>
           {plan && (
@@ -122,8 +121,8 @@ function AccountRow({ account, usage }: { account: Account; usage?: Usage }) {
             {limitsOf(usage).map(([label, window]) => (
               <Limit key={label} label={label} window={window} usage={usage} />
             ))}
-            {usage?.error && (
-              <div data-problem className={cn("text-xs [overflow-wrap:anywhere]", expired(usage) ? "text-warn" : "text-ink-faint")}>
+            {usage?.error && !expired(usage) && (
+              <div data-problem className="text-xs [overflow-wrap:anywhere] text-ink-faint">
                 {usage.error}
               </div>
             )}
@@ -182,7 +181,7 @@ export function AccountLimits() {
   return (
     <div className="relative shrink-0" style={{ height: HEADER + shown.length * ROW + PAD }}>
       <section data-limits className="group absolute inset-x-0 bottom-0 layer-notice max-h-[min(70vh,540px)] overflow-y-auto scroll-thin border-t border-line bg-chrome pb-1">
-        <div tabIndex={0} className="flex h-[24px] items-center gap-1.5 px-3 focus-ring">
+        <div tabIndex={0} className="flex h-[29px] items-center gap-2 px-3 focus-ring">
           <Icon node={Gauge} size={12} className="shrink-0 text-ink-muted" />
           <span className="label-mono">Limits</span>
           <Icon node={ChevronDown} size={12} className="shrink-0 text-ink-muted rotate-180 group-hover:rotate-0 group-has-[:focus-visible]:rotate-0" />

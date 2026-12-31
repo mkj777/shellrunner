@@ -28,6 +28,10 @@ pub(super) fn forget(tab: &str) {
         let _ = std::fs::remove_file(start_file(tab, end));
     }
     let _ = std::fs::remove_file(crate::paths::trust_file(tab));
+    let _ = std::fs::remove_file(crate::antigravity::status_limits_path(
+        &crate::paths::bus_dir(),
+        tab,
+    ));
 }
 
 /// The provider a request names; Claude unless it names one.

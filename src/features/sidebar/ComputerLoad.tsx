@@ -105,9 +105,9 @@ function Details({ load, levels }: { load: Load; levels: Levels }) {
 
 function Value({ label, value, level }: { label: string; value: string; level: Level }) {
   return (
-    <span data-level={level} className={cn("flex justify-between gap-0.5", COLOR[level])}>
+    <span data-level={level} className={cn("flex justify-between gap-1", COLOR[level])}>
       <span>{label}</span>
-      <span className="text-right">{value}</span>
+      <span className="min-w-[3ch] text-right">{value}</span>
     </span>
   );
 }
@@ -124,7 +124,7 @@ export function ComputerLoad() {
   const memory = memoryPercent(load);
   return (
     <Tip side="top" label={<Details load={load} levels={levels} />} onOpenChange={setOpen} onPlace={setOccluder}>
-      <div data-load tabIndex={0} role="group" aria-label="Load of this computer" className="flex w-full flex-wrap items-center justify-end gap-x-2 gap-y-0 rounded-sm font-mono text-micro leading-[12px] whitespace-nowrap text-ink-muted hover:text-ink-secondary focus-ring">
+      <div data-load tabIndex={0} role="group" aria-label="Load of this computer" className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-0 rounded-sm font-mono text-micro leading-[13px] whitespace-nowrap text-ink-muted hover:text-ink-secondary focus-ring">
         <Value label="CPU" value={percent(load.cpu)} level={levels.cpu} />
         {memory !== null && <Value label="MEM" value={percent(memory)} level={levels.memory} />}
         {load.gpu != null && <Value label="GPU" value={percent(load.gpu)} level={levels.gpu} />}

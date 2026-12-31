@@ -4,8 +4,7 @@ import { inSidebarOrder, needName, needsAttention, repositoryGroups } from "../s
 
 const ws = (id, fields = {}) => ({ id, name: id, waiting: 0, ...fields });
 const task = (id, repo, fields = {}) => ws(id, { opened: true, task: true, repos: repo ? [repo] : [], ...fields });
-const shape = (group) => group.rows.map((row) => row.ws?.id ?? row.pr.title);
-const pr = (title, project, url, needs = { kind: "look", text: "Ready" }) => ({ title, project, url, needs });
+const shape = (group) => group.rows.map((row) => row.ws.id);
 
 test("repos sort by name and keep task titles and pinned sibling order while statuses change", () => {
   const local = ws("Planner");
@@ -39,23 +38,20 @@ test("branchless descendants stay with their starter without another level", () 
   ]);
 });
 
-test("orphan PRs appear under their repository once and contribute to its attention count", () => {
-  const state = {
-    workspaces: [task("running on Mac", "studio/harbor", { peer: "mac", pullRequestUrls: ["existing"] })],
-    mine: { list: [pr("Needs merge", "studio/harbor", "merge"), pr("Has an agent", "studio/harbor", "existing"), pr("Working", "studio/atlas", "working", null)] },
-  };
-  const [group] = repositoryGroups(state);
-  assert.deepEqual(shape(group), ["Needs merge"]);
-  assert.equal(group.rows.filter(needsAttention).length, 1);
-  assert.deepEqual(repositoryGroups(state, "mac").map(shape), [["running on Mac"]]);
+test("a repository combines computers and marks devices only when the group has work on both", () => {
+  const local = task("local", "studio/harbor");
+  const remote = task("remote", "studio/harbor", { peer: "mac", needs: { kind: "look" } });
+  const remoteOnly = task("other", "studio/atlas", { peer: "mac" });
+  const groups = repositoryGroups({ workspaces: [local, remoteOnly, remote] });
+  assert.deepEqual(groups.map(shape), [["other"], ["local", "remote"]]);
+  assert.deepEqual(groups.map((group) => group.mixedDevices), [false, true]);
+  assert.equal(groups[1].rows.filter(needsAttention).length, 1);
 });
 
-test("keyboard order follows each computer and repository without numbering GitHub rows", () => {
+test("keyboard order follows the single list of repositories and their rows", () => {
   const state = {
     workspaces: [task("harbor", "studio/harbor"), task("remote", "studio/atlas", { peer: "mac" }), task("atlas", "studio/atlas"), ws("own")],
-    mine: { list: [pr("Needs merge", "studio/harbor", "merge")] },
-    peers: [{ id: "mac" }],
   };
-  assert.deepEqual(inSidebarOrder(state).map((w) => w.id), ["own", "atlas", "harbor", "remote"]);
+  assert.deepEqual(inSidebarOrder(state).map((w) => w.id), ["own", "remote", "atlas", "harbor"]);
   assert.equal(needName({ kind: "question", text: "Ready?" }), "Has a question for you: Ready?");
 });

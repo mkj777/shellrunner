@@ -112,14 +112,14 @@ test("quitting asks once with two buttons while a terminal runs, and Cancel keep
   expect((await app.state()).workspaces.length).toBeGreaterThan(0);
 });
 
-test("a computer's workspaces fold away, and plus offers a browser", async () => {
-  const own = page().locator("[data-own-computer]");
+test("personal workspaces fold away, and plus offers a browser", async () => {
+  const own = page().locator('[data-repository="workspaces"]');
   const count = await items().count();
   await own.locator("[aria-expanded]").click();
   await expect(items()).toHaveCount(0);
   await own.locator("[aria-expanded]").click();
   await expect(items()).toHaveCount(count);
-  await own.getByRole("button", { name: "New workspace" }).click();
+  await page().getByRole("button", { name: "New workspace", exact: true }).click();
   await page().locator("[data-launcher] [data-choice]").filter({ hasText: "Browser" }).click();
   await expect(items()).toHaveCount(count + 1);
   await expect.poll(async () => (await app.state()).tabs[await app.focused()]?.kind).toBe("browser");
