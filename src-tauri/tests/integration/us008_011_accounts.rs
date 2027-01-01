@@ -222,7 +222,7 @@ async fn limits_show_without_setup_and_requests_stay_in_budget() {
 }
 
 #[tokio::test]
-async fn a_failed_request_keeps_the_last_values_and_says_why() {
+async fn a_failed_request_keeps_the_last_values_and_shows_no_reason() {
     let status = Arc::new(Mutex::new(429u16));
     let (url, _) = usage_server(status);
     let h = Host::dirs().env("SHELLRUNNER_USAGE_URL", &format!("{url}/claude"));
@@ -240,11 +240,13 @@ async fn a_failed_request_keeps_the_last_values_and_says_why() {
     let mut h = h;
     h.run();
     let mut c = h.connect().await;
-    until(&mut c, "error with the old values", |s| {
-        s["usage"][".claude"]["error"] == "Too many requests"
-            && s["usage"][".claude"]["fiveHour"]["utilization"] == 55.0
+    eventually("the refused request", || {
+        h.log().contains("not fetched: too many requests")
     })
     .await;
+    let usage = state(&mut c).await["usage"][".claude"].clone();
+    assert_eq!(usage["fiveHour"]["utilization"], 55.0);
+    assert!(usage.get("error").is_none(), "{usage}");
 }
 
 #[tokio::test]
