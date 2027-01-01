@@ -512,8 +512,10 @@ US-099).
   plugin of every account's `settings.json` and `skillOverrides` `off` for every folder under
   `skills/` of every account and of the project (`inventory::loaded_by_default`), except the skills
   the task names. A plugin that holds only interface modules (`modules` in its `hooks/hooks.json`,
-  no skills, agents, commands, servers or command hooks), such as a status line, stays as the user
-  set it. The file holds no permission rule and no hook. Commands such as `/exit` stay on.
+  no skills, agents, commands, servers, monitors or command hooks), such as a status line, stays as
+  the user set it. Its sources may hook only `ui.*`, the start and end of the session and of a turn
+  and `session.measure`, and call only what showing takes (`shows_only`); every installed copy of
+  the plugin has to pass. The file holds no permission rule and no hook. Commands such as `/exit` stay on.
 
 ## Tasks
 
