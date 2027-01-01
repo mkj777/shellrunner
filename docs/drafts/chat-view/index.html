@@ -39,7 +39,7 @@ header{height:56px;display:grid;grid-template-columns:1fr auto 1fr}
 main{flex-direction:row;align-items:stretch}
 aside{width:clamp(230px,19vw,288px);border-right:1px solid var(--line);padding:20px 12px;gap:6px;overflow:auto}
 .sideTitle{padding:0 7px 15px}
-.tabs>.border{flex:none}.heading h2{flex-wrap:wrap;row-gap:0}.heading{max-height:100%;overflow:auto}
+.heading h2{flex-wrap:wrap;row-gap:0}.heading{max-height:100%;overflow:auto}
 .person,.task{text-align:left;justify-content:flex-start;position:relative}
 .person{padding:13px 10px;gap:12px}
 .person.selected:before{content:"";position:absolute;left:0;top:15%;bottom:15%;width:2px;background:var(--lime)}
@@ -93,26 +93,8 @@ textarea{width:100%;resize:none;display:block;padding:4px 6px;font-size:16px}
 .feature .task:hover{background:transparent;color:var(--lime)}
 .feature button{font-size:13px}
 .feature .art{aspect-ratio:2.45}
-.B .work{width:43%;padding:0 28px 20px}
-.B .feature{display:flex;align-items:center;gap:15px;flex-wrap:wrap}
-.B .feature .task{flex-direction:row;padding:0;align-items:center}
-.B .feature .art{width:48%;aspect-ratio:2.25}
-.B .thumb,.home .thumb{width:112px}
-.B .thumb svg,.home .thumb svg{aspect-ratio:2}
-.tabs{padding:9px 16px;gap:6px;overflow:auto;border-bottom:1px solid var(--line);background:var(--chrome)}
-.tabs .person{flex:1;min-width:194px;padding:6px 12px}
-.tabs small{margin:0}
-.tabs .state{font-size:11px}
-.tabs .person b{font-size:14px}
 .home{width:min(100% - 84px,1140px);margin:38px auto}
 .homeGrid{display:grid;grid-template-columns:1.25fr 1fr;gap:7%;margin-top:34px}
-.home .feature{margin:16px 0 4px;display:grid;grid-template-columns:45% 1fr;gap:12px;padding:14px}
-.home .feature .task{display:contents}
-.home .feature .art{grid-row:span 2;aspect-ratio:2.25;align-self:center;cursor:pointer}
-.home .feature .grow{cursor:pointer}
-.home .feature .row{gap:5px}
-.home .feature .row button{padding:7px}
-.home .person{width:100%;border-bottom:1px solid var(--line);border-radius:0;padding:16px 4px}
 .home .task{padding:17px 4px}
 .home .label{margin:25px 0 6px}
 dialog{background:#1b1d1f;border:1px solid #404348;color:inherit;width:min(600px,90vw);border-radius:18px;padding:24px;box-shadow:0 22px 100px #0009;max-height:92vh}
@@ -133,7 +115,7 @@ dialog input,dialog select{width:100%;margin-top:5px}
 @media(max-width:1150px){
 .inner{width:calc(100% - 36px)}nav{padding:0 14px;gap:7px}nav h2{gap:7px;font-size:17px}
 nav small,.topic{font-size:13px}.message{margin-left:0}.feed{font-size:15px}
-.work,.B .work{padding-inline:13px}.person{gap:8px}.tabs .person{padding-inline:8px}
+.work,.B .work{padding-inline:13px}.person{gap:8px}
 .home{width:calc(100% - 48px)}.homeGrid{gap:4%}.brand{font-size:15px}
 }
 .B .thread{padding:15px 0 0}.B .prompt{padding:10px 14px;margin:10px 0}.B .message{margin-bottom:10px}
@@ -159,10 +141,10 @@ nav,.workTop{height:64px}.thread{padding-top:18px}.composer{padding-bottom:12px}
 .user,.B .user{margin-bottom:9px;padding:8px 13px}
 .diff,.B .diff{margin:6px 0;padding:5px 0;line-height:1.4}
 .author{margin:0}details,.message p{margin:5px 0}
-.tabs .person .grow{display:grid;grid-template-columns:1fr auto;align-items:center}
-.tabs small{grid-row:2;grid-column:span 2}
-.tabs .person{min-width:195px}
-.tabs{padding-block:4px}
+
+
+
+
 .B .thread>.author:has(+.message details){float:left;margin-right:18px}
 .B details{min-height:32px;padding-top:3px;margin:0}
 .B .message p{clear:both}
@@ -172,6 +154,105 @@ nav,.workTop{height:64px}.thread{padding-top:18px}.composer{padding-bottom:12px}
 .B .box{display:flex;align-items:center}
 .B .box small{display:none}
 .B .thread{padding-top:8px}
+}
+.side{width:clamp(236px,20vw,298px);padding:18px 14px;gap:3px;flex:none}
+.side>*{flex-shrink:0}
+.side .label{margin:24px 12px 9px;font-size:10.5px;letter-spacing:1.15px}
+.side .label:first-child{margin-top:7px}
+.entry{display:flex;align-items:center;position:relative;padding-right:10px;border-radius:9px}
+.entry.selected{background:#242629}
+.entry.selected:before{content:"";position:absolute;left:0;top:20%;height:60%;width:2px;background:var(--lime)}
+.entry:hover{background:#202225}
+.entry .person{flex:1;min-width:0;padding:11px 8px;gap:10px}
+.entry .person:hover{background:none}
+.entry .person b{font-size:15px}
+.entry .person small{margin:3px 0 0;font-size:12px}
+.entry>small{font-size:11px}
+.counter{font:13px Consolas,monospace;padding:5px 8px;color:#d9dcdf;background:#282b2e}
+.counter:hover{color:var(--lime);background:#34373b}
+.shortcuts{margin:20px 0 auto;padding:13px 0;border-top:1px solid var(--line)}
+.shortcuts button,.resumeRow,.prRow,.log{width:100%;text-align:left;justify-content:flex-start;padding:11px 12px;gap:12px}
+.shortcuts button{color:#c4c8cc}
+.shortcuts .selected{color:var(--lime)}
+.prRow,.log,.resumeRow{border-bottom:1px solid var(--line);border-radius:0;padding:15px 4px;overflow-wrap:anywhere}
+.prRow b,.resumeRow b,.log b{font-weight:550}
+.log>small{width:62px;font-size:12px}
+.log svg,.resumeRow svg:last-child{color:#8b9096}
+.filters{margin:16px 0 6px}
+.daystamp{text-align:center;margin:14px auto 38px;color:#949aa2}
+.brief{max-width:575px}
+.brief h1{font-size:26px;margin:12px 0 8px;letter-spacing:-.6px;line-height:1.3}
+.brief p{line-height:1.65;color:#c4c8cc;font-size:17px}
+.brief button{margin:20px 0;font-size:14px;padding:10px 15px}
+.resume{margin:46px 0 14px 42px}
+.resume .label{margin-bottom:8px}
+.resumeRow{font-size:15px;padding-block:13px}
+.home{max-width:1100px;width:calc(100% - 88px);margin-top:44px}
+.homeGrid{margin-top:8px;grid-template-columns:1.27fr 1fr;gap:7%}
+.home .label{margin:32px 0 13px}
+.decision{padding:21px 23px 24px;border:1px solid #393c40;border-radius:14px;background:#1b1d1f;margin-bottom:12px}
+.decision h2{margin:8px 0;font-size:22px}
+.decision p{color:#c4c8cc;font-size:16px;margin:10px 0 19px}
+.B .work{width:clamp(306px,29vw,456px);padding:0 18px 16px}
+.B .feature{display:block}
+.B .feature .task{flex-direction:column;align-items:stretch;padding-bottom:12px}
+.B .feature .art{width:100%}
+.B .thumb{width:24%}
+.B .inner{width:min(100% - 48px,680px)}
+.B .resume{margin-top:26px}
+.B .daystamp{margin-bottom:24px}
+.work .task{padding-block:14px}
+.work .feature .task{padding-top:0}
+.work .label{margin:18px 0 6px}
+nav{background:#111214}
+nav .active{color:var(--lime);background:none}
+.workTop h2{font-size:18px}
+@media(max-width:1190px){
+ .side{padding-inline:9px;width:226px}.side .label{font-size:10px}
+ .B .inner{width:calc(100% - 32px)}
+ .home{width:calc(100% - 44px);margin-top:24px}
+ .homeGrid{gap:4%}.home .label{margin-top:20px}
+ .decision{padding:14px}.decision .row{gap:3px}.decision button{font-size:13px;padding:7px 8px}
+ .B .work{padding-inline:12px}
+ .log{font-size:13px;gap:6px}
+ .home .thumb{width:81px}
+ .resume{margin-left:0}
+ nav{gap:4px}nav .square{padding:6px}
+ .B .message{margin-left:0}
+}
+@media(max-height:780px){
+ .side{padding-block:10px}.side .label{margin-block:14px 4px}
+ .side .person{padding-block:8px}.shortcuts{margin-top:10px;padding-block:8px}
+ .shortcuts button{padding-block:9px}
+ .daystamp,.B .daystamp{margin:3px 0 14px}
+ .brief h1{font-size:22px;margin-top:6px}
+ .brief p{font-size:15px;line-height:1.5}
+ .brief button{margin:11px 0 6px;padding:8px 12px}
+ .resume,.B .resume{margin-top:18px}.resumeRow,.log{padding-block:8px}
+ .work .task{padding-block:7px}.work .label{margin:9px 0 2px}
+ .B .feature .task{padding-bottom:7px;gap:6px}
+ .home{margin-top:19px}.home .label{margin-top:19px}
+}
+.home .thumb{width:98px}
+.home .thumb svg{aspect-ratio:1.75}
+.home .task{padding-block:11px}
+@media(max-height:780px){
+ .home .thumb{width:76px}.home .task{padding-block:6px}
+ .home .task b{margin:2px 0}
+ .home .label{margin-top:16px;margin-bottom:8px}
+}
+.inspect h2{margin-top:9px;font-size:23px}
+.inspect .art{margin:22px 0}
+.inspect p{color:#c4c8cc;font-size:16px;line-height:1.55;margin-bottom:20px}
+.inspect>.border{margin-top:18px}
+.work .task:not(.feature .task){padding-block:9px}
+.work .task:not(.feature .task) b{margin:3px 0}
+@media(max-height:780px){
+.work .task:not(.feature .task){padding-block:6px}
+.work .task:not(.feature .task) b{margin:1px 0;font-size:14px}
+.work .feature .art{aspect-ratio:2.55}
+.work .task:not(.feature .task) .thumb{width:63px}
+.work .label{margin-top:6px}
 }
 </style>
 <div id="app"></div>
@@ -198,8 +279,8 @@ const tasks=[
  ['Choose a photo cover','wait',41,'Should the first photo become the cover, or should we pick the sharpest shot?'],
  ['Show offline coverage','run',43,'The map shades downloaded areas. Checking the border between adjacent regions.'],
  ['Add a trip timeline','done',39,'The journal now groups notes by day and shows the distance walked.']
-].map(([title,state,pr,summary],id)=>({title,state,pr,summary,id,art:id}))
-let samples, mode='A', current=0, drawer=true, home=false, empty=false, call=null, timer
+].map(([title,state,pr,summary],id)=>({title,state,pr,summary,id,art:id,original:true}))
+let samples, mode='A', current=4, drawer=false, home=false, empty=false, call=null, timer
 const paths={plus:'M12 5v14M5 12h14',x:'M6 6l12 12M6 18L18 6',work:'M4 5h16v14H4zM14 5v14',send:'M12 20V4m-7 7 7-7 7 7',mic:'M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3',stop:'M6 6h12v12H6z',more:'M5 12h.2M12 12h.2M19 12h.2',chev:'M9 6l6 6-6 6',check:'M5 12l5 5L20 7',limits:'M3 17a10 10 0 1 1 18 0M12 15l4-6',tool:'M8 7l-5 5 5 5M16 7l5 5-5 5',back:'M20 12H4l6-6m-6 6 6 6',voice:'M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4'}
 function icon(key,size=18){
  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${key==='more'?3.6:1.8}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key]}"/></svg>`
@@ -236,11 +317,108 @@ function btn(action,text,cls='',label=''){
 const state=s=>`<span class="state ${s}">${status[s]}</span>`
 const meta=c=>[accounts[c.account][0],c.model,accounts[c.account][1]].map(escapeText).join(' · ')
 const newChat=()=>btn('new',icon('plus')+'New chat','border')
-function people(){
- return chats.map(c=>btn('chat:'+c.id,`${creature(c,home?48:38)}<span class="grow"><b>${escapeText(c.name)}</b><small>${escapeText(c.topic)}</small>${home?`<small>${meta(c)}</small>`:state(c.state)}</span>${home?state(c.state):''}`,'person '+(!home&&current===c.id?'selected':''))).join('')
+const projects=['Waymark','Daylight','Atlas','Waymark']
+const last=['Saved trails','Photo covers','Offline coverage','Trip timeline']
+chats.forEach((c,i)=>{
+ c.project=projects[i]
+ c.last=last[i]
+ c.when=['18m','32m','1h','Yesterday'][i]
+})
+chats[3].project=null
+chats.push({id:4,name:'June',topic:'Daily planning',color:colors[4],account:0,model:accounts[0][2],messages:[],state:'idle',pinned:true,daily:true,last:'Plan the day',when:'Now'})
+tasks.forEach((t,i)=>t.project=projects[i])
+tasks.push({id:4,title:'Sync saved trails',project:'Waymark',state:'run',art:0,pr:null,summary:'Checking that favorites sync after a hike without signal.'})
+Object.assign(paths,{
+ pin:'M14 3l7 7-4 1-4 5-1 4-8-8 4-1 5-4zM8 16l-5 5',
+ pr:'M6 8a2 2 0 1 0 0-4 2 2 0 1 0 0 4v8m0 4a2 2 0 1 0 0-4 2 2 0 1 0 0 4M18 16V9q0-3-3-3h-3l3-3m-3 3 3 3m3 11a2 2 0 1 0 0-4 2 2 0 1 0 0 4',
+ today:'M3 5h18v15H3zM3 10h18M8 3v4m8-4v4M7 15l2 2 4-4',
+ clock:'M12 3a9 9 0 1 0 .1 0M12 7v5l4 2',
+ mail:'M3 5h18v14H3zM3 6l9 7 9-7'
+})
+const extraKey='shellrunner.chat-drafts.named'
+const pinKey='shellrunner.chat-drafts.pins'
+try{
+ const extra=JSON.parse(localStorage.getItem(extraKey))
+ if(Array.isArray(extra))for(const item of extra){
+  const account=accounts[item?.account]
+  if(!Array.isArray(account)||!account.slice(2,4).includes(item.model)||!colors.includes(item.color))continue
+  chats.push({name:String(item.name),topic:String(item.topic),account:item.account,model:item.model,color:item.color,id:chats.length,state:'idle',messages:[]})
+ }
+ const pins=JSON.parse(localStorage.getItem(pinKey))
+ if(Array.isArray(pins))chats.forEach(c=>c.pinned=pins.includes(c.id))
+}catch{}
+const firstChat=()=>chats.find(c=>c.pinned)?.id??0
+current=firstChat()
+const openTasks=c=>tasks.filter(t=>t.project===c.project&&!['done','approved'].includes(t.state))
+const pulls=()=>tasks.filter(t=>t.pr&&t.state!=='done')
+const initials=c=>escapeText(c.name)
+function person(c){
+ const n=openTasks(c).length
+ const title=c.project||initials(c)
+ const items=openTasks(c)
+ const priority=items.some(t=>t.state==='wait')?'wait':items.some(t=>t.state==='review')?'review':items.length?'run':'idle'
+ const subtitle=c.project?initials(c)+' · <span class="'+priority+'">'+(priority==='review'?'Review':status[priority])+'</span>':escapeText(c.topic)
+ return `<div class="entry ${!home&&current===c.id?'selected':''}">${btn('chat:'+c.id,`${creature(c,35)}<span class="grow"><b>${title}</b><small>${subtitle}</small></span>`,'person')}
+ ${c.project?btn('project:'+c.id,String(n),'counter',n+' open tasks in '+c.project):`<small>${c.when||'Now'}</small>`}</div>`
+}
+function sidebar(){
+ const group=(title,rows)=>rows.length?`<div class="label row">${title}${title==='Projects'?'<span class="grow"></span>Open tasks':''}</div>${rows.map(person).join('')}`:''
+ return `<aside class="side">
+ ${group('Pinned',chats.filter(c=>c.pinned))}
+ ${group('Projects',chats.filter(c=>c.project&&!c.pinned))}
+ ${group('Recent chats',chats.filter(c=>!c.project&&!c.pinned).sort((a,b)=>(b.touched||0)-(a.touched||0)))}
+ <div class="shortcuts">
+ ${btn('home',icon('today')+'<span class="grow">Today</span>'+count(),home?'selected':'')}
+ ${btn('pulls',icon('pr')+'<span class="grow">Pull requests</span>'+pulls().length)}
+ ${btn('activity',icon('clock')+'Since last visit')}
+ </div>${newChat()}</aside>`
+}
+function projectList(id){
+ const c=chats[id]
+ const items=openTasks(c)
+ modal(c.project,`<div class="row"><small class="grow">${items.length} open tasks</small>${btn('chat:'+id,creature(c,26)+'Talk to '+initials(c),'border')}</div>
+ ${items.map(t=>taskRow(t)).join('')||'<p>No open tasks.</p>'}`)
+}
+function pullList(filter='All open'){
+ const filters=['All open','Needs you','Merged']
+ const rows=filter==='Merged'?tasks.filter(t=>t.pr&&t.state==='done'):pulls().filter(t=>filter==='All open'||pending(t))
+ modal('Pull requests',`<p class="quiet">GitHub · @river-demo · Sample account</p>
+ <div class="row filters">${filters.map(f=>btn('pulls:'+f,f,filter===f?'active':'quiet')).join('')}</div>
+ ${rows.map(t=>btn('task:'+t.id,`${icon('pr')}<span class="grow"><b>${t.title}</b><small>river-demo/${t.project.toLowerCase()} #${t.pr}</small></span>${state(t.state)}`,'prRow')).join('')||'<p>No matching pull requests.</p>'}`)
+}
+function activity(){
+ const entries=tasks.filter(t=>t.event).sort((a,b)=>b.event-a.event)
+ const row=(t,time,action)=>btn('task:'+t.id,`<small>${time}</small><span class="grow"><b>${t.title}</b><small>${action} · ${t.project} ${t.pr?'#'+t.pr:''}</small></span>${icon('chev',15)}`,'log')
+ return entries.map(t=>row(t,'Now',status[t.state])).join('')+
+ tasks.filter(t=>t.original).map(t=>row(t,['08:42','08:19','07:54','Yesterday'][t.art],['Checks passed','Asked for input','Started','Merged'][t.art])).join('')
+}
+function daily(c){
+ const next=tasks.find(t=>t.state==='wait')||tasks.find(pending)
+ return `<div class="daystamp label">Today</div>
+ <div class="user">Where should I pick up?</div>
+ ${answer(c,`<div class="brief"><h1>${!next?'You’re caught up.':next.state==='wait'?'Start with the cover photo.':'Review the trail card.'}</h1>
+ <p>${!next?'Nothing needs a decision right now.':next.state==='wait'?'Sol is waiting on one decision in <b>Daylight</b>. I’d use the first photo so the cover follows the order of the trip.':'The new layout is ready in Waymark. Check the trail details before approving it.'}</p>
+ ${next?btn('task:'+next.id,(next.state==='wait'?'Answer Sol':'Review card')+icon('chev',16),'primary'):''}
+ </div>`)}
+ <div class="resume"><div class="label">Pick up where you left off</div>
+ ${chats.filter(x=>x.project).sort((a,b)=>(b.touched||0)-(a.touched||0)).slice(0,2).map(x=>btn('chat:'+x.id,`${creature(x,33)}<span class="grow"><b>${x.project}</b><small>${initials(x)} · ${escapeText(x.last)}</small></span><small>${x.when}</small>${icon('chev',15)}`,'resumeRow')).join('')}</div>`
+}
+function startPage(){
+ const next=tasks.find(t=>t.state==='wait')||tasks.find(pending)
+ return `<section class="scroll"><div class="home">
+ <div class="row"><h1 class="grow">Today</h1>${btn('pulls',icon('pr')+'Pull requests · '+pulls().length,'border')}</div>
+ <div class="homeGrid"><div>
+ <div class="label">Needs you · ${count()}</div>
+ ${next?`<div class="decision"><small>${next.project} · PR #${next.pr}</small><h2>${next.title}</h2><p>${next.summary}</p><div class="row wrap">${actions(next)}${btn('discuss:'+next.id,'Discuss','quiet')}</div></div>`:'<p>All caught up.</p>'}
+ ${tasks.filter(t=>pending(t)&&t!==next).map(t=>taskRow(t)).join('')}
+ <div class="label">In progress · ${tasks.filter(t=>t.state==='run').length}</div>
+ ${tasks.filter(t=>t.state==='run').map(t=>taskRow(t)).join('')}
+ </div><div><div class="label">Since last visit</div>${activity()}
+ <div class="label">Continue a conversation</div>
+ ${chats.filter(c=>c.touched||c.last).sort((a,b)=>(b.touched||0)-(a.touched||0)).slice(0,2).map(c=>btn('chat:'+c.id,`${creature(c,30)}<span class="grow">${initials(c)}<small>${escapeText(c.last||c.topic)}</small></span>${icon('chev',16)}`,'resumeRow')).join('')}</div></div></div></section>`
 }
 function taskRow(t,featured=false){
- const text=`<span class="grow">${state(t.state)}<b>${t.title}</b><small>Waymark · ${t.pr?'PR #'+t.pr:'No PR'}</small></span>`
+ const text=`<span class="grow">${state(t.state)}<b>${t.title}</b><small>${t.project} · ${t.pr?'PR #'+t.pr:'No PR'}</small></span>`
  const open=btn('task:'+t.id,(featured?art(t.art):`<span class="thumb">${art(t.art)}</span>`)+text,'task')
  return featured?`<div class="feature">${open}<div class="row wrap">${actions(t)}</div></div>`:open
 }
@@ -251,20 +429,24 @@ function actions(t){
 }
 const pending=t=>['wait','review'].includes(t.state)
 const count=()=>tasks.filter(pending).length
+let inspected
 function work(){
+ if(mode==='B'&&inspected&&tasks.includes(inspected)){
+  const t=inspected
+  return `<aside class="work inspect">
+  <div class="row workTop">${btn('queue',icon('back')+'All work','quiet')}</div>
+  ${state(t.state)}<h2>${t.title}</h2><small>${t.project} · ${t.pr?'PR #'+t.pr:'No PR'}</small>
+  ${art(t.art)}<p>${t.summary}</p>
+  ${t.note?`<p>${escapeText(t.note)}</p>`:''}
+  <div class="row wrap">${actions(t)}</div>
+  ${btn('discuss:'+t.id,'Discuss in '+t.project,'border')}
+  </aside>`
+ }
  return `<aside class="work"><div class="row workTop"><h2 class="grow">Work</h2><small>${count()} pending</small>${mode==='A'?btn('work',icon('x'),'square','Close work'):''}</div>
  ${tasks.filter(pending).map(t=>taskRow(t,t.state==='review')).join('')}
- <div class="label">In progress</div>${tasks.filter(t=>t.state==='run').map(t=>taskRow(t)).join('')}
+ <div class="label">In progress</div>${tasks.filter(t=>t.state==='run').map(t=>taskRow(t)).join('')||'<small>No tasks running.</small>'}
  <div class="label">Finished</div>${tasks.filter(t=>['approved','done'].includes(t.state)).map(t=>taskRow(t)).join('')}</aside>`
 }
-function startPage(){
- return `<section class="scroll"><div class="home"><div class="row"><h1 class="grow">Overview</h1>${newChat()}</div>
- <div class="homeGrid"><div><h2>Needs you · ${count()}</h2>${tasks.filter(pending).map(t=>taskRow(t,t.state==="review")).join('')||'<p>All caught up.</p>'}
- <div class="label">Other work</div>${tasks.filter(t=>!pending(t)).map(t=>taskRow(t)).join('')}</div>
- <div><h2>Chats</h2>${people()}</div></div></div></section>`
-}
-
-
 function answer(c,body){
  return `<div class="row author">${creature(c,32)}<b style="color:${c.color}">${escapeText(c.name)}</b></div><div class="message">${body}</div>`
 }
@@ -280,7 +462,7 @@ function historyFor(c){
  <details><summary>${icon('tool',16)}Read 3 files · 4s ${icon('chev',14)}</summary><small>${c.file} · settings.ts · routes.ts</small></details>
  <p>${lead} ${detail}</p>
  <div class="diff"><div class="quiet">${c.file}</div><div class="remove">− &nbsp;${c.key}: false,</div><div class="add">+ &nbsp;${c.key}: preferences.${c.key},</div></div>
- <div class="prompt permission"><div><b>Allow access to the sample trip?</b><small>Read waymark/trips/ridge.json once.</small></div>
+ <div class="prompt permission"><div><b>Allow access to the sample trip?</b><small>Read ${(c.project||"Waymark").toLowerCase()}/trips/ridge.json once.</small></div>
  ${c.permission?`<small>${c.permission}</small>`:`<div class="row">${btn('allow','Allow','border')}${btn('deny','Deny','border')}</div>`}</div>
  <div class="prompt"><b>How should I build it?</b><small>I recommend Normal. Each task gets a PR with checks and review.</small>
  ${c.plan?`<small>${c.plan} · See Work for updates</small>`:`<div class="row wrap">${plans.map((p,i)=>btn('plan:'+i,p,i===2?'primary':'border')).join('')}</div>`}</div>`)}`
@@ -288,13 +470,14 @@ function historyFor(c){
 function conversation(c){
  const messages=c.messages.map(m=>m.user?`<div class="user">${escapeText(m.text)}</div>`:answer(c,escapeText(m.text))).join('')
  return `<section>
- <nav>${mode==='C'?btn('home',icon('back')+'Overview','quiet'):''}
- ${creature(c)}<div class="grow heading"><h2>${escapeText(c.name)} <span class="topic">${escapeText(c.topic)}</span></h2><small>${meta(c)}</small></div>
+ <nav>
+ ${creature(c)}<div class="grow heading"><h2>${escapeText(c.name)} <span class="topic">${c.project||escapeText(c.topic)}</span></h2><small>${meta(c)}</small></div>
+ ${btn('pin',icon('pin'),c.pinned?'active square':'square',c.pinned?'Unpin chat':'Pin chat')}
  ${btn('menu',icon('more'),'square','Chat options')}
  ${mode==='A'&&!drawer?btn('work',icon('work')+'Work · '+count(),'border'):''}</nav>
  <div class="scroll feed"><div class="inner thread">
- ${c.history?historyFor(c):''}${messages}
- ${!c.history&&!messages?`<div class="center">${creature(c,72)}<h2>What would you like to plan?</h2></div>`:''}
+ ${c.daily?daily(c):c.history?historyFor(c):''}${messages}
+ ${!c.history&&!c.daily&&!messages?`<div class="center">${creature(c,72)}<h2>What would you like to plan?</h2></div>`:''}
  ${c.long?`<div class="notice">This chat has used 124k tokens. You can keep talking.<div class="row">${btn('summary','Summarize','border')}${btn('fresh','Start fresh','border')}</div></div>`:''}
  </div></div>
  <div class="inner composer"><div class="box">
@@ -309,22 +492,16 @@ function render(bottom=false){
  const typing=document.activeElement.matches('.box textarea')
  const scroll=document.querySelector('.feed')?.scrollTop||0
  const top=document.querySelector('.work')?.scrollTop||0
- const tabs=document.querySelector('.tabs')?.scrollLeft||0
  const side=document.querySelector('.side')?.scrollTop||0
  app.className=mode
  app.innerHTML=`<header><div class="brand row"><svg width="23" height="23" viewBox="0 0 16 16"><path d="M3 3.5 7.5 8 3 12.5" stroke="white" fill="none" stroke-width="2.2" stroke-linecap="round"/><rect x="8.5" y="11.4" width="6" height="2.2" rx=".6" fill="#c6f24e"/></svg>shellrunner</div>
- <div class="switch row">${['A','B','C'].map((m,i)=>btn('mode:'+m,m+' · '+['Focus','Split','Home'][i],m===mode?'active':'quiet')).join('')}</div>
+ <div class="switch row">${['A','B','C'].map((m,i)=>btn('mode:'+m,m+' · '+['Daily','Split','Today'][i],m===mode?'active':'quiet')).join('')}</div>
  <div class="row end">${btn('empty',empty||samples?'Restore samples':'Empty state','quiet') }${btn('limits',icon('limits')+'Limits','quiet')}</div></header>
- ${!empty&&mode==='B'?`<div class="tabs row">${people()}${newChat()}</div>`:''}
- <main>${empty?`<div class="center">${creature(chats[0],76)}<h1>Start a conversation</h1><p class="quiet">Give your first chat a name and choose a model.</p>${newChat()}</div>`:home?startPage():`
- ${mode==='A'?`<aside class="side"><div class="row sideTitle"><h2 class="grow">Chats</h2>${newChat()}</div>${people()}</aside>`:''}
- ${conversation(chats[current])}${mode==='B'||mode==='A'&&drawer?work():''}`}</main>`
+ <main>${empty?`<div class="center">${creature(chats[0],76)}<h1>Start a conversation</h1><p class="quiet">Give your first chat a name and choose a model.</p>${newChat()}</div>`:` ${sidebar()}${home?startPage():`${conversation(chats[current])}${mode==='B'||mode==='A'&&drawer?work():''}`}`}</main>`
  for(const [selector,pos] of [['.feed',bottom?1e6:scroll],['.work',top],['.side',side]]){
   const el=document.querySelector(selector)
   if(el)el.scrollTop=pos
  }
- const strip=document.querySelector('.tabs')
- if(strip)strip.scrollLeft=tabs
  if(typing)document.querySelector('.box textarea')?.focus()
 }
 function modal(title,body){
@@ -332,9 +509,9 @@ function modal(title,body){
  if(!dialog.open)dialog.showModal()
 }
 function showTask(t,change=false){
- modal(t.title,`<div class="row">${state(t.state)}<small>Waymark · ${t.pr?'PR #'+t.pr:'No PR'}</small></div>
+ modal(t.title,`<div class="row">${state(t.state)}<small>${t.project} · ${t.pr?'PR #'+t.pr:'No PR'}</small></div>
  ${art(t.art)}<p>${t.summary}</p>${t.note?`<p class="quiet">${escapeText(t.note)}</p>`:''}
- ${change?`<form id="change" data-id="${t.id}"><textarea required placeholder="What should change?" aria-label="Change request"></textarea><p><button class="primary">Send request</button></p></form>`:`<div class="row wrap">${actions(t)}</div>`}`)
+ ${change?`<form id="change" data-id="${t.id}"><textarea required placeholder="What should change?" aria-label="Change request"></textarea><p><button class="primary">Send request</button></p></form>`:`<div class="row wrap">${actions(t)}${btn('discuss:'+t.id,'Discuss in '+t.project,'quiet')}</div>`}`)
 }
 function models(){
  const a=accounts[dialog.querySelector('select').value]
@@ -343,7 +520,7 @@ function models(){
 function create(){
  modal('New chat',`<form id="create">
  <div class="row" id="colors">${creature({color:colors[0]},54)}${colors.map((color,i)=>`<button type="button" aria-label="${['Blue','Orange','Purple','Mint','Gold','Pink'][i]}" class="swatch ${i?'':'chosen'}" data-action="color:${i}" style="--color:${color}"></button>`).join('')}</div>
- <label>Name<input name="name" required pattern=".*\\S.*" maxlength="16" placeholder="Finn"></label>
+ <small>Chat names and settings stay in this browser. Messages reset on reload.</small><label>Name<input name="name" required pattern=".*\\S.*" maxlength="16" placeholder="Finn"></label>
  <label>Topic<input name="topic" maxlength="28" placeholder="Trip planning"></label>
  <label>Provider and account<select name="account" onchange="models()">${accounts.map(([p,a],i)=>`<option value="${i}">${p} · ${a}</option>`).join('')}</select></label>
  <label>Model<select name="model" id="model"></select></label>
@@ -351,7 +528,7 @@ function create(){
  models()
 }
 function stream(c){
- const words=`For ${c.topic}, I’d start with a small example. Let’s try one saved route, then check what happens with an empty list and a slow connection.`.split(' ')
+ const words=(c.daily?'I’d finish the open decisions first, then pick one project. You can check the latest changes in Since last visit.':`For ${c.topic}, I’d start with a small example. Let’s try one saved route, then check what happens with an empty list and a slow connection.`).split(' ')
  const message={text:''}
  c.messages.push(message)
  c.state='run'
@@ -408,7 +585,7 @@ document.addEventListener('submit',e=>{
  if(form.id==='change'){
   const t=tasks[form.dataset.id]
   if(!form.querySelector('textarea').value.trim())return
-  t.note=form.querySelector('textarea').value
+  t.event=Date.now();t.note=form.querySelector('textarea').value
   t.state='run'
  }else{
   const data=Object.fromEntries(new FormData(form))
@@ -419,6 +596,9 @@ document.addEventListener('submit',e=>{
   }
   current=chats.length
   chats.push({...data,topic:data.topic.trim()||'Trip planning',color,id:current,state:'idle',messages:[]})
+  if(!samples)try{
+   localStorage.setItem(extraKey,JSON.stringify(chats.slice(5).map(({name,topic,account,model,color})=>({name,topic,account,model,color}))))
+  }catch{}
   empty=home=false
   endCall()
  }
@@ -433,7 +613,7 @@ document.addEventListener('click',e=>{
  const c=chats[current],t=tasks[value]
  switch(action){
  case 'close':return dialog.close()
- case 'mode':endCall();mode=value;home=mode==='C';drawer=true;break
+ case 'mode':inspected=null;endCall();mode=value;home=mode==='C';current=firstChat();drawer=false;break
  case 'empty':
   endCall()
   if(samples){
@@ -446,17 +626,39 @@ document.addEventListener('click',e=>{
   home=mode==='C';break
  case 'home':endCall();home=true;break
  case 'work':drawer=!drawer;break
- case 'chat':endCall();current=Number(value);home=false;render(true);return
+ case 'discuss':{
+  const owner=chats.find(x=>x.project===t.project)
+  owner.draft=owner.draft||'About “'+t.title+'”'+(t.pr?' (#'+t.pr+')':'')+' — '
+  dialog.close();endCall();current=owner.id;home=false;owner.touched=Date.now()
+  render(true);document.querySelector('.box textarea').focus();return
+ }
+ case 'chat':
+  dialog.close();endCall();current=Number(value);home=false
+  chats[current].touched=Date.now()
+  render(true);return
+ case 'project':return projectList(value)
+ case 'activity':return modal('Since last visit',activity()||'<p>No activity yet.</p>')
+ case 'pulls':return pullList(value)
+ case 'inspect':inspected=t;break
+ case 'queue':inspected=null;break
+ case 'pin':
+  c.pinned=!c.pinned
+  if(!samples)try{localStorage.setItem(pinKey,JSON.stringify(chats.filter(x=>x.pinned).map(x=>x.id)))}catch{}
+  break
  case 'new':return create()
  case 'color':
   dialog.querySelector('.chosen').classList.remove('chosen')
   button.classList.add('chosen')
   dialog.querySelector('#colors svg').outerHTML=creature({color:colors[value]},54)
   return
- case 'task':return showTask(t)
- case 'approve':t.state='approved';dialog.close();break
- case 'best':case 'first':
-  t.state='run';t.summary='Setting the cover to the '+(action==='best'?'sharpest':'first')+' photo.';dialog.close();break
+ case 'task':
+  if(mode==='B'&&!home&&!dialog.open&&button.closest('.work')){
+   inspected=t;render();document.querySelector('.work').scrollTop=0;return
+  }
+  return showTask(t)
+ case 'approve':inspected=null;t.event=Date.now();t.state='approved';dialog.close();break
+ case 'best':case 'first':inspected=null;
+  t.event=Date.now();t.state='run';t.summary='Setting the cover to the '+(action==='best'?'sharpest':'first')+' photo.';dialog.close();break
  case 'change':return showTask(t,true)
  case 'limits':return modal('Account limits',accounts.map(([p,a,,,used])=>`<p class="row"><b class="grow">${p} · ${a}</b>${used}% used</p><small>5-hour limit · Resets in ${used%4+1}h</small><div class="track"><div style="width:${used}%;background:${used>=85?'#f4665c':used>=50?'#f2a93b':'#3ecf8e'}"></div></div>`).join(''))
  case 'menu':return modal('Chat options',`<p>${meta(c)}</p>${btn('terminal','Open terminal','border')}<p class="quiet">Draft controls</p>${btn('long','Show long chat notice','border')}`)
@@ -468,16 +670,16 @@ document.addEventListener('click',e=>{
   break
  case 'plan':
   c.plan=plans[value]
-  tasks.unshift({id:tasks.length,title:c.title,pr:value==='0'?null:44+tasks.length,summary:'Building the first version. '+c.plan+'.',state:'run',art:c.id})
+  tasks.unshift({id:tasks.length,title:c.title,project:c.project||'Waymark',event:Date.now(),pr:value==='0'?null:44+tasks.length,summary:'Building the first version. '+c.plan+'.',state:'run',art:c.id})
   tasks.forEach((task,i)=>task.id=i)
   if(c.permission)c.state='idle'
   drawer=true
   break
  case 'summary':c.long=false;c.messages.push({text:'Summary · '+c.topic+'. '+(c.title||'Plan the first trip')+'. '+(c.plan||'Build mode is still open.')});return render(true)
- case 'fresh':stop(c);c.history=c.long=false;c.messages=[];c.state='idle';break
+ case 'fresh':stop(c);c.daily=c.history=c.long=false;c.messages=[];c.state='idle';break
  case 'send':
   if(!c.draft?.trim())return
-  c.messages.push({user:true,text:c.draft.trim()});c.draft=''
+  c.last=c.draft.trim().slice(0,40);c.when='Now';c.touched=Date.now();c.messages.push({user:true,text:c.draft.trim()});c.draft=''
   stream(c);document.querySelector('.box textarea').focus();return
  case 'stop':return stop(c)
  case 'call':if(c.streaming)stop(c);return voice(c)
