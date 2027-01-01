@@ -27,7 +27,7 @@ const TYPING: [&str; 2] = ["term.input", "term.send"];
 const USER: [&str; 4] = ["calls.decide", "group.invite", "group.join", "models.own"];
 
 /// What a paired phone may do.
-const REMOTE: [&str; 44] = [
+const REMOTE: [&str; 43] = [
     "hello",
     "state",
     "term.attach",
@@ -47,7 +47,6 @@ const REMOTE: [&str; 44] = [
     "tab.new",
     "tab.close",
     "tab.split",
-    "tab.detach",
     "tab.show",
     "tab.rename",
     "sync.list",
@@ -262,14 +261,12 @@ impl Core {
         };
         let shell = |tab: &String| self.terms.get(tab)?.pty.as_ref()?.pid;
         let workspaces = self.layout.workspaces.iter();
-        let mut terminals: Vec<(Option<String>, u32)> = workspaces
+        let terminals: Vec<(Option<String>, u32)> = workspaces
             .flat_map(|w| {
                 let shells = self.layout.tabs_of(&w.id).into_iter();
                 shells.filter_map(|tab| Some((Some(w.id.clone()), shell(&tab)?)))
             })
             .collect();
-        let detached = self.layout.detached.iter().filter_map(shell);
-        terminals.extend(detached.map(|shell| (None, shell)));
         let tabs = self.layout.tabs.values().filter(|t| t.kind == Kind::Term);
         let mut folders: Vec<String> = tabs.map(|t| t.cwd.clone()).collect();
         folders.push(self.start_dir());
@@ -444,6 +441,9 @@ impl Core {
                     .iter()
                     .filter_map(|t| Some(&self.layout.tabs.get(t)?.pull_request.as_ref()?.url))
                     .collect::<Vec<_>>());
+                let task = mine.iter().find_map(|tab| self.task_tab(tab));
+                v["task"] = json!(task.is_some());
+                v["taskRepo"] = json!(task.and_then(|t| crate::repo::github(&t.folder)));
                 v["flow"] = json!(self.flow(&mine, with_pr.map(|(_, pr, _)| pr)));
                 v["needs"] = self.needs(&mine, with_pr.map(|(tab, pr, _)| (tab, pr)));
                 v["stuckUntil"] = json!(self.stuck_until(&mine));
@@ -488,7 +488,6 @@ impl Core {
             "answersFor": self.answers_without_agent(),
             "conflicts": self.conflicts_state(),
             "tabs": tabs,
-            "detached": self.layout.detached,
             "accounts": accounts,
             "usage": usage,
             "forecast": crate::limits::forecast(claude, bus::now()),
@@ -858,11 +857,6 @@ impl Core {
                 self.close_tab(text(p, "tab")?, flag(p, "force"))?;
                 ok
             }
-            "tab.detach" => {
-                self.layout.detach(text(p, "tab")?, &home)?;
-                self.changed();
-                ok
-            }
             "tab.show" => {
                 self.layout.show(text(p, "tab")?, text(p, "pane")?, &home)?;
                 self.changed();
@@ -1095,10 +1089,7 @@ impl Core {
             }
             "account.add" => self.add_account(p),
             "account.set" => self.set_account(p),
-            "usage.refresh" => {
-                self.refresh_usage(text(p, "account")?);
-                ok
-            }
+            "usage.refresh" => ok,
             "settings.set" => {
                 if let Some(dir) = p["startDir"].as_str() {
                     self.settings.start_dir = dir.trim().into();

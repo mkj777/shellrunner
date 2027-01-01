@@ -193,7 +193,9 @@ pub struct Workspace {
 #[serde(default)]
 pub struct Layout {
     pub workspaces: Vec<Workspace>,
-    pub detached: Vec<String>,
+    /// Only read, from a layout of before 0.9: `repair` gives these a workspace again.
+    #[serde(skip_serializing)]
+    detached: Vec<String>,
     pub tabs: BTreeMap<String, Tab>,
     starters_recalled: bool,
     next: u64,
@@ -436,7 +438,6 @@ impl Layout {
 
     /// Takes a tab out of its pane; empty panes and workspaces go with it.
     fn unplace(&mut self, tab: &str, home: &str) {
-        self.detached.retain(|t| t != tab);
         let Some((ws, pane)) = self.place_of(tab) else {
             return;
         };
@@ -525,16 +526,7 @@ impl Layout {
         self.tabs.remove(tab)
     }
 
-    pub fn detach(&mut self, tab: &str, home: &str) -> Result<(), String> {
-        if !self.tabs.contains_key(tab) {
-            return Err("There is no such tab".into());
-        }
-        self.unplace(tab, home);
-        self.detached.push(tab.into());
-        Ok(())
-    }
-
-    /// Moves a tab, detached or not, into a pane.
+    /// Moves a tab into a pane.
     pub fn show(&mut self, tab: &str, pane: &str, home: &str) -> Result<(), String> {
         if !self.tabs.contains_key(tab) {
             return Err("There is no such tab".into());
@@ -684,10 +676,9 @@ impl Layout {
             .unwrap_or_default()
     }
 
-    /// Drops references to tabs that are gone and tabs nothing refers to.
+    /// Drops references to tabs that are gone and gives every tab nothing refers to a workspace.
     pub fn repair(&mut self) {
-        let known = &self.tabs;
-        self.detached.retain(|t| known.contains_key(t));
+        self.detached.clear();
         let missing: Vec<String> = self
             .workspaces
             .iter()
@@ -700,10 +691,24 @@ impl Layout {
         let lost: Vec<String> = self
             .tabs
             .keys()
-            .filter(|t| !self.detached.contains(t) && self.place_of(t).is_none())
+            .filter(|t| self.place_of(t).is_none())
             .cloned()
             .collect();
-        self.detached.extend(lost);
+        for tab in lost {
+            let id = self.new_id("w");
+            let pane = self.new_id("n");
+            let starter = self.tabs[&tab].started_by.clone();
+            self.workspaces.push(Workspace {
+                id,
+                custom_name: None,
+                renamed: false,
+                fixed_name: None,
+                pinned: false,
+                account: String::new(),
+                root: Node::leaf(pane, tab),
+                starter,
+            });
+        }
     }
 }
 
@@ -986,9 +991,10 @@ mod tests {
         let mut l = Layout::default();
         let (_, a) = l.create_workspace(term(HOME), "");
         l.tabs.insert("p-lost".into(), term(HOME));
-        l.detached.push("p-gone".into());
+        l.detached.push("p-lost".into());
         l.repair();
-        assert_eq!(l.detached, ["p-lost"]);
+        assert_eq!(l.workspaces.len(), 2);
+        assert!(l.place_of("p-lost").is_some());
         assert!(l.place_of(&a).is_some());
     }
 }

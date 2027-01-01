@@ -43,7 +43,6 @@ export const usage = (five, seven) => ({ fiveHour: { utilization: five, resetsAt
 export const state = {
   workspaces,
   tabs,
-  detached: [],
   accounts: [account("personal", "Personal", { isDefault: true }), account("work", "Work")],
   usage: { personal: usage(34, 21), work: usage(12, 48) },
   forecast: null,

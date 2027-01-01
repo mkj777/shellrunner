@@ -14,7 +14,6 @@ extension LimitLevel {
 /// The limits of all accounts as the desktop shows them: closed only what is nearly used up.
 struct LimitsBand: View {
     var lines: [AccountLine]
-    var refresh: (AccountLine) -> Void
     @State private var open = false
 
     var body: some View {
@@ -37,7 +36,7 @@ struct LimitsBand: View {
             .accessibilityIdentifier("limits")
             .accessibilityValue(open ? "open" : "closed")
             ForEach(lines.filter { open || !$0.near.isEmpty || $0.tight != nil }) { line in
-                AccountLimits(line: line, open: open) { refresh(line) }
+                AccountLimits(line: line, open: open)
                     .padding(.horizontal, Theme.Space.s4)
                     .padding(.bottom, Theme.Space.s3)
             }
@@ -47,11 +46,10 @@ struct LimitsBand: View {
     }
 }
 
-/// One account; a tap asks for new values.
+/// One account and the readings it has received.
 private struct AccountLimits: View {
     var line: AccountLine
     var open: Bool
-    var refresh: () -> Void
 
     private var usage: Usage? { line.usage }
 
@@ -86,25 +84,24 @@ private struct AccountLimits: View {
     }
 
     var body: some View {
-        Button(action: refresh) {
-            VStack(alignment: .leading, spacing: 6) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Theme.Space.s2) { title; Spacer(); state }
-                    VStack(alignment: .leading, spacing: 2) { title; state }
+        VStack(alignment: .leading, spacing: 6) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Space.s2) { title; Spacer(); state }
+                VStack(alignment: .leading, spacing: 2) { title; state }
+            }
+            if open {
+                if !monthlyOnly {
+                    limit("5h", usage?.fiveHour)
+                    limit("7d", usage?.sevenDay)
                 }
-                if open {
-                    if !monthlyOnly {
-                        limit("5h", usage?.fiveHour)
-                        limit("7d", usage?.sevenDay)
-                    }
-                    if let monthly = usage?.monthly { limit("30d", monthly) }
+                if let monthly = usage?.monthly { limit("30d", monthly) }
+                if let error = usage?.error, !error.hasPrefix("Token expired") {
+                    Text(error).font(Theme.Text.micro).foregroundStyle(Theme.warn)
                 }
             }
-            .opacity(usage?.loading == true ? 0.7 : 1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .opacity(usage?.loading == true ? 0.7 : 1)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func limit(_ label: String, _ window: Window?) -> some View {

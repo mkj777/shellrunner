@@ -174,10 +174,11 @@ test("another computer is shown as online and its terminals can be used", async 
   await expect(dialog()).toContainText("never synced");
   await dialog().getByRole("button", { name: "Close", exact: true }).first().click();
 
-  const head = page.locator("[data-peer]");
-  await expect(head).toHaveAttribute("data-online", "true");
+  const plus = page.getByRole("button", { name: "New workspace", exact: true });
+  const macbook = dialog().locator("[data-device]", { hasText: "MacBook" });
   const before = await page.locator("[data-ws]").count();
-  await head.getByRole("button", { name: "New workspace there" }).click();
+  await plus.click();
+  await macbook.click();
   await expect(page.locator("[data-ws]")).toHaveCount(before + 1);
   await expect(page.locator("[data-title]")).toContainText("·");
   await closeByMenu(page.locator("[data-ws][data-active]"));
@@ -195,9 +196,9 @@ test("another computer is shown as online and its terminals can be used", async 
   await app.expectScreen(there, "from here 42");
 
   await other.stop();
-  await expect(head).not.toHaveAttribute("data-online", "true", { timeout: 10_000 });
-  await expect(head).toContainText("offline");
-  await expect(head).toHaveAttribute("data-status", /last seen/);
+  await plus.click();
+  await expect(macbook).toBeDisabled({ timeout: 10_000 });
+  await page.keyboard.press("Escape");
   await expect(page.locator("[data-ws]", { hasText: "over there" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Settings" }).click();
@@ -209,13 +210,11 @@ test("another computer is shown as online and its terminals can be used", async 
   await dialog().getByLabel("New name").fill("Studio");
   await dialog().getByLabel("New name").press("Enter");
   await expect(theirs.getByTitle("Rename")).toHaveText("Studio");
-  await expect(head).toContainText("Studio");
-  await expect(page.locator("[data-own-computer]")).toBeVisible();
+  await expect(page.locator("[data-workspace-list-header]")).toBeVisible();
   await dialog().locator('[data-member="computer"]').getByRole("button", { name: "Remove" }).click();
   await expect(dialog().locator("[data-member]")).toHaveCount(1);
   await dialog().getByRole("button", { name: "Close" }).click();
-  await expect(head).toHaveCount(0);
-  await expect(page.locator("[data-own-computer]")).toBeVisible();
+  await expect(page.locator("[data-workspace-list-header]")).toBeVisible();
 });
 
 test("the computer that shows the code says who connected and can use that one too", async () => {
@@ -244,7 +243,9 @@ test("the screens of another computer show live in a window of their own until i
   const page = app.page;
   const close = dialog().getByRole("button", { name: "Close", exact: true }).first();
   await close.click({ timeout: 5_000 }).catch(() => {});
-  await page.locator("[data-peer]", { hasText: "Studio" }).getByRole("button", { name: "Show its screens" }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await settingsTab("Devices");
+  await dialog().getByRole("button", { name: "Show screens" }).click();
   await expect(dialog()).toContainText("Show the screens of Studio?");
   expect(other.log()).not.toContain("shows its screens");
   await dialog().getByRole("button", { name: "Show video feed" }).click();

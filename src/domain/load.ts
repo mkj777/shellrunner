@@ -9,6 +9,7 @@ export interface Need {
 /** How busy this computer is, as the host measures it. */
 export interface Load {
   cpu: number | null;
+  gpu?: number | null;
   memory: { used: number; total: number } | null;
   /** The drive of the projects with the least space left. */
   disk: { name: string | null; free: number; total: number } | null;
@@ -18,6 +19,7 @@ export interface Load {
 
 export interface Levels {
   cpu: Level;
+  gpu: Level;
   memory: Level;
   disk: Level;
 }
@@ -27,8 +29,8 @@ const ORDER: Level[] = ["ok", "warn", "danger"];
 
 const above = (value: number, warn: number, danger: number): Level => (value >= danger ? "danger" : value >= warn ? "warn" : "ok");
 
-/** How long the looks have to agree before the level of the CPU or the memory changes. */
-export const STEADY = 10_000;
+/** How long a color stays after its value fell below it, in milliseconds. */
+export const HOLD = 1000;
 
 export const memoryPercent = (load: Load) => load.memory && (load.memory.used / load.memory.total) * 100;
 
@@ -36,24 +38,16 @@ export const memoryPercent = (load: Load) => load.memory && (load.memory.used / 
 export function levelsOf(load: Load): Levels {
   return {
     cpu: above(load.cpu ?? 0, 85, 95),
+    gpu: above(load.gpu ?? 0, 85, 95),
     memory: above(memoryPercent(load) ?? 0, 80, 90),
     disk: load.disk ? above(-load.disk.free / GB, -30, -10) : "ok",
   };
 }
 
-/** The looks that cover the last `STEADY` milliseconds: from the newest one that is that old on; none older. */
-export function recent<T extends { at: number }>(looks: T[]): T[] {
-  const now = looks.at(-1)?.at ?? 0;
-  return looks.slice(Math.max(looks.filter((l) => now - l.at >= STEADY).length - 1, 0));
-}
-
-/** The level to show: it moves only as far as all looks of the last `STEADY` milliseconds agree, so a short peak changes nothing. */
-export function settle(shown: Level, looks: { at: number; level: Level }[]): Level {
-  const covered = recent(looks);
-  if (!covered.length || covered.at(-1)!.at - covered[0].at < STEADY) return shown;
-  const last = covered.map((l) => ORDER.indexOf(l.level));
-  const now = ORDER.indexOf(shown);
-  return ORDER[Math.min(Math.max(now, Math.min(...last)), Math.max(...last))];
+/** The higher level of each value: what rises shows at once, what falls still shows for `HOLD`. */
+export function raise(shown: Levels, now: Levels): Levels {
+  const higher = (a: Level, b: Level) => (ORDER.indexOf(a) > ORDER.indexOf(b) ? a : b);
+  return { cpu: higher(shown.cpu, now.cpu), gpu: higher(shown.gpu, now.gpu), memory: higher(shown.memory, now.memory), disk: higher(shown.disk, now.disk) };
 }
 
 /** The workspaces that need the most, by the larger of their shares of CPU and memory. */

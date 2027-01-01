@@ -1,5 +1,5 @@
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { ClipboardPaste, Columns2, Copy, Eraser, FolderOpen, Globe, Pencil, Pin, PinOff, Rows2, TextSelect, X } from "lucide";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { ClipboardPaste, Columns2, Copy, Eraser, ExternalLink, FolderOpen, Globe, Pencil, Pin, PinOff, Rows2, TextSelect, X } from "lucide";
 import {
   closeTab,
   closeWorkspace,
@@ -22,10 +22,13 @@ import type { TermView } from "../terminal/TermView";
 export function workspaceMenu(ws: Workspace) {
   const rename: MenuEntry = { text: "Rename", icon: Pencil, hint: ws.peer ? undefined : hint("Ctrl+⇧+R"), action: () => startRename("ws", ws.id) };
   const close: MenuEntry = { text: "Close", icon: X, danger: true, action: () => closeWorkspace(ws) };
-  if (ws.peer) return openMenu([rename, close]);
+  const pr = ws.pullRequest;
+  const link: MenuEntry[] = pr ? [{ text: `Open pull request #${pr.number}`, icon: ExternalLink, action: () => void openUrl(pr.url) }] : [];
+  if (ws.peer) return openMenu([rename, ...link, close]);
   const others = othersOf(ownWorkspaces(), ws.id);
   openMenu([
     rename,
+    ...link,
     { text: ws.pinned ? "Unpin" : "Pin", icon: ws.pinned ? PinOff : Pin, action: () => request("workspace.pin", { workspace: ws.id, pinned: !ws.pinned }) },
     "-",
     {
@@ -49,13 +52,11 @@ export function tabMenu(tab: string) {
   const place = placeOf(app.host, tab);
   if (!place) return;
   const others = place.pane.tabs.filter((t) => t !== tab);
-  const t = app.host!.tabs[tab];
   openMenu([
     { text: "Rename", icon: Pencil, action: () => startRename("tab", tab) },
     "-",
     { text: "Split right", icon: Columns2, action: () => split("row", tab) },
     { text: "Split down", icon: Rows2, action: () => split("col", tab) },
-    ...(t.kind === "term" && !t.peer ? [{ text: "Detach, keeps running", action: () => request("tab.detach", { tab }) }] : []),
     "-",
     {
       text: "Close other tabs",

@@ -1,7 +1,8 @@
 //! Antigravity (`agy`), Google's agent CLI: its one account, its limits and its sessions. Its login
 //! is never read; the limits come from its own `agy usage`.
 
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -48,6 +49,72 @@ pub fn mcp_config(home: &Path) -> PathBuf {
     home.join("config").join("mcp_config.json")
 }
 
+#[derive(Deserialize, Serialize)]
+pub struct StatusLimits {
+    pub at: f64,
+    pub windows: [Option<Window>; 2],
+}
+
+pub fn status_limits_path(bus: &Path, pane: &str) -> PathBuf {
+    bus.join("antigravity-usage").join(format!("{pane}.json"))
+}
+
+pub fn status_line(user: &Value, options: &mut Value) {
+    if user.get("statusLine").is_some() {
+        return;
+    }
+    let helper = if cfg!(windows) {
+        "%SHELLRUNNER_HELPER%"
+    } else {
+        "$SHELLRUNNER_HELPER"
+    };
+    options["statusLine"] = json!({
+        "type": "command",
+        "command": format!("\"{helper}\" agent antigravity-limits"),
+        "stack_with_default": true,
+    });
+}
+
+fn window(bucket: &Value) -> Option<Window> {
+    let left = bucket["remaining_fraction"].as_f64()?;
+    Some(Window {
+        utilization: Some(((1.0 - left) * 100.0).clamp(0.0, 100.0)),
+        resets_at: bucket["reset_time"].as_str().map(str::to_owned),
+    })
+}
+
+fn status_windows(data: &Value) -> Option<[Option<Window>; 2]> {
+    if data["product"] != "antigravity" {
+        return None;
+    }
+    let quota = &data["quota"];
+    let windows = ["gemini-5h", "gemini-weekly"].map(|id| {
+        let bucket = &quota[id];
+        (bucket["disabled"] != true)
+            .then(|| window(bucket))
+            .flatten()
+    });
+    windows.iter().any(Option::is_some).then_some(windows)
+}
+
+pub fn save_status_limits(bus_dir: &Path, pane: &str, data: &Value) {
+    let Some(windows) = status_windows(data) else {
+        return;
+    };
+    let path = status_limits_path(bus_dir, pane);
+    let unchanged =
+        bus::read_json::<StatusLimits>(&path).is_some_and(|last| last.windows == windows);
+    if !unchanged {
+        let _ = bus::write_json(
+            &path,
+            &StatusLimits {
+                at: bus::now(),
+                windows,
+            },
+        );
+    }
+}
+
 /// The 5-hour and the weekly limit of the Gemini models.
 pub fn parse_usage(answer: &Value) -> Option<[Option<Window>; 2]> {
     let groups = answer["command"]["data"]["groups"].as_array()?;
@@ -57,11 +124,7 @@ pub fn parse_usage(answer: &Value) -> Option<[Option<Window>; 2]> {
             .filter_map(|g| g["buckets"].as_array())
             .flatten();
         let bucket = all.find(|b| b["id"] == id)?;
-        let left = bucket["remaining_fraction"].as_f64()?;
-        Some(Window {
-            utilization: Some(((1.0 - left) * 100.0).clamp(0.0, 100.0)),
-            resets_at: bucket["reset_time"].as_str().map(str::to_owned),
-        })
+        window(bucket)
     };
     Some([bucket("gemini-5h"), bucket("gemini-weekly")])
 }
@@ -339,6 +402,40 @@ pub(crate) mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn only_a_session_using_the_default_status_line_gets_the_collector() {
+        let own = json!({"statusLine":{"type":"command", "command":"echo mine"}});
+        let mut options = json!({});
+        status_line(&own, &mut options);
+        assert!(options.get("statusLine").is_none());
+        status_line(&json!({}), &mut options);
+        assert_eq!(options["statusLine"]["stack_with_default"], true);
+        let command = options["statusLine"]["command"].as_str().unwrap();
+        assert!(command.ends_with("agent antigravity-limits"));
+    }
+
+    #[test]
+    fn a_status_line_stores_only_changed_available_windows() {
+        let root = std::env::temp_dir().join(format!("sr-quota-{}", bus::unique()));
+        let path = status_limits_path(&root, "sample");
+        let empty = json!({"product":"antigravity", "quota":{"gemini-weekly":{"disabled":true,"remaining_fraction":0.0}}});
+        save_status_limits(&root, "sample", &empty);
+        assert!(!path.exists());
+        let data = json!({"product":"antigravity", "email":"example@example.org", "quota":{
+            "gemini-5h":{"remaining_fraction":0.75, "reset_time":"2099-01-01T00:00:00Z"},
+            "gemini-weekly":{"remaining_amount":20},
+            "other":{"remaining_fraction":0.1}}});
+        save_status_limits(&root, "sample", &data);
+        let recorded = std::fs::read_to_string(&path).unwrap();
+        let reading = serde_json::from_str::<StatusLimits>(&recorded).unwrap();
+        assert_eq!(reading.windows[0].as_ref().unwrap().utilization, Some(25.0));
+        assert!(reading.windows[1].is_none());
+        assert!(!recorded.contains("example"));
+        save_status_limits(&root, "sample", &data);
+        assert_eq!(std::fs::read_to_string(path).unwrap(), recorded);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

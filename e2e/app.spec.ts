@@ -112,14 +112,14 @@ test("quitting asks once with two buttons while a terminal runs, and Cancel keep
   expect((await app.state()).workspaces.length).toBeGreaterThan(0);
 });
 
-test("a computer's workspaces fold away, and plus offers a browser", async () => {
-  const own = page().locator("[data-own-computer]");
+test("personal workspaces fold away, and plus offers a browser", async () => {
+  const own = page().locator('[data-repository="workspaces"]');
   const count = await items().count();
   await own.locator("[aria-expanded]").click();
   await expect(items()).toHaveCount(0);
   await own.locator("[aria-expanded]").click();
   await expect(items()).toHaveCount(count);
-  await own.getByRole("button", { name: "New workspace" }).click();
+  await page().getByRole("button", { name: "New workspace", exact: true }).click();
   await page().locator("[data-launcher] [data-choice]").filter({ hasText: "Browser" }).click();
   await expect(items()).toHaveCount(count + 1);
   await expect.poll(async () => (await app.state()).tabs[await app.focused()]?.kind).toBe("browser");
@@ -255,7 +255,7 @@ test("closing a workspace with a working agent asks first", async () => {
   await expect(items()).toHaveCount(count - 1);
 });
 
-test("panes split, resize their terminals and keep detached ones running", async () => {
+test("panes split and resize their terminals", async () => {
   await item("Project").click();
   const first = await app.focused();
   await app.type('"cols=$($Host.UI.RawUI.WindowSize.Width)"');
@@ -270,16 +270,8 @@ test("panes split, resize their terminals and keep detached ones running", async
   await page().locator(`.term[data-tab="${first}"]`).click();
   await app.type('"now=$($Host.UI.RawUI.WindowSize.Width)"');
   expect(await app.number(first, /now=(\d+)/)).toBeLessThan(before);
-
-  await visible().locator(`[data-tab-id="${second}"]`).click({ button: "right" });
-  await page().getByRole("menuitem", { name: "Detach, keeps running" }).click();
+  await app.call("tab.close", { tab: second });
   await expect(visible().locator("[data-pane]")).toHaveCount(1);
-  await expect(page().locator("[data-detached]")).toHaveCount(1);
-  await page().locator("[data-detached]").hover();
-  await expect(page().locator(".layer-tooltip")).toContainText("No repository");
-  await page().locator("[data-detached]").click();
-  await expect(tabs()).toHaveCount(2);
-  await app.expectScreen(second, "second=2");
 });
 
 test("a browser tab sits next to the terminal and takes links", async () => {

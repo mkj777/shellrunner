@@ -20,9 +20,9 @@ fn known(h: &Host, app: &Path) {
     std::fs::write(h.data().join("state-dev/recent.json"), known.to_string()).unwrap();
 }
 
-/// An issue as GitHub lists it: whether it is blocked, and the day in December its label was set.
-fn listed(number: u64, blocked: bool, day: u64) -> Value {
-    let set = format!("2026-12-{day:02}T12:00:00Z");
+/// An issue as GitHub lists it: whether it is blocked, and the year its label was set.
+fn listed(number: u64, blocked: bool, year: u64) -> Value {
+    let set = format!("{year}-12-01T12:00:00Z");
     let by: Vec<Value> = blocked
         .then(|| json!({"number": 12, "state": "OPEN", "repository": {"nameWithOwner": "o/app"}}))
         .into_iter()
@@ -98,7 +98,7 @@ async fn issues_start_one_after_the_other_and_never_twice() {
     .await;
     assert!(tasks(&mut c).await.is_empty());
 
-    list(&h, &[listed(12, false, 1), listed(13, true, 1)]);
+    list(&h, &[listed(12, false, 2026), listed(13, true, 2026)]);
     let first = task_until(&mut c, "#12 Issue 12", "an agent", |t| {
         t["agent"].is_string()
     })
@@ -113,7 +113,7 @@ async fn issues_start_one_after_the_other_and_never_twice() {
     assert!(rules.iter().all(|r| told.contains(r)), "{told}");
     waits(&mut c, 13, "Blocked by #12.").await;
 
-    list(&h, &[listed(12, false, 1), listed(13, false, 1)]);
+    list(&h, &[listed(12, false, 2026), listed(13, false, 2026)]);
     waits(&mut c, 13, "Another task is still running.").await;
 
     h.kill();
@@ -137,7 +137,7 @@ async fn issues_start_one_after_the_other_and_never_twice() {
     assert_eq!(tasks(&mut c).await.len(), 2, "a stopped one stays stopped");
 
     let_start(&mut c, 2).await;
-    list(&h, &[listed(12, false, 31)]);
+    list(&h, &[listed(12, false, 2099)]);
     task_until(&mut c, "#12 Issue 12", "its label was set again", |t| {
         t["id"] == "T3" && t["agent"].is_string()
     })
@@ -177,7 +177,7 @@ async fn two_computers_start_an_issue_once() {
         .await;
         let_start(c, 1).await;
     }
-    let both = [listed(12, false, 1), listed(13, false, 1)];
+    let both = [listed(12, false, 2026), listed(13, false, 2026)];
     list(ha, &both);
     list(hb, &both);
     let mut all = Vec::new();

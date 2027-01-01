@@ -59,6 +59,24 @@ fn hands_over(s: &mut Stage, target: &str) {
 }
 
 #[test]
+fn the_host_takes_status_line_limits_while_the_agent_is_working() {
+    let mut s = stage(&[ID]);
+    works(&mut s);
+    let status = |remaining: f64| {
+        json!({"product":"antigravity", "quota":{"gemini-5h": {
+            "remaining_fraction":remaining, "reset_time":"2099-01-01T00:00:00Z"
+        }}})
+    };
+    crate::antigravity::save_status_limits(&s.core.bus.dir, TAB, &status(0.75));
+    s.core.refresh_limits();
+    let usage = &s.core.usage.by_account[ID];
+    assert_eq!(usage.five_hour.as_ref().unwrap().utilization, Some(25.0));
+    assert!(!usage.loading);
+    s.core.after_turn(ID);
+    assert!(!s.core.usage.by_account[ID].loading);
+}
+
+#[test]
 fn it_works_asks_and_is_done_like_claude() {
     let mut s = stage(&[ID]);
     assert!(!s.term().busy() && !s.term().waiting);

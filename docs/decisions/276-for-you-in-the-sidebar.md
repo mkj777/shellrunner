@@ -1,4 +1,4 @@
-# 2026-12-30 The sidebar sorts by what needs the user
+# [superseded 2026-12-31] 2026-12-30 The sidebar sorts by what needs the user
 
 - What needs the user stands on top of the sidebar, over all computers and projects, with its number: finished drafts, questions, held calls, pull requests that are left to the user to merge, that their agent does not get green, or that were not merged after the review. It also holds the user's drafts that have no agent or task here.
 - Below, each computer has the user's own workspaces, the tasks that will need a look later, and pale and foldable those on autopilot. A task on autopilot that gets stuck moves up to what needs the user. One that the user released with `auto-merge` counts as on autopilot.

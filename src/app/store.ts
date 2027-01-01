@@ -23,6 +23,7 @@ export type Dialog =
   | { kind: "update"; offer: Offer; info: HostInfo | null; answer: (pick: "app" | "everything" | null) => void }
   | { kind: "settings" }
   | { kind: "calls" }
+  | { kind: "device" }
   | { kind: "compare"; peer?: string; connected?: string }
   | { kind: "account" }
   | { kind: "setup"; status: SetupStatus; onSkip: () => void }
@@ -43,7 +44,7 @@ export const app = {
   maximized: false,
   /** Whether the choice of where a new workspace starts is shown. */
   launcher: false,
-  update: { version: null as string | null, current: "", status: null as string | null, installing: false, ready: false, offer: null as Offer | null },
+  update: { version: null as string | null, current: "", status: null as string | null, installing: false, ready: false, offer: null as Offer | null, hidden: null as string | null },
 };
 
 const listeners = new Set<() => void>();

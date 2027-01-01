@@ -1,8 +1,5 @@
 import type { PullRequest, Workspace } from "./types";
 
-/** What agents stand under. */
-export type Session = Pick<Workspace, "id" | "name">;
-
 /** A workspace and what its agents opened with `start_agent`. */
 export interface Family {
   ws: Workspace;
@@ -16,9 +13,6 @@ export function families(list: Workspace[], apart: (ws: Workspace) => boolean = 
   for (const family of known.values()) ((apart(family.ws) ? undefined : known.get(family.ws.parent ?? "")?.opened) ?? roots).push(family);
   return roots;
 }
-
-/** What the row of a task or subagent is called: the name the user typed, else its GitHub repository, else its own name. */
-export const openedName = (ws: Pick<Workspace, "name" | "renamed" | "repos">) => (ws.renamed ? ws.name : (ws.repos?.[0]?.split("/")[1] ?? ws.name));
 
 /** Whether an agent or the Claude desktop app opened it; an older computer says only by whom. */
 export const byAgent = (ws: Workspace) => ws.opened ?? (ws.desktop || !!ws.startedBy);
@@ -81,17 +75,4 @@ export function turnName(pr: PullRequest): string {
   const { number, files } = pr.waitsFor;
   const more = files.length > 1 ? ` and ${files.length - 1} more` : "";
   return `Merge conflict, solved after #${number} is merged. Both change ${files[0]}${more}`;
-}
-
-/** How many digits the numbers of the pull requests have in the sidebar: those of the longest, and at least four, so that names stay where they are. */
-export const numberWidth = (list: Pick<Workspace, "pullRequest">[]): number => Math.max(4, ...list.map((ws) => `${ws.pullRequest?.number ?? ""}`.length));
-
-/** The first steps of the stair, which are the widest. */
-const STEPS = 3;
-
-/** How far a row of `level` stands behind one of the first level: every level a step further, a smaller one on a narrow sidebar and far down, so that names keep their room. */
-export function indent(level: number, narrow: boolean): number {
-  const step = narrow ? 10 : 16;
-  const below = Math.max(0, level - 1);
-  return Math.min(below, STEPS) * step + Math.max(0, below - STEPS) * (step / 2);
 }

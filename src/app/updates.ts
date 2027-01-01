@@ -8,6 +8,7 @@ import { endBackground, hostInfo, resumeAfterFailedEnd, runningKeeper, showAfter
 import { app, askInstall, changed, dialogsClosed } from "./store";
 
 const LATER = "shellrunner.update.later";
+const HIDDEN = "shellrunner.update.hidden";
 const SIX_HOURS = 6 * 60 * 60 * 1000;
 let found: Update | null = null;
 let turns = 0;
@@ -25,6 +26,7 @@ async function checkForUpdate(): Promise<boolean> {
   found ??= await lookForUpdate();
   if (found) {
     app.update.version = found.version;
+    app.update.hidden = localStorage.getItem(HIDDEN);
     changed();
   }
   return !!found;
@@ -48,6 +50,14 @@ export async function returnToUpdate(started: Promise<void>) {
   if (!(await checkForUpdate()) || !asksAgain(localStorage.getItem(LATER), found!.version)) return;
   await started;
   if (app.host) await installUpdate(() => dialogsClosed());
+}
+
+/** Takes the hint of this version out of the sidebar; Settings still installs it. */
+export function hideUpdate() {
+  localStorage.setItem(HIDDEN, app.update.version!);
+  localStorage.removeItem(LATER);
+  app.update.hidden = app.update.version;
+  changed();
 }
 
 export async function checkNow() {

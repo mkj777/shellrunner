@@ -28,6 +28,10 @@ pub(super) fn forget(tab: &str) {
         let _ = std::fs::remove_file(start_file(tab, end));
     }
     let _ = std::fs::remove_file(crate::paths::trust_file(tab));
+    let _ = std::fs::remove_file(crate::antigravity::status_limits_path(
+        &crate::paths::bus_dir(),
+        tab,
+    ));
 }
 
 /// The provider a request names; Claude unless it names one.
@@ -112,7 +116,7 @@ impl Prepare {
 impl Core {
     /// Whether an account is not at one of its limits.
     pub(super) fn has_room(&self, account: &Account, now: f64) -> bool {
-        self.full_account(&account.id, now).is_none()
+        self.login_problem(&account.id).is_none() && self.full_account(&account.id, now).is_none()
     }
 
     /// The folder of an account of Codex or Antigravity.
@@ -171,6 +175,11 @@ impl Core {
         }
         let until = all.iter().filter_map(|a| self.full_account(&a.id, now));
         let next = until.fold(f64::INFINITY, f64::min);
+        if !next.is_finite() {
+            return Err(format!(
+                "{called} needs a new login on {here}. Nothing was started."
+            ));
+        }
         Err(format!(
             "{called} is at its usage limit on {here} and has room again in {}. Nothing was started.",
             super::brief::say((next - now).max(0.0) as u64)

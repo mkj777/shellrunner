@@ -91,7 +91,7 @@ async fn same_limits(a: &mut Client, b: &mut Client) {
 }
 
 #[tokio::test]
-async fn an_expired_login_shows_the_newer_limits_of_the_other_computer() {
+async fn an_expired_login_keeps_its_error_alongside_newer_shared_limits() {
     let (url, seen) = usage_server();
     let n = Mutex::new(0);
     let hosts = computers(2, |h| {
@@ -119,7 +119,13 @@ async fn an_expired_login_shows_the_newer_limits_of_the_other_computer() {
         s["usage"][".claude2"]["fiveHour"]["utilization"] == 1.0
     })
     .await;
-    assert!(s["usage"][".claude2"]["error"].is_null(), "{}", s["usage"]);
+    assert!(
+        s["usage"][".claude2"]["error"]
+            .as_str()
+            .is_some_and(|e| e.starts_with("Token expired")),
+        "{}",
+        s["usage"]
+    );
     assert!(s["usage"][".claude2"]["owner"].is_null());
     assert!(
         s["usage"][".claude"]["fiveHour"].is_null() && s["usage"][".claude"]["error"].is_string(),
@@ -208,7 +214,7 @@ async fn one_computer_fetches_per_interval_and_each_does_when_alone() {
 }
 
 #[tokio::test]
-async fn a_click_fetches_at_once_although_the_other_computer_just_did() {
+async fn an_old_phone_can_request_a_refresh_without_an_extra_fetch() {
     let (url, seen) = usage_server();
     let n = Mutex::new(0);
     let mut hosts = computers(2, |h| {
@@ -238,12 +244,8 @@ async fn a_click_fetches_at_once_although_the_other_computer_just_did() {
     b.request("usage.refresh", json!({"account": ".claude"}))
         .await
         .unwrap();
-    assert!(eventually(|| by(&seen, "token-2") == before + 1).await);
-    let newest = seen.lock().unwrap().len() as f64;
-    until(&mut a, "what b fetched, at a", |s| {
-        s["usage"][".claude"]["fiveHour"]["utilization"] == newest
-    })
-    .await;
+    let_pass(Duration::from_millis(500)).await;
+    assert_eq!(by(&seen, "token-2"), before);
 }
 
 type Socket =

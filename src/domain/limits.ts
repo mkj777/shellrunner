@@ -6,9 +6,6 @@ export function level(pct: number): Level {
   return "ok";
 }
 
-/** How many of the ten boxes of a bar are filled: one for every 10 %, and one as soon as anything is used. */
-export const boxes = (pct: number) => (pct > 0 ? Math.min(10, Math.max(1, Math.round(pct / 10))) : 0);
-
 /** How much time has passed since a moment given in milliseconds, such as "25 min"; empty in the first minute. */
 export function since(ts: number): string {
   const m = Math.floor((Date.now() - ts) / 60_000);
@@ -49,4 +46,10 @@ export function hitAt(at: number): { day: string; time: string } {
     day: sameDay ? "" : d.toLocaleString("en-GB", { weekday: "short" }),
     time: d.toLocaleString("en-GB", { hour: "2-digit", minute: "2-digit" }),
   };
+}
+
+export function limitPercent(utilization?: number | null, resetsAt?: string | null, now = Date.now()): number | null {
+  if (utilization == null || !Number.isFinite(utilization)) return null;
+  if (resetsAt && Date.parse(resetsAt) <= now) return 0;
+  return Math.round(Math.min(100, Math.max(0, utilization)));
 }

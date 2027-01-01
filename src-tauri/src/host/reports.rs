@@ -95,10 +95,9 @@ impl Reports {
         (self.state.is_some() || !self.dialogs.is_empty()).then_some(self.app.as_str())
     }
 
-    /// When the turn ended whose error only the limits can explain.
+    /// When a turn ended with an error that the limits may explain.
     pub(super) fn unclear_since(&self) -> Option<f64> {
-        let google = self.app() == Some("antigravity");
-        (google && self.maybe_full).then_some(self.ended_at)
+        (self.app() == Some("antigravity") && self.maybe_full).then_some(self.ended_at)
     }
 
     /// Whether the program has run a turn.

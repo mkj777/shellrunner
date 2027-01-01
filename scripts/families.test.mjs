@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checksName, closingWith, families, indent, numberWidth, openedName, othersOf, pullRequestLook, pullRequestName, turnName } from "../src/domain/families.ts";
+import { checksName, closingWith, families, othersOf, pullRequestLook, pullRequestName, turnName } from "../src/domain/families.ts";
 import { agentsIn, shownAgents } from "../src/domain/layout.ts";
 
 const ws = (id, parent, extra = {}) => ({ id, name: "same", parent, ...extra });
@@ -30,23 +30,6 @@ test("closing the others takes no session along that the one left or a pinned on
   assert.deepEqual(others(two, "deep"), ["two", "own"]);
   assert.deepEqual(others(two, "own"), ["lead", "its"]);
   assert.deepEqual(others([ws("lead"), ws("one", "lead", { pinned: true }), ws("own")], "own"), []);
-});
-
-test("there is room for the longest number of a pull request, and for four digits before the first", () => {
-  const pr = (number) => ({ pullRequest: { number, url: "", draft: true } });
-  assert.equal(numberWidth([]), 4);
-  assert.equal(numberWidth([ws("lead"), ws("one", "lead", pr(8))]), 4);
-  assert.equal(numberWidth([ws("one", "lead", pr(8)), ws("two", "lead", pr(12041)), ws("three", "lead", { pullRequest: null })]), 5);
-});
-
-test("every level stands further in than the one above, and names keep room on a narrow sidebar", () => {
-  for (const narrow of [false, true]) {
-    const levels = Array.from({ length: 8 }, (_, i) => indent(i + 1, narrow));
-    assert.equal(levels[0], 0);
-    levels.slice(1).forEach((at, i) => assert.ok(at > levels[i]));
-  }
-  assert.ok(indent(5, true) < indent(5, false));
-  assert.ok(indent(6, true) <= 40);
 });
 
 test("a pull request is named with what the user can do with it", () => {
@@ -117,10 +100,4 @@ test("where not all agents fit, those that wait stay before the working ones", (
   assert.deepEqual(shownAgents([a, b, c], 2), { shown: [c, a], more: [b] });
   const asking = group("claude", "Work", 1, 0, 1);
   assert.deepEqual(shownAgents([a, c, asking], 1), { shown: [asking], more: [c, a] });
-});
-
-test("the row of a task or subagent is called after its repository", () => {
-  assert.equal(openedName({ name: "Fix the footer", repos: ["example/website"] }), "website");
-  assert.equal(openedName({ name: "Read the logs", repos: [] }), "Read the logs");
-  assert.equal(openedName({ name: "Old computer" }), "Old computer");
 });
