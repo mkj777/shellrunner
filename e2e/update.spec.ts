@@ -57,6 +57,7 @@ test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async () => {
   await app.setup();
+  await app.call("workspace.create");
 });
 
 test.afterAll(async () => {

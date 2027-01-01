@@ -1,6 +1,6 @@
 import { DeviceChoice } from "./features/workspaces/DeviceChoice";
 import { useEffect, useRef } from "react";
-import { focus, focusedTab, reportFocus } from "./app/commands";
+import { focus, focusedTab, focusLauncher, launcherShown, reportFocus } from "./app/commands";
 import { app, closeDialog, closeMenu, finishDialog, useApp } from "./app/store";
 import { AddAccountDialog } from "./features/accounts/AddAccountDialog";
 import { setOccluder, suppressBrowsers, syncBrowsers } from "./features/browser/BrowserView";
@@ -114,13 +114,19 @@ function MenuHost() {
 
 /** Keeps the keyboard on the focused terminal and the native browsers in place. */
 function useWindowEffects() {
-  const { host, place, dialog, launcher, renaming } = useApp();
+  const { host, place, dialog, renaming } = useApp();
+  const launcher = launcherShown();
   const title = host?.workspaces.find((w) => w.id === place.active)?.name ?? "";
   useEffect(() => {
     document.title = title ? `${title} – shellrunner` : "shellrunner";
   }, [title]);
   const covered = !!dialog || launcher;
   useEffect(() => suppressBrowsers(covered), [covered]);
+  const asking = useRef(false);
+  useEffect(() => {
+    if (asking.current && !dialog && launcher) requestAnimationFrame(() => !app.dialog && focusLauncher());
+    asking.current = !!dialog;
+  }, [dialog, launcher]);
   useEffect(() => {
     syncBrowsers();
     if (covered) {
@@ -133,7 +139,7 @@ function useWindowEffects() {
     if (key !== focus.shown && !renaming) {
       focus.shown = key;
       requestAnimationFrame(() => {
-        if (tab && !app.renaming && !app.dialog && !app.launcher) views.get(tab)?.focus();
+        if (tab && !app.renaming && !app.dialog && !launcherShown()) views.get(tab)?.focus();
       });
     }
     reportFocus();

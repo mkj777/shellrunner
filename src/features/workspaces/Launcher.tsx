@@ -1,6 +1,7 @@
 import { Folder, FolderOpen, GitBranch, Globe, SquareTerminal } from "lucide";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { closeLauncher, newWorkspace, pickFolder, request } from "../../app/commands";
+import { app } from "../../app/store";
 import { ago } from "../../domain/limits";
 import type { Recent } from "../../domain/types";
 import { GithubMark } from "../../ui/brand/GithubMark";
@@ -49,7 +50,7 @@ export function Launcher() {
     <div ref={box} tabIndex={-1} data-launcher role="dialog" aria-label="New workspace" className="absolute inset-0 layer-notice overflow-y-auto scroll-thin bg-canvas" onKeyDown={keys}>
       <div className="mx-auto flex w-full max-w-[560px] flex-col gap-5 px-5 py-10">
         <div>
-          <Choice mark={<Icon node={SquareTerminal} />} name="Terminal" detail="An empty terminal" meta="Enter" autoFocus onClick={() => open()} />
+          <Choice mark={<Icon node={SquareTerminal} />} name="Terminal" detail="An empty terminal" meta="Enter" autoFocus={!app.unasked} onClick={() => open()} />
           <Choice mark={<Icon node={Globe} />} name="Browser" detail="A workspace that starts with a web page" onClick={() => newWorkspace({ kind: "browser" })} />
           <Choice mark={<Icon node={FolderOpen} />} name="Open folder…" onClick={() => pickFolder()} />
         </div>

@@ -1,7 +1,7 @@
 import { Columns2, Globe, Rows2, SquareTerminal, X } from "lucide";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { closeTab, finishRename, focusPane, newTab, request, selectTab, split, startRename } from "../../app/commands";
+import { closeTab, finishRename, focusPane, launcherShown, newTab, request, selectTab, split, startRename } from "../../app/commands";
 import { app, changed, useApp } from "../../app/store";
 import { focusedPane, panes } from "../../domain/layout";
 import type { Node, Pane, Workspace } from "../../domain/types";
@@ -21,7 +21,7 @@ import { Trouble } from "./Trouble";
 import { pruneViews, viewFor, views } from "./views";
 
 export function Stages() {
-  const { host, place, launcher } = useApp();
+  const { host, place } = useApp();
   useLayoutEffect(pruneViews);
   return (
     <div className="relative min-h-0 flex-1">
@@ -30,8 +30,8 @@ export function Stages() {
           <Branch key={ws.root.id} ws={ws} node={ws.root} />
         </div>
       ))}
+      {launcherShown() && <Launcher />}
       <Trouble />
-      {launcher && <Launcher />}
       {[...views].map(([tab, view]) => (view.kind === "browser" ? createPortal(<BrowserBar view={view} onClose={() => closeTab(tab)} />, view.bar, tab) : null))}
     </div>
   );

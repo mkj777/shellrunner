@@ -117,8 +117,9 @@ async function shoot(browser, url, name) {
     const broken = page.waitForEvent("pageerror", { timeout: 0 }).then(() => Promise.reject(new Error("the app did not start")));
     broken.catch(() => {});
     await page.goto(url, { waitUntil: "commit", timeout: 60_000 });
-    await Promise.race([page.locator("[data-ws]").first().waitFor({ timeout: 60_000 }), broken]);
-    await page.locator(".term.visible .xterm-screen").waitFor();
+    const empty = !data.state.workspaces.length && !data.state.peers.some((p) => p.workspaces.length);
+    await Promise.race([page.locator(empty ? "[data-ws-list]" : "[data-ws]").first().waitFor({ timeout: 60_000 }), broken]);
+    if (!empty) await page.locator(".term.visible .xterm-screen").waitFor();
     await page.waitForTimeout(600);
     await data.shots[name]?.(page);
     await page.waitForTimeout(400);

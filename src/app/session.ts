@@ -10,7 +10,7 @@ import type { Keeper } from "../domain/update";
 import { call, callWithin, connect, hostEnded, isConnected, LOST, NO_ANSWER, PROTOCOL } from "../infra/host";
 import { isMac } from "../infra/platform";
 import { migrate } from "../infra/migrate";
-import { applyWanted, focus, newWorkspace, ownWorkspaces, shownThere } from "./commands";
+import { applyWanted, closedHere, focus, shownThere } from "./commands";
 import { app, ask, changed, changedSoon, openDialog } from "./store";
 
 const SKIPPED = "shellrunner.setup.skipped";
@@ -27,15 +27,16 @@ export interface Terminals {
 
 let terminals: Terminals;
 let notifyAllowed = false;
-let starting = true;
 let reconnecting = false;
 let restarting = false;
 
 function adopt(next: State) {
   if (app.host?.stuck && !next.stuck) terminals.reset();
+  const had = app.host?.workspaces ?? [];
   app.host = withPeerWorkspaces(next, shownThere);
   terminals.prune();
   const list = app.host.workspaces;
+  if (had.length && !list.length) app.unasked = had.some((w) => w.peer && w.id !== closedHere);
   if (!list.some((w) => w.id === app.place.active)) {
     app.place.active = list[0]?.id ?? "";
     focus.shown = "";
@@ -43,16 +44,9 @@ function adopt(next: State) {
   applyWanted();
 }
 
-async function ensureWorkspace() {
-  if (starting || !app.host || ownWorkspaces().length) return;
-  starting = true;
-  await newWorkspace().finally(() => (starting = false));
-}
-
 function onEvent(name: string, data: any) {
   if (name === "state") {
     adopt(data);
-    ensureWorkspace();
     changedSoon();
   } else if (name === "resized") {
     terminals.resize(data.tab, data.cols, data.rows);
@@ -339,8 +333,6 @@ export async function startSession(sink: Terminals) {
   await invoke("browser_close_all").catch(() => {});
   if (await connectHost()) await migrate(!app.host?.workspaces.length).catch(() => {});
   await load().catch(() => {});
-  starting = false;
-  await ensureWorkspace();
   await offerSetup();
 
   notifyAllowed = await isPermissionGranted().catch(() => false);
