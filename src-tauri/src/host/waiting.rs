@@ -1,5 +1,5 @@
-//! What waits for the user and what goes on to the merge by itself: said of every workspace, and
-//! of the user's open pull requests on GitHub, which need no agent or task here.
+//! What waits for the user: said of every workspace, and of the user's open pull requests on
+//! GitHub, which need no agent or task here.
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -184,27 +184,6 @@ impl Core {
     fn building(&self, tab: &str) -> Option<&Task> {
         self.task_tab(tab)
             .filter(|t| t.branch.is_some() && t.helping.is_none())
-    }
-
-    /// Whether what the agents in `tabs` build waits for the user's look (`review`) or goes on to
-    /// the merge without it (`auto`); none if they build nothing on a branch of their own.
-    pub(super) fn flow(&self, tabs: &[String], pr: Option<&PullRequest>) -> Option<&'static str> {
-        let own_tree = |tab: &String| {
-            let t = self.layout.tabs.get(tab);
-            t.is_some_and(|t| t.agent.is_some() && t.own_tree.is_some())
-        };
-        let task = tabs.iter().find_map(|tab| self.building(tab));
-        if task.is_none() && !tabs.iter().any(own_tree) {
-            return None;
-        }
-        let released = pr
-            .and_then(|pr| self.all.list.get(&pr.url))
-            .is_some_and(|m| m.auto_merge);
-        if released || task.is_some_and(|t| t.autopilot) {
-            return Some("auto");
-        }
-        // One that is over leaves nothing to look at.
-        pr.is_none_or(|pr| pr.over.is_none()).then_some("review")
     }
 
     /// What the agents in `tabs` need from the user; `pr` is the pull request their row shows.

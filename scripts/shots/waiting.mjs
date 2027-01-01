@@ -14,25 +14,25 @@ export default function change(data) {
   const scene = (amount) => {
     const [some, many] = [amount !== "none", amount === "many"];
     const lead = ws("w1", "Plan the release", { busy: true });
-    const task = (id, name, flow, needs, extra = {}) => ws(id, name, { by: lead, flow, needs: needs || null, busy: !needs, ...extra });
+    const task = (id, name, needs, extra = {}) => ws(id, name, { by: lead, needs: needs || null, busy: !needs, ...extra });
     const workspaces = [
       ws("w0", "Notes", { pinned: true, repos: [], agent: null }),
       lead,
       ws("w8", "Read the logs", { by: lead }),
       ws("w9", "website", { repos: [SITE] }),
-      task("w3", "New start page", "review", some && need("look", 0.2), { pullRequest: pr(214) }),
-      task("w4", "Move the settings", "review", null, { pullRequest: pr(216) }),
-      task("w6", "Smaller icons", "review", many && need("question", 0.4, "Should the old icons stay for printed pages?"), { waiting: many ? 1 : 0 }),
-      task("wb", "Price table for phones", "review", many && need("look", 5), { by: review, repos: [SITE], pullRequest: pr(188) }),
-      task("w2", "Login page forgets the language", "auto", null),
-      task("w5", "Tests for the export", "auto", null, { pullRequest: pr(209, false, { state: "running" }) }),
-      task("wd", "Rename the exports", "auto", null, { busy: false, pullRequest: { ...pr(212, false, { state: "passed" }), waitsFor: { number: 209, url: "", files: ["src/export.ts", "src/menu.ts"] } } }),
-      task("w7", "Speed up the search", "auto", many && need("fix", 1, "Still not green after two tries to fix it."), { pullRequest: pr(203, false, many ? { state: "failed", failed: ["check"] } : { state: "running" }) }),
-      task("wa", "Fix the footer", "auto", null, { by: review, repos: [SITE] }),
-      ...(many ? [task("wc", "Sort the archive", "auto", null, { busy: false, stuckUntil: now + 5400 })] : []),
+      task("w3", "New start page", some && need("look", 0.2), { pullRequest: pr(214) }),
+      task("w4", "Move the settings", null, { pullRequest: pr(216) }),
+      task("w6", "Smaller icons", many && need("question", 0.4, "Should the old icons stay for printed pages?"), { waiting: many ? 1 : 0 }),
+      task("wb", "Price table for phones", many && need("look", 5), { by: review, repos: [SITE], pullRequest: pr(188) }),
+      task("w2", "Login page forgets the language", null),
+      task("w5", "Tests for the export", null, { pullRequest: pr(209, false, { state: "running" }) }),
+      task("wd", "Rename the exports", null, { busy: false, pullRequest: { ...pr(212, false, { state: "passed" }), waitsFor: { number: 209, url: "", files: ["src/export.ts", "src/menu.ts"] } } }),
+      task("w7", "Speed up the search", many && need("fix", 1, "Still not green after two tries to fix it."), { pullRequest: pr(203, false, many ? { state: "failed", failed: ["check"] } : { state: "running" }) }),
+      task("wa", "Fix the footer", null, { by: review, repos: [SITE] }),
+      ...(many ? [task("wc", "Sort the archive", null, { busy: false, stuckUntil: now + 5400 })] : []),
     ];
     const build = ws("@mac/w1", "Build the app");
-    const there = [build, ws("@mac/w2", "Widget for the lock screen", { by: review, flow: "review", needs: many ? need("look", 9) : null, busy: !many, pullRequest: pr(211) })];
+    const there = [build, ws("@mac/w2", "Widget for the lock screen", { by: review, needs: many ? need("look", 9) : null, busy: !many, pullRequest: pr(211) })];
     const list = many
       ? [left(47, "Shorter invoice mails", "example/billing", need("blocked", 26, "One finding of the review is still open.")), left(45, "Dark mode for the reports", "example/billing", need("look", 50)), left(12, "Try the new charts", "example/charts", need("look", 70)), left(39, "Clean up the exports", "example/billing", need("merge", 74)), left(8, "First draft of the guide", "example/guide", need("look", 120))]
       : [];
