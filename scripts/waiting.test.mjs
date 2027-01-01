@@ -19,7 +19,6 @@ test("repos sort by name and keep task titles and pinned sibling order while sta
   const expected = [["Planner"], ["Fix the export button"], ["Update the fixtures", "New webhook route"], ["Check release notes"]];
   assert.deepEqual(repositoryGroups(state).map(shape), expected);
   workspaces[0].needs = { kind: "question" };
-  workspaces[2].flow = "auto";
   workspaces[3].busy = true;
   assert.deepEqual(repositoryGroups(state).map(shape), expected);
   assert.equal(repositoryGroups(state)[2].rows.filter(needsAttention).length, 1);

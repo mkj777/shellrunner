@@ -444,7 +444,6 @@ impl Core {
                 let task = mine.iter().find_map(|tab| self.task_tab(tab));
                 v["task"] = json!(task.is_some());
                 v["taskRepo"] = json!(task.and_then(|t| crate::repo::github(&t.folder)));
-                v["flow"] = json!(self.flow(&mine, with_pr.map(|(_, pr, _)| pr)));
                 v["needs"] = self.needs(&mine, with_pr.map(|(tab, pr, _)| (tab, pr)));
                 v["stuckUntil"] = json!(self.stuck_until(&mine));
                 v["spent"] = self.contexts.spent(&mine, &usage);
