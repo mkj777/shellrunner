@@ -103,6 +103,8 @@ test("a failed install leaves a working window and can be tried again", async ()
   await expect(dialog()).toContainText("Install 9.9.9?");
   await page().keyboard.press("Escape");
   expect(await stored("shellrunner.show")).toBeNull();
+  await hint().getByRole("button", { name: "Dismiss" }).click();
+  await expect(hint()).toHaveCount(0);
 });
 
 test("a window that started hidden shows itself after an update, and terminals stay", async () => {

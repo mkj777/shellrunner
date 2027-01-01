@@ -1,9 +1,9 @@
-import { AppWindow, SquareTerminal, type IconNode } from "lucide";
+import { AppWindow, SquareTerminal, X, type IconNode } from "lucide";
 import { useEffect } from "react";
 import { useApp } from "../../app/store";
-import { installNow, refreshOffer } from "../../app/updates";
+import { hideUpdate, installNow, refreshOffer } from "../../app/updates";
 import { FATE } from "../../domain/update";
-import { Button } from "../../ui/Button";
+import { Button, IconButton } from "../../ui/Button";
 import { cn } from "../../ui/cn";
 import { Icon } from "../../ui/Icon";
 
@@ -25,11 +25,14 @@ export function UpdateBar() {
   useEffect(() => {
     if (version) refreshOffer();
   }, [version, link, stuck]);
-  if (!version) return null;
+  if (!version || version === update.hidden) return null;
   const stays = offer?.terminals === "stay" || offer?.terminals === "partly";
   return (
     <section data-update className="flex shrink-0 flex-col gap-2 border-t border-line px-3 py-2.5 text-sm">
-      <div className={cn("[overflow-wrap:anywhere]", !update.status && "font-semibold")}>{update.status ?? `shellrunner ${version}`}</div>
+      <div className="flex items-start gap-2">
+        <div className={cn("min-w-0 flex-1 [overflow-wrap:anywhere]", !update.status && "font-semibold")}>{update.status ?? `shellrunner ${version}`}</div>
+        {!update.installing && <IconButton label="Dismiss" icon={X} size="xs" onClick={hideUpdate} />}
+      </div>
       <Part icon={AppWindow} name="App" state="new version" tone="text-ink-muted" />
       {offer && <Part icon={SquareTerminal} name="Terminals" state={FATE[offer.terminals]} tone={stays ? "text-ok" : "text-warn"} />}
       <Button variant={stays ? "primary" : "secondary"} size="sm" className="mt-0.5 w-full" disabled={update.installing} onClick={installNow}>

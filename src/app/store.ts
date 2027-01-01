@@ -44,7 +44,7 @@ export const app = {
   maximized: false,
   /** Whether the choice of where a new workspace starts is shown. */
   launcher: false,
-  update: { version: null as string | null, current: "", status: null as string | null, installing: false, ready: false, offer: null as Offer | null },
+  update: { version: null as string | null, current: "", status: null as string | null, installing: false, ready: false, offer: null as Offer | null, hidden: null as string | null },
 };
 
 const listeners = new Set<() => void>();
