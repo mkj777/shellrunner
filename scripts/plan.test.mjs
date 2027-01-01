@@ -21,6 +21,7 @@ test("a change runs only what it concerns", () => {
   assert.deepEqual(runs("scripts/check.sh"), ["--fast"]);
   assert.deepEqual(runs("scripts/shots/data.mjs"), ["--no-rust", "shots"]);
   assert.deepEqual(runs("models/by-task/review.md"), ["--no-rust", "shots"]);
+  assert.deepEqual(runs("docs/models.md"), ["--no-rust"]);
   assert.deepEqual(runs("models/catalog.json"), [...host.slice(0, -1), "shots", "ios-kit"]);
   assert.deepEqual(runs("ios/App/App.swift"), ["--decisions", "ios-app"]);
   assert.deepEqual(runs("ios/Kit/Sources/ShellrunnerKit/Models.swift"), ["--decisions", "ios-kit", "ios-app"]);

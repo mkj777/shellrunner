@@ -945,6 +945,7 @@ summary in the run names for each part the file that needs it.
 | Changed | `check (windows-latest)` runs | Further jobs |
 | --- | --- | --- |
 | `docs/`, `*.md`, `.claude/` | decisions, on Ubuntu | none |
+| `docs/models.md` (generated, compared by a script test) | everything but Rust | none |
 | `src/`, the HTML files, `package.json`, the lockfile, `vite.config.ts`, `tsconfig.json` | everything but Rust | `e2e`, `shots` |
 | `e2e/`, `playwright.config.ts` | everything but Rust | `e2e` |
 | `src-tauri/`, `models/*.json` | everything | `rust-macos`, `rust-windows`, `e2e`, `ios-kit` (and `shots` for `models/`) |

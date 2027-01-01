@@ -22,6 +22,7 @@ const WINDOW = ["check", "e2e", "shots"];
 const RULES = [
   [/^models\/.*\.json$/, [...APP, "shots"]],
   [/^models\//, ["check", "shots"]],
+  [/^docs\/models\.md$/, ["check"]],
   [/\.md$|^docs\/|^\.claude\/|^(\.gitignore|app-icon\.svg)$/, []],
   [/^src-tauri\/(tests|\.config)\//, TESTS],
   [/^src-tauri\//, APP],
