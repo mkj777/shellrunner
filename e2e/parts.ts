@@ -34,8 +34,10 @@ export function parts(app: App) {
 
   /** Opens a workspace and returns its terminal once it has the focus. */
   async function newWorkspace(): Promise<string> {
-    const known = Object.keys((await app.state()).tabs);
+    const { tabs, peers } = await app.state();
+    const known = Object.keys(tabs);
     await page().getByRole("button", { name: "New workspace" }).click();
+    if (peers.length) await dialog().locator('[data-device="self"]').click();
     await page().locator("[data-launcher] [data-choice]").first().click();
     const made = async () => Object.keys((await app.state()).tabs).find((t) => !known.includes(t));
     await expect.poll(made).toBeTruthy();

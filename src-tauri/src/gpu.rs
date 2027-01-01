@@ -143,7 +143,7 @@ mod platform {
         fn CFDictionaryGetTypeID() -> usize;
         fn CFNumberGetTypeID() -> usize;
         fn CFDictionaryGetValue(dictionary: Cf, key: Cf) -> Cf;
-        fn CFNumberGetValue(number: Cf, kind: isize, out: *mut f64) -> u8;
+        fn CFNumberGetValue(number: Cf, kind: isize, value: *mut c_void) -> u8;
     }
 
     struct Owned(Cf);
@@ -195,7 +195,7 @@ mod platform {
                     let mut value = 0.0_f64;
                     if !number.is_null()
                         && CFGetTypeID(number) == CFNumberGetTypeID()
-                        && CFNumberGetValue(number, 6, &mut value) != 0
+                        && CFNumberGetValue(number, 6, (&raw mut value).cast()) != 0
                         && value.is_finite()
                     {
                         peak = Some(peak.unwrap_or(0.0).max(value.clamp(0.0, 100.0)));

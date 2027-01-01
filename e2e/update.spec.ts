@@ -114,6 +114,7 @@ test("a window that started hidden shows itself after an update, and terminals s
   await release();
   await expect.poll(keeperTerminal).toBeTruthy();
   const kept = await keeperTerminal();
+  await page().evaluate(() => localStorage.setItem("shellrunner.update.later", "9.9.9"));
   await start();
   await expect(dialog().locator('[data-part="Terminals"]')).toContainText("No Changes");
   await expect(button("Later")).toBeVisible();

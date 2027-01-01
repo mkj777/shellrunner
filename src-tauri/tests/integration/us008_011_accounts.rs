@@ -227,6 +227,11 @@ async fn a_failed_request_keeps_the_last_values_and_says_why() {
     let (url, _) = usage_server(status);
     let h = Host::dirs().env("SHELLRUNNER_USAGE_URL", &format!("{url}/claude"));
     let dir = h.claude_account(".claude");
+    let login = std::fs::File::options()
+        .write(true)
+        .open(dir.join(".credentials.json"))
+        .unwrap();
+    login.set_modified(std::time::UNIX_EPOCH).unwrap();
     std::fs::write(
         dir.join("shellrunner-limits.json"),
         r#"{"at": 1000, "rate_limits": {"five_hour": {"used_percentage": 55}}}"#,

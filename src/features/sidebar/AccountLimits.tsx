@@ -60,7 +60,7 @@ function Columns({ usage }: { usage?: Usage }) {
     const pct = percent(window);
     return (
       <span key={label} data-closed-limit={label} className={cn("flex items-baseline justify-end gap-1", limits.length > 1 && COLUMN, CLOSED_ONLY)}>
-        <span className={limits.length > 1 ? "sr-only" : "text-ink-muted"}>{label}</span>
+        <span className={limits.length > 1 ? "sr-only" : "text-ink-muted"}>{label}</span>{" "}
         <span title={pct === null ? "No reading yet" : undefined} className={pct === null ? "text-ink-faint" : TEXT[level(pct)]}>{pct ?? 0}%</span>
       </span>
     );
