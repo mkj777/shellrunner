@@ -59,19 +59,15 @@ test("limits of every account show with a weekly forecast", async () => {
   await expect(accounts().first().locator("[data-detail]")).toBeVisible();
 });
 
-for (const { what, error, problem, closed } of [
-  { what: "old values", error: null, problem: null, closed: /\d%/ },
-  { what: "an expired login", error: "Token expired – start claude once", problem: null, closed: /^5h ?\d+%$/ },
-  { what: "a failed fetch", error: "No connection", problem: "No connection", closed: /\d%/ },
-])
-  test(`${what} retain the expected limit details`, async () => {
+for (const expired of [false, true])
+  test(`old values show their age and no reason, ${expired ? "with an expired login" : "after a failed fetch"}`, async () => {
     const account = accounts().first();
     // A state the host sends meanwhile puts the real values back.
     await expect(async () => {
-      await page().evaluate((error) => {
+      await page().evaluate((expired) => {
         const { usage } = (window as any).__shellrunnerTest.state();
-        usage[".claude"] = { ...usage[".claude"], error, fetchedAt: Date.now() - 20 * 60_000 };
-      }, error);
+        usage[".claude"] = { ...usage[".claude"], expired, error: "Too many requests", fetchedAt: Date.now() - 20 * 60_000 };
+      }, expired);
       // The open limits lie over the list.
       await page().mouse.move(600, 300);
       await items().first().click({ button: "right" });
@@ -79,14 +75,12 @@ for (const { what, error, problem, closed } of [
       await page().keyboard.press("Escape");
       await expect(page().getByRole("menu")).toHaveCount(0);
       const quick = { timeout: 2_000 };
-      await expect(account.locator('[data-closed-limit="5h"]')).toHaveText(closed, quick);
+      await expect(account.locator('[data-closed-limit="5h"]')).toHaveText(/\d%/, quick);
       await expect(account.locator("[data-age]")).toBeHidden(quick);
-      if (problem) await expect(account.locator("[data-problem]")).toBeHidden(quick);
       await page().locator("[data-limits]").hover();
       await expect(account.locator("[data-age]")).toHaveText("20 min", quick);
       await expect(account.getByRole("img", { name: "Last update" })).toBeVisible(quick);
-      if (problem) await expect(account.locator("[data-problem]")).toHaveText(problem, quick);
-      else await expect(account.locator("[data-problem]")).toHaveCount(0, quick);
+      await expect(account).not.toContainText(/expired|requests/i, quick);
     }).toPass();
   });
 
