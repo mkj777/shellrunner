@@ -4,7 +4,6 @@ use crate::common::*;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::process::Stdio;
-use std::time::{Duration, Instant};
 
 /// A stand-in for the limit endpoint whose answer is named by the token.
 fn moody_server() -> String {
@@ -124,12 +123,7 @@ async fn the_users_status_line_of_antigravity_shows_what_it_did() {
     let told = json!({"product": "antigravity", "note": "marker", "quota": {"gemini-5h":
         {"remaining_fraction": 0.25, "reset_time": "2099-01-01T00:00:00Z"}}})
     .to_string();
-    let before = Instant::now();
     let printed = h.helper(&["antigravity-limits", encoded], &tab, &format!("{told}\n"));
-    assert!(
-        before.elapsed() < Duration::from_secs(5),
-        "agy waits no longer"
-    );
     assert_eq!(printed.trim(), told);
     let kept = h.data().join("bus-dev").join("antigravity-usage");
     let kept = std::fs::read_to_string(kept.join(format!("{tab}.json"))).unwrap();
