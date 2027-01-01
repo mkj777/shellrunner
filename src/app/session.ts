@@ -10,7 +10,7 @@ import type { Keeper } from "../domain/update";
 import { call, callWithin, connect, hostEnded, isConnected, LOST, NO_ANSWER, PROTOCOL } from "../infra/host";
 import { isMac } from "../infra/platform";
 import { migrate } from "../infra/migrate";
-import { applyWanted, focus, shownThere } from "./commands";
+import { applyWanted, closedHere, focus, shownThere } from "./commands";
 import { app, ask, changed, changedSoon, openDialog } from "./store";
 
 const SKIPPED = "shellrunner.setup.skipped";
@@ -32,9 +32,11 @@ let restarting = false;
 
 function adopt(next: State) {
   if (app.host?.stuck && !next.stuck) terminals.reset();
+  const had = app.host?.workspaces ?? [];
   app.host = withPeerWorkspaces(next, shownThere);
   terminals.prune();
   const list = app.host.workspaces;
+  if (had.length && !list.length) app.unasked = had.some((w) => w.peer && w.id !== closedHere);
   if (!list.some((w) => w.id === app.place.active)) {
     app.place.active = list[0]?.id ?? "";
     focus.shown = "";

@@ -1,6 +1,6 @@
 import { DeviceChoice } from "./features/workspaces/DeviceChoice";
 import { useEffect, useRef } from "react";
-import { focus, focusedTab, launcherShown, reportFocus } from "./app/commands";
+import { focus, focusedTab, focusLauncher, launcherShown, reportFocus } from "./app/commands";
 import { app, closeDialog, closeMenu, finishDialog, useApp } from "./app/store";
 import { AddAccountDialog } from "./features/accounts/AddAccountDialog";
 import { setOccluder, suppressBrowsers, syncBrowsers } from "./features/browser/BrowserView";
@@ -122,6 +122,11 @@ function useWindowEffects() {
   }, [title]);
   const covered = !!dialog || launcher;
   useEffect(() => suppressBrowsers(covered), [covered]);
+  const asking = useRef(false);
+  useEffect(() => {
+    if (asking.current && !dialog && launcher) requestAnimationFrame(() => !app.dialog && focusLauncher());
+    asking.current = !!dialog;
+  }, [dialog, launcher]);
   useEffect(() => {
     syncBrowsers();
     if (covered) {

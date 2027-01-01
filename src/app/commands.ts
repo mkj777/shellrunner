@@ -13,6 +13,8 @@ let wanted: { tab?: string; workspace?: string } | null = null;
 export const shownThere = new Map<string, string>();
 /** Which terminal last got the keyboard. */
 export const focus = { shown: "", reported: undefined as string | null | undefined };
+/** The workspace the user last set out to close here. */
+export let closedHere = "";
 
 export const activeWs = (): Workspace | undefined => app.host?.workspaces.find((w) => w.id === app.place.active);
 export const findWs = (id?: string) => app.host?.workspaces.find((w) => w.id === id);
@@ -57,6 +59,7 @@ async function closeWithSubagents(ws: Workspace) {
 /** Closes something, asking first if an agent works there or, with the workspace `ws` that goes with it, if subagents stand under that one. */
 async function close(method: "tab.close" | "workspace.close", params: object, what: string, ws?: Workspace) {
   const leads = () => !!ws && closingWith(listedWorkspaces(), ws.id).subagents > 0;
+  if (ws) closedHere = ws.id;
   if (ws && leads()) return closeWithSubagents(ws);
   try {
     await call(method, params);
@@ -81,8 +84,10 @@ export const launcherShown = () => app.launcher || app.host?.workspaces.length =
 export function openLauncher() {
   app.launcher = true;
   changed();
-  requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-launcher] [data-choice]")?.focus());
+  requestAnimationFrame(focusLauncher);
 }
+
+export const focusLauncher = () => document.querySelector<HTMLElement>("[data-launcher] [data-choice]")?.focus();
 
 export function closeLauncher() {
   app.launcher = false;
