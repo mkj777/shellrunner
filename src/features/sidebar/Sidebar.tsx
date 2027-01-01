@@ -25,6 +25,7 @@ import { when } from "../../domain/limits";
 import type { Need, Peer, PullRequest, Workspace } from "../../domain/types";
 import { needName, needsAttention, repositoryGroups } from "../../domain/waiting";
 import { IconButton } from "../../ui/Button";
+import { GithubMark } from "../../ui/brand/GithubMark";
 import { NAMES, ProviderIcon } from "../../ui/brand/ProviderIcon";
 import { SystemMark } from "../../ui/brand/SystemMark";
 import { cn } from "../../ui/cn";
@@ -348,11 +349,16 @@ function WorkspaceRow({ ws, child, mixedDevices, prDigits, onDrag }: { ws: Works
         data-stale={stale || undefined}
         className={cn("gap-1.5 py-0.5 pl-4 text-base", child && "pl-6", stale && STALE)}
       >
-        {prDigits > 0 && (
-          <span className="flex shrink-0 font-mono text-micro" style={{ width: `calc(13px + ${prDigits}ch)` }}>
-            {ws.pullRequest && <PullRequestLink pr={ws.pullRequest} />}
-          </span>
-        )}
+        <span className="flex shrink-0 font-mono text-micro" style={{ width: `calc(13px + ${prDigits}ch)` }}>
+          {ws.pullRequest ? (
+            <PullRequestLink pr={ws.pullRequest} />
+          ) : (
+            <span data-no-pull-request role="img" aria-label="No pull request" className="flex items-center gap-0.5 text-ink-faint opacity-60">
+              <Icon node={GitPullRequest} size={11} />
+              {"–".repeat(prDigits)}
+            </span>
+          )}
+        </span>
         <Name ws={ws} className="text-base">
           <span data-ws-name className="min-w-0 flex-1 truncate">{ws.name}</span>
         </Name>
@@ -398,17 +404,18 @@ function GroupAttention({ count }: { count: number }) {
 
 function Repositories({ groups, drop, onDrop }: { groups: ReturnType<typeof repositoryGroups>; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
   const { place } = useApp();
+  const prDigits = Math.max(1, ...groups.flatMap(({ rows }) => rows.map(({ ws }) => String(ws.pullRequest?.number ?? "").length)));
   return (
     <div className="pb-1">
       {groups.map(({ key, name, rows, mixedDevices }) => {
         const id = `repository ${key}`;
         const folded = place.collapsed.includes(id);
         const here = drop?.zone === id ? drop : null;
-        const prDigits = Math.max(0, ...rows.map(({ ws }) => ws.pullRequest ? String(ws.pullRequest.number).length : 0));
         return (
           <section aria-label={name} data-repository={key} key={key} className="mb-2">
             <button type="button" aria-expanded={!folded} title={key.includes("/") ? key : undefined} onClick={() => fold(id)} className="group flex h-7 w-full items-center gap-1.5 px-3 text-left text-sm font-medium text-ink-muted focus-ring hover:text-ink">
               <Icon node={folded ? ChevronRight : ChevronDown} size={11} className="shrink-0 text-ink-faint" />
+              {key.includes("/") && <GithubMark />}
               <span className="min-w-0 flex-1 truncate">{name}</span>
               {folded && <GroupAttention count={rows.filter(needsAttention).length} />}
             </button>
