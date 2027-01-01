@@ -156,7 +156,7 @@ const PR_TONE = {
 const PR_DONE = { merged: GitMerge, closed: GitPullRequestClosed };
 
 /** The mark of a row's pull request: every row keeps the same width for it, so the names start on one line. */
-const PR_MARK = "-ml-1 inline-flex shrink-0 items-baseline gap-1 px-1 font-mono text-base";
+const PR_MARK = "-ml-1 inline-flex shrink-0 items-baseline gap-0.5 px-1 font-mono text-xs";
 
 function PullRequestLink({ pr, digits }: { pr: PullRequest; digits: number }) {
   const look = pullRequestLook(pr);
@@ -174,7 +174,7 @@ function PullRequestLink({ pr, digits }: { pr: PullRequest; digits: number }) {
       }}
       onDoubleClick={(event) => event.stopPropagation()}
     >
-      <Icon node={icon} size={11} className="translate-y-px" />
+      <Icon node={icon} size={9} stroke={1.1} className="translate-y-[0.5px]" />
       <span style={{ minWidth: `${digits}ch` }} className="text-left">{pr.number}</span>
     </button>
   );
@@ -189,7 +189,7 @@ function ContextSize({ ws }: { ws: Workspace }) {
   if (!look || look === "calm") return null;
   const size = shortTokens(context.tokens);
   return (
-    <span data-context={look} role="img" aria-label={`Context ${size}`} className={cn("shrink-0 font-mono text-base font-normal", CONTEXT_TONE[look])}>
+    <span data-context={look} role="img" aria-label={`Context ${size}`} className={cn("shrink-0 font-mono text-xs font-normal", CONTEXT_TONE[look])}>
       {size}
     </span>
   );
@@ -345,7 +345,7 @@ function WorkspaceRow({ ws, digits, mixedDevices, onDrag }: { ws: Workspace; dig
             <PullRequestLink pr={ws.pullRequest} digits={digits} />
           ) : (
             <span data-no-pull-request role="img" aria-label="No pull request" className={cn(PR_MARK, "text-ink-faint opacity-60")}>
-              <Icon node={GitPullRequest} size={11} className="translate-y-px" />
+              <Icon node={GitPullRequest} size={9} stroke={1.1} className="translate-y-[0.5px]" />
               {digits > 0 && <span style={{ minWidth: `${digits}ch` }}>&nbsp;</span>}
             </span>
           )}
