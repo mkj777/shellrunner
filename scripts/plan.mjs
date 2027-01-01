@@ -114,12 +114,13 @@ function main() {
     what = { everything: `the changes are unknown: ${error.message.split("\n")[0]}` };
   }
   const { jobs, check, why } = plan(what);
-  const app = git("ls-tree", "-r", "-z", "HEAD").split("\0").filter((line) => inApp(line.split("\t")[1] ?? ""));
+  const ci = split(git("show", `HEAD:${CI}`)).jobs;
+  const app = [...git("ls-tree", "-r", "-z", "HEAD").split("\0").filter((line) => inApp(line.split("\t")[1] ?? "")), ci.get("rust-windows-build"), ci.get("ios-kit")];
   const outputs = {
     jobs: JSON.stringify(jobs),
     check,
     full: Boolean(what.full),
-    app: createHash("sha256").update([...app, split(git("show", `HEAD:${CI}`)).jobs.get("rust-windows-build")].join("\n")).digest("hex").slice(0, 16),
+    app: createHash("sha256").update(app.join("\n")).digest("hex").slice(0, 16),
   };
   const lines = [
     what.everything ? `Everything runs: ${what.everything}.` : `${what.files.length} files changed since ${what.since}.`,
