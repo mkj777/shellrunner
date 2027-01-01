@@ -269,6 +269,12 @@ pub fn is_expired(config_dir: &Path) -> bool {
     !end.is_ok_and(|end| end.is_none_or(|end| end > crate::bus::now() * 1000.0))
 }
 
+pub fn access_token(config_dir: &Path) -> Option<String> {
+    let (credentials, _) = read_login(config_dir).ok()?;
+    let token = credentials["claudeAiOauth"]["accessToken"].as_str()?;
+    Some(token.to_owned())
+}
+
 /// Whether Claude Code could renew the login of this folder.
 pub fn can_renew(config_dir: &Path) -> bool {
     let Ok((credentials, _)) = read_login(config_dir) else {

@@ -48,6 +48,8 @@ pub async fn claude(folder: &Path, config_dir: Option<String>) -> Result<(), Fai
     if !crate::accounts::can_renew(folder) {
         return Err("the login cannot be renewed".into());
     }
+    let login = || crate::accounts::access_token(folder);
+    let before = login();
     let mut command = crate::proc::command(program("claude", "platform.claude.com").await?);
     command
         .args(["auth", "status"])
@@ -71,9 +73,9 @@ pub async fn claude(folder: &Path, config_dir: Option<String>) -> Result<(), Fai
         let _ = child.start_kill();
         return Err("claude took too long".into());
     }
-    match crate::accounts::is_expired(folder) {
-        false => Ok(()),
-        true => Err("claude did not renew it".into()),
+    match login() != before && !crate::accounts::is_expired(folder) {
+        true => Ok(()),
+        false => Err("claude did not renew it".into()),
     }
 }
 

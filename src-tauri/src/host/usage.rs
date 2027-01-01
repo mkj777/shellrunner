@@ -757,6 +757,10 @@ impl Core {
             }
         }
         if !self.read_answered(id) && !self.read_statusline(id) {
+            let at = self.usage.by_account.get(id).and_then(|u| u.fetched_at);
+            if at.is_some_and(|at| bus::now() * 1000.0 - at < 1000.0 * WORKING) {
+                return;
+            }
             self.fetch(id, Asked::AfterTurn);
         }
     }
@@ -816,6 +820,16 @@ mod tests {
         answered("a", now - 20.0, 42.0);
         assert_eq!(look(&mut s, true), Some(42.0));
         assert!(!s.core.usage.by_account[".claude2"].expired, "it works");
+    }
+
+    #[test]
+    fn a_turn_asks_for_nothing_while_the_values_are_young() {
+        let mut s = Stage::new(&[".claude"]);
+        s.uses(".claude", 30.0);
+        let usage = s.core.usage.by_account.get_mut(".claude").unwrap();
+        usage.fetched_at = Some(bus::now() * 1000.0 - 5000.0);
+        s.core.after_turn(".claude");
+        assert!(!s.core.usage.budgets.contains_key(".claude"));
     }
 
     #[test]

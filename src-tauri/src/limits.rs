@@ -314,8 +314,8 @@ impl Budget {
 
     fn allows(&self, now: f64, gap: f64) -> bool {
         let waited = match self.again {
-            Some((at, _)) => now >= at,
-            None => self.last.is_none_or(|l| now - l >= gap * self.slower),
+            Some((at, _)) if self.last.is_none_or(|l| l < at) => now >= at,
+            _ => self.last.is_none_or(|l| now - l >= gap * self.slower),
         };
         now >= self.blocked_until && waited
     }
@@ -559,6 +559,17 @@ mod tests {
         b.used(now);
         b.learn(now, 1800.0, None);
         assert!(!b.due_after(now + 1799.0, 1800.0), "reached again");
+    }
+
+    #[test]
+    fn a_retry_goes_out_once_while_its_answer_is_awaited() {
+        let mut b = Budget::default();
+        b.used(1000.0);
+        b.learn(1000.0, 120.0, Some(&Failure::Unreachable));
+        b.used(1010.0);
+        assert!(!b.due_after(1015.0, 120.0));
+        b.learn(1025.0, 120.0, Some(&Failure::Unreachable));
+        assert!(!b.due_after(1044.0, 120.0) && b.due_after(1045.0, 120.0));
     }
 
     #[test]
