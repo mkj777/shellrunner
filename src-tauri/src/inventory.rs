@@ -30,14 +30,58 @@ fn keys(value: &Value) -> impl Iterator<Item = &String> {
     value.as_object().into_iter().flat_map(|m| m.keys())
 }
 
+const PLUGIN_CONTENT: [&str; 8] = [
+    ".lsp.json",
+    ".mcp.json",
+    "agents",
+    "commands",
+    "monitors",
+    "output-styles",
+    "skills",
+    "workflows",
+];
+const MANIFEST_CONTENT: [&str; 9] = [
+    "agents",
+    "commands",
+    "hooks",
+    "lspServers",
+    "mcpServers",
+    "monitors",
+    "outputStyles",
+    "skills",
+    "workflows",
+];
+
+/// Whether a plugin holds nothing but interface modules, such as a status line.
+fn only_interface(folder: &Path) -> bool {
+    let hooks = object(&folder.join("hooks").join("hooks.json"));
+    let manifest = object(&folder.join(".claude-plugin").join("plugin.json"));
+    hooks["modules"].as_array().is_some_and(|m| !m.is_empty())
+        && hooks.get("hooks").is_none()
+        && !PLUGIN_CONTENT.iter().any(|c| folder.join(c).exists())
+        && !MANIFEST_CONTENT.iter().any(|c| manifest.get(c).is_some())
+}
+
 /// The plugins and skills that a Claude session would load by itself: every plugin of every
-/// account's settings, and every skill folder of every account and of `project`.
+/// account's settings but those that only change the interface, and every skill folder of
+/// every account and of `project`.
 pub fn loaded_by_default(home: &Path, project: Option<&Path>) -> (Vec<String>, Vec<String>) {
     let mut plugins = BTreeSet::new();
     let mut skills = BTreeSet::new();
     let mut folders: Vec<std::path::PathBuf> = Vec::new();
     for (_, dir) in crate::accounts::config_dirs(home) {
-        plugins.extend(keys(&object(&dir.join("settings.json"))["enabledPlugins"]).cloned());
+        let installed = object(&dir.join("plugins").join("installed_plugins.json"));
+        let interface = |name: &str| {
+            installed["plugins"][name]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|i| i["installPath"].as_str())
+                .any(|path| only_interface(Path::new(path)))
+        };
+        let settings = object(&dir.join("settings.json"));
+        let enabled = keys(&settings["enabledPlugins"]);
+        plugins.extend(enabled.filter(|name| !interface(name)).cloned());
         folders.push(dir.join("skills"));
     }
     if let Some(project) = project {
@@ -207,7 +251,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn what_a_session_loads_by_itself_is_every_plugin_and_skill_of_every_account() {
+    fn what_a_session_loads_by_itself_leaves_out_plugins_that_only_change_the_interface() {
         let home = std::env::temp_dir().join(format!("sr-loaded-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         for (account, plugin, skill) in [(".claude", "a@m", "tdd"), (".claude2", "b@m", "draw")] {
@@ -217,10 +261,33 @@ mod tests {
             let settings = json!({"enabledPlugins": {plugin: true}});
             std::fs::write(dir.join("settings.json"), settings.to_string()).unwrap();
         }
+        let mut installed = serde_json::Map::new();
+        for (name, hooks, skills) in [
+            ("bar@m", json!({"modules": ["./register.tsx"]}), false),
+            ("mixed@m", json!({"modules": ["./register.tsx"]}), true),
+            ("guard@m", json!({"hooks": {}}), false),
+        ] {
+            let folder = home.join("cache").join(name);
+            std::fs::create_dir_all(folder.join("hooks")).unwrap();
+            std::fs::write(folder.join("hooks/hooks.json"), hooks.to_string()).unwrap();
+            if skills {
+                std::fs::create_dir_all(folder.join("skills")).unwrap();
+            }
+            installed.insert(name.into(), json!([{"installPath": folder}]));
+        }
+        let enabled = json!({"a@m": true, "bar@m": true, "mixed@m": true, "guard@m": true});
+        let settings = json!({"enabledPlugins": enabled});
+        std::fs::write(home.join(".claude/settings.json"), settings.to_string()).unwrap();
+        std::fs::create_dir_all(home.join(".claude/plugins")).unwrap();
+        std::fs::write(
+            home.join(".claude/plugins/installed_plugins.json"),
+            json!({"plugins": installed}).to_string(),
+        )
+        .unwrap();
         let project = home.join("repo");
         std::fs::create_dir_all(project.join(".claude/skills/local")).unwrap();
         let (plugins, skills) = loaded_by_default(&home, Some(&project));
-        assert_eq!(plugins, ["a@m", "b@m"]);
+        assert_eq!(plugins, ["a@m", "b@m", "guard@m", "mixed@m"]);
         assert_eq!(skills, ["draw", "local", "tdd"]);
         let (_, skills) = loaded_by_default(&home, None);
         assert_eq!(skills, ["draw", "tdd"]);

@@ -511,7 +511,9 @@ US-099).
   (`Core::light_args`, written again on each resume and takeover): `enabledPlugins` false for every
   plugin of every account's `settings.json` and `skillOverrides` `off` for every folder under
   `skills/` of every account and of the project (`inventory::loaded_by_default`), except the skills
-  the task names. The file holds no permission rule and no hook. Commands such as `/exit` stay on.
+  the task names. A plugin that holds only interface modules (`modules` in its `hooks/hooks.json`,
+  no skills, agents, commands, servers or command hooks), such as a status line, stays as the user
+  set it. The file holds no permission rule and no hook. Commands such as `/exit` stay on.
 
 ## Tasks
 

@@ -179,7 +179,7 @@ fn locate(agent: &mut Agent, config_dirs: &[PathBuf], default: Option<&Path>) {
     }
 }
 
-/// What switches every plugin off, and every skill except those named.
+/// What switches the given plugins off, and every skill except those named.
 fn light(plugins: &[String], skills: &[String], named: &[String]) -> serde_json::Value {
     let plugins: serde_json::Map<String, serde_json::Value> = plugins
         .iter()
@@ -272,8 +272,8 @@ pub(crate) fn working_tools() -> Vec<String> {
 }
 
 impl Core {
-    /// The `--settings` of a lite agent, which switch every plugin off and every skill except
-    /// those it names; none for any other agent.
+    /// The `--settings` of a lite agent, which switch off every plugin that does more
+    /// than change the interface, and every skill except those it names; none for any other agent.
     pub(super) fn light_args(&mut self, tab: &str) -> Result<Vec<String>, String> {
         let file = crate::paths::state_dir()
             .join("light")
