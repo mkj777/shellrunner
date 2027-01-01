@@ -1,0 +1,70 @@
+name: TestFlight (try)
+
+# Signs the iPhone app of the last release as a release does, without releasing anything. The secrets
+# are only given to tags `v*`, so it is started on one: gh workflow run testflight-try.yml --ref v1.2.3
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: Upload the signed app to TestFlight, instead of only signing it
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    runs-on: xcode-27
+    environment: release
+    env:
+      KEY_ID: ${{ secrets.APPLE_API_KEY }}
+      ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Take the iPhone app of the last release
+        id: app
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          rm -rf ios
+          git checkout "$tag" -- ios
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "The iPhone app of $tag" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Load the signing certificate
+        id: signing
+        uses: ./.github/actions/ios-signing
+        with:
+          certificate: ${{ secrets.IOS_CERTIFICATE }}
+          password: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          key: ${{ secrets.APPLE_API_KEY_P8 }}
+          key-id: ${{ secrets.APPLE_API_KEY }}
+          issuer: ${{ secrets.APPLE_API_ISSUER }}
+
+      - run: brew install xcodegen
+      - name: Archive and sign
+        env:
+          KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+          VERSION: ${{ steps.app.outputs.version }}
+          DESTINATION: ${{ inputs.upload && 'upload' || 'export' }}
+        run: |
+          bash scripts/ios-build.sh archive "$VERSION" "$(date -u +%Y%m%d%H%M)"
+          bash scripts/ios-build.sh export "$DESTINATION"
+
+      - name: No new certificate in the account
+        if: always() && steps.signing.outcome == 'success'
+        env:
+          KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: node scripts/ios-certificate.mjs after
