@@ -37,6 +37,8 @@ pub struct Limits {
     /// Accounts this computer wants to fetch once the others have said that they do not.
     claims: HashSet<String>,
     transcripts: HashMap<PathBuf, SystemTime>,
+    /// When the error of an account came up.
+    failed: HashMap<String, f64>,
 }
 
 impl Limits {
@@ -50,6 +52,7 @@ impl Limits {
             budgets: HashMap::new(),
             claims: HashSet::new(),
             transcripts: HashMap::new(),
+            failed: HashMap::new(),
         }
     }
 
@@ -90,6 +93,14 @@ fn renew<T>(
     changed
 }
 
+/// Whether the file with a login was written after a reading was made, in Unix seconds; `None`
+/// without such a file.
+fn login_after(file: &Path, at: f64) -> Option<bool> {
+    let written = file.metadata().and_then(|m| m.modified()).ok()?;
+    let written = written.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+    Some(written.as_secs_f64().floor() > at)
+}
+
 struct Fetched {
     /// The 5-hour, weekly and monthly window.
     windows: [Option<Window>; 3],
@@ -112,7 +123,12 @@ impl Core {
         else {
             return false;
         };
-        let owner = account.owner.clone();
+        let login = account.config_dir.join(".credentials.json");
+        let owner = match login_after(&login, at) {
+            Some(true) => return false,
+            Some(false) => account.owner.clone(),
+            None => None,
+        };
         let reading = Fetched {
             windows: [five_hour, seven_day, None],
             plan: None,
@@ -147,6 +163,14 @@ impl Core {
         usage.fetched_at = Some(at);
         usage.owner = reading.owner;
         usage.from_other = false;
+        if self
+            .usage
+            .failed
+            .get(id)
+            .is_none_or(|failed| at > failed * 1000.0)
+        {
+            usage.error = None;
+        }
         self.usage.store();
         self.state_dirty = true;
         true
@@ -187,13 +211,7 @@ impl Core {
             let Some((windows, plan, at)) = crate::codex::transcript_limits(&path) else {
                 continue;
             };
-            let login_changed = auth
-                .metadata()
-                .and_then(|m| m.modified())
-                .ok()
-                .and_then(|m| m.duration_since(SystemTime::UNIX_EPOCH).ok())
-                .is_some_and(|m| m.as_secs_f64().floor() > at);
-            if !login_changed {
+            if login_after(&auth, at) != Some(true) {
                 self.note_reading(
                     &id,
                     Fetched {
@@ -517,8 +535,8 @@ impl Core {
                 let owner = fetched.owner.clone();
                 let plan_only = fetched.windows.iter().all(Option::is_none);
                 let newer = usage.fetched_at.is_some_and(|at| at > started * 1000.0);
+                usage.error = None;
                 if !newer {
-                    usage.error = None;
                     if plan_only {
                         usage.set_plan(fetched.plan, started * 1000.0, None);
                     } else {
@@ -542,6 +560,7 @@ impl Core {
                     .is_some_and(|at| now * 1000.0 - at < 2000.0 * interval());
                 if !usage.from_other || !recent || e.starts_with("Token expired") {
                     usage.error = Some(e);
+                    self.usage.failed.insert(id.to_string(), now);
                 }
             }
         }

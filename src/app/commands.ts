@@ -3,7 +3,7 @@ import { open as pickPath } from "@tauri-apps/plugin-dialog";
 import { closingWith } from "../domain/families";
 import { focusedPane, panes, placeOf } from "../domain/layout";
 import type { Pane, Peer, Workspace } from "../domain/types";
-import { inSidebarOrder } from "../domain/waiting";
+import { inSidebarOrder, repositoryGroups } from "../domain/waiting";
 import { call } from "../infra/host";
 import { savePreferences, type Preferences } from "../infra/preferences";
 import { app, ask, askClose, changed, closeMenu, keepPlace, openDialog, showError } from "./store";
@@ -128,12 +128,12 @@ export function fold(computer: string, away = !app.place.collapsed.includes(comp
 }
 
 export async function newWorkspace(params: { cwd?: string; kind?: "browser" } = {}) {
-  fold("self", false);
+  fold("repository workspaces", false);
   reveal(await request("workspace.create", { ...params, top: true }));
 }
 
 export const newWorkspaceOn = async (peer: string) => {
-  fold(peer, false);
+  fold("repository workspaces", false);
   reveal(await request("workspace.create", { peer, top: true }));
 };
 
@@ -206,7 +206,8 @@ export function openSettings() {
 
 export function startRename(kind: "ws" | "tab", id: string) {
   if (kind === "ws") {
-    fold(findWs(id)?.peer ?? "self", false);
+    const group = app.host && repositoryGroups(app.host).find((g) => g.rows.some((row) => row.ws.id === id));
+    if (group) fold(`repository ${group.key}`, false);
   }
   else {
     const place = placeOf(app.host, id);

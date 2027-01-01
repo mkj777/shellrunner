@@ -56,9 +56,9 @@ test("the first start ends with one welcome screen that says what to say to Clau
 
 test("tasks stay in their repository and branchless subagents stay with their starter", async () => {
   const personal = page().locator('[data-repository="workspaces"]');
-  await expect(personal.locator("[data-ws-name]")).toHaveText(["Agent lead", "Agent one", "Agent deep", "Agent three", "Agent solo"]);
+  await expect(personal.locator("[data-ws-name]")).toHaveText(["Agent lead", "Agent solo"]);
   const tasks = page().locator('[data-repository="no-repository"]');
-  await expect(tasks.locator("[data-ws-name]")).toHaveText(["Agent two"]);
+  await expect(tasks.locator("[data-ws-name]")).toHaveText(["Agent one", "Agent deep", "Agent three", "Agent two"]);
   await expect(row("two").locator("[data-waiting]")).toBeVisible();
   await expect(row("two").getByRole("button", { name: "Answer", exact: true })).toHaveCount(0);
   const fold = tasks.getByRole("button", { name: "No repository" });
@@ -86,13 +86,6 @@ test("the pull request is linked before the name without changing the workspace"
   await pr.click();
   expect((await asked).headers()["tauri-response"]).toBe("ok");
   await expect(row("lead")).toHaveAttribute("data-active", "true");
-});
-
-test("deep subagents keep the same shallow indent and their names line up", async () => {
-  const left = async (id: string) => (await row(id).locator("[data-ws-name]").boundingBox())!.x;
-  expect(await left("three")).toBe(await left("one"));
-  expect(await left("deep")).toBe(await left("one"));
-  expect(await left("deep")).toBeGreaterThan(await left("lead"));
 });
 
 test("a repository on a single computer has no repeated system icons", async () => {

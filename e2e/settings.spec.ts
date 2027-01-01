@@ -148,7 +148,7 @@ test("the sidebar shows how busy the computer is and which workspace needs what"
   await expect(load).toContainText(/DISK\s*[\d.]+\s*[GT]B/);
   await load.hover();
   const details = page().locator("[data-load-details]");
-  await expect(details).toContainText("Terminals");
+  await expect(details).toContainText("All terminals");
   await expect(details).toContainText(/[GT]B free/);
   await page().mouse.move(600, 300);
   await expect(details).toHaveCount(0);

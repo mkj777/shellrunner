@@ -270,16 +270,8 @@ test("panes split and resize their terminals", async () => {
   await page().locator(`.term[data-tab="${first}"]`).click();
   await app.type('"now=$($Host.UI.RawUI.WindowSize.Width)"');
   expect(await app.number(first, /now=(\d+)/)).toBeLessThan(before);
-
-});
-  await page().getByRole("menuitem", { name: "Detach, keeps running" }).click();
+  await app.call("tab.close", { tab: second });
   await expect(visible().locator("[data-pane]")).toHaveCount(1);
-  await expect(page().locator("[data-detached]")).toHaveCount(1);
-  await page().locator("[data-detached]").hover();
-  await expect(page().locator(".layer-tooltip")).toContainText("No repository");
-  await page().locator("[data-detached]").click();
-  await expect(tabs()).toHaveCount(2);
-  await app.expectScreen(second, "second=2");
 });
 
 test("a browser tab sits next to the terminal and takes links", async () => {

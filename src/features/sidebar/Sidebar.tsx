@@ -392,13 +392,13 @@ function Repositories({ groups, drop, onDrop }: { groups: ReturnType<typeof repo
   const { place } = useApp();
   return (
     <div className="pb-1">
-      {groups.map(({ key, name, rows, mixedDevices }) => {
+      {groups.map(({ key, repo, name, rows, mixedDevices }) => {
         const id = `repository ${key}`;
         const folded = place.collapsed.includes(id);
         const here = drop?.zone === id ? drop : null;
         return (
           <section aria-label={name} data-repository={key} key={key} className="mb-2">
-            <button type="button" aria-expanded={!folded} title={key.includes("/") ? key : undefined} onClick={() => fold(id)} className="group flex h-7 w-full items-center gap-1.5 px-3 text-left text-sm font-medium text-ink-muted focus-ring hover:text-ink">
+            <button type="button" aria-expanded={!folded} title={key.includes("/") ? repo : undefined} onClick={() => fold(id)} className="group flex h-7 w-full items-center gap-1.5 px-3 text-left text-sm font-medium text-ink-muted focus-ring hover:text-ink">
               <Icon node={folded ? ChevronRight : ChevronDown} size={11} className="shrink-0 text-ink-faint" />
               {key.includes("/") && <GithubMark />}
               <span className="min-w-0 flex-1 truncate">{name}</span>

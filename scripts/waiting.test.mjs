@@ -51,3 +51,8 @@ test("keyboard order follows the single list of repositories and their rows", ()
   assert.deepEqual(inSidebarOrder(state).map((w) => w.id), ["own", "remote", "atlas", "harbor"]);
   assert.equal(needName({ kind: "question", text: "Ready?" }), "Has a question for you: Ready?");
 });
+
+test("a repository keeps its spelling and is grouped without regard to it", () => {
+  const groups = repositoryGroups({ workspaces: [task("one", "Studio/Harbor"), task("two", "studio/harbor")] });
+  assert.deepEqual(groups.map((g) => [g.key, g.name, g.rows.length]), [["studio/harbor", "Harbor", 2]]);
+});

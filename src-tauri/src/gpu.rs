@@ -77,10 +77,10 @@ mod platform {
                     continue;
                 }
                 let name = unsafe { CStr::from_ptr(item.szName.cast()).to_bytes() };
-                let Some(split) = name.iter().position(|b| *b == b'_') else {
+                let Some(luid) = name.windows(5).position(|part| part == b"luid_") else {
                     continue;
                 };
-                let engine = &name[split + 1..];
+                let engine = &name[luid..];
                 let engine = engine.split(|b| *b == b'#').next().unwrap_or(engine);
                 let value = unsafe { item.FmtValue.Anonymous.doubleValue };
                 if value.is_finite() {
