@@ -136,6 +136,21 @@ impl Window {
     }
 }
 
+/// A new value, kept from falling by less than a point within its window: the servers of a
+/// provider are not equally far, and the percentage would jump to and fro.
+pub fn steady(known: &Option<Window>, new: Option<Window>) -> Option<Window> {
+    let mut new = new?;
+    if let Some(known) = known {
+        let resets = known.reset().zip(new.reset());
+        let same = resets.is_some_and(|(a, b)| (a - b).abs() <= SAME_RESET);
+        let fell = known.utilization.zip(new.utilization);
+        if same && fell.is_some_and(|(had, has)| had > has && had - has <= ROUNDING) {
+            new.utilization = known.utilization;
+        }
+    }
+    Some(new)
+}
+
 impl Usage {
     fn windows(&self) -> impl Iterator<Item = &Window> {
         [&self.five_hour, &self.seven_day, &self.monthly]
@@ -325,6 +340,11 @@ impl Budget {
         self.last = Some(now);
     }
 
+    /// Lets the next request go out at once.
+    pub fn at_once(&mut self) {
+        (self.last, self.again) = (None, None);
+    }
+
     /// Learns from how a request went. The gaps double when the server had too many and shrink
     /// slowly again, so that they settle where it takes them.
     pub fn learn(&mut self, now: f64, gap: f64, failure: Option<&Failure>) {
@@ -460,6 +480,27 @@ mod tests {
             }),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_value_does_not_jump_to_and_fro() {
+        let of = |used: f64, reset: &str| {
+            Some(Window {
+                utilization: Some(used),
+                resets_at: Some(reset.into()),
+            })
+        };
+        let (reset, next) = ("2026-01-08T00:00:00Z", "2026-01-15T00:00:00Z");
+        let known = of(10.4, reset);
+        for (new, shown) in [
+            (of(9.5, reset), 10.4),
+            (of(10.9, reset), 10.9),
+            (of(5.0, reset), 5.0),
+            (of(10.0, next), 10.0),
+        ] {
+            assert_eq!(steady(&known, new).unwrap().utilization, Some(shown));
+        }
+        assert!(steady(&known, None).is_none() && steady(&None, known).is_some());
     }
 
     #[test]

@@ -1232,6 +1232,7 @@ pub fn changes() -> Vec<String> {
     if !accounts.is_empty() {
         out.push("Allow the shellrunner tools in every Claude account, so agents use them without asking each time".into());
         out.push("Load a small plugin into the Claude Code sessions in shellrunner's terminals, which tells shellrunner your limits after each answer. It shows nothing, uses no tokens and changes none of your settings".into());
+        out.push("Renew an expired Claude or Codex login of an idle account by starting its own CLI for a moment, so its limits stay current. That asks no model; shellrunner itself never sends a token for it".into());
         out.push("Trust the folder you start an agent in, so it does not ask: Claude Code gets an entry for it in its .claude.json, Codex and Antigravity are told for that session only".into());
     }
     if let (Some(dir), _) = desktop_folders() {

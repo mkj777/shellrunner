@@ -4,6 +4,12 @@ use crate::common::*;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::process::Stdio;
+use std::time::Duration;
+
+/// Limits as Anthropic and OpenAI name them.
+const USED: &str = r#"{"five_hour": {"utilization": 21, "resets_at": "2099-01-01T00:00:00Z"},
+    "rate_limit": {"primary_window":
+        {"used_percent": 22, "limit_window_seconds": 18000, "reset_after_seconds": 600}}}"#;
 
 /// A stand-in for the limit endpoint whose answer is named by the token.
 fn moody_server() -> String {
@@ -18,6 +24,7 @@ fn moody_server() -> String {
                 r if r.contains("Bearer busy") => ("429 Too Many Requests", "{}"),
                 r if r.contains("Bearer refused") => ("401 Unauthorized", "{}"),
                 r if r.contains("Bearer broken") => ("500 Internal Server Error", "{}"),
+                r if r.contains("Bearer renewed") => ("200 OK", USED),
                 _ => ("200 OK", "<html>"),
             };
             let _ = write!(
@@ -92,6 +99,80 @@ async fn no_failure_is_shown_and_answers_bring_the_values_anyway() {
     })
     .await;
     assert!(s["usage"][".claude3"]["fiveHour"].is_null());
+}
+
+#[tokio::test]
+async fn an_expired_login_of_an_idle_account_is_renewed_by_its_cli() {
+    let url = moody_server();
+    let mut h = Host::dirs()
+        .env("SHELLRUNNER_USAGE_URL", &url)
+        .env("SHELLRUNNER_CODEX_USAGE_URL", &url)
+        .env("SHELLRUNNER_LIMITS_EVERY", "3");
+    let oauth = |folder: &str, oauth: Value| {
+        let file = h.claude_account(folder).join(".credentials.json");
+        std::fs::write(file, json!({ "claudeAiOauth": oauth }).to_string()).unwrap();
+    };
+    let old = json!({"accessToken": "old", "refreshToken": "r", "expiresAt": 1000});
+    oauth(".claude2", old.clone());
+    oauth(".claude3", old);
+    oauth(".claude4", json!({"accessToken": "old", "expiresAt": 1000}));
+    let codex = |token: &str| json!({"tokens": {"access_token": token, "refresh_token": "r"}});
+    let auth = h.codex_account(".codex").join("auth.json");
+    std::fs::write(auth, codex("refused").to_string()).unwrap();
+
+    let place = h.home().join("renew");
+    std::fs::create_dir_all(&place).unwrap();
+    let new =
+        json!({"claudeAiOauth": {"accessToken": "renewed", "expiresAt": 9_999_999_999_999_u64}});
+    std::fs::write(place.join("claude.json"), new.to_string()).unwrap();
+    std::fs::write(place.join("codex.json"), codex("renewed").to_string()).unwrap();
+    let cli = place.join("cli.cmd");
+    std::fs::write(
+        &cli,
+        "@echo %*>>\"%CLAUDE_CONFIG_DIR%%CODEX_HOME%\\calls.txt\"\r\n\
+         @if \"%~1\"==\"auth\" goto claude\r\n\
+         @copy /y \"%~dp0codex.json\" \"%CODEX_HOME%\\auth.json\" >nul\r\n\
+         @echo {\"id\":2,\"result\":{}}\r\n\
+         @findstr marker >nul\r\n\
+         @exit /b 0\r\n\
+         :claude\r\n\
+         @if \"%CLAUDE_CONFIG_DIR:~-1%\"==\"3\" exit /b 1\r\n\
+         @copy /y \"%~dp0claude.json\" \"%CLAUDE_CONFIG_DIR%\\.credentials.json\" >nul\r\n",
+    )
+    .unwrap();
+    h.set_env("SHELLRUNNER_RENEW", &cli.to_string_lossy());
+    h.run();
+    let mut c = h.connect().await;
+    until(&mut c, "the expired logins", |s| {
+        [".claude2", ".claude3", ".claude4", ".codex"]
+            .iter()
+            .all(|id| s["usage"][id]["expired"] == true)
+    })
+    .await;
+    let calls = |id: &str| std::fs::read_to_string(h.home().join(id).join("calls.txt"));
+    assert!(calls(".claude2").is_err(), "not without consent");
+
+    c.request("setup.consent", json!({"allowTools": false}))
+        .await
+        .unwrap();
+    let s = until(&mut c, "the limits after the renewal", |s| {
+        s["usage"][".claude2"]["fiveHour"]["utilization"] == 21.0
+            && s["usage"][".codex"]["fiveHour"]["utilization"] == 22.0
+    })
+    .await;
+    assert_eq!(s["usage"][".claude2"]["expired"], false);
+    assert_eq!(s["usage"][".codex"]["expired"], false);
+    assert!(eventually(|| h.log().contains("the login of .claude3 was not renewed")).await);
+    let_pass(Duration::from_secs(7)).await;
+    for (id, asked) in [
+        (".claude2", "auth status"),
+        (".claude3", "auth status"),
+        (".codex", "app-server"),
+    ] {
+        assert_eq!(calls(id).unwrap().trim(), asked, "{id} once");
+    }
+    assert!(calls(".claude4").is_err(), "nothing to renew");
+    assert_eq!(state(&mut c).await["usage"][".claude3"]["expired"], true);
 }
 
 #[tokio::test]

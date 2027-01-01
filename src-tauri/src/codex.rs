@@ -383,6 +383,14 @@ fn usage_url() -> String {
         .unwrap_or_else(|| USAGE_URL.into())
 }
 
+/// Whether Codex could renew the login of this folder.
+pub fn can_renew(codex_home: &Path) -> bool {
+    let text = std::fs::read_to_string(codex_home.join("auth.json")).unwrap_or_default();
+    let auth: Value = serde_json::from_str(&text).unwrap_or_default();
+    let token = auth["tokens"]["refresh_token"].as_str();
+    token.is_some_and(|t| !t.is_empty())
+}
+
 pub async fn fetch_usage(codex_home: &Path) -> Result<Limits, Failure> {
     let text =
         std::fs::read_to_string(codex_home.join("auth.json")).map_err(|_| "Not logged in")?;

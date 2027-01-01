@@ -7,7 +7,7 @@ use std::time::SystemTime;
 use super::{state_file, Core, Msg};
 use crate::accounts::{Account, Answered};
 use crate::bus;
-use crate::limits::{interval, Budget, Failure, Reading, Usage, Window};
+use crate::limits::{interval, steady, Budget, Failure, Reading, Usage, Window};
 use crate::peers::Handle;
 
 /// Ticks after the start in which the links to the other computers come up.
@@ -19,6 +19,10 @@ const PATIENCE: Duration = Duration::from_secs(3);
 const WORKING: f64 = 60.0;
 /// How old they may be after a turn of Antigravity before its CLI is started for them.
 const AFTER_ANTIGRAVITY: f64 = 90.0;
+
+/// Seconds until a login that could not be renewed is tried again; doubles up to `RENEW_LATEST`.
+const RENEW_AGAIN: f64 = 600.0;
+const RENEW_LATEST: f64 = 6.0 * 3600.0;
 
 /// How often the limits are looked at, in ticks.
 pub(super) fn every() -> u64 {
@@ -44,6 +48,8 @@ pub struct Limits {
     transcripts: HashMap<PathBuf, SystemTime>,
     /// When the limits of an account could last not be fetched, and why.
     failed: HashMap<String, (f64, Failure)>,
+    /// When the login of an account may be renewed again, and how long the next wait is.
+    renewals: HashMap<String, (f64, f64)>,
 }
 
 impl Limits {
@@ -57,6 +63,7 @@ impl Limits {
             budgets: HashMap::new(),
             claims: HashSet::new(),
             transcripts: HashMap::new(),
+            renewals: HashMap::new(),
             failed: HashMap::new(),
         }
     }
@@ -162,10 +169,10 @@ impl Core {
         let [five_hour, seven_day, monthly] = reading.windows;
         renew(usage, &mut self.exhausted, id, |usage| {
             if five_hour.is_some() {
-                usage.five_hour = five_hour;
+                usage.five_hour = steady(&usage.five_hour, five_hour);
             }
             if seven_day.is_some() {
-                usage.set_week(seven_day);
+                usage.set_week(steady(&usage.seven_day, seven_day));
             }
             if monthly.is_some() {
                 usage.monthly = monthly;
@@ -570,6 +577,7 @@ impl Core {
                 let newer = usage.fetched_at.is_some_and(|at| at > started * 1000.0);
                 self.state_dirty |= std::mem::take(&mut usage.expired);
                 self.usage.failed.remove(id);
+                self.usage.renewals.remove(id);
                 if !newer {
                     if plan_only {
                         usage.set_plan(fetched.plan, started * 1000.0, None);
@@ -582,7 +590,8 @@ impl Core {
                 }
             }
             Err(failure) => {
-                if matches!(failure, Failure::Expired { .. }) && !usage.expired {
+                let expired = matches!(failure, Failure::Expired { .. });
+                if expired && !usage.expired {
                     usage.expired = true;
                     self.state_dirty = true;
                 }
@@ -592,6 +601,9 @@ impl Core {
                     .insert(id.to_string(), (now, failure.clone()));
                 if before.is_none_or(|(_, before)| before != failure) {
                     crate::log::note(&format!("the limits of {id} were not fetched: {failure}"));
+                }
+                if expired {
+                    self.renew(id);
                 }
             }
         }
@@ -614,6 +626,72 @@ impl Core {
         }
     }
 
+    /// The accounts on which an agent is in the middle of a turn.
+    fn working_accounts(&self) -> HashSet<String> {
+        self.terms
+            .iter()
+            .filter(|(_, term)| term.works())
+            .filter_map(|(tab, _)| {
+                let agent = self.layout.tabs.get(tab)?.agent.as_ref()?;
+                let (kind, dir) = (Some(agent.kind.as_str()), agent.config_dir.as_deref());
+                Some(super::agents::account_of_kind(kind, dir))
+            })
+            .collect()
+    }
+
+    /// Has the CLI of an account renew its expired login and then fetches the limits. An agent
+    /// that works on the account renews it by itself.
+    fn renew(&mut self, id: &str) {
+        if !self.settings.consented
+            || crate::paths::is_dev_on_real_accounts()
+            || self.working_accounts().contains(id)
+        {
+            return;
+        }
+        let Some(account) = self.accounts.iter().find(|a| a.id == id).cloned() else {
+            return;
+        };
+        let now = bus::now();
+        let (next, wait) = self
+            .usage
+            .renewals
+            .get(id)
+            .copied()
+            .unwrap_or((0.0, RENEW_AGAIN));
+        if now < next {
+            return;
+        }
+        let later = (now + wait, (2.0 * wait).min(RENEW_LATEST));
+        self.usage.renewals.insert(id.to_string(), later);
+        let config_dir = self.config_dir(id);
+        let tx = self.tx.clone();
+        self.runtime.spawn(async move {
+            let result = match account.kind {
+                "claude" => crate::renew::claude(&account.config_dir, config_dir).await,
+                "codex" => crate::renew::codex(&account.config_dir).await,
+                _ => return,
+            };
+            let id = account.id;
+            let _ = tx.send(Msg::Run(Box::new(move |core| core.renewed(&id, result))));
+        });
+    }
+
+    fn renewed(&mut self, id: &str, result: Result<(), Failure>) {
+        match result {
+            Ok(()) => {
+                crate::log::note(&format!("the login of {id} was renewed by its CLI"));
+                self.usage.budgets.entry(id.into()).or_default().at_once();
+                self.fetch(id, Asked::ByUser);
+            }
+            Err(Failure::Unreachable) => {
+                self.usage.renewals.remove(id);
+            }
+            Err(failure) => {
+                crate::log::note(&format!("the login of {id} was not renewed: {failure}"));
+            }
+        }
+    }
+
     pub(super) fn refresh_limits(&mut self) {
         self.read_codex_limits();
         self.read_antigravity_limits();
@@ -623,16 +701,7 @@ impl Core {
             .iter()
             .map(|a| (a.id.clone(), a.kind, a.owner.is_some()))
             .collect();
-        let working: HashSet<String> = self
-            .terms
-            .iter()
-            .filter(|(_, term)| term.works())
-            .filter_map(|(tab, _)| {
-                let agent = self.layout.tabs.get(tab)?.agent.as_ref()?;
-                let (kind, dir) = (Some(agent.kind.as_str()), agent.config_dir.as_deref());
-                Some(super::agents::account_of_kind(kind, dir))
-            })
-            .collect();
+        let working = self.working_accounts();
         let unclear = self
             .terms
             .values()
@@ -653,9 +722,9 @@ impl Core {
                 self.fetch(&id, Asked::AfterTurn);
                 continue;
             }
-            let active = kind != "antigravity" && working.contains(&id);
+            let active = working.contains(&id);
             let age = match kind {
-                "antigravity" => interval(kind),
+                "antigravity" if active => AFTER_ANTIGRAVITY,
                 _ if active => WORKING,
                 _ => 0.8 * interval(kind),
             };

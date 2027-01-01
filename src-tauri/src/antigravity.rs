@@ -17,8 +17,9 @@ use crate::limits::{unix_time, Failure, Window};
 
 /// The folder of the account in the user's folder, and its id.
 pub const ID: &str = ".gemini";
-/// How old its limits may be in the background: each look starts the CLI.
-pub const LIMITS_EVERY: f64 = 1800.0;
+/// How old its limits may be in the background. Each look starts the CLI, which takes it two
+/// seconds and 0.4 of the processor.
+pub const LIMITS_EVERY: f64 = 120.0;
 /// Makes `agy` report its state in a terminal that does not answer its question for OSC 7501;
 /// under Windows the answer never reaches it.
 pub const REPORTS: &str = "AGY_CLI_OSC7501";
@@ -215,6 +216,8 @@ fn read_usage(ok: bool, out: &[u8], err: &[u8]) -> Result<[Option<Window>; 2], F
         let signed_out = said.contains("sign in") || said.contains("not signed in");
         return Err(if signed_out {
             NOT_SIGNED_IN.into()
+        } else if about_a_limit(&said) {
+            Failure::TooMany(None)
         } else {
             "agy usage failed".into()
         });
@@ -222,17 +225,6 @@ fn read_usage(ok: bool, out: &[u8], err: &[u8]) -> Result<[Option<Window>; 2], F
     let answer: Value =
         serde_json::from_str(text.trim()).map_err(|_| "agy usage was not understood")?;
     parse_usage(&answer).ok_or_else(|| "agy usage was not understood".into())
-}
-
-/// Whether Google can be reached. Behind a proxy only `agy` itself finds out.
-async fn is_online() -> bool {
-    let proxy = ["HTTPS_PROXY", "https_proxy"];
-    if proxy.iter().any(|name| std::env::var_os(name).is_some()) {
-        return true;
-    }
-    let connected = tokio::net::TcpStream::connect(SERVER);
-    let connected = tokio::time::timeout(Duration::from_secs(5), connected).await;
-    connected.is_ok_and(|c| c.is_ok())
 }
 
 /// Asks the CLI for the limits. That starts no conversation and uses none of them up. Without a
@@ -243,7 +235,7 @@ pub async fn fetch_usage() -> Result<[Option<Window>; 2], Failure> {
         let text = file.and_then(|f| std::fs::read(f).ok());
         return read_usage(true, &text.ok_or(Failure::Unreachable)?, b"");
     }
-    if !is_online().await {
+    if !crate::renew::is_online(SERVER).await {
         return Err(Failure::Unreachable);
     }
     let program = tokio::task::spawn_blocking(|| crate::clis::program("antigravity"))
@@ -252,7 +244,11 @@ pub async fn fetch_usage() -> Result<[Option<Window>; 2], Failure> {
         .flatten()
         .ok_or("agy was not found")?;
     let mut command = crate::proc::command(program);
+    // One file that it writes anew, instead of another one in the user's folder each time.
+    let log = crate::paths::state_dir().join("antigravity-usage.log");
     command
+        .arg("--log-file")
+        .arg(log)
         .args(["usage", "--json"])
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
         .stdin(Stdio::null());

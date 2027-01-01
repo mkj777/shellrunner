@@ -262,6 +262,28 @@ fn window(v: &Value) -> Option<Window> {
     })
 }
 
+/// Whether there is no login in this folder that still holds.
+pub fn is_expired(config_dir: &Path) -> bool {
+    let login = read_login(config_dir);
+    let end = login.map(|(credentials, _)| credentials["claudeAiOauth"]["expiresAt"].as_f64());
+    !end.is_ok_and(|end| end.is_none_or(|end| end > crate::bus::now() * 1000.0))
+}
+
+/// Whether Claude Code could renew the login of this folder.
+pub fn can_renew(config_dir: &Path) -> bool {
+    let Ok((credentials, _)) = read_login(config_dir) else {
+        return false;
+    };
+    let oauth = &credentials["claudeAiOauth"];
+    let now = crate::bus::now() * 1000.0;
+    oauth["refreshToken"]
+        .as_str()
+        .is_some_and(|t| !t.is_empty())
+        && oauth["refreshTokenExpiresAt"]
+            .as_f64()
+            .is_none_or(|end| end > now)
+}
+
 /// 5-hour and weekly window of a Claude account, and whose login they were fetched with.
 pub async fn fetch_usage(
     config_dir: &Path,

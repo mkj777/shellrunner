@@ -38,6 +38,7 @@ mod processes;
 pub mod proto;
 mod pty;
 mod recent;
+mod renew;
 mod repo;
 mod screen;
 #[cfg(windows)]
