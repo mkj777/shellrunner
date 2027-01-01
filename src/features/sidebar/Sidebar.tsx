@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Eye, FastForward, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Monitor, Plus, ShieldAlert, Terminal } from "lucide";
+import { ChevronDown, ChevronRight, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Monitor, Plus, ShieldAlert, Terminal } from "lucide";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
@@ -250,7 +250,6 @@ function About({ ws, startedBy }: { ws: Workspace; startedBy?: string | null }) 
       {ws.needs && <AboutNeed need={ws.needs} />}
       {!ws.needs && !!ws.waiting && <div className="text-accent">Waits for you</div>}
       {ws.busy && <div className="text-working">Working</div>}
-      {ws.flow && <div className="text-ink-muted">{ws.flow === "auto" ? "Goes to the merge without you" : "Will need your look"}</div>}
       {ws.stuckUntil && waits === null && <div className="text-warn">Limit is full until {when(ws.stuckUntil)}</div>}
       {ws.pinned && <div className="text-ink-muted">Pinned</div>}
       {startedBy && <div className="text-ink-muted">Started by {startedBy}</div>}
@@ -349,7 +348,7 @@ function WorkspaceRow({ ws, mixedDevices, onDrag }: { ws: Workspace; mixedDevice
           <span data-ws-name className="min-w-0 flex-1 truncate">{ws.name}</span>
         </Name>
         <ContextSize ws={ws} />
-        {held ? (
+        {held && (
           <button
             type="button"
             data-todo="call"
@@ -364,10 +363,6 @@ function WorkspaceRow({ ws, mixedDevices, onDrag }: { ws: Workspace; mixedDevice
           >
             <Icon node={ShieldAlert} size={13} />
           </button>
-        ) : ws.flow && (
-          <span data-flow={ws.flow} role="img" aria-label={ws.flow === "auto" ? "Autopilot" : "Needs your look later"} className="flex shrink-0 text-ink-faint">
-            <Icon node={ws.flow === "auto" ? FastForward : Eye} size={11} />
-          </span>
         )}
         <AgentMarks ws={ws} />
         {mixedDevices && (

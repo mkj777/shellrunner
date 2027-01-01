@@ -30,12 +30,10 @@ fn on_github(h: &Host, draft: bool, labels: &[&str]) {
 }
 
 #[tokio::test]
-async fn a_task_says_from_the_start_whether_it_needs_the_user_and_when_it_does() {
+async fn a_task_says_when_it_needs_the_user() {
     let (h, mut c, repo) = host_with(&[("SHELLRUNNER_PULL_REQUEST_SECS", "1")]).await;
     on_github(&h, true, &[]);
     let tab = handed_out(&h, &mut c, "Look", &repo).await;
-    let s = state(&mut c).await;
-    assert_eq!(row(&s, &tab)["flow"], "review");
     until(&mut c, "its draft", |s| {
         row(s, &tab)["pullRequest"]["number"] == 7
     })
@@ -66,8 +64,7 @@ async fn a_task_says_from_the_start_whether_it_needs_the_user_and_when_it_does()
 
     on_github(&h, false, &["auto-merge"]);
     until(&mut c, "it goes on by itself", |s| {
-        let row = row(s, &tab);
-        row["flow"] == "auto" && row["needs"].is_null()
+        row(s, &tab)["needs"].is_null()
     })
     .await;
 
@@ -76,18 +73,4 @@ async fn a_task_says_from_the_start_whether_it_needs_the_user_and_when_it_does()
         s["mine"]["error"].is_string() && s["mine"]["list"].as_array().unwrap().len() == 2
     })
     .await;
-}
-
-#[tokio::test]
-async fn a_task_with_autopilot_goes_on_by_itself_until_it_asks() {
-    let (h, mut c, repo) = host_with(&[]).await;
-    issue(&h, 12, "OPEN", &["autopilot"]);
-    let args = json!({"title": "Alone", "task": "Solve it.", "project": repo, "issues": [12]});
-    let (said, error) = from_desktop(&h, "start_task", args);
-    assert!(!error, "{said}");
-    let t = task_until(&mut c, "Alone", "an agent", |t| t["agent"].is_string()).await;
-    let tab = t["agent"].as_str().unwrap().to_string();
-    let s = state(&mut c).await;
-    assert_eq!(row(&s, &tab)["flow"], "auto");
-    assert!(row(&s, &tab)["needs"].is_null());
 }
