@@ -75,9 +75,13 @@ export function closeTab(tab: string) {
 
 export const closeWorkspace = (ws: Workspace) => close("workspace.close", { workspace: ws.id }, ws.name, ws);
 
+/** With no workspace at all the choice takes its place, asked for or not. */
+export const launcherShown = () => app.launcher || app.host?.workspaces.length === 0;
+
 export function openLauncher() {
   app.launcher = true;
   changed();
+  requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-launcher] [data-choice]")?.focus());
 }
 
 export function closeLauncher() {
@@ -192,7 +196,7 @@ export function focusView(tab: string) {
 
 /** Tells the host what the user looks at. */
 export function reportFocus() {
-  const tab = document.hasFocus() && !app.dialog && !app.launcher ? focusedTab() : null;
+  const tab = document.hasFocus() && !app.dialog && !launcherShown() ? focusedTab() : null;
   const waiting = !!tab && !!app.host?.tabs[tab]?.waiting;
   if (tab === focus.reported && !waiting) return;
   focus.reported = tab;

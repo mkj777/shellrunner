@@ -21,6 +21,7 @@ test("a first start says what changes and touches nothing before consent", async
   await expect(dialog()).toContainText("What shellrunner changes", { timeout: 30_000 });
   await dialog().getByRole("button", { name: "Not now" }).click();
   expect(app.read(".claude", "settings.json")).toBe("");
+  await app.call("workspace.create");
   await page().getByRole("button", { name: "Settings" }).click();
   await expect(dialog()).not.toContainText("Agent tools");
   await expect(dialog().getByRole("tab", { name: "Accounts & agents" }).locator("[data-warns]")).toBeVisible();

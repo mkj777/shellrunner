@@ -29,6 +29,7 @@ export function parts(app: App) {
     await expect.poll(() => app.read(".claude", "settings.json"), { timeout: 30_000 }).toContain("agent hook");
     await dialog().getByRole("button", { name: "Got it" }).click();
     await expect(dialog()).toHaveCount(0);
+    await app.call("workspace.create");
     await app.call("settings.set", { startDir: app.work });
   }
 
