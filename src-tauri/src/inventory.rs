@@ -30,14 +30,126 @@ fn keys(value: &Value) -> impl Iterator<Item = &String> {
     value.as_object().into_iter().flat_map(|m| m.keys())
 }
 
+const PLUGIN_CONTENT: [&str; 9] = [
+    ".lsp.json",
+    ".mcp.json",
+    "SKILL.md",
+    "agents",
+    "commands",
+    "monitors",
+    "output-styles",
+    "skills",
+    "workflows",
+];
+const MANIFEST_CONTENT: [&str; 9] = [
+    "agents",
+    "commands",
+    "hooks",
+    "lspServers",
+    "mcpServers",
+    "monitors",
+    "outputStyles",
+    "skills",
+    "workflows",
+];
+
+const MODULE_SOURCES: [&str; 8] = ["cjs", "cts", "js", "jsx", "mjs", "mts", "ts", "tsx"];
+const SHOWN_EVENTS: [&str; 5] = [
+    "session.end",
+    "session.measure",
+    "session.start",
+    "turn.complete",
+    "turn.start",
+];
+const SHOWN_NOUNS: [&str; 6] = ["clock", "fs", "process", "state", "store", "ui"];
+const SESSION_READS: [&str; 11] = [
+    "cwd", "id", "info", "model", "repo", "root", "surface", "surfaces", "turns", "usage",
+    "version",
+];
+
+/// Whether a module's source hooks and calls only what showing something takes. Claude Code
+/// loads a module only if every `on("<event>"` and `$.noun.method` is spelled out.
+fn shows_only(source: &str) -> bool {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let events = source.match_indices("on(").all(|(at, found)| {
+        let before = source[..at].chars().next_back();
+        if before.is_some_and(|c| word(c) || c == '.' || c == '$') {
+            return true;
+        }
+        let mut rest = source[at + found.len()..].trim_start().chars();
+        let Some(quote) = rest.next().filter(|c| matches!(c, '"' | '\'' | '`')) else {
+            return false;
+        };
+        let event = rest.as_str().split(quote).next().unwrap_or_default();
+        event.starts_with("ui.") || SHOWN_EVENTS.contains(&event)
+    });
+    events
+        && source.match_indices("$.").all(|(at, found)| {
+            let mut words = source[at + found.len()..].split(|c| !word(c));
+            let noun = words.next().unwrap_or_default();
+            let method = words.next().unwrap_or_default();
+            match noun {
+                "env" => method == "get",
+                "session" => SESSION_READS.contains(&method),
+                _ => SHOWN_NOUNS.contains(&noun),
+            }
+        })
+}
+
+fn sources_show_only(dir: &Path, depth: usize) -> bool {
+    names(dir).iter().all(|name| {
+        let path = dir.join(name);
+        if path.is_dir() {
+            name == "node_modules"
+                || name.starts_with('.')
+                || (depth < MAX_DEPTH && sources_show_only(&path, depth + 1))
+        } else {
+            let source = path
+                .extension()
+                .is_some_and(|e| MODULE_SOURCES.iter().any(|s| e == *s));
+            !source
+                || name.ends_with(".d.ts")
+                || name.contains(".test.")
+                || std::fs::read_to_string(&path).is_ok_and(|t| shows_only(&t))
+        }
+    })
+}
+
+/// Whether a plugin holds nothing but interface modules, such as a status line.
+fn only_interface(folder: &Path) -> bool {
+    let hooks = object(&folder.join("hooks").join("hooks.json"));
+    let manifest = object(&folder.join(".claude-plugin").join("plugin.json"));
+    hooks["modules"].as_array().is_some_and(|m| !m.is_empty())
+        && hooks.get("hooks").is_none()
+        && !PLUGIN_CONTENT.iter().any(|c| folder.join(c).exists())
+        && !MANIFEST_CONTENT
+            .iter()
+            .any(|c| manifest.get(c).is_some() || manifest["experimental"].get(c).is_some())
+        && sources_show_only(folder, 0)
+}
+
 /// The plugins and skills that a Claude session would load by itself: every plugin of every
-/// account's settings, and every skill folder of every account and of `project`.
+/// account's settings but those that only change the interface, and every skill folder of
+/// every account and of `project`.
 pub fn loaded_by_default(home: &Path, project: Option<&Path>) -> (Vec<String>, Vec<String>) {
     let mut plugins = BTreeSet::new();
     let mut skills = BTreeSet::new();
     let mut folders: Vec<std::path::PathBuf> = Vec::new();
     for (_, dir) in crate::accounts::config_dirs(home) {
-        plugins.extend(keys(&object(&dir.join("settings.json"))["enabledPlugins"]).cloned());
+        let installed = object(&dir.join("plugins").join("installed_plugins.json"));
+        let interface = |name: &str| {
+            installed["plugins"][name].as_array().is_some_and(|copies| {
+                !copies.is_empty()
+                    && copies.iter().all(|i| {
+                        i["installPath"]
+                            .as_str()
+                            .is_some_and(|path| only_interface(Path::new(path)))
+                    })
+            })
+        };
+        let settings = object(&dir.join("settings.json"));
+        let enabled = keys(&settings["enabledPlugins"]);
+        plugins.extend(enabled.filter(|name| !interface(name)).cloned());
         folders.push(dir.join("skills"));
     }
     if let Some(project) = project {
@@ -207,7 +319,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn what_a_session_loads_by_itself_is_every_plugin_and_skill_of_every_account() {
+    fn what_a_session_loads_by_itself_leaves_out_plugins_that_only_change_the_interface() {
         let home = std::env::temp_dir().join(format!("sr-loaded-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         for (account, plugin, skill) in [(".claude", "a@m", "tdd"), (".claude2", "b@m", "draw")] {
@@ -217,10 +329,63 @@ mod tests {
             let settings = json!({"enabledPlugins": {plugin: true}});
             std::fs::write(dir.join("settings.json"), settings.to_string()).unwrap();
         }
+        let mut installed = serde_json::Map::new();
+        for (name, hooks, skills) in [
+            ("bar@m", json!({"modules": ["./register.tsx"]}), false),
+            ("mixed@m", json!({"modules": ["./register.tsx"]}), true),
+            ("guard@m", json!({"hooks": {}}), false),
+        ] {
+            let folder = home.join("cache").join(name);
+            std::fs::create_dir_all(folder.join("hooks")).unwrap();
+            std::fs::write(folder.join("hooks/hooks.json"), hooks.to_string()).unwrap();
+            if skills {
+                std::fs::create_dir_all(folder.join("skills")).unwrap();
+            }
+            installed.insert(name.into(), json!([{"installPath": folder}]));
+        }
+        let bar = home.join("cache/bar@m");
+        let draws = r#"on("ui.render", async ($, e, next) => $.ui.status($.session.usage()))"#;
+        std::fs::write(bar.join("hooks/register.tsx"), draws).unwrap();
+        for (name, file, text) in [
+            ("gate@m", "hooks/register.tsx", r#"on("tool.call", deny)"#),
+            ("tools@m", "hooks/lib/add.ts", "$.tool.register(spec)"),
+            ("root@m", "SKILL.md", "---"),
+            (
+                "watch@m",
+                ".claude-plugin/plugin.json",
+                r#"{"experimental": {"monitors": "./m.json"}}"#,
+            ),
+        ] {
+            let folder = home.join("cache").join(name);
+            let file = folder.join(file);
+            std::fs::create_dir_all(folder.join("hooks")).unwrap();
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            let modules = json!({"modules": ["./register.tsx"]}).to_string();
+            std::fs::write(folder.join("hooks/hooks.json"), modules).unwrap();
+            std::fs::write(file, text).unwrap();
+            installed.insert(name.into(), json!([{"installPath": folder}]));
+        }
+        let copies = json!([{"installPath": bar}, {"installPath": home.join("cache/mixed@m")}]);
+        installed.insert("two@m".into(), copies);
+        let enabled = json!({
+            "a@m": true, "bar@m": true, "gate@m": true, "guard@m": true, "mixed@m": true,
+            "root@m": true, "tools@m": true, "two@m": true, "watch@m": true,
+        });
+        let settings = json!({"enabledPlugins": enabled});
+        std::fs::write(home.join(".claude/settings.json"), settings.to_string()).unwrap();
+        std::fs::create_dir_all(home.join(".claude/plugins")).unwrap();
+        std::fs::write(
+            home.join(".claude/plugins/installed_plugins.json"),
+            json!({"plugins": installed}).to_string(),
+        )
+        .unwrap();
         let project = home.join("repo");
         std::fs::create_dir_all(project.join(".claude/skills/local")).unwrap();
         let (plugins, skills) = loaded_by_default(&home, Some(&project));
-        assert_eq!(plugins, ["a@m", "b@m"]);
+        let off = [
+            "a@m", "b@m", "gate@m", "guard@m", "mixed@m", "root@m", "tools@m", "two@m", "watch@m",
+        ];
+        assert_eq!(plugins, off);
         assert_eq!(skills, ["draw", "local", "tdd"]);
         let (_, skills) = loaded_by_default(&home, None);
         assert_eq!(skills, ["draw", "tdd"]);
