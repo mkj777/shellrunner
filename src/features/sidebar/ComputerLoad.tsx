@@ -5,6 +5,7 @@ import type { Level } from "../../domain/limits";
 import { HOLD, hungriest, levelsOf, memoryPercent, raise, size, usedOf, type Levels, type Load, type Need } from "../../domain/load";
 import { call } from "../../infra/host";
 import { cn } from "../../ui/cn";
+import { Runway } from "../../ui/Parts";
 import { Tip } from "../../ui/Tooltip";
 import { setOccluder } from "../browser/BrowserView";
 
@@ -65,12 +66,23 @@ function useLoad(details: boolean) {
   return state;
 }
 
-function Row({ name, need, memory, className, levels = CALM }: { name: string; need: Need; memory?: string; className?: string; levels?: Levels }) {
+/** One resource of the computer: its name, how much of it is in use and the figure. */
+function Gauge({ name, used, level, value }: { name: string; used: number; level: Level; value: string }) {
+  return (
+    <>
+      <span>{name}</span>
+      <Runway label={`${name} used`} value={used} level={level} />
+      <span className={cn("text-right font-mono text-xs", COLOR[level])}>{value}</span>
+    </>
+  );
+}
+
+function Row({ name, need, className }: { name: string; need: Need; className?: string }) {
   return (
     <>
       <span className={cn("truncate", className)}>{name}</span>
-      <span className={cn("text-right font-mono text-xs", className, COLOR[levels.cpu])}>{percent(need.cpu)}</span>
-      <span className={cn("text-right font-mono text-xs", className, COLOR[levels.memory])}>{memory ?? (need.memory === null ? "–" : size(need.memory))}</span>
+      <span className={cn("text-right font-mono text-xs", className)}>{percent(need.cpu)}</span>
+      <span className={cn("text-right font-mono text-xs", className)}>{need.memory === null ? "–" : size(need.memory)}</span>
     </>
   );
 }
@@ -83,33 +95,33 @@ function Details({ load, levels }: { load: Load; levels: Levels }) {
     return name ? [{ ...w, name }] : [];
   });
   return (
-    <div data-load-details className="grid w-66 grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 gap-y-1 py-1">
-      <span />
-      <span className="text-right label-mono">CPU</span>
-      <span className="text-right label-mono">Memory</span>
-      <Row name="Computer" need={{ cpu: load.cpu, memory: memory?.used ?? null }} memory={memory ? usedOf(memory.used, memory.total) : undefined} levels={levels} />
-      {load.gpu != null && <div className="col-span-3 flex justify-between"><span>GPU</span><span className={cn("font-mono text-xs", COLOR[levels.gpu])}>{percent(load.gpu)}</span></div>}
-      {terminals && <Row name="Terminals" need={terminals} />}
-      {hungriest(named, memory?.total).map((w) => (
-        <Row key={w.id} name={w.name} need={w} className="text-ink-muted" />
-      ))}
-      {disk && (
-        <div className="col-span-3 mt-1 flex justify-between gap-3 border-t border-line pt-1.5">
-          <span>{disk.name ? `Drive ${disk.name}` : "Disk"}</span>
-          <span className={cn("font-mono text-xs", COLOR[levels.disk])}>
-            {size(disk.free)} free of {size(disk.total)}
-          </span>
+    <div data-load-details className="flex w-66 flex-col gap-2 py-1">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5">
+        <Gauge name="CPU" used={load.cpu ?? 0} level={levels.cpu} value={percent(load.cpu)} />
+        {memory && <Gauge name="Memory" used={memoryPercent(load)!} level={levels.memory} value={usedOf(memory.used, memory.total)} />}
+        {load.gpu != null && <Gauge name="GPU" used={load.gpu} level={levels.gpu} value={percent(load.gpu)} />}
+        {disk && <Gauge name={disk.name ? `Drive ${disk.name}` : "Disk"} used={(1 - disk.free / disk.total) * 100} level={levels.disk} value={`${size(disk.free)} free`} />}
+      </div>
+      {terminals && (
+        <div className="grid grid-cols-[minmax(0,1fr)_3rem_4rem] items-baseline gap-x-3 gap-y-1.5 border-t border-line pt-2">
+          <span />
+          <span className="text-right label-mono">CPU</span>
+          <span className="text-right label-mono">Memory</span>
+          <Row name="All terminals" need={terminals} />
+          {hungriest(named, memory?.total).map((w) => (
+            <Row key={w.id} name={w.name} need={w} className="text-ink-muted" />
+          ))}
         </div>
       )}
     </div>
   );
 }
 
-function Value({ label, value, level }: { label: string; value: string; level: Level }) {
+function Value({ label, value, level, width }: { label: string; value: string; level: Level; width: string }) {
   return (
-    <span data-level={level} className={cn("flex gap-1", COLOR[level])}>
+    <span data-level={level} className={cn("flex justify-between gap-1.5", COLOR[level])}>
       <span>{label}</span>
-      <span className="min-w-[3ch]">{value}</span>
+      <span className={cn("text-right", width)}>{value}</span>
     </span>
   );
 }
@@ -126,11 +138,11 @@ export function ComputerLoad() {
   const memory = memoryPercent(load);
   return (
     <Tip side="top" label={<Details load={load} levels={levels} />} onOpenChange={setOpen} onPlace={setOccluder}>
-      <div data-load tabIndex={0} role="group" aria-label="Load of this computer" className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-0 rounded-sm font-mono text-micro leading-[13px] whitespace-nowrap text-ink-muted hover:text-ink-secondary focus-ring">
-        <Value label="CPU" value={percent(load.cpu)} level={levels.cpu} />
-        {memory !== null && <Value label="MEM" value={percent(memory)} level={levels.memory} />}
-        {load.gpu != null && <Value label="GPU" value={percent(load.gpu)} level={levels.gpu} />}
-        {load.disk && <Value label="DISK" value={size(load.disk.free)} level={levels.disk} />}
+      <div data-load tabIndex={0} role="group" aria-label="Load of this computer" className="grid grid-flow-col grid-rows-2 gap-x-3 rounded-sm font-mono text-micro leading-[13px] whitespace-nowrap text-ink-muted hover:text-ink-secondary focus-ring">
+        <Value label="CPU" value={percent(load.cpu)} level={levels.cpu} width="min-w-[4ch]" />
+        {load.gpu != null && <Value label="GPU" value={percent(load.gpu)} level={levels.gpu} width="min-w-[4ch]" />}
+        {memory !== null && <Value label="MEM" value={percent(memory)} level={levels.memory} width="min-w-[5ch]" />}
+        {load.disk && <Value label="DISK" value={size(load.disk.free).replace(" ", "")} level={levels.disk} width="min-w-[5ch]" />}
       </div>
     </Tip>
   );

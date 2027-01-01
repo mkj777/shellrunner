@@ -145,11 +145,11 @@ test("the sidebar shows how busy the computer is and which workspace needs what"
   const load = page().locator("[data-load]");
   await expect(load).toContainText(/CPU\s*\d+%/);
   await expect(load).toContainText(/MEM\s*\d+%/);
-  await expect(load).toContainText(/DISK\s*[\d.]+ [GT]B/);
+  await expect(load).toContainText(/DISK\s*[\d.]+\s*[GT]B/);
   await load.hover();
   const details = page().locator("[data-load-details]");
   await expect(details).toContainText("Terminals");
-  await expect(details).toContainText(/free of \d/);
+  await expect(details).toContainText(/[GT]B free/);
   await page().mouse.move(600, 300);
   await expect(details).toHaveCount(0);
   const busy = async () => (await app.call("load.get", { details: true })).terminals.workspaces.find((w: { id: string }) => w.id === made.workspace);

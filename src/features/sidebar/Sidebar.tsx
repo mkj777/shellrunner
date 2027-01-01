@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Eye, FastForward, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Monitor, Plus, Settings, ShieldAlert, Terminal } from "lucide";
+import { ChevronDown, ChevronRight, Eye, FastForward, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Monitor, Plus, ShieldAlert, Terminal } from "lucide";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
@@ -7,7 +7,6 @@ import {
   finishRename,
   fold,
   openLauncher,
-  openSettings,
   request,
   startRename,
 } from "../../app/commands";
@@ -27,7 +26,6 @@ import { Icon } from "../../ui/Icon";
 import { RenameInput } from "../../ui/RenameInput";
 import { Tip } from "../../ui/Tooltip";
 import { isMac } from "../../infra/platform";
-import { SleepSwitch } from "./SleepSwitch";
 import { syncBrowsers } from "../browser/BrowserView";
 import { UpdateBar } from "../updates/UpdateBar";
 import { listMenu, workspaceMenu } from "../workspaces/menus";
@@ -488,13 +486,11 @@ export function Sidebar() {
       <WorkspaceList />
       <UpdateBar />
       <AccountLimits />
-      <div data-sidebar-bar className="flex h-titlebar shrink-0 items-center gap-1 border-t border-line px-2">
-        <IconButton label="Settings" icon={Settings} tipSide="top" onClick={() => openSettings()} />
-        <SleepSwitch />
-        <UnattachedCalls />
-        <div className="@container flex min-w-0 flex-1 justify-end pr-1">
-          <ComputerLoad />
-        </div>
+      <div data-sidebar-bar className="flex h-titlebar shrink-0 items-center gap-1 border-t border-line px-3">
+        <ComputerLoad />
+        <span className="ml-auto flex">
+          <UnattachedCalls />
+        </span>
       </div>
       <div className="absolute top-0 -right-1 layer-handle h-full w-1.5 cursor-col-resize" onPointerDown={resize} />
     </aside>

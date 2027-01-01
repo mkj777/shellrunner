@@ -1,10 +1,12 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Copy, Minus, Square, X } from "lucide";
-import { activeWs, peerOf, startRename } from "../../app/commands";
+import { Copy, Minus, Settings, Square, X } from "lucide";
+import { activeWs, openSettings, peerOf, startRename } from "../../app/commands";
 import { useApp } from "../../app/store";
 import { BrandMark } from "../../ui/brand/BrandMark";
+import { IconButton } from "../../ui/Button";
 import { cn } from "../../ui/cn";
 import { Icon } from "../../ui/Icon";
+import { SleepSwitch } from "./SleepSwitch";
 
 type ResizeDirection = Parameters<ReturnType<typeof getCurrentWindow>["startResizeDragging"]>[0];
 
@@ -66,6 +68,11 @@ export function TitleBar() {
         </span>
       </div>
       <div data-tauri-drag-region className="flex-1 self-stretch" />
+      <div className="flex shrink-0 items-center gap-1 [.mac_&]:pr-2">
+        <SleepSwitch />
+        <IconButton label="Settings" icon={Settings} tipSide="bottom" onClick={() => openSettings()} />
+      </div>
+      <span aria-hidden className="mx-2.5 h-4 w-px shrink-0 bg-line-strong [.mac_&]:hidden" />
       <WindowButtons maximized={maximized} />
     </header>
   );
