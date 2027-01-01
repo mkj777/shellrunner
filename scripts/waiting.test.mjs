@@ -25,17 +25,13 @@ test("repos sort by name and keep task titles and pinned sibling order while sta
   assert.equal(repositoryGroups(state)[2].rows.filter(needsAttention).length, 1);
 });
 
-test("branchless descendants stay with their starter without another level", () => {
+test("what agents opened stands in its repository, without one in its starter's; the rest in the workspaces", () => {
   const state = { workspaces: [
-    task("parent", "studio/harbor"),
-    ws("read logs", { opened: true, parent: "parent", repos: ["studio/atlas"] }),
-    ws("confirm", { opened: true, parent: "read logs", waiting: 1 }),
+    ws("own", { repos: ["studio/harbor"] }),
+    ws("logs", { opened: true, parent: "own", repos: ["studio/atlas"] }),
+    ws("confirm", { opened: true, parent: "logs" }),
   ] };
-  const [group] = repositoryGroups(state);
-  assert.equal(group.name, "harbor");
-  assert.deepEqual(group.rows.map((r) => [r.ws.id, r.child, needsAttention(r)]), [
-    ["parent", false, false], ["read logs", true, false], ["confirm", true, true],
-  ]);
+  assert.deepEqual(repositoryGroups(state).map((g) => [g.name, shape(g)]), [["Workspaces", ["own"]], ["atlas", ["logs", "confirm"]]]);
 });
 
 test("a repository combines computers and marks devices only when the group has work on both", () => {

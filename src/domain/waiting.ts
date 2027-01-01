@@ -1,4 +1,4 @@
-import { byAgent, families, type Family } from "./families.ts";
+import { byAgent } from "./families.ts";
 import type { Need, State, Workspace } from "./types";
 
 const SAID: Record<Need["kind"], string> = {
@@ -12,7 +12,7 @@ const SAID: Record<Need["kind"], string> = {
 
 export const needName = ({ kind, text }: Need) => (text ? `${SAID[kind]}: ${text}` : SAID[kind]);
 
-export type RepositoryRow = { ws: Workspace; child: boolean };
+export type RepositoryRow = { ws: Workspace };
 
 interface RepositoryGroup {
   key: string;
@@ -23,11 +23,7 @@ interface RepositoryGroup {
 
 const own = "workspaces";
 const ungrouped = "no-repository";
-const pinnedFirst = (a: Family, b: Family) => Number(!!b.ws.pinned) - Number(!!a.ws.pinned);
-const rows = ({ ws, opened }: Family, child = false): RepositoryRow[] => [
-  { ws, child },
-  ...opened.sort(pinnedFirst).flatMap((family) => rows(family, true)),
-];
+const pinnedFirst = (a: Workspace, b: Workspace) => Number(!!b.pinned) - Number(!!a.pinned);
 
 export function repositoryGroups(state: Pick<State, "workspaces">): RepositoryGroup[] {
   const groups = new Map<string, RepositoryGroup>();
@@ -40,10 +36,10 @@ export function repositoryGroups(state: Pick<State, "workspaces">): RepositoryGr
     }
     return found;
   };
-  const keyOf = (ws: Workspace) => byAgent(ws) || ws.task ? (ws.taskRepo || ws.repos?.[0])?.toLowerCase() || ungrouped : own;
-  for (const family of families(state.workspaces, (ws) => !!ws.task || (byAgent(ws) && !!(ws.flow || ws.pullRequest?.over))).sort(pinnedFirst)) {
-    group(keyOf(family.ws)).rows.push(...rows(family));
-  }
+  const known = new Map(state.workspaces.map((ws) => [ws.id, ws]));
+  const repoOf = (ws: Workspace | undefined): string | undefined => ws && (ws.taskRepo || ws.repos?.[0] || repoOf(known.get(ws.parent ?? "")))?.toLowerCase();
+  const keyOf = (ws: Workspace) => (byAgent(ws) || ws.task ? (repoOf(ws) ?? ungrouped) : own);
+  for (const ws of [...state.workspaces].sort(pinnedFirst)) group(keyOf(ws)).rows.push({ ws });
   const position = (key: string) => key === own ? 0 : key === ungrouped ? 2 : 1;
   const list = [...groups.values()];
   const counts = new Map<string, number>();

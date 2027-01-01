@@ -330,7 +330,7 @@ function AgentMarks({ ws }: { ws: Workspace }) {
   );
 }
 
-function WorkspaceRow({ ws, child, mixedDevices, prDigits, onDrag }: { ws: Workspace; child: boolean; mixedDevices: boolean; prDigits: number; onDrag?: OnDrag }) {
+function WorkspaceRow({ ws, mixedDevices, prDigits, onDrag }: { ws: Workspace; mixedDevices: boolean; prDigits: number; onDrag?: OnDrag }) {
   const { host, place } = useApp();
   const peer = ws.peer ? host?.peers.find((computer) => computer.id === ws.peer) : undefined;
   const device = ws.peer ? peer?.name : host?.computer;
@@ -345,9 +345,8 @@ function WorkspaceRow({ ws, child, mixedDevices, prDigits, onDrag }: { ws: Works
         {...rowActions(ws, onDrag)}
         active={active}
         data-opened={byAgent(ws) || undefined}
-        data-level={child ? 2 : 1}
         data-stale={stale || undefined}
-        className={cn("gap-1.5 py-0.5 pl-4 text-base", child && "pl-6", stale && STALE)}
+        className={cn("gap-1.5 py-0.5 pl-4 text-base", stale && STALE)}
       >
         <span className="flex shrink-0 font-mono text-micro" style={{ width: `calc(13px + ${prDigits}ch)` }}>
           {ws.pullRequest ? (
@@ -420,13 +419,12 @@ function Repositories({ groups, drop, onDrop }: { groups: ReturnType<typeof repo
               {folded && <GroupAttention count={rows.filter(needsAttention).length} />}
             </button>
             {!folded && <div>
-              {rows.map(({ ws, child }) => (
+              {rows.map(({ ws }) => (
                 <Fragment key={ws.id}>
                   {here?.line === ws.id && <DropLine />}
                   <div data-family={ws.id} data-first={ws.pinned || undefined}>
                     <WorkspaceRow
                       ws={ws}
-                      child={child}
                       mixedDevices={mixedDevices}
                       prDigits={prDigits}
                       onDrag={!ws.peer && onDrop ? (event) => drag(event, ws, id, onDrop) : undefined}
