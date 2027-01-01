@@ -27,7 +27,7 @@ const TYPING: [&str; 2] = ["term.input", "term.send"];
 const USER: [&str; 4] = ["calls.decide", "group.invite", "group.join", "models.own"];
 
 /// What a paired phone may do.
-const REMOTE: [&str; 44] = [
+const REMOTE: [&str; 43] = [
     "hello",
     "state",
     "term.attach",
@@ -47,7 +47,6 @@ const REMOTE: [&str; 44] = [
     "tab.new",
     "tab.close",
     "tab.split",
-    "tab.detach",
     "tab.show",
     "tab.rename",
     "sync.list",
@@ -262,14 +261,12 @@ impl Core {
         };
         let shell = |tab: &String| self.terms.get(tab)?.pty.as_ref()?.pid;
         let workspaces = self.layout.workspaces.iter();
-        let mut terminals: Vec<(Option<String>, u32)> = workspaces
+        let terminals: Vec<(Option<String>, u32)> = workspaces
             .flat_map(|w| {
                 let shells = self.layout.tabs_of(&w.id).into_iter();
                 shells.filter_map(|tab| Some((Some(w.id.clone()), shell(&tab)?)))
             })
             .collect();
-        let detached = self.layout.detached.iter().filter_map(shell);
-        terminals.extend(detached.map(|shell| (None, shell)));
         let tabs = self.layout.tabs.values().filter(|t| t.kind == Kind::Term);
         let mut folders: Vec<String> = tabs.map(|t| t.cwd.clone()).collect();
         folders.push(self.start_dir());
@@ -491,7 +488,6 @@ impl Core {
             "answersFor": self.answers_without_agent(),
             "conflicts": self.conflicts_state(),
             "tabs": tabs,
-            "detached": self.layout.detached,
             "accounts": accounts,
             "usage": usage,
             "forecast": crate::limits::forecast(claude, bus::now()),
@@ -859,11 +855,6 @@ impl Core {
             }
             "tab.close" => {
                 self.close_tab(text(p, "tab")?, flag(p, "force"))?;
-                ok
-            }
-            "tab.detach" => {
-                self.layout.detach(text(p, "tab")?, &home)?;
-                self.changed();
                 ok
             }
             "tab.show" => {

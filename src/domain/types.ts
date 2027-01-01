@@ -284,7 +284,6 @@ export interface Queue {
 export interface State {
   workspaces: Workspace[];
   tabs: Record<string, Tab>;
-  detached: string[];
   accounts: Account[];
   usage: Record<string, Usage>;
   forecast: Forecast | null;

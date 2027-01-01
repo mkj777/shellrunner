@@ -52,13 +52,11 @@ export function tabMenu(tab: string) {
   const place = placeOf(app.host, tab);
   if (!place) return;
   const others = place.pane.tabs.filter((t) => t !== tab);
-  const t = app.host!.tabs[tab];
   openMenu([
     { text: "Rename", icon: Pencil, action: () => startRename("tab", tab) },
     "-",
     { text: "Split right", icon: Columns2, action: () => split("row", tab) },
     { text: "Split down", icon: Rows2, action: () => split("col", tab) },
-    ...(t.kind === "term" && !t.peer ? [{ text: "Detach, keeps running", action: () => request("tab.detach", { tab }) }] : []),
     "-",
     {
       text: "Close other tabs",

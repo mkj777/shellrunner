@@ -60,7 +60,7 @@ the helper, `endpoint` prints the pipe or socket name.
 | `term.rs` | The lines the host types into a terminal, quoted for its shell. |
 | `screen.rs` | Headless terminal emulator and scrollback, to redraw a terminal on attach. |
 | `input.rs` | Tracks unsent input; the only way the host types lines by itself. |
-| `model.rs` | Workspaces, split panes, tabs and detached tabs. |
+| `model.rs` | Workspaces, split panes and tabs; a tab without a pane gets a workspace. |
 | `chat.rs` | Turns Claude Code, Codex and Antigravity session files into chat messages and reads questions off the screen. |
 | `limits.rs` | Request budget, reset times, weekly forecast. |
 | `cpu.rs` | The CPU limit that all terminals share, and which processes belong to which terminal. |

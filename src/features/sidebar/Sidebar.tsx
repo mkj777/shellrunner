@@ -1,26 +1,22 @@
-import { ChevronDown, ChevronRight, Eye, FastForward, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Laptop, Monitor, Plus, Settings, ShieldAlert, Terminal, X } from "lucide";
+import { ChevronDown, ChevronRight, Eye, FastForward, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Laptop, Monitor, Plus, Settings, ShieldAlert, Terminal } from "lucide";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
   activate,
-  activeWs,
-  closeTab,
   findWs,
   finishRename,
   fold,
   openLauncher,
   newWorkspaceOn,
   openSettings,
-  ownWorkspaces,
   request,
-  reveal,
   showScreens,
   startRename,
 } from "../../app/commands";
 import { app, changed, keepPlace, openDialog, openMenu, useApp, type MenuEntry } from "../../app/store";
 import { contextLook, shortTokens, spentName } from "../../domain/context";
 import { byAgent, checksName, pullRequestLook, pullRequestName, turnName } from "../../domain/families";
-import { agentsIn, contextOf, focusedPane, panes, shownAgents, type AgentGroup } from "../../domain/layout";
+import { agentsIn, contextOf, panes, shownAgents, type AgentGroup } from "../../domain/layout";
 import { when } from "../../domain/limits";
 import type { Need, Peer, PullRequest, Workspace } from "../../domain/types";
 import { needName, needsAttention, repositoryGroups } from "../../domain/waiting";
@@ -30,7 +26,6 @@ import { NAMES, ProviderIcon } from "../../ui/brand/ProviderIcon";
 import { SystemMark } from "../../ui/brand/SystemMark";
 import { cn } from "../../ui/cn";
 import { Icon } from "../../ui/Icon";
-import { SectionLabel, StatusDot } from "../../ui/Parts";
 import { RenameInput } from "../../ui/RenameInput";
 import { Tip } from "../../ui/Tooltip";
 import { isMac } from "../../infra/platform";
@@ -43,7 +38,6 @@ import { ComputerLoad } from "./ComputerLoad";
 
 const ROW = "group flex w-full items-center gap-2 pr-2 pl-3";
 
-const RowAction = ({ children }: { children: ReactNode }) => <span className="hidden group-focus-within:flex group-hover:flex">{children}</span>;
 
 function DropLine() {
   return (
@@ -492,57 +486,6 @@ function WorkspaceList() {
   );
 }
 
-function Detached() {
-  const { host } = useApp();
-  if (!host?.detached.length) return null;
-  const show = async (tab: string) => {
-    const active = activeWs();
-    const ws = active?.peer ? ownWorkspaces()[0] : active;
-    if (!ws) return;
-    await request("tab.show", { tab, pane: focusedPane(ws, app.place.focused).id });
-    reveal({ tab });
-  };
-  return (
-    <section className="max-h-[30%] shrink-0 overflow-y-auto border-t border-line scroll-thin">
-      <SectionLabel className="px-3 pt-2.5 pb-1">Detached</SectionLabel>
-      {host.detached.map((id) => {
-        const t = host.tabs[id];
-        return (
-          <Tip
-            key={id}
-            side="right"
-            label={
-              <>
-                <div>{t.label}</div>
-                <div className="font-mono text-micro text-ink-muted">{t.repo || "No repository"}</div>
-                <div className="text-ink-muted">Show in the current pane</div>
-              </>
-            }
-          >
-            <Row data-detached={id} onClick={() => show(id)}>
-              {t.busy && <StatusDot tone="busy" />}
-              <span className="min-w-0 flex-1 truncate">{t.label}</span>
-              {t.waiting && <StatusDot tone="unread" />}
-              <RowAction>
-                <IconButton
-                  label="Close"
-                  icon={X}
-                  size="xs"
-                  tip={false}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    closeTab(id);
-                  }}
-                />
-              </RowAction>
-            </Row>
-          </Tip>
-        );
-      })}
-    </section>
-  );
-}
-
 function resize(e: React.PointerEvent<HTMLDivElement>) {
   const handle = e.currentTarget;
   handle.setPointerCapture(e.pointerId);
@@ -567,7 +510,6 @@ export function Sidebar() {
     <aside className="relative flex min-w-0 shrink-0 flex-col border-r border-line bg-chrome" style={{ width: place.sidebarWidth }}>
       {isMac && <div data-tauri-drag-region className="h-titlebar shrink-0 border-b border-line" />}
       <WorkspaceList />
-      <Detached />
       <UpdateBar />
       <AccountLimits />
       <div data-sidebar-bar className="flex h-titlebar shrink-0 items-center gap-1 border-t border-line px-2">

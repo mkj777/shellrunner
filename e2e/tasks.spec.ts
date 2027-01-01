@@ -24,7 +24,7 @@ const layout = () => {
   const requests: Record<string, object> = { one: { number: 7, url: `${app.url}/page/7`, draft: false }, two: { number: 8, url: `${app.url}/page/8`, draft: true }, deep: { number: 9, url: `${app.url}/page/9`, draft: true }, solo: { number: 10, url: `${app.url}/page/10`, draft: true } };
   const workspaces = [agent("two", "claude-desktop"), agent("lead", null), agent("one", "plead"), agent("three", "plead"), agent("deep", "pone"), agent("solo", null)];
   const tabs = Object.fromEntries(workspaces.map((w) => [`p${w.id}`, { kind: "term", cwd: app.work, pull_request: requests[w.id] ?? null }]));
-  return { workspaces, detached: [], tabs, starters_recalled: true, next: 9, run: "e2e" };
+  return { workspaces, tabs, starters_recalled: true, next: 9, run: "e2e" };
 };
 
 const question = { text: "Which colour should the button be?", options: ["Red", "Blue"], kind: "question" };

@@ -150,10 +150,7 @@ impl Core {
             .into_iter()
             .map(|m| {
                 let ready = self.all.ready.get(&m.url).copied();
-                let need = match self.detached_with(&m.url) {
-                    Some((tab, pr)) => self.left_to_user(tab, pr, now),
-                    None => self.left_alone(m, ready, now),
-                };
+                let need = self.left_alone(m, ready, now);
                 json!({"number": m.number, "url": m.url, "title": m.title, "project": m.project,
                     "draft": m.draft, "needs": need.map(Need::value)})
             })
@@ -181,15 +178,6 @@ impl Core {
         };
         of_left(mine, gave_up, ready, now)
             .filter(|need| need.kind != "fix" || gave_up.is_some() || !comes())
-    }
-
-    /// The detached terminal whose agent works on the pull request at `url`.
-    fn detached_with(&self, url: &str) -> Option<(&String, &PullRequest)> {
-        self.layout.detached.iter().find_map(|id| {
-            let tab = self.layout.tabs.get(id)?;
-            let pr = tab.pull_request.as_ref()?;
-            (tab.agent.is_some() && pr.url == url).then_some((id, pr))
-        })
     }
 
     /// The task of the agent in `tab` whose work ends in a pull request.

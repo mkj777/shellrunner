@@ -255,7 +255,7 @@ test("closing a workspace with a working agent asks first", async () => {
   await expect(items()).toHaveCount(count - 1);
 });
 
-test("panes split, resize their terminals and keep detached ones running", async () => {
+test("panes split and resize their terminals", async () => {
   await item("Project").click();
   const first = await app.focused();
   await app.type('"cols=$($Host.UI.RawUI.WindowSize.Width)"');
@@ -271,7 +271,7 @@ test("panes split, resize their terminals and keep detached ones running", async
   await app.type('"now=$($Host.UI.RawUI.WindowSize.Width)"');
   expect(await app.number(first, /now=(\d+)/)).toBeLessThan(before);
 
-  await visible().locator(`[data-tab-id="${second}"]`).click({ button: "right" });
+});
   await page().getByRole("menuitem", { name: "Detach, keeps running" }).click();
   await expect(visible().locator("[data-pane]")).toHaveCount(1);
   await expect(page().locator("[data-detached]")).toHaveCount(1);

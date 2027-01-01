@@ -197,32 +197,6 @@ async fn panes_split_hold_tabs_and_close_with_their_last_one() {
 }
 
 #[tokio::test]
-async fn a_detached_tab_keeps_running_and_shows_in_any_pane() {
-    let h = Host::start();
-    let mut c = h.connect().await;
-    let (_, tab) = workspace(&h, &mut c).await;
-    let (other, other_tab) = workspace(&h, &mut c).await;
-    type_line(&mut c, &tab, "$global:kept = 'detached-value'").await;
-    c.request("tab.detach", json!({"tab": tab})).await.unwrap();
-    let s = state(&mut c).await;
-    assert_eq!(s["detached"][0], tab.as_str());
-    assert_eq!(s["workspaces"].as_array().unwrap().len(), 1);
-
-    let pane = panes(&ws(&s, &other)["root"])[0]["id"].clone();
-    c.request("tab.show", json!({"tab": tab, "pane": pane}))
-        .await
-        .unwrap();
-    let s = state(&mut c).await;
-    assert_eq!(s["detached"].as_array().unwrap().len(), 0);
-    assert_eq!(
-        panes(&ws(&s, &other)["root"])[0]["tabs"],
-        json!([other_tab, tab])
-    );
-    type_line(&mut c, &tab, "$kept").await;
-    expect_text(&mut c, &tab, "detached-value").await;
-}
-
-#[tokio::test]
 async fn layout_folders_and_names_are_restored() {
     let mut h = Host::dirs();
     h.run();
