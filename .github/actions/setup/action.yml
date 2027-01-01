@@ -1,25 +1,72 @@
 name: Setup
-description: What scripts/check.sh needs. The fixer of mkj777/claude-review runs it before it tests its changes.
+description: The tools of a job. Without inputs it is what scripts/check.sh needs, as the fixer of mkj777/claude-review calls it before it tests its changes.
+
+inputs:
+  packages:
+    description: Install pnpm, Node.js and the packages
+    default: "true"
+  rust:
+    description: Install Rust and restore its cache
+    default: "true"
+  nextest:
+    description: Install cargo-nextest
+    default: "false"
+  targets:
+    description: Additional targets of Rust, separated by commas
+    default: ""
+  cache:
+    description: Name of the Rust cache, shared by all jobs that build the same
+    default: check
+  save:
+    description: Save the Rust cache. Only on main, a cache of another ref can be read by nobody else
+    default: "false"
+
+outputs:
+  cache-hit:
+    description: Whether the Rust cache had exactly what this build needs
+    value: ${{ steps.cache.outputs.cache-hit }}
 
 runs:
   using: composite
   steps:
+    - name: Keep Windows Defender out of the build folders
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        Add-MpPreference -ErrorAction SilentlyContinue -ExclusionPath @(
+          $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
+        )
     - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      if: inputs.packages == 'true'
       with:
         version: 11
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      if: inputs.packages == 'true'
       with:
         node-version: 24
         cache: pnpm
     - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      if: inputs.rust == 'true'
       with:
         components: clippy, rustfmt
-    - uses: ./.github/actions/win-fast
-      if: runner.os == 'Windows'
+        targets: ${{ inputs.targets }}
+    - name: Link with rust-lld
+      if: inputs.rust == 'true' && runner.os == 'Windows'
+      shell: bash
+      run: |
+        lld="$(rustc --print sysroot)\\lib\\rustlib\\x86_64-pc-windows-msvc\\bin\\rust-lld.exe"
+        if [ -f "$lld" ]; then echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$lld" >> "$GITHUB_ENV"; fi
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      id: cache
+      if: inputs.rust == 'true'
       with:
         workspaces: src-tauri
-        shared-key: check
-        save-if: false
+        shared-key: ${{ inputs.cache }}
+        save-if: ${{ inputs.save == 'true' && github.ref == 'refs/heads/main' }}
+    - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+      if: inputs.nextest == 'true'
+      with:
+        tool: cargo-nextest
     - run: pnpm install --frozen-lockfile
+      if: inputs.packages == 'true'
       shell: bash
