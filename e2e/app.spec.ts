@@ -431,11 +431,11 @@ test("holding the shortcut closes one tab and not the next ones too", async () =
 });
 
 test("closing the last workspace leaves none, also after the window starts again", async () => {
-  const launcher = page().locator("[data-launcher]");
+  const launcher = () => page().locator("[data-launcher]");
   const none = async () => {
-    await expect(launcher.locator("[data-choice]").first()).toBeVisible();
+    await expect(launcher().locator("[data-choice]").first()).toBeVisible();
     await page().keyboard.press("Escape");
-    await expect(launcher).toBeVisible();
+    await expect(launcher()).toBeVisible();
     expect((await app.state()).workspaces).toEqual([]);
   };
   for (const { id } of (await app.state()).workspaces) await app.call("workspace.close", { workspace: id, force: true });
@@ -443,7 +443,7 @@ test("closing the last workspace leaves none, also after the window starts again
   await app.closeWindow();
   await app.open();
   await none();
-  await launcher.locator("[data-choice]").first().click();
+  await launcher().locator("[data-choice]").first().click();
   await expect(items()).toHaveCount(1);
-  await expect(launcher).toHaveCount(0);
+  await expect(launcher()).toHaveCount(0);
 });
