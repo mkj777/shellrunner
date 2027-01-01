@@ -72,7 +72,7 @@ pnpm tauri build
 The installer ends up in `src-tauri\target\release\bundle\nsis\shellrunner_<version>_x64-setup.exe`,
 on macOS the DMG in `src-tauri/target/release/bundle/dmg`. For the update signature, `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` must be set.
 
-Release: tag the state of `main` that should go out. The version comes from the tag.
+Release: first bring the README on `main` up to date (features, screenshots, requirements, versions, commands), then tag the state of `main` that should go out. The version comes from the tag.
 
 ```powershell
 git fetch origin
