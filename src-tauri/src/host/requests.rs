@@ -330,8 +330,8 @@ impl Core {
                     "weekly_forecast": forecast.map(|f| json!({"level": f.level, "text": f.text, "empty_at": f.at})),
                     "full_until": self.usage.by_account.get(&a.id).and_then(|u| crate::limits::full_until(u, now)),
                     "may_take_over": self.settings.takes_over(&a.id),
-                    "fetched_seconds_ago": usage.as_ref().and_then(|u| u.fetched_at).map(|t| (now - t).max(0.0) as u64),
-                    "error": usage.as_ref().and_then(|u| u.error.clone()),
+                    "fetched_seconds_ago": usage.as_ref().and_then(|u| u.fetched_at).map(|t| (now - t / 1000.0).max(0.0) as u64),
+                    "login_expired": usage.as_ref().is_some_and(|u| u.expired),
                 })
             })
             .collect();

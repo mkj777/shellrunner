@@ -38,6 +38,40 @@ pub fn helper_path() -> PathBuf {
     crate::paths::agent_dir().join(HELPER)
 }
 
+/// The plugin that tells the limits of each answer, for the sessions in shellrunner's terminals.
+const LIMITS_PLUGIN: [(&str, &str); 3] = [
+    (
+        ".claude-plugin/plugin.json",
+        include_str!("../assets/claude-limits/.claude-plugin/plugin.json"),
+    ),
+    (
+        "hooks/hooks.json",
+        include_str!("../assets/claude-limits/hooks/hooks.json"),
+    ),
+    (
+        "hooks/register.js",
+        include_str!("../assets/claude-limits/hooks/register.js"),
+    ),
+];
+
+/// The value of `CLAUDE_CODE_PLUGIN_DIRS` with which Claude Code loads that plugin besides those
+/// the user names there. No settings of the user change.
+pub fn plugin_dirs() -> Option<String> {
+    let dir = crate::paths::agent_dir().join("claude-limits");
+    for (name, text) in LIMITS_PLUGIN {
+        let file = dir.join(name);
+        if std::fs::read_to_string(&file).is_ok_and(|now| now == text) {
+            continue;
+        }
+        std::fs::create_dir_all(file.parent()?).ok()?;
+        std::fs::write(&file, text).ok()?;
+    }
+    let users = std::env::var_os("CLAUDE_CODE_PLUGIN_DIRS").unwrap_or_default();
+    let users = std::env::split_paths(&users).filter(|d| !d.as_os_str().is_empty() && *d != dir);
+    let all = std::env::join_paths(users.chain([dir.clone()])).ok()?;
+    Some(all.to_string_lossy().into_owned())
+}
+
 /// The program inside its app bundle, if it runs from one.
 #[cfg(target_os = "macos")]
 fn in_bundle(program: &Path) -> Option<PathBuf> {
@@ -753,6 +787,11 @@ pub fn trust(account: &str, folder: &str) -> Result<bool, String> {
     crate::trust::claude(&config_of(&home, account), folder, &home)
 }
 
+/// The account and organization a Claude config file names.
+pub(crate) fn login_named_in(config: &Path) -> Option<(String, String)> {
+    read_obj(config).ok()?.as_ref().and_then(owner_of)
+}
+
 fn owner_of(config: &Value) -> Option<(String, String)> {
     let account = &config["oauthAccount"];
     Some((
@@ -1192,6 +1231,8 @@ pub fn changes() -> Vec<String> {
     }
     if !accounts.is_empty() {
         out.push("Allow the shellrunner tools in every Claude account, so agents use them without asking each time".into());
+        out.push("Load a small plugin into the Claude Code sessions in shellrunner's terminals, which tells shellrunner your limits after each answer. It shows nothing, uses no tokens and changes none of your settings".into());
+        out.push("Renew an expired Claude or Codex login of an idle account by starting its own CLI for a moment, so its limits stay current. That asks no model; shellrunner itself never sends a token for it".into());
         out.push("Trust the folder you start an agent in, so it does not ask: Claude Code gets an entry for it in its .claude.json, Codex and Antigravity are told for that session only".into());
     }
     if let (Some(dir), _) = desktop_folders() {

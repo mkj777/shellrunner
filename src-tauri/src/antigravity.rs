@@ -1,28 +1,36 @@
 //! Antigravity (`agy`), Google's agent CLI: its one account, its limits and its sessions. Its login
 //! is never read; the limits come from its own `agy usage`.
 
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashSet;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, SystemTime};
 
 use crate::bus;
 use crate::codex::{from_end, same_folder, Found, Turn, TURN_WITHIN};
-use crate::limits::{unix_time, Window};
+use crate::limits::{unix_time, Failure, Window};
 
 /// The folder of the account in the user's folder, and its id.
 pub const ID: &str = ".gemini";
-/// How old its limits may be in the background: each look starts the CLI.
-pub const LIMITS_EVERY: f64 = 1800.0;
+/// How old its limits may be in the background. Each look starts the CLI, which takes it two
+/// seconds and 0.4 of the processor.
+pub const LIMITS_EVERY: f64 = 120.0;
 /// Makes `agy` report its state in a terminal that does not answer its question for OSC 7501;
 /// under Windows the answer never reaches it.
 pub const REPORTS: &str = "AGY_CLI_OSC7501";
 pub const NOT_SIGNED_IN: &str = "Not signed in – start agy once";
 
 const PATIENCE: Duration = Duration::from_secs(30);
+/// The server `agy` cannot do without.
+const SERVER: (&str, u16) = ("oauth2.googleapis.com", 443);
+/// How old the quota in its status line may be while it asks its model, in seconds: it reads the
+/// quota about once a minute then, and not at all while it rests.
+const QUOTA_AGE: f64 = 75.0;
 /// How much of the end of the prompt history is read.
 const HISTORY: u64 = 256 * 1024;
 
@@ -49,18 +57,25 @@ pub fn mcp_config(home: &Path) -> PathBuf {
     home.join("config").join("mcp_config.json")
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, Clone, PartialEq)]
 pub struct StatusLimits {
     pub at: f64,
     pub windows: [Option<Window>; 2],
+    /// Since when it has been in a turn.
+    #[serde(default)]
+    working_since: Option<f64>,
 }
 
 pub fn status_limits_path(bus: &Path, pane: &str) -> PathBuf {
     bus.join("antigravity-usage").join(format!("{pane}.json"))
 }
 
+/// Gives a session a status line that keeps the limits. One of the user is run by it and shows the
+/// same as before; the built-in one stays beside it.
 pub fn status_line(user: &Value, options: &mut Value) {
-    if user.get("statusLine").is_some() {
+    let own = user.get("statusLine").filter(|own| own["enabled"] != false);
+    let command = own.and_then(|own| own["command"].as_str());
+    if own.is_some() && command.is_none_or(|c| c.trim().is_empty()) {
         return;
     }
     let helper = if cfg!(windows) {
@@ -68,11 +83,50 @@ pub fn status_line(user: &Value, options: &mut Value) {
     } else {
         "$SHELLRUNNER_HELPER"
     };
-    options["statusLine"] = json!({
-        "type": "command",
-        "command": format!("\"{helper}\" agent antigravity-limits"),
-        "stack_with_default": true,
-    });
+    let collector = format!("\"{helper}\" agent antigravity-limits");
+    options["statusLine"] = match (own, command) {
+        (Some(own), Some(command)) => {
+            let mut line = own.clone();
+            line["command"] = json!(format!("{collector} {}", BASE64.encode(command)));
+            line
+        }
+        _ => json!({"type": "command", "command": collector, "stack_with_default": true}),
+    };
+}
+
+/// Runs the user's own status line the way `agy` does, with what `agy` told it.
+pub fn run_status_line(encoded: &str, told: &[u8]) -> i32 {
+    let command = BASE64.decode(encoded).ok().map(String::from_utf8);
+    let Some(Ok(command)) = command else {
+        return 2;
+    };
+    let Ok(mut child) = in_shell(&command).stdin(Stdio::piped()).spawn() else {
+        return 1;
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(told);
+    }
+    child.wait().ok().and_then(|s| s.code()).unwrap_or(1)
+}
+
+#[cfg(windows)]
+fn in_shell(command: &str) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    let home = crate::paths::home().unwrap_or_default();
+    let command = match command.strip_prefix('~') {
+        Some(rest) if rest.starts_with(['/', '\\']) => format!("{}{rest}", home.display()),
+        _ => command.to_string(),
+    };
+    let mut cmd = crate::proc::command("cmd.exe");
+    cmd.raw_arg(format!("/d /s /c \"{command}\""));
+    cmd
+}
+
+#[cfg(unix)]
+fn in_shell(command: &str) -> std::process::Command {
+    let mut cmd = crate::proc::command("sh");
+    cmd.args(["-c", command]);
+    cmd
 }
 
 fn window(bucket: &Value) -> Option<Window> {
@@ -102,16 +156,42 @@ pub fn save_status_limits(bus_dir: &Path, pane: &str, data: &Value) {
         return;
     };
     let path = status_limits_path(bus_dir, pane);
-    let unchanged =
-        bus::read_json::<StatusLimits>(&path).is_some_and(|last| last.windows == windows);
-    if !unchanged {
-        let _ = bus::write_json(
-            &path,
-            &StatusLimits {
-                at: bus::now(),
-                windows,
-            },
-        );
+    let last = bus::read_json::<StatusLimits>(&path);
+    let state = data["agent_state"].as_str().unwrap_or("");
+    let next = next_status(last.as_ref(), windows, state, bus::now());
+    if last.as_ref() != Some(&next) {
+        let _ = bus::write_json(&path, &next);
+    }
+}
+
+/// What to keep after another run of the status line. Values that stay the same count as read
+/// again only while the agent asks its model.
+fn next_status(
+    last: Option<&StatusLimits>,
+    windows: [Option<Window>; 2],
+    state: &str,
+    now: f64,
+) -> StatusLimits {
+    let working_since = matches!(state, "working" | "tool_use")
+        .then(|| last.and_then(|l| l.working_since).unwrap_or(now));
+    let at = match last.filter(|l| l.windows == windows) {
+        None => now,
+        Some(last) => {
+            let read = now - QUOTA_AGE;
+            let again = state == "working"
+                && working_since.is_some_and(|since| since <= read)
+                && read - last.at >= QUOTA_AGE / 5.0;
+            if again {
+                read
+            } else {
+                last.at
+            }
+        }
+    };
+    StatusLimits {
+        at,
+        windows,
+        working_since,
     }
 }
 
@@ -129,13 +209,15 @@ pub fn parse_usage(answer: &Value) -> Option<[Option<Window>; 2]> {
     Some([bucket("gemini-5h"), bucket("gemini-weekly")])
 }
 
-fn read_usage(ok: bool, out: &[u8], err: &[u8]) -> Result<[Option<Window>; 2], String> {
+fn read_usage(ok: bool, out: &[u8], err: &[u8]) -> Result<[Option<Window>; 2], Failure> {
     let text = String::from_utf8_lossy(out);
     if !ok {
         let said = format!("{text}{}", String::from_utf8_lossy(err)).to_lowercase();
         let signed_out = said.contains("sign in") || said.contains("not signed in");
         return Err(if signed_out {
             NOT_SIGNED_IN.into()
+        } else if about_a_limit(&said) {
+            Failure::TooMany(None)
         } else {
             "agy usage failed".into()
         });
@@ -145,12 +227,16 @@ fn read_usage(ok: bool, out: &[u8], err: &[u8]) -> Result<[Option<Window>; 2], S
     parse_usage(&answer).ok_or_else(|| "agy usage was not understood".into())
 }
 
-/// Asks the CLI for the limits. That starts no conversation and uses none of them up.
-pub async fn fetch_usage() -> Result<[Option<Window>; 2], String> {
+/// Asks the CLI for the limits. That starts no conversation and uses none of them up. Without a
+/// network it is not started, so that the next try need not wait as long as after a start.
+pub async fn fetch_usage() -> Result<[Option<Window>; 2], Failure> {
     if cfg!(debug_assertions) && crate::paths::is_isolated() {
-        let file = std::env::var_os("SHELLRUNNER_ANTIGRAVITY_USAGE").ok_or("Offline")?;
-        let text = std::fs::read(file).map_err(|_| "Offline")?;
-        return read_usage(true, &text, b"");
+        let file = std::env::var_os("SHELLRUNNER_ANTIGRAVITY_USAGE");
+        let text = file.and_then(|f| std::fs::read(f).ok());
+        return read_usage(true, &text.ok_or(Failure::Unreachable)?, b"");
+    }
+    if !crate::renew::is_online(SERVER).await {
+        return Err(Failure::Unreachable);
     }
     let program = tokio::task::spawn_blocking(|| crate::clis::program("antigravity"))
         .await
@@ -158,7 +244,11 @@ pub async fn fetch_usage() -> Result<[Option<Window>; 2], String> {
         .flatten()
         .ok_or("agy was not found")?;
     let mut command = crate::proc::command(program);
+    // One file that it writes anew, instead of another one in the user's folder each time.
+    let log = crate::paths::state_dir().join("antigravity-usage.log");
     command
+        .arg("--log-file")
+        .arg(log)
         .args(["usage", "--json"])
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
         .stdin(Stdio::null());
@@ -405,15 +495,51 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn only_a_session_using_the_default_status_line_gets_the_collector() {
-        let own = json!({"statusLine":{"type":"command", "command":"echo mine"}});
-        let mut options = json!({});
-        status_line(&own, &mut options);
-        assert!(options.get("statusLine").is_none());
-        status_line(&json!({}), &mut options);
-        assert_eq!(options["statusLine"]["stack_with_default"], true);
-        let command = options["statusLine"]["command"].as_str().unwrap();
-        assert!(command.ends_with("agent antigravity-limits"));
+    fn every_session_gets_the_collector_and_keeps_the_users_status_line() {
+        let with = |user: Value| {
+            let mut options = json!({});
+            status_line(&user, &mut options);
+            options["statusLine"].take()
+        };
+        let off = json!({"type": "command", "command": "echo mine", "enabled": false});
+        for user in [json!({}), json!({ "statusLine": off })] {
+            let line = with(user);
+            assert_eq!(line["stack_with_default"], true);
+            let command = line["command"].as_str().unwrap();
+            assert!(command.ends_with("agent antigravity-limits"));
+        }
+        let own = json!({"type": "command", "command": "echo mine", "padding": 1});
+        let line = with(json!({ "statusLine": own }));
+        assert_eq!(line["padding"], 1, "the rest stays the user's");
+        assert!(line.get("stack_with_default").is_none());
+        let command = line["command"].as_str().unwrap();
+        let (_, encoded) = command.split_once("agent antigravity-limits ").unwrap();
+        assert_eq!(BASE64.decode(encoded).unwrap(), b"echo mine");
+        assert!(with(json!({"statusLine": false})).is_null());
+    }
+
+    #[test]
+    fn unchanged_quota_counts_as_read_again_only_while_the_model_is_asked() {
+        let windows = |used: f64| {
+            let window = Window {
+                utilization: Some(used),
+                resets_at: None,
+            };
+            [Some(window), None]
+        };
+        let mut last = next_status(None, windows(10.0), "idle", 1000.0);
+        let mut at = |used: f64, state: &str, now: f64| {
+            last = next_status(Some(&last), windows(used), state, now);
+            last.at
+        };
+        assert_eq!(at(10.0, "idle", 5000.0), 1000.0, "nobody asked Google");
+        assert_eq!(at(10.0, "working", 5001.0), 1000.0, "not yet");
+        assert_eq!(at(10.0, "tool_use", 5100.0), 1000.0, "a tool uses nothing");
+        assert_eq!(at(10.0, "working", 5110.0), 5110.0 - QUOTA_AGE);
+        assert_eq!(at(10.0, "working", 5111.0), 5110.0 - QUOTA_AGE);
+        assert_eq!(at(11.0, "working", 5112.0), 5112.0);
+        assert_eq!(at(11.0, "idle", 9000.0), 5112.0);
+        assert_eq!(at(11.0, "working", 9001.0), 5112.0, "the next turn");
     }
 
     #[test]

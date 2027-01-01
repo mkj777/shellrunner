@@ -1,7 +1,17 @@
 use serde::{Deserialize, Serialize};
 
 const DEMAND: f64 = 60.0;
-const PAUSE: f64 = 600.0;
+/// How much rarer an account is asked at most after "too many requests".
+const SLOWEST: f64 = 8.0;
+/// Seconds until a server that was not reached is tried again; doubles up to `LATEST`.
+const SOON: f64 = 10.0;
+const LATEST: f64 = 120.0;
+/// Seconds until an expired login is looked at again, which needs no request.
+const RELOGIN: f64 = 30.0;
+/// How far apart two reports of the same reset may be, in seconds.
+const SAME_RESET: f64 = 60.0;
+/// Percent by which reports of the same use differ through rounding.
+const ROUNDING: f64 = 1.0;
 const WEEK: f64 = 7.0 * 86_400.0;
 const MIN_ELAPSED: f64 = 6.0 * 3600.0;
 /// Percent a weekly limit falls at least when it begins anew; less is rounding.
@@ -10,16 +20,64 @@ const FELL: f64 = 2.0;
 /// than a message takes, so the same values never come back as newer ones.
 const NEWER: f64 = 2000.0;
 
-/// Seconds between two requests in the background for one account.
-pub fn interval() -> f64 {
-    static EVERY: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| {
+/// Seconds between two requests in the background for one account: Codex itself asks once a minute,
+/// Anthropic turns down who asks that often for long, and each look at Antigravity starts its CLI.
+pub fn interval(kind: &str) -> f64 {
+    static EVERY: std::sync::LazyLock<Option<f64>> = std::sync::LazyLock::new(|| {
         std::env::var("SHELLRUNNER_LIMITS_EVERY")
             .ok()
             .filter(|_| cfg!(debug_assertions))
             .and_then(|v| v.parse().ok())
-            .unwrap_or(120.0)
     });
-    *EVERY
+    match kind {
+        "antigravity" => crate::antigravity::LIMITS_EVERY,
+        "codex" => EVERY.unwrap_or(60.0),
+        _ => EVERY.unwrap_or(120.0),
+    }
+}
+
+/// Why the limits of an account could not be fetched. Only the log names it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Failure {
+    /// The login has to be renewed; `asked` if the server said so.
+    Expired {
+        asked: bool,
+    },
+    /// With the seconds to wait, if the answer named them.
+    TooMany(Option<f64>),
+    Unreachable,
+    Other(String),
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Failure::Expired { .. } => write!(f, "the login has expired"),
+            Failure::TooMany(_) => write!(f, "too many requests"),
+            Failure::Unreachable => write!(f, "the server was not reached"),
+            Failure::Other(what) => write!(f, "{what}"),
+        }
+    }
+}
+
+impl From<&str> for Failure {
+    fn from(what: &str) -> Failure {
+        Failure::Other(what.into())
+    }
+}
+
+/// What the answer of a limit server means if it is not the limits.
+pub fn refused(answer: &reqwest::Response) -> Option<Failure> {
+    match answer.status().as_u16() {
+        200 => None,
+        401 | 403 => Some(Failure::Expired { asked: true }),
+        429 => {
+            let wait = answer.headers().get("retry-after");
+            let wait = wait.and_then(|v| v.to_str().ok()?.trim().parse().ok());
+            Some(Failure::TooMany(wait))
+        }
+        status => Some(Failure::Other(format!("the server answered {status}"))),
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -43,7 +101,8 @@ pub struct Usage {
     /// When the weekly limit began anew in the middle of its week, in milliseconds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub week_began: Option<f64>,
-    pub error: Option<String>,
+    /// The login has to be renewed before the limits can be fetched here again.
+    pub expired: bool,
     pub loading: bool,
     /// The login the values were fetched with, if that is certain.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -75,6 +134,21 @@ impl Window {
     pub fn resets_in(&self, now: f64) -> Option<u64> {
         self.reset().map(|at| (at - now).max(0.0) as u64)
     }
+}
+
+/// A new value, kept from falling by less than a point within its window: the servers of a
+/// provider are not equally far, and the percentage would jump to and fro.
+pub fn steady(known: &Option<Window>, new: Option<Window>) -> Option<Window> {
+    let mut new = new?;
+    if let Some(known) = known {
+        let resets = known.reset().zip(new.reset());
+        let same = resets.is_some_and(|(a, b)| (a - b).abs() <= SAME_RESET);
+        let fell = known.utilization.zip(new.utilization);
+        if same && fell.is_some_and(|(had, has)| had > has && had - has <= ROUNDING) {
+            new.utilization = known.utilization;
+        }
+    }
+    Some(new)
 }
 
 impl Usage {
@@ -150,8 +224,21 @@ impl Usage {
         self.fetched_at = Some(at);
         self.owner = Some(reading.account.clone());
         self.from_other = true;
-        self.error = self.error.take().filter(|e| e.starts_with("Token expired"));
         true
+    }
+
+    /// Whether values are from before the known ones, however late they arrive: a session repeats
+    /// what its own last answer said, and within a window the use only grows.
+    pub fn is_ahead_of(&self, windows: &[Option<Window>; 2]) -> bool {
+        let of = |w: &Option<Window>| w.as_ref().and_then(|w| Some((w.utilization?, w.reset()?)));
+        [&self.five_hour, &self.seven_day]
+            .into_iter()
+            .zip(windows)
+            .filter_map(|(known, new)| Some((of(known)?, of(new)?)))
+            .any(|((known, reset), (new, next))| {
+                let later = reset - next;
+                later > SAME_RESET || later >= -SAME_RESET && known - new > ROUNDING
+            })
     }
 
     /// Takes new values of the weekly limit, before `fetched_at` is set to their time. If much
@@ -187,19 +274,31 @@ impl Usage {
 }
 
 /// When an account may be asked for its limits again.
-#[derive(Default, Clone, Debug)]
+#[derive(Clone, Debug)]
 pub struct Budget {
     last: Option<f64>,
     /// When a computer of the group last fetched the limits of the same login.
     shared: Option<f64>,
     blocked_until: f64,
+    /// By how much the gaps are longer since the server had too many requests.
+    slower: f64,
+    /// When to try again after a request that did not count, and how long that waited.
+    again: Option<(f64, f64)>,
+}
+
+impl Default for Budget {
+    fn default() -> Budget {
+        Budget {
+            last: None,
+            shared: None,
+            blocked_until: 0.0,
+            slower: 1.0,
+            again: None,
+        }
+    }
 }
 
 impl Budget {
-    pub fn due(&self, now: f64) -> bool {
-        self.due_after(now, interval())
-    }
-
     pub fn due_after(&self, now: f64, gap: f64) -> bool {
         self.allows(now, gap) && self.shared_before(now, gap)
     }
@@ -214,7 +313,11 @@ impl Budget {
     }
 
     fn allows(&self, now: f64, gap: f64) -> bool {
-        now >= self.blocked_until && self.last.is_none_or(|l| now - l >= gap)
+        let waited = match self.again {
+            Some((at, _)) if self.last.is_none_or(|l| l < at) => now >= at,
+            _ => self.last.is_none_or(|l| now - l >= gap * self.slower),
+        };
+        now >= self.blocked_until && waited
     }
 
     fn shared_before(&self, now: f64, gap: f64) -> bool {
@@ -237,8 +340,33 @@ impl Budget {
         self.last = Some(now);
     }
 
-    pub fn too_many(&mut self, now: f64) {
-        self.blocked_until = now + PAUSE;
+    /// Lets the next request go out at once.
+    pub fn at_once(&mut self) {
+        (self.last, self.again) = (None, None);
+    }
+
+    /// Learns from how a request went. The gaps double when the server had too many and shrink
+    /// slowly again, so that they settle where it takes them.
+    pub fn learn(&mut self, now: f64, gap: f64, failure: Option<&Failure>) {
+        let waited = self.again.take().map(|(_, waited)| waited);
+        match failure {
+            None => self.slower = (self.slower * 0.9).max(1.0),
+            Some(Failure::TooMany(wait)) => {
+                self.slower = (self.slower * 2.0).min(SLOWEST);
+                let most = gap * SLOWEST;
+                let wait = wait.unwrap_or(0.0).clamp(0.0, most);
+                self.blocked_until = now + wait.max(gap * self.slower);
+            }
+            Some(Failure::Unreachable) => {
+                let wait = waited.map_or(SOON, |w| w * 2.0).min(gap.min(LATEST));
+                self.again = Some((now + wait, wait));
+            }
+            Some(Failure::Expired { asked: false }) => {
+                let wait = RELOGIN.min(gap);
+                self.again = Some((now + wait, 0.5 * SOON));
+            }
+            Some(_) => {}
+        }
     }
 }
 
@@ -355,19 +483,129 @@ mod tests {
     }
 
     #[test]
+    fn a_value_does_not_jump_to_and_fro() {
+        let of = |used: f64, reset: &str| {
+            Some(Window {
+                utilization: Some(used),
+                resets_at: Some(reset.into()),
+            })
+        };
+        let (reset, next) = ("2026-01-08T00:00:00Z", "2026-01-15T00:00:00Z");
+        let known = of(10.4, reset);
+        for (new, shown) in [
+            (of(9.5, reset), 10.4),
+            (of(10.9, reset), 10.9),
+            (of(5.0, reset), 5.0),
+            (of(10.0, next), 10.0),
+        ] {
+            assert_eq!(steady(&known, new).unwrap().utilization, Some(shown));
+        }
+        assert!(steady(&known, None).is_none() && steady(&None, known).is_some());
+    }
+
+    #[test]
     fn requests_stay_in_budget() {
         let mut b = Budget::default();
-        assert!(b.due(0.0) && b.on_demand(0.0));
+        assert!(b.due_after(0.0, 120.0) && b.on_demand(0.0));
         b.used(1000.0);
-        assert!(!b.on_demand(1059.0));
-        assert!(b.on_demand(1060.0));
-        assert!(!b.due(1000.0 + interval() - 1.0));
-        assert!(b.due(1000.0 + interval()));
-        assert!(!b.due_after(2799.0, 1800.0));
-        assert!(b.due_after(2800.0, 1800.0));
-        b.too_many(1300.0);
-        assert!(!b.on_demand(1899.0));
-        assert!(b.on_demand(1900.0));
+        assert!(!b.on_demand(1059.0) && b.on_demand(1060.0));
+        assert!(!b.due_after(1119.0, 120.0) && b.due_after(1120.0, 120.0));
+        assert!(!b.due_after(2799.0, 1800.0) && b.due_after(2800.0, 1800.0));
+    }
+
+    #[test]
+    fn too_many_requests_make_them_rarer_until_they_are_taken_again() {
+        let mut b = Budget::default();
+        let full = |b: &mut Budget, now: f64, wait: Option<f64>| {
+            b.used(now);
+            b.learn(now, 120.0, Some(&Failure::TooMany(wait)));
+        };
+        full(&mut b, 0.0, Some(0.0));
+        assert!(!b.on_demand(239.0) && b.on_demand(240.0));
+        full(&mut b, 240.0, Some(600.0));
+        assert!(
+            !b.on_demand(839.0) && b.on_demand(840.0),
+            "as long as asked"
+        );
+        for now in [1000.0, 2000.0, 3000.0] {
+            full(&mut b, now, Some(1e9));
+        }
+        assert!(
+            !b.on_demand(3959.0) && b.on_demand(3960.0),
+            "never for good"
+        );
+        let gap_after = |b: &mut Budget, taken: usize| {
+            for _ in 0..taken {
+                b.used(9000.0);
+                b.learn(9000.0, 120.0, None);
+            }
+            (1..).find(|s| b.due_after(9000.0 + f64::from(*s), 120.0))
+        };
+        assert_eq!(gap_after(&mut b, 1), Some(864));
+        assert_eq!(gap_after(&mut b, 30), Some(120));
+    }
+
+    #[test]
+    fn a_server_that_was_not_reached_is_tried_again_soon_and_then_less_often() {
+        let mut b = Budget::default();
+        let mut now = 1000.0;
+        for wait in [10.0, 20.0, 40.0, 80.0, 120.0, 120.0] {
+            b.used(now);
+            b.learn(now, 1800.0, Some(&Failure::Unreachable));
+            assert!(!b.due_after(now + wait - 1.0, 1800.0));
+            assert!(b.due_after(now + wait, 1800.0), "after {wait}");
+            now += wait;
+        }
+        b.used(now);
+        b.learn(now, 1800.0, None);
+        assert!(!b.due_after(now + 1799.0, 1800.0), "reached again");
+    }
+
+    #[test]
+    fn a_retry_goes_out_once_while_its_answer_is_awaited() {
+        let mut b = Budget::default();
+        b.used(1000.0);
+        b.learn(1000.0, 120.0, Some(&Failure::Unreachable));
+        b.used(1010.0);
+        assert!(!b.due_after(1015.0, 120.0));
+        b.learn(1025.0, 120.0, Some(&Failure::Unreachable));
+        assert!(!b.due_after(1044.0, 120.0) && b.due_after(1045.0, 120.0));
+    }
+
+    #[test]
+    fn an_expired_login_is_looked_at_soon_unless_the_server_refused_it() {
+        for (asked, wait) in [(false, 30.0), (true, 120.0)] {
+            let mut b = Budget::default();
+            b.used(1000.0);
+            b.learn(1000.0, 120.0, Some(&Failure::Expired { asked }));
+            assert!(!b.due_after(999.0 + wait, 120.0) && b.due_after(1000.0 + wait, 120.0));
+        }
+    }
+
+    #[test]
+    fn what_an_older_answer_said_is_recognized() {
+        let window = |used: f64, reset: &str| week(used, reset).seven_day;
+        let (now, later) = ("2026-01-04T05:00:00Z", "2026-01-04T10:00:00Z");
+        let known = Usage {
+            five_hour: window(40.0, now),
+            ..week(20.0, "2026-01-08T00:00:00Z")
+        };
+        let ahead = |five, week| known.is_ahead_of(&[five, week]);
+        assert!(!ahead(window(40.0, now), None), "the same");
+        assert!(
+            !ahead(window(39.4, "2026-01-04T04:59:59Z"), None),
+            "rounded"
+        );
+        assert!(
+            ahead(window(38.0, now), None),
+            "used less in the same window"
+        );
+        assert!(!ahead(window(1.0, later), None), "a new window");
+        assert!(
+            ahead(None, window(90.0, "2026-01-01T00:00:00Z")),
+            "the week before"
+        );
+        assert!(!Usage::default().is_ahead_of(&[window(1.0, now), None]));
     }
 
     #[test]
@@ -375,10 +613,8 @@ mod tests {
         let mut b = Budget::default();
         b.shared(1000.0);
         b.shared(900.0);
-        assert!(!b.due(1000.0 + interval() - 1.0));
-        assert!(b.due(1000.0 + interval()));
-        assert!(!b.after_turn(1059.0));
-        assert!(b.after_turn(1060.0));
+        assert!(!b.due_after(1119.0, 120.0) && b.due_after(1120.0, 120.0));
+        assert!(!b.after_turn(1059.0) && b.after_turn(1060.0));
         assert!(b.on_demand(1001.0), "a click fetches at once");
     }
 
@@ -392,7 +628,7 @@ mod tests {
         let mut u = Usage {
             fetched_at: Some(100_000.0),
             owner: Some("a".into()),
-            error: Some("Token expired".into()),
+            expired: true,
             ..week(10.0, "2026-01-08T00:00:00Z")
         };
         let used = |u: &Usage| u.seven_day.as_ref().unwrap().utilization;
@@ -402,11 +638,10 @@ mod tests {
             "the same, sent back"
         );
         assert_eq!(used(&u), Some(10.0));
-        assert!(u.error.is_some());
         assert!(u.take(&reading("a", 20.0), 160_000.0));
         assert_eq!(used(&u), Some(20.0));
         assert_eq!(u.fetched_at, Some(160_000.0));
-        assert_eq!(u.error.as_deref(), Some("Token expired"));
+        assert!(u.expired, "the login here is no better for it");
         let stored = serde_json::to_string(&u).unwrap();
         assert!(serde_json::from_str::<Usage>(&stored).unwrap().from_other);
         assert!(!u.as_of(0.0).from_other, "never shown");

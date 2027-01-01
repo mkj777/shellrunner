@@ -18,8 +18,6 @@ const COLUMN = "w-[4ch] shrink-0 text-right";
 // Heights of the closed limits, which the list below keeps free.
 const [HEADER, ROW, PAD] = [29, 24, 5];
 
-const expired = (usage?: Usage) => !!usage?.error?.startsWith("Token expired");
-
 const percent = (window?: UsageWindow | null) => limitPercent(window?.utilization, window?.resetsAt);
 
 /** The limits an account has, by name. */
@@ -94,7 +92,7 @@ function Age({ at }: { at: number }) {
 
 function AccountRow({ account, usage }: { account: Account; usage?: Usage }) {
   const plan = usage?.plan ?? account.subscription;
-  const hit = !expired(usage) && account.forecast?.at;
+  const hit = !usage?.expired && account.forecast?.at;
   return (
     <div data-account={account.id} className={cn("@container w-full px-3", usage?.loading && !usage.fetchedAt && "opacity-70")}>
       <div className="flex h-[24px] items-center gap-2 text-sm">
@@ -119,11 +117,6 @@ function AccountRow({ account, usage }: { account: Account; usage?: Usage }) {
             {limitsOf(usage).map(([label, window]) => (
               <Limit key={label} label={label} window={window} usage={usage} />
             ))}
-            {usage?.error && !expired(usage) && (
-              <div data-problem className="text-xs [overflow-wrap:anywhere] text-ink-faint">
-                {usage.error}
-              </div>
-            )}
           </div>
         </div>
       </div>

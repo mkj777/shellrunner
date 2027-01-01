@@ -18,7 +18,7 @@ This file is the archive of the decisions up to 2026-12-21 and takes no new line
 - [superseded 2026-12-23] 2026-12-06 Sidebar top bar only has: toggle sidebar, new workspace, settings on the right. Bell, back/forward, help and refresh removed; keyboard shortcuts are listed in the settings.
 - 2026-12-06 Waiting terminals are counted per terminal (done = the title spinner stops, needs an answer = bell/OSC 9/OSC 777) and shown as a red number on the workspace; cleared on focus or typing.
 - 2026-12-06 Settings (font size, notifications) stored in localStorage.
-- 2026-12-06 Limits cached; after a 429 no requests for ten minutes. Limits load on start, on click, and when Claude finishes a turn in a workspace of that account (at most once a minute); no periodic API refresh.
+- [superseded 2027-01-01] 2026-12-06 Limits cached; after a 429 no requests for ten minutes. Limits load on start, on click, and when Claude finishes a turn in a workspace of that account (at most once a minute); no periodic API refresh.
 - 2026-12-06 Live limits come from the statusline: it writes Claude Code's rate_limits to shellrunner-limits.json in the account folder, shellrunner reads that file (free) and only falls back to the API.
 - 2026-12-06 Accounts are added in the app (name → ~/.claude-<name>, workspace with claude for the login), renamed and hidden in the settings; shellrunner never deletes an account folder.
 - 2026-12-06 The workspace's CLAUDE_CONFIG_DIR is set again before every prompt, because rc files often export their own.

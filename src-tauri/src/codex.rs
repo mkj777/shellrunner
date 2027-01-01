@@ -1,4 +1,4 @@
-use crate::limits::Window;
+use crate::limits::{refused, Failure, Window};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -383,10 +383,18 @@ fn usage_url() -> String {
         .unwrap_or_else(|| USAGE_URL.into())
 }
 
-pub async fn fetch_usage(codex_home: &Path) -> Result<Limits, String> {
-    let text = std::fs::read_to_string(codex_home.join("auth.json"))
-        .map_err(|_| "Not logged in".to_string())?;
-    let auth: Value = serde_json::from_str(&text).map_err(|_| "Login unreadable".to_string())?;
+/// Whether Codex could renew the login of this folder.
+pub fn can_renew(codex_home: &Path) -> bool {
+    let text = std::fs::read_to_string(codex_home.join("auth.json")).unwrap_or_default();
+    let auth: Value = serde_json::from_str(&text).unwrap_or_default();
+    let token = auth["tokens"]["refresh_token"].as_str();
+    token.is_some_and(|t| !t.is_empty())
+}
+
+pub async fn fetch_usage(codex_home: &Path) -> Result<Limits, Failure> {
+    let text =
+        std::fs::read_to_string(codex_home.join("auth.json")).map_err(|_| "Not logged in")?;
+    let auth: Value = serde_json::from_str(&text).map_err(|_| "Login unreadable")?;
     let token = auth["tokens"]["access_token"]
         .as_str()
         .ok_or("No ChatGPT login (API key only)")?;
@@ -398,14 +406,11 @@ pub async fn fetch_usage(codex_home: &Path) -> Result<Limits, String> {
     if let Some(acc) = auth["tokens"]["account_id"].as_str() {
         req = req.header("ChatGPT-Account-Id", acc);
     }
-    let resp = req.send().await.map_err(|_| "Offline".to_string())?;
-    match resp.status().as_u16() {
-        200 => {}
-        401 | 403 => return Err("Token expired – start codex once".into()),
-        429 => return Err("Too many requests".into()),
-        s => return Err(format!("Error {s}")),
+    let resp = req.send().await.map_err(|_| Failure::Unreachable)?;
+    if let Some(failure) = refused(&resp) {
+        return Err(failure);
     }
-    let v: Value = resp.json().await.map_err(|e| e.to_string())?;
+    let v: Value = resp.json().await.map_err(|_| "the answer is unreadable")?;
     let now_secs = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)

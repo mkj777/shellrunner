@@ -39,13 +39,8 @@ impl Core {
             })
     }
 
-    pub(super) fn login_problem(&self, id: &str) -> Option<&str> {
-        self.usage
-            .by_account
-            .get(id)?
-            .error
-            .as_deref()
-            .filter(|e| e.starts_with("Token expired"))
+    pub(super) fn login_expired(&self, id: &str) -> bool {
+        self.usage.by_account.get(id).is_some_and(|u| u.expired)
     }
 
     /// Until when an account is at its limit, by its usage or by an agent that ran into it.
@@ -87,8 +82,15 @@ impl Core {
                 name.trim()
             ));
         };
-        if let Some(error) = self.login_problem(&account.id) {
-            return Err(format!("{}: {error}", self.settings.name_of(&account.id)));
+        if self.login_expired(&account.id) {
+            let program = match account.kind {
+                "codex" => "codex",
+                _ => "claude",
+            };
+            return Err(format!(
+                "The login of {} has expired: start {program} once.",
+                self.settings.name_of(&account.id)
+            ));
         }
         let now = bus::now();
         match self.full_account(&account.id, now) {

@@ -70,7 +70,6 @@ public struct Usage: Decodable, Equatable, Sendable {
     public var monthly: Window?
     public var fetchedAt: Double?
     public var plan: String?
-    public var error: String?
     public var loading: Bool?
 }
 
