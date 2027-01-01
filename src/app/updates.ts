@@ -61,8 +61,6 @@ export function hideUpdate() {
 }
 
 export async function checkNow() {
-  localStorage.removeItem(HIDDEN);
-  app.update.hidden = null;
   status("Checking …");
   try {
     status((await checkForUpdate()) ? null : `shellrunner ${app.update.current} is up to date`);
