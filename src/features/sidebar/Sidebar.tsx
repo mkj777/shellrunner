@@ -155,6 +155,8 @@ const PR_TONE = {
 };
 const PR_DONE = { merged: GitMerge, closed: GitPullRequestClosed };
 
+const PR_MARK = "-ml-1 inline-flex shrink-0 items-baseline gap-0.5 px-1 font-mono text-xs";
+
 function PullRequestLink({ pr }: { pr: PullRequest }) {
   const look = pullRequestLook(pr);
   const icon = pr.over ? PR_DONE[pr.over] : pr.draft ? GitPullRequestDraft : GitPullRequest;
@@ -164,14 +166,14 @@ function PullRequestLink({ pr }: { pr: PullRequest }) {
       type="button"
       data-pull-request={look}
       aria-label={label}
-      className={cn("-ml-1 inline-flex shrink-0 items-center gap-0.5 rounded-xs px-1 py-0.5 font-mono text-micro font-medium focus-ring hover:bg-selected", PR_TONE[look])}
+      className={cn(PR_MARK, "rounded-xs font-medium focus-ring hover:bg-selected", PR_TONE[look])}
       onClick={(event) => {
         event.stopPropagation();
         void openUrl(pr.url);
       }}
       onDoubleClick={(event) => event.stopPropagation()}
     >
-      <Icon node={icon} size={11} />
+      <Icon node={icon} size={9} stroke={1.1} className="translate-y-[0.5px]" />
       {pr.number}
     </button>
   );
@@ -186,7 +188,7 @@ function ContextSize({ ws }: { ws: Workspace }) {
   if (!look || look === "calm") return null;
   const size = shortTokens(context.tokens);
   return (
-    <span data-context={look} role="img" aria-label={`Context ${size}`} className={cn("shrink-0 font-mono text-micro font-normal", CONTEXT_TONE[look])}>
+    <span data-context={look} role="img" aria-label={`Context ${size}`} className={cn("shrink-0 font-mono text-xs font-normal", CONTEXT_TONE[look])}>
       {size}
     </span>
   );
@@ -337,17 +339,19 @@ function WorkspaceRow({ ws, mixedDevices, onDrag }: { ws: Workspace; mixedDevice
         data-stale={stale || undefined}
         className={cn("gap-1.5 py-0.5 pl-4 text-base", stale && STALE)}
       >
-        {ws.pullRequest ? (
-          <PullRequestLink pr={ws.pullRequest} />
-        ) : (
-          <span data-no-pull-request role="img" aria-label="No pull request" className="flex shrink-0 text-ink-faint opacity-60">
-            <Icon node={GitPullRequest} size={11} />
-          </span>
-        )}
-        <Name ws={ws} className="text-base">
-          <span data-ws-name className="min-w-0 flex-1 truncate">{ws.name}</span>
-        </Name>
-        <ContextSize ws={ws} />
+        <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+          {ws.pullRequest ? (
+            <PullRequestLink pr={ws.pullRequest} />
+          ) : (
+            <span data-no-pull-request role="img" aria-label="No pull request" className={cn(PR_MARK, "text-ink-faint opacity-60")}>
+              <Icon node={GitPullRequest} size={9} stroke={1.1} className="translate-y-[0.5px]" />
+            </span>
+          )}
+          <Name ws={ws} className="text-base">
+            <span data-ws-name className="min-w-0 flex-1 truncate">{ws.name}</span>
+          </Name>
+          <ContextSize ws={ws} />
+        </span>
         {held && (
           <button
             type="button"
