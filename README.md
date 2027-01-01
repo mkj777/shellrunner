@@ -80,7 +80,7 @@ git tag v0.7.1 origin/main
 git push origin v0.7.1
 ```
 
-The pipeline builds and signs, waits until CI is green for that commit and publishes. Installed apps then offer the update themselves.
+The pipeline builds and signs, waits until CI is green for that commit, uploads the iPhone app to TestFlight if it changed, and then publishes. Installed apps then offer the update themselves.
 
 ## Thanks
 

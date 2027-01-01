@@ -757,18 +757,19 @@ still carry `approvals`, `record` or `chef` from an earlier version; the app ign
 Not there yet: the computers have no method that takes a phone's push address and notification key,
 so no notification is sent and the app does not ask for permission; it comes with the relay.
 
-The last job of `release.yml` (`testflight`) uploads a build to TestFlight once the repository
-variable `IOS_TESTFLIGHT` is `on`; it runs only after the Windows and macOS builds passed and the
-release is published, so the phone never gets a version before the desktop. It archives and uploads in one
-job: an artifact of this public repository could be downloaded by anyone, with the signed app and its
-provisioning profile. `testflight-plan` (`scripts/testflight.mjs`, on Ubuntu) runs beside the desktop
-builds and skips the upload if nothing that lands in the app changed since the commit of the last
-successful `testflight` job; the run summary says why. Under `ios/` everything
+The job `testflight` of `release.yml` uploads a build to TestFlight while the repository variable `IOS_TESTFLIGHT` is `on`. It
+archives and signs beside the desktop builds, waits until the desktop app is ready and only then uploads, because an upload cannot be
+taken back; the desktop app is published after it (see "Updates and releases"). It stays one job: an artifact of this public repository could
+be downloaded by anyone, with the signed app and its provisioning profile. The upload goes through `altool`, and through `xcodebuild`
+if that fails. The build number is `<run>.<attempt>`, so that a repeated job never meets a number that is taken.
+
+`testflight-plan` (`scripts/testflight.mjs`, on Ubuntu) runs beside the desktop builds and skips the job if nothing that lands in the
+app changed since the commit of the last successful `testflight` job; the run summary says why. Under `ios/` everything
 counts except `UITests/`, `Kit/Tests/`, `test.sh`, `invite.py` and `*.md`. It uploads anyway if that
 upload is more than 60 days old (a build expires after 90), if there is none or the check fails, and
 with `IOS_TESTFLIGHT` set to `force`. The phone keeps the version of the last upload, which can be
 behind the desktop. To force the upload of a skipped release, set `force`, re-run its `testflight-plan`
-job and set `on` again. That needs an app record for
+job and set `on` again. Any other value of `IOS_TESTFLIGHT` makes a release of the desktop app alone. An upload needs an app record for
 `dev.shellrunner.ios` in App Store Connect and an API key that may sign in the cloud. Rollback:
 expire the build in TestFlight; testers can install the previous one.
 
@@ -803,8 +804,8 @@ expire the build in TestFlight; testers can install the previous one.
   those of `codex exec` and `gh` at each call:
   `SHELLRUNNER_TEST_LAG=1500 cargo nextest run --test integration --test-threads 3`.
 - `pnpm shots`: takes pictures of the window in a headless browser, see `docs/screenshots.md`. CI runs it as a test of the tool itself.
-- `swift test` in `ios/Kit`: the phone's core against real debug hosts over loopback.
-- `ios/test.sh`: the iOS app in the simulator against a real debug host. It runs on the Mac, not in CI; CI only builds the app and its UI tests.
+- `swift test --parallel` in `ios/Kit`: the phone's core against real debug hosts over loopback.
+- `ios/test.sh`: the iOS app in the simulator against a real debug host. It runs on the Mac, not in CI; CI only builds the app and its UI tests (`ios-app`).
 
 Debug builds take these variables for tests: `SHELLRUNNER_DATA`, `SHELLRUNNER_HOME`,
 `SHELLRUNNER_NO_PROFILE`, `SHELLRUNNER_REMOTE_BIND`, `SHELLRUNNER_USAGE_URL`,
@@ -905,14 +906,28 @@ git tag v0.7.1 origin/main
 git push origin v0.7.1
 ```
 
-`.github/workflows/release.yml` checks that the tag is on `main` and newer than the last release, and
-builds the Windows installer and the universal macOS app side by side with `tauri-action` while CI may
-still run for the same commit. It signs the updates with the key from the `release` environment, uploads
-them to a draft and smoke tests both apps. The publish job waits until CI is green for the commit, writes
-`latest.json` once from both signatures (`scripts/latest-json.mjs`), publishes, then checks that
-`releases/latest/download/latest.json` serves the new version. If anything before that fails, the release
-stays a draft and installed apps do not see it. Rollback: delete the release or turn it back into a draft;
-the previous one then counts as `latest`. The `testflight` job follows the published desktop release, while `testflight-plan` runs beside the desktop builds; the upload is skipped when the iPhone app did not change (see above).
+`.github/workflows/release.yml` brings out the desktop app and the iPhone app together or neither:
+
+| Job | Does | Needs |
+| --- | --- | --- |
+| `draft` | checks that the tag is on `main` and newer than the last release, creates the draft | |
+| `build (windows)`, `build (macos)` | build, sign and notarize with `tauri-action`, upload to the draft, smoke test | `draft` |
+| `testflight-plan` | decides whether the iPhone app needs a new build | `draft` |
+| `testflight` | archives and signs the iPhone app, waits for `ready`, uploads | `testflight-plan` |
+| `ready` | waits until CI is green for the commit, writes `latest.json` into the draft from both signatures (`scripts/latest-json.mjs`) | both builds |
+| `publish` | publishes the draft, checks that `releases/latest/download/latest.json` serves the new version | `ready`, and `testflight` unless it was skipped on purpose |
+
+Everything that can fail on the desktop side comes before the upload to TestFlight, which cannot be taken back, and only
+switching the draft to published comes after it. `testflight` asks GitHub for the jobs of its run to see when `ready` is green, and ends red
+as soon as a build or `ready` fails. Whatever fails, the release stays a draft and installed apps do not see it. Re-running the failed jobs goes on
+from there, and green jobs are not repeated. If only the iPhone part cannot be fixed, set `IOS_TESTFLIGHT` to `off` and re-run the failed jobs: the desktop app
+goes out alone. `scripts/release.test.mjs` plays the order through for each of these cases.
+
+What stays open: if `publish` fails after the upload, the iPhone is ahead until that job is repeated, and Apple checks a build again after
+the upload, which a release does not wait for. Rollback: delete the release or turn it back into a draft;
+the previous one then counts as `latest`.
+
+The builds read the cache `release` of `main` and save none, since a later tag could not read it.
 
 The version stands only in the tag. `src-tauri/Cargo.toml` holds `0.0.0`, and the release writes the tag's
 version there before it builds. In every other build `src-tauri/build.rs` takes the last release tag the
@@ -921,12 +936,67 @@ hand (file name, file properties, installer); without git or tags both stay `0.0
 
 ## CI
 
-`.github/workflows/ci.yml` starts with a `plan` job. On a PR it reads the changed files and the
-labels: a change of only `*.md` or `docs/` runs nothing heavy. While a PR is a draft, all jobs of `ci.yml` and `ios.yml` are skipped, including `check (macos-latest)`; they run from "ready for review" on and on each later push, and what follows about a PR means one that is no draft. Every such push runs one fast job,
-`check (windows-latest)`, which calls `scripts/check.sh`, the same command as locally: typecheck, `cargo fmt --check`, clippy,
-`cargo test --lib --bins`, the script tests of `scripts/`, and actionlint with shellcheck over the workflows. The script downloads both linters in a pinned version with a pinned checksum into `~/.cache/shellrunner-check`, runs its parts side by side and stops with exit status 2 when a tool is missing. On every PR (also one of only docs, then alone with `--decisions`) it runs `scripts/decisions.mjs` against the merge result GitHub builds (locally against the commit where the branch left `origin/main`): it fails and names the place when a decision of the base branch was deleted or reworded, when the archive `docs/decisions.md` got a new line, or when a new file in `docs/decisions/` is not named `<issue number>-<short-name>.md` or does not start with `# YYYY-MM-DD <title>`. Allowed is only the mark `[superseded YYYY-MM-DD] `, after `- ` in the archive and after `# ` in a file. A new push cancels the older run. If a file in `src-tauri` (other than `*.md`), `models/`, `ci.yml` or `.github/actions/win-fast/` changed, `rust-macos` runs clippy and all core Rust tests on macOS, while `rust-windows-build` compiles and archives the test binaries once with `cargo nextest archive` and `rust-windows` runs them across 4 parallel Windows shards (`--partition count:x/4`), unless the full run does so anyway. Windows jobs run `.github/actions/win-fast` to exclude workspace, temp and Cargo folders from Defender and link with `rust-lld`. If a file of the window, the host or the e2e tests changed (`src`, `src-tauri` without its `tests` and `.config`, `e2e`, the package and build files, `ci.yml`, `.github/actions/win-fast/`), the job `e2e` runs the e2e tests across 3 Windows shards, in a full run with the extended tier. They take `shellrunner.exe` from `rust-windows-build`, which builds only the app when no Rust tests run. Every job has a `timeout-minutes`, and Playwright stops after 8 minutes, before its job does, so that the logs are still kept. If `src`, `scripts/shots`, the package and build files or `ci.yml` changed, the job `shots` takes the pictures of `pnpm shots` on Windows and macOS and keeps them as artifacts for 7 days. The full run (job `full`
-on Windows and macOS: all core `cargo test`, the frontend `pnpm build`, clippy on macOS only, since `check (windows-latest)` of the same run already covers typecheck, fmt and clippy there; no `tauri build`, the tag builds the release apps) runs only
-on a PR with the label `full-ci`, from its next push while it is no draft or from "ready for review" on, or by `workflow_dispatch`, and includes the extended tier. After a merge to `main` the same jobs as on a PR with code changes run once more, for every merge, and a release waits for them; only these runs save the Rust caches of `ci.yml`, which the PRs then restore (`save-if`), and `rust-macos`, `rust-windows-build` and `full` share one (`shared-key: tests`). `rust-macos`, `rust-windows` and `full` run the Rust tests with `cargo nextest`, so the test files run in parallel. The iOS checks in `ios.yml` run on a PR that changes `ios/` or `ios.yml`, and by `workflow_dispatch`. Two checks are required: `check (windows-latest)` and `check (macos-latest)`, which follows `rust-macos`, `rust-windows-build`, `rust-windows`, `e2e`, `shots` and the full run (green at once when neither was needed, red when one of them or `plan` fails). Tests that fail without a code change do not belong in the fast job.
+`.github/workflows/ci.yml` runs on a pull request that is no draft, from "ready for review" on and on each later
+push, after every merge to `main`, and by hand (`workflow_dispatch`). On a draft every job is skipped. A new push cancels the older run.
+
+**What runs.** The job `plan` (`scripts/plan.mjs`) lists the changed files with git and decides by their paths; its
+summary in the run names for each part the file that needs it.
+
+| Changed | `check (windows-latest)` runs | Further jobs |
+| --- | --- | --- |
+| `docs/`, `*.md`, `.claude/` | decisions, on Ubuntu | none |
+| `src/`, the HTML files, `package.json`, the lockfile, `vite.config.ts`, `tsconfig.json` | everything but Rust | `e2e`, `shots` |
+| `e2e/`, `playwright.config.ts` | everything but Rust | `e2e` |
+| `src-tauri/`, `models/*.json` | everything | `rust-macos`, `rust-windows`, `e2e`, `ios-kit` (and `shots` for `models/`) |
+| `src-tauri/tests/`, `src-tauri/.config/` | everything | `rust-macos`, `rust-windows` |
+| `scripts/`, other workflows | everything but Rust | `shots` for `scripts/shots/` |
+| `ios/Kit/` | decisions | `ios-kit`, and `ios-app` unless only its tests changed |
+| the rest of `ios/` | decisions | `ios-app` |
+| `ci.yml` | by job | the jobs whose text changed, and everything if something above the jobs, `plan` or the gate changed |
+| `scripts/plan.mjs`, `.github/actions/setup`, any path without a rule | everything | all |
+
+On a pull request the change is the merge result GitHub builds against `main`. On `main` it is everything since the
+newest earlier commit whose run on `main` was green: each commit in between, also those of red, cancelled or still
+running runs, is part of the next one. So a green run always stands for the whole state of `main`, which a release relies on.
+If that commit or the changed files cannot be found, everything runs. A part needs a new rule as soon as it reads files
+of another folder; `scripts/plan.test.mjs` fails on a file of the repository that has none.
+
+The label `full-ci` (from the next push while it is no draft) and a run by hand run every job, with the extended tier of the tests.
+
+**The jobs.**
+
+- `check (windows-latest)` calls `scripts/check.sh`, the same command as locally, with `--fast`, `--no-rust` or `--decisions`:
+  typecheck, the script tests, actionlint with shellcheck, `cargo fmt --check`, clippy, and the decisions. Only the unit tests of
+  the host are left to `rust-windows`, which runs them anyway. The script downloads both linters in a pinned version with a
+  pinned checksum into `~/.cache/shellrunner-check`, runs its parts side by side and stops with exit status 2 when a tool is missing.
+  `scripts/decisions.mjs` compares with the base branch: it fails and names the place when a decision was deleted or reworded, when
+  the archive `docs/decisions.md` got a new line, or when a new file in `docs/decisions/` is not named `<issue number>-<short-name>.md`
+  or does not start with `# YYYY-MM-DD <title>`. Allowed is only the mark `[superseded YYYY-MM-DD] `, after `- ` in the archive and after `# ` in a file.
+- `rust-macos` runs clippy and all Rust tests. `rust-windows-build` compiles the tests once (`cargo nextest archive`) and
+  `rust-windows` runs them on 6 machines (`--partition count:x/6`).
+- `e2e` runs the e2e tests on 3 machines with `shellrunner.exe` from `rust-windows-build`. If nothing that is compiled into it
+  changed, that job takes the program from the cache of `main` and builds nothing.
+- `shots` takes the pictures of `pnpm shots` on Windows and macOS and keeps them as artifacts for 7 days.
+- `ios-kit` runs `swift test` against a real debug host, which it takes from the cache of `main` in the same way, and `ios-app`
+  builds the iPhone app and its UI tests.
+- `check (macos-latest)` is the gate: green only if every planned job is green and none failed, so a planned job that was skipped is red.
+
+`check (windows-latest)` and `check (macos-latest)` are the two required checks and always report. Every job has a `timeout-minutes`,
+and Playwright stops after 8 minutes, before its job does, so that the logs are still kept. `scripts/workflow.test.mjs` checks that the
+jobs, the plan and the gate fit together. Tests that fail without a code change do not belong in `check`.
+
+**Setup and caches.** Every job gets its tools from `.github/actions/setup`, which also keeps Windows Defender out of the build folders and links with `rust-lld`.
+A cache can be read only from the ref that saved it and from `main`, so only runs on `main` save any, apart from the packages of pnpm:
+
+| Cache | Saved by | Read by |
+| --- | --- | --- |
+| `check` | `check` | `check`, the fixer |
+| `tests` | `rust-windows-build`, `rust-macos` | these and `ios-kit` |
+| `release` | `release-cache.yml` | `release.yml` |
+| `app-windows-…`, `app-macos-…`, named after the contents of what is compiled in | `rust-windows-build`, `ios-kit` | the same jobs |
+
+`release-cache.yml` builds the release profile on `main` when the Rust dependencies change, and looks twice a week whether the
+cache is still there, as a new Rust version needs another one and GitHub drops one that was not read for 7 days.
 
 ## Permissions
 

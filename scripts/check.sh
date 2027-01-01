@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Checks everything that can run without opening a window: scripts/check.sh [--decisions | --fast] [base]
+# Checks everything that can run without opening a window: scripts/check.sh [--decisions | --no-rust | --fast] [base]
 #   base         commit whose decisions (docs/decisions.md, docs/decisions/) must be kept (default: origin/main)
 #   --decisions  only that check; needs nothing but git and node
-#   --fast       everything but the unit tests of the host, for the fixer: the CI runs them right after its push
+#   --no-rust    everything but format, clippy and the unit tests of the host, for a change that leaves it alone
+#   --fast       everything but the unit tests of the host, which the CI runs in jobs of their own
 # The parts run side by side; the exit status is 1 when one of them fails and 2 when a tool is missing.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
@@ -13,13 +14,14 @@ SHELLCHECK=0.11.0
 die() { echo "check.sh: $1" >&2; exit 2; }
 need() { command -v "$1" > /dev/null 2>&1 || die "$1 is missing: $2"; }
 
-only_decisions=false fast=false
+only_decisions=false rust=true tests=true
 case "${1:-}" in
   --decisions) only_decisions=true; shift ;;
-  --fast) fast=true; shift ;;
+  --no-rust) rust=false tests=false; shift ;;
+  --fast) tests=false; shift ;;
 esac
 case "${1:-}" in -*) die "unknown option $1" ;; esac
-[ $# -le 1 ] || die "usage: scripts/check.sh [--decisions | --fast] [base]"
+[ $# -le 1 ] || die "usage: scripts/check.sh [--decisions | --no-rust | --fast] [base]"
 base=${1:-origin/main}
 
 need git "https://git-scm.com"
@@ -30,9 +32,11 @@ fork=$(git merge-base "$base" HEAD) || die "$base and HEAD have no common commit
 if $only_decisions; then exec node scripts/decisions.mjs "$fork"; fi
 
 need pnpm "install pnpm 11"
-need cargo "install Rust from https://rustup.rs"
-cargo fmt --version > /dev/null 2>&1 || die "rustfmt is missing: rustup component add rustfmt"
-cargo clippy --version > /dev/null 2>&1 || die "clippy is missing: rustup component add clippy"
+if $rust; then
+  need cargo "install Rust from https://rustup.rs"
+  cargo fmt --version > /dev/null 2>&1 || die "rustfmt is missing: rustup component add rustfmt"
+  cargo clippy --version > /dev/null 2>&1 || die "clippy is missing: rustup component add clippy"
+fi
 [ -x node_modules/.bin/tsc ] || die "the packages are missing: pnpm install"
 
 case "$(uname -s)-$(uname -m)" in
@@ -98,9 +102,11 @@ part "decisions are kept" node scripts/decisions.mjs "$fork"
 part "typecheck" pnpm typecheck
 part "script tests" node --test scripts/*.test.mjs
 part "actionlint" "$actionlint" -no-color -shellcheck="$shellcheck" .github/workflows/*.yml
-part "cargo fmt" in_tauri cargo fmt --check
-part "cargo clippy" in_tauri cargo clippy --all-targets -- -D warnings
-$fast || part "cargo test" in_tauri cargo test --lib --bins
+if $rust; then
+  part "cargo fmt" in_tauri cargo fmt --check
+  part "cargo clippy" in_tauri cargo clippy --all-targets -- -D warnings
+fi
+if $tests; then part "cargo test" in_tauri cargo test --lib --bins; fi
 
 failed=()
 for i in "${!names[@]}"; do
