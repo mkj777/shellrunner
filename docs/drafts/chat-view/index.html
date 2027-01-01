@@ -20,7 +20,7 @@ button:disabled{opacity:.45;cursor:default}
 .primary:hover{background:#d6f87f;color:black}
 .border,input,select,dialog textarea{background:var(--field);border-color:#383b40}
 .border:hover{border-color:#666b71}
-.active{color:var(--lime);background:#292e20}
+.active,.active:hover{color:var(--lime);background:#292e20}
 small,.quiet,summary{color:var(--muted);font-size:13px;font-weight:400}
 small{display:block;margin-top:3px}
 .label{font:11px Consolas,monospace;text-transform:uppercase;letter-spacing:1.4px;color:var(--muted)}
@@ -39,6 +39,7 @@ header{height:56px;display:grid;grid-template-columns:1fr auto 1fr}
 main{flex-direction:row;align-items:stretch}
 aside{width:clamp(230px,19vw,288px);border-right:1px solid var(--line);padding:20px 12px;gap:6px;overflow:auto}
 .sideTitle{padding:0 7px 15px}
+.tabs>.border{flex:none}.heading h2{flex-wrap:wrap;row-gap:0}.heading{max-height:100%;overflow:auto}
 .person,.task{text-align:left;justify-content:flex-start;position:relative}
 .person{padding:13px 10px;gap:12px}
 .person.selected:before{content:"";position:absolute;left:0;top:15%;bottom:15%;width:2px;background:var(--lime)}
@@ -74,6 +75,7 @@ details[open] summary svg:last-child{transform:rotate(90deg)}
 .box:focus-within{border-color:#777d83}
 textarea{width:100%;resize:none;display:block;padding:4px 6px;font-size:16px}
 .box textarea:focus{outline:none}
+.work>*{flex-shrink:0}
 .square{padding:8px;border-radius:10px}
 .box small{padding-left:6px}
 .work{width:clamp(304px,27vw,428px);border-left:1px solid var(--line);border-right:0;padding:0 18px 22px;gap:0}
@@ -84,6 +86,7 @@ textarea{width:100%;resize:none;display:block;padding:4px 6px;font-size:16px}
 .task small{font-size:12px}
 .art{display:block;width:100%;border-radius:9px}
 .thumb{width:27%;flex:none;overflow:hidden;border-radius:7px}
+.thumb svg g,.thumb svg circle:last-of-type,.thumb svg>path:last-child{display:none}
 .thumb svg{width:100%;height:auto;aspect-ratio:1.15;object-fit:cover}
 .feature{background:var(--soft);border:1px solid #34373b;border-radius:12px;padding:10px}
 .feature .task{flex-direction:column;align-items:stretch;padding:0 0 10px;border:none}
@@ -93,7 +96,7 @@ textarea{width:100%;resize:none;display:block;padding:4px 6px;font-size:16px}
 .B .work{width:43%;padding:0 28px 20px}
 .B .feature{display:flex;align-items:center;gap:15px;flex-wrap:wrap}
 .B .feature .task{flex-direction:row;padding:0;align-items:center}
-.B .feature .art{width:48%;aspect-ratio:1.8}
+.B .feature .art{width:48%;aspect-ratio:2.25}
 .B .thumb,.home .thumb{width:112px}
 .B .thumb svg,.home .thumb svg{aspect-ratio:2}
 .tabs{padding:9px 16px;gap:6px;overflow:auto;border-bottom:1px solid var(--line);background:var(--chrome)}
@@ -103,6 +106,12 @@ textarea{width:100%;resize:none;display:block;padding:4px 6px;font-size:16px}
 .tabs .person b{font-size:14px}
 .home{width:min(100% - 84px,1140px);margin:38px auto}
 .homeGrid{display:grid;grid-template-columns:1.25fr 1fr;gap:7%;margin-top:34px}
+.home .feature{margin:16px 0 4px;display:grid;grid-template-columns:45% 1fr;gap:12px;padding:14px}
+.home .feature .task{display:contents}
+.home .feature .art{grid-row:span 2;aspect-ratio:2.25;align-self:center;cursor:pointer}
+.home .feature .grow{cursor:pointer}
+.home .feature .row{gap:5px}
+.home .feature .row button{padding:7px}
 .home .person{width:100%;border-bottom:1px solid var(--line);border-radius:0;padding:16px 4px}
 .home .task{padding:17px 4px}
 .home .label{margin:25px 0 6px}
@@ -127,12 +136,356 @@ nav small,.topic{font-size:13px}.message{margin-left:0}.feed{font-size:15px}
 .work,.B .work{padding-inline:13px}.person{gap:8px}.tabs .person{padding-inline:8px}
 .home{width:calc(100% - 48px)}.homeGrid{gap:4%}.brand{font-size:15px}
 }
+.B .thread{padding:15px 0 0}.B .prompt{padding:10px 14px;margin:10px 0}.B .message{margin-bottom:10px}
+.B .user{margin-bottom:12px}.B .diff{margin:9px 0}
 @media(max-height:760px){
 nav,.workTop{height:64px}.thread{padding-top:18px}.composer{padding-bottom:12px}
 .box textarea{height:36px}.box{padding:7px 10px}.home{margin-top:18px}.homeGrid{margin-top:16px}
 .home .person,.home .task{padding-block:10px}.message{margin-bottom:14px}
 }
+.permission{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.permission .row{margin:0}
+.thread{padding-bottom:0}
+.thread>.message:last-child{margin-bottom:0}
+.B .composer{padding-bottom:13px}
+.B .prompt .row{margin-top:7px}.B .permission .row{margin:0}
+@media(max-height:760px){
+.work .label{margin:12px 0 2px}.work .task{padding-block:7px}.work .feature .task{padding-top:0}
+.work .task b{margin:2px 0}.work .thumb{width:75px}
+.work .thumb svg{aspect-ratio:1.55}.work .feature{padding:8px}
+.prompt,.B .prompt{padding:9px 11px;margin:9px 0}
+.prompt .row{margin-top:6px}.permission .row{margin-top:0}
+.thread,.B .thread{padding-top:12px}
+.user,.B .user{margin-bottom:9px;padding:8px 13px}
+.diff,.B .diff{margin:6px 0;padding:5px 0;line-height:1.4}
+.author{margin:0}details,.message p{margin:5px 0}
+.tabs .person .grow{display:grid;grid-template-columns:1fr auto;align-items:center}
+.tabs small{grid-row:2;grid-column:span 2}
+.tabs .person{min-width:195px}
+.tabs{padding-block:4px}
+.B .thread>.author:has(+.message details){float:left;margin-right:18px}
+.B details{min-height:32px;padding-top:3px;margin:0}
+.B .message p{clear:both}
+.B .prompt{padding-block:6px;margin-block:6px}
+.B .diff{line-height:1.3;padding-block:3px}
+.B .composer{padding-block:5px 9px}
+.B .box{display:flex;align-items:center}
+.B .box small{display:none}
+.B .thread{padding-top:8px}
+}
 </style>
 <div id="app"></div>
 <dialog></dialog>
 <script>
+
+const app=document.querySelector('#app'), dialog=document.querySelector('dialog')
+const colors=['#88bbff','#ff997b','#c4a0ff','#6ddbb8','#f2ca6f','#ef90bd']
+const accounts=[
+ ['Claude','Studio','Opus 5.6','Sonnet 5.6',38],
+ ['Codex','Workshop','GPT-6','GPT-6 mini',63],
+ ['Antigravity','Lab','Gemini Pro','Gemini Flash',87],
+ ['Claude','Notes','Sonnet 5.6','Opus 5.6',21]
+]
+const status={wait:'Needs you',run:'Working',review:'Ready to review',done:'Merged',idle:'Idle',approved:'Approved'}
+const chats=[
+ ['Pip','Trail planner','wait','Keep saved trails on the map','savedOnly','map.ts'],
+ ['Sol','Photo journal','run','Group photos by day','groupByDay','gallery.ts'],
+ ['Echo','Offline maps','wait','Save nearby tiles','cacheNearby','tiles.ts'],
+ ['Moss','Trip notes','idle','Pin notes to the route','pinNotes','notes.ts']
+].map(([name,topic,state,title,key,file],id)=>({name,topic,state,title,key,file,id,color:colors[id],account:id,model:accounts[id][2],messages:[],history:true,long:id===3}))
+const tasks=[
+ ['Redesign the trail card','review',42,'The card now shows distance, elevation and walking time together. The save button stays within thumb reach.'],
+ ['Choose a photo cover','wait',41,'Should the first photo become the cover, or should we pick the sharpest shot?'],
+ ['Show offline coverage','run',43,'The map shades downloaded areas. Checking the border between adjacent regions.'],
+ ['Add a trip timeline','done',39,'The journal now groups notes by day and shows the distance walked.']
+].map(([title,state,pr,summary],id)=>({title,state,pr,summary,id,art:id}))
+let samples, mode='A', current=0, drawer=true, home=false, empty=false, call=null, timer
+const paths={plus:'M12 5v14M5 12h14',x:'M6 6l12 12M6 18L18 6',work:'M4 5h16v14H4zM14 5v14',send:'M12 20V4m-7 7 7-7 7 7',mic:'M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3',stop:'M6 6h12v12H6z',more:'M5 12h.2M12 12h.2M19 12h.2',chev:'M9 6l6 6-6 6',check:'M5 12l5 5L20 7',limits:'M3 17a10 10 0 1 1 18 0M12 15l4-6',tool:'M8 7l-5 5 5 5M16 7l5 5-5 5',back:'M20 12H4l6-6m-6 6 6 6',voice:'M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4'}
+function icon(key,size=18){
+ return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${key==='more'?3.6:1.8}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key]}"/></svg>`
+}
+const escapeText=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+function creature(c,size=40){
+ return `<svg width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true" style="color:${c.color}">
+ <path fill="currentColor" d="M5 28Q5 17 17 9Q29 1 38 14Q46 25 42 35Q40 40 34 39L33 43Q29 46 26 40H20Q16 46 13 42L12 38Q5 36 5 28"/>
+ <path fill="#141619" opacity=".17" d="M5 26Q11 39 34 32Q41 29 42 23Q47 42 24 40Q4 40 5 26"/>
+ <path fill="#fff" opacity=".34" d="M11 21Q14 11 25 10Q18 13 11 21"/>
+ <g fill="#121416"><ellipse cx="22" cy="24" rx="3" ry="5"/><ellipse cx="34" cy="23" rx="3" ry="5"/></g></svg>`
+}
+function art(i){
+ const [sky,sun,far,mid,near,name,info]=[
+ ['#89bbcf','#ffecbb','#78969d','#396071','#153742','Pine Ridge','8.4 km     ·     460 m ascent     ·     3 h 10'],
+ ['#eba48a','#fff0bb','#ab6872','#694655','#342939','Last light','12 photos     /     Day 02'],
+ ['#b2d8be','#faefac','#77a39a','#427572','#1d4345','North Pass','Available offline     ·     84 MB'],
+ ['#b6b0d6','#fff0d9','#8983aa','#5a577e','#302f49','Day three','6 stops     ·     12.5 km']
+ ][i]
+ return `<svg class="art" role="img" aria-label="${name} preview" viewBox="0 0 540 240" preserveAspectRatio="xMidYMid slice">
+ <rect width="540" height="240" fill="${sky}"/><circle cx="${388-i*60}" cy="60" r="35" fill="${sun}"/>
+ <path fill="${far}" d="M0 104L85 42 113 69 151 50 193 86 258 26 302 74 320 66 367 102 459 41 540 91V240H0"/>
+ <path fill="#fff" opacity=".72" d="M205 75l53-49 44 48-36-23-9 10-10-12-24 23 5-13M420 67l39-26 39 25-35-12-10 5 2-6"/>
+ <path fill="${mid}" d="M0 48Q137 77 219 124Q333 82 353 95L540 58V240H0"/>
+ <path fill="${near}" d="M0 104Q115 93 258 150Q417 138 540 82V240H0"/>
+ ${Array.from({length:42},(_,j)=>`<path fill="${near}" transform="translate(${j*14} ${j<18?107+j*2:155-(j-18)*3}) scale(${.3+Math.sin(j*23)**2*.7})" d="M0 0l-14 3 9-17-6 2 7-14-4 1 8-24 8 24-4-1 7 14-6-2 9 17Z"/>`).join('')}
+ ${i===2?'<path d="M370 230q-54-45 30-73t-41-50L300 82" stroke="#c6f24e" stroke-width="5" fill="none"/><circle cx="300" cy="82" r="8" fill="#c6f24e"/>':''}
+ <g fill="white" font-family="Segoe UI,sans-serif"><text x="26" y="175" font-size="31" font-weight="600">${name}</text><text x="27" y="204" font-size="17">${info}</text></g>
+ <circle cx="493" cy="43" r="22" fill="#111214" opacity=".68"/><path d="M486 33h14v20l-7-5-7 5z" fill="none" stroke="white" stroke-width="2"/></svg>`
+}
+function btn(action,text,cls='',label=''){
+ return `<button type="button" class="${cls}" data-action="${action}" ${label?`aria-label="${label}" title="${label}"`:''}>${text}</button>`
+}
+const state=s=>`<span class="state ${s}">${status[s]}</span>`
+const meta=c=>[accounts[c.account][0],c.model,accounts[c.account][1]].map(escapeText).join(' · ')
+const newChat=()=>btn('new',icon('plus')+'New chat','border')
+function people(){
+ return chats.map(c=>btn('chat:'+c.id,`${creature(c,home?48:38)}<span class="grow"><b>${escapeText(c.name)}</b><small>${escapeText(c.topic)}</small>${home?`<small>${meta(c)}</small>`:state(c.state)}</span>${home?state(c.state):''}`,'person '+(!home&&current===c.id?'selected':''))).join('')
+}
+function taskRow(t,featured=false){
+ const text=`<span class="grow">${state(t.state)}<b>${t.title}</b><small>Waymark · ${t.pr?'PR #'+t.pr:'No PR'}</small></span>`
+ const open=btn('task:'+t.id,(featured?art(t.art):`<span class="thumb">${art(t.art)}</span>`)+text,'task')
+ return featured?`<div class="feature">${open}<div class="row wrap">${actions(t)}</div></div>`:open
+}
+function actions(t){
+ if(t.state==='wait')return btn('first:'+t.id,'First photo','primary')+btn('best:'+t.id,'Sharpest','border')
+ if(t.state!=='review')return ''
+ return btn('approve:'+t.id,'Looks good','primary')+btn('change:'+t.id,'Ask for changes','border')
+}
+const pending=t=>['wait','review'].includes(t.state)
+const count=()=>tasks.filter(pending).length
+function work(){
+ return `<aside class="work"><div class="row workTop"><h2 class="grow">Work</h2><small>${count()} pending</small>${mode==='A'?btn('work',icon('x'),'square','Close work'):''}</div>
+ ${tasks.filter(pending).map(t=>taskRow(t,t.state==='review')).join('')}
+ <div class="label">In progress</div>${tasks.filter(t=>t.state==='run').map(t=>taskRow(t)).join('')}
+ <div class="label">Finished</div>${tasks.filter(t=>['approved','done'].includes(t.state)).map(t=>taskRow(t)).join('')}</aside>`
+}
+function startPage(){
+ return `<section class="scroll"><div class="home"><div class="row"><h1 class="grow">Overview</h1>${newChat()}</div>
+ <div class="homeGrid"><div><h2>Needs you · ${count()}</h2>${tasks.filter(pending).map(t=>taskRow(t,t.state==="review")).join('')||'<p>All caught up.</p>'}
+ <div class="label">Other work</div>${tasks.filter(t=>!pending(t)).map(t=>taskRow(t)).join('')}</div>
+ <div><h2>Chats</h2>${people()}</div></div></div></section>`
+}
+
+
+function answer(c,body){
+ return `<div class="row author">${creature(c,32)}<b style="color:${c.color}">${escapeText(c.name)}</b></div><div class="message">${body}</div>`
+}
+const plans=['Quick, no PR','Quick, one PR at the end','Normal']
+function historyFor(c){
+ const [question,lead,detail]=[
+ ['Can we make saved trails easier to find?','Add a <b>Saved only</b> filter to the map.','Keep the map position when the filter changes. That way you can compare nearby routes without losing your place.'],
+ ['How should we organize photos from a long hike?','I’d group photos by <b>day of the trip</b>.','Use the time zone of the trail so photos taken near midnight stay with the right day.'],
+ ['Can the map work when we lose signal?','Download a <b>small area around the trail</b>.','Show the download size before saving. Keep the route line visible when a tile is missing.'],
+ ['How do I find notes from a particular ridge?','Place <b>note pins</b> along the route.','Select a pin to read the note without leaving the map. Group pins when the map is zoomed out.']
+ ][c.id]
+ return `<div class="user">${question}</div>${answer(c,`
+ <details><summary>${icon('tool',16)}Read 3 files · 4s ${icon('chev',14)}</summary><small>${c.file} · settings.ts · routes.ts</small></details>
+ <p>${lead} ${detail}</p>
+ <div class="diff"><div class="quiet">${c.file}</div><div class="remove">− &nbsp;${c.key}: false,</div><div class="add">+ &nbsp;${c.key}: preferences.${c.key},</div></div>
+ <div class="prompt permission"><div><b>Allow access to the sample trip?</b><small>Read waymark/trips/ridge.json once.</small></div>
+ ${c.permission?`<small>${c.permission}</small>`:`<div class="row">${btn('allow','Allow','border')}${btn('deny','Deny','border')}</div>`}</div>
+ <div class="prompt"><b>How should I build it?</b><small>I recommend Normal. Each task gets a PR with checks and review.</small>
+ ${c.plan?`<small>${c.plan} · See Work for updates</small>`:`<div class="row wrap">${plans.map((p,i)=>btn('plan:'+i,p,i===2?'primary':'border')).join('')}</div>`}</div>`)}`
+}
+function conversation(c){
+ const messages=c.messages.map(m=>m.user?`<div class="user">${escapeText(m.text)}</div>`:answer(c,escapeText(m.text))).join('')
+ return `<section>
+ <nav>${mode==='C'?btn('home',icon('back')+'Overview','quiet'):''}
+ ${creature(c)}<div class="grow heading"><h2>${escapeText(c.name)} <span class="topic">${escapeText(c.topic)}</span></h2><small>${meta(c)}</small></div>
+ ${btn('menu',icon('more'),'square','Chat options')}
+ ${mode==='A'&&!drawer?btn('work',icon('work')+'Work · '+count(),'border'):''}</nav>
+ <div class="scroll feed"><div class="inner thread">
+ ${c.history?historyFor(c):''}${messages}
+ ${!c.history&&!messages?`<div class="center">${creature(c,72)}<h2>What would you like to plan?</h2></div>`:''}
+ ${c.long?`<div class="notice">This chat has used 124k tokens. You can keep talking.<div class="row">${btn('summary','Summarize','border')}${btn('fresh','Start fresh','border')}</div></div>`:''}
+ </div></div>
+ <div class="inner composer"><div class="box">
+ ${call?`<div class="row call">${icon('voice',26)}<b class="grow">${call.muted?'Muted':call.phase}</b>${btn('mute',call.muted?'Unmute':'Mute','border') }${btn('end','Hang up','hang')}</div>`:
+ `<textarea aria-label="Message" rows="2" placeholder="Message ${escapeText(c.name)}…">${escapeText(c.draft||'')}</textarea>
+ <div class="row"><small class="grow">${c.long?'124k':c.history?'32k':'1k'} / 200k context</small>
+ ${btn('call',icon('mic',21),'square','Start voice call')}
+ ${c.streaming?btn('stop',icon('stop'),'square primary','Stop'):btn('send',icon('send'),'square primary','Send')}</div>`}
+ </div></div></section>`
+}
+function render(bottom=false){
+ const typing=document.activeElement.matches('.box textarea')
+ const scroll=document.querySelector('.feed')?.scrollTop||0
+ const top=document.querySelector('.work')?.scrollTop||0
+ const tabs=document.querySelector('.tabs')?.scrollLeft||0
+ const side=document.querySelector('.side')?.scrollTop||0
+ app.className=mode
+ app.innerHTML=`<header><div class="brand row"><svg width="23" height="23" viewBox="0 0 16 16"><path d="M3 3.5 7.5 8 3 12.5" stroke="white" fill="none" stroke-width="2.2" stroke-linecap="round"/><rect x="8.5" y="11.4" width="6" height="2.2" rx=".6" fill="#c6f24e"/></svg>shellrunner</div>
+ <div class="switch row">${['A','B','C'].map((m,i)=>btn('mode:'+m,m+' · '+['Focus','Split','Home'][i],m===mode?'active':'quiet')).join('')}</div>
+ <div class="row end">${btn('empty',empty||samples?'Restore samples':'Empty state','quiet') }${btn('limits',icon('limits')+'Limits','quiet')}</div></header>
+ ${!empty&&mode==='B'?`<div class="tabs row">${people()}${newChat()}</div>`:''}
+ <main>${empty?`<div class="center">${creature(chats[0],76)}<h1>Start a conversation</h1><p class="quiet">Give your first chat a name and choose a model.</p>${newChat()}</div>`:home?startPage():`
+ ${mode==='A'?`<aside class="side"><div class="row sideTitle"><h2 class="grow">Chats</h2>${newChat()}</div>${people()}</aside>`:''}
+ ${conversation(chats[current])}${mode==='B'||mode==='A'&&drawer?work():''}`}</main>`
+ for(const [selector,pos] of [['.feed',bottom?1e6:scroll],['.work',top],['.side',side]]){
+  const el=document.querySelector(selector)
+  if(el)el.scrollTop=pos
+ }
+ const strip=document.querySelector('.tabs')
+ if(strip)strip.scrollLeft=tabs
+ if(typing)document.querySelector('.box textarea')?.focus()
+}
+function modal(title,body){
+ dialog.innerHTML=`<div class="row"><h2 class="grow">${title}</h2>${btn('close',icon('x'),'square','Close')}</div>${body}`
+ if(!dialog.open)dialog.showModal()
+}
+function showTask(t,change=false){
+ modal(t.title,`<div class="row">${state(t.state)}<small>Waymark · ${t.pr?'PR #'+t.pr:'No PR'}</small></div>
+ ${art(t.art)}<p>${t.summary}</p>${t.note?`<p class="quiet">${escapeText(t.note)}</p>`:''}
+ ${change?`<form id="change" data-id="${t.id}"><textarea required placeholder="What should change?" aria-label="Change request"></textarea><p><button class="primary">Send request</button></p></form>`:`<div class="row wrap">${actions(t)}</div>`}`)
+}
+function models(){
+ const a=accounts[dialog.querySelector('select').value]
+ dialog.querySelector('#model').innerHTML=a.slice(2,4).map(x=>`<option>${x}</option>`).join('')
+}
+function create(){
+ modal('New chat',`<form id="create">
+ <div class="row" id="colors">${creature({color:colors[0]},54)}${colors.map((color,i)=>`<button type="button" aria-label="${['Blue','Orange','Purple','Mint','Gold','Pink'][i]}" class="swatch ${i?'':'chosen'}" data-action="color:${i}" style="--color:${color}"></button>`).join('')}</div>
+ <label>Name<input name="name" required pattern=".*\\S.*" maxlength="16" placeholder="Finn"></label>
+ <label>Topic<input name="topic" maxlength="28" placeholder="Trip planning"></label>
+ <label>Provider and account<select name="account" onchange="models()">${accounts.map(([p,a],i)=>`<option value="${i}">${p} · ${a}</option>`).join('')}</select></label>
+ <label>Model<select name="model" id="model"></select></label>
+ <button class="primary">Create chat</button></form>`)
+ models()
+}
+function stream(c){
+ const words=`For ${c.topic}, I’d start with a small example. Let’s try one saved route, then check what happens with an empty list and a slow connection.`.split(' ')
+ const message={text:''}
+ c.messages.push(message)
+ c.state='run'
+ c.streaming=setInterval(()=>{
+  message.text+=words.shift()+' '
+  if(!words.length){stop(c);return}
+  if(chats[current]===c&&!home&&!empty){
+   const el=Array.from(document.querySelectorAll('.thread .message')).at(-1)
+   const feed=document.querySelector('.feed')
+   if(el&&feed){
+    const pinned=feed.scrollHeight-feed.scrollTop-feed.clientHeight<45
+    el.textContent=message.text
+    if(pinned)feed.scrollTop=feed.scrollHeight
+   }
+  }
+ },140)
+ render(true)
+}
+function stop(c){
+ clearInterval(c.streaming)
+ c.streaming=null
+ c.state=c.history&&(!c.plan||!c.permission)?'wait':'idle'
+ render()
+}
+function endCall(){
+ clearInterval(timer)
+ call=null
+}
+function voice(c){
+ call={phase:'Listening',muted:false,step:0}
+ render(true)
+ const lines=['Can you walk me through the plan?','Sure. We can start with one trail and test the map offline.','What should we check first?','Check that saved places still appear after you lose signal.']
+ timer=setInterval(()=>{
+  if(call.muted)return
+  if(call.step===lines.length)return
+  const i=call.step++
+  c.messages.push({user:i%2===0,text:lines[i]})
+  call.phase=i%2?'Listening':'Speaking'
+  render(true)
+ },2800)
+}
+document.addEventListener('input',e=>{
+ if(e.target.matches('.box textarea'))chats[current].draft=e.target.value
+})
+document.addEventListener('keydown',e=>{
+ if(e.target.matches('.box textarea')&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){
+  e.preventDefault()
+  document.querySelector('[data-action="send"]')?.click()
+ }
+})
+document.addEventListener('submit',e=>{
+ e.preventDefault()
+ const form=e.target
+ if(form.id==='change'){
+  const t=tasks[form.dataset.id]
+  if(!form.querySelector('textarea').value.trim())return
+  t.note=form.querySelector('textarea').value
+  t.state='run'
+ }else{
+  const data=Object.fromEntries(new FormData(form))
+  const color=colors[form.querySelector('.chosen').dataset.action.split(':')[1]]
+  if(empty){
+   samples={chats:[...chats],tasks:[...tasks],current}
+   chats.length=tasks.length=0
+  }
+  current=chats.length
+  chats.push({...data,topic:data.topic.trim()||'Trip planning',color,id:current,state:'idle',messages:[]})
+  empty=home=false
+  endCall()
+ }
+ dialog.close()
+ render()
+ document.querySelector('.selected')?.scrollIntoView({block:'nearest',inline:'nearest'})
+})
+document.addEventListener('click',e=>{
+ const button=e.target.closest('[data-action]')
+ if(!button)return
+ const [action,value]=button.dataset.action.split(':')
+ const c=chats[current],t=tasks[value]
+ switch(action){
+ case 'close':return dialog.close()
+ case 'mode':endCall();mode=value;home=mode==='C';drawer=true;break
+ case 'empty':
+  endCall()
+  if(samples){
+   chats.forEach(c=>clearInterval(c.streaming))
+   chats.splice(0,chats.length,...samples.chats)
+   tasks.splice(0,tasks.length,...samples.tasks)
+   current=samples.current
+   samples=null
+  }else empty=!empty
+  home=mode==='C';break
+ case 'home':endCall();home=true;break
+ case 'work':drawer=!drawer;break
+ case 'chat':endCall();current=Number(value);home=false;render(true);return
+ case 'new':return create()
+ case 'color':
+  dialog.querySelector('.chosen').classList.remove('chosen')
+  button.classList.add('chosen')
+  dialog.querySelector('#colors svg').outerHTML=creature({color:colors[value]},54)
+  return
+ case 'task':return showTask(t)
+ case 'approve':t.state='approved';dialog.close();break
+ case 'best':case 'first':
+  t.state='run';t.summary='Setting the cover to the '+(action==='best'?'sharpest':'first')+' photo.';dialog.close();break
+ case 'change':return showTask(t,true)
+ case 'limits':return modal('Account limits',accounts.map(([p,a,,,used])=>`<p class="row"><b class="grow">${p} · ${a}</b>${used}% used</p><small>5-hour limit · Resets in ${used%4+1}h</small><div class="track"><div style="width:${used}%;background:${used>=85?'#f4665c':used>=50?'#f2a93b':'#3ecf8e'}"></div></div>`).join(''))
+ case 'menu':return modal('Chat options',`<p>${meta(c)}</p>${btn('terminal','Open terminal','border')}<p class="quiet">Draft controls</p>${btn('long','Show long chat notice','border')}`)
+ case 'terminal':return modal('Open terminal',`<p>In the app, this opens the same session in terminal view. This draft stays offline.</p>`)
+ case 'long':dialog.close();c.long=true;return render(true)
+ case 'allow':case 'deny':
+  c.permission=action==='allow'?'Allowed once':'Denied'
+  if(c.plan)c.state='idle'
+  break
+ case 'plan':
+  c.plan=plans[value]
+  tasks.unshift({id:tasks.length,title:c.title,pr:value==='0'?null:44+tasks.length,summary:'Building the first version. '+c.plan+'.',state:'run',art:c.id})
+  tasks.forEach((task,i)=>task.id=i)
+  if(c.permission)c.state='idle'
+  drawer=true
+  break
+ case 'summary':c.long=false;c.messages.push({text:'Summary · '+c.topic+'. '+(c.title||'Plan the first trip')+'. '+(c.plan||'Build mode is still open.')});return render(true)
+ case 'fresh':stop(c);c.history=c.long=false;c.messages=[];c.state='idle';break
+ case 'send':
+  if(!c.draft?.trim())return
+  c.messages.push({user:true,text:c.draft.trim()});c.draft=''
+  stream(c);document.querySelector('.box textarea').focus();return
+ case 'stop':return stop(c)
+ case 'call':if(c.streaming)stop(c);return voice(c)
+ case 'mute':call.muted=!call.muted;break
+ case 'end':endCall();break
+ }
+ render()
+})
+render()
+</script>
+</html>
