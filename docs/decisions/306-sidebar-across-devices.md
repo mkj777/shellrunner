@@ -1,4 +1,4 @@
-# 2026-12-31 Repository groups span computers
+# [superseded 2027-01-01] 2026-12-31 Repository groups span computers
 
 The sidebar has one group per repository across the computers, with an operating system mark in each row when that group spans multiple computers. Computer actions and offline peers are in the Computers menu. Pull requests are available in the workspace menu and hover details. The sidebar lists the sessions themselves.
 

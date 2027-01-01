@@ -107,9 +107,9 @@ function Details({ load, levels }: { load: Load; levels: Levels }) {
 
 function Value({ label, value, level }: { label: string; value: string; level: Level }) {
   return (
-    <span data-level={level} className={cn("flex justify-between gap-1", COLOR[level])}>
+    <span data-level={level} className={cn("flex gap-1", COLOR[level])}>
       <span>{label}</span>
-      <span className="min-w-[3ch] text-right">{value}</span>
+      <span className="min-w-[3ch]">{value}</span>
     </span>
   );
 }
@@ -130,7 +130,7 @@ export function ComputerLoad() {
         <Value label="CPU" value={percent(load.cpu)} level={levels.cpu} />
         {memory !== null && <Value label="MEM" value={percent(memory)} level={levels.memory} />}
         {load.gpu != null && <Value label="GPU" value={percent(load.gpu)} level={levels.gpu} />}
-        {load.disk && <Value label="FREE" value={size(load.disk.free)} level={levels.disk} />}
+        {load.disk && <Value label="DISK" value={size(load.disk.free)} level={levels.disk} />}
       </div>
     </Tip>
   );

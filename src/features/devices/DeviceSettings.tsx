@@ -1,6 +1,7 @@
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { Copy } from "lucide";
 import { useState } from "react";
+import { showScreens } from "../../app/commands";
 import { openDialog, showError, useApp } from "../../app/store";
 import { when } from "../../domain/limits";
 import { needsUpdate, tailscaleNeeded } from "../../domain/settings";
@@ -137,19 +138,27 @@ export function DeviceSettings({ tailscale }: { tailscale: TailscaleStatus | nul
               )}
             </SettingRow>
           </div>
-          {members.map((m) => (
+          {members.map((m) => {
+            const peer = host.peers.find((p) => p.id === m.id && p.online && p.windows);
+            return (
             <div key={m.id} data-member={m.kind}>
               <SettingRow
                 title={<Name name={m.name} save={(name) => call("group.rename", { member: m.id, name }).catch(failed)} />}
                 value={<Presence online={m.online} at={m.lastSeen} />}
                 warning={needsUpdate(m) && m.error}
               >
+                {peer && (
+                  <Button size="sm" onClick={() => showScreens(peer)}>
+                    Show screens
+                  </Button>
+                )}
                 <Button size="sm" onClick={() => call("group.remove", { member: m.id }).catch(failed)}>
                   Remove
                 </Button>
               </SettingRow>
             </div>
-          ))}
+            );
+          })}
           {!grouped && (
             <div className="py-2">
               <div className="flex items-center gap-2">

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Eye, FastForward, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Laptop, Monitor, Plus, Settings, ShieldAlert, Terminal } from "lucide";
+import { ChevronDown, ChevronRight, Eye, FastForward, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Monitor, Plus, Settings, ShieldAlert, Terminal } from "lucide";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
@@ -7,18 +7,16 @@ import {
   finishRename,
   fold,
   openLauncher,
-  newWorkspaceOn,
   openSettings,
   request,
-  showScreens,
   startRename,
 } from "../../app/commands";
-import { app, changed, keepPlace, openDialog, openMenu, useApp, type MenuEntry } from "../../app/store";
+import { app, changed, keepPlace, openDialog, useApp } from "../../app/store";
 import { contextLook, shortTokens, spentName } from "../../domain/context";
 import { byAgent, checksName, pullRequestLook, pullRequestName, turnName } from "../../domain/families";
 import { agentsIn, contextOf, panes, shownAgents, type AgentGroup } from "../../domain/layout";
 import { when } from "../../domain/limits";
-import type { Need, Peer, PullRequest, Workspace } from "../../domain/types";
+import type { Need, PullRequest, Workspace } from "../../domain/types";
 import { needName, needsAttention, repositoryGroups } from "../../domain/waiting";
 import { IconButton } from "../../ui/Button";
 import { GithubMark } from "../../ui/brand/GithubMark";
@@ -159,24 +157,27 @@ const PR_TONE = {
 };
 const PR_DONE = { merged: GitMerge, closed: GitPullRequestClosed };
 
-function PullRequestLink({ pr }: { pr: PullRequest }) {
+/** The state icon stands before the name; the number ends the text, so that its length shifts no name. */
+function PullRequestLink({ pr, number }: { pr: PullRequest; number?: boolean }) {
   const look = pullRequestLook(pr);
   const icon = pr.over ? PR_DONE[pr.over] : pr.draft ? GitPullRequestDraft : GitPullRequest;
   const label = [pullRequestName(pr), checksName(pr), turnName(pr)].filter(Boolean).join(". ");
   return (
     <button
       type="button"
-      data-pull-request={look}
-      aria-label={label}
-      className={cn("-ml-1 inline-flex shrink-0 items-center gap-0.5 rounded-xs px-1 py-0.5 font-mono text-micro font-medium focus-ring hover:bg-selected", PR_TONE[look])}
+      data-pull-request={number ? undefined : look}
+      data-pull-number={number || undefined}
+      aria-label={number ? undefined : label}
+      aria-hidden={number || undefined}
+      tabIndex={number ? -1 : undefined}
+      className={cn("inline-flex shrink-0 rounded-xs font-mono text-micro font-medium focus-ring hover:bg-selected", PR_TONE[look])}
       onClick={(event) => {
         event.stopPropagation();
         void openUrl(pr.url);
       }}
       onDoubleClick={(event) => event.stopPropagation()}
     >
-      <Icon node={icon} size={11} />
-      {pr.number}
+      {number ? `#${pr.number}` : <Icon node={icon} size={11} />}
     </button>
   );
 }
@@ -324,7 +325,7 @@ function AgentMarks({ ws }: { ws: Workspace }) {
   );
 }
 
-function WorkspaceRow({ ws, mixedDevices, prDigits, onDrag }: { ws: Workspace; mixedDevices: boolean; prDigits: number; onDrag?: OnDrag }) {
+function WorkspaceRow({ ws, mixedDevices, onDrag }: { ws: Workspace; mixedDevices: boolean; onDrag?: OnDrag }) {
   const { host, place } = useApp();
   const peer = ws.peer ? host?.peers.find((computer) => computer.id === ws.peer) : undefined;
   const device = ws.peer ? peer?.name : host?.computer;
@@ -342,19 +343,19 @@ function WorkspaceRow({ ws, mixedDevices, prDigits, onDrag }: { ws: Workspace; m
         data-stale={stale || undefined}
         className={cn("gap-1.5 py-0.5 pl-4 text-base", stale && STALE)}
       >
-        <span className="flex shrink-0 font-mono text-micro" style={{ width: `calc(13px + ${prDigits}ch)` }}>
+        <span className="flex w-[11px] shrink-0">
           {ws.pullRequest ? (
             <PullRequestLink pr={ws.pullRequest} />
           ) : (
-            <span data-no-pull-request role="img" aria-label="No pull request" className="flex items-center gap-0.5 text-ink-faint opacity-60">
+            <span data-no-pull-request role="img" aria-label="No pull request" className="flex text-ink-faint opacity-60">
               <Icon node={GitPullRequest} size={11} />
-              {"–".repeat(prDigits)}
             </span>
           )}
         </span>
         <Name ws={ws} className="text-base">
           <span data-ws-name className="min-w-0 flex-1 truncate">{ws.name}</span>
         </Name>
+        {ws.pullRequest && <PullRequestLink pr={ws.pullRequest} number />}
         <ContextSize ws={ws} />
         {held ? (
           <button
@@ -397,7 +398,6 @@ function GroupAttention({ count }: { count: number }) {
 
 function Repositories({ groups, drop, onDrop }: { groups: ReturnType<typeof repositoryGroups>; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
   const { place } = useApp();
-  const prDigits = Math.max(1, ...groups.flatMap(({ rows }) => rows.map(({ ws }) => String(ws.pullRequest?.number ?? "").length)));
   return (
     <div className="pb-1">
       {groups.map(({ key, name, rows, mixedDevices }) => {
@@ -420,7 +420,6 @@ function Repositories({ groups, drop, onDrop }: { groups: ReturnType<typeof repo
                     <WorkspaceRow
                       ws={ws}
                       mixedDevices={mixedDevices}
-                      prDigits={prDigits}
                       onDrag={!ws.peer && onDrop ? (event) => drag(event, ws, id, onDrop) : undefined}
                     />
                   </div>
@@ -439,22 +438,6 @@ function UnattachedCalls() {
   const count = useApp().host?.calls?.filter((call) => !call.workspace).length ?? 0;
   if (!count) return null;
   return <IconButton label={`Approve held calls (${count})`} icon={ShieldAlert} className="text-accent" tipSide="top" onClick={() => openDialog({ kind: "calls" })} />;
-}
-
-function ComputerActions({ peers }: { peers: Peer[] }) {
-  if (!peers.length) return null;
-  const open = (event: React.MouseEvent<HTMLButtonElement>) => {
-    const { left, bottom } = event.currentTarget.getBoundingClientRect();
-    const items = peers.flatMap((peer): MenuEntry[] => {
-      if (!peer.online) return [{ text: `${peer.name} · offline`, icon: Monitor, enabled: false, action: () => {} }];
-      return [
-        { text: `New workspace on ${peer.name}`, icon: Plus, action: () => newWorkspaceOn(peer.id) },
-        ...(peer.windows ? [{ text: `Show screens on ${peer.name}`, icon: Monitor, action: () => showScreens(peer) }] : []),
-      ];
-    });
-    openMenu(items, { x: left, y: bottom });
-  };
-  return <IconButton label="Computers" icon={Laptop} size="xs" onClick={open} />;
 }
 
 function WorkspaceList() {
@@ -478,7 +461,6 @@ function WorkspaceList() {
     >
       <div data-workspace-list-header className="flex h-9 items-center gap-1 px-2.5">
         <span className="flex-1 text-sm font-semibold">Sessions</span>
-        <ComputerActions peers={host?.peers ?? []} />
         <IconButton label="New workspace" icon={Plus} size="xs" onClick={() => (host?.peers.length ? openDialog({ kind: "device" }) : openLauncher())} />
       </div>
       <Repositories groups={groups} drop={drop} onDrop={setDrop} />
