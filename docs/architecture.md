@@ -875,7 +875,8 @@ also works without a host; what waits for a host to stop waits for that moment (
 
 ## Updates and releases
 
-A release is a tag `v<version>` on a merge commit of `main`:
+Before the tag, the README on `main` matches what is going out: features, screenshots, requirements, versions
+and commands. A release is a tag `v<version>` on a merge commit of `main`:
 
 ```bash
 git fetch origin

@@ -16,6 +16,8 @@
 6. Build: how to build a release.
 7. Optional: acknowledgements etc.
 
+Before every release, bring the README up to date as well: features, screenshots, requirements, versions and commands match what is going out. The update is on the default branch before the version tag is set.
+
 ## Notes
 
 - `scripts/check.sh` is the command that checks the work (on Windows in Git Bash); run it before a PR is ready, the job `check` of the CI runs the same. Beyond it, write tests for what was built and run only those locally; CI covers the rest. E2E tests run only in CI, never locally: they open shellrunner windows on the user's desktop.
