@@ -157,27 +157,24 @@ const PR_TONE = {
 };
 const PR_DONE = { merged: GitMerge, closed: GitPullRequestClosed };
 
-/** The state icon stands before the name; the number ends the text, so that its length shifts no name. */
-function PullRequestLink({ pr, number }: { pr: PullRequest; number?: boolean }) {
+function PullRequestLink({ pr }: { pr: PullRequest }) {
   const look = pullRequestLook(pr);
   const icon = pr.over ? PR_DONE[pr.over] : pr.draft ? GitPullRequestDraft : GitPullRequest;
   const label = [pullRequestName(pr), checksName(pr), turnName(pr)].filter(Boolean).join(". ");
   return (
     <button
       type="button"
-      data-pull-request={number ? undefined : look}
-      data-pull-number={number || undefined}
-      aria-label={number ? undefined : label}
-      aria-hidden={number || undefined}
-      tabIndex={number ? -1 : undefined}
-      className={cn("inline-flex shrink-0 rounded-xs font-mono text-micro font-medium focus-ring hover:bg-selected", PR_TONE[look])}
+      data-pull-request={look}
+      aria-label={label}
+      className={cn("-ml-1 inline-flex shrink-0 items-center gap-0.5 rounded-xs px-1 py-0.5 font-mono text-micro font-medium focus-ring hover:bg-selected", PR_TONE[look])}
       onClick={(event) => {
         event.stopPropagation();
         void openUrl(pr.url);
       }}
       onDoubleClick={(event) => event.stopPropagation()}
     >
-      {number ? `#${pr.number}` : <Icon node={icon} size={11} />}
+      <Icon node={icon} size={11} />
+      {pr.number}
     </button>
   );
 }
@@ -343,19 +340,16 @@ function WorkspaceRow({ ws, mixedDevices, onDrag }: { ws: Workspace; mixedDevice
         data-stale={stale || undefined}
         className={cn("gap-1.5 py-0.5 pl-4 text-base", stale && STALE)}
       >
-        <span className="flex w-[11px] shrink-0">
-          {ws.pullRequest ? (
-            <PullRequestLink pr={ws.pullRequest} />
-          ) : (
-            <span data-no-pull-request role="img" aria-label="No pull request" className="flex text-ink-faint opacity-60">
-              <Icon node={GitPullRequest} size={11} />
-            </span>
-          )}
-        </span>
+        {ws.pullRequest ? (
+          <PullRequestLink pr={ws.pullRequest} />
+        ) : (
+          <span data-no-pull-request role="img" aria-label="No pull request" className="flex shrink-0 text-ink-faint opacity-60">
+            <Icon node={GitPullRequest} size={11} />
+          </span>
+        )}
         <Name ws={ws} className="text-base">
           <span data-ws-name className="min-w-0 flex-1 truncate">{ws.name}</span>
         </Name>
-        {ws.pullRequest && <PullRequestLink pr={ws.pullRequest} number />}
         <ContextSize ws={ws} />
         {held ? (
           <button
