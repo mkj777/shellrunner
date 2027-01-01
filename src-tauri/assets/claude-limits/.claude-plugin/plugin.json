@@ -1,0 +1,6 @@
+{
+  "name": "shellrunner-limits",
+  "version": "1.0.0",
+  "description": "Tells shellrunner the usage limits Claude Code got with its last answer. Shows nothing and uses no tokens.",
+  "author": { "name": "shellrunner" }
+}

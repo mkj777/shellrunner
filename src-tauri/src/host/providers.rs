@@ -116,7 +116,7 @@ impl Prepare {
 impl Core {
     /// Whether an account is not at one of its limits.
     pub(super) fn has_room(&self, account: &Account, now: f64) -> bool {
-        self.login_problem(&account.id).is_none() && self.full_account(&account.id, now).is_none()
+        !self.login_expired(&account.id) && self.full_account(&account.id, now).is_none()
     }
 
     /// The folder of an account of Codex or Antigravity.

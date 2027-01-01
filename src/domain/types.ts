@@ -9,7 +9,8 @@ export interface Usage {
   monthly?: UsageWindow | null;
   plan?: string | null;
   fetchedAt: number | null;
-  error: string | null;
+  /** The login has to be renewed before new values can come from this computer. */
+  expired?: boolean;
   loading: boolean;
 }
 

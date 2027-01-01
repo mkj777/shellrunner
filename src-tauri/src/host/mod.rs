@@ -535,6 +535,10 @@ impl Core {
             "SHELLRUNNER_HELPER".into(),
             crate::install::helper_path().to_string_lossy().into_owned(),
         ));
+        if self.settings.consented {
+            let dirs = crate::install::plugin_dirs();
+            env.extend(dirs.map(|dirs| ("CLAUDE_CODE_PLUGIN_DIRS".into(), dirs)));
+        }
         let spawned = Pty::spawn(
             &Spawn {
                 cwd: &cwd,

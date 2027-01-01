@@ -31,6 +31,7 @@ mod issue275_issues;
 mod issue276_waiting;
 mod issue277_rework;
 mod issue279_queue;
+mod issue308_limits;
 mod us002_003_terminal;
 mod us004_007_workspaces;
 mod us008_011_accounts;

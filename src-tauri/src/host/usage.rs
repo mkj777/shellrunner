@@ -5,9 +5,9 @@ use std::time::Duration;
 use std::time::SystemTime;
 
 use super::{state_file, Core, Msg};
-use crate::accounts::Account;
+use crate::accounts::{Account, Answered};
 use crate::bus;
-use crate::limits::{interval, Budget, Reading, Usage, Window};
+use crate::limits::{interval, Budget, Failure, Reading, Usage, Window};
 use crate::peers::Handle;
 
 /// Ticks after the start in which the links to the other computers come up.
@@ -15,9 +15,14 @@ const LINKING: u64 = 150;
 /// How long another computer has to say whether it fetches the limits itself.
 const PATIENCE: Duration = Duration::from_secs(3);
 
+/// How old the limits of a working account may get, in seconds.
+const WORKING: f64 = 60.0;
+/// How old they may be after a turn of Antigravity before its CLI is started for them.
+const AFTER_ANTIGRAVITY: f64 = 90.0;
+
 /// How often the limits are looked at, in ticks.
 pub(super) fn every() -> u64 {
-    ((interval() / 2.0) as u64).clamp(2, 50)
+    ((interval("claude") / 2.0) as u64).clamp(2, 50)
 }
 
 /// Why limits are fetched.
@@ -37,8 +42,8 @@ pub struct Limits {
     /// Accounts this computer wants to fetch once the others have said that they do not.
     claims: HashSet<String>,
     transcripts: HashMap<PathBuf, SystemTime>,
-    /// When the error of an account came up.
-    failed: HashMap<String, f64>,
+    /// When the limits of an account could last not be fetched, and why.
+    failed: HashMap<String, (f64, Failure)>,
 }
 
 impl Limits {
@@ -101,6 +106,14 @@ fn login_after(file: &Path, at: f64) -> Option<bool> {
     Some(written.as_secs_f64().floor() > at)
 }
 
+/// The file whose change shows that someone logged in.
+fn login_file(account: &Account) -> PathBuf {
+    account.config_dir.join(match account.kind {
+        "codex" => "auth.json",
+        _ => ".credentials.json",
+    })
+}
+
 struct Fetched {
     /// The 5-hour, weekly and monthly window.
     windows: [Option<Window>; 3],
@@ -123,8 +136,7 @@ impl Core {
         else {
             return false;
         };
-        let login = account.config_dir.join(".credentials.json");
-        let owner = match login_after(&login, at) {
+        let owner = match login_after(&login_file(account), at) {
             Some(true) => return false,
             Some(false) => account.owner.clone(),
             None => None,
@@ -163,17 +175,40 @@ impl Core {
         usage.fetched_at = Some(at);
         usage.owner = reading.owner;
         usage.from_other = false;
-        if self
-            .usage
-            .failed
-            .get(id)
-            .is_none_or(|failed| at > failed * 1000.0)
-        {
-            usage.error = None;
+        let failed = self.usage.failed.get(id);
+        if failed.is_none_or(|(failed, _)| at > failed * 1000.0) {
+            usage.expired = false;
         }
         self.usage.store();
         self.state_dirty = true;
         true
+    }
+
+    /// Takes the limits that came with the last answer Claude Code got on an account.
+    fn read_answered(&mut self, id: &str) -> bool {
+        let Some(account) = self.accounts.iter().find(|a| a.id == id) else {
+            return false;
+        };
+        let Some(said) = bus::read_json::<Answered>(&crate::accounts::answered_file(id)) else {
+            return false;
+        };
+        let known = self.usage.by_account.get(id);
+        if account.kind != "claude" || known.is_some_and(|u| u.is_ahead_of(&said.windows)) {
+            return false;
+        }
+        let owner = match (&said.owner, &account.owner) {
+            (Some(then), Some(now)) if then == now => account.owner.clone(),
+            (Some(_), Some(_)) => return false,
+            _ if login_after(&login_file(account), said.at) == Some(true) => return false,
+            _ => None,
+        };
+        let [five_hour, seven_day] = said.windows;
+        let reading = Fetched {
+            windows: [five_hour, seven_day, None],
+            plan: None,
+            owner,
+        };
+        self.note_reading(id, reading, said.at)
     }
 
     fn read_codex_limits(&mut self) {
@@ -190,7 +225,7 @@ impl Core {
                 Some((
                     id,
                     agent.transcript.clone()?,
-                    account.config_dir.join("auth.json"),
+                    login_file(account),
                     account.owner.clone(),
                 ))
             })
@@ -244,6 +279,7 @@ impl Core {
         if let Some(StatusLimits {
             at,
             windows: [five, week],
+            ..
         }) = latest
         {
             self.note_reading(
@@ -268,13 +304,10 @@ impl Core {
             return false;
         }
         let budget = self.usage.budgets.entry(account.id.clone()).or_default();
-        if account.kind == "antigravity" && asked != Asked::AfterTurn {
-            return budget.due_after(now, crate::antigravity::LIMITS_EVERY);
-        }
         match asked {
-            Asked::ByUser => budget.on_demand(now),
             Asked::AfterTurn => budget.after_turn(now),
-            Asked::InBackground => budget.due(now),
+            Asked::ByUser if account.kind != "antigravity" => budget.on_demand(now),
+            _ => budget.due_after(now, interval(account.kind)),
         }
     }
 
@@ -303,8 +336,10 @@ impl Core {
         let started = bus::now();
         let budget = self.usage.budgets.entry(id.clone()).or_default();
         budget.used(started);
-        self.usage.by_account.entry(id).or_default().loading = true;
-        self.state_dirty = true;
+        let usage = self.usage.by_account.entry(id).or_default();
+        // Looking whether someone has logged in again is nothing to show.
+        usage.loading = !usage.expired;
+        self.state_dirty |= usage.loading;
         let tx = self.tx.clone();
         self.runtime.spawn(async move {
             let result = if account.kind == "antigravity" {
@@ -509,20 +544,18 @@ impl Core {
         id: &str,
         expected_owner: Option<String>,
         started: f64,
-        result: Result<Fetched, String>,
+        result: Result<Fetched, Failure>,
     ) {
-        if !self
-            .usage
-            .budgets
-            .get(id)
-            .is_some_and(|budget| budget.requested_at(started))
-        {
-            return;
-        }
         let now = bus::now();
+        let kind = bus::kind_of(id);
+        match self.usage.budgets.get_mut(id) {
+            Some(budget) if budget.requested_at(started) => {
+                budget.learn(now, interval(kind), result.as_ref().err());
+            }
+            _ => return,
+        }
         let usage = self.usage.by_account.entry(id.to_string()).or_default();
-        usage.loading = false;
-        self.state_dirty = true;
+        self.state_dirty |= std::mem::take(&mut usage.loading);
         if !self
             .accounts
             .iter()
@@ -535,7 +568,8 @@ impl Core {
                 let owner = fetched.owner.clone();
                 let plan_only = fetched.windows.iter().all(Option::is_none);
                 let newer = usage.fetched_at.is_some_and(|at| at > started * 1000.0);
-                usage.error = None;
+                self.state_dirty |= std::mem::take(&mut usage.expired);
+                self.usage.failed.remove(id);
                 if !newer {
                     if plan_only {
                         usage.set_plan(fetched.plan, started * 1000.0, None);
@@ -547,25 +581,21 @@ impl Core {
                     self.sync_limits(self.links_sharing(&owner));
                 }
             }
-            Err(e) => {
-                if e == "Too many requests" {
-                    self.usage
-                        .budgets
-                        .entry(id.to_string())
-                        .or_default()
-                        .too_many(now);
+            Err(failure) => {
+                if matches!(failure, Failure::Expired { .. }) && !usage.expired {
+                    usage.expired = true;
+                    self.state_dirty = true;
                 }
-                let recent = usage
-                    .fetched_at
-                    .is_some_and(|at| now * 1000.0 - at < 2000.0 * interval());
-                if !usage.from_other || !recent || e.starts_with("Token expired") {
-                    usage.error = Some(e);
-                    self.usage.failed.insert(id.to_string(), now);
+                let before = self
+                    .usage
+                    .failed
+                    .insert(id.to_string(), (now, failure.clone()));
+                if before.is_none_or(|(_, before)| before != failure) {
+                    crate::log::note(&format!("the limits of {id} were not fetched: {failure}"));
                 }
             }
         }
         self.usage.store();
-        self.state_dirty = true;
     }
 
     /// Shows a limit that has just reset and asks for its new values.
@@ -593,13 +623,14 @@ impl Core {
             .iter()
             .map(|a| (a.id.clone(), a.kind, a.owner.is_some()))
             .collect();
-        let active_claude: HashSet<_> = self
+        let working: HashSet<String> = self
             .terms
             .iter()
-            .filter_map(|(tab, term)| {
+            .filter(|(_, term)| term.works())
+            .filter_map(|(tab, _)| {
                 let agent = self.layout.tabs.get(tab)?.agent.as_ref()?;
-                (agent.kind == "claude" && term.works())
-                    .then(|| super::agents::account_of(agent.config_dir.as_deref()))
+                let (kind, dir) = (Some(agent.kind.as_str()), agent.config_dir.as_deref());
+                Some(super::agents::account_of_kind(kind, dir))
             })
             .collect();
         let unclear = self
@@ -608,6 +639,7 @@ impl Core {
             .filter_map(|t| t.reports.unclear_since())
             .reduce(f64::max);
         for (id, kind, shared) in ids {
+            self.read_answered(&id);
             self.read_statusline(&id);
             if kind == "antigravity"
                 && unclear.is_some_and(|ended| {
@@ -621,11 +653,11 @@ impl Core {
                 self.fetch(&id, Asked::AfterTurn);
                 continue;
             }
-            let active = kind == "claude" && active_claude.contains(&id);
+            let active = kind != "antigravity" && working.contains(&id);
             let age = match kind {
-                "antigravity" => crate::antigravity::LIMITS_EVERY,
-                _ if active => 60.0,
-                _ => 0.8 * interval(),
+                "antigravity" => interval(kind),
+                _ if active => WORKING,
+                _ => 0.8 * interval(kind),
             };
             let fresh = self
                 .usage
@@ -651,11 +683,11 @@ impl Core {
         if id == crate::antigravity::ID {
             self.read_antigravity_limits();
             let at = self.usage.by_account.get(id).and_then(|u| u.fetched_at);
-            if at.is_some_and(|at| bus::now() * 1000.0 - at < 60_000.0) {
+            if at.is_some_and(|at| bus::now() * 1000.0 - at < 1000.0 * AFTER_ANTIGRAVITY) {
                 return;
             }
         }
-        if !self.read_statusline(id) {
+        if !self.read_answered(id) && !self.read_statusline(id) {
             self.fetch(id, Asked::AfterTurn);
         }
     }
@@ -671,6 +703,83 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::codex_flow::Stage;
+
+    fn used(s: &Stage, id: &str) -> Option<f64> {
+        let usage = s.core.usage.by_account.get(id)?;
+        usage.five_hour.as_ref()?.utilization
+    }
+
+    /// What the last answer on `.claude2` said.
+    fn answered(login: &str, at: f64, used: f64) {
+        let five = Window {
+            utilization: Some(used),
+            resets_at: Some("2099-01-01T00:00:00Z".into()),
+        };
+        let said = Answered {
+            at,
+            owner: crate::accounts::owner("claude", login, "o"),
+            windows: [Some(five), None],
+        };
+        bus::write_json(&crate::accounts::answered_file(".claude2"), &said).unwrap();
+    }
+
+    #[test]
+    fn an_answer_of_the_same_login_brings_newer_values() {
+        let mut s = Stage::new(&[".claude", ".claude2"]);
+        let owner = crate::accounts::owner("claude", "a", "o");
+        s.core.accounts[1].owner = owner.clone();
+        let now = bus::now();
+        let look = |s: &mut Stage, newer: bool| {
+            assert_eq!(s.core.read_answered(".claude2"), newer);
+            used(s, ".claude2")
+        };
+        answered("a", now - 50.0, 40.0);
+        assert_eq!(look(&mut s, true), Some(40.0));
+        assert!(!s.core.read_answered(".claude"));
+        assert_eq!(s.core.usage.by_account[".claude2"].owner, owner);
+        assert_eq!(look(&mut s, false), Some(40.0), "nothing new");
+        answered("a", now - 40.0, 35.0);
+        assert_eq!(look(&mut s, false), Some(40.0), "an answer from before");
+        answered("b", now - 30.0, 80.0);
+        assert_eq!(look(&mut s, false), Some(40.0), "someone else's");
+        s.core.usage.by_account.get_mut(".claude2").unwrap().expired = true;
+        answered("a", now - 20.0, 42.0);
+        assert_eq!(look(&mut s, true), Some(42.0));
+        assert!(!s.core.usage.by_account[".claude2"].expired, "it works");
+    }
+
+    #[test]
+    fn a_failed_request_changes_neither_the_values_nor_their_age() {
+        for failure in [
+            Failure::TooMany(None),
+            Failure::Unreachable,
+            Failure::Other("the server answered 500".into()),
+            Failure::Expired { asked: true },
+        ] {
+            let mut s = Stage::new(&[".claude", ".codex", ".gemini"]);
+            for id in [".claude", ".codex", ".gemini"] {
+                s.uses(id, 30.0);
+                let usage = s.core.usage.by_account.get_mut(id).unwrap();
+                usage.fetched_at = Some(5000.0);
+                let started = bus::now();
+                s.core
+                    .usage
+                    .budgets
+                    .entry(id.into())
+                    .or_default()
+                    .used(started);
+                s.core.fetched(id, None, started, Err(failure.clone()));
+                let shown = &s.core.snapshot()["usage"][id];
+                assert_eq!(shown["fiveHour"]["utilization"], 30.0);
+                assert_eq!(shown["fetchedAt"], 5000.0);
+                let expired = matches!(failure, Failure::Expired { .. });
+                assert_eq!(shown["expired"], expired);
+                assert!(!shown.to_string().contains("server"), "{shown}");
+                assert!(shown.get("error").is_none());
+            }
+        }
+    }
 
     #[test]
     fn a_met_limit_is_forgotten_once_its_window_has_room_again() {

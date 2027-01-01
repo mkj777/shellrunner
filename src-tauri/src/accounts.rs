@@ -1,10 +1,11 @@
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use crate::limits::Window;
+use crate::limits::{refused, Failure, Window};
 
 const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
 const STATUSLINE_FILE: &str = "shellrunner-limits.json";
@@ -264,8 +265,8 @@ fn window(v: &Value) -> Option<Window> {
 /// 5-hour and weekly window of a Claude account, and whose login they were fetched with.
 pub async fn fetch_usage(
     config_dir: &Path,
-) -> Result<([Option<Window>; 2], Option<String>), String> {
-    let (creds, login) = read_login(config_dir)?;
+) -> Result<([Option<Window>; 2], Option<String>), Failure> {
+    let (creds, login) = read_login(config_dir).map_err(Failure::Other)?;
     let oauth = &creds["claudeAiOauth"];
     let token = oauth["accessToken"].as_str().ok_or("Not logged in")?;
 
@@ -274,7 +275,7 @@ pub async fn fetch_usage(
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0);
     if oauth["expiresAt"].as_i64().is_some_and(|exp| exp < now_ms) {
-        return Err("Token expired – start claude once".into());
+        return Err(Failure::Expired { asked: false });
     }
 
     let resp = reqwest::Client::new()
@@ -285,16 +286,12 @@ pub async fn fetch_usage(
         .timeout(std::time::Duration::from_secs(15))
         .send()
         .await
-        .map_err(|_| "Offline".to_string())?;
-
-    match resp.status().as_u16() {
-        200 => {}
-        401 | 403 => return Err("Token expired – start claude once".into()),
-        429 => return Err("Too many requests".into()),
-        s => return Err(format!("Error {s}")),
+        .map_err(|_| Failure::Unreachable)?;
+    if let Some(failure) = refused(&resp) {
+        return Err(failure);
     }
 
-    let v: Value = resp.json().await.map_err(|e| e.to_string())?;
+    let v: Value = resp.json().await.map_err(|_| "the answer is unreadable")?;
     Ok((
         [window(&v["five_hour"]), window(&v["seven_day"])],
         login.owner,
@@ -319,6 +316,62 @@ fn statusline_reading(text: &str) -> Option<([Option<Window>; 2], f64)> {
     let limits = v.get("rate_limits")?;
     let windows = [one(&limits["five_hour"]), one(&limits["seven_day"])];
     windows.iter().any(Option::is_some).then_some((windows, at))
+}
+
+/// The limits that came with the last answer of any session of an account.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Answered {
+    /// When they came, in Unix seconds.
+    pub at: f64,
+    /// The login the account had then.
+    pub owner: Option<String>,
+    pub windows: [Option<Window>; 2],
+}
+
+/// Where the last answer of an account is kept.
+pub fn answered_file(id: &str) -> PathBuf {
+    let folder = crate::paths::state_dir().join("claude-limits");
+    folder.join(format!("{id}.json"))
+}
+
+/// Keeps what the plugin in a session of Claude Code says about its limits: the `rateLimits` of its
+/// `$.session.usage()`.
+pub fn save_answered(said: &Value) {
+    let Some(home) = crate::paths::home() else {
+        return;
+    };
+    let own = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty());
+    let (folder, config) = match own.map(PathBuf::from) {
+        Some(dir) => (dir.clone(), dir.join(".claude.json")),
+        None => (home.join(".claude"), home.join(".claude.json")),
+    };
+    if let (Some(id), Some(windows)) = (id_of(&home, &folder), answered_windows(said)) {
+        let login = crate::install::login_named_in(&config);
+        let owner =
+            login.and_then(|(account, organization)| owner("claude", &account, &organization));
+        let at = crate::bus::now();
+        let _ = crate::bus::write_json(&answered_file(&id), &Answered { at, owner, windows });
+    }
+}
+
+/// The account whose folder this is, if it is one of those in the home folder.
+fn id_of(home: &Path, folder: &Path) -> Option<String> {
+    let id = folder.file_name()?.to_string_lossy().into_owned();
+    let same =
+        crate::codex::same_folder(&home.join(&id).to_string_lossy(), &folder.to_string_lossy());
+    (same && is_config_dir(&id)).then_some(id)
+}
+
+fn answered_windows(said: &Value) -> Option<[Option<Window>; 2]> {
+    let all = said.as_array()?;
+    let windows = ["five_hour", "seven_day"].map(|kind| {
+        let window = all.iter().find(|w| w["kind"] == kind)?;
+        Some(Window {
+            utilization: Some(window["percentUsed"].as_f64()?),
+            resets_at: window["resetsAt"].as_str().map(str::to_owned),
+        })
+    });
+    windows.iter().any(Option::is_some).then_some(windows)
 }
 
 pub(crate) fn slug(name: &str) -> Option<String> {
@@ -390,6 +443,26 @@ mod tests {
         assert_eq!(at, 1000.0);
         assert!(five.is_none());
         assert_eq!(week.unwrap().utilization, Some(35.0));
+    }
+
+    #[test]
+    fn the_limits_of_an_answer_are_read_and_belong_to_an_account_of_the_home_folder() {
+        let said = serde_json::json!([
+            {"kind": "spend_limit", "percentUsed": 90},
+            {"kind": "seven_day", "percentUsed": 23.5, "resetsAt": "2026-01-08T00:00:00.000Z"}]);
+        let [five, week] = answered_windows(&said).unwrap();
+        assert!(five.is_none());
+        let week = week.unwrap();
+        assert_eq!(week.utilization, Some(23.5));
+        assert!(crate::limits::unix_time(&week.resets_at.unwrap()).is_some());
+        assert!(answered_windows(&serde_json::json!([])).is_none());
+        let home = Path::new("/home/me");
+        assert_eq!(
+            id_of(home, &home.join(".claude2")).as_deref(),
+            Some(".claude2")
+        );
+        assert_eq!(id_of(home, Path::new("/elsewhere/.claude2")), None);
+        assert_eq!(id_of(home, &home.join("shop")), None);
     }
 
     #[test]

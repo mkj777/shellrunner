@@ -95,9 +95,6 @@ private struct AccountLimits: View {
                     limit("7d", usage?.sevenDay)
                 }
                 if let monthly = usage?.monthly { limit("30d", monthly) }
-                if let error = usage?.error, !error.hasPrefix("Token expired") {
-                    Text(error).font(Theme.Text.micro).foregroundStyle(Theme.warn)
-                }
             }
         }
         .opacity(usage?.loading == true ? 0.7 : 1)

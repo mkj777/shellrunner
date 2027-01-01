@@ -91,7 +91,7 @@ async fn same_limits(a: &mut Client, b: &mut Client) {
 }
 
 #[tokio::test]
-async fn an_expired_login_keeps_its_error_alongside_newer_shared_limits() {
+async fn an_expired_login_stays_known_alongside_newer_shared_limits() {
     let (url, seen) = usage_server();
     let n = Mutex::new(0);
     let hosts = computers(2, |h| {
@@ -110,7 +110,7 @@ async fn an_expired_login_keeps_its_error_alongside_newer_shared_limits() {
     })
     .await;
     until(&mut b, "expired at b", |s| {
-        s["usage"][".claude2"]["error"].is_string() && s["usage"][".claude"]["error"].is_string()
+        s["usage"][".claude2"]["expired"] == true && s["usage"][".claude"]["expired"] == true
     })
     .await;
 
@@ -119,16 +119,10 @@ async fn an_expired_login_keeps_its_error_alongside_newer_shared_limits() {
         s["usage"][".claude2"]["fiveHour"]["utilization"] == 1.0
     })
     .await;
-    assert!(
-        s["usage"][".claude2"]["error"]
-            .as_str()
-            .is_some_and(|e| e.starts_with("Token expired")),
-        "{}",
-        s["usage"]
-    );
+    assert_eq!(s["usage"][".claude2"]["expired"], true, "{}", s["usage"]);
     assert!(s["usage"][".claude2"]["owner"].is_null());
     assert!(
-        s["usage"][".claude"]["fiveHour"].is_null() && s["usage"][".claude"]["error"].is_string(),
+        s["usage"][".claude"]["fiveHour"].is_null() && s["usage"][".claude"]["expired"] == true,
         "never matched by the folder's name: {}",
         s["usage"]
     );

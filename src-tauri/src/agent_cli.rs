@@ -18,10 +18,16 @@ pub fn run(args: &[String]) -> i32 {
         }
         Some("gate") => 0,
         Some("antigravity-limits") => {
-            if let Some((bus, pane)) = here() {
-                if let Ok(data) = serde_json::from_reader(std::io::stdin().take(128 * 1024)) {
-                    crate::antigravity::save_status_limits(&bus.dir, &pane, &data);
-                }
+            let told = status_told();
+            if let (Some((bus, pane)), Ok(data)) = (here(), serde_json::from_slice(&told)) {
+                crate::antigravity::save_status_limits(&bus.dir, &pane, &data);
+            }
+            args.get(1)
+                .map_or(0, |own| crate::antigravity::run_status_line(own, &told))
+        }
+        Some("claude-limits") => {
+            if let Ok(data) = serde_json::from_slice(&status_told()) {
+                crate::accounts::save_answered(&data);
             }
             0
         }
@@ -37,6 +43,13 @@ pub fn run(args: &[String]) -> i32 {
             2
         }
     }
+}
+
+/// What a program tells its status line.
+fn status_told() -> Vec<u8> {
+    let mut told = Vec::new();
+    let _ = std::io::stdin().take(1024 * 1024).read_to_end(&mut told);
+    told
 }
 
 fn here() -> Option<(Bus, String)> {
