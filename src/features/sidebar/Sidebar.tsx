@@ -155,10 +155,9 @@ const PR_TONE = {
 };
 const PR_DONE = { merged: GitMerge, closed: GitPullRequestClosed };
 
-/** The mark of a row's pull request: every row keeps the same width for it, so the names start on one line. */
 const PR_MARK = "-ml-1 inline-flex shrink-0 items-baseline gap-0.5 px-1 font-mono text-xs";
 
-function PullRequestLink({ pr, digits }: { pr: PullRequest; digits: number }) {
+function PullRequestLink({ pr }: { pr: PullRequest }) {
   const look = pullRequestLook(pr);
   const icon = pr.over ? PR_DONE[pr.over] : pr.draft ? GitPullRequestDraft : GitPullRequest;
   const label = [pullRequestName(pr), checksName(pr), turnName(pr)].filter(Boolean).join(". ");
@@ -175,7 +174,7 @@ function PullRequestLink({ pr, digits }: { pr: PullRequest; digits: number }) {
       onDoubleClick={(event) => event.stopPropagation()}
     >
       <Icon node={icon} size={9} stroke={1.1} className="translate-y-[0.5px]" />
-      <span style={{ minWidth: `${digits}ch` }} className="text-left">{pr.number}</span>
+      {pr.number}
     </button>
   );
 }
@@ -322,7 +321,7 @@ function AgentMarks({ ws }: { ws: Workspace }) {
   );
 }
 
-function WorkspaceRow({ ws, digits, mixedDevices, onDrag }: { ws: Workspace; digits: number; mixedDevices: boolean; onDrag?: OnDrag }) {
+function WorkspaceRow({ ws, mixedDevices, onDrag }: { ws: Workspace; mixedDevices: boolean; onDrag?: OnDrag }) {
   const { host, place } = useApp();
   const peer = ws.peer ? host?.peers.find((computer) => computer.id === ws.peer) : undefined;
   const device = ws.peer ? peer?.name : host?.computer;
@@ -342,11 +341,10 @@ function WorkspaceRow({ ws, digits, mixedDevices, onDrag }: { ws: Workspace; dig
       >
         <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
           {ws.pullRequest ? (
-            <PullRequestLink pr={ws.pullRequest} digits={digits} />
+            <PullRequestLink pr={ws.pullRequest} />
           ) : (
             <span data-no-pull-request role="img" aria-label="No pull request" className={cn(PR_MARK, "text-ink-faint opacity-60")}>
               <Icon node={GitPullRequest} size={9} stroke={1.1} className="translate-y-[0.5px]" />
-              {digits > 0 && <span style={{ minWidth: `${digits}ch` }}>&nbsp;</span>}
             </span>
           )}
           <Name ws={ws} className="text-base">
@@ -391,7 +389,6 @@ function GroupAttention({ count }: { count: number }) {
 
 function Repositories({ groups, drop, onDrop }: { groups: ReturnType<typeof repositoryGroups>; drop?: Drop | null; onDrop?: (drop: Drop | null) => void }) {
   const { place } = useApp();
-  const digits = Math.max(0, ...groups.flatMap(({ rows }) => rows.map(({ ws }) => String(ws.pullRequest?.number ?? "").length)));
   return (
     <div className="pb-1">
       {groups.map(({ key, repo, name, rows, mixedDevices }) => {
@@ -413,7 +410,6 @@ function Repositories({ groups, drop, onDrop }: { groups: ReturnType<typeof repo
                   <div data-family={ws.id} data-first={ws.pinned || undefined}>
                     <WorkspaceRow
                       ws={ws}
-                      digits={digits}
                       mixedDevices={mixedDevices}
                       onDrag={!ws.peer && onDrop ? (event) => drag(event, ws, id, onDrop) : undefined}
                     />
