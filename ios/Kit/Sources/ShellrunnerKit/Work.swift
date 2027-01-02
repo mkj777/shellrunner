@@ -7,12 +7,27 @@ public struct Work: Decodable, Equatable, Sendable {
 
     public struct Job: Decodable, Equatable, Sendable, Identifiable {
         public var key, title, state: String
-        public var text, project, computer, link, folder, from: String?
+        public var text, project, computer, link, folder, from, repository: String?
         public var changed: Double?
-        public var looked: Bool?
+        public var unread, due, waits: Bool?
         public var question: Ask?
         public var result: Report?
         public var id: String { key }
+
+        public var status: String {
+            if state == "needs you" { return "Needs answer" }
+            if state == "working" || due == true { return "Running" }
+            if unread == true { return "Ready for look" }
+            if waits == true { return "Checking" }
+            return state.capitalized
+        }
+
+        public func belongs(to person: Companion) -> Bool {
+            if let repo = person.repo, repo.lowercased() == repository?.lowercased() { return true }
+            guard computer == nil else { return false }
+            if person.main || person.project == nil { return from == person.tab }
+            return folder == person.project || repository == person.project
+        }
 
         public struct Ask: Decodable, Equatable, Sendable {
             public var text: String
@@ -33,6 +48,19 @@ public struct Work: Decodable, Equatable, Sendable {
         public var draft: Bool?
         public var labels, blockedBy: [String]?
         public var id: String { url }
+
+        public var label: String {
+            if merged != nil { return "Merged" }
+            switch status {
+            case "question": return "Needs answer"
+            case "look": return "Ready for look"
+            case "fix": return "Needs a fix"
+            case "blocked": return "Review stopped"
+            case "merge": return "Ready to merge"
+            case "merging": return "Auto-merge"
+            default: return draft == true ? "Draft" : status?.capitalized ?? "Open"
+            }
+        }
     }
 }
 

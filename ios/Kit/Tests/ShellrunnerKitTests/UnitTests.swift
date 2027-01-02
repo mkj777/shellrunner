@@ -229,3 +229,26 @@ final class FormerStateDecodingTests: XCTestCase {
         XCTAssertTrue(snapshot.held[0].isPrompt)
     }
 }
+
+final class WorkTests: XCTestCase {
+    func testDelegationIsScopedToTheComputerAndProjectWorkUsesRepositoryIdentity() throws {
+        let data = #"""
+            {"tasks":[
+              {"key":"t1","title":"Startup","state":"done","from":"main","unread":true},
+              {"key":"@b/t1","title":"Other","state":"working","computer":"Studio","from":"main","repository":"Demo/API"},
+              {"key":"t3","title":"Reply","state":"needs you","folder":"/code/api","question":{"text":"Continue?"}}],
+             "pulls":[{"number":1,"title":"Fix","repository":"Demo/API","url":"https://example.org/pull/1","status":"fix"}],
+             "issues":[{"number":2,"title":"Question","repo":"demo/api","url":"https://example.org/issues/2","blockedBy":["#3"]}],
+             "merged":[]}
+            """#
+        let work = try JSONDecoder().decode(Work.self, from: Data(data.utf8))
+        let main = Companion(id: "a", name: "Rio", role: "", scope: "", shape: "dome", color: "#e8c26a", main: true, tab: "main")
+        let project = Companion(id: "b", name: "Finn", role: "", scope: "", shape: "cuboid", color: "#7cb7ff",
+            main: false, project: "/code/api", repo: "demo/api", tab: "other")
+        XCTAssertEqual(work.tasks.filter { $0.belongs(to: main) }.map(\.key), ["t1"])
+        XCTAssertEqual(work.tasks.filter { $0.belongs(to: project) }.map(\.key), ["@b/t1", "t3"])
+        XCTAssertEqual(work.tasks.map(\.status), ["Ready for look", "Running", "Needs answer"])
+        XCTAssertEqual(work.pulls.first?.label, "Needs a fix")
+        XCTAssertEqual(work.issues.first?.blockedBy, ["#3"])
+    }
+}

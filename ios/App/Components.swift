@@ -62,22 +62,7 @@ struct StatusDot: View {
     }
 }
 
-/// A 2-pixel lime bar marks the selected row, never a filled colour.
-struct CursorBar: ViewModifier {
-    var on: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .background(on ? Theme.selected : .clear)
-            .overlay(alignment: .leading) {
-                if on { Rectangle().fill(Theme.brand).frame(width: 2).padding(.vertical, 6) }
-            }
-    }
-}
-
 extension View {
-    func cursorBar(_ on: Bool) -> some View { modifier(CursorBar(on: on)) }
-
     /// A list row that spans the whole width with a line below it.
     func rowStyle() -> some View {
         listRowInsets(EdgeInsets())

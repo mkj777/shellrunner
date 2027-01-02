@@ -43,7 +43,7 @@ chat("Nora", "verve-web", "clover", "#f29379", "How is sign-in looking?",
      "The form fits on a small phone now. I also checked it with larger text.")
 (state / "tasks.json").write_text(json.dumps({"list": [
     {"id": "t1", "title": "Quiet limit refresh", "project": "kestrel", "folder": str(root / "kestrel"),
-     "state": "done", "changed": time.time() - 180,
+     "state": "done", "from": "kora", "unread": True, "changed": time.time() - 180,
      "result": {"summary": "Kept the last reading visible after a failed refresh.", "verified": "Both tests passed."}},
     {"id": "t2", "title": "Simplify the sign-in form", "project": "verve-web", "folder": str(root / "verve-web"),
      "state": "done", "changed": time.time() - 60,

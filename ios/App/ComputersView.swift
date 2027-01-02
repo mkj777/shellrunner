@@ -11,6 +11,7 @@ struct ComputersView: View {
     @Binding var path: [ChatRoute]
     @Binding var chosen: String?
     @Environment(Phone.self) private var phone
+    @Environment(\.dynamicTypeSize) private var size
     @State private var closing: Closing?
     @State private var problem: String?
     let work: Bool
@@ -19,6 +20,16 @@ struct ComputersView: View {
 
     private var shown: [Computer] {
         phone.computers.filter { chosen == nil || $0.id == chosen }
+    }
+
+    private var mainSessions: [Project] {
+        shown.filter(\.online).flatMap { host in
+            (host.snapshot?.workspaces ?? []).compactMap { workspace -> Project? in
+                guard workspace.tabIds.count == 1, let id = workspace.tabIds.first,
+                    host.snapshot?.companion(for: id)?.main == true else { return nil }
+                return Project(host: host, workspace: workspace)
+            }
+        }
     }
 
     private struct Project: Identifiable {
@@ -73,7 +84,17 @@ struct ComputersView: View {
             ForEach(rows) { entry in
                 project(entry.host, entry.workspace).rowStyle()
             }
-            if !work { actions.rowStyle() }
+            if !work {
+                actions.rowStyle()
+                ForEach(mainSessions) { session in
+                    HStack {
+                        Text("Main session on \(session.host.name)").font(.footnote).foregroundStyle(Theme.muted)
+                        Spacer()
+                        menu(session.host, session.workspace)
+                    }
+                    .padding(.leading, 16).rowStyle()
+                }
+            }
         }
         .listStyle(.plain)
         .environment(\.defaultMinListRowHeight, 1)
@@ -106,23 +127,13 @@ struct ComputersView: View {
 
     private var computers: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
+            let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+            layout {
                 Text(work ? "Filter" : "Recent").font(.subheadline.bold()).foregroundStyle(Theme.muted)
-                Spacer()
-                Menu {
-                    Button("All computers") { chosen = nil }
-                    ForEach(phone.computers) { host in
-                        Button(host.name) { chosen = host.id }.disabled(!host.online)
-                    }
-                } label: {
-                    HStack {
-                        Text(chosen == nil ? "All computers" : shown.first?.name ?? "Computer")
-                        Image(systemName: "chevron.down")
-                    }.frame(minHeight: 44)
-                }
-                .buttonStyle(.borderless)
-                .accessibilityIdentifier("computers")
+                if !size.isAccessibilitySize { Spacer() }
+                if phone.computers.count > 1 { computerMenu }
             }
+
             Text("\(phone.computers.filter(\.online).count) of \(phone.computers.count) online")
                 .font(.caption).foregroundStyle(Theme.muted)
             ForEach(phone.computers.filter { !$0.online }) { host in
@@ -130,6 +141,22 @@ struct ComputersView: View {
                     .font(.footnote).foregroundStyle(Theme.muted).padding(.top, 8)
             }
         }.padding(.horizontal).padding(.vertical, 10)
+    }
+
+    private var computerMenu: some View {
+        Menu {
+            Button("All computers") { chosen = nil }
+            ForEach(phone.computers) { host in
+                Button(host.name) { chosen = host.id }.disabled(!host.online)
+            }
+        } label: {
+            HStack {
+                Text(chosen == nil ? "All computers" : shown.first?.name ?? "Computer")
+                Image(systemName: "chevron.down").font(.system(size: 16))
+            }.frame(minHeight: 44)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityIdentifier("computers")
     }
 
     private var actions: some View {
@@ -184,7 +211,7 @@ struct ComputersView: View {
                             ProviderIcon(provider: agent).frame(width: 38)
                         } else {
                             Image(systemName: workspace.task == true ? "checklist" : "terminal")
-                                .foregroundStyle(Theme.muted).frame(width: 38)
+                                .font(.system(size: 20)).foregroundStyle(Theme.muted).frame(width: 38)
                         }
                         VStack(alignment: .leading, spacing: 4) {
                             Text(workspace.name).font(.headline)

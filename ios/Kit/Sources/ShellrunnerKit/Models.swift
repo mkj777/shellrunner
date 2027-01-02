@@ -3,7 +3,7 @@ import Foundation
 public struct Companion: Decodable, Equatable, Sendable, Identifiable {
     public var id, name, role, scope, shape, color: String
     public var main: Bool
-    public var project, tab: String?
+    public var project, repo, tab: String?
 
     public var title: String {
         if main { return "Main companion" }

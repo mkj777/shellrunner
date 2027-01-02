@@ -22,10 +22,10 @@ struct RootView: View {
         if phone.isJoined {
             NavigationStack(path: $path) {
                 home
-                .toolbar(.hidden, for: .navigationBar)
-                .navigationDestination(for: ChatRoute.self) { route in
-                    conversation(route)
-                }
+                    .toolbar(.hidden, for: .navigationBar)
+                    .navigationDestination(for: ChatRoute.self) { route in
+                        conversation(route)
+                    }
             }
             .onChange(of: opened.chat, initial: true) {
                 guard let chat = opened.chat else { return }

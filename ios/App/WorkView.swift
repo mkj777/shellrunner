@@ -36,6 +36,8 @@ struct WorkView: View {
                             Label(computer.name, systemImage: "desktopcomputer").frame(minHeight: 44)
                         }.disabled(hosts.count < 2)
                     }.padding(.horizontal)
+                }
+                if person == nil || person?.repo != nil {
                     HStack(spacing: 0) {
                         ForEach(Page.allCases, id: \.self) { item in
                             Button { page = item } label: {
@@ -61,7 +63,13 @@ struct WorkView: View {
             .id(id)
             .task(id: id) {
                 problem = nil
-                since = UserDefaults.standard.object(forKey: key) as? Double
+                let defaults = UserDefaults.standard
+                let last = defaults.double(forKey: key)
+                let now = Date().timeIntervalSince1970
+                if person == nil && (last == 0 || now - last > 1800) {
+                    defaults.set(last == 0 ? now : last, forKey: key + ".left")
+                }
+                since = defaults.object(forKey: key + ".left") as? Double
                 do { try await phone.watchWork(id) }
                 catch { if !Task.isCancelled { problem = error.localizedDescription } }
             }
@@ -85,27 +93,29 @@ struct WorkView: View {
     private func content(_ work: Work, host: Computer) -> some View {
         let jobs = work.tasks.filter { task in
             guard let person else { return true }
-            if person.main { return task.from == person.tab && task.computer == nil }
-            guard let folder = person.project else { return task.from == person.tab && task.computer == nil }
-            return task.folder == folder && task.computer == nil
+            return task.belongs(to: person)
+        }.sorted { ($0.changed ?? 0) > ($1.changed ?? 0) }
+        let items = (page == .issues ? work.issues : work.pulls + work.merged).filter { item in
+            guard let repo = person?.repo else { return true }
+            return (item.repo ?? item.repository)?.lowercased() == repo.lowercased()
         }
-        let items = page == .issues ? work.issues : work.pulls + work.merged
         return LazyVStack(alignment: .leading, spacing: 0) {
             if page == .tasks {
-                let latest = jobs.filter { ($0.changed ?? 0) > (since ?? .infinity) }
+                let latest = jobs.filter { ($0.changed ?? 0) > (since ?? .infinity) && $0.status != "Running" }
+                let keys = Set(latest.map(\.key))
                 if !latest.isEmpty {
                     SectionLabel("Since last visit")
                     ForEach(latest) { taskRow($0, host.name) }
                     if latest.count < jobs.count { SectionLabel("Earlier") }
                 }
-                ForEach(jobs.filter { ($0.changed ?? 0) <= (since ?? .infinity) }) { taskRow($0, host.name) }
+                ForEach(jobs.filter { !keys.contains($0.key) }) { taskRow($0, host.name) }
                 if jobs.isEmpty { empty("No tasks yet") }
             } else {
                 if let error = work.error { Notice(text: error) }
                 ForEach(items) { item in
                     Button { pull = item } label: {
                         row(item.title, [item.repo ?? item.repository ?? "", "#\(item.number)"],
-                            item.merged != nil ? "Merged" : item.draft == true ? "Draft" : item.status?.capitalized ?? "Open")
+                            item.label)
                     }.buttonStyle(.plain)
                     Hairline()
                 }
@@ -121,7 +131,7 @@ struct WorkView: View {
     private func taskRow(_ job: Work.Job, _ name: String) -> some View {
         VStack(spacing: 0) {
             Button { self.job = job } label: {
-                row(job.title, [job.project ?? "", job.computer ?? name], job.state.capitalized)
+                row(job.title, [job.project ?? "", job.computer ?? name], job.status)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("job-\(job.key)")
@@ -205,8 +215,8 @@ private struct WorkDetail: View {
             Text(report.summary)
             if let decided = report.decided, !decided.isEmpty { Text(decided) }
             if let verified = report.verified, !verified.isEmpty { Text(verified).foregroundStyle(Theme.muted) }
-            if job.looked == false {
-                Button("Mark as read") { perform { try await phone.markRead(host, task: job) } }
+            if job.unread == true {
+                Button("Mark done") { perform { try await phone.markRead(host, task: job) } }
                     .buttonStyle(.shell(.secondary)).disabled(sending)
             }
         }
@@ -216,7 +226,7 @@ private struct WorkDetail: View {
                 Button(option) { reply = option }.buttonStyle(.shell(.secondary))
             }
         }
-        if job.question != nil || job.link != nil || job.state == "running" {
+        if job.question != nil || job.link != nil || job.state == "working" {
             ShellField(placeholder: job.question == nil ? "Requested changes" : "Your answer", text: $reply)
             Button(job.question == nil ? "Ask for changes" : "Send answer") {
                 perform { try await phone.reply(host, task: job, text: reply) }
