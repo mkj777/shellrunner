@@ -99,6 +99,7 @@ impl Core {
         }
         let kind = bus::kind_of(&account);
         let wanted = checked(kind, p)?;
+        self.may_run(&account, &wanted)?;
         let folder = match word(p, "folder") {
             Some(f) if std::path::Path::new(f).is_dir() => f.to_string(),
             Some(f) => return Err(format!("There is no folder {f:?}")),
@@ -129,6 +130,18 @@ impl Core {
         self.save();
         let id = self.companions.of_tab(&tab).map(|c| c.id.clone());
         Ok(json!({"tab": tab, "workspace": made["workspace"], "companion": id}))
+    }
+
+    /// Claude Code takes full access only after the user accepted it in Claude Code itself.
+    fn may_run(&self, account: &str, wanted: &Runs) -> Result<(), String> {
+        let full = wanted.mode.as_deref() == Some("full") && bus::kind_of(account) == "claude";
+        if !full || runs::takes_full(self.config_dir(account).as_deref()) {
+            return Ok(());
+        }
+        Err(format!(
+            "Claude Code wants you to accept full access yourself once. Run this in a terminal of {} and choose yes there: claude --permission-mode bypassPermissions",
+            self.settings.name_of(account)
+        ))
     }
 
     /// Types the line that begins a session without a task, as the user would.
@@ -227,6 +240,7 @@ impl Core {
         if let Some(to) = word(p, "account").filter(|a| *a != now_on) {
             let to_kind = bus::kind_of(to).to_string();
             let wanted = checked(&to_kind, p)?;
+            self.may_run(to, &wanted)?;
             let name = self.settings.name_of(to);
             let told = self.switch_chat(&tab, &name)?;
             if let Some(mut pane) = self.bus.pane(&tab).filter(|_| wanted != Runs::default()) {
@@ -236,6 +250,9 @@ impl Core {
             return Ok(json!({"note": told}));
         }
         let wanted = checked(&kind, p)?;
+        let agent = self.layout.tabs[&tab].agent.as_ref();
+        let on = account_of_kind(Some(&kind), agent.and_then(|a| a.config_dir.as_deref()));
+        self.may_run(&on, &wanted)?;
         let mut pane = self.bus.pane(&tab).unwrap_or_default();
         pane.pane = tab.clone();
         let before = pane.mode.clone();
@@ -270,7 +287,7 @@ impl Core {
             self.restarts.insert(tab);
         } else if let Some(to) = wanted.mode {
             let cycles = to != "full" || before.is_some_and(|m| m.id == "full");
-            if cycles {
+            if cycles && !self.restarts.contains(&tab) {
                 let now = bus::now();
                 let wish = ModeWish {
                     to,
@@ -304,7 +321,10 @@ impl Core {
             } else if now > wish.until {
                 self.mode_wishes.remove(&tab);
                 self.forget_mode(&tab, shown);
-            } else if now - wish.pressed >= PRESS_EVERY && term.screen.input_empty().is_some() {
+            } else if now - wish.pressed >= PRESS_EVERY
+                && term.screen.input_empty().is_some()
+                && crate::chat::question(&term.screen.rows_text()).is_none()
+            {
                 wish.pressed = now;
                 term.write("\x1b[Z");
             }

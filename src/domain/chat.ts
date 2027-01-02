@@ -133,6 +133,8 @@ export type Part = { kind: "text"; text: string } | { kind: "trace"; steps: Chat
 export type Turn =
   | { kind: "day"; key: string; at: number }
   | { kind: "user"; key: string; text: string; at: number | null }
+  /** What shellrunner told the agent, such as that it goes on on another account. */
+  | { kind: "told"; key: string; text: string; rest: string }
   | { kind: "agent"; key: string; parts: Part[]; at: number | null };
 
 const time = (at?: string): number | null => {
@@ -154,7 +156,9 @@ export function turnsOf(items: ChatItem[]): Turn[] {
       turns.push({ kind: "day", key: `day-${i}`, at });
     }
     if (item.role === "user") {
-      turns.push({ kind: "user", key: `${i}`, text: item.text, at });
+      const told = item.text.match(/^\[shellrunner\] ([\s\S]*?[.!?])(?:\s+([\s\S]*))?$/);
+      if (told) turns.push({ kind: "told", key: `${i}`, text: told[1], rest: told[2] ?? "" });
+      else turns.push({ kind: "user", key: `${i}`, text: item.text, at });
       return;
     }
     let turn = turns.at(-1);

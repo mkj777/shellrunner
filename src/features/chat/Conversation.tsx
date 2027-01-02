@@ -92,6 +92,24 @@ const TurnView = memo(({ turn, who, folder }: { turn: Turn; who: Companion; fold
           <UserText text={turn.text} />
         </div>
       );
+    case "told":
+      return (
+        <details className="trace told">
+          <summary>
+            <span className="truncate">shellrunner: {turn.text}</span>
+            {turn.rest && (
+              <span className="chev">
+                <Icon node={ChevronRight} size={12} />
+              </span>
+            )}
+          </summary>
+          {turn.rest && (
+            <div className="trace-body">
+              <span>{turn.rest}</span>
+            </div>
+          )}
+        </details>
+      );
     case "agent":
       return (
         <div className="msg-bot">

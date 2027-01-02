@@ -57,6 +57,29 @@ fn mode_options(kind: &str, mode: &str) -> Vec<&'static str> {
     }
 }
 
+/// Whether the user told Claude Code before that it may run without asking. Until then it asks at each
+/// such start, and a no ends the session.
+pub fn takes_full(config_dir: Option<&str>) -> bool {
+    let Some(home) = crate::paths::home() else {
+        return false;
+    };
+    match config_dir {
+        Some(dir) => accepted(Path::new(dir), &Path::new(dir).join(".claude.json")),
+        None => accepted(&home.join(".claude"), &home.join(".claude.json")),
+    }
+}
+
+fn accepted(config_dir: &Path, state: &Path) -> bool {
+    let says = |file: &Path, key: &str| {
+        let text = std::fs::read_to_string(file).unwrap_or_default();
+        serde_json::from_str::<Value>(&text).is_ok_and(|v| v[key] == true)
+    };
+    says(
+        &config_dir.join("settings.json"),
+        "skipDangerousModePermissionPrompt",
+    ) || says(state, "bypassPermissionsModeAccepted")
+}
+
 /// The options that start a session with a permission mode.
 pub fn mode_flags(kind: &str, mode: Option<&Mode>) -> Vec<String> {
     let mode = mode.filter(|m| m.kind == kind);
@@ -162,6 +185,22 @@ mod tests {
 
     fn lines(all: &[Value]) -> String {
         all.iter().map(|v| format!("{v}\n")).collect()
+    }
+
+    #[test]
+    fn full_access_counts_only_once_claude_was_told() {
+        let dir = std::env::temp_dir().join(format!("sr-full-{}", crate::bus::unique()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (settings, state) = (dir.join("settings.json"), dir.join(".claude.json"));
+        assert!(!accepted(&dir, &state));
+        std::fs::write(&settings, r#"{"skipDangerousModePermissionPrompt":false}"#).unwrap();
+        assert!(!accepted(&dir, &state));
+        std::fs::write(&state, r#"{"bypassPermissionsModeAccepted":true}"#).unwrap();
+        assert!(accepted(&dir, &state));
+        std::fs::remove_file(&state).unwrap();
+        std::fs::write(&settings, r#"{"skipDangerousModePermissionPrompt":true}"#).unwrap();
+        assert!(accepted(&dir, &state));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

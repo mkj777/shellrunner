@@ -288,10 +288,11 @@ export function onLive({ tab, texts }: { tab: string; texts: string[] }) {
 }
 
 /** A message the agent could not take goes back to where it was written. */
-export function onUnsent({ tab, text }: { tab: string; text: string }) {
+export function onUnsent({ tab, text, ended }: { tab: string; text: string; ended?: boolean }) {
   const c = companions().find((c) => c.tab === tab);
   if (!c) return;
   chats.sent[tab] = [];
+  if (ended && !c.project && !c.main) return showError(`The chat with ${c.name} ended before it took this message: ${text}`);
   setDraft(c.id, [text, chats.drafts[c.id]].filter(Boolean).join("\n\n"));
   showError(`${c.name} could not take your message. It is back in the chat.`);
 }

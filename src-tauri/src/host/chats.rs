@@ -156,7 +156,8 @@ impl Core {
             return;
         };
         let text: Vec<String> = queue.into_iter().map(|m| m.text).collect();
-        let data = json!({"tab": tab, "text": text.join("\n\n")});
+        let ended = !self.layout.tabs.contains_key(tab);
+        let data = json!({"tab": tab, "text": text.join("\n\n"), "ended": ended});
         for c in self.clients.values().filter(|c| !c.remote && c.greeted) {
             let _ = c
                 .out

@@ -26,6 +26,12 @@ test("a task that was handed out stands where it was handed out", () => {
   assert.deepEqual(turn.parts.map((p) => p.title ?? p.kind), ["text", "Menu", "text"]);
 });
 
+test("what shellrunner told the agent is not shown as a message of the user", () => {
+  const [moved, asked] = turnsOf([said("user", "[shellrunner] This session continues on Work: the limit was reached. Pick up the task."), said("user", "And [shellrunner] as a word?")]);
+  assert.deepEqual([moved.kind, moved.text, moved.rest], ["told", "This session continues on Work: the limit was reached.", "Pick up the task."]);
+  assert.equal(asked.kind, "user");
+});
+
 test("one line says what the folded calls did and counts a file once", () => {
   assert.equal(traceLine([tool("read", "a"), tool("read", "a"), tool("read", "b"), tool("run", "x")]), "Read 2 files, ran 1 command");
   assert.equal(stepLine(tool("read", "C:\\code\\app\\src\\a.ts"), "C:/code/app"), "read src/a.ts");

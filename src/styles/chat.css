@@ -849,6 +849,7 @@ svg{flex:none;display:block}
 .cv .md-table table { border-collapse: collapse; font-size: 13px; }
 .cv .md-table :is(th, td) { padding: 5px 12px 5px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 .cv .md-table th { color: var(--ink-muted); font-size: 12px; font-weight: 500; }
+.cv .trace.told summary { max-width: 100%; }
 .cv .trace .chev { display: inline-flex; transition: transform 0.12s ease; }
 .cv .trace-body span { overflow-wrap: anywhere; }
 }
