@@ -4,11 +4,34 @@ use std::path::Path;
 
 const TAIL: u64 = 2_000_000;
 
-#[derive(Serialize, Debug, PartialEq, Clone)]
+/// How many lines of a change a chat shows.
+const DIFF_MOST: usize = 60;
+
+#[derive(Serialize, Debug, PartialEq, Clone, Default)]
 pub struct Item {
     pub role: &'static str,
     pub text: String,
     pub detail: Option<String>,
+    /// When it was written, as the session file says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
+    /// What a tool call does: `read`, `edit`, `run`, `search`, `web` or `other`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub does: Option<&'static str>,
+    /// The file, command or address a tool call is about.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diff: Option<Diff>,
+}
+
+#[derive(Serialize, Debug, PartialEq, Clone, Default)]
+pub struct Diff {
+    pub file: String,
+    pub added: usize,
+    pub removed: usize,
+    /// The first lines, each with `+`, `-` or a blank in front.
+    pub lines: Vec<String>,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -29,8 +52,106 @@ fn item(role: &'static str, text: &str) -> Option<Item> {
     (!text.is_empty()).then(|| Item {
         role,
         text: text.to_string(),
-        detail: None,
+        ..Default::default()
     })
+}
+
+/// What kind of work a tool of Claude Code, Codex or Antigravity does.
+fn does(name: &str) -> &'static str {
+    let name = name.to_ascii_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
+    if has(&["edit", "write_to", "replace", "apply_patch"]) || name == "write" {
+        "edit"
+    } else if has(&["web", "fetch", "url", "browser"]) {
+        "web"
+    } else if has(&["grep", "glob", "search", "find", "list_dir"]) || name == "ls" {
+        "search"
+    } else if has(&["bash", "powershell", "shell", "exec", "run_command"]) {
+        "run"
+    } else if has(&["read", "view"]) {
+        "read"
+    } else {
+        "other"
+    }
+}
+
+impl Diff {
+    fn add(&mut self, sign: char, text: &str) {
+        for line in text.lines() {
+            match sign {
+                '+' => self.added += 1,
+                '-' => self.removed += 1,
+                _ => {}
+            }
+            if self.lines.len() < DIFF_MOST {
+                self.lines.push(format!("{sign}{line}"));
+            }
+        }
+    }
+
+    /// Adds the change from `old` to `new`; lines both begin or end with are its surroundings.
+    fn change(&mut self, old: &str, new: &str) {
+        let (a, b): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
+        let same = |x: &(&&str, &&str)| x.0 == x.1;
+        let head = a.iter().zip(&b).take_while(same).count();
+        let tail = a[head..]
+            .iter()
+            .rev()
+            .zip(b[head..].iter().rev())
+            .take_while(same)
+            .count();
+        let put = |diff: &mut Diff, sign, lines: &[&str]| diff.add(sign, &lines.join("\n"));
+        put(self, ' ', &a[..head]);
+        put(self, '-', &a[head..a.len() - tail]);
+        put(self, '+', &b[head..b.len() - tail]);
+        put(self, ' ', &a[a.len() - tail..]);
+    }
+
+    /// The change a tool call makes, where its input names it.
+    fn of(input: &Value) -> Option<Diff> {
+        let any = |keys: &[&str]| keys.iter().find_map(|k| input[*k].as_str());
+        let patch = any(&["patch", "input", "cmd"]).filter(|p| p.starts_with("*** Begin Patch"));
+        if let Some(patch) = patch {
+            return Diff::of_patch(patch);
+        }
+        let mut diff = Diff {
+            file: any(&["file_path", "TargetFile"])?.to_string(),
+            ..Default::default()
+        };
+        if let Some(edits) = input["edits"].as_array() {
+            for e in edits {
+                let text = |k: &str| e[k].as_str().unwrap_or("");
+                diff.change(text("old_string"), text("new_string"));
+            }
+        } else if let Some(new) = any(&["new_string", "ReplacementContent"]) {
+            diff.change(any(&["old_string", "TargetContent"]).unwrap_or(""), new);
+        } else {
+            diff.add('+', any(&["content", "CodeContent"])?);
+        }
+        (diff.added + diff.removed > 0).then_some(diff)
+    }
+
+    fn of_patch(patch: &str) -> Option<Diff> {
+        let mut diff = Diff::default();
+        let mut files = 0;
+        for line in patch.lines() {
+            let file = ["*** Update File: ", "*** Add File: ", "*** Delete File: "]
+                .iter()
+                .find_map(|k| line.strip_prefix(k));
+            if let Some(file) = file {
+                files += 1;
+                if files == 1 {
+                    diff.file = file.trim().into();
+                }
+            } else if let Some(sign) = line.chars().next().filter(|c| "+- ".contains(*c)) {
+                diff.add(sign, &line[1..]);
+            }
+        }
+        if files > 1 {
+            diff.file = format!("{} and {} more", diff.file, files - 1);
+        }
+        (files > 0).then_some(diff)
+    }
 }
 
 fn tool(name: &str, input: &Value) -> Item {
@@ -54,10 +175,32 @@ fn tool(name: &str, input: &Value) -> Item {
     .next()
     .unwrap_or("");
     let short: String = summary.chars().take(120).collect();
+    let target = [
+        "file_path",
+        "TargetFile",
+        "AbsolutePath",
+        "path",
+        "Path",
+        "command",
+        "cmd",
+        "CommandLine",
+        "pattern",
+        "query",
+        "url",
+    ]
+    .iter()
+    .find_map(|k| input[*k].as_str())
+    .and_then(|t| t.lines().next())
+    .map(|t| t.chars().take(160).collect::<String>())
+    .filter(|t| !t.trim().is_empty());
     Item {
         role: "tool",
         text: format!("{name} {short}").trim().to_string(),
         detail: Some(serde_json::to_string_pretty(input).unwrap_or_default()),
+        does: Some(does(name)),
+        target,
+        diff: Diff::of(input),
+        ..Default::default()
     }
 }
 
@@ -170,12 +313,17 @@ pub fn parse(lines: &str) -> Vec<Item> {
         let Ok(e) = serde_json::from_str::<Value>(line.trim_start_matches('\u{feff}')) else {
             continue;
         };
+        let before = out.len();
         if e.get("payload").is_some() {
             codex_line(&e, &mut out);
         } else if e.get("step_index").is_some() {
             antigravity_line(&e, &mut out);
         } else {
             claude_line(&e, &mut out);
+        }
+        let at = e["timestamp"].as_str().or_else(|| e["created_at"].as_str());
+        for item in &mut out[before..] {
+            item.at = at.map(str::to_owned);
         }
     }
     out
@@ -342,6 +490,27 @@ mod tests {
                 ("agent", "Done.")
             ]
         );
+    }
+
+    #[test]
+    fn a_tool_call_says_what_it_does_and_what_it_changes() {
+        let items = parse(
+            &[
+                r#"{"type":"assistant","timestamp":"2027-01-02T08:26:00Z","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"src/a.ts","old_string":"one\ntwo\nend","new_string":"one\n2\nzwei\nend"}}]}}"#,
+                r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"src/b.ts"}}]}}"#,
+                r#"{"type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch","input":"*** Begin Patch\n*** Update File: x.rs\n@@\n-old\n+new\n*** Add File: y.rs\n+more\n*** End Patch"}}"#,
+            ]
+            .join("\n"),
+        );
+        assert_eq!(items[0].at.as_deref(), Some("2027-01-02T08:26:00Z"));
+        let diff = items[0].diff.as_ref().unwrap();
+        assert_eq!((diff.added, diff.removed), (2, 1));
+        assert_eq!(diff.lines, [" one", "-two", "+2", "+zwei", " end"]);
+        assert_eq!((items[1].does, &items[1].diff), (Some("read"), &None));
+        assert_eq!(items[1].target.as_deref(), Some("src/b.ts"));
+        let patch = items[2].diff.as_ref().unwrap();
+        assert_eq!(patch.file, "x.rs and 1 more");
+        assert_eq!((patch.added, patch.removed), (2, 1));
     }
 
     #[test]

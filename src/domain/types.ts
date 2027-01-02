@@ -289,7 +289,7 @@ export interface State {
   /** The agent CLIs installed on this computer. */
   clis?: Cli[];
   remote: { enabled: boolean; address: string | null; error: string | null };
-  settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; leanMcp: boolean; sharedMcp: string[]; mainAccount: string; cpuLimit: number | null; cpuAll: number; checkWatch: boolean; startIssues: number };
+  settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; leanMcp: boolean; sharedMcp: string[]; mainAccount: string; cpuLimit: number | null; cpuAll: number; checkWatch: boolean; startIssues: number; chatView: boolean };
   /** The issues with the label `start`; none while they do not start by themselves or before GitHub answered. */
   queue?: Queue | null;
   calls?: HeldCall[];

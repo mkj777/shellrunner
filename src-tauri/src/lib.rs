@@ -11,6 +11,7 @@ mod cli;
 mod clis;
 mod codex;
 mod codex_config;
+mod companions;
 mod cpu;
 mod ending;
 #[cfg(windows)]

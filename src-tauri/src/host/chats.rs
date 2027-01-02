@@ -11,15 +11,25 @@ impl Core {
         agent.transcript.as_ref().map(PathBuf::from)
     }
 
-    /// The conversation of an agent, or the text of a plain shell.
+    fn sleeping(&self, tab: &str) -> Option<PathBuf> {
+        self.asleep.contains(tab).then(|| self.transcript(tab))?
+    }
+
+    /// The conversation of an agent, or the text of a plain shell. An agent that sleeps is read
+    /// from its session file and goes on sleeping.
     pub(super) fn chat(&self, tab: &str) -> Option<Value> {
-        let term = self.terms.get(tab)?;
+        let Some(term) = self.terms.get(tab) else {
+            let items = crate::chat::read(&self.sleeping(tab)?);
+            return Some(
+                json!({"tab": tab, "items": items, "question": null, "busy": false, "asleep": true}),
+            );
+        };
         let items = match self.transcript(tab) {
             Some(path) => crate::chat::read(&path),
             None => vec![crate::chat::Item {
                 role: "output",
                 text: term.screen.text(500),
-                detail: None,
+                ..Default::default()
             }],
         };
         Some(json!({
@@ -32,12 +42,12 @@ impl Core {
 
     /// Changes whenever `chat` would answer differently, without reading the transcript.
     pub(super) fn chat_stamp(&self, tab: &str) -> Option<String> {
-        let term = self.terms.get(tab)?;
+        let size = |path: PathBuf| std::fs::metadata(path).map_or(0, |m| m.len());
+        let Some(term) = self.terms.get(tab) else {
+            return Some(format!("asleep {}", size(self.sleeping(tab)?)));
+        };
         let content = match self.transcript(tab) {
-            Some(path) => std::fs::metadata(path)
-                .map(|m| m.len())
-                .unwrap_or(0)
-                .to_string(),
+            Some(path) => size(path).to_string(),
             None => term.screen.text(500),
         };
         let question = json!(crate::chat::question(&term.screen.screen_text()));

@@ -500,6 +500,7 @@ impl Core {
                 "leanMcp": self.settings.lean_mcp,
                 "checkWatch": self.settings.check_watch,
                 "startIssues": self.settings.start_issues,
+                "chatView": self.settings.chat_view,
                 "sharedMcp": self.settings.shared_mcp,
                 "mainAccount": self.settings.main_account,
                 "cpuLimit": self.cpu_limit(),
@@ -734,7 +735,8 @@ impl Core {
         if matches!(
             method,
             "focus" | "term.attach" | "term.input" | "term.send" | "chat.get"
-        ) {
+        ) && !(method == "chat.get" && flag(p, "quiet"))
+        {
             if let Some(tab) = p["tab"].as_str() {
                 self.wake_sleeper(tab);
             }
@@ -1113,6 +1115,9 @@ impl Core {
                 }
                 if let Some(most) = p["startIssues"].as_u64() {
                     self.settings.start_issues = most.min(super::queue::MOST) as usize;
+                }
+                if let Some(on) = p["chatView"].as_bool() {
+                    self.settings.chat_view = on;
                 }
                 let before = self.cpu_limit();
                 if let Some(on) = p["cpuLimit"].as_bool() {
