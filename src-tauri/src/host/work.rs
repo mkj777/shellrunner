@@ -458,7 +458,7 @@ impl Core {
     }
 
     fn report_read(&mut self, task: &str) -> Result<String, String> {
-        self.task_mut(task).ok_or("This task is gone.")?.looked = true;
+        self.task_mut(task).ok_or("This task is gone.")?.unread = false;
         self.save_tasks();
         Ok("Done".into())
     }

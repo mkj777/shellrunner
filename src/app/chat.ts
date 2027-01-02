@@ -1,6 +1,7 @@
 import { docked, sameFolder, type Chat, type Companion, type Sent } from "../domain/chat";
 import type { ModelGuide, ModelInfo } from "../domain/models";
 import type { Recent } from "../domain/types";
+import { withTopic } from "../domain/work";
 import { call } from "../infra/host";
 import { focus, reveal } from "./commands";
 import { app, changed, changedSoon, showError } from "./store";
@@ -18,14 +19,16 @@ interface Saved {
   project: string;
   /** What is written and not sent, by companion. */
   drafts: Record<string, string>;
+  /** What the next message of a companion's chat is about. */
+  topics: Record<string, string>;
 }
 
 function load(): Saved {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "null");
-    return { dock: saved?.dock ?? null, shown: saved?.shown ?? "", project: saved?.project ?? "", drafts: saved?.drafts ?? {} };
+    return { dock: saved?.dock ?? null, shown: saved?.shown ?? "", project: saved?.project ?? "", drafts: saved?.drafts ?? {}, topics: saved?.topics ?? {} };
   } catch {
-    return { dock: null, shown: "", project: "", drafts: {} };
+    return { dock: null, shown: "", project: "", drafts: {}, topics: {} };
   }
 }
 
@@ -47,7 +50,7 @@ export const chats = {
   note: null as { tab: string; text: string } | null,
 };
 
-const keep = () => localStorage.setItem(KEY, JSON.stringify({ dock: chats.dock, shown: chats.shown, project: chats.project, drafts: chats.drafts }));
+const keep = () => localStorage.setItem(KEY, JSON.stringify({ dock: chats.dock, shown: chats.shown, project: chats.project, drafts: chats.drafts, topics: chats.topics }));
 
 export const companions = (): Companion[] => app.host?.companions ?? [];
 export const companion = (id: string) => companions().find((c) => c.id === id);
@@ -100,11 +103,12 @@ export function editIdentity(id: string) {
 }
 
 /** Shows the terminal of a chat. The chat and its draft stay as they are. */
-export function openTerminal(c: Companion) {
-  if (!c.tab) return;
+export const openTerminal = (c: Companion) => c.tab && showTerminal(c.tab);
+
+export function showTerminal(tab: string) {
   app.terminals = true;
   watchChat(null);
-  reveal({ tab: c.tab });
+  reveal({ tab });
 }
 
 export function backToChats() {
@@ -187,6 +191,18 @@ export function setDraft(id: string, text: string) {
   changed();
 }
 
+/** Sets what the next message in a chat is about, and goes there. */
+export function talkAbout(c: Companion, topic: string) {
+  chats.topics[c.id] = topic;
+  showChat(c);
+}
+
+export function dropTopic(id: string) {
+  delete chats.topics[id];
+  keep();
+  changed();
+}
+
 let watched = "";
 /** Follows the conversation of a terminal. Reading it wakes no sleeping agent. */
 export async function watchChat(tab: string | null) {
@@ -236,9 +252,12 @@ function forgetSent(tab: string, text: string) {
 
 /** Sends what is written; it stays there if that fails. A chat whose session ended gets a new one. */
 export async function sendDraft(c: Companion) {
-  const text = (chats.drafts[c.id] ?? "").trim();
-  if (!text) return;
+  const draft = (chats.drafts[c.id] ?? "").trim();
+  if (!draft) return;
+  const topic = chats.topics[c.id];
+  const text = topic ? withTopic(topic, draft) : draft;
   setDraft(c.id, "");
+  if (topic) dropTopic(c.id);
   try {
     if (!c.tab) return await begin({ folder: c.project ?? undefined, text });
     await call("chat.send", { tab: c.tab, text });
@@ -246,7 +265,8 @@ export async function sendDraft(c: Companion) {
     setTimeout(() => forgetSent(c.tab!, text), SHOWN_AS_SENT);
     changed();
   } catch (e) {
-    setDraft(c.id, [text, chats.drafts[c.id]].filter(Boolean).join("\n\n"));
+    if (topic) chats.topics[c.id] = topic;
+    setDraft(c.id, [draft, chats.drafts[c.id]].filter(Boolean).join("\n\n"));
     showError(String(e));
   }
 }

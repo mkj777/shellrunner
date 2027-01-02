@@ -1,10 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
-import { Coffee, Plus, Settings } from "lucide";
+import { Clock, Coffee, Plus, Settings } from "lucide";
 import { useEffect, useState } from "react";
 import { chats, dock, quickStart, showChat, shownChat } from "../../app/chat";
 import { openSettings, request } from "../../app/commands";
 import { useApp } from "../../app/store";
+import { setWork, work } from "../../app/work";
 import { projectsOf, sameFolder, type Project } from "../../domain/chat";
+import { belongs, isOver, waitsForUser } from "../../domain/work";
 import { isMac } from "../../infra/platform";
 import { cn } from "../../ui/cn";
 import { Icon } from "../../ui/Icon";
@@ -12,13 +14,16 @@ import { Figure } from "./Figure";
 
 function ProjectTile({ project, active }: { project: Project; active: boolean }) {
   const owner = project.chats[0]!;
-  const n = project.tasks.length;
-  const tone = project.asks ? "warn" : project.waits && "attn";
-  const says = [`${project.name}, ${owner.name}`, n > 0 && `${n} open ${n === 1 ? "task" : "tasks"}`, project.waits && "waits for you"].filter(Boolean).join(", ");
+  const open = work.items.filter((i) => !isOver(i) && belongs(i, project));
+  const n = open.filter((i) => i.task).length;
+  const asks = project.waits || open.some((i) => i.status === "question");
+  const waits = asks || open.some(waitsForUser);
+  const tone = asks ? "warn" : waits && "attn";
+  const says = [`${project.name}, ${owner.name}`, n > 0 && `${n} open ${n === 1 ? "task" : "tasks"}`, waits && "waits for you"].filter(Boolean).join(", ");
   return (
     <button type="button" data-project={project.path} className={cn("dock-tile repo-tile", active && "active")} aria-current={active} title={says} aria-label={says} onClick={() => showChat(owner)}>
       <Figure shape={owner.shape} color={owner.color} size={32} />
-      {(n > 0 || project.waits) && <span className={cn("dock-count", tone)}>{n || ""}</span>}
+      {(n > 0 || waits) && <span className={cn("dock-count", tone)}>{n || ""}</span>}
     </button>
   );
 }
@@ -41,9 +46,9 @@ function useAwake(): [boolean, () => void] {
 export function Dock() {
   const { host } = useApp();
   const [awake, toggleAwake] = useAwake();
-  const projects = projectsOf(host!, host!.companions ?? []);
+  const projects = projectsOf(host!.tabs, host!.companions ?? []);
   const open = dock().flatMap((path) => projects.find((p) => sameFolder(p.path, path)) ?? []);
-  const elsewhere = projects.some((p) => p.waits && !open.includes(p));
+  const elsewhere = projects.some((p) => !open.includes(p) && (p.waits || work.items.some((i) => waitsForUser(i) && belongs(i, p))));
   const shown = shownChat()?.project || chats.project;
   return (
     <nav className="dock-rail" aria-label="Projects">
@@ -57,6 +62,9 @@ export function Dock() {
       </button>
       <span className="spacer" />
       <div className="dock-util-group">
+        <button type="button" className={cn("dock-tile", work.since && "active")} title="Since last visit" aria-label="Since last visit" onClick={() => setWork({ since: !work.since })}>
+          <Icon node={Clock} size={16} stroke={1.7} />
+        </button>
         <button type="button" className={cn("dock-tile", awake && "awake")} aria-pressed={awake} title={awake ? "Keeping the computer awake" : "Keep the computer awake"} aria-label="Keep the computer awake" onClick={toggleAwake}>
           <Icon node={Coffee} size={16} stroke={1.7} />
         </button>

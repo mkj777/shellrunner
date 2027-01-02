@@ -60,7 +60,7 @@ pub(super) fn brief(t: &Task, account: Option<String>, now: f64) -> Value {
         "question": t.question, "result": t.result,
         "link": t.pull_request.as_ref().and_then(|pr| pr["url"].as_str()), "note": t.note,
         "repository": t.project, "issues": t.issues, "waits": t.waits_for_merge(),
-        "branch": t.branch, "autopilot": t.autopilot, "looked": t.looked, "effort": t.effort,
+        "branch": t.branch, "autopilot": t.autopilot, "unread": t.unread, "effort": t.effort,
         "follows": t.follows, "started": t.agent.is_some(), "changed": t.changed,
         "minutes": ((now - t.at) / 60.0).max(0.0) as u64, "heard": t.told})
 }
