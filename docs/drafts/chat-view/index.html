@@ -67,11 +67,11 @@ svg{flex:none;display:block}
   background:var(--canvas);border:1px solid var(--line-strong);overflow:hidden
 }
 .titlebar{
-  height:28px;flex:none;display:flex;align-items:center;justify-content:space-between;
-  background:var(--rail);border-bottom:1px solid rgba(255,255,255,.045);user-select:none
+  height:32px;flex:none;display:flex;align-items:center;justify-content:space-between;
+  background:#131417;border-bottom:1px solid var(--line);user-select:none
 }
 .title-mark{
-  width:58px;height:100%;display:flex;align-items:center;justify-content:center;flex:none;color:var(--ink-2)
+  width:62px;height:100%;display:flex;align-items:center;justify-content:center;flex:none;color:var(--ink-2)
 }
 
 .view-toggle{display:inline-flex;align-items:center;gap:2px;background:var(--field);border:1px solid var(--line-strong);border-radius:var(--radius-sm);padding:2px}
@@ -85,7 +85,7 @@ svg{flex:none;display:block}
   background:rgba(255,255,255,.06);color:var(--ink-2);border:1px solid var(--line)
 }
 .win-btns{display:flex;align-self:stretch}
-.win-btn{width:38px;height:100%;border-radius:0;color:var(--ink-4);padding:0}
+.win-btn{width:42px;height:100%;border-radius:0;color:var(--ink-3);padding:0}
 .win-btn:hover{background:var(--hover);color:var(--ink)}
 .win-btn.close:hover{background:var(--close);color:#fff}
 
@@ -117,8 +117,8 @@ svg{flex:none;display:block}
 
 /* Dock Rail */
 .dock-rail{
-  width:58px;flex:none;background:var(--rail);border-right:1px solid var(--line);
-  display:flex;flex-direction:column;align-items:center;padding:10px 0 10px;gap:6px;user-select:none;
+  width:62px;flex:none;background:var(--rail);border-right:1px solid var(--line);
+  display:flex;flex-direction:column;align-items:center;padding:10px 0 10px;gap:7px;user-select:none;
   position:relative;z-index:10
 }
 .dock-tile{
@@ -129,7 +129,7 @@ svg{flex:none;display:block}
 .dock-tile.awake{color:var(--accent)}
 .dock-tile.awake:hover{background:var(--accent-soft);border-color:rgba(198,242,78,.24);color:var(--accent-hover)}
 .dock-tile.repo-tile{
-  width:44px;height:auto;padding:6px 0 5px;flex-direction:column;gap:4px;color:var(--ink)
+  width:48px;height:auto;padding:6px 0 5px;flex-direction:column;gap:3px;color:var(--ink)
 }
 .dock-util-group{display:flex;flex-direction:column;align-items:center;gap:4px}
 .dock-tile.active{background:var(--selected);border-color:var(--line-strong)}
@@ -301,17 +301,6 @@ svg{flex:none;display:block}
 .ld-proc-row.head{font-family:var(--font-mono);font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-4);margin-bottom:1px}
 .ld-proc-row.total{color:var(--ink-2);font-weight:500}
 .ld-proc-row .r{text-align:right;font-family:var(--font-mono);font-size:11px;font-variant-numeric:tabular-nums}
-
-/* Avatar Ring */
-.avatar-wrap{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none}
-.avatar-ring{
-  position:absolute;inset:-2.5px;border-radius:50%;pointer-events:none;
-  background:conic-gradient(rgba(198,242,78,.1) 20%,rgba(198,242,78,.28) 65%,rgba(198,242,78,.85) 97%,rgba(198,242,78,.1));
-  -webkit-mask:radial-gradient(closest-side,transparent calc(100% - 1.8px),#000 calc(100% - 1.2px));
-  mask:radial-gradient(closest-side,transparent calc(100% - 1.8px),#000 calc(100% - 1.2px));
-  animation:spin 2.2s linear infinite
-}
-@keyframes spin{to{transform:rotate(1turn)}}
 
 /* Status & Chips */
 .status-tag{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:500;white-space:nowrap}
@@ -761,7 +750,7 @@ svg{flex:none;display:block}
 
 /* Generic Inspector Drawer (right for task/PR inspectors, left beside Dock for Since last visit) */
 .drawer-scrim{position:absolute;inset:0;z-index:40;background:rgba(8,9,11,.48);display:flex;justify-content:flex-end;animation:fadeIn .14s ease}
-.drawer-scrim.left{left:58px;justify-content:flex-start}
+.drawer-scrim.left{left:62px;justify-content:flex-start}
 .drawer{width:min(440px,92vw);height:100%;background:var(--chrome);border-left:1px solid var(--line-strong);box-shadow:-16px 0 48px rgba(0,0,0,.5);display:flex;flex-direction:column;min-height:0;animation:slideIn .16s ease}
 .drawer.left{width:min(368px,86vw);border-left:0;border-right:1px solid var(--line-strong);box-shadow:18px 0 52px rgba(0,0,0,.52);animation:slideInLeft .16s ease}
 .drawer-head{height:52px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid var(--line);gap:10px}
@@ -1361,9 +1350,7 @@ function companion(cOrShape, size=26, opts={}){
   }
 
   const body = animate ? `<g class="comp-body">${forms[shape] || forms.dome}</g>` : (forms[shape] || forms.dome)
-  const svg = `<svg class="comp-svg ${animate ? 'comp-' + shape : ''}" width="${size}" height="${size}" viewBox="0 0 36 36" fill="none" aria-hidden="true">${body}</svg>`
-  if(!opts.ring) return svg
-  return `<span class="avatar-wrap" style="width:${size}px;height:${size}px"><span class="avatar-ring"></span>${svg}</span>`
+  return `<svg class="comp-svg ${animate ? 'comp-' + shape : ''}" width="${size}" height="${size}" viewBox="0 0 36 36" fill="none" aria-hidden="true">${body}</svg>`
 }
 
 function previewArt(kind, compact=false){
@@ -1671,7 +1658,7 @@ function renderDockAndColumn(){
         const active = state.projectId === p.id
         const tone = w.some(t=>t.status==='question') ? 'warn' : w.length ? 'attn' : ''
         return `<button type="button" class="dock-tile repo-tile ${active?'active':''}" data-action="select-project:${p.id}" title="${esc(p.id)} (${esc(c.name)}, ${n} open ${n===1?'task':'tasks'})">
-          ${companion(c, 26, { ring: chatIsBusy(c) })}
+          ${companion(c, 32)}
           ${n ? `<span class="dock-count ${tone}">${n}</span>` : ''}
         </button>`
       }).join('')}
@@ -2532,12 +2519,12 @@ function render(scrollFeed=false){
   app.className = ''
   app.innerHTML = `
     <header class="titlebar">
-      <div class="title-mark" aria-label="shellrunner">${brandMark(13)}</div>
+      <div class="title-mark" aria-label="shellrunner">${brandMark(15)}</div>
       <div class="title-right">
         <div class="win-btns">
-          <button type="button" class="win-btn" data-action="win:minimize" aria-label="Minimize" title="Minimize">${ico('minus',11,1.3)}</button>
-          <button type="button" class="win-btn" data-action="win:maximize" aria-label="${state.maximized?'Restore':'Maximize'}" title="${state.maximized?'Restore':'Maximize'}">${ico(state.maximized?'restore':'square',10,1.3)}</button>
-          <button type="button" class="win-btn close" data-action="win:close" aria-label="Close window" title="Close">${ico('x',11,1.3)}</button>
+          <button type="button" class="win-btn" data-action="win:minimize" aria-label="Minimize" title="Minimize">${ico('minus',12.5,1.45)}</button>
+          <button type="button" class="win-btn" data-action="win:maximize" aria-label="${state.maximized?'Restore':'Maximize'}" title="${state.maximized?'Restore':'Maximize'}">${ico(state.maximized?'restore':'square',11,1.45)}</button>
+          <button type="button" class="win-btn close" data-action="win:close" aria-label="Close window" title="Close">${ico('x',12.5,1.45)}</button>
         </div>
       </div>
     </header>
@@ -2648,7 +2635,7 @@ function openIdentityDialog(chatId){
       <div class="dlg-body">
         <div class="action-card resolved" style="margin:0 0 14px;border-color:rgba(62,207,142,.25);background:rgba(62,207,142,.06);color:var(--ink-2)">
           <span class="tone-ok">${ico('check',15)}</span>
-          <span><b style="color:var(--ink)">Unrestricted tools:</b> shellrunner shapes identity and working scope without limiting what the agent can do.</span>
+          <span><b style="color:var(--ink)">Self-aware & unrestricted:</b> ${esc(c.name)} receives its concise name, role, and scope automatically and can also rename itself when asked in chat, with full tool access.</span>
         </div>
         <div class="row" style="gap:14px;margin-bottom:14px">
           <span id="id-preview">${companion(c.shape, 44, { color: c.color })}</span>
@@ -2849,6 +2836,11 @@ function stopStream(c){
   if(c) c.streaming = false
 }
 
+function detectRename(text){
+  const m = text.match(/(?:nenn(?:e)?\s+dich(?:\s+mal)?(?:\s+um)?\s+in|benenn(?:e)?\s+dich(?:\s+um)?\s+in|hei(?:ss|ß)(?:e)?(?:\s+ab\s+jetzt)?|rename\s+(?:yourself\s+)?to|call\s+yourself)\s+["“']?([A-Za-zÄÖÜäöüß0-9_-]{2,18})["”']?/i)
+  return m ? m[1] : null
+}
+
 function sendChatMessage(c, text, scrollTarget='bottom'){
   const clean = text.trim()
   if(!clean) return
@@ -2861,11 +2853,19 @@ function sendChatMessage(c, text, scrollTarget='bottom'){
   c.lastTopic = clean.slice(0, 36)
   c.tokens = Math.min(c.maxTokens, c.tokens + 1)
 
-  const replyText = c.companion
-    ? `Delegated to a dedicated lean agent so this thread stays clean. Added under Delegated tasks.`
-    : `Got it for ${c.project || c.identity}. I will keep changes inside my scope and ask before spawning lean tasks.`
+  const newName = detectRename(clean)
+  const asksIdentity = /\b(wer bist du|wie hei(?:ss|ß)t du|who are you|what is your name)\b/i.test(clean)
+  let replyText = ''
 
-  if(c.companion){
+  if(newName){
+    const prev = c.name
+    c.name = newName
+    replyText = `Done, I renamed myself from ${prev} to ${newName}. Everything in ${c.project || c.identity} stays right where it was.`
+    toast(`Renamed ${prev} to ${newName}`)
+  } else if(asksIdentity){
+    replyText = `I am ${c.name} (${c.identity}). Working scope: ${c.scope}.`
+  } else if(c.companion){
+    replyText = `Delegated to a dedicated lean agent so this thread stays clean. Added under Delegated tasks.`
     tasks.unshift({
       id:'k' + Date.now(), project:null, chatId:'kora', pr:null, issueNum:null,
       branch:'non-repo task', title: clean.length > 52 ? clean.slice(0,52)+'…' : clean,
@@ -2874,6 +2874,8 @@ function sendChatMessage(c, text, scrollTarget='bottom'){
       preview:'bench', summary:'Delegated by Kora so Kora context stays clean.',
       checksList:[{ name:'executing standalone task', ok:null, dur:'running' }]
     })
+  } else {
+    replyText = `Got it for ${c.project || c.identity}. I will keep changes inside my scope and ask before spawning lean tasks.`
   }
 
   const words = replyText.split(' ')
