@@ -85,6 +85,19 @@ fn a_start_is_known_at_once_and_a_slow_one_gives_no_notice() {
 }
 
 #[test]
+fn a_task_works_in_a_repository_in_another_folder_or_in_none() {
+    let s = Stage::new(&[".claude"]);
+    let (folder, project, versioned) = s.core.find_place(&s.cwd()).unwrap();
+    assert_eq!((folder, versioned), (s.cwd(), false));
+    assert!(project.ends_with("/shop"), "{project}");
+    assert_eq!(
+        s.core.find_place(" ").unwrap(),
+        (String::new(), String::new(), false)
+    );
+    assert!(s.core.find_place("no-such-project").is_err());
+}
+
+#[test]
 fn a_hanging_start_waits_for_the_user_until_the_agent_begins() {
     let mut s = started("claude");
     s.core.output(TAB, TRUST.as_bytes());

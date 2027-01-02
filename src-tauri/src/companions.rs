@@ -68,9 +68,12 @@ if you have a tool for that, and name the one you recommend. Hand work out with 
 subagents of your own: its agent reports into the user's list and does not wake you.";
 
 const DELEGATE: &str = "You do no work in this conversation yourself. Hand every piece of work, \
-also a small one or one outside a repository, to an agent of its own with start_task and say in one \
-sentence what you handed out. Its report goes into the user's list and does not wake you. Only answer, \
-plan and look up what is running.";
+also a small one, to an agent of its own with start_task and say in one sentence what you handed out. \
+For work that belongs to no project, leave project out. Its report goes into the user's list and does \
+not wake you. Only answer, plan and look up with tasks what is running.";
+
+const MAIN_ROLE: &str = "Personal coordinator";
+const MAIN_SCOPE: &str = "Everything the user wants done, in their projects and outside of them";
 
 impl Identity {
     /// The few sentences with which an agent learns who it is.
@@ -152,6 +155,39 @@ impl Companions {
             })
             .find(|name| !taken(name))
             .unwrap_or_default()
+    }
+
+    /// Makes the main companion the user chose, once.
+    pub fn choose_main(&mut self, chosen: &Change, now: f64) -> Result<Companion, String> {
+        if self.main().is_some() {
+            return Err("There is a main companion already".into());
+        }
+        self.list.push(Companion {
+            id: "main".into(),
+            role: MAIN_ROLE.into(),
+            scope: MAIN_SCOPE.into(),
+            shape: SHAPES[0].into(),
+            color: COLORS[0].into(),
+            main: true,
+            used: now,
+            ..Companion::default()
+        });
+        let made = match chosen.name {
+            Some(_) => self.change("main", chosen),
+            None => Err("A name is needed".into()),
+        };
+        if made.is_err() {
+            self.list.pop();
+        }
+        made
+    }
+
+    /// Gives a companion the session it goes on in.
+    pub fn sit(&mut self, id: &str, tab: &str, now: f64) {
+        if let Some(c) = self.list.iter_mut().find(|c| c.id == id) {
+            c.tab = Some(tab.into());
+            c.used = now;
+        }
     }
 
     /// Gives a session its companion: the one of the project that has no session now, or a new one.
@@ -331,6 +367,33 @@ mod tests {
         assert!(said.contains("rename_self") && !said.contains(DELEGATE));
         let main = Identity { main: true, ..me }.say();
         assert!(!main.contains("rename_self") && main.contains(DELEGATE));
+    }
+
+    #[test]
+    fn the_main_companion_is_chosen_once_and_keeps_its_place_without_a_session() {
+        let mut all = met(&[("a", APP)]);
+        let named = |name: &str, color: &str| Change {
+            name: Some(name.into()),
+            shape: Some("ears".into()),
+            color: Some(color.into()),
+            ..Default::default()
+        };
+        let taken = all.list[0].name.clone();
+        assert!(all.choose_main(&Change::default(), 1.0).is_err());
+        assert!(all.choose_main(&named(&taken, COLORS[1]), 1.0).is_err());
+        assert!(all.choose_main(&named("Kora", "red"), 1.0).is_err());
+        assert!(all.main().is_none());
+        let main = all.choose_main(&named("Kora", COLORS[1]), 1.0).unwrap();
+        assert_eq!(
+            (main.shape.as_str(), main.role.as_str()),
+            ("ears", MAIN_ROLE)
+        );
+        assert!(all.choose_main(&named("Mika", COLORS[1]), 2.0).is_err());
+        all.sit(&main.id, "m", 3.0);
+        assert!(all.of_tab("m").unwrap().main);
+        assert!(!all.meet("m", None, 4.0), "its session gets no second one");
+        all.part(|t| t == "a");
+        assert_eq!(all.main().unwrap().tab, None);
     }
 
     #[test]

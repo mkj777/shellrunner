@@ -3,6 +3,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod chat_view;
 mod issue097_shared_limits;
 mod issue102_calls;
 mod issue111_cpu_limit;

@@ -31,8 +31,9 @@ const TYPING: [&str; 6] = [
 ];
 
 /// What only the user does, as whoever pairs a device can say yes with it.
-const USER: [&str; 13] = [
+const USER: [&str; 14] = [
     "calls.decide",
+    "companion.main",
     "companion.set",
     "group.invite",
     "group.join",
@@ -1113,19 +1114,30 @@ impl Core {
                 let tab = text(p, "tab")?;
                 let seen = self.chat_stamp(tab).ok_or("There is no such terminal")?;
                 let chat = self.chat(tab).ok_or("There is no such terminal")?;
+                let beside = flag(p, "beside");
                 if let Some(c) = self.clients.get_mut(&client) {
-                    c.chat = Some(Watched {
+                    c.chats.retain(|w| w.beside != beside);
+                    c.chats.push(Watched {
                         tab: tab.to_string(),
+                        beside,
                         seen,
                         live: flag(p, "live"),
                     });
                 }
                 Ok(chat)
             }
+            "chat.leave" => {
+                let beside = flag(p, "beside");
+                if let Some(c) = self.clients.get_mut(&client) {
+                    c.chats.retain(|w| w.beside != beside);
+                }
+                ok
+            }
             "chat.send" => self.chat_send(text(p, "tab")?, text(p, "text")?),
             "chat.fresh" => self.chat_fresh(p),
             "chat.set" => self.chat_set(p),
             "chat.start" => self.chat_start(p),
+            "companion.main" => self.set_main(p),
             "companion.set" => self.set_companion(p),
             "companion.rename" => self.rename_companion(client, p),
             "account.add" => self.add_account(p),

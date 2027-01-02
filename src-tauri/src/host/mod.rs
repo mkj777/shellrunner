@@ -119,7 +119,7 @@ struct Client {
     nonce: Option<String>,
     attached: HashSet<String>,
     focus: Option<String>,
-    chat: Option<Watched>,
+    chats: Vec<Watched>,
     /// The list of the work it last got, while it shows that.
     work: Option<String>,
     /// Whether a local connection is shellrunner's own window, once asked.
@@ -128,9 +128,11 @@ struct Client {
     feed: Option<feed::Feed>,
 }
 
-/// The conversation a client reads and what it last got of it.
+/// A conversation a client reads and what it last got of it.
 struct Watched {
     tab: String,
+    /// Whether it is shown beside the one the client reads otherwise.
+    beside: bool,
     seen: String,
     /// Whether the client shows text while it is being written.
     live: bool,
@@ -1387,7 +1389,7 @@ impl Core {
                         nonce: None,
                         attached: HashSet::new(),
                         focus: None,
-                        chat: None,
+                        chats: Vec::new(),
                         work: None,
                         app: None,
                         feed: None,

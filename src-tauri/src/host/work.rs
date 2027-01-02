@@ -207,6 +207,7 @@ impl Core {
         shown["tab"] = json!(self.has_agent(t));
         shown["text"] = json!(text(&json!(t.text), 1_000));
         shown["due"] = json!(t.rework.is_some());
+        shown["main"] = json!(t.main && !t.from.starts_with('@'));
         shown
     }
 

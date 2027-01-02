@@ -42,6 +42,7 @@ impl Core {
             return Err(why.into());
         }
         self.hold_message(tab, text);
+        self.companion_used(tab);
         self.seen(tab);
         self.send_outbox();
         Ok(Value::Null)
@@ -258,7 +259,7 @@ impl Core {
         let wanted: std::collections::HashSet<String> = self
             .clients
             .values()
-            .filter_map(|c| c.chat.as_ref())
+            .flat_map(|c| &c.chats)
             .filter(|w| w.live && self.chat_kind(&w.tab).as_deref() == Some("claude"))
             .map(|w| w.tab.clone())
             .collect();
@@ -288,8 +289,7 @@ impl Core {
             };
             self.writing.insert(tab.clone(), at);
             let frame = json!({"event": "chat.live", "data": {"tab": tab, "texts": texts}});
-            let reads =
-                |c: &&super::Client| c.chat.as_ref().is_some_and(|w| w.live && w.tab == tab);
+            let reads = |c: &&super::Client| c.chats.iter().any(|w| w.live && w.tab == tab);
             for c in self.clients.values().filter(reads) {
                 let _ = c.out.send(Frame::Json(frame.clone()));
             }
@@ -298,25 +298,22 @@ impl Core {
 
     /// Sends every client the conversation it reads once it has changed.
     pub(super) fn push_chats(&mut self) {
-        let changed: Vec<(u64, String, String, bool)> = self
-            .clients
-            .iter()
-            .filter_map(|(id, c)| {
-                let watched = c.chat.as_ref()?;
-                let stamp = self.chat_stamp(&watched.tab)?;
-                (stamp != watched.seen).then(|| (*id, watched.tab.clone(), stamp, watched.live))
+        let watched = self.clients.iter();
+        let watched = watched.flat_map(|(id, c)| c.chats.iter().map(move |w| (*id, w)));
+        let changed: Vec<(u64, String, String)> = watched
+            .filter_map(|(id, w)| {
+                let stamp = self.chat_stamp(&w.tab)?;
+                (stamp != w.seen).then(|| (id, w.tab.clone(), stamp))
             })
             .collect();
-        for (client, tab, stamp, live) in changed {
+        for (client, tab, stamp) in changed {
             let Some(chat) = self.chat(&tab) else {
                 continue;
             };
             if let Some(c) = self.clients.get_mut(&client) {
-                c.chat = Some(super::Watched {
-                    tab,
-                    seen: stamp,
-                    live,
-                });
+                for w in c.chats.iter_mut().filter(|w| w.tab == tab) {
+                    w.seen = stamp.clone();
+                }
                 let _ = c
                     .out
                     .send(Frame::Json(json!({"event": "chat", "data": chat})));

@@ -807,6 +807,7 @@ impl Core {
         let asker = Asker {
             from: DESKTOP.into(),
             by: BY.into(),
+            main: false,
         };
         let id = self.hand_out(&json!({ "args": args }), asker, issues)?;
         // The clock here may be behind the one that dated the label.

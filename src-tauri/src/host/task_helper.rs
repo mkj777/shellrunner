@@ -214,7 +214,10 @@ impl Core {
             Err(e) => return self.answer(client, request, Err(e)),
         };
         let asked = json!({"provider": args["provider"], "issues": args["issues"]});
-        let answer = link.request(method, json!({"args": args, "from": asker.from, "by": by}));
+        let answer = link.request(
+            method,
+            json!({"args": args, "from": asker.from, "by": by, "main": asker.main}),
+        );
         let (tx, name) = (self.tx.clone(), self.member_name(&peer));
         self.runtime.spawn(async move {
             let result = tokio::time::timeout(ANSWER_WITHIN, answer)
@@ -247,6 +250,7 @@ impl Core {
             Ok(Asker {
                 from: format!("@{id}/{from}"),
                 by: text(&params["by"], 200).replace('\n', " "),
+                main: params["main"] == true,
             })
         });
         let asker = match sender {

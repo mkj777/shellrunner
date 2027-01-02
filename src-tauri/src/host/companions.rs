@@ -55,7 +55,7 @@ impl Core {
         }
     }
 
-    fn save_companions(&mut self) {
+    pub(super) fn save_companions(&mut self) {
         let _ = bus::write_json(&state_file("companions.json"), &self.companions);
         self.tell_identities();
         self.state_dirty = true;
@@ -91,6 +91,25 @@ impl Core {
             }
             false => json!([]),
         }
+    }
+
+    /// Notes that the user wrote to the chat in `tab`, so that it is the latest one.
+    pub(super) fn companion_used(&mut self, tab: &str) {
+        let now = bus::now();
+        let mut list = self.companions.list.iter_mut();
+        if let Some(c) = list.find(|c| c.tab.as_deref() == Some(tab)) {
+            c.used = now;
+            self.save_companions();
+        }
+    }
+
+    /// The user chooses the figure, color and name of their main companion for the first time. Its
+    /// session starts with the first message.
+    pub(super) fn set_main(&mut self, p: &Value) -> Result<Value, String> {
+        let chosen: Change = serde_json::from_value(p.clone()).map_err(|e| e.to_string())?;
+        let now = self.companions.choose_main(&chosen, bus::now())?;
+        self.save_companions();
+        Ok(json!(now))
     }
 
     /// The user gives a companion another name, figure or area.

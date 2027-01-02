@@ -70,9 +70,10 @@ impl Core {
         Some(agent.kind.clone())
     }
 
-    /// The folder of chats that belong to no project.
-    fn chats_folder() -> Result<String, String> {
-        let dir = crate::paths::state_dir().join("chats");
+    /// A folder for what belongs to no project: that of all such chats, or one of its own in it.
+    pub(super) fn loose_folder(own: Option<&str>) -> Result<String, String> {
+        let mut dir = crate::paths::state_dir().join("chats");
+        dir.extend(own);
         std::fs::create_dir_all(&dir)
             .map_err(|e| format!("The folder for chats could not be made: {e}"))?;
         Ok(dir.to_string_lossy().into_owned())
@@ -84,6 +85,14 @@ impl Core {
         if !self.settings.chat_view {
             return Err("Chats are started in the chat view".into());
         }
+        let main = self.companions.main().filter(|_| p["main"] == true);
+        if p["main"] == true && main.is_none() {
+            return Err("There is no main companion yet".into());
+        }
+        if let Some(tab) = main.and_then(|c| c.tab.clone()) {
+            return Ok(json!({"tab": tab, "companion": main.map(|c| &c.id)}));
+        }
+        let main = main.map(|c| c.id.clone());
         let account = word(p, "account").map_or_else(|| self.default_account(), str::to_owned);
         if !self.visible_accounts().any(|a| a.id == account) {
             return Err("There is no such account".into());
@@ -93,7 +102,8 @@ impl Core {
         let folder = match word(p, "folder") {
             Some(f) if std::path::Path::new(f).is_dir() => f.to_string(),
             Some(f) => return Err(format!("There is no folder {f:?}")),
-            None => Self::chats_folder()?,
+            None if main.is_some() => Self::loose_folder(Some("main"))?,
+            None => Self::loose_folder(None)?,
         };
         let made = self.create_workspace(&json!({
             "account": if kind == "claude" { account.clone() } else { self.default_account() },
@@ -107,6 +117,10 @@ impl Core {
             self.drop_tab(&tab);
             self.save();
             return Err(e);
+        }
+        if let Some(id) = &main {
+            self.companions.sit(id, &tab, bus::now());
+            self.save_companions();
         }
         self.keep_companions();
         if let Some(text) = word(p, "text") {

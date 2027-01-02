@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 
 use super::rework::{wants_answer, Due, Who};
-use super::task_say::Narrow;
+use super::task_say::{within, Narrow, NOWHERE};
 use super::tasks::{names_exactly, text, Task, STOPPED, WORKING};
 use super::Core;
 use crate::bus;
@@ -11,8 +11,10 @@ use crate::bus;
 /// What a follow-up is told about the earlier task: what came of it, not its conversation.
 fn came_of(t: &Task) -> String {
     let mut told = format!(
-        "\n\nThis follows the earlier task \"{}\" ({}) in {}. You do not have its conversation.",
-        t.title, t.state, t.project
+        "\n\nThis follows the earlier task \"{}\" ({}) {}. You do not have its conversation.",
+        t.title,
+        t.state,
+        within(&t.project)
     );
     match &t.result {
         Some(r) => told.push_str(&format!(
@@ -114,7 +116,10 @@ impl Core {
         let mut projects: Vec<&str> = called(&self.tasks.list, task, project)?
             .into_iter()
             .filter(|(_, t)| fits(t))
-            .map(|(_, t)| t.short_project())
+            .map(|(_, t)| match t.short_project() {
+                "" => NOWHERE,
+                project => project,
+            })
             .collect();
         projects.sort_unstable();
         projects.dedup();

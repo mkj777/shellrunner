@@ -527,13 +527,13 @@ fn task_tools() -> Value {
     json!([
         {
             "name": "start_task",
-            "description": "Hands out a task for the user: shellrunner starts one agent for it, in a new worktree of the project unless worktree is false, with the model, effort and account you pass, and keeps it in the task list. Its agent works up to the pull request; the user merges, unless its issues carry the label autopilot. First clear up what should come out, in which project and how to see that it works, and say the task back to the user in one sentence. Answers with one sentence to read out.",
+            "description": "Hands out a task for the user: shellrunner starts one agent for it, in a new worktree of the project unless worktree is false, or in a folder of its own without a project, with the model, effort and account you pass, and keeps it in the task list. Its agent works up to the pull request; the user merges, unless its issues carry the label autopilot. First clear up what should come out, in which project and how to see that it works, and say the task back to the user in one sentence. Answers with one sentence to read out.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "title": {"type": "string", "description": "A short name as the user would say it, best at most 40 characters"},
                     "task": {"type": "string", "description": "Everything the agent needs: what should come out and how to see that it works. It does not see this conversation."},
-                    "project": {"type": "string", "description": "Name of the project, or its folder"},
+                    "project": {"type": "string", "description": "Name of the project, or a folder, also one outside of a repository. Leave it out for work that belongs to no project, such as a look at the web or a question about this computer"},
                     "issues": {"type": "array", "items": {"type": "integer"}, "description": "Numbers of the GitHub issues of the project that the task solves, several only if one pull request closes them all. Its agent reads them itself. If all carry the label autopilot, it brings its pull request to the merge without the user, else it leaves a draft. An issue that has a task already is refused, with the name of that task"},
                     "computer": {"type": "string", "description": "Name of another computer of the user that should run the task, for example the Mac for macOS or iOS work; this computer by default. The task is handed to that computer and shows in the same list."},
                     "follows": {"type": "string", "description": "Title of an earlier task this one continues. Its agent is given that task's result, decisions and pull request, not its conversation."},
@@ -545,7 +545,7 @@ fn task_tools() -> Value {
                     "account": {"type": "string", "description": "Account of that provider its agent runs on, by its name in account_limits, e.g. \"Claude 2\"; with computer, an account there. Pass it when the user names one, or when one should carry the task. A full or unknown one is refused and nothing starts. Leave it out otherwise: shellrunner takes the work account whose week ends first, never the main one, and the answer says which and why"},
                     "worktree": {"type": "boolean", "description": "false for work that changes nothing, such as a lookup: the agent then works in the project's folder without a branch. Default true"}
                 },
-                "required": ["title", "task", "project"]
+                "required": ["title", "task"]
             }
         },
         {
