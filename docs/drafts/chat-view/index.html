@@ -204,6 +204,10 @@ svg{flex:none;display:block}
 }
 .inline-task-btn:hover{background:var(--hover);color:var(--ink)}
 .inline-task-btn .pr-num{font-family:var(--font-mono);font-size:10.5px;color:var(--ink-3);flex:none}
+.device-mark{display:inline-flex;align-items:center;gap:4px;color:var(--ink-4);flex:none}
+.device-mark.remote{color:var(--ink-2)}
+.device-tag{display:inline-flex;align-items:center;gap:5px;font-family:var(--font-mono);font-size:11px;color:var(--ink-3)}
+.device-tag.remote{color:var(--ink-2)}
 
 .chat-row{display:flex;align-items:center;gap:2px;border-radius:7px;position:relative;margin-bottom:1px}
 .chat-row:hover{background:var(--hover)}
@@ -356,8 +360,9 @@ svg{flex:none;display:block}
   border-bottom:1px solid var(--line);background:rgba(16,17,19,.86);backdrop-filter:blur(8px);
   position:relative;z-index:25
 }
-.chat-header-title{display:flex;align-items:center;gap:9px;min-width:0}
+.chat-header-title{display:flex;align-items:baseline;gap:9px;min-width:0}
 .chat-header-title h2{font-size:14.5px;font-weight:600;letter-spacing:-.015em;white-space:nowrap}
+.chat-header-title .repo-inline{font-size:12px;color:var(--ink-2);white-space:nowrap}
 .chat-header-title .role{font-size:12.5px;color:var(--ink-3)}
 .chat-header-meta{display:flex;align-items:center;gap:6px;margin-top:1px}
 
@@ -872,6 +877,7 @@ const INITIAL_CHATS = [
 const INITIAL_TASKS = [
   {
     id:'k1', project:null, chatId:'kora', pr:null, issueNum:null, branch:'non-repo task',
+    device:'PC', system:'Windows',
     title:'Compare cold-start logs across PC and MacBook', runner:'Dedicated lean agent',
     status:'review', track:'sight', checks:'pass', checksText:'Report ready',
     add:0, del:0, updated:'12m ago', preview:'bench',
@@ -883,14 +889,16 @@ const INITIAL_TASKS = [
   },
   {
     id:'k2', project:null, chatId:'kora', pr:null, issueNum:null, branch:'non-repo task',
+    device:'MacBook', system:'macOS',
     title:'Summarize Q1 invoice folder into CSV', runner:'Dedicated lean agent',
-    status:'running', track:'autopilot', checks:'run', checksText:'Scanning 14 local PDFs',
+    status:'running', track:'autopilot', checks:'run', checksText:'Scanning 14 local PDFs on MacBook',
     add:0, del:0, updated:'3m ago', preview:'bench',
-    summary:'Standalone delegated task running in its own lean terminal. Writes final table to Tasks without cluttering Kora.',
+    summary:'Standalone delegated task running on MacBook in its own lean terminal. Writes final table to Tasks without cluttering Kora.',
     checksList:[{ name:'extract PDF totals', ok:null, dur:'running' }]
   },
   {
     id:'t1', project:'kestrel', chatId:'finn', pr:184, issueNum:182, branch:'feat/compact-limit-runway',
+    device:'PC', system:'Windows',
     title:'Compact sidebar limit runway', runner:'Lean terminal',
     status:'review', track:'sight', checks:'pass', checksText:'4/4 checks passed',
     add:148, del:62, updated:'18m ago', preview:'limits',
@@ -904,6 +912,7 @@ const INITIAL_TASKS = [
   },
   {
     id:'t4', project:'kestrel', chatId:'finn', pr:186, issueNum:185, branch:'fix/tray-wake-dup',
+    device:'PC', system:'Windows',
     title:'Prevent duplicate tray icon after sleep', runner:'Lean terminal',
     status:'running', track:'autopilot', checks:'run', checksText:'2/4 checks running',
     add:31, del:8, updated:'9m ago', preview:'limits',
@@ -914,15 +923,20 @@ const INITIAL_TASKS = [
     ]
   },
   {
-    id:'t5', project:'kestrel', chatId:'finn', pr:null, issueNum:187, branch:'chore/cold-cache-copy',
-    title:'Trim cold cache tooltip copy', runner:'Lean terminal',
-    status:'running', track:'autopilot', checks:'none', checksText:'Building on Claude 3',
-    add:0, del:0, updated:'4m ago', preview:'limits',
-    summary:'Shortening the row tooltip hint for cold prompt caches and updating snapshot tests.',
-    checksList:[]
+    id:'t5', project:'kestrel', chatId:'finn', pr:null, issueNum:187, branch:'test/ios-sheet-layout',
+    device:'MacBook', system:'macOS',
+    title:'Test iOS sheet layout in Simulator', runner:'Lean terminal',
+    status:'running', track:'sight', checks:'run', checksText:'Running on MacBook (iOS Simulator)',
+    add:14, del:4, updated:'4m ago', preview:'ios',
+    summary:'Running remotely on MacBook in Xcode iOS Simulator so iOS layout changes are verified before drafting the PR.',
+    checksList:[
+      { name:'xcodebuild (iOS Simulator)', ok:true, dur:'28s' },
+      { name:'sheet layout snapshot', ok:null, dur:'running' }
+    ]
   },
   {
     id:'t2', project:'verve-web', chatId:'nora', pr:94, issueNum:92, branch:'feat/command-focus',
+    device:'PC', system:'Windows',
     title:'Keyboard focus order in command bar', runner:'Lean terminal',
     status:'question', track:'sight', checks:'pass', checksText:'2/2 checks passed',
     add:74, del:19, updated:'41m ago', preview:'palette',
@@ -936,6 +950,7 @@ const INITIAL_TASKS = [
   },
   {
     id:'t3', project:'signal-api', chatId:'taro', pr:217, issueNum:214, branch:'feat/webhook-backoff',
+    device:'PC', system:'Windows',
     title:'Exponential backoff on dropped webhooks', runner:'Lean terminal',
     status:'review', track:'sight', checks:'pass', checksText:'6/6 checks passed',
     add:92, del:19, updated:'2h ago', preview:'backoff',
@@ -948,6 +963,7 @@ const INITIAL_TASKS = [
   },
   {
     id:'t6', project:'signal-api', chatId:'taro', pr:218, issueNum:215, branch:'test/token-bucket-cleanup',
+    device:'PC', system:'Windows',
     title:'Consolidate token bucket unit fixtures', runner:'Lean terminal',
     status:'running', track:'autopilot', checks:'run', checksText:'1/3 checks running',
     add:64, del:51, updated:'27m ago', preview:'backoff',
@@ -959,6 +975,7 @@ const INITIAL_TASKS = [
   },
   {
     id:'t7', project:'verve-web', chatId:'nora', pr:91, issueNum:88, branch:'perf/hero-assets',
+    device:'PC', system:'Windows',
     title:'Compress hero assets for mobile', runner:'Lean terminal',
     status:'merged', track:'autopilot', checks:'pass', checksText:'Merged on autopilot',
     add:18, del:142, updated:'08:42', preview:'palette',
@@ -967,6 +984,7 @@ const INITIAL_TASKS = [
   },
   {
     id:'t8', project:'kestrel', chatId:'finn', pr:181, issueNum:179, branch:'fix/preserve-draft',
+    device:'PC', system:'Windows',
     title:'Preserve unsent text across view switch', runner:'Lean terminal',
     status:'merged', track:'autopilot', checks:'pass', checksText:'Merged on autopilot',
     add:47, del:11, updated:'Yesterday', preview:'limits',
@@ -1103,6 +1121,13 @@ function githubMark(size=14){
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"/></svg>`
 }
 
+function systemMark(system, size=11){
+  if(system==='macOS'){
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>`
+  }
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M1 1h10.4v10.4H1zM12.6 1H23v10.4H12.6zM1 12.6h10.4V23H1zM12.6 12.6H23V23H12.6z"/></svg>`
+}
+
 function providerMark(provider, size=12){
   if(provider==='claude'){
     return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path fill="#D97757" d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"/></svg>`
@@ -1186,6 +1211,20 @@ function companion(cOrShape, size=26, opts={}){
 
 function previewArt(kind, compact=false){
   const h = compact ? 114 : 146
+  if(kind==='ios'){
+    return `<svg viewBox="0 0 460 ${h}" width="100%" style="display:block;background:#0e0f12" role="img" aria-label="iOS Simulator preview on MacBook">
+      <rect width="460" height="${h}" fill="#0e0f12"/>
+      <text x="20" y="25" fill="#9ca3af" font-family="Consolas,monospace" font-size="9.5" letter-spacing="1">MACBOOK  IOS SIMULATOR (IPHONE 17 PRO)</text>
+      <rect x="168" y="34" width="124" height="${h-44}" rx="16" fill="#15171c" stroke="#363b47" stroke-width="1.5"/>
+      <rect x="210" y="42" width="40" height="5" rx="2.5" fill="#2a2e38"/>
+      <rect x="178" y="56" width="104" height="22" rx="6" fill="#1e222a"/>
+      <circle cx="190" cy="67" r="4" fill="#e8c26a"/>
+      <text x="200" y="70.5" fill="#eceef1" font-family="Segoe UI,sans-serif" font-size="9.5" font-weight="600">Kora</text>
+      <rect x="178" y="84" width="104" height="36" rx="7" fill="#1b1f27" stroke="#c6f24e" stroke-opacity=".35"/>
+      <text x="186" y="99" fill="#c6f24e" font-family="Consolas,monospace" font-size="8.5">SHEET LAYOUT</text>
+      <text x="186" y="112" fill="#aeb4be" font-family="Segoe UI,sans-serif" font-size="8.5">Safe area insets ok</text>
+    </svg>`
+  }
   if(kind==='bench'){
     return `<svg viewBox="0 0 460 ${h}" width="100%" style="display:block;background:#0e0f12" role="img" aria-label="Cold start benchmark comparison">
       <rect width="460" height="${h}" fill="#0e0f12"/>
@@ -1278,7 +1317,10 @@ function prIcon(t, size=14){
   return `<span class="${t.status==='automerging'?'tone-ok':'tone-run'}">${ico('pr',size)}</span>`
 }
 
-function statusBadge(t){ return `<span class="status-tag st-${t.status}">${STATUS_LABEL[t.status]}</span>` }
+function statusBadge(t){
+  const label = t.status==='running' ? (t.track==='autopilot' ? 'Autopilot' : 'Running') : STATUS_LABEL[t.status]
+  return `<span class="status-tag st-${t.status}">${label}</span>`
+}
 
 function chatIsBusy(c){
   if(c.streaming) return true
@@ -1442,13 +1484,17 @@ function renderDockAndColumn(){
             <span>Lean tasks</span>
             <button type="button" class="side-head-btn" data-action="project-sec:tasks">All (${projTasks.length})</button>
           </div>
-          ${projTasks.map(t=>`
-            <button type="button" class="inline-task-btn" data-action="inspect:${t.id}">
-              ${prIcon(t,13)}
-              <span class="truncate grow">${esc(t.title)}</span>
-              ${t.pr?`<span class="pr-num">#${t.pr}</span>`:''}
-            </button>
-          `).join('') || '<div class="muted" style="padding:4px 8px;font-size:12px">No lean tasks running</div>'}
+          ${(() => {
+            const showDevice = projTasks.some(t => t.system && t.system !== 'Windows')
+            return projTasks.map(t=>`
+              <button type="button" class="inline-task-btn" data-action="inspect:${t.id}" title="${esc(t.title)} (${esc(t.device || 'PC')})">
+                ${prIcon(t,13)}
+                <span class="truncate grow">${esc(t.title)}</span>
+                ${t.pr?`<span class="pr-num">#${t.pr}</span>`:''}
+                ${showDevice ? `<span class="device-mark ${t.system!=='Windows'?'remote':''}" aria-label="${esc(t.device || 'PC')}">${systemMark(t.system || 'Windows', 10)}</span>` : ''}
+              </button>
+            `).join('') || '<div class="muted" style="padding:4px 8px;font-size:12px">No lean tasks running</div>'
+          })()}
         </div>
 
         ${warm.length ? `<div class="side-section">
@@ -1599,7 +1645,13 @@ function renderKoraThread(){
           </div>
         </div>`:''}
         ${k2 && k2.status==='running' ? `<div class="delegate-card" style="background:rgba(255,255,255,.02)">
-          <div class="delegate-top">${statusBadge(k2)}<span class="mono muted" style="font-size:10.5px">${esc(k2.updated)}</span></div>
+          <div class="delegate-top">
+            ${statusBadge(k2)}
+            <span class="row" style="gap:8px">
+              <span class="device-tag ${k2.system!=='Windows'?'remote':''}">${systemMark(k2.system||'Windows',10)}<span>${esc(k2.device||'PC')}</span></span>
+              <span class="mono muted" style="font-size:10.5px">${esc(k2.updated)}</span>
+            </span>
+          </div>
           <div class="delegate-title" style="font-size:13px">${esc(k2.title)}</div>
           <div class="muted" style="font-size:12px">${esc(k2.checksText)}</div>
         </div>`:''}
@@ -1666,7 +1718,13 @@ function renderKoraSheet(){
           </div>
           ${kTasks.map(t=>`
             <div class="delegate-card">
-              <div class="delegate-top">${statusBadge(t)}<span class="chip lean">${esc(t.runner)}</span></div>
+              <div class="delegate-top">
+                ${statusBadge(t)}
+                <span class="row" style="gap:8px">
+                  <span class="device-tag ${t.system!=='Windows'?'remote':''}">${systemMark(t.system||'Windows',10)}<span>${esc(t.device||'PC')}</span></span>
+                  <span class="chip lean">${esc(t.runner)}</span>
+                </span>
+              </div>
               <div class="delegate-title">${esc(t.title)}</div>
               <div class="delegate-sub">${esc(t.summary)}</div>
               <div class="row" style="margin-top:3px"><button type="button" class="btn-xs btn-secondary" data-action="inspect:${t.id}">Open report</button></div>
@@ -1854,7 +1912,7 @@ function renderStageHeader(){
     <div class="col grow">
       <div class="chat-header-title">
         <h2 class="truncate">${esc(c.name)}</h2>
-        ${c.project ? `<span class="chip mono" style="height:19px;font-size:10.5px">${esc(c.project)}</span>` : ''}
+        ${c.project ? `<span class="repo-inline mono">${esc(c.project)}</span>` : ''}
         <span class="role truncate">${esc(c.identity)}</span>
       </div>
       <div class="chat-header-meta">
@@ -1906,6 +1964,7 @@ function renderTasksPage(){
             <div class="secondary" style="font-size:13px;margin-bottom:6px">${esc(t.question || t.summary)}</div>
             <div class="tc-meta">
               ${t.pr?`<span>PR #${t.pr}</span>`:`<span>${esc(t.branch)}</span>`}
+              <span class="device-tag ${t.system!=='Windows'?'remote':''}">${systemMark(t.system||'Windows',10)}<span>${esc(t.device||'PC')}</span></span>
               ${t.issueNum?`<span>Closes #${t.issueNum}</span>`:''}
               ${t.add||t.del?`<span><span class="diffstat-add">+${t.add}</span> <span class="diffstat-del">-${t.del}</span></span>`:''}
               <span>${esc(t.checksText)}</span>
@@ -1923,7 +1982,12 @@ function renderTasksPage(){
           <div style="padding-top:2px">${prIcon(t,14)}</div>
           <div class="pr-main" data-action="inspect:${t.id}" role="button" tabindex="0">
             <div class="pr-title"><span class="truncate">${esc(t.title)}</span><span class="chip lean">${esc(t.runner)}</span></div>
-            <div class="pr-sub"><span>${t.pr?'PR #'+t.pr:'No PR yet'}</span><span>${esc(t.checksText)}</span><span>${esc(t.updated)}</span></div>
+            <div class="pr-sub">
+              <span>${t.pr?'PR #'+t.pr:'No PR yet'}</span>
+              <span class="device-tag ${t.system!=='Windows'?'remote':''}">${systemMark(t.system||'Windows',10)}<span>${esc(t.device||'PC')}</span></span>
+              <span>${esc(t.checksText)}</span>
+              <span>${esc(t.updated)}</span>
+            </div>
           </div>
           ${statusBadge(t)}
         </div>
@@ -2151,9 +2215,10 @@ function renderStage(){
 function renderTaskInspectorBody(t){
   const owner = getChat(t.chatId)
   return `
-    <div class="row wrap" style="gap:8px;margin-bottom:6px">
+    <div class="row wrap" style="gap:10px;margin-bottom:6px">
       ${statusBadge(t)}
-      <span class="chip mono">${esc(t.project || 'Non-repo')}${t.pr?' #'+t.pr:''}</span>
+      <span class="mono muted" style="font-size:11.5px">${esc(t.project || 'Non-repo')}${t.pr?' #'+t.pr:''}</span>
+      <span class="device-tag ${t.system!=='Windows'?'remote':''}">${systemMark(t.system||'Windows',11)}<span>${esc(t.device||'PC')}</span></span>
       <span class="chip lean">${esc(t.runner)}</span>
       ${t.track==='autopilot' ? `<span class="chip run">Autopilot</span>` : `<span class="chip">Sight check</span>`}
     </div>
@@ -2457,6 +2522,10 @@ function openSettingsDialog(){
       <button type="button" class="icon-btn" data-action="close-modal" aria-label="Close">${ico('x',16)}</button>
     </div>
     <div class="dlg-body">
+      <div class="set-row">
+        <div><div class="set-title">Computer group</div><div class="set-hint row" style="gap:10px;margin-top:3px"><span class="device-tag">${systemMark('Windows',10)}<span>PC (this device)</span></span><span class="device-tag remote">${systemMark('macOS',10)}<span>MacBook (connected)</span></span></div></div>
+        <span class="chip ok">2 online</span>
+      </div>
       <div class="set-row">
         <div><div class="set-title">Projects folder</div><div class="set-hint mono">${esc(state.reposDir)}</div></div>
         <button type="button" class="btn-sm btn-secondary" data-action="cycle-repos-dir-dlg">Change</button>
