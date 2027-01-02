@@ -31,16 +31,12 @@ test("the dock holds three projects and the one opened longest ago leaves", () =
   assert.deepEqual(docked(["a", "b"], "A"), ["a", "b"]);
 });
 
-test("a project brings its chats and the tasks of its repository together", () => {
-  const ws = (id, tab, more = {}) => ({ id, root: { type: "pane", id: `p${id}`, tabs: [tab], active: tab }, ...more });
-  const state = {
-    workspaces: [ws("1", "t1"), ws("2", "t2", { task: true, taskRepo: "me/app", needs: { kind: "look", text: "" } }), ws("3", "t3", { task: true, taskRepo: "me/other" })],
-    tabs: { t1: { repo: "me/app" }, t2: { repo: "me/app" }, t3: { repo: "me/other" } },
-  };
+test("a project brings its chats together, those with a session first", () => {
   const who = (id, project, tab, more = {}) => ({ id, project, tab, main: false, used: 1, ...more });
-  const [app, ...rest] = projectsOf(state, [who("a", "C:\\code\\app", null, { used: 9 }), who("b", "c:/code/app", "t1"), who("c", null, "t3"), who("m", "C:\\x", "t9", { main: true })]);
+  const chats = [who("a", "C:\\code\\app", null, { used: 9, repo: "me/app" }), who("b", "c:/code/app", "t1"), who("c", null, "t3"), who("m", "C:\\x", "t9", { main: true })];
+  const [app, ...rest] = projectsOf({ t1: { waiting: true } }, chats);
   assert.equal(rest.length, 0);
-  assert.deepEqual([app.name, app.chats.map((c) => c.id), app.tasks.map((t) => t.id), app.waits, app.asks], ["app", ["b", "a"], ["2"], true, false]);
+  assert.deepEqual([app.name, app.repo, app.chats.map((c) => c.id), app.waits], ["app", "me/app", ["b", "a"], true]);
 });
 
 test("what an agent wrote becomes blocks, also while it is still being written", () => {

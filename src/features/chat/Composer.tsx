@@ -1,6 +1,6 @@
-import { ArrowUp, Check, ChevronDown, Shield, Square } from "lucide";
+import { ArrowUp, Check, ChevronDown, GitPullRequest, Shield, Square, X } from "lucide";
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { chats, sendDraft, setChat, setDraft, stopAgent } from "../../app/chat";
+import { chats, dropTopic, sendDraft, setChat, setDraft, stopAgent } from "../../app/chat";
 import { useApp } from "../../app/store";
 import { folderName, LONG_CHAT, PERMISSIONS, type Chat, type Companion, type Runs } from "../../domain/chat";
 import { shortTokens } from "../../domain/context";
@@ -73,9 +73,10 @@ export function Composer({ who, chat }: { who: Companion; chat: Chat | null }) {
   const { host } = useApp();
   const input = useRef<HTMLTextAreaElement>(null);
   const draft = chats.drafts[who.id] ?? "";
+  const topic = chats.topics[who.id];
   const begun = chat?.items.some((i) => i.role !== "output");
   const tokens = who.tab && begun ? host!.tabs[who.tab]?.context?.tokens : undefined;
-  useEffect(() => input.current?.focus(), [who.id]);
+  useEffect(() => input.current?.focus(), [who.id, topic]);
   useLayoutEffect(() => {
     const box = input.current;
     if (!box) return;
@@ -87,6 +88,17 @@ export function Composer({ who, chat }: { who: Companion; chat: Chat | null }) {
     <div className="composer-area">
       <div className="measure">
         <div className="composer-box">
+          {topic && (
+            <div className="composer-ref">
+              <Icon node={GitPullRequest} size={12} />
+              <span className="truncate grow">
+                Context: <b>{topic.replace(/ https:\/\/\S+$/, "")}</b>
+              </span>
+              <button type="button" className="icon-btn" aria-label="Clear reference" onClick={() => dropTopic(who.id)}>
+                <Icon node={X} size={12} />
+              </button>
+            </div>
+          )}
           <div className="composer-row">
             <textarea
               ref={input}

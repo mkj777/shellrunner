@@ -11,6 +11,7 @@ import { call, callWithin, connect, hostEnded, isConnected, LOST, NO_ANSWER, PRO
 import { isMac } from "../infra/platform";
 import { migrate } from "../infra/migrate";
 import { forgetWatched, onChat, onLive, onNote, onUnsent } from "./chat";
+import { onWork } from "./work";
 import { applyWanted, closedHere, focus, shownThere } from "./commands";
 import { app, ask, changed, changedSoon, openDialog } from "./store";
 
@@ -51,6 +52,8 @@ function onEvent(name: string, data: any) {
     changedSoon();
   } else if (name === "chat") {
     onChat(data);
+  } else if (name === "work") {
+    onWork(data);
   } else if (name === "chat.live") {
     onLive(data);
   } else if (name === "chat.note") {

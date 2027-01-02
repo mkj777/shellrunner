@@ -1,5 +1,5 @@
 import type { ModelInfo } from "./models";
-import type { AgentKind, Need, State, Tab, Workspace } from "./types";
+import type { AgentKind, Tab } from "./types";
 
 export type Shape = "dome" | "cuboid" | "clover" | "capsule" | "droplet" | "ears";
 
@@ -13,6 +13,8 @@ export interface Companion {
   color: string;
   /** The folder of its project; none for a chat without one. */
   project: string | null;
+  /** The repository on GitHub of that folder. */
+  repo?: string | null;
   main: boolean;
   tab: string | null;
   used: number;
@@ -227,47 +229,28 @@ export const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).
 export interface Project {
   path: string;
   name: string;
+  repo: string | null;
   chats: Companion[];
-  /** Workspaces of tasks and agents in this project, not of its chats. */
-  tasks: Workspace[];
-  /** Whether something in it waits for the user. */
+  /** Whether one of its chats waits for the user. */
   waits: boolean;
-  asks: boolean;
   used: number;
 }
 
-const needsUser = (need?: Need | null) => !!need;
-
-function tabsIn(ws: Workspace, tabs: Record<string, Tab>): [string, Tab][] {
-  const ids: string[] = [];
-  const walk = (node: Workspace["root"]): unknown => (node.type === "pane" ? ids.push(...node.tabs) : (walk(node.a), walk(node.b)));
-  walk(ws.root);
-  return ids.flatMap((id) => (tabs[id] ? [[id, tabs[id]] as [string, Tab]] : []));
-}
-
-/** The projects with a chat, each with its chats (latest first) and the tasks that run in it. */
-export function projectsOf(state: Pick<State, "workspaces" | "tabs">, companions: Companion[]): Project[] {
+/** The projects with a chat, each with its chats, those with a session and the latest first. */
+export function projectsOf(tabs: Record<string, Tab>, companions: Companion[]): Project[] {
   const projects: Project[] = [];
   for (const c of companions) {
     if (!c.project || c.main) continue;
     let project = projects.find((p) => sameFolder(p.path, c.project!));
-    if (!project) projects.push((project = { path: c.project, name: folderName(c.project), chats: [], tasks: [], waits: false, asks: false, used: 0 }));
+    if (!project) projects.push((project = { path: c.project, name: folderName(c.project), repo: null, chats: [], waits: false, used: 0 }));
     project.chats.push(c);
+    project.repo ??= c.repo ?? null;
+    project.waits ||= !!c.tab && !!tabs[c.tab]?.waiting;
     project.used = Math.max(project.used, c.used);
   }
-  for (const project of projects) {
-    project.chats.sort((a, b) => Number(!!b.tab) - Number(!!a.tab) || b.used - a.used);
-    const repos = new Set(project.chats.flatMap((c) => (c.tab && state.tabs[c.tab]?.repo) || []));
-    project.tasks = state.workspaces.filter((ws) => ws.task && !!ws.taskRepo && repos.has(ws.taskRepo));
-    const waiting = project.chats.some((c) => c.tab && state.tabs[c.tab]?.waiting);
-    project.asks = waiting || project.tasks.some((ws) => ws.needs?.kind === "question" || ws.needs?.kind === "call");
-    project.waits = project.asks || project.tasks.some((ws) => needsUser(ws.needs));
-  }
+  for (const project of projects) project.chats.sort((a, b) => Number(!!b.tab) - Number(!!a.tab) || b.used - a.used);
   return projects;
 }
-
-/** The workspace a chat's terminal stands in. */
-export const workspaceOf = (state: Pick<State, "workspaces" | "tabs">, tab: string) => state.workspaces.find((ws) => tabsIn(ws, state.tabs).some(([id]) => id === tab));
 
 export const DOCK_MOST = 3;
 

@@ -1,9 +1,11 @@
-import { ChevronRight, Code, LoaderCircle, Shield } from "lucide";
+import { ChevronRight, Code, GitPullRequest, LoaderCircle, Shield } from "lucide";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { answerQuestion, chats, decideCall } from "../../app/chat";
 import { useApp } from "../../app/store";
 import { onTheirWay, stepLine, traceLine, turnsOf, unwritten, type ChatDiff, type ChatItem, type ChatQuestion, type Companion, type Turn } from "../../domain/chat";
 import type { HeldCall } from "../../domain/types";
+import { topicOf } from "../../domain/work";
+import { cn } from "../../ui/cn";
 import { Icon } from "../../ui/Icon";
 import { Figure } from "./Figure";
 import { Markdown } from "./Markdown";
@@ -55,6 +57,22 @@ const Diff = ({ diff, folder }: { diff: ChatDiff; folder: string }) => {
   );
 };
 
+/** What the user wrote, with what it is about above it. */
+function UserText({ text, pending }: { text: string; pending?: boolean }) {
+  const about = topicOf(text);
+  return (
+    <div className={cn("msg-user-bubble", pending && "pending")}>
+      {about && (
+        <div className="msg-ref">
+          <Icon node={GitPullRequest} size={11} />
+          {about.topic}
+        </div>
+      )}
+      {about ? about.rest : text}
+    </div>
+  );
+}
+
 const TurnView = memo(({ turn, who, folder }: { turn: Turn; who: Companion; folder: string }) => {
   switch (turn.kind) {
     case "day":
@@ -62,7 +80,7 @@ const TurnView = memo(({ turn, who, folder }: { turn: Turn; who: Companion; fold
     case "user":
       return (
         <div className="msg-user">
-          <div className="msg-user-bubble">{turn.text}</div>
+          <UserText text={turn.text} />
         </div>
       );
     case "agent":
@@ -82,7 +100,7 @@ const TurnView = memo(({ turn, who, folder }: { turn: Turn; who: Companion; fold
   }
 }, (a, b) => a.who === b.who && a.folder === b.folder && JSON.stringify(a.turn) === JSON.stringify(b.turn));
 
-function Permission({ call }: { call: HeldCall }) {
+export function Permission({ call }: { call: HeldCall }) {
   return (
     <div className="inline-prompt" role="group" aria-label={`Permission for ${call.tool}`}>
       <div className="inline-prompt-head">
@@ -171,7 +189,7 @@ export function Conversation({ who, after }: { who: Companion; after?: ReactNode
         ))}
         {sending.map((text, i) => (
           <div key={i} className="msg-user">
-            <div className="msg-user-bubble pending">{text}</div>
+            <UserText text={text} pending />
           </div>
         ))}
         {chat?.busy && !waits && (
