@@ -97,8 +97,13 @@ svg{flex:none;display:block}
 .btn-primary:hover{background:var(--accent-hover)}
 .btn-approve-soft{background:rgba(198,242,78,.09);color:var(--accent);border:1px solid rgba(198,242,78,.28);font-weight:500}
 .btn-approve-soft:hover{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
-.btn-voice{background:rgba(232,194,106,.14);color:#f6df9e;border:1px solid rgba(232,194,106,.32);font-weight:600}
-.btn-voice:hover{background:rgba(232,194,106,.24);color:#fff}
+.btn-voice{
+  background:color-mix(in srgb,var(--kora-color,#e8c26a) 15%,transparent);
+  color:color-mix(in srgb,var(--kora-color,#e8c26a) 82%,#fff);
+  border:1px solid color-mix(in srgb,var(--kora-color,#e8c26a) 34%,transparent);
+  font-weight:600
+}
+.btn-voice:hover{background:color-mix(in srgb,var(--kora-color,#e8c26a) 24%,transparent);color:#fff}
 .btn-voice.live{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .btn-secondary{background:var(--surface-raised);color:var(--ink);border:1px solid var(--line-strong)}
 .btn-secondary:hover{background:#282c33;border-color:var(--line-focus)}
@@ -576,19 +581,19 @@ svg{flex:none;display:block}
 }
 .stage.has-chat-voice .canvas-page{padding-bottom:152px}
 
-/* Living Primary Companion Dock (Kora pinned on RIGHT edge so Kora NEVER shifts sideways!) */
+/* Living Primary Companion Dock (Main companion pinned on RIGHT edge, color adapts to chosen design) */
 .kora-dock{
   position:relative;display:flex;align-items:center;gap:11px;
   padding:7px 68px 7px 14px;border-radius:999px;
-  background:linear-gradient(225deg,rgba(44,37,23,.94),rgba(21,23,28,.95) 58%);
+  background:linear-gradient(225deg,color-mix(in srgb,var(--kora-color,#e8c26a) 18%,#17191e),rgba(21,23,28,.95) 58%);
   backdrop-filter:blur(16px);
-  border:1px solid rgba(232,194,106,.34);
-  box-shadow:0 18px 46px rgba(0,0,0,.6),0 0 28px rgba(232,194,106,.1),inset 0 1px 0 rgba(255,232,175,.16);
+  border:1px solid color-mix(in srgb,var(--kora-color,#e8c26a) 42%,transparent);
+  box-shadow:0 18px 46px rgba(0,0,0,.6),0 0 28px color-mix(in srgb,var(--kora-color,#e8c26a) 14%,transparent),inset 0 1px 0 rgba(255,255,255,.12);
   transition:border-color .18s ease,box-shadow .18s ease
 }
 .kora-dock:hover{
-  border-color:rgba(232,194,106,.52);
-  box-shadow:0 20px 52px rgba(0,0,0,.66),0 0 36px rgba(232,194,106,.16),inset 0 1px 0 rgba(255,232,175,.22)
+  border-color:color-mix(in srgb,var(--kora-color,#e8c26a) 62%,transparent);
+  box-shadow:0 20px 52px rgba(0,0,0,.66),0 0 36px color-mix(in srgb,var(--kora-color,#e8c26a) 22%,transparent),inset 0 1px 0 rgba(255,255,255,.18)
 }
 .kora-dock.live{
   border-color:rgba(198,242,78,.5);
@@ -603,11 +608,11 @@ svg{flex:none;display:block}
 .kora-hero-btn:hover{transform:translateY(-3px) scale(1.06)}
 .kora-hero-glow{
   position:absolute;inset:-6px;border-radius:50%;pointer-events:none;
-  background:radial-gradient(circle at 50% 56%,rgba(232,194,106,.34),rgba(232,194,106,.08) 48%,transparent 72%);
+  background:radial-gradient(circle at 50% 56%,color-mix(in srgb,var(--kora-color,#e8c26a) 38%,transparent),color-mix(in srgb,var(--kora-color,#e8c26a) 10%,transparent) 48%,transparent 72%);
   animation:koraGlow 3.6s ease-in-out infinite
 }
 .kora-dock.live .kora-hero-glow{
-  background:radial-gradient(circle at 50% 56%,rgba(198,242,78,.36),rgba(232,194,106,.12) 48%,transparent 74%);
+  background:radial-gradient(circle at 50% 56%,rgba(198,242,78,.36),color-mix(in srgb,var(--kora-color,#e8c26a) 16%,transparent) 48%,transparent 74%);
   animation:koraGlowLive 1.8s ease-in-out infinite
 }
 .kora-hero-fig{
@@ -649,13 +654,17 @@ svg{flex:none;display:block}
 .kora-copy{display:flex;flex-direction:column;align-items:flex-end;gap:1px;padding-left:2px;text-align:right}
 .kora-name{font-size:13.5px;font-weight:600;color:var(--ink);letter-spacing:-.01em;line-height:1.2}
 .kora-status{font-size:11px;color:var(--ink-3);white-space:nowrap;line-height:1.2}
-.kora-status.attn{color:#e8d38a}
+.kora-status.attn{color:color-mix(in srgb,var(--kora-color,#e8c26a) 78%,#fff)}
 .kora-talk-btn{
   height:32px;padding:0 13px;border-radius:999px;font-size:12.5px;font-weight:600;gap:6px;
-  background:linear-gradient(180deg,#f2d180,#d9ae52);color:#181408;
-  box-shadow:0 2px 10px rgba(232,194,106,.24),inset 0 1px 0 rgba(255,255,255,.4)
+  background:linear-gradient(180deg,color-mix(in srgb,var(--kora-color,#e8c26a) 88%,#fff),color-mix(in srgb,var(--kora-color,#e8c26a) 86%,#000));
+  color:#131417;
+  box-shadow:0 2px 10px color-mix(in srgb,var(--kora-color,#e8c26a) 26%,transparent),inset 0 1px 0 rgba(255,255,255,.38)
 }
-.kora-talk-btn:hover{background:linear-gradient(180deg,#f8de9a,#e3ba60);color:#110e04}
+.kora-talk-btn:hover{
+  background:linear-gradient(180deg,color-mix(in srgb,var(--kora-color,#e8c26a) 78%,#fff),color-mix(in srgb,var(--kora-color,#e8c26a) 94%,#000));
+  color:#0c0d10
+}
 .kora-chat-btn{
   height:32px;padding:0 11px;border-radius:999px;font-size:12px;font-weight:500;gap:6px;
   background:rgba(255,255,255,.06);color:var(--ink-2);border:1px solid rgba(255,255,255,.09)
@@ -680,7 +689,7 @@ svg{flex:none;display:block}
 }
 .kora-sheet-aura{
   position:absolute;top:0;left:0;right:0;height:160px;pointer-events:none;z-index:0;
-  background:radial-gradient(360px 130px at 50% 0%,rgba(232,194,106,.09),transparent 80%)
+  background:radial-gradient(360px 130px at 50% 0%,color-mix(in srgb,var(--kora-color,#e8c26a) 11%,transparent),transparent 80%)
 }
 :where(.kora-sheet>:not(.kora-sheet-aura)){position:relative;z-index:1}
 .ks-head{padding:12px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:11px;flex:none;position:relative;z-index:25}
@@ -690,8 +699,8 @@ svg{flex:none;display:block}
 .ks-tab.on{background:var(--selected);color:var(--ink)}
 .ks-voice-live{
   margin:12px 18px 0;padding:12px 14px;border-radius:11px;
-  background:linear-gradient(180deg,rgba(232,194,106,.11),rgba(26,28,32,.95));
-  border:1px solid rgba(232,194,106,.32);display:flex;flex-direction:column;gap:10px;flex:none
+  background:linear-gradient(180deg,color-mix(in srgb,var(--kora-color,#e8c26a) 13%,transparent),rgba(26,28,32,.95));
+  border:1px solid color-mix(in srgb,var(--kora-color,#e8c26a) 34%,transparent);display:flex;flex-direction:column;gap:10px;flex:none
 }
 .ks-feed{flex:1;min-height:0;overflow-y:auto;padding:18px 20px}
 .ks-composer{padding:10px 18px 12px;border-top:1px solid var(--line);flex:none}
@@ -833,14 +842,55 @@ dialog::backdrop{background:rgba(6,7,9,.64);backdrop-filter:blur(2px)}
 .switch-pill.on{background:var(--accent)}
 .switch-pill.on::after{transform:translateX(15px);background:var(--accent-ink)}
 
-.empty-stage{flex:1;display:flex;align-items:center;justify-content:center;padding:32px}
-.empty-card{max-width:460px;text-align:center;display:flex;flex-direction:column;align-items:center}
-.empty-cast{display:flex;align-items:center;gap:10px;margin-bottom:16px}
-.empty-card h1{font-size:22px;font-weight:600;letter-spacing:-.02em;margin:0 0 8px}
-.empty-card p{font-size:14px;color:var(--ink-2);line-height:1.58;margin-bottom:22px}
+/* First-Run / Post-Update Main Companion Onboarding */
+.onb-stage{
+  flex:1;display:flex;align-items:center;justify-content:center;padding:32px;position:relative;overflow-y:auto
+}
+.onb-aura{
+  position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(520px 300px at 50% 24%,color-mix(in srgb,var(--onb-color,#e8c26a) 12%,transparent),transparent 74%)
+}
+.onb-card{
+  position:relative;z-index:1;width:min(520px,94vw);
+  display:flex;flex-direction:column;align-items:center;text-align:center
+}
+.onb-hero{
+  position:relative;width:104px;height:104px;display:flex;align-items:center;justify-content:center;margin-bottom:14px
+}
+.onb-hero-glow{
+  position:absolute;inset:-8px;border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle,color-mix(in srgb,var(--onb-color,#e8c26a) 34%,transparent),transparent 70%);
+  animation:koraGlow 3.6s ease-in-out infinite
+}
+.onb-card h1{font-size:23px;font-weight:600;letter-spacing:-.025em;margin:0 0 8px}
+.onb-sub{font-size:13.5px;color:var(--ink-2);line-height:1.55;max-width:410px;margin:0 0 24px}
+.onb-shapes{
+  width:100%;display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-bottom:16px
+}
+.onb-shape-tile{
+  padding:11px 6px 9px;border-radius:12px;flex-direction:column;gap:6px;
+  background:var(--surface);border:1px solid var(--line);color:var(--ink-3);font-size:11px
+}
+.onb-shape-tile:hover{border-color:var(--line-strong);color:var(--ink)}
+.onb-shape-tile.chosen{
+  background:color-mix(in srgb,var(--onb-color,#e8c26a) 12%,var(--surface));
+  border-color:color-mix(in srgb,var(--onb-color,#e8c26a) 55%,transparent);
+  color:var(--ink);font-weight:500
+}
+.onb-swatches{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:22px}
+.onb-form{
+  width:100%;max-width:360px;display:flex;align-items:center;gap:8px
+}
+.onb-name-input{
+  flex:1;height:38px;padding:0 13px;border-radius:9px;
+  background:var(--surface);border:1px solid var(--line-strong);color:var(--ink);
+  font-size:14px;font-weight:500
+}
+.onb-name-input:focus{border-color:var(--line-focus);outline:none}
+.onb-foot-note{margin-top:14px;font-size:11.5px;color:var(--ink-4)}
 
 .toast{
-  position:fixed;top:46px;left:50%;transform:translateX(-50%);z-index:80;
+  position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:80;
   padding:7px 13px;border-radius:8px;background:var(--surface-raised);border:1px solid var(--line-strong);
   box-shadow:var(--shadow-pop);font-size:12.5px;color:var(--ink);display:flex;align-items:center;gap:8px;
   pointer-events:none;animation:fadeIn .14s ease
@@ -1172,7 +1222,10 @@ let state = {
   loadPinned: false,
   awake: true,
   maximized: false,
-  empty: false,
+  onboarding: !new URLSearchParams(location.search).has('skip-setup'),
+  onbShape: 'dome',
+  onbColor: '#e8c26a',
+  onbName: 'Kora',
   changeFormFor: null,
   koraVoice: null,
   chatVoice: null,
@@ -1356,14 +1409,15 @@ function companion(cOrShape, size=26, opts={}){
 function previewArt(kind, compact=false){
   const h = compact ? 114 : 146
   if(kind==='ios'){
+    const kora = getChat('kora')
     return `<svg viewBox="0 0 460 ${h}" width="100%" style="display:block;background:#0e0f12" role="img" aria-label="iOS Simulator preview on MacBook">
       <rect width="460" height="${h}" fill="#0e0f12"/>
       <text x="20" y="25" fill="#9ca3af" font-family="Consolas,monospace" font-size="9.5" letter-spacing="1">MACBOOK  IOS SIMULATOR (IPHONE 17 PRO)</text>
       <rect x="168" y="34" width="124" height="${h-44}" rx="16" fill="#15171c" stroke="#363b47" stroke-width="1.5"/>
       <rect x="210" y="42" width="40" height="5" rx="2.5" fill="#2a2e38"/>
       <rect x="178" y="56" width="104" height="22" rx="6" fill="#1e222a"/>
-      <circle cx="190" cy="67" r="4" fill="#e8c26a"/>
-      <text x="200" y="70.5" fill="#eceef1" font-family="Segoe UI,sans-serif" font-size="9.5" font-weight="600">Kora</text>
+      <circle cx="190" cy="67" r="4" fill="${esc(kora.color)}"/>
+      <text x="200" y="70.5" fill="#eceef1" font-family="Segoe UI,sans-serif" font-size="9.5" font-weight="600">${esc(kora.name)}</text>
       <rect x="178" y="84" width="104" height="36" rx="7" fill="#1b1f27" stroke="#c6f24e" stroke-opacity=".35"/>
       <text x="186" y="99" fill="#c6f24e" font-family="Consolas,monospace" font-size="8.5">SHEET LAYOUT</text>
       <text x="186" y="112" fill="#aeb4be" font-family="Segoe UI,sans-serif" font-size="8.5">Safe area insets ok</text>
@@ -1813,7 +1867,7 @@ function renderCornerStack(){
       </div>
     ` : ''}
 
-    <div class="kora-dock ${kv?'live':''}">
+    <div class="kora-dock ${kv?'live':''}" style="--kora-color:${kora.color}">
       ${kv ? `
         <button type="button" class="btn-xs btn-danger" style="height:28px;border-radius:999px;padding:0 10px" data-action="kora-voice-end">End</button>
         <button type="button" class="icon-btn" style="width:28px;height:28px;border-radius:999px" data-action="kora-voice-mute" aria-label="Mute">${ico(kv.muted?'mic':'micOff',14)}</button>
@@ -1824,18 +1878,18 @@ function renderCornerStack(){
         </div>
         <div class="wave ${kv.muted?'muted':''}"><i></i><i></i><i></i><i></i><i></i></div>
       ` : `
-        <button type="button" class="kora-chat-btn" data-action="open-kora-sheet" aria-label="Open Kora chat">
+        <button type="button" class="kora-chat-btn" data-action="open-kora-sheet" aria-label="Open ${esc(kora.name)} chat">
           ${ico('chat',13)}
           <span>Chat</span>
           ${kTasks.length ? `<span class="kora-count-dot">${kTasks.length}</span>` : ''}
         </button>
         <button type="button" class="kora-talk-btn" data-action="kora-voice-start">${ico('voice',14)}Talk</button>
         <div class="kora-copy">
-          <span class="kora-name">Kora</span>
+          <span class="kora-name">${esc(kora.name)}</span>
           <span class="kora-status ${readyReports?'attn':''}">${esc(statusLine)}</span>
         </div>
       `}
-      <button type="button" class="kora-hero-btn" data-action="${kv?'kora-voice-end':'kora-voice-start'}" title="${kv?'End live voice with Kora':'Talk live with Kora ('+esc(acc.voice)+')'}" aria-label="Talk with Kora">
+      <button type="button" class="kora-hero-btn" data-action="${kv?'kora-voice-end':'kora-voice-start'}" title="${kv?'End live voice with '+esc(kora.name):'Talk live with '+esc(kora.name)+' ('+esc(acc.voice)+')'}" aria-label="Talk with ${esc(kora.name)}">
         <span class="kora-hero-glow"></span>
         <span class="kora-hero-fig">${companion(kora, 58, { alive: true })}</span>
       </button>
@@ -1851,7 +1905,7 @@ function renderKoraThread(){
 
   const extraMsgs = kora.messages.map(m => m.user
     ? `<div class="msg-user"><div class="msg-user-bubble">${esc(m.text)}</div></div>`
-    : `<div class="msg-bot"><div class="msg-bot-body"><div class="msg-bot-head"><span class="msg-bot-name" style="color:${kora.color}">Kora</span><span class="msg-bot-time">Now</span></div><p>${esc(m.text)}</p></div></div>`
+    : `<div class="msg-bot"><div class="msg-bot-body"><div class="msg-bot-head"><span class="msg-bot-name" style="color:${kora.color}">${esc(kora.name)}</span><span class="msg-bot-time">Now</span></div><p>${esc(m.text)}</p></div></div>`
   ).join('')
 
   return `
@@ -1859,7 +1913,7 @@ function renderKoraThread(){
     <div class="msg-bot">
       <div class="msg-bot-body">
         <div class="msg-bot-head">
-          <span class="msg-bot-name" style="color:${kora.color}">Kora</span>
+          <span class="msg-bot-name" style="color:${kora.color}">${esc(kora.name)}</span>
           <span class="chip lean">Delegates execution</span>
           <span class="msg-bot-time">08:48</span>
         </div>
@@ -1888,22 +1942,21 @@ function renderKoraSheet(){
   const ctxPct = Math.min(100, Math.round((kora.tokens / kora.maxTokens) * 100))
 
   return `<div class="kora-sheet-scrim" data-action="close-kora-scrim">
-    <aside class="kora-sheet" role="dialog" aria-label="Kora">
+    <aside class="kora-sheet" style="--kora-color:${kora.color}" role="dialog" aria-label="${esc(kora.name)}">
       <div class="kora-sheet-aura"></div>
       <div class="ks-head">
-        ${companion(kora, 38, { alive: true, ring: Boolean(v) || chatIsBusy(kora) })}
+        ${companion(kora, 38, { alive: true })}
         <div class="col grow">
           <div class="row" style="gap:8px">
-            <b style="font-size:15px">Kora</b>
+            <b style="font-size:15px">${esc(kora.name)}</b>
             <span class="muted truncate" style="font-size:12.5px">${esc(kora.identity)}</span>
           </div>
           <div class="chat-header-meta">
             ${renderModelControl(kora)}
-            <button type="button" class="scope-link" data-action="open-identity:kora">${ico('compass',11)}Identity</button>
           </div>
         </div>
         <button type="button" class="btn-sm btn-voice ${v?'live':''}" data-action="${v?'kora-voice-end':'kora-voice-start'}">${ico('voice',14)}${v?'Live':'Talk'}</button>
-        <button type="button" class="icon-btn" data-action="close-kora-sheet" aria-label="Close Kora">${ico('x',16)}</button>
+        <button type="button" class="icon-btn" data-action="close-kora-sheet" aria-label="Close ${esc(kora.name)}">${ico('x',16)}</button>
       </div>
 
       <div class="ks-tabs">
@@ -1931,7 +1984,7 @@ function renderKoraSheet(){
       <div class="ks-feed">
         ${state.koraTab==='tasks' ? `
           <div class="row" style="justify-content:space-between;margin-bottom:12px">
-            <span class="muted" style="font-size:12.5px">Standalone non-repo agents delegated by Kora</span>
+            <span class="muted" style="font-size:12.5px">Standalone non-repo agents delegated by ${esc(kora.name)}</span>
             <button type="button" class="btn-xs btn-secondary" data-action="delegate-quick">${ico('plus',12)}Delegate</button>
           </div>
           ${kTasks.map(t=>`
@@ -1954,10 +2007,10 @@ function renderKoraSheet(){
       <div class="ks-composer">
         <div class="composer-box">
           <div class="composer-row">
-            <textarea id="kora-sheet-input" rows="1" aria-label="Message Kora" placeholder="Talk to Kora or delegate a standalone task…">${esc(kora.draft)}</textarea>
+            <textarea id="kora-sheet-input" rows="1" aria-label="Message ${esc(kora.name)}" placeholder="Talk to ${esc(kora.name)} or delegate a standalone task…">${esc(kora.draft)}</textarea>
             <div class="composer-inline-acts">
               <button type="button" class="icon-btn ${v?'on':''}" data-action="${v?'kora-voice-end':'kora-voice-start'}" title="Live voice (${esc(acc.voice)})" aria-label="Live voice">${ico('voice',15)}</button>
-              <button type="button" class="send-btn ${kora.draft.trim()?'ready':''}" data-action="send-kora" aria-label="Send to Kora">${ico('send',15)}</button>
+              <button type="button" class="send-btn ${kora.draft.trim()?'ready':''}" data-action="send-kora" aria-label="Send to ${esc(kora.name)}">${ico('send',15)}</button>
             </div>
           </div>
         </div>
@@ -1982,7 +2035,7 @@ function renderHistory(c){
     <div class="msg-user"><div class="msg-user-bubble">Keep the limit meter quiet when a provider fails to refresh. Just age the last reading instead of throwing an error banner.</div></div>
     <div class="msg-bot">
       <div class="msg-bot-body">
-        <div class="msg-bot-head"><span class="msg-bot-name" style="color:${c.color}">Finn</span><span class="msg-bot-time">08:26</span></div>
+        <div class="msg-bot-head"><span class="msg-bot-name" style="color:${c.color}">${esc(c.name)}</span><span class="msg-bot-time">08:26</span></div>
         <details class="trace">
           <summary>${ico('code',12)}Inspected 4 files, typecheck passed (1.4s) <span class="chev">${ico('chevR',12)}</span></summary>
           <div class="trace-body">
@@ -2017,7 +2070,7 @@ function renderHistory(c){
     <div class="msg-user"><div class="msg-user-bubble">Clean up keyboard navigation in the command palette so Tab and arrow keys never escape to the page behind it.</div></div>
     <div class="msg-bot">
       <div class="msg-bot-body">
-        <div class="msg-bot-head"><span class="msg-bot-name" style="color:${c.color}">Nora</span><span class="msg-bot-time">08:04</span></div>
+        <div class="msg-bot-head"><span class="msg-bot-name" style="color:${c.color}">${esc(c.name)}</span><span class="msg-bot-time">08:04</span></div>
         <details class="trace">
           <summary>${ico('code',12)}Inspected 3 files (2.4s) <span class="chev">${ico('chevR',12)}</span></summary>
           <div class="trace-body"><span>read components/CommandBar.tsx</span><span>read hooks/useFocusTrap.ts</span></div>
@@ -2035,7 +2088,7 @@ function renderHistory(c){
     <div class="msg-user"><div class="msg-user-bubble">Dropped webhooks are retrying in tight bursts during downstream outages. Add jittered backoff and a dead-letter hook.</div></div>
     <div class="msg-bot">
       <div class="msg-bot-body">
-        <div class="msg-bot-head"><span class="msg-bot-name" style="color:${c.color}">Taro</span><span class="msg-bot-time">07:12</span></div>
+        <div class="msg-bot-head"><span class="msg-bot-name" style="color:${c.color}">${esc(c.name)}</span><span class="msg-bot-time">07:12</span></div>
         <p>PR <strong>#217</strong> is open and all 6 checks passed. Backoff scales <code>1s → 4s → 16s → 64s</code> with jitter, then writes to <code>webhook_dlq</code>.</p>
         <div class="row wrap" style="margin-top:10px"><button type="button" class="btn-sm btn-primary" data-action="inspect:t3">Inspect PR #217</button></div>
       </div>
@@ -2047,7 +2100,7 @@ function renderHistory(c){
     <div class="msg-user"><div class="msg-user-bubble">Draft the v0.9 changelog from everything merged since v0.8.2, grouped by user impact.</div></div>
     <div class="msg-bot">
       <div class="msg-bot-body">
-        <div class="msg-bot-head"><span class="msg-bot-name" style="color:${c.color}">Moss</span><span class="msg-bot-time">Yesterday</span></div>
+        <div class="msg-bot-head"><span class="msg-bot-name" style="color:${c.color}">${esc(c.name)}</span><span class="msg-bot-time">Yesterday</span></div>
         <p>Grouped 14 merged PRs into three short sections: <strong>Quiet Limits</strong>, <strong>Faster Sharded CI</strong>, and <strong>Draft Auto-Merge Flow</strong>.</p>
       </div>
     </div>`
@@ -2057,7 +2110,7 @@ function renderHistory(c){
     return `<div class="day-divider">2 days ago in docs-kit</div>
     <div class="msg-bot">
       <div class="msg-bot-body">
-        <div class="msg-bot-head"><span class="msg-bot-name" style="color:${c.color}">Sora</span><span class="msg-bot-time">2d ago</span></div>
+        <div class="msg-bot-head"><span class="msg-bot-name" style="color:${c.color}">${esc(c.name)}</span><span class="msg-bot-time">2d ago</span></div>
         <p>All lean tasks in <strong>docs-kit</strong> are clear. Let me know when you want to pick up issue #34.</p>
       </div>
     </div>`
@@ -2464,19 +2517,20 @@ function renderDrawer(){
   if(!state.drawer) return ''
   let title = '', body = '', side = 'right'
   if(state.drawer==='activity'){
+    const koraName = getChat('kora').name
     title = 'Since last visit'
     side = 'left'
     body = `<div class="list-table">${activity.map(a=>`
       <button type="button" class="act-row" data-action="inspect:${a.taskId}">
         <span class="act-time">${esc(a.time)}</span>
-        <span class="grow"><span class="act-title">${esc(a.title)}</span><span class="act-sub">${esc(a.sub)}</span></span>
+        <span class="grow"><span class="act-title">${esc(a.taskId==='k1' ? `${koraName} delegated task finished` : a.title)}</span><span class="act-sub">${esc(a.sub)}</span></span>
         <span class="tone-${a.tone}" style="padding-top:2px">${ico('chevR',13)}</span>
       </button>
     `).join('')}</div>`
   } else if(state.drawer.kind==='task'){
     const t = getTask(state.drawer.taskId)
     if(!t) return ''
-    title = `${t.project || 'Kora'} ${t.pr?'#'+t.pr:'task report'}`
+    title = `${t.project || getChat('kora').name} ${t.pr?'#'+t.pr:'task report'}`
     body = renderTaskInspectorBody(t)
   }
 
@@ -2491,21 +2545,35 @@ function renderDrawer(){
   </div>`
 }
 
-function renderEmptyState(){
-  return `<div class="empty-stage">
-    <div class="empty-card">
-      <div class="empty-cast">
-        ${companion({shape:'dome',color:'#e8c26a'}, 44)}
-        ${companion({shape:'cuboid',color:'#7cb7ff'}, 44)}
-        ${companion({shape:'clover',color:'#f29379'}, 44)}
-        ${companion({shape:'capsule',color:'#b89aff'}, 44)}
+function renderOnboarding(){
+  return `<div class="onb-stage" style="--onb-color:${state.onbColor}">
+    <div class="onb-aura"></div>
+    <div class="onb-card">
+      <div class="onb-hero">
+        <span class="onb-hero-glow"></span>
+        ${companion(state.onbShape, 78, { color: state.onbColor, alive: true })}
       </div>
-      <h1>Pick a folder to start.</h1>
-      <p>Point shellrunner at your projects folder (like <code class="mono">${esc(state.reposDir)}</code>) so opening any repo or standalone chat is a single click.</p>
-      <div class="row">
-        <button type="button" class="btn btn-primary" data-action="open-launcher">${ico('folder',14)}Open from ${esc(state.reposDir)}</button>
-        <button type="button" class="btn btn-secondary" data-action="toggle-empty">Restore sample workspace</button>
+      <h1>Choose your main companion</h1>
+      <p class="onb-sub">Pick a design and give it a name for your workstation. It stays with you across projects and can be changed later in Settings.</p>
+
+      <div class="onb-shapes" role="radiogroup" aria-label="Companion design">
+        ${SHAPES.map(s=>`
+          <button type="button" class="onb-shape-tile ${s.id===state.onbShape?'chosen':''}" data-action="onb-shape:${s.id}" role="radio" aria-checked="${s.id===state.onbShape}">
+            ${companion(s.id, 34, { color: state.onbColor, alive: true })}
+            <span>${s.label}</span>
+          </button>
+        `).join('')}
       </div>
+
+      <div class="onb-swatches" role="radiogroup" aria-label="Companion color">
+        ${PALETTE.map(p=>`<button type="button" class="swatch ${p.hex===state.onbColor?'chosen':''}" style="--sw:${p.hex}" data-action="onb-color:${p.hex}" aria-label="${p.name}"></button>`).join('')}
+      </div>
+
+      <form id="onb-form" class="onb-form">
+        <input id="onb-name-input" class="onb-name-input" name="name" required maxlength="18" value="${esc(state.onbName)}" placeholder="Companion name" aria-label="Companion name">
+        <button type="submit" class="btn btn-primary" style="height:38px;padding:0 18px">Continue</button>
+      </form>
+      <div class="onb-foot-note">Shown on first launch or when switching to Chat view after updating.</div>
     </div>
   </div>`
 }
@@ -2530,7 +2598,7 @@ function render(scrollFeed=false){
     </header>
 
     <main class="workspace">
-      ${state.empty ? renderEmptyState() : `
+      ${state.onboarding ? renderOnboarding() : `
         ${renderDockAndColumn()}
         ${renderStage()}
         ${renderKoraSheet()}
@@ -2553,7 +2621,7 @@ function render(scrollFeed=false){
 function openQuickLauncher(){
   state.launchQuery = ''
   renderQuickLauncher()
-  modalEl.showModal()
+  if(!modalEl.open) modalEl.showModal()
   modalEl.querySelector('#launch-input')?.focus()
 }
 
@@ -2628,17 +2696,19 @@ function openIdentityDialog(chatId){
   const acc = getAccount(c.account)
   modalEl.innerHTML = `
     <div class="dlg-head">
-      <div class="row">${companion(c, 24)}<h3>${esc(c.name)} identity & scope</h3></div>
+      <div class="row">${companion(c, 24, { alive: Boolean(c.companion) })}<h3>${c.companion ? 'Main companion' : `${esc(c.name)} identity & scope`}</h3></div>
       <button type="button" class="icon-btn" data-action="close-modal" aria-label="Close">${ico('x',16)}</button>
     </div>
     <form id="identity-form" data-chat="${c.id}" data-shape="${c.shape}" data-color="${c.color}">
       <div class="dlg-body">
         <div class="action-card resolved" style="margin:0 0 14px;border-color:rgba(62,207,142,.25);background:rgba(62,207,142,.06);color:var(--ink-2)">
           <span class="tone-ok">${ico('check',15)}</span>
-          <span><b style="color:var(--ink)">Self-aware & unrestricted:</b> ${esc(c.name)} receives its concise name, role, and scope automatically and can also rename itself when asked in chat, with full tool access.</span>
+          ${c.companion
+            ? `<span><b style="color:var(--ink)">Settings only:</b> Chosen on first start or when switching to Chat view after updating. Your main companion stays fixed and can only be renamed or restyled here in Settings.</span>`
+            : `<span><b style="color:var(--ink)">Self-aware & unrestricted:</b> ${esc(c.name)} receives its concise name, role, and scope automatically and can also rename itself when asked in chat, with full tool access.</span>`}
         </div>
         <div class="row" style="gap:14px;margin-bottom:14px">
-          <span id="id-preview">${companion(c.shape, 44, { color: c.color })}</span>
+          <span id="id-preview">${companion(c.shape, 44, { color: c.color, alive: Boolean(c.companion) })}</span>
           <div class="col grow" style="gap:7px">
             <div class="picker-grid">
               ${SHAPES.map(s=>`<button type="button" class="shape-btn ${s.id===c.shape?'chosen':''}" data-action="id-shape:${s.id}" title="${s.label}">${companion(s.id, 20, { color: c.color })}</button>`).join('')}
@@ -2666,12 +2736,14 @@ function openIdentityDialog(chatId){
         </div>
       </div>
       <div class="dlg-foot">
-        <button type="button" class="btn btn-quiet" data-action="close-modal">Cancel</button>
+        ${c.companion
+          ? `<button type="button" class="btn btn-quiet" data-action="open-settings">Back to Settings</button>`
+          : `<button type="button" class="btn btn-quiet" data-action="close-modal">Cancel</button>`}
         <button type="submit" class="btn btn-primary">Save</button>
       </div>
     </form>
   `
-  modalEl.showModal()
+  if(!modalEl.open) modalEl.showModal()
 }
 
 function openNewIssueDialog(){
@@ -2698,11 +2770,13 @@ function openNewIssueDialog(){
       </div>
     </form>
   `
-  modalEl.showModal()
+  if(!modalEl.open) modalEl.showModal()
   modalEl.querySelector('input[name="title"]')?.focus()
 }
 
 function openSettingsDialog(){
+  const kora = getChat('kora')
+  const shapeLabel = SHAPES.find(s=>s.id===kora.shape)?.label || 'Beacon'
   modalEl.innerHTML = `
     <div class="dlg-head">
       <h3>Settings</h3>
@@ -2715,6 +2789,13 @@ function openSettingsDialog(){
           <button type="button" class="on" data-action="noop">Chat</button>
           <button type="button" data-action="terminal-handoff">Terminal</button>
         </div>
+      </div>
+      <div class="set-row">
+        <div class="row" style="gap:10px">
+          ${companion(kora, 28, { alive: true })}
+          <div><div class="set-title">Main companion</div><div class="set-hint">${esc(kora.name)} (${esc(shapeLabel)})</div></div>
+        </div>
+        <button type="button" class="btn-sm btn-secondary" data-action="open-identity:kora">Customize</button>
       </div>
       <div class="set-row">
         <div><div class="set-title">Computer group</div><div class="set-hint row" style="gap:10px;margin-top:3px"><span class="device-tag">${systemMark('Windows',10)}<span>PC (this device)</span></span><span class="device-tag remote">${systemMark('macOS',10)}<span>MacBook (connected)</span></span></div></div>
@@ -2733,13 +2814,13 @@ function openSettingsDialog(){
         <button type="button" class="switch-pill ${state.awake?'on':''}" data-action="toggle-awake-dlg" aria-label="Keep computer awake"></button>
       </div>
       <div class="set-row">
-        <div><div class="set-title">First-run empty state</div><div class="set-hint">Preview onboarding before any repository is attached</div></div>
-        <button type="button" class="btn-sm btn-secondary" data-action="toggle-empty-dlg">${state.empty?'Restore samples':'Preview empty'}</button>
+        <div><div class="set-title">First-run setup</div><div class="set-hint">Preview choosing your main companion on first start or Chat view update</div></div>
+        <button type="button" class="btn-sm btn-secondary" data-action="open-onboarding">Preview setup</button>
       </div>
     </div>
     <div class="dlg-foot"><button type="button" class="btn btn-primary" data-action="close-modal">Done</button></div>
   `
-  modalEl.showModal()
+  if(!modalEl.open) modalEl.showModal()
 }
 
 function openTerminalModal(){
@@ -2759,7 +2840,7 @@ function openTerminalModal(){
     </div>
     <div class="dlg-foot"><button type="button" class="btn btn-primary" data-action="close-modal">Got it</button></div>
   `
-  modalEl.showModal()
+  if(!modalEl.open) modalEl.showModal()
 }
 
 /* ---------- STATE MUTATIONS ---------- */
@@ -2795,7 +2876,7 @@ function startKoraVoice(){
     const turn = turns[state.koraVoice.step++]
     kora.messages.push({ user: turn.who==='user', text: turn.text })
     state.koraVoice.lastLine = turn.text
-    state.koraVoice.phase = turn.who==='user' ? 'Kora is speaking…' : 'Listening…'
+    state.koraVoice.phase = turn.who==='user' ? `${kora.name} is speaking…` : 'Listening…'
     render('kora')
   }, 2400)
   render()
@@ -2857,7 +2938,9 @@ function sendChatMessage(c, text, scrollTarget='bottom'){
   const asksIdentity = /\b(wer bist du|wie hei(?:ss|ß)t du|who are you|what is your name)\b/i.test(clean)
   let replyText = ''
 
-  if(newName){
+  if(newName && c.companion){
+    replyText = `I stay named ${c.name} in chat. You can rename me or pick another design anytime in Settings under Main companion.`
+  } else if(newName){
     const prev = c.name
     c.name = newName
     replyText = `Done, I renamed myself from ${prev} to ${newName}. Everything in ${c.project || c.identity} stays right where it was.`
@@ -2871,7 +2954,7 @@ function sendChatMessage(c, text, scrollTarget='bottom'){
       branch:'non-repo task', title: clean.length > 52 ? clean.slice(0,52)+'…' : clean,
       runner:'Dedicated lean agent', status:'running', track:'autopilot', checks:'run',
       checksText:'Running in isolated lean terminal', add:0, del:0, updated:'Just now',
-      preview:'bench', summary:'Delegated by Kora so Kora context stays clean.',
+      preview:'bench', summary:`Delegated by ${c.name} so ${c.name} context stays clean.`,
       checksList:[{ name:'executing standalone task', ok:null, dur:'running' }]
     })
   } else {
@@ -2893,12 +2976,13 @@ function sendChatMessage(c, text, scrollTarget='bottom'){
 }
 
 function delegateQuickTask(){
+  const kora = getChat('kora')
   const newTask = {
     id:'k' + Date.now(), project:null, chatId:'kora', pr:null, issueNum:null,
     branch:'non-repo task', title:'Audit RAM usage across open terminals',
     runner:'Dedicated lean agent', status:'running', track:'autopilot', checks:'run',
     checksText:'Dedicated lean agent running', add:0, del:0, updated:'Just now',
-    preview:'bench', summary:'Delegated by Kora without cluttering Kora context.',
+    preview:'bench', summary:`Delegated by ${kora.name} without cluttering ${kora.name} context.`,
     checksList:[{ name:'sample process tree', ok:null, dur:'running' }]
   }
   tasks.unshift(newTask)
@@ -2925,7 +3009,7 @@ function quickCreateChat(){
     tokens:1, maxTokens:200, messages:[], draft:'', refItem:null
   }
   chats.push(created)
-  state.empty = false
+  state.onboarding = false
   state.chatId = created.id
   state.section = 'chat'
   modalEl.close()
@@ -2944,7 +3028,7 @@ function selectProject(projId, targetSection='chat'){
     }
     p.active = true
   }
-  state.empty = false
+  state.onboarding = false
   state.projectId = p.id
   state.chatId = p.chatId
   state.section = targetSection
@@ -3144,7 +3228,7 @@ document.addEventListener('click', e => {
       form.dataset.shape = a
       modalEl.querySelectorAll('.shape-btn').forEach(el=>el.classList.remove('chosen'))
       actEl.classList.add('chosen')
-      modalEl.querySelector('#id-preview').innerHTML = companion(a, 44, { color: form.dataset.color })
+      modalEl.querySelector('#id-preview').innerHTML = companion(a, 44, { color: form.dataset.color, alive: form.dataset.chat==='kora' })
       return
     }
     case 'id-color': {
@@ -3152,18 +3236,30 @@ document.addEventListener('click', e => {
       form.dataset.color = a
       modalEl.querySelectorAll('.swatch').forEach(el=>el.classList.remove('chosen'))
       actEl.classList.add('chosen')
-      modalEl.querySelector('#id-preview').innerHTML = companion(form.dataset.shape, 44, { color: a })
+      modalEl.querySelector('#id-preview').innerHTML = companion(form.dataset.shape, 44, { color: a, alive: form.dataset.chat==='kora' })
       modalEl.querySelectorAll('.shape-btn').forEach(el=>{
         el.innerHTML = companion(el.dataset.action.split(':')[1], 20, { color: a })
       })
       return
     }
-    case 'toggle-empty':
-    case 'toggle-empty-dlg':
+    case 'open-onboarding': {
       if(modalEl.open) modalEl.close()
       stopKoraVoice(); stopChatVoice()
-      state.empty = !state.empty; state.drawer = null; state.koraSheetOpen = false; state.limitsPinned = false
-      render(); return
+      const kora = getChat('kora')
+      state.onbShape = kora.shape
+      state.onbColor = kora.color
+      state.onbName = kora.name
+      state.onboarding = true
+      state.drawer = null
+      state.koraSheetOpen = false
+      state.limitsPinned = false
+      state.loadPinned = false
+      render()
+      document.getElementById('onb-name-input')?.focus()
+      return
+    }
+    case 'onb-shape': state.onbShape = a; render(); return
+    case 'onb-color': state.onbColor = a; render(); return
   }
 })
 
@@ -3204,6 +3300,8 @@ document.addEventListener('input', e => {
     renderQuickLauncher()
     const inp = modalEl.querySelector('#launch-input')
     if(inp){ inp.focus(); inp.setSelectionRange(pos, pos) }
+  } else if(e.target.id === 'onb-name-input'){
+    state.onbName = e.target.value
   }
 })
 
@@ -3223,6 +3321,7 @@ document.addEventListener('keydown', e => {
     return
   }
   if((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k'){
+    if(state.onboarding) return
     e.preventDefault(); if(modalEl.open) modalEl.close(); else openQuickLauncher(); return
   }
   if(e.key === 'Escape'){
@@ -3233,7 +3332,7 @@ document.addEventListener('keydown', e => {
     if(state.drawer){ state.drawer = null; state.changeFormFor = null; render(); return }
     if(state.koraSheetOpen){ state.koraSheetOpen = false; render(); return }
   }
-  if(modalEl.open || ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) return
+  if(state.onboarding || modalEl.open || ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) return
   if(e.key.toLowerCase() === 'v'){ if(state.koraVoice) stopKoraVoice(); else startKoraVoice(); render() }
   else if(e.key.toLowerCase() === 'p'){ state.section = 'pulls'; state.listScope = 'project'; render() }
   else if(e.key.toLowerCase() === 'i'){ state.section = 'issues'; state.listScope = 'project'; render() }
@@ -3254,8 +3353,26 @@ document.addEventListener('submit', e => {
     if(!validPerms.some(m=>m.id===c.permMode)) c.permMode = validPerms[0].id
     c.shape = e.target.dataset.shape || c.shape
     c.color = e.target.dataset.color || c.color
+    if(c.companion){
+      state.onbShape = c.shape
+      state.onbColor = c.color
+      state.onbName = c.name
+    }
     modalEl.close()
     toast(`Saved ${c.name} (${c.model} ${c.effort})`)
+    return
+  }
+  if(e.target.id === 'onb-form'){
+    const kora = getChat('kora')
+    const fd = new FormData(e.target)
+    const cleanName = String(fd.get('name') ?? state.onbName).trim() || kora.name
+    kora.name = cleanName
+    kora.shape = state.onbShape
+    kora.color = state.onbColor
+    state.onbName = cleanName
+    state.onboarding = false
+    render('top')
+    toast(`${kora.name} is ready. You can change your companion anytime in Settings.`)
     return
   }
   if(e.target.id === 'new-issue-form'){
