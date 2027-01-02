@@ -144,7 +144,7 @@ export function Conversation({ who, after }: { who: Companion; after?: ReactNode
   useLayoutEffect(() => {
     if (stays.current && feed.current) feed.current.scrollTop = feed.current.scrollHeight;
   });
-  const waits = calls.length > 0 || !!chat?.question;
+  const waits = calls.length > 0 || !!chat?.question || tab?.status === "asking";
   const sending = onTheirWay(items ?? [], chat?.sending ?? [], chats.sent[who.tab ?? ""] ?? []);
   const empty = !turns.length && !sending.length;
   return (

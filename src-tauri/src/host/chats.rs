@@ -164,7 +164,14 @@ impl Core {
 
     fn transcript(&self, tab: &str) -> Option<PathBuf> {
         let agent = self.layout.tabs.get(tab)?.agent.as_ref()?;
-        agent.transcript.as_ref().map(PathBuf::from)
+        // A session that was just cleared has no file yet; the layout keeps the one before it.
+        let began = self.bus.pane(tab).is_some_and(|p| {
+            p.session_id.is_some()
+                && p.session_id != agent.session
+                && p.transcript.is_some_and(|t| !std::path::Path::new(&t).is_file())
+        });
+        let path = agent.transcript.as_ref().filter(|_| !began)?;
+        Some(PathBuf::from(path))
     }
 
     fn sending(&self, tab: &str) -> Vec<&str> {

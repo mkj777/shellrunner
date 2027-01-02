@@ -73,7 +73,8 @@ export function Composer({ who, chat }: { who: Companion; chat: Chat | null }) {
   const { host } = useApp();
   const input = useRef<HTMLTextAreaElement>(null);
   const draft = chats.drafts[who.id] ?? "";
-  const tokens = who.tab ? host!.tabs[who.tab]?.context?.tokens : undefined;
+  const begun = chat?.items.some((i) => i.role !== "output");
+  const tokens = who.tab && begun ? host!.tabs[who.tab]?.context?.tokens : undefined;
   useEffect(() => input.current?.focus(), [who.id]);
   useLayoutEffect(() => {
     const box = input.current;

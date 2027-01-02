@@ -1,5 +1,5 @@
 import { TriangleAlert, X } from "lucide";
-import { useEffect, useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { chats, dropNote, openTerminal, quickStart, sendText, shownChat, startAgain, watchChat } from "../../app/chat";
 import { reportFocus } from "../../app/commands";
 import { ask, useApp } from "../../app/store";
@@ -17,19 +17,33 @@ import { Dock } from "./Dock";
 import { IdentityDialog } from "./IdentityDialog";
 import { QuickStart } from "./QuickStart";
 
+/** Whether something has been true for a while, so that what passes at once is not shown. */
+function useLasting(now: boolean, ms: number): boolean {
+  const [lasts, setLasts] = useState(false);
+  useEffect(() => {
+    if (!now) return setLasts(false);
+    const timer = setTimeout(() => setLasts(true), ms);
+    return () => clearTimeout(timer);
+  }, [now, ms]);
+  return now && lasts;
+}
+
 function Notices({ who }: { who: Companion }) {
   const { host } = useApp();
   const chat = chats.open;
   const tokens = (who.tab && host!.tabs[who.tab]?.context?.tokens) || 0;
+  const tab = who.tab ? host!.tabs[who.tab] : undefined;
+  const unread = useLasting(tab?.status === "asking" && !chat?.question && !host!.calls?.some((c) => c.tab === who.tab), 3000);
+  const hangs = chat?.hangs ?? (chat && unread ? `${who.name} waits for an answer that only the terminal shows.` : "");
   const note = chats.note?.tab === who.tab ? chats.note.text : "";
   const fresh = async () => {
     if (await ask("Start fresh?", `${who.name} begins a new, empty session in the same place. This conversation stays on disk, and its terminal is closed.`, "Start fresh")) startAgain(who);
   };
   return (
     <>
-      {chat?.hangs && (
+      {hangs && (
         <div className="notice-bar">
-          <span>{chat.hangs}</span>
+          <span>{hangs}</span>
           <button type="button" className="btn-xs btn-secondary" onClick={() => openTerminal(who)}>
             Open terminal
           </button>
