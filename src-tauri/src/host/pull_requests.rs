@@ -624,7 +624,7 @@ impl Core {
             || self
                 .clients
                 .values()
-                .any(|c| c.chat.as_ref().is_some_and(|chat| chat.tab == tab))
+                .any(|c| c.chats.iter().any(|chat| chat.tab == tab))
     }
 }
 

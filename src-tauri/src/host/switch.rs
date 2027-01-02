@@ -156,6 +156,12 @@ impl Core {
         Ok(to)
     }
 
+    /// The user moves a chat to another account.
+    pub(super) fn switch_chat(&mut self, tab: &str, name: &str) -> Result<String, String> {
+        let to = self.way_to(tab, name)?;
+        self.move_agent(tab, &to, false)
+    }
+
     /// Moves an agent to an account that `way_to` allowed, and says when it does.
     /// `goes_on` tells it to pick up its work there; otherwise it waits as it did before.
     fn move_agent(&mut self, tab: &str, to: &str, goes_on: bool) -> Result<String, String> {
@@ -222,17 +228,22 @@ impl Core {
 
     /// An agent hands its own session over. Codex shares one process between its terminals, so
     /// there the helper names the terminal, which it knows from the session of the call.
-    pub(super) fn hand_over(&mut self, client: u64, params: &Value) -> Result<Value, String> {
-        let claimed = params["pane"].as_str().unwrap_or("");
+    /// The terminal of the agent that asks for something about itself. Codex terminals of one account
+    /// share a process, so for them the agent's own helper says which one it is.
+    pub(super) fn asks_for_itself(&self, client: u64, claimed: &str) -> Result<String, String> {
         let codex = |p: &PaneState| p.kind.as_deref() == Some("codex");
         let shared =
             self.terms.contains_key(claimed) && self.bus.pane(claimed).is_some_and(|p| codex(&p));
-        let tab = match shared {
-            true => claimed.to_string(),
+        match shared {
+            true => Ok(claimed.to_string()),
             false => self
                 .caller(client, claimed)
-                .ok_or("shellrunner could not tell who asks, so nothing was done.")?,
-        };
+                .ok_or("shellrunner could not tell who asks, so nothing was done.".into()),
+        }
+    }
+
+    pub(super) fn hand_over(&mut self, client: u64, params: &Value) -> Result<Value, String> {
+        let tab = self.asks_for_itself(client, params["pane"].as_str().unwrap_or(""))?;
         let to = self.way_to(&tab, params["account"].as_str().unwrap_or(""))?;
         let mut pane = self.bus.pane(&tab).unwrap_or_default();
         pane.note = params["note"].as_str().map(str::to_owned);

@@ -16,7 +16,7 @@ function SideBySide({ versions, names }: { versions: Versions; names: Names }) {
   const lines = diffLines(versions.mine ?? "", versions.theirs ?? "");
   const head = (side: "here" | "there") => {
     const n = lines.filter((l) => l.kind === side).length;
-    return n ? `${names[side]} · ${n} ${n === 1 ? "line" : "lines"} only ${side}` : names[side];
+    return n ? `${names[side]}: ${n} ${n === 1 ? "line" : "lines"} only ${side}` : names[side];
   };
   return (
     <div data-diff className="grid grid-cols-2 divide-x divide-line font-mono text-xs select-text">

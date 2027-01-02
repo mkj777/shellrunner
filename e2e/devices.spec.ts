@@ -123,7 +123,7 @@ test("another computer is shown as online and its terminals can be used", async 
   await open("CLAUDE.md");
   await expect(dialog().locator('[data-pane="here"]')).toContainText("only on this one");
   await expect(dialog().locator('[data-pane="there"]')).not.toContainText("only on this one");
-  await expect(dialog().locator('[data-head="here"]')).toContainText("This computer · 1 line only here");
+  await expect(dialog().locator('[data-head="here"]')).toContainText("This computer: 1 line only here");
 
   await open("review.md");
   await choice("Delete on MacBook").click();
@@ -180,7 +180,7 @@ test("another computer is shown as online and its terminals can be used", async 
   await plus.click();
   await macbook.click();
   await expect(page.locator("[data-ws]")).toHaveCount(before + 1);
-  await expect(page.locator("[data-title]")).toContainText("·");
+  await expect(page.locator("[data-title]")).toContainText("(MacBook)");
   await closeByMenu(page.locator("[data-ws][data-active]"));
   await expect(page.locator("[data-ws]")).toHaveCount(before);
   await page.locator("[data-ws]", { hasText: "over there" }).click();

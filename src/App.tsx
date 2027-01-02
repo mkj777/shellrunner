@@ -1,10 +1,11 @@
 import { DeviceChoice } from "./features/workspaces/DeviceChoice";
 import { useEffect, useRef } from "react";
-import { focus, focusedTab, focusLauncher, launcherShown, reportFocus } from "./app/commands";
+import { focus, focusedTab, focusLauncher, inChats, launcherShown, reportFocus } from "./app/commands";
 import { app, closeDialog, closeMenu, finishDialog, useApp } from "./app/store";
 import { AddAccountDialog } from "./features/accounts/AddAccountDialog";
 import { setOccluder, suppressBrowsers, syncBrowsers } from "./features/browser/BrowserView";
 import { CallsDialog } from "./features/calls/CallsDialog";
+import { ChatView } from "./features/chat/ChatView";
 import { PairDialog } from "./features/devices/PairDialog";
 import { SettingsDialog } from "./features/settings/SettingsDialog";
 import { SetupDialog } from "./features/setup/SetupDialog";
@@ -115,12 +116,13 @@ function MenuHost() {
 /** Keeps the keyboard on the focused terminal and the native browsers in place. */
 function useWindowEffects() {
   const { host, place, dialog, renaming } = useApp();
-  const launcher = launcherShown();
-  const title = host?.workspaces.find((w) => w.id === place.active)?.name ?? "";
+  const chat = inChats();
+  const launcher = launcherShown() && !chat;
+  const title = (!chat && host?.workspaces.find((w) => w.id === place.active)?.name) || "";
   useEffect(() => {
     document.title = title ? `${title} – shellrunner` : "shellrunner";
   }, [title]);
-  const covered = !!dialog || launcher;
+  const covered = !!dialog || launcher || chat;
   useEffect(() => suppressBrowsers(covered), [covered]);
   const asking = useRef(false);
   useEffect(() => {
@@ -130,7 +132,7 @@ function useWindowEffects() {
   useEffect(() => {
     syncBrowsers();
     if (covered) {
-      if (launcher) reportFocus();
+      if (launcher || chat) reportFocus();
       focus.shown = "";
       return;
     }
@@ -148,16 +150,23 @@ function useWindowEffects() {
 
 export function App() {
   const { maximized } = useApp();
+  const chat = inChats();
   useWindowEffects();
   return (
     <TooltipProvider>
       <div className={cn("relative flex h-full overflow-hidden bg-canvas", isMac && "mac", !isMac && !maximized && "rounded-window border border-line-strong")}>
         {!maximized && !isMac && <ResizeEdges />}
-        <Sidebar />
-        <main className="flex min-w-0 flex-1 flex-col">
-          <TitleBar />
-          <Stages />
-        </main>
+        {chat ? (
+          <ChatView />
+        ) : (
+          <>
+            <Sidebar />
+            <main className="flex min-w-0 flex-1 flex-col">
+              <TitleBar />
+              <Stages />
+            </main>
+          </>
+        )}
       </div>
       <DialogHost />
       <MenuHost />

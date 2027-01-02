@@ -89,6 +89,19 @@ fn limits_note(st: &mut PaneState, always: bool) -> Option<String> {
     Some(line.into())
 }
 
+/// Who the agent is, when it has not been told yet or that has changed.
+fn identity_note(bus: &Bus, st: &mut PaneState, always: bool) -> Option<String> {
+    let said = bus.identities().by_tab.get(&st.pane).map(|i| i.say());
+    let told = !always && st.identity == said;
+    st.identity = said.clone();
+    said.filter(|_| !told)
+}
+
+fn notes(all: [Option<String>; 2]) -> Option<String> {
+    let all: Vec<String> = all.into_iter().flatten().collect();
+    (!all.is_empty()).then(|| all.join("\n"))
+}
+
 /// Whether a prompt was typed by the user, not put there by an agent, a summary or the system.
 pub(crate) fn typed_by_user(prompt: &str) -> bool {
     let p = prompt.trim_start();
@@ -304,7 +317,10 @@ fn hook() -> i32 {
             } else {
                 Vec::new()
             };
-            let limits = limits_note(&mut st, true);
+            let limits = notes([
+                identity_note(&bus, &mut st, true),
+                limits_note(&mut st, true),
+            ]);
             if limits.is_some() || !msgs.is_empty() {
                 out = Some(context(event, limits, &msgs));
             }
@@ -317,7 +333,10 @@ fn hook() -> i32 {
                 st.last_prompt = Some(truncate(p, 300));
             }
             let msgs = bus.take_messages(&pane);
-            let limits = limits_note(&mut st, false);
+            let limits = notes([
+                identity_note(&bus, &mut st, false),
+                limits_note(&mut st, false),
+            ]);
             if limits.is_some() || !msgs.is_empty() {
                 out = Some(context(event, limits, &msgs));
             }
@@ -486,13 +505,19 @@ fn offered(role: Role, name: &str) -> bool {
         Role::Outside => false,
         Role::Task => TASK_TOOLS.contains(&name),
         Role::Helper => HELPER_TOOLS.contains(&name),
-        Role::Desktop => !own_task && !matches!(name, "hand_over" | "start_agent"),
+        Role::Desktop => !own_task && !matches!(name, "hand_over" | "start_agent" | "rename_self"),
         Role::Own => !own_task && name != "start_agent",
         Role::Started => {
             !own_task
                 && !matches!(
                     name,
-                    "start_task" | "tasks" | "answer_task" | "add_note" | "stop_task" | "open_task"
+                    "start_task"
+                        | "tasks"
+                        | "answer_task"
+                        | "add_note"
+                        | "stop_task"
+                        | "open_task"
+                        | "rename_self"
                 )
         }
     }
@@ -502,13 +527,13 @@ fn task_tools() -> Value {
     json!([
         {
             "name": "start_task",
-            "description": "Hands out a task for the user: shellrunner starts one agent for it, in a new worktree of the project unless worktree is false, with the model, effort and account you pass, and keeps it in the task list. Its agent works up to the pull request; the user merges, unless its issues carry the label autopilot. First clear up what should come out, in which project and how to see that it works, and say the task back to the user in one sentence. Answers with one sentence to read out.",
+            "description": "Hands out a task for the user: shellrunner starts one agent for it, in a new worktree of the project unless worktree is false, or in a folder of its own without a project, with the model, effort and account you pass, and keeps it in the task list. Its agent works up to the pull request; the user merges, unless its issues carry the label autopilot. First clear up what should come out, in which project and how to see that it works, and say the task back to the user in one sentence. Answers with one sentence to read out.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "title": {"type": "string", "description": "A short name as the user would say it, best at most 40 characters"},
                     "task": {"type": "string", "description": "Everything the agent needs: what should come out and how to see that it works. It does not see this conversation."},
-                    "project": {"type": "string", "description": "Name of the project, or its folder"},
+                    "project": {"type": "string", "description": "Name of the project, or a folder, also one outside of a repository. Leave it out for work that belongs to no project, such as a look at the web or a question about this computer"},
                     "issues": {"type": "array", "items": {"type": "integer"}, "description": "Numbers of the GitHub issues of the project that the task solves, several only if one pull request closes them all. Its agent reads them itself. If all carry the label autopilot, it brings its pull request to the merge without the user, else it leaves a draft. An issue that has a task already is refused, with the name of that task"},
                     "computer": {"type": "string", "description": "Name of another computer of the user that should run the task, for example the Mac for macOS or iOS work; this computer by default. The task is handed to that computer and shows in the same list."},
                     "follows": {"type": "string", "description": "Title of an earlier task this one continues. Its agent is given that task's result, decisions and pull request, not its conversation."},
@@ -520,7 +545,7 @@ fn task_tools() -> Value {
                     "account": {"type": "string", "description": "Account of that provider its agent runs on, by its name in account_limits, e.g. \"Claude 2\"; with computer, an account there. Pass it when the user names one, or when one should carry the task. A full or unknown one is refused and nothing starts. Leave it out otherwise: shellrunner takes the work account whose week ends first, never the main one, and the answer says which and why"},
                     "worktree": {"type": "boolean", "description": "false for work that changes nothing, such as a lookup: the agent then works in the project's folder without a branch. Default true"}
                 },
-                "required": ["title", "task", "project"]
+                "required": ["title", "task"]
             }
         },
         {
@@ -733,6 +758,15 @@ fn agent_tools() -> Value {
             }
         },
         {
+            "name": "rename_self",
+            "description": "Changes the name under which the user sees you in shellrunner. Only when the user gives you another name.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"name": {"type": "string", "description": "The new name, at most 18 characters"}},
+                "required": ["name"]
+            }
+        },
+        {
             "name": "hand_over",
             "description": "Continues this conversation on another account: once your turn ends, shellrunner stops this agent and goes on with the account that comes first, or the named one. From Claude to Claude it is the same session. Where Codex or Antigravity is on either side, a new agent gets the task, the folder, the state of the work and a pointer to this transcript. Use it when your account is close to its usage limit or the user wants another one, at any time. If that account is full or unknown you are told and stay. End your turn right after calling it.",
             "inputSchema": {
@@ -899,7 +933,14 @@ fn mcp() {
                 }
                 }))
             }
-            "tools/list" => Ok(json!({"tools": tools(role(here.as_ref()))})),
+            "tools/list" => {
+                let mut list = tools(role(here.as_ref()));
+                let named = here.as_ref().is_some_and(|(bus, _)| bus.identities().on);
+                if let Some(list) = list.as_array_mut().filter(|_| !named) {
+                    list.retain(|t| t["name"] != "rename_self");
+                }
+                Ok(json!({"tools": list}))
+            }
             "tools/call" => {
                 let name = params["name"].as_str().unwrap_or("");
                 let args = params.get("arguments").cloned().unwrap_or(json!({}));
@@ -1266,6 +1307,14 @@ fn call_tool(here: Option<&(Bus, String)>, name: &str, args: &Value) -> Result<S
                     "caller": if desktop() { "claude-desktop" } else { me.as_str() }}),
             )?;
             serde_json::to_string_pretty(&done).map_err(|e| e.to_string())
+        }
+        "rename_self" => {
+            let wanted = json!({"pane": me, "name": args["name"]});
+            let now = ask_host("companion.rename", wanted)?;
+            Ok(format!(
+                "Your name is now {}.",
+                now["name"].as_str().unwrap_or("")
+            ))
         }
         "hand_over" => {
             if mine.session_id.is_none() {

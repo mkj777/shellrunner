@@ -44,9 +44,13 @@ impl Core {
         term.input.holds_text(bus::now(), term.screen.input_empty())
     }
 
-    /// Whether putting the terminal to sleep loses no input: no draft, queued prompt or handover.
+    /// Whether putting the terminal to sleep loses no input: no draft, queued prompt, handover
+    /// or voice conversation.
     pub(super) fn may_sleep(term: &Term) -> bool {
-        !Self::has_text(term) && term.input.waiting().is_none() && term.handover.is_none()
+        !Self::has_text(term)
+            && term.input.waiting().is_none()
+            && term.handover.is_none()
+            && !term.voice.is_on()
     }
 
     /// Whether an agent can be put to sleep right now without losing anything.

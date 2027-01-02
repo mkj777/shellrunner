@@ -97,6 +97,21 @@ cursor bar, keyboard focus is a lime outline (`focus-ring`), disabled is faded a
   `flow-github` say who does a step, and the name always stands beside it. Dashed lines lead back to an earlier step.
 - **Window:** 12 px radius, 1 px border; maximized without either.
 
+## Chat view
+
+The second view has its own sheet, `styles/chat.css`, taken from the approved prototype
+(`docs/drafts/chat-view/index.html`), and overrides the semantic tokens under `:root[data-view="chat"]`.
+Settings and other dialogs stay the same components in both views.
+
+- **Frame:** title bar 32 px with the mark alone, dock 62 px, project column, then the canvas. `Since last visit`, the coffee switch and `Settings` stand at the bottom of the dock; limits and load at the bottom of the column. Below 1220 px the column gets narrower; nothing is hidden.
+- **Companions:** six shapes in one style (`Figure.tsx`) and six colors. A figure stands once per view: in the dock and as the portrait of the chat, not at messages, pull requests or issues. It floats and blinks a little, stands still with reduced motion and has no ring. Tasks have none.
+- **Chat:** the user's messages stand right in a bubble, the agent's without one under its name in its color. Calls fold into one line that says what they did; the lines of an edit show as a small diff. Questions, permissions and notices stand below the last message, next to the composer.
+- **Provider marks** stand in the chat's head, the model switch, the quick start, the main companion's sheet and the limits, not in the chats of the column. Effort stands beside the model in the same quiet style.
+- **Work:** one state and one color each: `warn` needs an answer or a fix, `accent` is ready for a look, `run` runs or is checked, `merged` is merged. The inspector comes from the right (`Drawer.tsx`) with pictures first and the action last. `Looks good` is the only filled button.
+- **Main companion:** its figure never moves from the right corner; the capsule grows to the left while one talks to it. Its sheet is 488 px wide. Another chat one talks to floats as its own capsule above.
+- **Keys:** `C` chat, `T` tasks, `P` pull requests, `I` issues, `V` talk to the main companion, `Ctrl+K` open or start; Escape closes what is on top. The full list stands in the settings.
+- No middots as separators and no em dashes in texts.
+
 ## Comparison
 
 A view that compares two things and changes them follows these rules:

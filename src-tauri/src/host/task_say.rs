@@ -44,7 +44,7 @@ impl Narrow {
         let short = project.rsplit('/').next().unwrap_or("");
         self.project
             .as_ref()
-            .is_none_or(|p| *p == project || p == short)
+            .is_none_or(|p| *p == project || p == short || project.is_empty() && p == NOWHERE)
             && self.state.as_ref().is_none_or(|s| s == state)
             && self
                 .task
@@ -54,14 +54,14 @@ impl Narrow {
 }
 
 /// One task as the sentences need it, without ids or folders but its own key.
-fn brief(t: &Task, account: Option<String>, now: f64) -> Value {
+pub(super) fn brief(t: &Task, account: Option<String>, now: f64) -> Value {
     json!({"key": t.id, "title": t.title, "project": t.short_project(), "state": t.state,
         "model": super::providers::worker(&t.provider, &t.model), "account": account,
         "question": t.question, "result": t.result,
         "link": t.pull_request.as_ref().and_then(|pr| pr["url"].as_str()), "note": t.note,
         "repository": t.project, "issues": t.issues, "waits": t.waits_for_merge(),
-        "branch": t.branch,
-        "follows": t.follows, "started": t.agent.is_some(), "changed": t.changed,
+        "branch": t.branch, "autopilot": t.autopilot, "unread": t.unread, "effort": t.effort,
+        "follows": t.follows, "started": t.agent.is_some(), "changed": t.changed, "main": t.main,
         "minutes": ((now - t.at) / 60.0).max(0.0) as u64, "heard": t.told})
 }
 
@@ -89,6 +89,17 @@ fn ended(text: String) -> String {
     }
 }
 
+/// What the project of a task that belongs to none is called where one has to be named.
+pub(super) const NOWHERE: &str = "no project";
+
+/// Where a task works, for a sentence.
+pub(super) fn within(project: &str) -> String {
+    match project {
+        "" => "outside of your projects".into(),
+        project => format!("in {project}"),
+    }
+}
+
 fn place(t: &Value, longest: usize) -> String {
     let word = |key: &str| t[key].as_str().unwrap_or("");
     let computer = match t["computer"].as_str() {
@@ -96,9 +107,9 @@ fn place(t: &Value, longest: usize) -> String {
         None => String::new(),
     };
     format!(
-        "\"{}\" in {}{computer}",
+        "\"{}\" {}{computer}",
         short_title(word("title"), longest),
-        clip(word("project"), 40)
+        within(&clip(word("project"), 40))
     )
 }
 
@@ -379,6 +390,9 @@ impl Core {
             return Err("Only computers of the group may ask".into());
         }
         let now = bus::now();
+        let theirs = self
+            .computer_behind(client)
+            .map(|(id, _)| format!("@{id}/"));
         let mut over = 0;
         let tasks: Vec<Value> = self
             .tasks
@@ -393,6 +407,8 @@ impl Core {
             .map(|t| {
                 let mut told = brief(t, self.account_of_task(t), now);
                 told["agent"] = json!(self.has_agent(t).is_some());
+                let asked = theirs.as_ref().is_ok_and(|id| t.from.starts_with(id));
+                told["main"] = json!(t.main && asked);
                 told
             })
             .collect();

@@ -53,6 +53,15 @@ impl Peer {
         answered_in(&self.state)
     }
 
+    /// Its workspace whose agent works on the pull request at `url`.
+    pub(super) fn workspace_for(&self, url: &str) -> Option<&Value> {
+        let of = |w: &&Value| {
+            let answers = w["answersFor"].as_array().into_iter().flatten();
+            w["pullRequest"]["url"] == url || answers.into_iter().any(|u| u == url)
+        };
+        self.state["workspaces"].as_array()?.iter().find(of)
+    }
+
     /// Those it has told an agent to solve the conflict of (`solving`) or left to the user
     /// (`gaveUp`).
     pub(super) fn conflicts(&self, key: &str) -> impl Iterator<Item = &str> {

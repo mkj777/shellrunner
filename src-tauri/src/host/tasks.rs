@@ -66,9 +66,10 @@ pub struct Task {
     pub id: String,
     pub title: String,
     pub text: String,
-    /// `owner/repo`, or the folder of a project that is not on GitHub.
+    /// `owner/repo`, or the folder of a project that is not on GitHub; empty for work that belongs
+    /// to no project.
     pub project: String,
-    /// The root of the project's repository.
+    /// The root of the project's repository, or the folder of its own.
     pub folder: String,
     pub computer: String,
     pub state: String,
@@ -94,6 +95,8 @@ pub struct Task {
     pub by: String,
     /// The pane that gave it, or `claude-desktop`.
     pub from: String,
+    /// The main companion gave it, on the computer that `from` names.
+    pub main: bool,
     /// `codex` or `antigravity`; empty for Claude.
     pub provider: String,
     pub model: String,
@@ -131,6 +134,8 @@ pub struct Task {
     pub tidy: u32,
     /// The Claude desktop app heard that it is over.
     pub told: bool,
+    /// It ended with a report instead of a pull request, and the user has not marked it done.
+    pub unread: bool,
     /// The helper this task's agent started on another computer.
     pub helper: Option<Sent>,
     /// Set when this task is the part of a task of another computer that its agent handed here.
@@ -283,6 +288,11 @@ fn rules(t: &Task) -> String {
              its pull request and hand in with finish_task. The user reviews and merges it."
                 .into()
         }
+        None if t.project.is_empty() => {
+            "This folder is for this task alone and in no project. Your summary is the result; name \
+             in it where the files are that the user should have."
+                .into()
+        }
         None => "Work in this folder; your summary is the result.".to_string(),
     };
     let work = match &t.rework {
@@ -365,6 +375,8 @@ pub(super) struct Asker {
     /// The pane, or `claude-desktop`.
     pub from: String,
     pub by: String,
+    /// Whether it is the main companion of its computer.
+    pub main: bool,
 }
 
 impl Core {
@@ -465,11 +477,13 @@ impl Core {
             return Ok(Asker {
                 from: DESKTOP.into(),
                 by: "the Claude desktop app".into(),
+                main: false,
             });
         }
         let pane = self
             .caller(client, claimed)
             .ok_or("shellrunner could not tell who asks, so nothing was done.")?;
+        let main = self.companions.of_tab(&pane).is_some_and(|c| c.main);
         let name = self
             .workspace_name_of(&pane)
             .unwrap_or_else(|| pane.clone());
@@ -483,7 +497,11 @@ impl Core {
         } else {
             format!("session {name}")
         };
-        Ok(Asker { from: pane, by })
+        Ok(Asker {
+            from: pane,
+            by,
+            main,
+        })
     }
 
     /// `who_asks` for handing out and steering tasks, which a task agent never does.
@@ -493,6 +511,26 @@ impl Core {
             true => Err(NOT_FOR_TASKS.into()),
             false => Ok(asker),
         }
+    }
+
+    /// Where a task works and what its project is: a repository, or any other folder as it is. Without
+    /// a project it gets a folder of its own once it is on the list.
+    pub(super) fn find_place(&self, asked: &str) -> Result<(String, String, bool), String> {
+        let asked = asked.trim();
+        if asked.is_empty() {
+            return Ok((String::new(), String::new(), false));
+        }
+        let folder = match asked.strip_prefix('~') {
+            Some(rest) => self.home.clone() + rest,
+            None => asked.to_string(),
+        };
+        let path = Path::new(&folder);
+        if path.is_absolute() && path.is_dir() && crate::repo::project(path).is_none() {
+            let project = super::rights::project_of(&folder);
+            return Ok((folder, project, false));
+        }
+        let (folder, project) = self.find_project(asked)?;
+        Ok((folder, project, true))
     }
 
     /// The repository of a project name or folder among those shellrunner knows.
@@ -661,7 +699,8 @@ impl Core {
             return Err("Say in task what should come out and how to see that it works.".into());
         }
         let here = self.computer_name();
-        let (folder, project) = self.find_project(args["project"].as_str().unwrap_or(""))?;
+        let place = self.find_place(args["project"].as_str().unwrap_or(""))?;
+        let (mut folder, project, versioned) = place;
         self.issues_free(&project, &issues.numbers)?;
         let list = |key: &str| -> Vec<String> {
             args[key]
@@ -695,9 +734,12 @@ impl Core {
         self.tasks.next += 1;
         let id = format!("T{}", self.tasks.next);
         let now = bus::now();
+        if folder.is_empty() {
+            folder = Self::loose_folder(Some(&id))?;
+        }
         let mut task = Task {
             id: id.clone(),
-            branch: (args["worktree"] != false).then(|| branch_of(&title, &id)),
+            branch: (versioned && args["worktree"] != false).then(|| branch_of(&title, &id)),
             title,
             text: task_text,
             project,
@@ -706,6 +748,7 @@ impl Core {
             state: WORKING.into(),
             by: asker.by,
             from: asker.from,
+            main: asker.main,
             provider: provider.unwrap_or_default().into(),
             model,
             effort: Some(effort).filter(|e| !e.is_empty()),
@@ -841,9 +884,9 @@ impl Core {
     /// The answer to `start_task`: one sentence that reads well aloud.
     pub(super) fn sentence(&self, t: &Task) -> String {
         let mut said = format!(
-            "The task \"{}\" is starting in {} on {}",
+            "The task \"{}\" is starting {} on {}",
             t.title,
-            t.short_project(),
+            super::task_say::within(t.short_project()),
             worker(&t.provider, &t.model)
         );
         if !t.account.is_empty() {
@@ -994,6 +1037,7 @@ impl Core {
             .filter(|t| matches!(t.state.as_str(), WORKING | NEEDS_YOU))
             .ok_or("This task is no longer open.")?;
         t.state = DONE.into();
+        t.unread = pr.is_none() && t.helping.is_none();
         t.pull_request = pr;
         t.waits = waits;
         t.result = Some(outcome);

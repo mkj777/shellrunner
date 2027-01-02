@@ -71,6 +71,22 @@ fn same(a: &Entry, b: &Entry) -> bool {
     folder(a) == folder(b) || a.repo.is_some() && repo(a) == repo(b)
 }
 
+/// The repositories that stand right in a folder, by name. Reads the disk.
+pub fn repositories_in(folder: &str, home: &str) -> Vec<Entry> {
+    const MOST: usize = 200;
+    if folder.trim().is_empty() {
+        return Vec::new();
+    }
+    let inside = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let dirs = inside.map(|e| e.path()).filter(|p| p.join(".git").is_dir());
+    let mut found: Vec<Entry> = dirs
+        .take(MOST)
+        .filter_map(|p| look(&p.to_string_lossy(), home, 0.0))
+        .collect();
+    found.sort_by_key(|e| e.name.to_lowercase());
+    found
+}
+
 /// Puts the entry first.
 pub fn record(list: &mut Vec<Entry>, entry: Entry) {
     list.retain(|e| !same(e, &entry));

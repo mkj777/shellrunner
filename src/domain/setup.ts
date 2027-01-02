@@ -146,7 +146,7 @@ export function remark(unit: Unit, e: SetupEntry, there: string): string {
   const alone = shared && !unread(e) && (e.mine === null) !== (e.theirs === null);
   const owner = alone ? (e.mine === null ? `Only on ${there}` : "Only on this computer") : null;
   const said = unit.entries.length === 1 && e.status === "blocked";
-  return [owner, said ? null : e.reason].filter(Boolean).join(" · ");
+  return [owner, said ? null : e.reason].filter(Boolean).join(", ");
 }
 
 export type Option = { outcome: Outcome; label: string; possible: boolean };

@@ -189,7 +189,7 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
   const summary = !compared
     ? `${found?.entries.length ?? 0} entries detected`
     : chosen.length
-      ? `${count("here")} · ${count("there")}${deletes || overwrites ? ". Backups are kept." : ""}`
+      ? `${count("here")}, ${count("there")}${deletes || overwrites ? ". Backups are kept." : ""}`
       : "Nothing selected.";
 
   const row = (unit: Unit, takes: boolean) => {
@@ -279,7 +279,7 @@ export function CompareDialog({ first, connected }: { first?: string; connected?
                           <span className="w-4 shrink-0" />
                         )}
                         <SectionLabel>
-                          {g.title} · {g.rows.length}
+                          {g.title} ({g.rows.length})
                         </SectionLabel>
                       </header>
                       {g.rows.map((unit) => row(unit, !!g.takes))}

@@ -339,7 +339,7 @@ impl Core {
     }
 
     /// Ends what runs in a terminal and gives it a new shell; who shows it keeps showing it.
-    fn fresh_term(&mut self, tab: &str) {
+    pub(super) fn fresh_term(&mut self, tab: &str) {
         let showing: Vec<u64> = self
             .clients
             .iter()

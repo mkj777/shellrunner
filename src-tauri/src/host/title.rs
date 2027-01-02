@@ -137,7 +137,7 @@ impl Core {
             return;
         }
         let shown = term.screen.text_above_box();
-        let asks = crate::chat::question(&term.screen.screen_text()).is_some();
+        let asks = crate::chat::question(&term.screen.rows_text()).is_some();
         let rests = term.still.for_seconds(&shown, now) >= STILL;
         let quiet = |path: &str| nothing_written(path, now);
         if !rests || asks || !pane.transcript.as_deref().is_none_or(quiet) {

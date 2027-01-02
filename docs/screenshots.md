@@ -24,6 +24,8 @@ The pictures land in `test-results/shots` (not in git) or in the folder you name
 Exit code 1 means that the page reported an error or a picture could not be taken. The output then also
 lists the requests to the host that were answered with `null`; often one of them needs an answer in `answers`.
 
+`pnpm shots --data scripts/shots/chat.mjs` takes the pictures of the chat view with its projects, work, main companion and voice.
+
 ## Your own data for a pull request
 
 Leave `scripts/shots/data.mjs` as it is and write a file anywhere, whose default export changes the data.

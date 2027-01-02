@@ -1,5 +1,7 @@
 import { isMac } from "../infra/platform";
-import { activate, activeWs, closeTab, cycleTab, cycleWorkspace, focusedTab, newTabHere, newWorkspace, numberedWorkspaces, openSettings, pickFolder, split, startRename } from "./commands";
+import { chats, needsMain, quickStart, showProject, showSection } from "./chat";
+import { activate, activeWs, closeTab, cycleTab, cycleWorkspace, focusedTab, inChats, newTabHere, newWorkspace, numberedWorkspaces, openSettings, pickFolder, split, startRename } from "./commands";
+import { toggleMainTalk } from "./voice";
 
 const MOD = isMac ? "⌘" : "Ctrl";
 
@@ -21,9 +23,48 @@ export const SHORTCUTS: [string, string][] = [
   ["Shift+Enter", "New line in Claude"],
 ];
 
+/** The shortcuts of the chat view, as the settings list them. */
+export const CHAT_SHORTCUTS: [string, string][] = [
+  [`${MOD}+K`, "Open a project or start a chat"],
+  [`${MOD}+1 … 3`, "Switch project"],
+  ["Ctrl+Tab", "Next project"],
+  ["C", "Chat"],
+  ["T", "Tasks"],
+  ["P", "Pull requests"],
+  ["I", "Issues"],
+  ["V", "Talk to the main companion, or end that"],
+  ["Enter", "Send message"],
+  ["Shift+Enter", "New line"],
+  [`${MOD}+,`, "Settings"],
+  ["Esc", "Close what is open"],
+];
+
+/** Single keys go to a page, unless the user writes or a panel is open. */
+function pageShortcut(e: KeyboardEvent, k: string): (() => void) | null {
+  const at = e.target as HTMLElement;
+  if (e.ctrlKey || e.metaKey || e.shiftKey || at.closest?.("input, textarea, select, [role=dialog], [data-dialog]") || document.querySelector("[data-dialog]")) return null;
+  if (k === "v") return toggleMainTalk;
+  const to = ({ c: "chat", t: "tasks", p: "pulls", i: "issues" } as const)[k];
+  return to ? () => showSection(to) : null;
+}
+
+function chatShortcut(e: KeyboardEvent, k: string): (() => void) | null {
+  if (needsMain()) return null;
+  const page = pageShortcut(e, k);
+  if (page) return page;
+  if (k === "tab" && e.ctrlKey && !e.metaKey) return () => showProject({ d: e.shiftKey ? -1 : 1 });
+  if (isMac ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey) return null;
+  if (e.shiftKey) return k === "n" ? () => quickStart(true) : null;
+  if (k === "k") return () => quickStart(!chats.quickStart);
+  if (k === ",") return () => openSettings();
+  if (/^[1-3]$/.test(k)) return () => showProject({ at: Number(k) - 1 });
+  return null;
+}
+
 export function shortcutFor(e: KeyboardEvent): (() => void) | null {
   if (e.altKey) return null;
   const k = e.key.toLowerCase();
+  if (inChats()) return chatShortcut(e, k);
   if (k === "tab" && e.ctrlKey && !e.metaKey) return () => cycleTab(e.shiftKey ? -1 : 1);
   if (isMac ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey) return null;
   if (e.shiftKey) {

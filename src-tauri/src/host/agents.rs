@@ -249,6 +249,11 @@ pub(super) fn chosen_flags(pane: &PaneState) -> Vec<String> {
     }
     if super::providers::was_handed_out(pane) {
         flags.extend(["--permission-mode".into(), "auto".into()]);
+    } else {
+        let refused = pane.mode.as_ref().is_some_and(|m| m.id == "full")
+            && !crate::runs::takes_full(pane.account.as_deref());
+        let mode = pane.mode.as_ref().filter(|_| !refused);
+        flags.extend(crate::runs::mode_flags("claude", mode));
     }
     flags
 }
@@ -1311,6 +1316,7 @@ impl Core {
                 self.trust_folder(&to, cwd);
             }
             self.unhook_calls(tab);
+            pane.account = self.config_dir(&to);
             let mut argv = vec!["claude".to_string()];
             argv.extend(chosen_flags(&pane));
             match self.light_args(tab) {
@@ -1338,6 +1344,7 @@ impl Core {
                 "[shellrunner] This session continues on {to_name}: {reason}.{note} Pick up the task where it stopped."
             );
             self.unhook_calls(tab);
+            pane.account = self.config_dir(&to);
             let mut argv = vec!["claude".to_string()];
             // Before its first prompt Claude has written nothing that could be resumed.
             if started.is_none_or(Path::is_file) {

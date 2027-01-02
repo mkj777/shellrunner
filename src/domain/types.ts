@@ -1,3 +1,6 @@
+import type { Companion } from "./chat";
+import type { Voice } from "./voice";
+
 export interface UsageWindow {
   utilization: number | null;
   resetsAt: string | null;
@@ -98,6 +101,8 @@ export interface Tab {
   size: [number, number] | null;
   /** Missing where no session says it, and from an older computer. */
   context?: Context | null;
+  /** What its voice conversation does, while there is one. */
+  voice?: { does: Voice; since: number } | null;
   /** The other computer it runs on; none for this one. */
   peer?: string;
 }
@@ -289,10 +294,14 @@ export interface State {
   /** The agent CLIs installed on this computer. */
   clis?: Cli[];
   remote: { enabled: boolean; address: string | null; error: string | null };
-  settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; leanMcp: boolean; sharedMcp: string[]; mainAccount: string; cpuLimit: number | null; cpuAll: number; checkWatch: boolean; startIssues: number };
+  settings: { startDir: string; autostart: boolean; consented: boolean; agentsFromOthers: boolean; awake: boolean; leanMcp: boolean; sharedMcp: string[]; mainAccount: string; cpuLimit: number | null; cpuAll: number; checkWatch: boolean; startIssues: number; chatView: boolean };
   /** The issues with the label `start`; none while they do not start by themselves or before GitHub answered. */
   queue?: Queue | null;
   calls?: HeldCall[];
+  /** The names and figures of the user's chats; none while the chat view is off. */
+  companions?: Companion[];
+  /** The accounts whose programs said that they have no voice conversations. */
+  voiceless?: string[];
   /** The open pull requests of the user, when GitHub last answered, and why it does not now. */
   mine?: { list: OpenPullRequest[]; at: number | null; error: string | null };
   /** The terminals do not answer; they may still run. */

@@ -1,9 +1,10 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Copy, Minus, Settings, Square, X } from "lucide";
+import { Copy, MessageSquare, Minus, Settings, Square, X } from "lucide";
+import { backToChats } from "../../app/chat";
 import { activeWs, openSettings, peerOf, startRename } from "../../app/commands";
 import { useApp } from "../../app/store";
 import { BrandMark } from "../../ui/brand/BrandMark";
-import { IconButton } from "../../ui/Button";
+import { Button, IconButton } from "../../ui/Button";
 import { cn } from "../../ui/cn";
 import { Icon } from "../../ui/Icon";
 import { SleepSwitch } from "./SleepSwitch";
@@ -55,10 +56,10 @@ function WindowButtons({ maximized }: { maximized: boolean }) {
 }
 
 export function TitleBar() {
-  const { maximized } = useApp();
+  const { host, maximized } = useApp();
   const ws = activeWs();
   const computer = peerOf(ws?.peer)?.name;
-  const title = ws ? (computer ? `${ws.name} · ${computer}` : ws.name) : "";
+  const title = ws ? (computer ? `${ws.name} (${computer})` : ws.name) : "";
   return (
     <header data-tauri-drag-region className="flex h-titlebar shrink-0 items-center border-b border-line bg-chrome pl-1.5">
       <div data-tauri-drag-region className="flex max-w-[60%] min-w-0 items-center gap-1.5 pl-2">
@@ -68,6 +69,12 @@ export function TitleBar() {
         </span>
       </div>
       <div data-tauri-drag-region className="flex-1 self-stretch" />
+      {host?.settings.chatView && (
+        <Button size="sm" className="mr-2" onClick={backToChats}>
+          <Icon node={MessageSquare} size={13} />
+          Back to chat
+        </Button>
+      )}
       <div className="flex shrink-0 items-center gap-1 [.mac_&]:pr-2">
         <SleepSwitch />
         <IconButton label="Settings" icon={Settings} tipSide="bottom" onClick={() => openSettings()} />
