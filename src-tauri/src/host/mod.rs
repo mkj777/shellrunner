@@ -10,6 +10,7 @@ mod clis;
 mod close;
 #[cfg(test)]
 mod codex_flow;
+mod companions;
 mod conflicts;
 #[cfg(test)]
 mod conflicts_flow;
@@ -328,6 +329,9 @@ pub struct Core {
     switch_asked: HashMap<String, String>,
     /// Tool calls Claude Code holds until the user answers.
     calls: Vec<calls::Call>,
+    companions: crate::companions::Companions,
+    /// Messages from chats whose agents cannot take them yet, by terminal.
+    outbox: HashMap<String, std::collections::VecDeque<chats::Outgoing>>,
 }
 
 fn state_file(name: &str) -> PathBuf {
@@ -408,6 +412,8 @@ impl Core {
             close_asked: HashMap::new(),
             switch_asked: HashMap::new(),
             calls: Vec::new(),
+            companions: companions::load(),
+            outbox: HashMap::new(),
         }
     }
 
@@ -1297,6 +1303,8 @@ impl Core {
         }
         if self.ticks.is_multiple_of(5) {
             self.push_chats();
+            self.keep_companions();
+            self.send_outbox();
         }
         if self.ticks.is_multiple_of(20) {
             self.bus.scan_agents();

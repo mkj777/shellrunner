@@ -43,6 +43,58 @@ pub struct Change {
     pub color: Option<String>,
 }
 
+/// What an agent is told about itself.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Identity {
+    pub name: String,
+    pub role: String,
+    pub scope: String,
+    pub main: bool,
+}
+
+/// What the agents' side reads from the bus.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Identities {
+    /// Whether the chat view is on, so that agents have a name at all.
+    pub on: bool,
+    pub by_tab: std::collections::BTreeMap<String, Identity>,
+}
+
+const PLAN: &str = "Before you build something, ask the user once how: quick without a pull \
+request, quick with one pull request, or normal with issues and pull requests. Offer these as choices \
+if you have a tool for that, and name the one you recommend. Hand work out with start_task instead of \
+subagents of your own: its agent reports into the user's list and does not wake you.";
+
+const DELEGATE: &str = "You do no work in this conversation yourself. Hand every piece of work, \
+also a small one or one outside a repository, to an agent of its own with start_task and say in one \
+sentence what you handed out. Its report goes into the user's list and does not wake you. Only answer, \
+plan and look up what is running.";
+
+impl Identity {
+    /// The few sentences with which an agent learns who it is.
+    pub fn say(&self) -> String {
+        let Identity {
+            name, role, scope, ..
+        } = self;
+        let (what, rename) = match self.main {
+            true => (
+                DELEGATE,
+                "The user renames you only in shellrunner's Settings.",
+            ),
+            false => (
+                PLAN,
+                "If the user gives you another name, call rename_self with it.",
+            ),
+        };
+        format!(
+            "[shellrunner] Your name is {name}. Role: {role}. Area: {scope}. This is who you are to \
+             the user; it takes away none of your abilities, tools or rights. {rename} {what}"
+        )
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
 pub struct Companions {
@@ -264,6 +316,21 @@ mod tests {
         none_left.part(|_| false);
         assert_eq!(none_left.list.len(), 1);
         assert_eq!(none_left.list[0].id, latest);
+    }
+
+    #[test]
+    fn an_agent_is_told_who_it_is_and_only_the_main_one_hands_everything_out() {
+        let me = Identity {
+            name: "Finn".into(),
+            role: "Desktop".into(),
+            scope: "The project app".into(),
+            main: false,
+        };
+        let said = me.say();
+        assert!(said.contains("Your name is Finn. Role: Desktop. Area: The project app."));
+        assert!(said.contains("rename_self") && !said.contains(DELEGATE));
+        let main = Identity { main: true, ..me }.say();
+        assert!(!main.contains("rename_self") && main.contains(DELEGATE));
     }
 
     #[test]

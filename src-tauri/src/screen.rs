@@ -574,6 +574,12 @@ impl Screen {
         join(self.visible())
     }
 
+    /// The visible screen row by row. Agents fill rows up to the edge, which then look as if they
+    /// went on below.
+    pub fn rows_text(&self) -> String {
+        join(self.visible().into_iter().map(|(row, _)| (row, false)))
+    }
+
     /// The last lines of history and screen without colors.
     pub fn text(&self, lines: usize) -> String {
         let history = self

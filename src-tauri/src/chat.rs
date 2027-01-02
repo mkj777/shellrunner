@@ -39,6 +39,9 @@ pub struct Choice {
     pub key: String,
     pub label: String,
     pub selected: bool,
+    /// What stands below the label.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub detail: String,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -47,8 +50,11 @@ pub struct Question {
     pub choices: Vec<Choice>,
 }
 
+/// What shellrunner puts below a message for agents that only hear from it that way.
+const TOLD: &str = "\n\n[shellrunner] Your name is ";
+
 fn item(role: &'static str, text: &str) -> Option<Item> {
-    let text = text.trim();
+    let text = text.split(TOLD).next().unwrap_or(text).trim();
     (!text.is_empty()).then(|| Item {
         role,
         text: text.to_string(),
@@ -368,6 +374,21 @@ fn choice(line: &str) -> Option<(bool, &str, &str)> {
         .then(|| (marked, key, label.trim()))
 }
 
+/// Whether a line only says which keys work.
+fn is_hint(line: &str) -> bool {
+    let words = [
+        "Esc",
+        "esc",
+        "Enter",
+        "Tab",
+        "↑",
+        "↓",
+        "to cancel",
+        "to select",
+    ];
+    words.iter().any(|w| line.contains(w))
+}
+
 /// Whether output follows the choices, so the menu was answered and only remains on the screen.
 fn answered(lines: &[&str], marked: usize) -> bool {
     let last = lines
@@ -386,17 +407,7 @@ fn answered(lines: &[&str], marked: usize) -> bool {
             continue;
         }
         described = false;
-        let hint = [
-            "Esc",
-            "esc",
-            "Enter",
-            "Tab",
-            "↑",
-            "↓",
-            "to cancel",
-            "to select",
-        ];
-        if !hint.iter().any(|h| plain.contains(h)) {
+        if !is_hint(plain) {
             return true;
         }
     }
@@ -419,9 +430,17 @@ pub fn question(screen: &str) -> Option<Question> {
                 key: key.into(),
                 label: label.into(),
                 selected,
+                detail: String::new(),
             }),
             None if unframe(line).is_empty() && choices.len() > 1 => break,
-            None => {}
+            None => {
+                let below = unframe(line);
+                let indented = line.starts_with([' ', '│', '┃', '|']);
+                let of = choices.last_mut().filter(|_| indented && !below.is_empty());
+                if let Some(c) = of.filter(|_| !is_hint(below)) {
+                    c.detail = format!("{} {below}", c.detail).trim().to_string();
+                }
+            }
         }
     }
     if choices.len() < 2 || answered(&lines, marked) {
@@ -535,6 +554,18 @@ mod tests {
         let q = question("Pick one\n  1. Opus\n     slow\n❯ 2. Sonnet\n     fast\n").unwrap();
         assert_eq!(q.text, "Pick one");
         assert_eq!(q.choices.len(), 2);
+    }
+
+    #[test]
+    fn a_prompt_to_create_a_file_keeps_what_stands_below_its_choices() {
+        let screen = " Do you want to create note.txt?        \n ❯ 1. Yes                              \n   2. Yes, and switch to accept edits  \n      for this session                 \n   3. No                               \n                                       \n tab to amend · esc to cancel          \n";
+        let q = question(screen).unwrap();
+        assert_eq!(q.text, "Do you want to create note.txt?");
+        assert_eq!(
+            (q.choices.len(), q.choices[1].detail.as_str()),
+            (3, "for this session")
+        );
+        assert!(q.choices[2].detail.is_empty());
     }
 
     #[test]

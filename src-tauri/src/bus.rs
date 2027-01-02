@@ -43,6 +43,8 @@ pub struct PaneState {
     pub since: Option<f64>,
     /// What the limits looked like when an agent was last told them.
     pub limits_key: Option<String>,
+    /// What the agent was last told about its name, role and area.
+    pub identity: Option<String>,
     /// Whether the hooks saw the last turn end and no new one begin.
     pub rested: bool,
     /// Whether this status ends nothing, so that nobody is told of it.
@@ -298,6 +300,21 @@ impl Bus {
         names: &std::collections::HashMap<String, PaneName>,
     ) -> std::io::Result<()> {
         write_json(&self.dir.join("names.json"), names)
+    }
+
+    /// Who the user's chats are; empty while the chat view is off.
+    pub fn identities(&self) -> crate::companions::Identities {
+        read_json(&self.dir.join("identities.json")).unwrap_or_default()
+    }
+
+    pub fn set_identities(
+        &self,
+        identities: &crate::companions::Identities,
+    ) -> std::io::Result<()> {
+        if *identities == self.identities() {
+            return Ok(());
+        }
+        write_json(&self.dir.join("identities.json"), identities)
     }
 
     pub fn agents(&self) -> Vec<PaneState> {
