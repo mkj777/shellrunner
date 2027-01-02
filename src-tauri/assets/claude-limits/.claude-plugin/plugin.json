@@ -1,6 +1,6 @@
 {
   "name": "shellrunner-limits",
-  "version": "1.0.0",
-  "description": "Tells shellrunner the usage limits Claude Code got with its last answer. Shows nothing and uses no tokens.",
+  "version": "1.1.0",
+  "description": "Tells shellrunner the usage limits Claude Code got with its last answer, and what Claude is writing while its chat is open there. Shows nothing and uses no tokens.",
   "author": { "name": "shellrunner" }
 }

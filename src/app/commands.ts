@@ -26,6 +26,9 @@ export const numberedWorkspaces = () => (app.host ? inSidebarOrder(app.host) : [
 export const ownWorkspaces = () => listedWorkspaces().filter((w) => !w.peer);
 export const claudeAccounts = () => app.host?.accounts.filter((a) => a.kind === "claude" && !a.hidden) ?? [];
 
+/** Whether the window shows chats instead of terminals. */
+export const inChats = () => !!app.host?.settings.chatView && !app.terminals;
+
 export function focusedTab(): string | null {
   const ws = activeWs();
   return ws ? focusedPane(ws, app.place.focused).active : null;
@@ -201,7 +204,7 @@ export function focusView(tab: string) {
 
 /** Tells the host what the user looks at. */
 export function reportFocus() {
-  const tab = document.hasFocus() && !app.dialog && !launcherShown() ? focusedTab() : null;
+  const tab = document.hasFocus() && !app.dialog && !launcherShown() && !inChats() ? focusedTab() : null;
   const waiting = !!tab && !!app.host?.tabs[tab]?.waiting;
   if (tab === focus.reported && !waiting) return;
   focus.reported = tab;

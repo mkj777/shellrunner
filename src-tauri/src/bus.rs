@@ -43,6 +43,8 @@ pub struct PaneState {
     pub since: Option<f64>,
     /// What the limits looked like when an agent was last told them.
     pub limits_key: Option<String>,
+    /// What the agent was last told about its name, role and area.
+    pub identity: Option<String>,
     /// Whether the hooks saw the last turn end and no new one begin.
     pub rested: bool,
     /// Whether this status ends nothing, so that nobody is told of it.
@@ -62,6 +64,8 @@ pub struct PaneState {
     pub moved: Option<crate::choices::Choice>,
     /// The kind of agent `model` and `effort` were chosen for, if it is not Claude.
     pub chosen_for: Option<String>,
+    /// The permission mode the user chose for it in the chat view.
+    pub mode: Option<crate::runs::Mode>,
     /// The workspace of the agent that started this one with `start_agent`.
     pub started_by: Option<String>,
     /// The pane of the agent that started this one.
@@ -300,6 +304,21 @@ impl Bus {
         write_json(&self.dir.join("names.json"), names)
     }
 
+    /// Who the user's chats are; empty while the chat view is off.
+    pub fn identities(&self) -> crate::companions::Identities {
+        read_json(&self.dir.join("identities.json")).unwrap_or_default()
+    }
+
+    pub fn set_identities(
+        &self,
+        identities: &crate::companions::Identities,
+    ) -> std::io::Result<()> {
+        if *identities == self.identities() {
+            return Ok(());
+        }
+        write_json(&self.dir.join("identities.json"), identities)
+    }
+
     pub fn agents(&self) -> Vec<PaneState> {
         let mut live = self.live();
         live.extend(self.asleep());
@@ -363,6 +382,24 @@ impl Bus {
     /// Where the Claude Code of a pane takes messages, as its hooks saw it.
     pub fn inbox_socket(&self, pane: &str) -> Option<InboxSocket> {
         read_json(&self.dir.join("sockets").join(format!("{pane}.json")))
+    }
+
+    /// Where a session writes along what its model writes, while the file beside it ending in `.on`
+    /// is there.
+    pub fn writing_path(&self, pane: &str) -> PathBuf {
+        self.dir.join("writing").join(pane)
+    }
+
+    /// Asks a session to write along, or not to do so any more.
+    pub fn follow_writing(&self, pane: &str, on: bool) -> std::io::Result<()> {
+        let path = self.writing_path(pane);
+        let sign = self.writing_path(&format!("{pane}.on"));
+        if on {
+            std::fs::create_dir_all(self.dir.join("writing"))?;
+            return std::fs::write(sign, "");
+        }
+        let _ = std::fs::remove_file(path);
+        std::fs::remove_file(sign)
     }
 
     pub fn pass_path(&self, pane: &str) -> PathBuf {

@@ -290,7 +290,7 @@ impl Core {
         let term = self.terms.get(tab);
         let box_shows = term.is_some_and(|t| {
             t.screen.input_empty().is_some()
-                && crate::chat::question(&t.screen.screen_text()).is_none()
+                && crate::chat::question(&t.screen.rows_text()).is_none()
         });
         let Some(c) = self.calls.iter_mut().find(|c| c.id == id && c.tab == tab) else {
             return json!({"decision": "unknown"});
@@ -451,6 +451,12 @@ impl Core {
             let _ = self.bus.set_pass(tab, passes);
         }
         self.state_dirty = true;
+    }
+
+    /// Whether the agent of a terminal stands still until the user allows or denies a call.
+    pub(super) fn holds_a_prompt(&self, tab: &str) -> bool {
+        let open = |c: &Call| c.kind == Kind::Prompt && c.state == State::Open;
+        self.calls.iter().any(|c| c.tab == tab && open(c))
     }
 
     /// The calls that wait for the user, as the window and the phone show them.

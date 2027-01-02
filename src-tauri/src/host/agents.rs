@@ -249,6 +249,8 @@ pub(super) fn chosen_flags(pane: &PaneState) -> Vec<String> {
     }
     if super::providers::was_handed_out(pane) {
         flags.extend(["--permission-mode".into(), "auto".into()]);
+    } else {
+        flags.extend(crate::runs::mode_flags("claude", pane.mode.as_ref()));
     }
     flags
 }

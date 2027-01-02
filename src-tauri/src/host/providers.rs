@@ -295,7 +295,8 @@ impl Core {
     }
 
     /// The options of a Codex or Antigravity agent that somebody else than the user started: its
-    /// model, effort and MCP servers. The user's own session only gets the trust in its folder.
+    /// model, effort and MCP servers. The user's own session gets the trust in its folder and what
+    /// the user chose for it in the chat view.
     pub(super) fn start_args(
         &self,
         tab: &str,
@@ -304,15 +305,19 @@ impl Core {
         pane: &PaneState,
         folder: &str,
     ) -> Result<Vec<String>, String> {
-        if !was_handed_out(pane) {
-            return Ok(self.trust_options(tab, kind, account, folder));
-        }
-        let home = self.home_of_account(account);
         let chosen = |value: &Option<String>| {
             let own = pane.chosen_for.as_deref() == Some(kind);
             value.clone().filter(|v| own && !v.is_empty())
         };
         let (model, effort) = (chosen(&pane.model), chosen(&pane.effort));
+        let chosen = crate::runs::model_flags(kind, model, effort);
+        if !was_handed_out(pane) {
+            let mut args = self.trust_options(tab, kind, account, folder);
+            args.extend(chosen);
+            args.extend(crate::runs::mode_flags(kind, pane.mode.as_ref()));
+            return Ok(args);
+        }
+        let home = self.home_of_account(account);
         let hold = self.hold(&pane.mcp, pane.profile.as_deref() != Some("full"));
         let mut args = match kind {
             "codex" => {
@@ -330,17 +335,7 @@ impl Core {
                 args
             }
         };
-        if let Some(model) = model {
-            args.extend(["--model".into(), model]);
-        }
-        if let Some(effort) = effort {
-            match kind {
-                "codex" => {
-                    args.extend(["-c".into(), format!("model_reasoning_effort=\"{effort}\"")])
-                }
-                _ => args.extend(["--effort".into(), effort]),
-            }
-        }
+        args.extend(chosen);
         Ok(args)
     }
 

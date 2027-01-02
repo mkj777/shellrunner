@@ -1,6 +1,7 @@
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { open as pickPath } from "@tauri-apps/plugin-dialog";
 import { Copy, FolderOpen } from "lucide";
+import { backToChats } from "../../app/chat";
 import { setPreferences } from "../../app/commands";
 import { showError, useApp } from "../../app/store";
 import { checkNow, installNow } from "../../app/updates";
@@ -13,12 +14,17 @@ import { Kbd, SettingRow, Warning } from "../../ui/Parts";
 import { Select } from "../../ui/Select";
 import { Switch } from "../../ui/Switch";
 import { TextField } from "../../ui/TextField";
+import { Toggle } from "../../ui/Toggle";
 import { BackgroundRows } from "./BackgroundRows";
 import { IssueQueue } from "./IssueQueue";
 
+const VIEWS: { value: "chat" | "terminal"; text: string }[] = [
+  { value: "chat", text: "Chat" },
+  { value: "terminal", text: "Terminal" },
+];
 const FONT_SIZES = [12, 13, 14, 15, 16, 17, 18, 20].map((n) => ({ value: n, text: `${n} px` }));
 
-const set = (patch: { startDir?: string; autostart?: boolean; cpuLimit?: boolean; cpuThreads?: number; checkWatch?: boolean; startIssues?: number }) => call("settings.set", patch).catch((e) => showError(String(e)));
+const set = (patch: { chatView?: boolean; startDir?: string; autostart?: boolean; cpuLimit?: boolean; cpuThreads?: number; checkWatch?: boolean; startIssues?: number }) => call("settings.set", patch).catch((e) => showError(String(e)));
 
 function CpuLimit({ limit, all }: { limit: number | null; all: number }) {
   if (isMac)
@@ -56,9 +62,13 @@ function PowerShellNotice({ install }: { install: string }) {
 export function GeneralSettings({ status }: { status: SettingsStatus }) {
   const { host, preferences, update } = useApp();
   if (!host) return null;
-  const { startDir, autostart, checkWatch, startIssues } = host.settings;
+  const { startDir, autostart, checkWatch, startIssues, chatView } = host.settings;
   const install = missingPowerShell(status.setup);
 
+  const setView = (view: "chat" | "terminal") => {
+    backToChats();
+    set({ chatView: view === "chat" });
+  };
   const pickStartDir = async () => {
     const dir = await pickPath({ directory: true, multiple: false, title: "Start folder for new workspaces" });
     if (typeof dir === "string") await set({ startDir: dir });
@@ -69,6 +79,9 @@ export function GeneralSettings({ status }: { status: SettingsStatus }) {
     <>
       {install && <PowerShellNotice install={install} />}
       <div className="divide-y divide-line">
+        <SettingRow title="View mode" info="Chat shows your sessions as conversations, Terminal shows them as they are. Both show the same sessions, and switching stops none of them.">
+          <Toggle label="View mode" value={chatView ? "chat" : "terminal"} options={VIEWS} onChange={setView} />
+        </SettingRow>
         <SettingRow title="Terminal font size">
           <Select label="Font size" value={preferences.fontSize} options={FONT_SIZES} onChange={(fontSize) => setPreferences({ fontSize })} />
         </SettingRow>

@@ -42,6 +42,13 @@ fn data(home: &Path) -> PathBuf {
     home.join("antigravity-cli")
 }
 
+/// The model the user set in the CLI, by its name there, such as `Gemini Neon (High)`.
+pub fn set_model() -> Option<String> {
+    let text = std::fs::read_to_string(data(&home()?).join("settings.json")).ok()?;
+    let settings: serde_json::Value = serde_json::from_str(&text).ok()?;
+    settings["model"].as_str().map(str::to_owned)
+}
+
 /// The folder of the account once the CLI was started here and someone signed in.
 pub fn account() -> Option<PathBuf> {
     home().filter(|h| is_set_up(h) && h.join("antigravity-unified-session").is_file())

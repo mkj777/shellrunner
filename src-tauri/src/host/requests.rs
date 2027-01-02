@@ -21,10 +21,23 @@ fn has_pwsh() -> bool {
 }
 
 /// What only the user types, through the window or a paired phone.
-const TYPING: [&str; 2] = ["term.input", "term.send"];
+const TYPING: [&str; 6] = [
+    "chat.fresh",
+    "chat.send",
+    "chat.set",
+    "chat.start",
+    "term.input",
+    "term.send",
+];
 
 /// What only the user does, as whoever pairs a device can say yes with it.
-const USER: [&str; 4] = ["calls.decide", "group.invite", "group.join", "models.own"];
+const USER: [&str; 5] = [
+    "calls.decide",
+    "companion.set",
+    "group.invite",
+    "group.join",
+    "models.own",
+];
 
 /// What a paired phone may do.
 const REMOTE: [&str; 43] = [
@@ -248,8 +261,12 @@ impl Core {
             return;
         };
         let recent = self.recent.clone();
+        let (folder, home) = (self.settings.start_dir.clone(), self.home.clone());
         self.runtime.spawn_blocking(move || {
-            let found = json!({"entries": crate::recent::existing(&recent)});
+            let found = json!({
+                "entries": crate::recent::existing(&recent),
+                "nearby": crate::recent::repositories_in(&folder, &home),
+            });
             let _ = out.send(Frame::Json(json!({"id": request["id"], "ok": found})));
         });
     }
@@ -500,6 +517,7 @@ impl Core {
                 "leanMcp": self.settings.lean_mcp,
                 "checkWatch": self.settings.check_watch,
                 "startIssues": self.settings.start_issues,
+                "chatView": self.settings.chat_view,
                 "sharedMcp": self.settings.shared_mcp,
                 "mainAccount": self.settings.main_account,
                 "cpuLimit": self.cpu_limit(),
@@ -507,6 +525,7 @@ impl Core {
             },
             "queue": self.queue.shown(),
             "calls": self.calls_state(),
+            "companions": self.companions_state(),
             "mine": self.waiting_state(),
             "stuck": self.stuck,
             "home": self.home,
@@ -734,7 +753,8 @@ impl Core {
         if matches!(
             method,
             "focus" | "term.attach" | "term.input" | "term.send" | "chat.get"
-        ) {
+        ) && !(method == "chat.get" && flag(p, "quiet"))
+        {
             if let Some(tab) = p["tab"].as_str() {
                 self.wake_sleeper(tab);
             }
@@ -1082,10 +1102,17 @@ impl Core {
                     c.chat = Some(Watched {
                         tab: tab.to_string(),
                         seen,
+                        live: flag(p, "live"),
                     });
                 }
                 Ok(chat)
             }
+            "chat.send" => self.chat_send(text(p, "tab")?, text(p, "text")?),
+            "chat.fresh" => self.chat_fresh(p),
+            "chat.set" => self.chat_set(p),
+            "chat.start" => self.chat_start(p),
+            "companion.set" => self.set_companion(p),
+            "companion.rename" => self.rename_companion(client, p),
             "account.add" => self.add_account(p),
             "account.set" => self.set_account(p),
             "usage.refresh" => ok,
@@ -1113,6 +1140,11 @@ impl Core {
                 }
                 if let Some(most) = p["startIssues"].as_u64() {
                     self.settings.start_issues = most.min(super::queue::MOST) as usize;
+                }
+                if let Some(on) = p["chatView"].as_bool() {
+                    self.settings.chat_view = on;
+                    self.keep_companions();
+                    self.tell_identities();
                 }
                 let before = self.cpu_limit();
                 if let Some(on) = p["cpuLimit"].as_bool() {
