@@ -18,10 +18,10 @@ const COLUMN = "w-[4ch] shrink-0 text-right";
 // Heights of the closed limits, which the list below keeps free.
 const [HEADER, ROW, PAD] = [29, 24, 5];
 
-const percent = (window?: UsageWindow | null) => limitPercent(window?.utilization, window?.resetsAt);
+export const percent = (window?: UsageWindow | null) => limitPercent(window?.utilization, window?.resetsAt);
 
 /** The limits an account has, by name. */
-function limitsOf(usage?: Usage): [string, UsageWindow | null | undefined][] {
+export function limitsOf(usage?: Usage): [string, UsageWindow | null | undefined][] {
   const monthly: [string, UsageWindow][] = usage?.monthly ? [["30d", usage.monthly]] : [];
   if (monthly.length && !usage!.fiveHour && !usage!.sevenDay) return monthly;
   return [["5h", usage?.fiveHour], ["7d", usage?.sevenDay], ...monthly];

@@ -64,6 +64,8 @@ pub struct PaneState {
     pub moved: Option<crate::choices::Choice>,
     /// The kind of agent `model` and `effort` were chosen for, if it is not Claude.
     pub chosen_for: Option<String>,
+    /// The permission mode the user chose for it in the chat view.
+    pub mode: Option<crate::runs::Mode>,
     /// The workspace of the agent that started this one with `start_agent`.
     pub started_by: Option<String>,
     /// The pane of the agent that started this one.
@@ -380,6 +382,24 @@ impl Bus {
     /// Where the Claude Code of a pane takes messages, as its hooks saw it.
     pub fn inbox_socket(&self, pane: &str) -> Option<InboxSocket> {
         read_json(&self.dir.join("sockets").join(format!("{pane}.json")))
+    }
+
+    /// Where a session writes along what its model writes, while the file beside it ending in `.on`
+    /// is there.
+    pub fn writing_path(&self, pane: &str) -> PathBuf {
+        self.dir.join("writing").join(pane)
+    }
+
+    /// Asks a session to write along, or not to do so any more.
+    pub fn follow_writing(&self, pane: &str, on: bool) -> std::io::Result<()> {
+        let path = self.writing_path(pane);
+        let sign = self.writing_path(&format!("{pane}.on"));
+        if on {
+            std::fs::create_dir_all(self.dir.join("writing"))?;
+            return std::fs::write(sign, "");
+        }
+        let _ = std::fs::remove_file(path);
+        std::fs::remove_file(sign)
     }
 
     pub fn pass_path(&self, pane: &str) -> PathBuf {

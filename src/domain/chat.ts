@@ -1,4 +1,5 @@
-import type { Need, State, Tab, Workspace } from "./types";
+import type { ModelInfo } from "./models";
+import type { AgentKind, Need, State, Tab, Workspace } from "./types";
 
 export type Shape = "dome" | "cuboid" | "clover" | "capsule" | "droplet" | "ears";
 
@@ -16,6 +17,27 @@ export interface Companion {
   tab: string | null;
   used: number;
 }
+
+export const SHAPES: { id: Shape; name: string }[] = [
+  { id: "dome", name: "Beacon" },
+  { id: "cuboid", name: "Cuboid" },
+  { id: "clover", name: "Petal" },
+  { id: "capsule", name: "Signal" },
+  { id: "droplet", name: "Sprout" },
+  { id: "ears", name: "Cushion" },
+];
+
+export const PALETTE = [
+  { hex: "#e8c26a", name: "Gold" },
+  { hex: "#7cb7ff", name: "Ice" },
+  { hex: "#f29379", name: "Coral" },
+  { hex: "#b89aff", name: "Violet" },
+  { hex: "#66d9b3", name: "Mint" },
+  { hex: "#e88db4", name: "Rose" },
+];
+
+/** What a program is told to shorten its own conversation. */
+export const SUMMARIZE: Record<string, string> = { claude: "/compact", codex: "/compact", antigravity: "/compact" };
 
 export interface ChatDiff {
   file: string;
@@ -47,6 +69,59 @@ export interface Chat {
   asleep?: boolean;
   /** Messages that wait until the agent can take them. */
   sending?: string[];
+  runs?: Runs | null;
+  /** The branch its project is on. */
+  branch?: string | null;
+  /** What keeps the agent from beginning. */
+  hangs?: string | null;
+}
+
+/** What a chat runs with, as far as its program tells. */
+export interface Runs {
+  provider: AgentKind;
+  model: string | null;
+  effort: string | null;
+  mode: string | null;
+  modes: string[];
+  /** Whether a change waits for the end of the turn. */
+  waits: boolean;
+}
+
+export interface PermissionMode {
+  label: string;
+  says: string;
+  warns?: boolean;
+}
+
+const FULL = { label: "Full access", warns: true };
+
+export const PERMISSIONS: Record<string, Record<string, PermissionMode>> = {
+  claude: {
+    auto: { label: "Auto mode", says: "Runs safe actions automatically and checks risky steps" },
+    edits: { label: "Accept edits", says: "Applies file edits directly and asks before shell commands" },
+    plan: { label: "Plan mode", says: "Read-only exploration and planning before making changes" },
+    manual: { label: "Manual mode", says: "Asks before edits and shell commands" },
+    full: { ...FULL, says: "Skips all permission prompts (bypass permissions)" },
+  },
+  codex: {
+    workspace: { label: "Workspace write", says: "Edits files in the workspace and asks before outside actions" },
+    suggest: { label: "Suggest", says: "Asks before file writes and shell commands" },
+    full: { ...FULL, says: "Unrestricted sandbox and approval bypass" },
+  },
+  antigravity: {
+    auto: { label: "Auto", says: "Agent decides when to ask for confirmation" },
+    ask: { label: "Ask before run", says: "Confirms terminal commands before execution" },
+    full: { ...FULL, says: "Runs commands and edits without confirmation prompts" },
+  },
+};
+
+/** The model of the guide that a session names, by its command name, its full id or its name. */
+export function modelOf(models: ModelInfo[], provider: string, named: string | null | undefined): ModelInfo | undefined {
+  if (!named) return undefined;
+  const plain = (s: string) => s.toLowerCase().replace(/^claude-/, "").replace(/\[1m\]$/, "").replace(/[^a-z0-9]/g, "");
+  const wanted = plain(named);
+  const own = models.filter((m) => m.provider === provider);
+  return own.find((m) => m.cli === named || plain(m.name) === wanted || (!!m.cli && plain(m.cli) === wanted)) ?? own.find((m) => wanted.startsWith(plain(m.name)));
 }
 
 export type Part = { kind: "text"; text: string } | { kind: "trace"; steps: ChatItem[] } | { kind: "diff"; diff: ChatDiff };
@@ -54,8 +129,7 @@ export type Part = { kind: "text"; text: string } | { kind: "trace"; steps: Chat
 export type Turn =
   | { kind: "day"; key: string; at: number }
   | { kind: "user"; key: string; text: string; at: number | null }
-  | { kind: "agent"; key: string; parts: Part[]; at: number | null }
-  | { kind: "output"; key: string; text: string };
+  | { kind: "agent"; key: string; parts: Part[]; at: number | null };
 
 const time = (at?: string): number | null => {
   const ms = at ? Date.parse(at) : NaN;
@@ -69,6 +143,7 @@ export function turnsOf(items: ChatItem[]): Turn[] {
   const turns: Turn[] = [];
   let day = "";
   items.forEach((item, i) => {
+    if (item.role === "output") return;
     const at = time(item.at);
     if (at !== null && dayOf(at) !== day) {
       day = dayOf(at);
@@ -76,10 +151,6 @@ export function turnsOf(items: ChatItem[]): Turn[] {
     }
     if (item.role === "user") {
       turns.push({ kind: "user", key: `${i}`, text: item.text, at });
-      return;
-    }
-    if (item.role === "output") {
-      turns.push({ kind: "output", key: `${i}`, text: item.text });
       return;
     }
     let turn = turns.at(-1);
@@ -95,6 +166,28 @@ export function turnsOf(items: ChatItem[]): Turn[] {
     if (item.diff) turn.parts.push({ kind: "diff", diff: item.diff });
   });
   return turns;
+}
+
+const bare = (text: string) => text.replace(/\s+/g, "");
+
+export interface Sent {
+  text: string;
+  at: number;
+}
+
+/** Messages that are on their way: held by the host, or typed and not in the conversation yet. */
+export function onTheirWay(items: ChatItem[], held: string[], sent: Sent[]): string[] {
+  const said = items.filter((i) => i.role === "user").slice(-20);
+  const there = (m: Sent) => said.some((i) => bare(i.text) === bare(m.text) && (time(i.at) ?? m.at) >= m.at - 5000);
+  const open = sent.filter((m) => !held.includes(m.text) && !there(m)).map((m) => m.text);
+  return [...open, ...held];
+}
+
+/** What is being written and does not stand in the conversation yet. */
+export function unwritten(items: ChatItem[], live: string[]): string {
+  if (!live.length) return "";
+  const known = new Set(items.slice(-60).filter((i) => i.role === "agent").map((i) => bare(i.text)));
+  return live.filter((text) => text.trim() && !known.has(bare(text)) && ![...known].some((k) => k.startsWith(bare(text)))).join("\n\n");
 }
 
 const SAID: Record<NonNullable<ChatItem["does"]>, (n: number) => string> = {
@@ -127,7 +220,7 @@ export function stepLine(step: ChatItem, folder: string): string {
   return `${verb} ${inside ? plain(step.target).slice(plain(folder).replace(/\/$/, "").length + 1) : step.target}`;
 }
 
-const sameFolder = (a: string, b: string) => a.replaceAll("\\", "/").toLowerCase() === b.replaceAll("\\", "/").toLowerCase();
+export const sameFolder = (a: string, b: string) => a.replaceAll("\\", "/").toLowerCase() === b.replaceAll("\\", "/").toLowerCase();
 
 export const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 

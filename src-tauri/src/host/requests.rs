@@ -21,7 +21,14 @@ fn has_pwsh() -> bool {
 }
 
 /// What only the user types, through the window or a paired phone.
-const TYPING: [&str; 3] = ["chat.send", "term.input", "term.send"];
+const TYPING: [&str; 6] = [
+    "chat.fresh",
+    "chat.send",
+    "chat.set",
+    "chat.start",
+    "term.input",
+    "term.send",
+];
 
 /// What only the user does, as whoever pairs a device can say yes with it.
 const USER: [&str; 5] = [
@@ -254,8 +261,12 @@ impl Core {
             return;
         };
         let recent = self.recent.clone();
+        let (folder, home) = (self.settings.start_dir.clone(), self.home.clone());
         self.runtime.spawn_blocking(move || {
-            let found = json!({"entries": crate::recent::existing(&recent)});
+            let found = json!({
+                "entries": crate::recent::existing(&recent),
+                "nearby": crate::recent::repositories_in(&folder, &home),
+            });
             let _ = out.send(Frame::Json(json!({"id": request["id"], "ok": found})));
         });
     }
@@ -1091,11 +1102,15 @@ impl Core {
                     c.chat = Some(Watched {
                         tab: tab.to_string(),
                         seen,
+                        live: flag(p, "live"),
                     });
                 }
                 Ok(chat)
             }
             "chat.send" => self.chat_send(text(p, "tab")?, text(p, "text")?),
+            "chat.fresh" => self.chat_fresh(p),
+            "chat.set" => self.chat_set(p),
+            "chat.start" => self.chat_start(p),
             "companion.set" => self.set_companion(p),
             "companion.rename" => self.rename_companion(client, p),
             "account.add" => self.add_account(p),

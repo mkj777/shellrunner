@@ -10,6 +10,7 @@ import type { Keeper } from "../domain/update";
 import { call, callWithin, connect, hostEnded, isConnected, LOST, NO_ANSWER, PROTOCOL } from "../infra/host";
 import { isMac } from "../infra/platform";
 import { migrate } from "../infra/migrate";
+import { forgetWatched, onChat, onLive, onNote, onUnsent } from "./chat";
 import { applyWanted, closedHere, focus, shownThere } from "./commands";
 import { app, ask, changed, changedSoon, openDialog } from "./store";
 
@@ -48,6 +49,14 @@ function onEvent(name: string, data: any) {
   if (name === "state") {
     adopt(data);
     changedSoon();
+  } else if (name === "chat") {
+    onChat(data);
+  } else if (name === "chat.live") {
+    onLive(data);
+  } else if (name === "chat.note") {
+    onNote(data);
+  } else if (name === "chat.unsent") {
+    onUnsent(data);
   } else if (name === "resized") {
     terminals.resize(data.tab, data.cols, data.rows);
   } else if (name === "navigate") {
@@ -63,6 +72,7 @@ function onEvent(name: string, data: any) {
     reconnecting = true;
     if (!restarting) invoke("exit_app");
   } else if (name === "disconnected") {
+    forgetWatched();
     reconnect();
   }
 }

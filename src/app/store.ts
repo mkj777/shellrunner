@@ -44,6 +44,8 @@ export const app = {
   maximized: false,
   /** Whether the choice of where a new workspace starts is shown. */
   launcher: false,
+  /** Whether the terminals are shown although the chat view is on. */
+  terminals: false,
   /** Whether workspaces of another computer went away by themselves and left none, so the choice must not take the keyboard. */
   unasked: false,
   update: { version: null as string | null, current: "", status: null as string | null, installing: false, ready: false, offer: null as Offer | null, hidden: null as string | null },

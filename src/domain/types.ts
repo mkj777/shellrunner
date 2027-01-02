@@ -1,3 +1,5 @@
+import type { Companion } from "./chat";
+
 export interface UsageWindow {
   utilization: number | null;
   resetsAt: string | null;
@@ -293,6 +295,8 @@ export interface State {
   /** The issues with the label `start`; none while they do not start by themselves or before GitHub answered. */
   queue?: Queue | null;
   calls?: HeldCall[];
+  /** The names and figures of the user's chats; none while the chat view is off. */
+  companions?: Companion[];
   /** The open pull requests of the user, when GitHub last answered, and why it does not now. */
   mine?: { list: OpenPullRequest[]; at: number | null; error: string | null };
   /** The terminals do not answer; they may still run. */

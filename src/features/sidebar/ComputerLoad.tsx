@@ -15,7 +15,7 @@ const SOON = 1000;
 const COLOR: Record<Level, string> = { ok: "", warn: "text-warn", danger: "font-bold text-danger" };
 const CALM: Levels = { cpu: "ok", gpu: "ok", memory: "ok", disk: "ok" };
 
-const percent = (value: number | null) => (value === null ? "–" : `${Math.round(value)}%`);
+export const percent = (value: number | null) => (value === null ? "–" : `${Math.round(value)}%`);
 
 /** Whether anybody can see the window. The page itself does not learn on Windows that its window was hidden. */
 async function visible() {
@@ -26,7 +26,7 @@ async function visible() {
 }
 
 /** Asks the host again and again while the window can be seen; for the terminals only with `details`. */
-function useLoad(details: boolean) {
+export function useLoad(details: boolean) {
   const [state, setState] = useState<{ load: Load | null; levels: Levels }>({ load: null, levels: CALM });
   useEffect(() => {
     let over = false;

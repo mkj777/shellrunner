@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { docked, projectsOf, stepLine, traceLine, turnsOf } from "../src/domain/chat.ts";
+import { docked, modelOf, onTheirWay, projectsOf, stepLine, traceLine, turnsOf, unwritten } from "../src/domain/chat.ts";
 import { blocks, inline } from "../src/domain/markdown.ts";
 
 const tool = (does, target, more = {}) => ({ role: "tool", text: `Tool ${target}`, detail: null, does, target, ...more });
@@ -54,4 +54,34 @@ test("only addresses of the web become links and stars in code stay stars", () =
   assert.deepEqual(inline("see [docs](https://example.com/a) or [x](javascript:alert(1))").map((i) => i.kind), ["text", "link", "text", "code", "text"]);
   assert.deepEqual(inline("2 * 3 * 4 and a_b_c"), [{ kind: "text", text: "2 * 3 * 4 and a_b_c" }]);
   assert.deepEqual(inline("at https://example.com/x."), [{ kind: "text", text: "at " }, { kind: "link", text: "https://example.com/x", url: "https://example.com/x" }, { kind: "text", text: "." }]);
+});
+
+test("text that is being written is shown until the conversation has it", () => {
+  const said = (text) => ({ role: "agent", text, detail: null });
+  assert.equal(unwritten([said("First.")], ["First.", "Second, half"]), "Second, half");
+  assert.equal(unwritten([said("First.\n\nSecond, half done.")], ["Second, half done."]), "Second, half done.");
+  assert.equal(unwritten([said("Second, half  done.")], ["Second, half"]), "");
+  assert.equal(unwritten([], []), "");
+});
+
+test("a model is found by what the session calls it", () => {
+  const models = [
+    { id: "opus-5-6", provider: "claude", name: "Opus 5.6", cli: "opus" },
+    { id: "sonnet-5-6", provider: "claude", name: "Sonnet 5.6", cli: "sonnet" },
+    { id: "neon", provider: "antigravity", name: "Gemini Neon", cli: "gemini-4-neon" },
+  ];
+  assert.equal(modelOf(models, "claude", "claude-opus-5-6")?.id, "opus-5-6");
+  assert.equal(modelOf(models, "claude", "claude-sonnet-5-6[1m]")?.id, "sonnet-5-6");
+  assert.equal(modelOf(models, "claude", "opus")?.id, "opus-5-6");
+  assert.equal(modelOf(models, "antigravity", "Gemini Neon")?.id, "neon");
+  assert.equal(modelOf(models, "codex", "opus"), undefined);
+});
+
+test("a message stands as sent until the conversation has it", () => {
+  const at = Date.parse("2027-01-02T10:00:00Z");
+  const user = (text, when) => ({ role: "user", text, detail: null, at: when });
+  const sent = [{ text: "go\non", at }];
+  assert.deepEqual(onTheirWay([user("go on", "2027-01-02T09:00:00Z")], [], sent), ["go\non"]);
+  assert.deepEqual(onTheirWay([user("go on", "2027-01-02T10:00:01Z")], [], sent), []);
+  assert.deepEqual(onTheirWay([], ["go\non", "then this"], sent), ["go\non", "then this"]);
 });

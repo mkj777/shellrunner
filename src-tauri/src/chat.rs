@@ -414,6 +414,9 @@ fn answered(lines: &[&str], marked: usize) -> bool {
     false
 }
 
+/// How many lines above the choices are taken for the question at most.
+const QUESTION_LINES: usize = 4;
+
 /// The question with numbered choices an agent shows at the bottom, if any.
 pub fn question(screen: &str) -> Option<Question> {
     let lines: Vec<&str> = screen.lines().collect();
@@ -446,13 +449,21 @@ pub fn question(screen: &str) -> Option<Question> {
     if choices.len() < 2 || answered(&lines, marked) {
         return None;
     }
-    let text = lines[..first]
-        .iter()
-        .rev()
+    let says = |l: &&&str| unframe(l).chars().any(char::is_alphanumeric);
+    let above = lines[..first].iter().rev();
+    let mut text: Vec<&str> = above
+        .skip_while(|l| !says(l))
+        .take_while(says)
+        .take(QUESTION_LINES)
         .map(|l| unframe(l))
-        .find(|l| l.chars().any(char::is_alphanumeric))?;
-    Some(Question {
-        text: text.to_string(),
+        .collect();
+    // A line that asks says it all; above it often stands what it is about, such as a command.
+    if text.first().is_some_and(|l| l.ends_with('?')) {
+        text.truncate(1);
+    }
+    text.reverse();
+    (!text.is_empty()).then(|| Question {
+        text: text.join(" "),
         choices,
     })
 }
@@ -530,6 +541,16 @@ mod tests {
         let patch = items[2].diff.as_ref().unwrap();
         assert_eq!(patch.file, "x.rs and 1 more");
         assert_eq!((patch.added, patch.removed), (2, 1));
+    }
+
+    #[test]
+    fn a_question_is_read_with_all_of_its_lines() {
+        let screen = "  earlier text\n\n  Switch the model?\n  Your next message means the full history\n  gets re-read.\n\n ❯ 1. Yes\n   2. No\n";
+        let asked = question(screen).unwrap();
+        assert_eq!(
+            asked.text,
+            "Switch the model? Your next message means the full history gets re-read."
+        );
     }
 
     #[test]

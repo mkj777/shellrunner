@@ -41,6 +41,7 @@ mod pty;
 mod recent;
 mod renew;
 mod repo;
+mod runs;
 mod screen;
 #[cfg(windows)]
 mod screens;

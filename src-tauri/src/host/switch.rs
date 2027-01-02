@@ -156,6 +156,12 @@ impl Core {
         Ok(to)
     }
 
+    /// The user moves a chat to another account.
+    pub(super) fn switch_chat(&mut self, tab: &str, name: &str) -> Result<String, String> {
+        let to = self.way_to(tab, name)?;
+        self.move_agent(tab, &to, false)
+    }
+
     /// Moves an agent to an account that `way_to` allowed, and says when it does.
     /// `goes_on` tells it to pick up its work there; otherwise it waits as it did before.
     fn move_agent(&mut self, tab: &str, to: &str, goes_on: bool) -> Result<String, String> {
