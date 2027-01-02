@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>shellrunner — Dock Voice Bar Prototypes</title>
+<title>shellrunner — Chat View & Limits Prototypes</title>
 <style>
 *,*::before,*::after{box-sizing:border-box}
 :root{
@@ -138,28 +138,34 @@ svg{flex:none;display:block}
 /* Dock Rail */
 .dock-rail{
   width:58px;flex:none;background:var(--rail);border-right:1px solid var(--line);
-  display:flex;flex-direction:column;align-items:center;padding:10px 0 10px;gap:6px;user-select:none
+  display:flex;flex-direction:column;align-items:center;padding:10px 0 10px;gap:6px;user-select:none;
+  position:relative;z-index:10
 }
 .dock-tile{
-  width:40px;height:40px;border-radius:10px;position:relative;padding:0;
+  width:42px;height:40px;border-radius:10px;position:relative;padding:0;
   background:transparent;border:1px solid transparent
+}
+.dock-tile.repo-tile{
+  width:44px;height:auto;padding:6px 0 5px;flex-direction:column;gap:4px
 }
 .dock-tile:hover{background:var(--hover);border-color:var(--line)}
 .dock-tile.active{background:var(--selected);border-color:var(--line-strong)}
-.dock-tile.active::before{content:"";position:absolute;left:-9px;top:9px;bottom:9px;width:2.5px;border-radius:2px;background:var(--accent)}
-.dock-badge{
-  position:absolute;right:2px;bottom:2px;min-width:15px;height:15px;padding:0 3.5px;border-radius:4px;
-  font-family:var(--font-mono);font-size:9.5px;font-weight:600;line-height:15px;text-align:center;
-  background:#23262c;color:var(--ink-2);box-shadow:0 0 0 1.5px var(--rail)
+.dock-tile.active::before{content:"";position:absolute;left:-7px;top:9px;bottom:9px;width:2.5px;border-radius:2px;background:var(--accent)}
+.dock-count{
+  display:inline-flex;align-items:center;gap:3.5px;line-height:1;
+  font-family:var(--font-mono);font-size:10px;font-weight:500;color:var(--ink-3);font-variant-numeric:tabular-nums
 }
-.dock-badge.attn{background:var(--accent);color:var(--accent-ink)}
-.dock-badge.warn{background:var(--warn);color:#1d1404}
+.dock-count::before{content:"";width:4.5px;height:4.5px;border-radius:50%;background:var(--run);flex:none}
+.dock-count.attn{color:var(--ink-2)}
+.dock-count.attn::before{background:var(--accent)}
+.dock-count.warn{color:var(--warn)}
+.dock-count.warn::before{background:var(--warn)}
 .dock-label{font-family:var(--font-mono);font-size:8.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-4);margin-top:2px}
 
 /* Single-Project Column */
 .sidebar{
   width:228px;flex:none;background:var(--chrome);border-right:1px solid var(--line);
-  display:flex;flex-direction:column;min-height:0;position:relative;user-select:none
+  display:flex;flex-direction:column;min-height:0;position:relative;z-index:32;user-select:none
 }
 .side-scroll{flex:1;min-height:0;overflow-y:auto;padding:10px 8px 12px}
 .side-section{margin-top:16px}
@@ -210,30 +216,102 @@ svg{flex:none;display:block}
 .chat-sub{font-size:11.5px;color:var(--ink-3)}
 .chat-time{font-size:11px;color:var(--ink-4);padding-right:8px;font-family:var(--font-mono);flex:none}
 
-/* Limits Band */
-.limits-wrap{position:relative;border-top:1px solid var(--line);padding:6px 8px 8px}
-.limits-btn{width:100%;flex-direction:column;align-items:stretch;gap:2px;padding:4px 6px;border-radius:6px;text-align:left}
-.limits-btn:hover{background:var(--hover)}
+/* Redesigned Limits Band (Remaining-first, hover + click-to-pin flyout beside sidebar) */
+.limits-wrap{position:relative;border-top:1px solid var(--line);padding:8px 10px 10px}
+.limits-trigger{
+  width:100%;display:flex;flex-direction:column;align-items:stretch;gap:6px;
+  padding:5px 6px;border-radius:8px;text-align:left;transition:background .12s ease
+}
+.limits-trigger:hover,.limits-wrap.pinned .limits-trigger{background:var(--hover)}
 .limits-head{
   display:flex;align-items:center;justify-content:space-between;
-  font-family:var(--font-mono);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-4);margin-bottom:2px
+  font-family:var(--font-mono);font-size:9.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-4)
 }
-.limits-cols{display:flex;gap:10px}
-.limit-line{display:flex;align-items:center;gap:7px;height:18px;font-size:11.5px;color:var(--ink-2)}
-.limit-line .lname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.limit-line .lvals{display:flex;gap:8px;font-family:var(--font-mono);font-size:11px}
-.limit-line .lval{width:28px;text-align:right}
+.limits-head .pin-dot{
+  display:inline-flex;align-items:center;gap:4px;color:var(--accent);font-size:9px
+}
+.limits-head .pin-dot::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--accent)}
 .tone-ok{color:var(--ok)}.tone-warn{color:var(--warn)}.tone-danger{color:var(--danger)}.tone-run{color:var(--run)}.tone-accent{color:var(--accent)}.tone-merged{color:var(--merged)}
+.tone-calm{color:var(--ink)}
 
-.limits-popover{
-  position:absolute;left:8px;right:8px;bottom:calc(100% + 6px);z-index:45;
-  background:var(--surface);border:1px solid var(--line-strong);border-radius:10px;
-  padding:12px;box-shadow:var(--shadow-pop)
+/* Limits Variant 1: Fuel Bars (4 clean dual-gauge rows) */
+.lim-bars-list{display:flex;flex-direction:column;gap:7px}
+.lim-bar-row{display:grid;grid-template-columns:68px 1fr 30px;align-items:center;gap:8px}
+.lim-bar-name{font-size:11.5px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lim-dual-track{display:flex;flex-direction:column;gap:2.5px}
+.lim-track{height:4px;border-radius:4px;background:rgba(255,255,255,.075);overflow:hidden;position:relative}
+.lim-track.sub{height:2px;background:rgba(255,255,255,.05)}
+.lim-track>i{display:block;height:100%;border-radius:4px;transition:width .2s ease}
+.lim-bar-pct{font-family:var(--font-mono);font-size:11px;font-weight:500;text-align:right;font-variant-numeric:tabular-nums}
+
+/* Limits Variant 2: Fuel Grid (2x2 compact tank cards) */
+.lim-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.lim-tile{
+  padding:6px 7px;border-radius:7px;background:rgba(255,255,255,.028);border:1px solid var(--line);
+  display:flex;flex-direction:column;gap:4px
 }
-.limits-pop-row{margin-top:10px}
-.limits-pop-row:first-of-type{margin-top:8px}
-.runway{height:4px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:5px}
-.runway>i{display:block;height:100%;border-radius:4px}
+.lim-tile.low{border-color:rgba(242,169,59,.28);background:rgba(242,169,59,.04)}
+.lim-tile.crit{border-color:rgba(244,102,92,.32);background:rgba(244,102,92,.05)}
+.lim-tile-top{display:flex;align-items:baseline;justify-content:space-between;gap:4px}
+.lim-tile-name{font-size:10.5px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}
+.lim-tile-pct{font-family:var(--font-mono);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
+.lim-tile-foot{display:flex;align-items:center;justify-content:space-between;font-family:var(--font-mono);font-size:9.5px;color:var(--ink-4)}
+
+/* Limits Variant 3: Compact Strip (ultra-slim 4-column horizontal mini-meters) */
+.lim-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding-top:1px}
+.lim-strip-col{display:flex;flex-direction:column;gap:3px;min-width:0}
+.lim-strip-lbl{font-size:10px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lim-strip-pct{font-family:var(--font-mono);font-size:12px;font-weight:600;line-height:1.1;font-variant-numeric:tabular-nums}
+
+/* Hover + Click-to-Pin Spacious Flyout beside the Sidebar */
+.limits-flyout{
+  position:absolute;left:calc(100% + 10px);bottom:8px;z-index:48;width:352px;
+  background:rgba(24,26,30,.98);backdrop-filter:blur(14px);
+  border:1px solid var(--line-strong);border-radius:12px;box-shadow:var(--shadow-pop);
+  padding:14px 15px 12px;
+  opacity:0;visibility:hidden;transform:translateX(-6px);pointer-events:none;
+  transition:opacity .14s ease,transform .14s ease,visibility .14s ease
+}
+.limits-flyout::before{content:"";position:absolute;left:-14px;top:0;bottom:0;width:14px}
+.limits-wrap:hover .limits-flyout,.limits-wrap.pinned .limits-flyout{
+  opacity:1;visibility:visible;transform:translateX(0);pointer-events:auto
+}
+.lf-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.lf-title{font-size:13px;font-weight:600;color:var(--ink);letter-spacing:-.01em}
+.lf-sub{font-size:11px;color:var(--ink-3);margin-top:1px}
+.lf-list{display:flex;flex-direction:column}
+.lf-acc{padding:10px 0;border-bottom:1px solid var(--line)}
+.lf-acc:last-child{border-bottom:0;padding-bottom:6px}
+.lf-acc-head{display:flex;align-items:center;gap:7px;margin-bottom:7px}
+.lf-acc-name{font-size:12.5px;font-weight:600;color:var(--ink)}
+.lf-acc-role{font-size:11px;color:var(--ink-4)}
+.lf-next{
+  margin-left:auto;font-family:var(--font-mono);font-size:9.5px;font-weight:600;
+  padding:2px 6px;border-radius:4px;background:var(--accent-soft);color:var(--accent);border:1px solid rgba(198,242,78,.24)
+}
+.lf-win-row{display:grid;grid-template-columns:22px 1fr 34px 58px;align-items:center;gap:8px;margin-top:5px}
+.lf-win-row:first-of-type{margin-top:0}
+.lf-win-lbl{font-family:var(--font-mono);font-size:10px;color:var(--ink-3);text-transform:uppercase}
+.lf-bar{height:5px;border-radius:5px;background:rgba(255,255,255,.08);overflow:hidden;position:relative}
+.lf-bar.ticked{
+  height:6px;
+  background-image:linear-gradient(90deg,transparent calc(25% - .5px),rgba(16,17,19,.55) 25%,transparent calc(25% + .5px),transparent calc(50% - .5px),rgba(16,17,19,.55) 50%,transparent calc(50% + .5px),transparent calc(75% - .5px),rgba(16,17,19,.55) 75%,transparent calc(75% + .5px));
+  background-color:rgba(255,255,255,.085)
+}
+.lf-bar>i{display:block;height:100%;border-radius:5px}
+.lf-pct{font-family:var(--font-mono);font-size:11.5px;font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.lf-reset{font-family:var(--font-mono);font-size:10.5px;color:var(--ink-3);text-align:right;white-space:nowrap}
+
+/* Variant 2 Flyout: 2-Column 5h vs 7d Comparison Matrix */
+.lf-split{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.lf-split-box{display:flex;flex-direction:column;gap:4px;padding:7px 8px;border-radius:7px;background:rgba(255,255,255,.025);border:1px solid var(--line)}
+.lf-split-top{display:flex;align-items:baseline;justify-content:space-between;gap:4px}
+.lf-split-meta{font-family:var(--font-mono);font-size:10px;color:var(--ink-4)}
+
+.lf-foot{
+  display:flex;align-items:center;justify-content:space-between;padding-top:9px;margin-top:4px;
+  border-top:1px solid var(--line);font-family:var(--font-mono);font-size:10px;color:var(--ink-4)
+}
 
 /* Avatar Ring */
 .avatar-wrap{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none}
@@ -459,26 +537,8 @@ svg{flex:none;display:block}
 .wave.muted i{animation:none;height:4px;background:var(--ink-4)}
 @keyframes wave{0%,100%{transform:scaleY(.42)}50%{transform:scaleY(1)}}
 
-/* VOICE BAR VARIANT 1: Dedicated Full-Width Bottom Bar (zero overlap!) */
-.bottom-voice-bar{
-  height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 18px;
-  background:var(--chrome);border-top:1px solid var(--line-strong);z-index:15
-}
-.bottom-voice-bar.live{
-  background:linear-gradient(90deg,rgba(232,194,106,.12),rgba(198,242,78,.06) 45%,var(--chrome));
-  border-top-color:rgba(232,194,106,.34)
-}
-.vb-quick-form{
-  flex:1;max-width:440px;display:flex;align-items:center;gap:6px;height:31px;padding:0 6px 0 11px;
-  border-radius:8px;background:var(--field);border:1px solid var(--line)
-}
-.vb-quick-form:focus-within{border-color:var(--line-focus)}
-.vb-quick-form input{flex:1;min-width:0;font-size:12.5px;color:var(--ink);outline:none}
-.vb-quick-form input::placeholder{color:var(--ink-4)}
-
-/* VOICE BAR VARIANT 2: Corner Capsule (refined size + safe clearance + spacious full-height sheet) */
-.mode-corner .composer-area{padding-bottom:74px}
-.mode-corner .canvas-page{padding-bottom:84px}
+/* KORA CORNER PILL (Locked placement + safe bottom clearance + spacious 488px Kora sheet) */
+.composer-area{flex:none;padding:8px 24px 74px}
 .float-corner{
   position:absolute;right:20px;bottom:14px;z-index:28;
   display:flex;align-items:center;gap:10px;padding:8px 10px 8px 12px;border-radius:14px;
@@ -486,43 +546,6 @@ svg{flex:none;display:block}
   border:1px solid rgba(232,194,106,.32);box-shadow:var(--shadow-pop)
 }
 .float-corner.live{border-color:rgba(198,242,78,.42);background:rgba(21,25,21,.96)}
-
-/* VOICE BAR VARIANT 3: Dedicated Right-Edge Companion Rail (mirrors left Repo Dock, zero overlap) */
-.right-rail{
-  width:72px;flex:none;background:var(--rail);border-left:1px solid var(--line);
-  display:flex;flex-direction:column;align-items:center;padding:12px 6px 12px;gap:8px;
-  user-select:none;position:relative;z-index:15
-}
-.right-rail.live{
-  background:linear-gradient(180deg,rgba(232,194,106,.11),rgba(18,19,22,1) 52%);
-  border-left-color:rgba(232,194,106,.32)
-}
-.rr-id{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}
-.rr-name{font-size:11.5px;font-weight:600;color:var(--ink)}
-.rr-model{display:inline-flex;align-items:center;gap:3px;font-family:var(--font-mono);font-size:9.5px;color:var(--ink-2)}
-.rr-eff{font-family:var(--font-mono);font-size:9px;color:var(--ink-4);line-height:1}
-.rr-btn .dock-badge{top:4px;right:4px;bottom:auto}
-.rr-btn{
-  width:56px;min-height:46px;padding:6px 4px;border-radius:10px;
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
-  font-size:10.5px;font-weight:500;position:relative
-}
-.rr-btn.voice{background:rgba(232,194,106,.14);color:#f6df9e;border:1px solid rgba(232,194,106,.32)}
-.rr-btn.voice:hover{background:rgba(232,194,106,.24);color:#fff}
-.rr-btn.voice.live{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
-.rr-btn.chat{background:var(--surface);color:var(--ink-2);border:1px solid var(--line-strong)}
-.rr-btn.chat:hover{background:var(--surface-raised);color:var(--ink);border-color:var(--line-focus)}
-.rr-btn.quiet{color:var(--ink-3);background:transparent;border:1px solid transparent;min-height:36px}
-.rr-btn.quiet:hover{background:var(--hover);color:var(--ink)}
-.rr-btn.danger{background:rgba(244,102,92,.14);color:#ff948c;border:1px solid rgba(244,102,92,.28);min-height:34px}
-.rr-btn.danger:hover{background:rgba(244,102,92,.22);color:#ffd0cc}
-.rr-sep{width:28px;height:1px;background:var(--line);margin:2px 0}
-.rr-live-pill{
-  width:56px;padding:6px 4px;border-radius:9px;
-  background:rgba(198,242,78,.08);border:1px solid rgba(198,242,78,.24);
-  display:flex;flex-direction:column;align-items:center;gap:5px;text-align:center
-}
-.rr-live-pill span{font-family:var(--font-mono);font-size:9px;color:var(--accent);line-height:1.2}
 
 /* SPACIOUS FULL-HEIGHT KORA SHEET (488px wide — roomy enough to work comfortably!) */
 .kora-sheet-scrim{
@@ -553,7 +576,7 @@ svg{flex:none;display:block}
 .ks-composer{padding:10px 18px 14px;border-top:1px solid var(--line);flex:none}
 
 /* Canvas Pages: Tasks, Pull Requests, Issues */
-.canvas-page{flex:1;min-height:0;overflow-y:auto;padding:24px 32px 36px}
+.canvas-page{flex:1;min-height:0;overflow-y:auto;padding:24px 32px 84px}
 .canvas-inner{max-width:860px;margin:0 auto}
 .page-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:16px}
 .page-head h2{font-size:18px;font-weight:600;letter-spacing:-.02em}
@@ -604,13 +627,16 @@ svg{flex:none;display:block}
 .lbl-toggle.auto-on{background:rgba(122,184,255,.11);color:var(--run);border-color:rgba(122,184,255,.3)}
 .blocked-tag{display:inline-flex;align-items:center;gap:4px;font-family:var(--font-mono);font-size:10.5px;color:var(--warn);background:rgba(242,169,59,.08);padding:2px 6px;border-radius:4px}
 
-/* Generic Inspector Drawer */
+/* Generic Inspector Drawer (right for task/PR inspectors, left beside Dock for Since last visit) */
 .drawer-scrim{position:absolute;inset:0;z-index:40;background:rgba(8,9,11,.48);display:flex;justify-content:flex-end;animation:fadeIn .14s ease}
+.drawer-scrim.left{left:58px;justify-content:flex-start}
 .drawer{width:min(440px,92vw);height:100%;background:var(--chrome);border-left:1px solid var(--line-strong);box-shadow:-16px 0 48px rgba(0,0,0,.5);display:flex;flex-direction:column;min-height:0;animation:slideIn .16s ease}
+.drawer.left{width:min(368px,86vw);border-left:0;border-right:1px solid var(--line-strong);box-shadow:18px 0 52px rgba(0,0,0,.52);animation:slideInLeft .16s ease}
 .drawer-head{height:52px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid var(--line);gap:10px}
 .drawer-body{flex:1;min-height:0;overflow-y:auto;padding:14px 16px 24px}
 @keyframes fadeIn{from{opacity:0}}
 @keyframes slideIn{from{transform:translateX(18px);opacity:.6}}
+@keyframes slideInLeft{from{transform:translateX(-18px);opacity:.6}}
 
 .inspector-art{margin:12px 0;border-radius:8px;overflow:hidden;border:1px solid var(--line-strong)}
 .inspector-summary{font-size:13.5px;line-height:1.55;color:var(--ink-2);margin:10px 0 14px}
@@ -699,11 +725,10 @@ dialog::backdrop{background:rgba(6,7,9,.64);backdrop-filter:blur(2px)}
 
 @media(max-width:1220px){
   .sidebar{width:206px}
+  .lim-tile{padding:5px 6px}
   .feed{padding:16px 18px 12px}
-  .composer-area{padding:6px 18px 12px}
-  .mode-corner .composer-area{padding-bottom:74px}
-  .canvas-page{padding:18px 22px 26px}
-  .mode-corner .canvas-page{padding-bottom:84px}
+  .composer-area{padding:6px 18px 74px}
+  .canvas-page{padding:18px 22px 84px}
 }
 @media(max-height:760px){
   .chat-header,.drawer-head{min-height:48px;padding-block:6px}
@@ -742,10 +767,10 @@ const SHAPES = [
 const EFFORTS = ['low','medium','high','xhigh']
 
 const ACCOUNTS = [
-  { id:'c2', provider:'claude', name:'Claude 2', role:'Work', models:['Opus 5.6','Sonnet 5.6'], w5h:38, w7d:44, reset5h:'2h 14m', age:'1m ago', voice:'/voice call' },
-  { id:'c3', provider:'claude', name:'Claude 3', role:'Work', models:['Opus 5.6','Sonnet 5.6'], w5h:14, w7d:22, reset5h:'4h 02m', age:'1m ago', voice:'/voice call' },
-  { id:'cx', provider:'codex', name:'Codex', role:'Plus', models:['GPT-6.3','GPT-6 mini'], w5h:62, w7d:31, reset5h:'1h 40m', age:'2m ago', voice:'/voice' },
-  { id:'ag', provider:'antigravity', name:'Antigravity', role:'Pro', models:['Gemini Pro','Gemini Flash'], w5h:29, w7d:18, reset5h:'3h 18m', age:'2m ago', voice:'/voice live' }
+  { id:'c2', provider:'claude', name:'Claude 2', short:'C2', role:'Work', models:['Opus 5.6','Sonnet 5.6'], rem5h:62, rem7d:56, reset5h:'2h 14m', resetShort:'2h', reset7d:'Thu 14:00', age:'1m ago', next:true, voice:'/voice call' },
+  { id:'c3', provider:'claude', name:'Claude 3', short:'C3', role:'Work', models:['Opus 5.6','Sonnet 5.6'], rem5h:86, rem7d:78, reset5h:'4h 02m', resetShort:'4h', reset7d:'Sat 09:00', age:'1m ago', next:false, voice:'/voice call' },
+  { id:'cx', provider:'codex', name:'Codex', short:'Codex', role:'Plus', models:['GPT-6.3','GPT-6 mini'], rem5h:24, rem7d:69, reset5h:'1h 18m', resetShort:'1h', reset7d:'Fri 18:00', age:'2m ago', next:false, voice:'/voice' },
+  { id:'ag', provider:'antigravity', name:'Antigravity', short:'Agy', role:'Pro', models:['Gemini Pro','Gemini Flash'], rem5h:71, rem7d:82, reset5h:'3h 18m', resetShort:'3h', reset7d:'Sun 12:00', age:'2m ago', next:false, voice:'/voice live' }
 ]
 
 const PROJECTS = [
@@ -957,7 +982,7 @@ let issues = structuredClone(INITIAL_ISSUES)
 let activity = structuredClone(INITIAL_ACTIVITY)
 
 let state = {
-  mode: 'bottom',         // 'bottom' (1 Bottom Bar) | 'corner' (2 Corner Pill) | 'rail' (3 Right Rail)
+  limitsMode: 'bars',     // 'bars' (1 Fuel Bars) | 'grid' (2 Fuel Grid) | 'strip' (3 Compact Strip)
   projectId: 'kestrel',
   chatId: 'finn',
   section: 'chat',        // 'chat' | 'tasks' | 'pulls' | 'issues'
@@ -973,7 +998,7 @@ let state = {
   launchEffort: 'medium',
   launchQuery: '',
   drawer: null,           // null | { kind:'task', taskId } | 'activity'
-  limitsOpen: false,
+  limitsPinned: false,
   awake: true,
   maximized: false,
   empty: false,
@@ -1215,8 +1240,13 @@ function previewArt(kind, compact=false){
   </svg>`
 }
 
-function limitTone(v){ return v>=85 ? 'tone-danger' : v>=50 ? 'tone-warn' : 'tone-ok' }
-function limitColor(v){ return v>=85 ? 'var(--danger)' : v>=50 ? 'var(--warn)' : 'var(--ok)' }
+function remTone(rem){ return rem<20 ? 'tone-danger' : rem<40 ? 'tone-warn' : 'tone-calm' }
+function remBarColor(rem, sub=false){
+  if(rem<20) return sub ? 'rgba(244,102,92,.58)' : 'var(--danger)'
+  if(rem<40) return sub ? 'rgba(242,169,59,.58)' : 'var(--warn)'
+  return sub ? 'rgba(62,207,142,.44)' : 'var(--ok)'
+}
+function tileState(rem){ return rem<20 ? 'crit' : rem<40 ? 'low' : '' }
 
 function prIcon(t, size=14){
   if(!t.pr) return `<span class="${t.status==='review'?'tone-accent':'tone-run'}">${ico('tasks',size)}</span>`
@@ -1265,42 +1295,131 @@ function renderModelControl(c){
   </div>`
 }
 
-function renderLimitsBand(){
-  return `<div class="limits-wrap">
-    ${state.limitsOpen ? `<div class="limits-popover" role="dialog" aria-label="Account limits">
-      <div class="row" style="justify-content:space-between;margin-bottom:4px">
-        <span class="mono" style="font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3)">Account limits</span>
-        <button type="button" class="icon-btn" style="width:22px;height:22px" data-action="limits" aria-label="Close limits">${ico('x',13)}</button>
+function renderLimitsFlyout(){
+  const mode = state.limitsMode
+  const isSplit = mode === 'grid'
+  const isTicked = mode === 'strip'
+
+  return `<div class="limits-flyout" role="dialog" aria-label="Remaining account limits">
+    <div class="lf-head">
+      <div>
+        <div class="lf-title">Remaining limits</div>
+        <div class="lf-sub">${isSplit ? 'Short-term 5h vs weekly 7d left per account' : 'Available capacity left per account (5h and 7d)'}</div>
       </div>
+      ${state.limitsPinned ? `<button type="button" class="icon-btn" style="width:24px;height:24px" data-action="unpin-limits" aria-label="Unpin limits">${ico('x',13)}</button>` : ''}
+    </div>
+
+    <div class="lf-list">
+      ${ACCOUNTS.map(a=>{
+        if(isSplit){
+          return `<div class="lf-acc">
+            <div class="lf-acc-head">
+              <span class="lf-acc-name">${esc(a.name)}</span>
+              <span class="lf-acc-role">${esc(a.role)}</span>
+              ${a.next ? '<span class="lf-next">Next</span>' : ''}
+            </div>
+            <div class="lf-split">
+              <div class="lf-split-box">
+                <div class="lf-split-top">
+                  <span class="lf-win-lbl">5h left</span>
+                  <span class="lf-pct ${remTone(a.rem5h)}">${a.rem5h}%</span>
+                </div>
+                <div class="lf-bar"><i style="width:${a.rem5h}%;background:${remBarColor(a.rem5h)}"></i></div>
+                <span class="lf-split-meta">Resets ${esc(a.reset5h)}</span>
+              </div>
+              <div class="lf-split-box">
+                <div class="lf-split-top">
+                  <span class="lf-win-lbl">7d left</span>
+                  <span class="lf-pct ${remTone(a.rem7d)}">${a.rem7d}%</span>
+                </div>
+                <div class="lf-bar"><i style="width:${a.rem7d}%;background:${remBarColor(a.rem7d, true)}"></i></div>
+                <span class="lf-split-meta">Resets ${esc(a.reset7d)}</span>
+              </div>
+            </div>
+          </div>`
+        }
+        return `<div class="lf-acc">
+          <div class="lf-acc-head">
+            <span class="lf-acc-name">${esc(a.name)}</span>
+            <span class="lf-acc-role">${esc(a.role)}</span>
+            ${a.next ? '<span class="lf-next">Next</span>' : ''}
+          </div>
+          <div class="lf-win-row">
+            <span class="lf-win-lbl">5h</span>
+            <div class="lf-bar ${isTicked?'ticked':''}"><i style="width:${a.rem5h}%;background:${remBarColor(a.rem5h)}"></i></div>
+            <span class="lf-pct ${remTone(a.rem5h)}">${a.rem5h}%</span>
+            <span class="lf-reset">${esc(a.reset5h)}</span>
+          </div>
+          <div class="lf-win-row">
+            <span class="lf-win-lbl">7d</span>
+            <div class="lf-bar ${isTicked?'ticked':''}"><i style="width:${a.rem7d}%;background:${remBarColor(a.rem7d, true)}"></i></div>
+            <span class="lf-pct muted">${a.rem7d}%</span>
+            <span class="lf-reset">${esc(a.reset7d)}</span>
+          </div>
+        </div>`
+      }).join('')}
+    </div>
+
+    <div class="lf-foot">
+      <span>Auto-updated 1m ago</span>
+      <span>${state.limitsPinned ? 'Pinned' : 'Click to pin'}</span>
+    </div>
+  </div>`
+}
+
+function renderLimitsBand(){
+  const mode = state.limitsMode
+  let body = ''
+
+  if(mode === 'bars'){
+    body = `<div class="lim-bars-list">
       ${ACCOUNTS.map(a=>`
-        <div class="limits-pop-row">
-          <div class="row" style="font-size:12px">
-            ${providerMark(a.provider,12)}
-            <b style="font-weight:500">${esc(a.name)}</b>
-            <span class="muted" style="font-size:11px">${esc(a.role)}</span>
-            <span class="spacer"></span>
-            <span class="mono ${limitTone(a.w5h)}" style="font-size:11.5px">${a.w5h}%</span>
-            <span class="mono muted" style="font-size:11px">/ ${a.w7d}%</span>
-          </div>
-          <div class="runway"><i style="width:${a.w5h}%;background:${limitColor(a.w5h)}"></i></div>
-          <div class="row muted" style="font-size:10.5px;margin-top:3px;font-family:var(--font-mono)">
-            <span>5h resets ${a.reset5h}</span><span class="spacer"></span><span>${a.age}</span>
-          </div>
+        <div class="lim-bar-row">
+          <span class="lim-bar-name">${esc(a.name)}</span>
+          <span class="lim-dual-track">
+            <span class="lim-track"><i style="width:${a.rem5h}%;background:${remBarColor(a.rem5h)}"></i></span>
+            <span class="lim-track sub"><i style="width:${a.rem7d}%;background:${remBarColor(a.rem7d, true)}"></i></span>
+          </span>
+          <span class="lim-bar-pct ${remTone(a.rem5h)}">${a.rem5h}%</span>
         </div>
       `).join('')}
-    </div>`:''}
-    <button type="button" class="limits-btn" data-action="limits" aria-expanded="${state.limitsOpen}">
-      <span class="limits-head"><span>Limits</span><span class="limits-cols"><span>5h</span><span style="width:28px;text-align:right">7d</span></span></span>
+    </div>`
+  } else if(mode === 'grid'){
+    body = `<div class="lim-grid">
       ${ACCOUNTS.map(a=>`
-        <span class="limit-line">
-          ${providerMark(a.provider,11)}
-          <span class="lname">${esc(a.name)}</span>
-          <span class="lvals">
-            <span class="lval ${limitTone(a.w5h)}">${a.w5h}%</span>
-            <span class="lval muted">${a.w7d}%</span>
+        <div class="lim-tile ${tileState(a.rem5h)}">
+          <div class="lim-tile-top">
+            <span class="lim-tile-name">${esc(a.name)}</span>
+            <span class="lim-tile-pct ${remTone(a.rem5h)}">${a.rem5h}%</span>
+          </div>
+          <span class="lim-dual-track">
+            <span class="lim-track"><i style="width:${a.rem5h}%;background:${remBarColor(a.rem5h)}"></i></span>
+            <span class="lim-track sub"><i style="width:${a.rem7d}%;background:${remBarColor(a.rem7d, true)}"></i></span>
           </span>
-        </span>
+          <div class="lim-tile-foot"><span>7d ${a.rem7d}%</span><span>${esc(a.resetShort)}</span></div>
+        </div>
       `).join('')}
+    </div>`
+  } else {
+    body = `<div class="lim-strip">
+      ${ACCOUNTS.map(a=>`
+        <div class="lim-strip-col">
+          <span class="lim-strip-lbl">${esc(a.short)}</span>
+          <span class="lim-strip-pct ${remTone(a.rem5h)}">${a.rem5h}%</span>
+          <span class="lim-track"><i style="width:${a.rem5h}%;background:${remBarColor(a.rem5h)}"></i></span>
+        </div>
+      `).join('')}
+    </div>`
+  }
+
+  return `<div class="limits-wrap ${state.limitsPinned?'pinned':''}">
+    ${renderLimitsFlyout()}
+    <button type="button" class="limits-trigger" data-action="limits" aria-expanded="${state.limitsPinned}">
+      <span class="limits-head">
+        <span>Limits</span>
+        ${state.limitsPinned ? '<span class="pin-dot">Pinned</span>' : '<span>Left</span>'}
+      </span>
+      ${body}
     </button>
   </div>`
 }
@@ -1324,9 +1443,10 @@ function renderDockAndColumn(){
         const n = openTasksFor(p.id).length
         const w = waitingTasksFor(p.id)
         const active = state.projectId === p.id
-        return `<button type="button" class="dock-tile ${active?'active':''}" data-action="select-project:${p.id}" title="${esc(p.id)} (${esc(c.name)})">
+        const tone = w.some(t=>t.status==='question') ? 'warn' : w.length ? 'attn' : ''
+        return `<button type="button" class="dock-tile repo-tile ${active?'active':''}" data-action="select-project:${p.id}" title="${esc(p.id)} (${esc(c.name)}, ${n} open ${n===1?'task':'tasks'})">
           ${companion(c, 26, { ring: chatIsBusy(c) })}
-          ${n ? `<span class="dock-badge ${w.some(t=>t.status==='question')?'warn':w.length?'attn':''}">${n}</span>` : ''}
+          ${n ? `<span class="dock-count ${tone}">${n}</span>` : ''}
         </button>`
       }).join('')}
 
@@ -1349,7 +1469,6 @@ function renderDockAndColumn(){
           </div>
           <button type="button" class="nav-item ${state.chatId===owner.id && state.section==='chat'?'active':''}" data-action="project-sec:chat">
             ${companion(owner, 18)}<span class="truncate">${esc(owner.name)}</span>
-            <span class="nav-meta">${providerMark(getAccount(owner.account).provider, 11)}</span>
           </button>
           <button type="button" class="nav-item ${state.section==='pulls'?'active':''}" data-action="project-sec:pulls">
             ${ico('pr',14)}<span>Pull requests</span>
@@ -1386,7 +1505,7 @@ function renderDockAndColumn(){
                 ${companion(c, 22)}
                 <span class="chat-copy">
                   <span class="chat-name truncate">${esc(c.name)}</span>
-                  <span class="chat-sub truncate row" style="gap:4px">${providerMark(getAccount(c.account).provider, 10)}<span class="truncate">${esc(c.identity)}</span></span>
+                  <span class="chat-sub truncate">${esc(c.identity)}</span>
                 </span>
               </button>
               <span class="chat-time">${esc(c.when)}</span>
@@ -1400,107 +1519,22 @@ function renderDockAndColumn(){
   `
 }
 
-/* ---------- VOICE BAR VARIANTS (All open the spacious 488px Kora Sheet!) ---------- */
-function renderBottomVoiceBar(){
+/* ---------- KORA CORNER PILL (Opens spacious 488px Kora Sheet!) ---------- */
+function renderCornerPill(){
   const kora = getChat('kora')
   const acc = getAccount(kora.account)
   const kTasks = koraTasks()
   const v = state.koraVoice
 
-  return `<div class="bottom-voice-bar ${v?'live':''}">
-    ${companion(kora, 24, { ring: Boolean(v) || chatIsBusy(kora) })}
-    <div class="row" style="gap:8px;flex:none">
-      <b style="font-size:13px">Kora</b>
-      <span class="row mono muted" style="font-size:11px;gap:5px">${providerMark(acc.provider,11)}<span>${esc(kora.model)}</span><span>${esc(kora.effort)}</span></span>
-    </div>
-
-    ${v ? `
-      <div class="wave ${v.muted?'muted':''}"><i></i><i></i><i></i><i></i><i></i></div>
-      <span class="muted" style="font-size:12px;white-space:nowrap">${v.muted?'Muted':esc(v.phase)}</span>
-      <span class="truncate grow secondary" style="font-size:12.5px">“${esc(v.lastLine)}”</span>
-      <button type="button" class="btn-xs btn-secondary" data-action="delegate-quick">${ico('split',12)}Delegate</button>
-      <button type="button" class="btn-xs btn-secondary" data-action="kora-voice-mute">${v.muted?'Unmute':'Mute'}</button>
-      <button type="button" class="btn-xs btn-danger" data-action="kora-voice-end">End</button>
-    ` : `
-      <form id="vb-quick-form" class="vb-quick-form">
-        <input name="prompt" placeholder="Ask Kora or delegate a standalone task…" aria-label="Quick ask Kora">
-        <button type="submit" class="icon-btn" style="width:22px;height:22px" aria-label="Send to Kora">${ico('send',13)}</button>
-      </form>
-      <span class="spacer"></span>
-      <button type="button" class="btn-sm btn-voice" data-action="kora-voice-start">${ico('voice',14)}Talk</button>
-    `}
-
-    <button type="button" class="btn-sm btn-secondary" data-action="open-kora-sheet">
-      ${ico('chat',13)}Chat
-      ${kTasks.length ? `<span class="pill-count ${kTasks.some(isWaiting)?'attn':''}" style="padding:2px 5px;font-size:10px">${kTasks.length}</span>` : ''}
-    </button>
-  </div>`
-}
-
-function renderRightVoiceRail(){
-  const kora = getChat('kora')
-  const acc = getAccount(kora.account)
-  const kTasks = koraTasks()
-  const v = state.koraVoice
-
-  return `<aside class="right-rail ${v?'live':''}" aria-label="Kora voice rail">
-    <div class="rr-id" title="Kora (${esc(acc.name)} ${esc(kora.model)} ${esc(kora.effort)})">
-      ${companion(kora, 32, { ring: Boolean(v) || chatIsBusy(kora) })}
-      <span class="rr-name">Kora</span>
-      <span class="rr-model">${providerMark(acc.provider, 10)}<span>${esc(kora.model.split(' ')[0])}</span></span>
-      <span class="rr-eff">${esc(kora.effort)}</span>
-    </div>
-
-    <span class="rr-sep"></span>
-
-    ${v ? `
-      <div class="rr-live-pill" title="${esc(v.lastLine)}">
-        <div class="wave ${v.muted?'muted':''}"><i></i><i></i><i></i><i></i><i></i></div>
-        <span>${v.muted?'Muted':'Live'}</span>
-      </div>
-      <button type="button" class="rr-btn quiet" data-action="kora-voice-mute" title="${v.muted?'Unmute':'Mute'}">
-        ${ico(v.muted?'mic':'micOff',15)}<span>${v.muted?'Unmute':'Mute'}</span>
-      </button>
-      <button type="button" class="rr-btn danger" data-action="kora-voice-end" title="End live call">
-        <span>End</span>
-      </button>
-    ` : `
-      <button type="button" class="rr-btn voice" data-action="kora-voice-start" title="Start live voice conversation (${esc(acc.voice)})">
-        ${ico('voice',16)}<span>Talk</span>
-      </button>
-    `}
-
-    <button type="button" class="rr-btn chat" data-action="open-kora-sheet" title="Open spacious Kora chat & delegated tasks">
-      ${ico('chat',15)}<span>Chat</span>
-      ${kTasks.length ? `<span class="dock-badge ${kTasks.some(isWaiting)?'attn':''}">${kTasks.length}</span>` : ''}
-    </button>
-
-    <button type="button" class="rr-btn quiet" data-action="delegate-quick" title="Delegate a standalone non-repo lean task">
-      ${ico('split',14)}<span>Task</span>
-    </button>
-
-    <span class="spacer"></span>
-
-    <button type="button" class="rr-btn quiet" data-action="open-identity:kora" title="Kora identity, model & effort">
-      ${ico('compass',14)}<span>Scope</span>
-    </button>
-  </aside>`
-}
-
-function renderFloatingPill(positionClass){
-  const kora = getChat('kora')
-  const acc = getAccount(kora.account)
-  const kTasks = koraTasks()
-  const v = state.koraVoice
-
-  return `<div class="${positionClass} ${v?'live':''}">
+  return `<div class="float-corner ${v?'live':''}">
     ${companion(kora, 28, { ring: Boolean(v) || chatIsBusy(kora) })}
     ${v ? `
       <div class="wave ${v.muted?'muted':''}"><i></i><i></i><i></i><i></i><i></i></div>
-      <div class="col" style="max-width:230px">
+      <div class="col" style="max-width:210px">
         <span style="font-size:12.5px;font-weight:600">${v.muted?'Muted':esc(v.phase)}</span>
         <span class="muted truncate" style="font-size:11.5px">${esc(v.lastLine)}</span>
       </div>
+      <button type="button" class="btn-xs btn-secondary" data-action="open-kora-sheet">${ico('chat',12)}Chat</button>
       <button type="button" class="icon-btn" style="width:26px;height:26px" data-action="kora-voice-mute" aria-label="Mute">${ico(v.muted?'mic':'micOff',14)}</button>
       <button type="button" class="btn-xs btn-danger" data-action="kora-voice-end">End</button>
     ` : `
@@ -2096,8 +2130,7 @@ function renderStage(){
       : state.section==='pulls' ? renderPullsPage()
       : state.section==='issues' ? renderIssuesPage()
       : renderChatContent()}
-    ${state.mode==='bottom' ? renderBottomVoiceBar() : ''}
-    ${state.mode==='corner' ? renderFloatingPill('float-corner') : ''}
+    ${renderCornerPill()}
   </section>`
 }
 
@@ -2151,9 +2184,10 @@ function renderTaskInspectorBody(t){
 
 function renderDrawer(){
   if(!state.drawer) return ''
-  let title = '', body = ''
+  let title = '', body = '', side = 'right'
   if(state.drawer==='activity'){
     title = 'Since last visit'
+    side = 'left'
     body = `<div class="list-table">${activity.map(a=>`
       <button type="button" class="act-row" data-action="inspect:${a.taskId}">
         <span class="act-time">${esc(a.time)}</span>
@@ -2168,8 +2202,8 @@ function renderDrawer(){
     body = renderTaskInspectorBody(t)
   }
 
-  return `<div class="drawer-scrim" data-action="close-drawer-scrim">
-    <aside class="drawer" role="dialog" aria-label="${esc(title)}">
+  return `<div class="drawer-scrim ${side==='left'?'left':''}" data-action="close-drawer-scrim">
+    <aside class="drawer ${side==='left'?'left':''}" role="dialog" aria-label="${esc(title)}">
       <div class="drawer-head">
         <h3 style="font-size:14.5px;font-weight:600">${esc(title)}</h3>
         <button type="button" class="icon-btn" data-action="close-drawer" aria-label="Close panel">${ico('x',16)}</button>
@@ -2204,26 +2238,21 @@ function render(scrollFeed=false){
   const feedPos = document.querySelector('.feed')?.scrollTop ?? 0
   const ksFeedPos = document.querySelector('.ks-feed')?.scrollTop ?? 0
   const sidePos = document.querySelector('.side-scroll')?.scrollTop ?? 0
-  const activeChat = getChat(state.chatId)
-  const winLabel = state.empty ? 'shellrunner' : (activeChat.project || activeChat.name)
-
-  app.className = `mode-${state.mode}`
+  app.className = ''
   app.innerHTML = `
     <header class="titlebar">
       <div class="title-left">
         <div class="brand">${brandMark(16)}<span>shellrunner</span></div>
-        <span class="vsep"></span>
-        <span class="win-title truncate">${esc(winLabel)}</span>
         <div class="view-toggle" role="group" aria-label="View mode">
           <button type="button" class="on" data-action="noop">Chat</button>
           <button type="button" data-action="terminal-handoff">Terminal</button>
         </div>
       </div>
 
-      <div class="proto-switch" role="tablist" aria-label="Voice bar placement variants">
-        <button type="button" role="tab" aria-selected="${state.mode==='bottom'}" class="${state.mode==='bottom'?'active':''}" data-action="mode:bottom"><span class="idx">1</span>Bottom Bar</button>
-        <button type="button" role="tab" aria-selected="${state.mode==='corner'}" class="${state.mode==='corner'?'active':''}" data-action="mode:corner"><span class="idx">2</span>Corner Pill</button>
-        <button type="button" role="tab" aria-selected="${state.mode==='rail'}" class="${state.mode==='rail'?'active':''}" data-action="mode:rail"><span class="idx">3</span>Right Rail</button>
+      <div class="proto-switch" role="tablist" aria-label="Limits design variants">
+        <button type="button" role="tab" aria-selected="${state.limitsMode==='bars'}" class="${state.limitsMode==='bars'?'active':''}" data-action="lim-mode:bars"><span class="idx">1</span>Fuel Bars</button>
+        <button type="button" role="tab" aria-selected="${state.limitsMode==='grid'}" class="${state.limitsMode==='grid'?'active':''}" data-action="lim-mode:grid"><span class="idx">2</span>Fuel Grid</button>
+        <button type="button" role="tab" aria-selected="${state.limitsMode==='strip'}" class="${state.limitsMode==='strip'?'active':''}" data-action="lim-mode:strip"><span class="idx">3</span>Compact Strip</button>
       </div>
 
       <div class="title-right">
@@ -2245,7 +2274,6 @@ function render(scrollFeed=false){
       ${state.empty ? renderEmptyState() : `
         ${renderDockAndColumn()}
         ${renderStage()}
-        ${state.mode==='rail' ? renderRightVoiceRail() : ''}
         ${renderKoraSheet()}
         ${renderDrawer()}
       `}
@@ -2636,7 +2664,7 @@ function selectProject(projId, targetSection='chat'){
   state.listScope = 'project'
   state.drawer = null
   state.modelPopFor = null
-  state.limitsOpen = false
+  state.limitsPinned = false
   const c = getChat(p.chatId)
   c.touched = Date.now()
   render(c.messages.length > 0 ? 'bottom' : 'top')
@@ -2679,7 +2707,7 @@ document.addEventListener('click', e => {
   const actEl = e.target.closest('[data-action]')
   if(!actEl){
     let dirty = false
-    if(state.limitsOpen && !e.target.closest('.limits-wrap')){ state.limitsOpen = false; dirty = true }
+    if(state.limitsPinned && !e.target.closest('.limits-wrap')){ state.limitsPinned = false; dirty = true }
     if(state.modelPopFor && !e.target.closest('.model-trigger-wrap')){ state.modelPopFor = null; dirty = true }
     if(dirty) render()
     return
@@ -2693,7 +2721,7 @@ document.addEventListener('click', e => {
 
   switch(action){
     case 'noop': return
-    case 'mode': state.mode = a; state.drawer = null; state.modelPopFor = null; render('top'); return
+    case 'lim-mode': state.limitsMode = a; state.drawer = null; state.modelPopFor = null; render(); return
     case 'select-project': selectProject(a, 'chat'); return
     case 'project-sec': {
       const proj = getProject(state.projectId)
@@ -2754,7 +2782,7 @@ document.addEventListener('click', e => {
       render('bottom'); document.getElementById('composer-input')?.focus(); return
     }
     case 'new-issue': openNewIssueDialog(); return
-    case 'drawer': state.limitsOpen = false; state.drawer = state.drawer===a ? null : a; render(); return
+    case 'drawer': state.limitsPinned = false; state.drawer = state.drawer===a ? null : a; render(); return
     case 'close-drawer': state.drawer = null; state.changeFormFor = null; render(); return
     case 'inspect': state.changeFormFor = null; state.drawer = { kind:'task', taskId:a }; render(); return
     case 'approve': approveTask(getTask(a)); return
@@ -2792,7 +2820,8 @@ document.addEventListener('click', e => {
     case 'send': sendChatMessage(c, c.draft, 'bottom'); document.getElementById('composer-input')?.focus(); return
     case 'send-kora': sendChatMessage(getChat('kora'), getChat('kora').draft, 'kora'); document.getElementById('kora-sheet-input')?.focus(); return
     case 'stop': stopStream(c); render(); return
-    case 'limits': state.limitsOpen = !state.limitsOpen; render(); return
+    case 'limits': state.limitsPinned = !state.limitsPinned; render(); return
+    case 'unpin-limits': state.limitsPinned = false; render(); return
     case 'toggle-awake': state.awake = !state.awake; toast(state.awake ? 'Caffeinate on' : 'Caffeinate off'); return
     case 'toggle-awake-dlg': state.awake = !state.awake; render(); openSettingsDialog(); return
     case 'open-settings': openSettingsDialog(); return
@@ -2825,7 +2854,7 @@ document.addEventListener('click', e => {
     case 'toggle-empty-dlg':
       if(modalEl.open) modalEl.close()
       stopKoraVoice(); stopChatVoice()
-      state.empty = !state.empty; state.drawer = null; state.koraSheetOpen = false; state.limitsOpen = false
+      state.empty = !state.empty; state.drawer = null; state.koraSheetOpen = false; state.limitsPinned = false
       render(); return
   }
 })
@@ -2886,14 +2915,14 @@ document.addEventListener('keydown', e => {
   }
   if(e.key === 'Escape'){
     if(state.modelPopFor){ state.modelPopFor = null; render(); return }
-    if(state.limitsOpen){ state.limitsOpen = false; render(); return }
+    if(state.limitsPinned){ state.limitsPinned = false; render(); return }
     if(state.drawer){ state.drawer = null; state.changeFormFor = null; render(); return }
     if(state.koraSheetOpen){ state.koraSheetOpen = false; render(); return }
   }
   if(modalEl.open || ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) return
-  if(e.key === '1'){ state.mode = 'bottom'; render('top') }
-  else if(e.key === '2'){ state.mode = 'corner'; render('top') }
-  else if(e.key === '3'){ state.mode = 'rail'; render('top') }
+  if(e.key === '1'){ state.limitsMode = 'bars'; render() }
+  else if(e.key === '2'){ state.limitsMode = 'grid'; render() }
+  else if(e.key === '3'){ state.limitsMode = 'strip'; render() }
   else if(e.key.toLowerCase() === 'v'){ if(state.koraVoice) stopKoraVoice(); else startKoraVoice(); render() }
   else if(e.key.toLowerCase() === 'p'){ state.section = 'pulls'; state.listScope = 'project'; render() }
   else if(e.key.toLowerCase() === 'i'){ state.section = 'issues'; state.listScope = 'project'; render() }
@@ -2901,15 +2930,6 @@ document.addEventListener('keydown', e => {
 
 document.addEventListener('submit', e => {
   e.preventDefault()
-  if(e.target.id === 'vb-quick-form'){
-    const val = e.target.querySelector('input').value.trim()
-    if(!val) return
-    e.target.querySelector('input').value = ''
-    state.koraSheetOpen = true
-    state.koraTab = 'chat'
-    sendChatMessage(getChat('kora'), val, 'kora')
-    return
-  }
   if(e.target.id === 'identity-form'){
     const c = getChat(e.target.dataset.chat)
     const fd = new FormData(e.target)
