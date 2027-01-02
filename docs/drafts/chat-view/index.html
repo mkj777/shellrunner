@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>shellrunner — Chat View</title>
+<title>shellrunner Chat View</title>
 <style>
 *,*::before,*::after{box-sizing:border-box}
 :root{
@@ -459,29 +459,61 @@ svg{flex:none;display:block}
   display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:12.5px
 }
 
-/* Composer */
-.composer-area{flex:none;padding:8px 24px 14px}
+/* Composer (Slim single-line box + external context & per-provider permission mode below) */
+.composer-area{flex:none;padding:6px 24px 74px}
+.stage.has-chat-voice .composer-area{padding-bottom:134px}
 .composer-box{
-  background:var(--surface);border:1px solid var(--line-strong);border-radius:14px;
-  padding:10px 12px 9px;box-shadow:0 8px 28px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.04);
+  background:var(--surface);border:1px solid var(--line-strong);border-radius:12px;
+  padding:6px 7px 6px 13px;box-shadow:0 8px 26px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.04);
   transition:border-color .14s ease
 }
 .composer-box:focus-within{border-color:var(--line-focus)}
 .composer-ref{
-  display:flex;align-items:center;gap:7px;padding:4px 8px;margin-bottom:7px;border-radius:6px;
+  display:flex;align-items:center;gap:7px;padding:4px 8px;margin-bottom:6px;border-radius:6px;
   background:rgba(255,255,255,.04);border:1px solid var(--line);font-size:12px;color:var(--ink-2)
 }
+.composer-row{display:flex;align-items:flex-end;gap:6px}
 .composer-box textarea{
-  width:100%;resize:none;display:block;min-height:38px;max-height:120px;padding:2px 4px;
-  font-size:14px;line-height:1.5;color:var(--ink);outline:none
+  flex:1;min-width:0;resize:none;display:block;min-height:28px;max-height:112px;padding:3px 2px;
+  font-size:13.5px;line-height:1.5;color:var(--ink);outline:none;overflow-y:auto
 }
 .composer-box textarea::placeholder{color:var(--ink-4)}
-.composer-bar{display:flex;align-items:center;gap:10px;margin-top:6px}
+.composer-inline-acts{display:flex;align-items:center;gap:4px;flex:none}
+.composer-foot{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:6px 4px 0;position:relative;z-index:22
+}
 .ctx-meter{display:inline-flex;align-items:center;gap:7px;font-family:var(--font-mono);font-size:11px;color:var(--ink-3)}
-.ctx-bar{width:44px;height:3px;border-radius:3px;background:rgba(255,255,255,.09);overflow:hidden}
+.ctx-bar{width:40px;height:3px;border-radius:3px;background:rgba(255,255,255,.09);overflow:hidden}
 .ctx-bar>i{display:block;height:100%;border-radius:3px;background:var(--ink-3)}
 .ctx-bar.warn>i{background:var(--warn)}
-.send-btn{width:29px;height:29px;padding:0;border-radius:8px;background:var(--ink);color:var(--canvas)}
+
+.perm-wrap{position:relative;display:inline-flex;align-items:center}
+.perm-btn{
+  height:22px;padding:0 7px 0 6px;border-radius:5px;gap:5px;white-space:nowrap;
+  font-family:var(--font-mono);font-size:11px;color:var(--ink-3);font-weight:400
+}
+.perm-btn:hover,.perm-btn.open{background:var(--hover);color:var(--ink)}
+.perm-btn.warn{color:var(--warn)}
+.perm-btn.warn:hover,.perm-btn.warn.open{background:rgba(242,169,59,.1);color:var(--warn)}
+.perm-pop{
+  position:absolute;right:0;bottom:calc(100% + 7px);z-index:60;width:288px;
+  background:var(--surface);border:1px solid var(--line-strong);border-radius:11px;
+  box-shadow:var(--shadow-pop);padding:9px;display:flex;flex-direction:column;gap:4px
+}
+.perm-pop-head{
+  display:flex;align-items:center;gap:6px;padding:2px 6px 6px;border-bottom:1px solid var(--line);
+  margin-bottom:2px;font-family:var(--font-mono);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-4)
+}
+.perm-opt{
+  width:100%;flex-direction:column;align-items:flex-start;gap:2px;padding:7px 8px;border-radius:7px;text-align:left
+}
+.perm-opt:hover{background:var(--hover)}
+.perm-opt.on{background:var(--selected)}
+.perm-opt-top{display:flex;align-items:center;justify-content:space-between;width:100%;font-size:12.5px;font-weight:500;color:var(--ink)}
+.perm-opt-desc{font-size:11px;color:var(--ink-3);line-height:1.38}
+
+.send-btn{width:28px;height:28px;padding:0;border-radius:8px;background:var(--ink);color:var(--canvas)}
 .send-btn:hover{background:#fff}
 .send-btn.ready{background:var(--accent);color:var(--accent-ink)}
 .send-btn.ready:hover{background:var(--accent-hover)}
@@ -498,17 +530,26 @@ svg{flex:none;display:block}
 .wave.muted i{animation:none;height:4px;background:var(--ink-4)}
 @keyframes wave{0%,100%{transform:scaleY(.42)}50%{transform:scaleY(1)}}
 
-/* KORA CORNER PILL (Locked placement + safe bottom clearance + spacious 488px Kora sheet) */
-.composer-area{flex:none;padding:8px 24px 74px}
-.float-corner{
+/* BOTTOM-RIGHT FLOATING STACK (Popped-out active chat voice above Kora Corner Pill) */
+.corner-stack{
   position:absolute;right:20px;bottom:14px;z-index:28;
+  display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none
+}
+.corner-stack>*{pointer-events:auto}
+.float-corner,.float-chat-voice{
   display:flex;align-items:center;gap:10px;padding:8px 10px 8px 12px;border-radius:14px;
   background:rgba(24,26,30,.95);backdrop-filter:blur(12px);
   border:1px solid rgba(232,194,106,.32);box-shadow:var(--shadow-pop)
 }
 .float-corner.live{border-color:rgba(198,242,78,.42);background:rgba(21,25,21,.96)}
+.float-chat-voice{
+  border-color:color-mix(in srgb,var(--vc-color,#7cb7ff) 48%,transparent);
+  background:linear-gradient(135deg,color-mix(in srgb,var(--vc-color,#7cb7ff) 11%,#17191e),rgba(21,23,27,.97));
+  animation:fadeIn .14s ease
+}
+.stage.has-chat-voice .canvas-page{padding-bottom:138px}
 
-/* SPACIOUS FULL-HEIGHT KORA SHEET (488px wide — roomy enough to work comfortably!) */
+/* SPACIOUS FULL-HEIGHT KORA SHEET (488px wide, roomy enough to work comfortably) */
 .kora-sheet-scrim{
   position:absolute;inset:0;z-index:38;background:rgba(8,9,11,.42);
   display:flex;justify-content:flex-end;animation:fadeIn .14s ease
@@ -534,7 +575,7 @@ svg{flex:none;display:block}
   border:1px solid rgba(232,194,106,.32);display:flex;flex-direction:column;gap:10px;flex:none
 }
 .ks-feed{flex:1;min-height:0;overflow-y:auto;padding:18px 20px}
-.ks-composer{padding:10px 18px 14px;border-top:1px solid var(--line);flex:none}
+.ks-composer{padding:10px 18px 12px;border-top:1px solid var(--line);flex:none}
 
 /* Canvas Pages: Tasks, Pull Requests, Issues */
 .canvas-page{flex:1;min-height:0;overflow-y:auto;padding:24px 32px 84px}
@@ -689,7 +730,9 @@ dialog::backdrop{background:rgba(6,7,9,.64);backdrop-filter:blur(2px)}
   .lim-bar-row{grid-template-columns:12px 60px 1fr 28px;gap:5px}
   .feed{padding:16px 18px 12px}
   .composer-area{padding:6px 18px 74px}
+  .stage.has-chat-voice .composer-area{padding-bottom:134px}
   .canvas-page{padding:18px 22px 84px}
+  .stage.has-chat-voice .canvas-page{padding-bottom:138px}
 }
 @media(max-height:760px){
   .chat-header,.drawer-head{min-height:48px;padding-block:6px}
@@ -727,6 +770,25 @@ const SHAPES = [
 
 const EFFORTS = ['low','medium','high','xhigh']
 
+const PERM_MODES = {
+  claude: [
+    { id:'auto', label:'Auto mode', desc:'Runs safe actions automatically and asks on risky steps' },
+    { id:'accept-edits', label:'Accept edits', desc:'Applies file edits directly and asks before shell commands' },
+    { id:'plan', label:'Plan mode', desc:'Read-only exploration and planning before making changes' },
+    { id:'full', label:'Full access', desc:'Skips all permission prompts (bypass permissions)', tone:'warn' }
+  ],
+  codex: [
+    { id:'workspace-write', label:'Workspace write', desc:'Edits files in the workspace and asks before outside actions' },
+    { id:'suggest', label:'Suggest', desc:'Asks before file writes and shell commands' },
+    { id:'full', label:'Full access', desc:'Unrestricted sandbox and approval bypass', tone:'warn' }
+  ],
+  antigravity: [
+    { id:'auto', label:'Auto', desc:'Agent decides when to ask for confirmation' },
+    { id:'ask', label:'Ask before run', desc:'Confirms terminal commands before execution' },
+    { id:'full', label:'Full access', desc:'Runs commands and edits without confirmation prompts', tone:'warn' }
+  ]
+}
+
 const ACCOUNTS = [
   { id:'c2', provider:'claude', name:'Claude 2', role:'Work', models:['Opus 5.6','Sonnet 5.6'], used5h:38, used7d:44, reset5h:'2h 14m', reset7d:'Thu 14:00', age:'1m ago', next:true, voice:'/voice call' },
   { id:'c3', provider:'claude', name:'Claude 3', role:'Work', models:['Opus 5.6','Sonnet 5.6'], used5h:14, used7d:22, reset5h:'4h 02m', reset7d:'Sat 09:00', age:'1m ago', next:false, voice:'/voice call' },
@@ -747,14 +809,14 @@ const INITIAL_CHATS = [
   {
     id:'kora', name:'Kora', identity:'Personal coordinator', project:null, companion:true,
     scope:'General & cross-project planning, delegates all execution to dedicated lean task agents to keep context clean',
-    shape:'dome', color:'#e8c26a', account:'c2', model:'Opus 5.6', effort:'medium', when:'Now', touched:100,
+    shape:'dome', color:'#e8c26a', account:'c2', model:'Opus 5.6', effort:'medium', permMode:'auto', when:'Now', touched:100,
     lastTopic:'Benchmark trace delegation', tokens:12, maxTokens:200,
     messages:[], draft:'', refItem:null
   },
   {
     id:'finn', name:'Finn', identity:'Desktop engineer', project:'kestrel',
     scope:'kestrel repository (Rust / React desktop app), hands off tasks outside this repo',
-    shape:'cuboid', color:'#7cb7ff', account:'c2', model:'Opus 5.6', effort:'high', when:'18m', touched:96,
+    shape:'cuboid', color:'#7cb7ff', account:'c2', model:'Opus 5.6', effort:'high', permMode:'auto', when:'18m', touched:96,
     lastTopic:'Quiet limit meter refresh', tokens:34, maxTokens:200,
     history:'kestrel', permission:null, buildChoice:null,
     messages:[], draft:'', refItem:null
@@ -762,7 +824,7 @@ const INITIAL_CHATS = [
   {
     id:'nora', name:'Nora', identity:'Frontend & UX lead', project:'verve-web',
     scope:'verve-web repository (Next.js web app & design system)',
-    shape:'clover', color:'#f29379', account:'ag', model:'Gemini Pro', effort:'medium', when:'41m', touched:88,
+    shape:'clover', color:'#f29379', account:'ag', model:'Gemini Pro', effort:'medium', permMode:'auto', when:'41m', touched:88,
     lastTopic:'Command bar focus order', tokens:26, maxTokens:200,
     history:'verve', permission:'Allowed once', buildChoice:null,
     messages:[], draft:'', refItem:null
@@ -770,7 +832,7 @@ const INITIAL_CHATS = [
   {
     id:'taro', name:'Taro', identity:'API & reliability lead', project:'signal-api',
     scope:'signal-api repository (Go ingestion service & queues)',
-    shape:'capsule', color:'#b89aff', account:'cx', model:'GPT-6.3', effort:'high', when:'2h', touched:74,
+    shape:'capsule', color:'#b89aff', account:'cx', model:'GPT-6.3', effort:'high', permMode:'workspace-write', when:'2h', touched:74,
     lastTopic:'Webhook retry backpressure', tokens:42, maxTokens:200,
     history:'signal', permission:null, buildChoice:null,
     messages:[], draft:'', refItem:null
@@ -778,7 +840,7 @@ const INITIAL_CHATS = [
   {
     id:'sora', name:'Sora', identity:'Docs & CLI maintainer', project:'docs-kit',
     scope:'docs-kit repository (CLI generator & offline search)',
-    shape:'droplet', color:'#66d9b3', account:'c3', model:'Sonnet 5.6', effort:'medium', when:'2d', touched:40,
+    shape:'droplet', color:'#66d9b3', account:'c3', model:'Sonnet 5.6', effort:'medium', permMode:'accept-edits', when:'2d', touched:40,
     lastTopic:'Static search index', tokens:11, maxTokens:200,
     history:'docs', permission:null, buildChoice:null,
     messages:[], draft:'', refItem:null
@@ -786,21 +848,21 @@ const INITIAL_CHATS = [
   {
     id:'ren', name:'Ren', identity:'CLI engineer', project:'pulse-cli',
     scope:'pulse-cli repository (Rust process telemetry CLI)',
-    shape:'cuboid', color:'#66d9b3', account:'cx', model:'GPT-6.3', effort:'medium', when:'3d', touched:30,
+    shape:'cuboid', color:'#66d9b3', account:'cx', model:'GPT-6.3', effort:'medium', permMode:'workspace-write', when:'3d', touched:30,
     lastTopic:'Process tree sampling', tokens:4, maxTokens:200,
     messages:[], draft:'', refItem:null
   },
   {
     id:'luma', name:'Luma', identity:'Web designer', project:'brand-site',
     scope:'brand-site repository (Static marketing site)',
-    shape:'clover', color:'#e88db4', account:'ag', model:'Gemini Pro', effort:'medium', when:'5d', touched:20,
+    shape:'clover', color:'#e88db4', account:'ag', model:'Gemini Pro', effort:'medium', permMode:'auto', when:'5d', touched:20,
     lastTopic:'Hero typography', tokens:2, maxTokens:200,
     messages:[], draft:'', refItem:null
   },
   {
     id:'moss', name:'Moss', identity:'Release editor', project:null,
     scope:'v0.9 changelog & release prep across desktop and iOS',
-    shape:'ears', color:'#e88db4', account:'c3', model:'Opus 5.6', effort:'medium', when:'Yesterday', touched:65,
+    shape:'ears', color:'#e88db4', account:'c3', model:'Opus 5.6', effort:'medium', permMode:'plan', when:'Yesterday', touched:65,
     lastTopic:'Changelog & notarization', tokens:138, maxTokens:200,
     history:'release', longNotice:true,
     messages:[], draft:'', refItem:null
@@ -952,6 +1014,7 @@ let state = {
   koraSheetOpen: false,   // Spacious 488px full-height Kora chat & tasks sheet
   koraTab: 'chat',        // 'chat' | 'tasks'
   modelPopFor: null,      // chatId whose inline model+effort popover is open
+  permPopFor: null,       // chatId whose permission mode popover is open
   reposDir: 'C:\\code',
   launchAccount: 'c2',
   launchModel: 'Opus 5.6',
@@ -1023,6 +1086,7 @@ const ICONS = {
   spark:'M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7z',
   alert:'M12 9v4m0 4h.01M10.3 3.8L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.8a2 2 0 0 0-3.4 0z',
   lock:'M7 11V7a5 5 0 0 1 10 0v4M5 11h14v10H5z',
+  shield:'M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z',
   compass:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zm3.5-13.5-2.1 5.6-5.6 2.1 2.1-5.6z',
   split:'M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5'
 }
@@ -1412,35 +1476,94 @@ function renderDockAndColumn(){
   `
 }
 
-/* ---------- KORA CORNER PILL (Opens spacious 488px Kora Sheet!) ---------- */
-function renderCornerPill(){
+function getPermModes(c){
+  const acc = getAccount(c.account)
+  return PERM_MODES[acc.provider] || PERM_MODES.claude
+}
+
+function getPermMode(c){
+  const modes = getPermModes(c)
+  return modes.find(m=>m.id===c.permMode) || modes[0]
+}
+
+function renderPermControl(c){
+  const acc = getAccount(c.account)
+  const modes = getPermModes(c)
+  const cur = getPermMode(c)
+  const open = state.permPopFor === c.id
+  return `<div class="perm-wrap">
+    <button type="button" class="perm-btn ${cur.tone==='warn'?'warn':''} ${open?'open':''}" data-action="toggle-perm-pop:${c.id}" aria-expanded="${open}" title="Permission mode for ${esc(acc.name)}">
+      ${ico('shield',12)}
+      <span>${esc(cur.label)}</span>
+      <span class="muted">${ico('chevD',10)}</span>
+    </button>
+    ${open ? `<div class="perm-pop" role="dialog" aria-label="Permission mode for ${esc(c.name)}">
+      <div class="perm-pop-head">${providerMark(acc.provider, 11)}<span>${esc(acc.name)} permissions</span></div>
+      ${modes.map(m=>`
+        <button type="button" class="perm-opt ${m.id===cur.id?'on':''}" data-action="set-perm:${c.id}:${m.id}">
+          <span class="perm-opt-top">
+            <span class="${m.tone==='warn'?'tone-warn':''}">${esc(m.label)}</span>
+            ${m.id===cur.id ? `<span class="tone-accent">${ico('check',13)}</span>` : ''}
+          </span>
+          <span class="perm-opt-desc">${esc(m.desc)}</span>
+        </button>
+      `).join('')}
+    </div>` : ''}
+  </div>`
+}
+
+/* ---------- BOTTOM-RIGHT FLOATING STACK (Popped-out active chat voice + Kora Corner Pill) ---------- */
+function renderCornerStack(){
   const kora = getChat('kora')
   const acc = getAccount(kora.account)
   const kTasks = koraTasks()
-  const v = state.koraVoice
+  const kv = state.koraVoice
+  const cv = state.chatVoice
+  const vc = cv ? getChat(cv.chatId) : null
+  const onVoiceChat = Boolean(vc && state.section==='chat' && state.chatId===vc.id)
 
-  return `<div class="float-corner ${v?'live':''}">
-    ${companion(kora, 28, { ring: Boolean(v) || chatIsBusy(kora) })}
-    ${v ? `
-      <div class="wave ${v.muted?'muted':''}"><i></i><i></i><i></i><i></i><i></i></div>
-      <div class="col" style="max-width:210px">
-        <span style="font-size:12.5px;font-weight:600">${v.muted?'Muted':esc(v.phase)}</span>
-        <span class="muted truncate" style="font-size:11.5px">${esc(v.lastLine)}</span>
+  return `<div class="corner-stack">
+    ${cv && vc ? `
+      <div class="float-chat-voice" style="--vc-color:${vc.color}">
+        ${companion(vc, 26, { ring: true })}
+        <div class="wave ${cv.muted?'muted':''}"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="col" style="max-width:215px">
+          <div class="row" style="gap:6px">
+            <span style="font-size:12.5px;font-weight:600;color:${vc.color}">${esc(vc.name)}</span>
+            ${vc.project ? `<span class="mono muted" style="font-size:10.5px">${esc(vc.project)}</span>` : ''}
+            <span class="muted" style="font-size:11px">${cv.muted?'Muted':esc(cv.phase)}</span>
+          </div>
+          <span class="muted truncate" style="font-size:11.5px">${esc(cv.lastLine)}</span>
+        </div>
+        ${!onVoiceChat ? `<button type="button" class="btn-xs btn-secondary" data-action="jump-voice-chat">Open</button>` : ''}
+        <button type="button" class="icon-btn" style="width:26px;height:26px" data-action="chat-voice-mute" aria-label="${cv.muted?'Unmute':'Mute'}">${ico(cv.muted?'mic':'micOff',14)}</button>
+        <button type="button" class="btn-xs btn-danger" data-action="chat-voice-end">End</button>
       </div>
-      <button type="button" class="btn-xs btn-secondary" data-action="open-kora-sheet">${ico('chat',12)}Chat</button>
-      <button type="button" class="icon-btn" style="width:26px;height:26px" data-action="kora-voice-mute" aria-label="Mute">${ico(v.muted?'mic':'micOff',14)}</button>
-      <button type="button" class="btn-xs btn-danger" data-action="kora-voice-end">End</button>
-    ` : `
-      <div class="col" style="padding-right:4px">
-        <span style="font-size:13px;font-weight:600">Kora</span>
-        <span class="row mono muted" style="font-size:10.5px;gap:5px">${providerMark(acc.provider,10)}<span>${esc(kora.model)}</span><span>${esc(kora.effort)}</span></span>
-      </div>
-      <button type="button" class="btn-sm btn-voice" data-action="kora-voice-start">${ico('voice',14)}Talk</button>
-      <button type="button" class="btn-sm btn-secondary" data-action="open-kora-sheet">
-        ${ico('chat',13)}Chat
-        ${kTasks.length ? `<span class="pill-count ${kTasks.some(isWaiting)?'attn':''}" style="padding:2px 5px;font-size:10px">${kTasks.length}</span>` : ''}
-      </button>
-    `}
+    ` : ''}
+
+    <div class="float-corner ${kv?'live':''}">
+      ${companion(kora, 28, { ring: Boolean(kv) || chatIsBusy(kora) })}
+      ${kv ? `
+        <div class="wave ${kv.muted?'muted':''}"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="col" style="max-width:210px">
+          <span style="font-size:12.5px;font-weight:600">${kv.muted?'Muted':esc(kv.phase)}</span>
+          <span class="muted truncate" style="font-size:11.5px">${esc(kv.lastLine)}</span>
+        </div>
+        <button type="button" class="btn-xs btn-secondary" data-action="open-kora-sheet">${ico('chat',12)}Chat</button>
+        <button type="button" class="icon-btn" style="width:26px;height:26px" data-action="kora-voice-mute" aria-label="Mute">${ico(kv.muted?'mic':'micOff',14)}</button>
+        <button type="button" class="btn-xs btn-danger" data-action="kora-voice-end">End</button>
+      ` : `
+        <div class="col" style="padding-right:4px">
+          <span style="font-size:13px;font-weight:600">Kora</span>
+          <span class="row mono muted" style="font-size:10.5px;gap:5px">${providerMark(acc.provider,10)}<span>${esc(kora.model)}</span><span>${esc(kora.effort)}</span></span>
+        </div>
+        <button type="button" class="btn-sm btn-voice" data-action="kora-voice-start">${ico('voice',14)}Talk</button>
+        <button type="button" class="btn-sm btn-secondary" data-action="open-kora-sheet">
+          ${ico('chat',13)}Chat
+          ${kTasks.length ? `<span class="pill-count ${kTasks.some(isWaiting)?'attn':''}" style="padding:2px 5px;font-size:10px">${kTasks.length}</span>` : ''}
+        </button>
+      `}
+    </div>
   </div>`
 }
 
@@ -1554,13 +1677,17 @@ function renderKoraSheet(){
 
       <div class="ks-composer">
         <div class="composer-box">
-          <textarea id="kora-sheet-input" rows="2" aria-label="Message Kora" placeholder="Talk to Kora or delegate a standalone task…">${esc(kora.draft)}</textarea>
-          <div class="composer-bar">
-            <span class="ctx-meter"><span class="ctx-bar"><i style="width:${ctxPct}%"></i></span><span>Clean context</span></span>
-            <span class="spacer"></span>
-            <button type="button" class="icon-btn" data-action="${v?'kora-voice-end':'kora-voice-start'}" title="Live voice (${esc(acc.voice)})" aria-label="Live voice">${ico('voice',16)}</button>
-            <button type="button" class="send-btn ${kora.draft.trim()?'ready':''}" data-action="send-kora" aria-label="Send to Kora">${ico('send',15)}</button>
+          <div class="composer-row">
+            <textarea id="kora-sheet-input" rows="1" aria-label="Message Kora" placeholder="Talk to Kora or delegate a standalone task…">${esc(kora.draft)}</textarea>
+            <div class="composer-inline-acts">
+              <button type="button" class="icon-btn ${v?'on':''}" data-action="${v?'kora-voice-end':'kora-voice-start'}" title="Live voice (${esc(acc.voice)})" aria-label="Live voice">${ico('voice',15)}</button>
+              <button type="button" class="send-btn ${kora.draft.trim()?'ready':''}" data-action="send-kora" aria-label="Send to Kora">${ico('send',15)}</button>
+            </div>
           </div>
+        </div>
+        <div class="composer-foot">
+          <span class="ctx-meter"><span class="ctx-bar"><i style="width:${ctxPct}%"></i></span><span>${kora.tokens}k / ${kora.maxTokens}k</span></span>
+          ${renderPermControl(kora)}
         </div>
       </div>
     </aside>
@@ -1615,7 +1742,7 @@ function renderHistory(c){
           ? `<div class="action-card resolved">${ico('spark',14)}<span>Spawned lean task in kestrel (${esc(c.buildChoice)}). Reports appear in Tasks and PRs.</span></div>`
           : `<div class="action-card">
               <div class="action-card-title">How should shellrunner build this?</div>
-              <div class="action-card-sub">Recommended: Normal — creates tracked GitHub issues and dedicated lean task agents without waking this session.</div>
+              <div class="action-card-sub">Recommended: Normal, creating tracked GitHub issues and dedicated lean task agents without waking this session.</div>
               <div class="action-card-foot">
                 ${buildPlans.map(p=>`<button type="button" class="btn-sm ${p.rec?'btn-primary':'btn-secondary'}" data-action="build:${p.id}">${esc(p.label)}</button>`).join('')}
               </div>
@@ -1723,11 +1850,12 @@ function renderStageHeader(){
   }
 
   return `<div class="chat-header">
-    ${companion(c, 28, { ring: chatIsBusy(c) })}
+    ${companion(c, 28, { ring: chatIsBusy(c) || (state.chatVoice && state.chatVoice.chatId===c.id) })}
     <div class="col grow">
       <div class="chat-header-title">
-        <h2 class="truncate">${esc(c.project || c.name)}</h2>
-        <span class="role truncate">${c.project ? `${esc(c.name)} (${esc(c.identity)})` : esc(c.identity)}</span>
+        <h2 class="truncate">${esc(c.name)}</h2>
+        ${c.project ? `<span class="chip mono" style="height:19px;font-size:10.5px">${esc(c.project)}</span>` : ''}
+        <span class="role truncate">${esc(c.identity)}</span>
       </div>
       <div class="chat-header-meta">
         ${renderModelControl(c)}
@@ -1958,15 +2086,15 @@ function renderChatContent(){
         ${!c.history && !c.messages.length ? `
           <div style="text-align:center;padding:56px 16px">
             <div style="display:inline-flex">${companion(c, 54)}</div>
-            <h2 style="font-size:18px;font-weight:600;margin:14px 0 6px">${esc(c.project || c.name)}</h2>
-            <p class="muted" style="font-size:13.5px">${esc(c.scope)}</p>
+            <h2 style="font-size:18px;font-weight:600;margin:14px 0 6px">${esc(c.name)}</h2>
+            <p class="muted" style="font-size:13.5px">${c.project ? `${esc(c.project)}: ` : ''}${esc(c.scope)}</p>
           </div>
         `:''}
         ${c.longNotice ? `
           <div class="notice-bar">
             <div class="row" style="gap:9px">
               <span class="tone-warn">${ico('alert',15)}</span>
-              <span><b style="color:var(--ink)">${c.tokens}k / ${c.maxTokens}k tokens used.</b> Keep talking or wrap up cleanly — nothing resets automatically.</span>
+              <span><b style="color:var(--ink)">${c.tokens}k / ${c.maxTokens}k tokens used.</b> Keep talking or wrap up cleanly; nothing resets automatically.</span>
             </div>
             <div class="row">
               <button type="button" class="btn-xs btn-secondary" data-action="summarize:${c.id}">Summarize</button>
@@ -1980,34 +2108,26 @@ function renderChatContent(){
     <div class="composer-area">
       <div class="measure">
         <div class="composer-box">
-          ${inVoice ? `
-            <div class="row" style="padding:6px 4px;gap:12px">
-              <div class="wave ${state.chatVoice.muted?'muted':''}"><i></i><i></i><i></i><i></i><i></i></div>
-              <div class="col grow">
-                <b style="font-size:13px">${state.chatVoice.muted?'Muted':esc(state.chatVoice.phase)}</b>
-                <span class="mono muted" style="font-size:11px">${esc(acc.name)} ${esc(acc.voice)} (live conversation)</span>
-              </div>
-              <button type="button" class="btn-sm btn-secondary" data-action="chat-voice-mute">${ico(state.chatVoice.muted?'mic':'micOff',14)}${state.chatVoice.muted?'Unmute':'Mute'}</button>
-              <button type="button" class="btn-sm btn-danger" data-action="chat-voice-end">End call</button>
-            </div>
-          ` : `
-            ${c.refItem ? `<div class="composer-ref">
-              ${ico('pr',12)}<span class="truncate grow">Context: <b>${esc(c.refItem)}</b></span>
-              <button type="button" class="icon-btn" style="width:20px;height:20px" data-action="clear-ref" aria-label="Clear reference">${ico('x',12)}</button>
-            </div>`:''}
-            <textarea id="composer-input" rows="2" aria-label="Message ${esc(c.name)}" placeholder="Message ${esc(c.name)}${c.project?' about '+esc(c.project):''}…">${esc(c.draft)}</textarea>
-            <div class="composer-bar">
-              <span class="ctx-meter" title="Active context window">
-                <span class="ctx-bar ${c.tokens>=120?'warn':''}"><i style="width:${ctxPct}%"></i></span>
-                <span>${c.tokens}k / ${c.maxTokens}k</span>
-              </span>
-              <span class="spacer"></span>
-              <button type="button" class="icon-btn" data-action="chat-voice-start" title="Start live voice (${esc(acc.voice)})" aria-label="Start live voice">${ico('voice',16)}</button>
+          ${c.refItem ? `<div class="composer-ref">
+            ${ico('pr',12)}<span class="truncate grow">Context: <b>${esc(c.refItem)}</b></span>
+            <button type="button" class="icon-btn" style="width:20px;height:20px" data-action="clear-ref" aria-label="Clear reference">${ico('x',12)}</button>
+          </div>`:''}
+          <div class="composer-row">
+            <textarea id="composer-input" rows="1" aria-label="Message ${esc(c.name)}" placeholder="Message ${esc(c.name)}${c.project?' about '+esc(c.project):''}…">${esc(c.draft)}</textarea>
+            <div class="composer-inline-acts">
+              <button type="button" class="icon-btn ${inVoice?'on':''}" data-action="${inVoice?'chat-voice-end':'chat-voice-start'}" title="${inVoice?'End live voice':'Start live voice ('+esc(acc.voice)+')'}" aria-label="Live voice">${ico('voice',15)}</button>
               ${c.streaming
                 ? `<button type="button" class="send-btn stop" data-action="stop" title="Stop generating" aria-label="Stop">${ico('stop',14)}</button>`
                 : `<button type="button" class="send-btn ${c.draft.trim()?'ready':''}" data-action="send" title="Send message" aria-label="Send">${ico('send',15)}</button>`}
             </div>
-          `}
+          </div>
+        </div>
+        <div class="composer-foot">
+          <span class="ctx-meter" title="Active context window">
+            <span class="ctx-bar ${c.tokens>=120?'warn':''}"><i style="width:${ctxPct}%"></i></span>
+            <span>${c.tokens}k / ${c.maxTokens}k</span>
+          </span>
+          ${renderPermControl(c)}
         </div>
       </div>
     </div>
@@ -2016,14 +2136,14 @@ function renderChatContent(){
 
 function renderStage(){
   const c = getChat(state.chatId)
-  return `<section class="stage" style="--chat-color:${c.color}">
+  return `<section class="stage ${state.chatVoice?'has-chat-voice':''}" style="--chat-color:${c.color}">
     <div class="stage-aura"></div>
     ${renderStageHeader()}
     ${state.section==='tasks' ? renderTasksPage()
       : state.section==='pulls' ? renderPullsPage()
       : state.section==='issues' ? renderIssuesPage()
       : renderChatContent()}
-    ${renderCornerPill()}
+    ${renderCornerStack()}
   </section>`
 }
 
@@ -2216,7 +2336,7 @@ function renderQuickLauncher(){
           <select class="launch-sel" id="launch-effort" aria-label="Effort">
             ${EFFORTS.map(ef=>`<option value="${ef}" ${ef===state.launchEffort?'selected':''}>${ef}</option>`).join('')}
           </select>
-          <span class="muted" style="font-size:11.5px;margin-left:auto">No setup form — customize anytime</span>
+          <span class="muted" style="font-size:11.5px;margin-left:auto">No setup form, customize anytime</span>
         </div>
       </div>
 
@@ -2263,7 +2383,7 @@ function openIdentityDialog(chatId){
       <div class="dlg-body">
         <div class="action-card resolved" style="margin:0 0 14px;border-color:rgba(62,207,142,.25);background:rgba(62,207,142,.06);color:var(--ink-2)">
           <span class="tone-ok">${ico('check',15)}</span>
-          <span><b style="color:var(--ink)">Unrestricted tools</b> — shellrunner shapes identity and working scope without limiting what the agent can do.</span>
+          <span><b style="color:var(--ink)">Unrestricted tools:</b> shellrunner shapes identity and working scope without limiting what the agent can do.</span>
         </div>
         <div class="row" style="gap:14px;margin-bottom:14px">
           <span id="id-preview">${companion(c.shape, 44, { color: c.color })}</span>
@@ -2403,11 +2523,11 @@ function startKoraVoice(){
     { who:'user', text:'While I check kestrel #184, pull the latest memory numbers from both machines.' },
     { who:'bot', text:'On it. Spinning up a dedicated lean agent so my context stays clean.' },
     { who:'user', text:'Great, put the report under your tasks when done.' },
-    { who:'bot', text:'Done. Keep reviewing #184 — I am still on the line whenever you want to talk.' }
+    { who:'bot', text:'Done. Keep reviewing #184; I am still on the line whenever you want to talk.' }
   ]
   state.koraVoice = {
     phase:'Listening…', muted:false, step:0,
-    lastLine:'Listening live via Claude Code /voice call — speak anytime while browsing.',
+    lastLine:'Listening live via Claude Code /voice call. Speak anytime while browsing.',
     timer:null
   }
   state.koraVoice.timer = setInterval(()=>{
@@ -2429,21 +2549,27 @@ function stopChatVoice(){
 function startChatVoice(c){
   stopKoraVoice()
   stopChatVoice()
+  const acc = getAccount(c.account)
   const lines = [
     'Walk me through the diff on this project.',
     'It keeps the last limit reading until reset and surfaces only the reading age.',
     'Great, keep lean tasks running on autopilot.'
   ]
-  state.chatVoice = { chatId:c.id, phase:'Listening…', muted:false, step:0, timer:null }
+  state.chatVoice = {
+    chatId:c.id, phase:'Listening…', muted:false, step:0,
+    lastLine:`Listening live via ${acc.name} ${acc.voice}. Browse anywhere while talking.`,
+    timer:null
+  }
   state.chatVoice.timer = setInterval(()=>{
     if(!state.chatVoice || state.chatVoice.muted) return
     if(state.chatVoice.step >= lines.length){ state.chatVoice.phase = 'Listening…'; render(); return }
     const i = state.chatVoice.step++
     c.messages.push({ user:i%2===0, text:lines[i] })
+    state.chatVoice.lastLine = lines[i]
     state.chatVoice.phase = i%2===0 ? `${c.name} is speaking…` : 'Listening…'
-    render('bottom')
+    render(state.chatId===c.id && state.section==='chat' ? 'bottom' : false)
   }, 2400)
-  render('bottom')
+  render()
 }
 
 function stopStream(c){
@@ -2520,6 +2646,7 @@ function quickCreateChat(){
     account: state.launchAccount,
     model: state.launchModel,
     effort: state.launchEffort,
+    permMode: (PERM_MODES[getAccount(state.launchAccount).provider] || PERM_MODES.claude)[0].id,
     when:'Now', touched:Date.now(), lastTopic: topic || 'New chat',
     tokens:1, maxTokens:200, messages:[], draft:'', refItem:null
   }
@@ -2543,7 +2670,6 @@ function selectProject(projId, targetSection='chat'){
     }
     p.active = true
   }
-  stopChatVoice()
   state.empty = false
   state.projectId = p.id
   state.chatId = p.chatId
@@ -2551,6 +2677,7 @@ function selectProject(projId, targetSection='chat'){
   state.listScope = 'project'
   state.drawer = null
   state.modelPopFor = null
+  state.permPopFor = null
   state.limitsPinned = false
   const c = getChat(p.chatId)
   c.touched = Date.now()
@@ -2596,12 +2723,13 @@ document.addEventListener('click', e => {
     let dirty = false
     if(state.limitsPinned && !e.target.closest('.limits-wrap')){ state.limitsPinned = false; dirty = true }
     if(state.modelPopFor && !e.target.closest('.model-trigger-wrap')){ state.modelPopFor = null; dirty = true }
+    if(state.permPopFor && !e.target.closest('.perm-wrap')){ state.permPopFor = null; dirty = true }
     if(dirty) render()
     return
   }
   const raw = actEl.dataset.action
   if(raw==='close-drawer-scrim'){ if(e.target===actEl){ state.drawer=null; state.changeFormFor=null; render() } return }
-  if(raw==='close-kora-scrim'){ if(e.target===actEl){ state.koraSheetOpen=false; state.modelPopFor=null; render() } return }
+  if(raw==='close-kora-scrim'){ if(e.target===actEl){ state.koraSheetOpen=false; state.modelPopFor=null; state.permPopFor=null; render() } return }
   const parts = raw.split(':')
   const [action, a, b, d] = parts
   const c = getChat(state.chatId)
@@ -2611,22 +2739,38 @@ document.addEventListener('click', e => {
     case 'select-project': selectProject(a, 'chat'); return
     case 'project-sec': {
       const proj = getProject(state.projectId)
-      state.section = a; state.chatId = proj.chatId; state.drawer = null; state.modelPopFor = null
+      state.section = a; state.chatId = proj.chatId; state.drawer = null; state.modelPopFor = null; state.permPopFor = null
       render('top'); return
     }
     case 'chat':
-      stopChatVoice(); state.chatId = a; state.section = 'chat'; state.drawer = null; state.modelPopFor = null
+      state.chatId = a; state.section = 'chat'; state.drawer = null; state.modelPopFor = null; state.permPopFor = null
       getChat(a).touched = Date.now()
       render(getChat(a).messages.length > 0 ? 'bottom' : 'top'); return
+    case 'jump-voice-chat': {
+      if(!state.chatVoice) return
+      const vc = getChat(state.chatVoice.chatId)
+      if(vc.project) selectProject(vc.project, 'chat')
+      else { state.chatId = vc.id; state.section = 'chat'; state.drawer = null; state.koraSheetOpen = false; render('bottom') }
+      return
+    }
     case 'open-kora-sheet':
-      state.koraSheetOpen = true; state.modelPopFor = null; render()
+      state.koraSheetOpen = true; state.modelPopFor = null; state.permPopFor = null; render()
       document.getElementById('kora-sheet-input')?.focus(); return
-    case 'close-kora-sheet': state.koraSheetOpen = false; state.modelPopFor = null; render(); return
+    case 'close-kora-sheet': state.koraSheetOpen = false; state.modelPopFor = null; state.permPopFor = null; render(); return
     case 'kora-tab': state.koraTab = a; render(); return
-    case 'toggle-model-pop': state.modelPopFor = state.modelPopFor === a ? null : a; render(); return
+    case 'toggle-model-pop': state.permPopFor = null; state.modelPopFor = state.modelPopFor === a ? null : a; render(); return
+    case 'toggle-perm-pop': state.modelPopFor = null; state.permPopFor = state.permPopFor === a ? null : a; render(); return
+    case 'set-perm': {
+      const target = getChat(a)
+      target.permMode = b; state.permPopFor = null
+      toast(`${target.name} permission set to ${getPermMode(target).label}`)
+      return
+    }
     case 'set-model': {
       const target = getChat(a)
       target.account = b; target.model = d; state.modelPopFor = null
+      const valid = getPermModes(target)
+      if(!valid.some(m=>m.id===target.permMode)) target.permMode = valid[0].id
       toast(`${target.name} switched to ${d} (${target.effort})`)
       return
     }
@@ -2766,11 +2910,15 @@ document.addEventListener('input', e => {
     const c = getChat(state.chatId)
     const had = Boolean(c.draft.trim())
     c.draft = e.target.value
+    e.target.style.height = 'auto'
+    e.target.style.height = Math.min(112, e.target.scrollHeight) + 'px'
     if(had !== Boolean(c.draft.trim())) document.querySelector('[data-action="send"]')?.classList.toggle('ready', Boolean(c.draft.trim()))
   } else if(e.target.id === 'kora-sheet-input'){
     const k = getChat('kora')
     const had = Boolean(k.draft.trim())
     k.draft = e.target.value
+    e.target.style.height = 'auto'
+    e.target.style.height = Math.min(112, e.target.scrollHeight) + 'px'
     if(had !== Boolean(k.draft.trim())) document.querySelector('[data-action="send-kora"]')?.classList.toggle('ready', Boolean(k.draft.trim()))
   } else if(e.target.id === 'launch-input'){
     state.launchQuery = e.target.value
@@ -2801,6 +2949,7 @@ document.addEventListener('keydown', e => {
   }
   if(e.key === 'Escape'){
     if(state.modelPopFor){ state.modelPopFor = null; render(); return }
+    if(state.permPopFor){ state.permPopFor = null; render(); return }
     if(state.limitsPinned){ state.limitsPinned = false; render(); return }
     if(state.drawer){ state.drawer = null; state.changeFormFor = null; render(); return }
     if(state.koraSheetOpen){ state.koraSheetOpen = false; render(); return }
@@ -2822,6 +2971,8 @@ document.addEventListener('submit', e => {
     c.account = String(fd.get('account')) || c.account
     c.model = String(fd.get('model')) || c.model
     c.effort = String(fd.get('effort')) || c.effort
+    const validPerms = getPermModes(c)
+    if(!validPerms.some(m=>m.id===c.permMode)) c.permMode = validPerms[0].id
     c.shape = e.target.dataset.shape || c.shape
     c.color = e.target.dataset.color || c.color
     modalEl.close()
