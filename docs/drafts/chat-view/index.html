@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>shellrunner — Dock Chat Prototypes</title>
+<title>shellrunner — Dock Voice Bar Prototypes</title>
 <style>
 *,*::before,*::after{box-sizing:border-box}
 :root{
@@ -33,7 +33,6 @@
   --run:#7ab8ff;
   --merged:#b794f6;
   --close:#c42b1c;
-  --kora:#e8c26a;
   --font-sans:"Segoe UI Variable Text","Segoe UI",-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
   --font-mono:"Cascadia Mono","JetBrains Mono",ui-monospace,Consolas,monospace;
   --radius-xs:4px;
@@ -103,34 +102,12 @@ svg{flex:none;display:block}
   font-family:var(--font-mono);font-size:9.5px;line-height:1;padding:2px 4.5px;border-radius:3px;
   background:rgba(255,255,255,.06);color:var(--ink-2);border:1px solid var(--line)
 }
-.kora-top-pill{
-  height:25px;padding:0 4px 0 5px;border-radius:7px;gap:5px;
-  background:rgba(232,194,106,.08);border:1px solid rgba(232,194,106,.24);
-  display:inline-flex;align-items:center
-}
-.kora-top-pill.live{background:rgba(198,242,78,.12);border-color:rgba(198,242,78,.36)}
-.kora-top-btn{height:21px;padding:0 5px;font-size:11.5px;font-weight:500;color:var(--ink);border-radius:4px;gap:5px}
-.kora-top-btn:hover{background:rgba(255,255,255,.08)}
-.kora-talk-mini{
-  height:19px;padding:0 7px;font-size:11px;font-weight:600;border-radius:4.5px;
-  background:rgba(232,194,106,.2);color:#f7dfa0;gap:4px
-}
-.kora-talk-mini:hover{background:rgba(232,194,106,.34);color:#fff}
-.kora-talk-mini.live{background:var(--accent);color:var(--accent-ink)}
-
 .win-tools{display:flex;align-items:center;gap:2px}
 .win-sep{width:1px;height:16px;background:var(--line-strong);margin:0 2px 0 4px}
 .win-btns{display:flex;align-self:stretch}
 .win-btn{width:40px;height:100%;border-radius:0;color:var(--ink-2);padding:0}
 .win-btn:hover{background:var(--hover);color:var(--ink)}
 .win-btn.close:hover{background:var(--close);color:#fff}
-
-/* Persistent Cross-App Live Voice Banner (when Kora voice call is active in Mode 3 or when panel is closed) */
-.live-voice-strip{
-  height:36px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px;
-  background:linear-gradient(90deg,rgba(232,194,106,.11),rgba(198,242,78,.06),rgba(16,17,19,.95));
-  border-bottom:1px solid rgba(232,194,106,.26);font-size:12.5px
-}
 
 /* Buttons */
 .btn{height:30px;padding:0 12px;font-size:12.5px;font-weight:500;border-radius:7px;white-space:nowrap}
@@ -158,7 +135,7 @@ svg{flex:none;display:block}
 /* Workspace Shell */
 .workspace{flex:1;min-height:0;display:flex;position:relative;overflow:hidden}
 
-/* Dock Rail (Base architecture for all 3 variants) */
+/* Dock Rail */
 .dock-rail{
   width:58px;flex:none;background:var(--rail);border-right:1px solid var(--line);
   display:flex;flex-direction:column;align-items:center;padding:10px 0 10px;gap:6px;user-select:none
@@ -170,12 +147,6 @@ svg{flex:none;display:block}
 .dock-tile:hover{background:var(--hover);border-color:var(--line)}
 .dock-tile.active{background:var(--selected);border-color:var(--line-strong)}
 .dock-tile.active::before{content:"";position:absolute;left:-9px;top:9px;bottom:9px;width:2.5px;border-radius:2px;background:var(--accent)}
-.dock-tile.pinned-tile{
-  background:rgba(232,194,106,.07);border:1px solid rgba(232,194,106,.22)
-}
-.dock-tile.pinned-tile:hover{background:rgba(232,194,106,.14);border-color:rgba(232,194,106,.38)}
-.dock-tile.pinned-tile.active{background:rgba(232,194,106,.16);border-color:rgba(232,194,106,.45)}
-.dock-tile.pinned-tile.live{box-shadow:0 0 0 2px rgba(198,242,78,.45)}
 .dock-badge{
   position:absolute;right:2px;bottom:2px;min-width:15px;height:15px;padding:0 3.5px;border-radius:4px;
   font-family:var(--font-mono);font-size:9.5px;font-weight:600;line-height:15px;text-align:center;
@@ -183,10 +154,9 @@ svg{flex:none;display:block}
 }
 .dock-badge.attn{background:var(--accent);color:var(--accent-ink)}
 .dock-badge.warn{background:var(--warn);color:#1d1404}
-.dock-sep{width:24px;height:1px;background:var(--line);margin:3px 0}
 .dock-label{font-family:var(--font-mono);font-size:8.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-4);margin-top:2px}
 
-/* Project Column */
+/* Single-Project Column */
 .sidebar{
   width:228px;flex:none;background:var(--chrome);border-right:1px solid var(--line);
   display:flex;flex-direction:column;min-height:0;position:relative;user-select:none
@@ -274,11 +244,6 @@ svg{flex:none;display:block}
   mask:radial-gradient(closest-side,transparent calc(100% - 1.8px),#000 calc(100% - 1.2px));
   animation:spin 2.2s linear infinite
 }
-.avatar-dot{
-  position:absolute;right:-1px;bottom:-1px;width:7px;height:7px;border-radius:50%;
-  background:var(--accent);box-shadow:0 0 0 2px var(--chrome)
-}
-.avatar-dot.warn{background:var(--warn)}
 @keyframes spin{to{transform:rotate(1turn)}}
 
 /* Status & Chips */
@@ -301,18 +266,40 @@ svg{flex:none;display:block}
 .chip.run{background:rgba(122,184,255,.1);color:var(--run);border-color:rgba(122,184,255,.22)}
 .chip.lean{background:rgba(255,255,255,.035);color:var(--ink-3);border-color:var(--line);font-family:var(--font-mono);font-size:10px;height:19px}
 
-.effort-pill{
-  height:19px;padding:0 6px;border-radius:4.5px;font-family:var(--font-mono);font-size:10px;font-weight:500;white-space:nowrap;flex:none;
-  background:rgba(255,255,255,.06);border:1px solid var(--line-strong);color:var(--ink-2);gap:4px
+/* Quiet Unified Model + Effort Selector (no colored pill!) */
+.model-trigger-wrap{position:relative;display:inline-flex;align-items:center}
+.model-trigger{
+  height:21px;padding:0 6px 0 4px;border-radius:5px;gap:6px;white-space:nowrap;
+  font-family:var(--font-mono);font-size:11.5px;color:var(--ink-2);font-weight:400
 }
-.effort-pill:hover{border-color:var(--line-focus);color:var(--ink);background:rgba(255,255,255,.1)}
-.effort-pill.high,.effort-pill.xhigh{color:var(--accent);border-color:rgba(198,242,78,.25);background:rgba(198,242,78,.08)}
+.model-trigger:hover,.model-trigger.open{background:var(--hover);color:var(--ink)}
+.model-trigger .eff-text{color:var(--ink-3)}
+.model-trigger:hover .eff-text,.model-trigger.open .eff-text{color:var(--ink-2)}
 
-.scope-chip{
-  height:20px;padding:0 7px;border-radius:5px;font-size:11px;color:var(--ink-2);white-space:nowrap;flex:none;
-  background:rgba(255,255,255,.035);border:1px solid var(--line);gap:5px
+.model-pop{
+  position:absolute;left:0;top:calc(100% + 6px);z-index:55;width:276px;
+  background:var(--surface);border:1px solid var(--line-strong);border-radius:11px;
+  box-shadow:var(--shadow-pop);padding:10px;display:flex;flex-direction:column;gap:10px
 }
-.scope-chip:hover{color:var(--ink);border-color:var(--line-strong);background:var(--hover)}
+.model-pop-head{font-family:var(--font-mono);font-size:9.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-4);padding:0 4px}
+.model-opt{
+  width:100%;justify-content:flex-start;padding:6px 8px;gap:8px;border-radius:6px;
+  font-size:12.5px;color:var(--ink-2);text-align:left
+}
+.model-opt:hover{background:var(--hover);color:var(--ink)}
+.model-opt.on{background:var(--selected);color:var(--ink);font-weight:500}
+.effort-seg{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:2px;padding:2px;
+  background:var(--field);border:1px solid var(--line);border-radius:7px
+}
+.effort-seg button{height:24px;font-family:var(--font-mono);font-size:11px;color:var(--ink-3);border-radius:5px}
+.effort-seg button:hover{color:var(--ink)}
+.effort-seg button.on{background:rgba(255,255,255,.11);color:var(--ink);font-weight:500}
+
+.scope-link{
+  height:21px;padding:0 6px;border-radius:5px;font-size:11.5px;color:var(--ink-3);gap:5px;white-space:nowrap
+}
+.scope-link:hover{color:var(--ink);background:var(--hover)}
 
 /* Center Stage */
 .stage{
@@ -323,21 +310,21 @@ svg{flex:none;display:block}
   position:absolute;top:0;left:0;right:0;height:210px;pointer-events:none;z-index:0;
   background:radial-gradient(640px 175px at 50% 0%,color-mix(in srgb,var(--chat-color,#c6f24e) 7.5%,transparent),transparent 78%)
 }
-.stage>:not(.stage-aura){position:relative;z-index:1}
+:where(.stage>:not(.stage-aura)){position:relative;z-index:1}
 
 .chat-header{
-  min-height:54px;flex:none;display:flex;align-items:center;gap:12px;padding:7px 18px;
-  border-bottom:1px solid var(--line);background:rgba(16,17,19,.86);backdrop-filter:blur(8px)
+  min-height:54px;flex:none;display:flex;align-items:center;gap:12px;padding:7px 20px;
+  border-bottom:1px solid var(--line);background:rgba(16,17,19,.86);backdrop-filter:blur(8px);
+  position:relative;z-index:25
 }
 .chat-header-title{display:flex;align-items:center;gap:9px;min-width:0}
 .chat-header-title h2{font-size:14.5px;font-weight:600;letter-spacing:-.015em;white-space:nowrap}
 .chat-header-title .role{font-size:12.5px;color:var(--ink-3)}
-.chat-header-meta{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--ink-3);font-family:var(--font-mono);margin-top:2px;flex-wrap:nowrap;overflow:hidden}
-.chat-header-meta>span{white-space:nowrap}
+.chat-header-meta{display:flex;align-items:center;gap:6px;margin-top:1px}
 
 /* Zero-token report strip */
 .report-strip{
-  flex:none;display:flex;align-items:center;gap:12px;padding:7px 18px;
+  flex:none;display:flex;align-items:center;gap:12px;padding:7px 20px;
   background:rgba(255,255,255,.022);border-bottom:1px solid var(--line);font-size:12.5px
 }
 .report-strip.attn{background:rgba(198,242,78,.04);border-bottom-color:rgba(198,242,78,.14)}
@@ -346,8 +333,8 @@ svg{flex:none;display:block}
 .report-strip.warn .dot{background:var(--warn)}
 
 /* Feed */
-.feed{flex:1;min-height:0;overflow-y:auto;padding:22px 22px 16px}
-.measure{width:100%;max-width:690px;margin:0 auto}
+.feed{flex:1;min-height:0;overflow-y:auto;padding:22px 24px 16px}
+.measure{width:100%;max-width:700px;margin:0 auto}
 
 .day-divider{
   display:flex;align-items:center;gap:12px;margin:0 0 18px;
@@ -379,7 +366,6 @@ svg{flex:none;display:block}
   background:rgba(255,255,255,.06);color:#e6eaef
 }
 
-/* Tool trace, Diff, Inline cards */
 .trace{margin:6px 0 11px}
 .trace summary{
   list-style:none;display:inline-flex;align-items:center;gap:7px;padding:3px 8px 3px 6px;
@@ -419,15 +405,14 @@ svg{flex:none;display:block}
 .action-card-sub{font-size:12.5px;color:var(--ink-3);margin-top:2px}
 .action-card-foot{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:10px}
 
-/* Delegated Task Card inside Kora's Chat */
 .delegate-card{
-  margin:10px 0 4px;padding:10px 12px;border-radius:9px;
+  margin:10px 0 4px;padding:11px 13px;border-radius:10px;
   background:var(--surface);border:1px solid var(--line-strong);
   display:flex;flex-direction:column;gap:6px
 }
 .delegate-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.delegate-title{font-size:13px;font-weight:600;color:var(--ink)}
-.delegate-sub{font-size:12px;color:var(--ink-2);line-height:1.45}
+.delegate-title{font-size:13.5px;font-weight:600;color:var(--ink)}
+.delegate-sub{font-size:12.5px;color:var(--ink-2);line-height:1.48}
 
 .notice-bar{
   margin:14px 0 4px;padding:11px 14px;border-radius:10px;
@@ -436,7 +421,7 @@ svg{flex:none;display:block}
 }
 
 /* Composer */
-.composer-area{flex:none;padding:8px 22px 16px}
+.composer-area{flex:none;padding:8px 24px 14px}
 .composer-box{
   background:var(--surface);border:1px solid var(--line-strong);border-radius:14px;
   padding:10px 12px 9px;box-shadow:0 8px 28px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.04);
@@ -474,58 +459,101 @@ svg{flex:none;display:block}
 .wave.muted i{animation:none;height:4px;background:var(--ink-4)}
 @keyframes wave{0%,100%{transform:scaleY(.42)}50%{transform:scaleY(1)}}
 
-/* RIGHT COMPANION SIDE PANEL (Mode 1: Side Panel) */
-.companion-panel{
-  width:348px;flex:none;background:var(--chrome);border-left:1px solid var(--line);
-  display:flex;flex-direction:column;min-height:0;position:relative
+/* VOICE BAR VARIANT 1: Dedicated Full-Width Bottom Bar (zero overlap!) */
+.bottom-voice-bar{
+  height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 18px;
+  background:var(--chrome);border-top:1px solid var(--line-strong);z-index:15
 }
-.companion-aura{
-  position:absolute;top:0;left:0;right:0;height:140px;pointer-events:none;z-index:0;
-  background:radial-gradient(280px 120px at 50% 0%,rgba(232,194,106,.09),transparent 80%)
+.bottom-voice-bar.live{
+  background:linear-gradient(90deg,rgba(232,194,106,.12),rgba(198,242,78,.06) 45%,var(--chrome));
+  border-top-color:rgba(232,194,106,.34)
 }
-.companion-panel>:not(.companion-aura){position:relative;z-index:1}
-.cp-head{
-  padding:10px 14px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px;flex:none
+.vb-quick-form{
+  flex:1;max-width:440px;display:flex;align-items:center;gap:6px;height:31px;padding:0 6px 0 11px;
+  border-radius:8px;background:var(--field);border:1px solid var(--line)
 }
-.cp-tabs{
-  display:flex;align-items:center;gap:4px;padding:6px 14px;border-bottom:1px solid var(--line);flex:none
+.vb-quick-form:focus-within{border-color:var(--line-focus)}
+.vb-quick-form input{flex:1;min-width:0;font-size:12.5px;color:var(--ink);outline:none}
+.vb-quick-form input::placeholder{color:var(--ink-4)}
+
+/* VOICE BAR VARIANT 2: Corner Capsule (refined size + safe clearance + spacious full-height sheet) */
+.mode-corner .composer-area{padding-bottom:74px}
+.mode-corner .canvas-page{padding-bottom:84px}
+.float-corner{
+  position:absolute;right:20px;bottom:14px;z-index:28;
+  display:flex;align-items:center;gap:10px;padding:8px 10px 8px 12px;border-radius:14px;
+  background:rgba(24,26,30,.95);backdrop-filter:blur(12px);
+  border:1px solid rgba(232,194,106,.32);box-shadow:var(--shadow-pop)
 }
-.cp-tab{
-  height:24px;padding:0 9px;font-size:12px;font-weight:500;color:var(--ink-3);border-radius:6px;gap:5px
+.float-corner.live{border-color:rgba(198,242,78,.42);background:rgba(21,25,21,.96)}
+
+/* VOICE BAR VARIANT 3: Dedicated Right-Edge Companion Rail (mirrors left Repo Dock, zero overlap) */
+.right-rail{
+  width:72px;flex:none;background:var(--rail);border-left:1px solid var(--line);
+  display:flex;flex-direction:column;align-items:center;padding:12px 6px 12px;gap:8px;
+  user-select:none;position:relative;z-index:15
 }
-.cp-tab:hover{color:var(--ink);background:var(--hover)}
-.cp-tab.on{background:var(--selected);color:var(--ink)}
-.cp-feed{flex:1;min-height:0;overflow-y:auto;padding:14px}
-.cp-voice-live{
-  margin:10px 14px 0;padding:12px;border-radius:11px;
+.right-rail.live{
+  background:linear-gradient(180deg,rgba(232,194,106,.11),rgba(18,19,22,1) 52%);
+  border-left-color:rgba(232,194,106,.32)
+}
+.rr-id{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}
+.rr-name{font-size:11.5px;font-weight:600;color:var(--ink)}
+.rr-model{display:inline-flex;align-items:center;gap:3px;font-family:var(--font-mono);font-size:9.5px;color:var(--ink-2)}
+.rr-eff{font-family:var(--font-mono);font-size:9px;color:var(--ink-4);line-height:1}
+.rr-btn .dock-badge{top:4px;right:4px;bottom:auto}
+.rr-btn{
+  width:56px;min-height:46px;padding:6px 4px;border-radius:10px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  font-size:10.5px;font-weight:500;position:relative
+}
+.rr-btn.voice{background:rgba(232,194,106,.14);color:#f6df9e;border:1px solid rgba(232,194,106,.32)}
+.rr-btn.voice:hover{background:rgba(232,194,106,.24);color:#fff}
+.rr-btn.voice.live{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+.rr-btn.chat{background:var(--surface);color:var(--ink-2);border:1px solid var(--line-strong)}
+.rr-btn.chat:hover{background:var(--surface-raised);color:var(--ink);border-color:var(--line-focus)}
+.rr-btn.quiet{color:var(--ink-3);background:transparent;border:1px solid transparent;min-height:36px}
+.rr-btn.quiet:hover{background:var(--hover);color:var(--ink)}
+.rr-btn.danger{background:rgba(244,102,92,.14);color:#ff948c;border:1px solid rgba(244,102,92,.28);min-height:34px}
+.rr-btn.danger:hover{background:rgba(244,102,92,.22);color:#ffd0cc}
+.rr-sep{width:28px;height:1px;background:var(--line);margin:2px 0}
+.rr-live-pill{
+  width:56px;padding:6px 4px;border-radius:9px;
+  background:rgba(198,242,78,.08);border:1px solid rgba(198,242,78,.24);
+  display:flex;flex-direction:column;align-items:center;gap:5px;text-align:center
+}
+.rr-live-pill span{font-family:var(--font-mono);font-size:9px;color:var(--accent);line-height:1.2}
+
+/* SPACIOUS FULL-HEIGHT KORA SHEET (488px wide — roomy enough to work comfortably!) */
+.kora-sheet-scrim{
+  position:absolute;inset:0;z-index:38;background:rgba(8,9,11,.42);
+  display:flex;justify-content:flex-end;animation:fadeIn .14s ease
+}
+.kora-sheet{
+  width:min(488px,92vw);height:100%;background:var(--chrome);border-left:1px solid var(--line-strong);
+  box-shadow:-18px 0 56px rgba(0,0,0,.55);display:flex;flex-direction:column;min-height:0;
+  position:relative;animation:slideIn .16s ease
+}
+.kora-sheet-aura{
+  position:absolute;top:0;left:0;right:0;height:160px;pointer-events:none;z-index:0;
+  background:radial-gradient(360px 130px at 50% 0%,rgba(232,194,106,.09),transparent 80%)
+}
+:where(.kora-sheet>:not(.kora-sheet-aura)){position:relative;z-index:1}
+.ks-head{padding:12px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:11px;flex:none;position:relative;z-index:25}
+.ks-tabs{display:flex;align-items:center;gap:4px;padding:7px 18px;border-bottom:1px solid var(--line);flex:none}
+.ks-tab{height:25px;padding:0 10px;font-size:12.5px;font-weight:500;color:var(--ink-3);border-radius:6px;gap:6px}
+.ks-tab:hover{color:var(--ink);background:var(--hover)}
+.ks-tab.on{background:var(--selected);color:var(--ink)}
+.ks-voice-live{
+  margin:12px 18px 0;padding:12px 14px;border-radius:11px;
   background:linear-gradient(180deg,rgba(232,194,106,.11),rgba(26,28,32,.95));
   border:1px solid rgba(232,194,106,.32);display:flex;flex-direction:column;gap:10px;flex:none
 }
-.cp-composer{padding:10px 14px 12px;border-top:1px solid var(--line);flex:none}
-.cp-composer .composer-box{padding:8px 10px 7px;border-radius:11px;box-shadow:none}
-.cp-composer textarea{min-height:34px;font-size:13px}
-
-/* FLOATING VOICE & MINI-COMPANION CAPSULE (Mode 2: Voice Bar) */
-.float-dock{
-  position:absolute;right:20px;bottom:18px;z-index:30;display:flex;flex-direction:column;align-items:flex-end;gap:10px;
-  pointer-events:none
-}
-.float-dock>*{pointer-events:auto}
-.float-capsule{
-  display:flex;align-items:center;gap:9px;padding:7px 8px 7px 10px;border-radius:14px;
-  background:rgba(24,26,30,.94);backdrop-filter:blur(12px);
-  border:1px solid rgba(232,194,106,.3);box-shadow:var(--shadow-pop)
-}
-.float-capsule.live{border-color:rgba(198,242,78,.42);background:rgba(22,25,22,.96)}
-.float-pop{
-  width:360px;max-height:500px;border-radius:14px;background:var(--chrome);
-  border:1px solid var(--line-strong);box-shadow:var(--shadow-pop);
-  display:flex;flex-direction:column;overflow:hidden;animation:fadeIn .14s ease
-}
-.float-pop .cp-feed{max-height:280px}
+.ks-feed{flex:1;min-height:0;overflow-y:auto;padding:18px 20px}
+.ks-composer{padding:10px 18px 14px;border-top:1px solid var(--line);flex:none}
 
 /* Canvas Pages: Tasks, Pull Requests, Issues */
-.canvas-page{flex:1;min-height:0;overflow-y:auto;padding:24px 30px 36px}
+.canvas-page{flex:1;min-height:0;overflow-y:auto;padding:24px 32px 36px}
 .canvas-inner{max-width:860px;margin:0 auto}
 .page-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:16px}
 .page-head h2{font-size:18px;font-weight:600;letter-spacing:-.02em}
@@ -537,10 +565,7 @@ svg{flex:none;display:block}
 }
 .sec-label:first-child{margin-top:0}
 
-.scope-pills{
-  display:inline-flex;align-items:center;gap:2px;padding:2px;
-  background:var(--surface);border:1px solid var(--line-strong);border-radius:7px
-}
+.scope-pills{display:inline-flex;align-items:center;gap:2px;padding:2px;background:var(--surface);border:1px solid var(--line-strong);border-radius:7px}
 .scope-pills button{height:23px;padding:0 9px;font-size:11.5px;font-weight:500;color:var(--ink-3);border-radius:5px;gap:5px}
 .scope-pills button:hover{color:var(--ink)}
 .scope-pills button.on{background:rgba(255,255,255,.1);color:var(--ink)}
@@ -550,10 +575,7 @@ svg{flex:none;display:block}
 .filter-pill:hover{color:var(--ink);background:var(--hover)}
 .filter-pill.on{background:var(--accent-soft);color:var(--accent);border-color:rgba(198,242,78,.22)}
 
-.task-card{
-  border-radius:10px;background:var(--surface);border:1px solid var(--line-strong);
-  overflow:hidden;box-shadow:var(--shadow-card);margin-bottom:10px
-}
+.task-card{border-radius:10px;background:var(--surface);border:1px solid var(--line-strong);overflow:hidden;box-shadow:var(--shadow-card);margin-bottom:10px}
 .task-card-hit{display:block;width:100%;text-align:left;padding:0;border-radius:0}
 .task-card-hit:hover .tc-title{color:var(--accent)}
 .task-card-body{padding:12px 14px}
@@ -562,10 +584,7 @@ svg{flex:none;display:block}
 .task-card-foot{padding:9px 14px;background:rgba(255,255,255,.02);border-top:1px solid var(--line);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 
 .list-table{border-top:1px solid var(--line)}
-.pr-row{
-  display:flex;align-items:flex-start;gap:11px;padding:11px 8px;
-  border-bottom:1px solid var(--line);border-radius:6px;transition:background .12s
-}
+.pr-row{display:flex;align-items:flex-start;gap:11px;padding:11px 8px;border-bottom:1px solid var(--line);border-radius:6px;transition:background .12s}
 .pr-row:hover{background:var(--hover)}
 .pr-main{flex:1;min-width:0;cursor:pointer}
 .pr-title{font-size:13.5px;font-weight:500;color:var(--ink);margin-bottom:3px;display:flex;align-items:center;gap:8px}
@@ -573,30 +592,21 @@ svg{flex:none;display:block}
 .diffstat-add{color:var(--ok)}.diffstat-del{color:#f0867e}
 .pr-quick{display:flex;align-items:center;gap:5px;flex:none;margin-top:2px}
 
-.issue-row{
-  display:flex;align-items:center;gap:10px;padding:10px 8px;
-  border-bottom:1px solid var(--line);border-radius:6px;transition:background .12s
-}
+.issue-row{display:flex;align-items:center;gap:10px;padding:10px 8px;border-bottom:1px solid var(--line);border-radius:6px;transition:background .12s}
 .issue-row:hover{background:var(--hover)}
 .issue-num{font-family:var(--font-mono);font-size:11.5px;color:var(--ink-3);width:42px;flex:none}
 .issue-body{flex:1;min-width:0}
 .issue-title{font-size:13.5px;font-weight:500;color:var(--ink);display:block;margin-bottom:3px}
 .issue-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--ink-3)}
-.lbl-toggle{
-  height:21px;padding:0 7px;border-radius:5px;font-family:var(--font-mono);font-size:10.5px;
-  border:1px solid var(--line-strong);color:var(--ink-3);background:rgba(255,255,255,.025)
-}
+.lbl-toggle{height:21px;padding:0 7px;border-radius:5px;font-family:var(--font-mono);font-size:10.5px;border:1px solid var(--line-strong);color:var(--ink-3);background:rgba(255,255,255,.025)}
 .lbl-toggle:hover{color:var(--ink);border-color:var(--line-focus)}
 .lbl-toggle.start-on{background:var(--accent-soft);color:var(--accent);border-color:rgba(198,242,78,.32);font-weight:600}
 .lbl-toggle.auto-on{background:rgba(122,184,255,.11);color:var(--run);border-color:rgba(122,184,255,.3)}
 .blocked-tag{display:inline-flex;align-items:center;gap:4px;font-family:var(--font-mono);font-size:10.5px;color:var(--warn);background:rgba(242,169,59,.08);padding:2px 6px;border-radius:4px}
 
-/* Slide-over Drawer */
-.drawer-scrim{position:absolute;inset:0;z-index:38;background:rgba(8,9,11,.48);display:flex;justify-content:flex-end;animation:fadeIn .14s ease}
-.drawer{
-  width:min(440px,92vw);height:100%;background:var(--chrome);border-left:1px solid var(--line-strong);
-  box-shadow:-16px 0 48px rgba(0,0,0,.5);display:flex;flex-direction:column;min-height:0;animation:slideIn .16s ease
-}
+/* Generic Inspector Drawer */
+.drawer-scrim{position:absolute;inset:0;z-index:40;background:rgba(8,9,11,.48);display:flex;justify-content:flex-end;animation:fadeIn .14s ease}
+.drawer{width:min(440px,92vw);height:100%;background:var(--chrome);border-left:1px solid var(--line-strong);box-shadow:-16px 0 48px rgba(0,0,0,.5);display:flex;flex-direction:column;min-height:0;animation:slideIn .16s ease}
 .drawer-head{height:52px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid var(--line);gap:10px}
 .drawer-body{flex:1;min-height:0;overflow-y:auto;padding:14px 16px 24px}
 @keyframes fadeIn{from{opacity:0}}
@@ -616,8 +626,8 @@ svg{flex:none;display:block}
 .act-title{font-size:12.5px;font-weight:500;color:var(--ink);display:block}
 .act-sub{font-size:11.5px;color:var(--ink-3);display:block;margin-top:1px}
 
-/* Dialogs */
-dialog{background:var(--surface);color:var(--ink);border:1px solid var(--line-strong);border-radius:14px;padding:0;width:min(520px,92vw);box-shadow:var(--shadow-pop);overflow:hidden}
+/* Dialogs & Frictionless Quick Launcher */
+dialog{background:var(--surface);color:var(--ink);border:1px solid var(--line-strong);border-radius:14px;padding:0;width:min(540px,92vw);box-shadow:var(--shadow-pop);overflow:hidden}
 dialog::backdrop{background:rgba(6,7,9,.64);backdrop-filter:blur(2px)}
 .dlg-head{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--line)}
 .dlg-head h3{font-size:14.5px;font-weight:600}
@@ -628,11 +638,41 @@ dialog::backdrop{background:rgba(6,7,9,.64);backdrop-filter:blur(2px)}
 .dlg-field select option{background:var(--surface);color:var(--ink)}
 .dlg-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid var(--line);background:rgba(255,255,255,.015)}
 
+/* Frictionless Quick Launcher (Zero multi-field form!) */
+.launch-search{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.launch-search input{flex:1;font-size:14px;color:var(--ink);outline:none}
+.launch-search input::placeholder{color:var(--ink-4)}
+.launch-body{max-height:420px;overflow-y:auto;padding:8px 10px 10px}
+.launch-cat{
+  display:flex;align-items:center;justify-content:space-between;
+  font-family:var(--font-mono);font-size:10px;text-transform:uppercase;letter-spacing:.08em;
+  color:var(--ink-4);padding:8px 8px 5px
+}
+.launch-quick-chat{
+  padding:10px 10px;border-radius:9px;background:var(--field);border:1px solid var(--line-strong);
+  display:flex;flex-direction:column;gap:8px;margin-bottom:6px
+}
+.launch-inline-opts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.launch-sel{
+  height:25px;padding:0 7px;border-radius:5px;background:var(--surface);border:1px solid var(--line);
+  font-family:var(--font-mono);font-size:11px;color:var(--ink-2);cursor:pointer
+}
+.launch-sel option{background:var(--surface);color:var(--ink)}
+.launch-sel:hover{border-color:var(--line-strong);color:var(--ink)}
+.launch-row{
+  width:100%;justify-content:flex-start;padding:8px 9px;gap:10px;border-radius:7px;font-size:13px;color:var(--ink-2);text-align:left
+}
+.launch-row:hover{background:var(--selected);color:var(--ink)}
+.launch-foot{
+  display:flex;align-items:center;justify-content:space-between;padding:9px 14px;
+  border-top:1px solid var(--line);background:rgba(255,255,255,.018);font-size:12px;color:var(--ink-3)
+}
+
 .picker-grid{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.shape-btn{width:34px;height:34px;border-radius:8px;padding:0;background:var(--field);border:1px solid var(--line)}
+.shape-btn{width:32px;height:32px;border-radius:8px;padding:0;background:var(--field);border:1px solid var(--line)}
 .shape-btn:hover{border-color:var(--line-strong)}
 .shape-btn.chosen{border-color:var(--accent);background:var(--accent-soft)}
-.swatch{width:22px;height:22px;border-radius:50%;padding:0;background:var(--sw);border:2px solid transparent}
+.swatch{width:20px;height:20px;border-radius:50%;padding:0;background:var(--sw);border:2px solid transparent}
 .swatch.chosen{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--ink)}
 
 .set-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:11px 0;border-bottom:1px solid var(--line)}
@@ -644,39 +684,26 @@ dialog::backdrop{background:rgba(6,7,9,.64);backdrop-filter:blur(2px)}
 .switch-pill.on{background:var(--accent)}
 .switch-pill.on::after{transform:translateX(15px);background:var(--accent-ink)}
 
-.cmd-input-wrap{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
-.cmd-input-wrap input{flex:1;font-size:14px;color:var(--ink);outline:none}
-.cmd-input-wrap input::placeholder{color:var(--ink-4)}
-.cmd-list{max-height:360px;overflow-y:auto;padding:6px}
-.cmd-item{width:100%;justify-content:flex-start;padding:8px 10px;gap:10px;border-radius:7px;font-size:13px;color:var(--ink-2)}
-.cmd-item:hover{background:var(--selected);color:var(--ink)}
-.cmd-cat{font-family:var(--font-mono);font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink-4);padding:8px 10px 4px}
-
 .empty-stage{flex:1;display:flex;align-items:center;justify-content:center;padding:32px}
 .empty-card{max-width:460px;text-align:center;display:flex;flex-direction:column;align-items:center}
 .empty-cast{display:flex;align-items:center;gap:10px;margin-bottom:16px}
 .empty-card h1{font-size:22px;font-weight:600;letter-spacing:-.02em;margin:0 0 8px}
 .empty-card p{font-size:14px;color:var(--ink-2);line-height:1.58;margin-bottom:22px}
-.empty-steps{width:100%;text-align:left;border:1px solid var(--line);border-radius:10px;background:var(--surface);margin-bottom:22px;overflow:hidden}
-.empty-step{display:flex;align-items:center;gap:10px;padding:10px 13px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--ink-2)}
-.empty-step:last-child{border-bottom:0}
-.empty-step .n{font-family:var(--font-mono);font-size:11px;color:var(--accent);width:18px}
 
 .toast{
-  position:fixed;top:48px;right:18px;z-index:80;
-  padding:8px 13px;border-radius:8px;background:var(--surface-raised);border:1px solid var(--line-strong);
+  position:fixed;top:46px;left:50%;transform:translateX(-50%);z-index:80;
+  padding:7px 13px;border-radius:8px;background:var(--surface-raised);border:1px solid var(--line-strong);
   box-shadow:var(--shadow-pop);font-size:12.5px;color:var(--ink);display:flex;align-items:center;gap:8px;
   pointer-events:none;animation:fadeIn .14s ease
 }
 
 @media(max-width:1220px){
   .sidebar{width:206px}
-  .companion-panel{width:316px}
-  .feed{padding:16px 16px 12px}
-  .composer-area{padding:6px 16px 12px}
-  .mode-float .composer-area{padding-bottom:66px}
-  .canvas-page{padding:18px 20px 26px}
-  .scope-long{display:none}
+  .feed{padding:16px 18px 12px}
+  .composer-area{padding:6px 18px 12px}
+  .mode-corner .composer-area{padding-bottom:74px}
+  .canvas-page{padding:18px 22px 26px}
+  .mode-corner .canvas-page{padding-bottom:84px}
 }
 @media(max-height:760px){
   .chat-header,.drawer-head{min-height:48px;padding-block:6px}
@@ -725,19 +752,21 @@ const PROJECTS = [
   { id:'kestrel', repo:'alex-dev/kestrel', desc:'Rust / React desktop', active:true, chatId:'finn', branch:'main' },
   { id:'verve-web', repo:'alex-dev/verve-web', desc:'Next.js web app', active:true, chatId:'nora', branch:'main' },
   { id:'signal-api', repo:'alex-dev/signal-api', desc:'Go realtime API', active:false, chatId:'taro', branch:'main' },
-  { id:'docs-kit', repo:'alex-dev/docs-kit', desc:'Static docs CLI', active:false, chatId:'sora', branch:'main' }
+  { id:'docs-kit', repo:'alex-dev/docs-kit', desc:'Static docs CLI', active:false, chatId:'sora', branch:'main' },
+  { id:'pulse-cli', repo:'alex-dev/pulse-cli', desc:'Local telemetry CLI', active:false, chatId:'ren', branch:'main' },
+  { id:'brand-site', repo:'alex-dev/brand-site', desc:'Landing page', active:false, chatId:'luma', branch:'main' }
 ]
 
 const INITIAL_CHATS = [
   {
-    id:'kora', name:'Kora', identity:'Personal coordinator', project:null, pinned:true, companion:true,
+    id:'kora', name:'Kora', identity:'Personal coordinator', project:null, companion:true,
     scope:'General & cross-project planning, delegates all execution to dedicated lean task agents to keep context clean',
     shape:'dome', color:'#e8c26a', account:'c2', model:'Opus 5.6', effort:'medium', when:'Now', touched:100,
     lastTopic:'Benchmark trace delegation', tokens:12, maxTokens:200,
     messages:[], draft:'', refItem:null
   },
   {
-    id:'finn', name:'Finn', identity:'Desktop engineer', project:'kestrel', pinned:false,
+    id:'finn', name:'Finn', identity:'Desktop engineer', project:'kestrel',
     scope:'kestrel repository (Rust / React desktop app), hands off tasks outside this repo',
     shape:'cuboid', color:'#7cb7ff', account:'c2', model:'Opus 5.6', effort:'high', when:'18m', touched:96,
     lastTopic:'Quiet limit meter refresh', tokens:34, maxTokens:200,
@@ -745,7 +774,7 @@ const INITIAL_CHATS = [
     messages:[], draft:'', refItem:null
   },
   {
-    id:'nora', name:'Nora', identity:'Frontend & UX lead', project:'verve-web', pinned:false,
+    id:'nora', name:'Nora', identity:'Frontend & UX lead', project:'verve-web',
     scope:'verve-web repository (Next.js web app & design system)',
     shape:'clover', color:'#f29379', account:'ag', model:'Gemini Pro', effort:'medium', when:'41m', touched:88,
     lastTopic:'Command bar focus order', tokens:26, maxTokens:200,
@@ -753,7 +782,7 @@ const INITIAL_CHATS = [
     messages:[], draft:'', refItem:null
   },
   {
-    id:'taro', name:'Taro', identity:'API & reliability lead', project:'signal-api', pinned:false,
+    id:'taro', name:'Taro', identity:'API & reliability lead', project:'signal-api',
     scope:'signal-api repository (Go ingestion service & queues)',
     shape:'capsule', color:'#b89aff', account:'cx', model:'GPT-6.3', effort:'high', when:'2h', touched:74,
     lastTopic:'Webhook retry backpressure', tokens:42, maxTokens:200,
@@ -761,7 +790,7 @@ const INITIAL_CHATS = [
     messages:[], draft:'', refItem:null
   },
   {
-    id:'sora', name:'Sora', identity:'Docs & CLI maintainer', project:'docs-kit', pinned:false,
+    id:'sora', name:'Sora', identity:'Docs & CLI maintainer', project:'docs-kit',
     scope:'docs-kit repository (CLI generator & offline search)',
     shape:'droplet', color:'#66d9b3', account:'c3', model:'Sonnet 5.6', effort:'medium', when:'2d', touched:40,
     lastTopic:'Static search index', tokens:11, maxTokens:200,
@@ -769,7 +798,21 @@ const INITIAL_CHATS = [
     messages:[], draft:'', refItem:null
   },
   {
-    id:'moss', name:'Moss', identity:'Release editor', project:null, pinned:false,
+    id:'ren', name:'Ren', identity:'CLI engineer', project:'pulse-cli',
+    scope:'pulse-cli repository (Rust process telemetry CLI)',
+    shape:'cuboid', color:'#66d9b3', account:'cx', model:'GPT-6.3', effort:'medium', when:'3d', touched:30,
+    lastTopic:'Process tree sampling', tokens:4, maxTokens:200,
+    messages:[], draft:'', refItem:null
+  },
+  {
+    id:'luma', name:'Luma', identity:'Web designer', project:'brand-site',
+    scope:'brand-site repository (Static marketing site)',
+    shape:'clover', color:'#e88db4', account:'ag', model:'Gemini Pro', effort:'medium', when:'5d', touched:20,
+    lastTopic:'Hero typography', tokens:2, maxTokens:200,
+    messages:[], draft:'', refItem:null
+  },
+  {
+    id:'moss', name:'Moss', identity:'Release editor', project:null,
     scope:'v0.9 changelog & release prep across desktop and iOS',
     shape:'ears', color:'#e88db4', account:'c3', model:'Opus 5.6', effort:'medium', when:'Yesterday', touched:65,
     lastTopic:'Changelog & notarization', tokens:138, maxTokens:200,
@@ -907,58 +950,38 @@ const INITIAL_ACTIVITY = [
   { id:'a4', time:'07:54', taskId:'t4', project:'kestrel', pr:186, title:'Started lean task #186', sub:'Prevent duplicate tray icon after sleep', tone:'run' }
 ]
 
-const EXTRA_KEY = 'shellrunner.dock-v4.extra'
-
 let projects = structuredClone(PROJECTS)
 let chats = structuredClone(INITIAL_CHATS)
 let tasks = structuredClone(INITIAL_TASKS)
 let issues = structuredClone(INITIAL_ISSUES)
 let activity = structuredClone(INITIAL_ACTIVITY)
 
-function loadPrefs(){
-  try{
-    const extra = JSON.parse(localStorage.getItem(EXTRA_KEY) || '[]')
-    if(Array.isArray(extra)){
-      for(const e of extra){
-        if(!e?.name || !ACCOUNTS.some(a=>a.id===e.account)) continue
-        if(chats.some(c=>c.id===e.id)) continue
-        chats.push({
-          id:String(e.id), name:String(e.name), identity:String(e.identity||'Specialist'),
-          scope:String(e.scope||'Focused working area, delegates work outside scope'),
-          project:null, pinned:false, shape:e.shape||'dome', color:e.color||'#7cb7ff',
-          account:e.account, model:e.model||ACCOUNTS[0].models[0], effort:e.effort||'medium',
-          when:'Now', touched:Date.now(), lastTopic:e.identity||'New conversation',
-          tokens:1, maxTokens:200, messages:[], draft:'', refItem:null
-        })
-      }
-    }
-  }catch{}
-}
-loadPrefs()
-
 let state = {
-  mode: 'panel',          // 'panel' (1 Side Panel) | 'float' (2 Voice Bar) | 'pinned' (3 Pinned Home)
+  mode: 'bottom',         // 'bottom' (1 Bottom Bar) | 'corner' (2 Corner Pill) | 'rail' (3 Right Rail)
   projectId: 'kestrel',
   chatId: 'finn',
   section: 'chat',        // 'chat' | 'tasks' | 'pulls' | 'issues'
-  listScope: 'project',   // 'project' | 'all'
+  listScope: 'project',
   prFilter: 'open',
   issueFilter: 'all',
-  panelOpen: true,        // Mode 1 docked Kora side panel
-  panelTab: 'chat',       // 'chat' | 'tasks'
-  floatOpen: false,       // Mode 2 floating Kora mini-chat popup
-  drawer: null,           // null | { kind:'task', taskId } | 'activity' | 'kora'
+  koraSheetOpen: false,   // Spacious 488px full-height Kora chat & tasks sheet
+  koraTab: 'chat',        // 'chat' | 'tasks'
+  modelPopFor: null,      // chatId whose inline model+effort popover is open
+  reposDir: 'C:\\code',
+  launchAccount: 'c2',
+  launchModel: 'Opus 5.6',
+  launchEffort: 'medium',
+  launchQuery: '',
+  drawer: null,           // null | { kind:'task', taskId } | 'activity'
   limitsOpen: false,
   awake: true,
   maximized: false,
   empty: false,
   changeFormFor: null,
-  koraVoice: null,        // Persistent two-way live voice with Kora: { phase, muted, step, lastLine, timer }
-  chatVoice: null,        // Per-project chat voice
+  koraVoice: null,
+  chatVoice: null,
   toast: null,
-  toastTimer: null,
-  savedSample: null,
-  cmdQuery: ''
+  toastTimer: null
 }
 
 const esc = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
@@ -1005,9 +1028,10 @@ const ICONS = {
   tasks:'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
   clock:'M12 6v6l4 2M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z',
   chevR:'M9 6l6 6-6 6',
+  chevD:'M6 9l6 6 6-6',
   check:'M5 12.5l4.2 4.2L19 7',
   terminal:'M4 17l6-5-6-5M12 19h8',
-  panel:'M4 4h16v16H4zM15 4v16',
+  folder:'M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z',
   search:'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zm10 2-4.35-4.35',
   code:'M16 18l6-6-6-6M8 6l-6 6 6 6',
   ext:'M15 3h6v6M10 14L21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6',
@@ -1107,8 +1131,8 @@ function companion(cOrShape, size=26, opts={}){
   }
 
   const svg = `<svg width="${size}" height="${size}" viewBox="0 0 36 36" fill="none" aria-hidden="true">${forms[shape] || forms.dome}</svg>`
-  if(!opts.ring && !opts.dot) return svg
-  return `<span class="avatar-wrap" style="width:${size}px;height:${size}px">${opts.ring?'<span class="avatar-ring"></span>':''}${svg}${opts.dot?`<span class="avatar-dot ${opts.dot==='warn'?'warn':''}"></span>`:''}</span>`
+  if(!opts.ring) return svg
+  return `<span class="avatar-wrap" style="width:${size}px;height:${size}px"><span class="avatar-ring"></span>${svg}</span>`
 }
 
 function previewArt(kind, compact=false){
@@ -1210,8 +1234,35 @@ function chatIsBusy(c){
   return openTasksFor(c.project).some(t=>t.status==='running' || t.status==='automerging')
 }
 
-function renderEffortPill(c){
-  return `<button type="button" class="effort-pill ${c.effort}" data-action="cycle-effort:${c.id}" title="Click to change reasoning effort">effort ${esc(c.effort)}</button>`
+/* Uniform quiet [Provider icon] Model Effort trigger + inline switcher popover */
+function renderModelControl(c){
+  const acc = getAccount(c.account)
+  const open = state.modelPopFor === c.id
+  return `<div class="model-trigger-wrap">
+    <button type="button" class="model-trigger ${open?'open':''}" data-action="toggle-model-pop:${c.id}" aria-expanded="${open}" title="Change model or effort">
+      ${providerMark(acc.provider, 12)}
+      <span>${esc(c.model)}</span>
+      <span class="eff-text">${esc(c.effort)}</span>
+      <span class="muted">${ico('chevD',11)}</span>
+    </button>
+    ${open ? `<div class="model-pop" role="dialog" aria-label="Model and effort for ${esc(c.name)}">
+      <div class="model-pop-head">Model</div>
+      <div class="col" style="gap:2px">
+        ${ACCOUNTS.flatMap(a => a.models.map(m => {
+          const isCur = c.account === a.id && c.model === m
+          return `<button type="button" class="model-opt ${isCur?'on':''}" data-action="set-model:${c.id}:${a.id}:${m}">
+            ${providerMark(a.provider, 13)}
+            <span class="grow">${esc(m)}</span>
+            <span class="mono muted" style="font-size:10.5px">${esc(a.name)}</span>
+          </button>`
+        })).join('')}
+      </div>
+      <div class="model-pop-head" style="margin-top:2px">Effort</div>
+      <div class="effort-seg">
+        ${EFFORTS.map(ef=>`<button type="button" class="${c.effort===ef?'on':''}" data-action="set-effort:${c.id}:${ef}">${ef}</button>`).join('')}
+      </div>
+    </div>` : ''}
+  </div>`
 }
 
 function renderLimitsBand(){
@@ -1256,7 +1307,6 @@ function renderLimitsBand(){
 
 /* ---------- LEFT DOCK RAIL + FOCUSED SINGLE-PROJECT COLUMN ---------- */
 function renderDockAndColumn(){
-  const kora = getChat('kora')
   const proj = getProject(state.projectId)
   const owner = getChat(proj.chatId)
   const projTasks = openTasksFor(proj.id)
@@ -1264,35 +1314,23 @@ function renderDockAndColumn(){
   const projIssues = openIssuesFor(proj.id)
   const wait = waitingTasksFor(proj.id)
   const hasQ = wait.some(t=>t.status==='question')
-  const onKoraMain = state.chatId === 'kora'
-  const kTasks = koraTasks()
-  const kWait = kTasks.some(isWaiting)
   const warm = chats.filter(c=>!c.project && !c.companion)
-  const koraLive = Boolean(state.koraVoice)
 
   return `
-    <nav class="dock-rail" aria-label="Workstation dock">
-      ${state.mode === 'pinned' ? `
-        <button type="button" class="dock-tile pinned-tile ${onKoraMain?'active':''} ${koraLive?'live':''}" data-action="open-kora-home" title="Kora (Pinned personal workspace)">
-          ${companion(kora, 26, { ring: chatIsBusy(kora) })}
-          ${kTasks.length ? `<span class="dock-badge ${kWait?'attn':''}">${kTasks.length}</span>` : ''}
-        </button>
-        <div class="dock-sep"></div>
-      ` : ''}
-
+    <nav class="dock-rail" aria-label="Workstation repositories">
       <span class="dock-label">Repos</span>
       ${activeProjects().map(p=>{
         const c = getChat(p.chatId)
         const n = openTasksFor(p.id).length
         const w = waitingTasksFor(p.id)
-        const active = !onKoraMain && state.projectId === p.id
+        const active = state.projectId === p.id
         return `<button type="button" class="dock-tile ${active?'active':''}" data-action="select-project:${p.id}" title="${esc(p.id)} (${esc(c.name)})">
           ${companion(c, 26, { ring: chatIsBusy(c) })}
           ${n ? `<span class="dock-badge ${w.some(t=>t.status==='question')?'warn':w.length?'attn':''}">${n}</span>` : ''}
         </button>`
       }).join('')}
 
-      <button type="button" class="dock-tile" data-action="open-cmd" title="Search & switch repository (Ctrl+K)" aria-label="Search repositories">
+      <button type="button" class="dock-tile" data-action="open-launcher" title="Open repo from ${esc(state.reposDir)} or start new chat (Ctrl+K)" aria-label="Open repository or new chat">
         ${ico('plus',16)}
       </button>
 
@@ -1304,65 +1342,43 @@ function renderDockAndColumn(){
 
     <aside class="sidebar">
       <div class="side-scroll">
-        ${onKoraMain ? `
-          <div class="side-section">
-            <div class="side-head"><span>Pinned workspace</span></div>
-            <button type="button" class="nav-item ${state.section==='chat'?'active':''}" data-action="kora-sec:chat">
-              ${companion(kora, 18)}<span class="truncate">Kora</span>
-              <span class="nav-meta"><span class="chip lean">Main</span></span>
-            </button>
-            <button type="button" class="nav-item ${state.section==='tasks'?'active':''}" data-action="kora-sec:tasks">
-              ${ico('tasks',14)}<span>Delegated tasks</span>
-              <span class="nav-meta"><span class="pill-count ${kWait?'attn':''}">${kTasks.length}</span></span>
-            </button>
+        <div class="side-section">
+          <div class="side-head">
+            <span>${esc(proj.id)}</span>
+            <span class="mono" style="font-size:10px;color:var(--ink-4)">${esc(proj.branch)}</span>
           </div>
-          <div class="side-section">
-            <div class="side-head"><span>Non-repo agents</span></div>
-            ${kTasks.map(t=>`
-              <button type="button" class="inline-task-btn" data-action="inspect:${t.id}">
-                ${prIcon(t,13)}<span class="truncate grow">${esc(t.title)}</span>
-              </button>
-            `).join('') || '<div class="muted" style="padding:4px 8px;font-size:12px">No delegated tasks</div>'}
-          </div>
-        ` : `
-          <div class="side-section">
-            <div class="side-head">
-              <span>${esc(proj.id)}</span>
-              <span class="mono" style="font-size:10px;color:var(--ink-4)">${esc(proj.branch)}</span>
-            </div>
-            <button type="button" class="nav-item ${state.chatId===owner.id && state.section==='chat'?'active':''}" data-action="project-sec:chat">
-              ${companion(owner, 18)}<span class="truncate">${esc(owner.name)}</span>
-              <span class="nav-meta"><span class="chip lean">Main</span></span>
-            </button>
-            <button type="button" class="nav-item ${state.section==='pulls'?'active':''}" data-action="project-sec:pulls">
-              ${ico('pr',14)}<span>Pull requests</span>
-              <span class="nav-meta"><span class="pill-count ${wait.length?(hasQ?'warn':'attn'):''}">${projPRs.length}</span></span>
-            </button>
-            <button type="button" class="nav-item ${state.section==='issues'?'active':''}" data-action="project-sec:issues">
-              ${ico('issue',14)}<span>Issues</span>
-              <span class="nav-meta"><span class="pill-count">${projIssues.length}</span></span>
-            </button>
-          </div>
+          <button type="button" class="nav-item ${state.chatId===owner.id && state.section==='chat'?'active':''}" data-action="project-sec:chat">
+            ${companion(owner, 18)}<span class="truncate">${esc(owner.name)}</span>
+            <span class="nav-meta">${providerMark(getAccount(owner.account).provider, 11)}</span>
+          </button>
+          <button type="button" class="nav-item ${state.section==='pulls'?'active':''}" data-action="project-sec:pulls">
+            ${ico('pr',14)}<span>Pull requests</span>
+            <span class="nav-meta"><span class="pill-count ${wait.length?(hasQ?'warn':'attn'):''}">${projPRs.length}</span></span>
+          </button>
+          <button type="button" class="nav-item ${state.section==='issues'?'active':''}" data-action="project-sec:issues">
+            ${ico('issue',14)}<span>Issues</span>
+            <span class="nav-meta"><span class="pill-count">${projIssues.length}</span></span>
+          </button>
+        </div>
 
-          <div class="side-section">
-            <div class="side-head">
-              <span>Lean tasks</span>
-              <button type="button" class="side-head-btn" data-action="project-sec:tasks">All (${projTasks.length})</button>
-            </div>
-            ${projTasks.map(t=>`
-              <button type="button" class="inline-task-btn" data-action="inspect:${t.id}">
-                ${prIcon(t,13)}
-                <span class="truncate grow">${esc(t.title)}</span>
-                ${t.pr?`<span class="pr-num">#${t.pr}</span>`:''}
-              </button>
-            `).join('') || '<div class="muted" style="padding:4px 8px;font-size:12px">No lean tasks running</div>'}
+        <div class="side-section">
+          <div class="side-head">
+            <span>Lean tasks</span>
+            <button type="button" class="side-head-btn" data-action="project-sec:tasks">All (${projTasks.length})</button>
           </div>
-        `}
+          ${projTasks.map(t=>`
+            <button type="button" class="inline-task-btn" data-action="inspect:${t.id}">
+              ${prIcon(t,13)}
+              <span class="truncate grow">${esc(t.title)}</span>
+              ${t.pr?`<span class="pr-num">#${t.pr}</span>`:''}
+            </button>
+          `).join('') || '<div class="muted" style="padding:4px 8px;font-size:12px">No lean tasks running</div>'}
+        </div>
 
         ${warm.length ? `<div class="side-section">
           <div class="side-head">
             <span>From last time</span>
-            <button type="button" class="side-head-btn" data-action="new-chat">+ New</button>
+            <button type="button" class="side-head-btn" data-action="open-launcher">+ New</button>
           </div>
           ${warm.map(c=>`
             <div class="chat-row ${state.chatId===c.id && state.section==='chat'?'selected':''}">
@@ -1370,7 +1386,7 @@ function renderDockAndColumn(){
                 ${companion(c, 22)}
                 <span class="chat-copy">
                   <span class="chat-name truncate">${esc(c.name)}</span>
-                  <span class="chat-sub truncate">${esc(c.identity)}</span>
+                  <span class="chat-sub truncate row" style="gap:4px">${providerMark(getAccount(c.account).provider, 10)}<span class="truncate">${esc(c.identity)}</span></span>
                 </span>
               </button>
               <span class="chat-time">${esc(c.when)}</span>
@@ -1384,24 +1400,139 @@ function renderDockAndColumn(){
   `
 }
 
-/* ---------- KORA CONVERSATION CONTENT (Shared by Side Panel, Floating Card, Drawer & Pinned Home) ---------- */
-function renderKoraThread(compact=false){
+/* ---------- VOICE BAR VARIANTS (All open the spacious 488px Kora Sheet!) ---------- */
+function renderBottomVoiceBar(){
+  const kora = getChat('kora')
+  const acc = getAccount(kora.account)
+  const kTasks = koraTasks()
+  const v = state.koraVoice
+
+  return `<div class="bottom-voice-bar ${v?'live':''}">
+    ${companion(kora, 24, { ring: Boolean(v) || chatIsBusy(kora) })}
+    <div class="row" style="gap:8px;flex:none">
+      <b style="font-size:13px">Kora</b>
+      <span class="row mono muted" style="font-size:11px;gap:5px">${providerMark(acc.provider,11)}<span>${esc(kora.model)}</span><span>${esc(kora.effort)}</span></span>
+    </div>
+
+    ${v ? `
+      <div class="wave ${v.muted?'muted':''}"><i></i><i></i><i></i><i></i><i></i></div>
+      <span class="muted" style="font-size:12px;white-space:nowrap">${v.muted?'Muted':esc(v.phase)}</span>
+      <span class="truncate grow secondary" style="font-size:12.5px">“${esc(v.lastLine)}”</span>
+      <button type="button" class="btn-xs btn-secondary" data-action="delegate-quick">${ico('split',12)}Delegate</button>
+      <button type="button" class="btn-xs btn-secondary" data-action="kora-voice-mute">${v.muted?'Unmute':'Mute'}</button>
+      <button type="button" class="btn-xs btn-danger" data-action="kora-voice-end">End</button>
+    ` : `
+      <form id="vb-quick-form" class="vb-quick-form">
+        <input name="prompt" placeholder="Ask Kora or delegate a standalone task…" aria-label="Quick ask Kora">
+        <button type="submit" class="icon-btn" style="width:22px;height:22px" aria-label="Send to Kora">${ico('send',13)}</button>
+      </form>
+      <span class="spacer"></span>
+      <button type="button" class="btn-sm btn-voice" data-action="kora-voice-start">${ico('voice',14)}Talk</button>
+    `}
+
+    <button type="button" class="btn-sm btn-secondary" data-action="open-kora-sheet">
+      ${ico('chat',13)}Chat
+      ${kTasks.length ? `<span class="pill-count ${kTasks.some(isWaiting)?'attn':''}" style="padding:2px 5px;font-size:10px">${kTasks.length}</span>` : ''}
+    </button>
+  </div>`
+}
+
+function renderRightVoiceRail(){
+  const kora = getChat('kora')
+  const acc = getAccount(kora.account)
+  const kTasks = koraTasks()
+  const v = state.koraVoice
+
+  return `<aside class="right-rail ${v?'live':''}" aria-label="Kora voice rail">
+    <div class="rr-id" title="Kora (${esc(acc.name)} ${esc(kora.model)} ${esc(kora.effort)})">
+      ${companion(kora, 32, { ring: Boolean(v) || chatIsBusy(kora) })}
+      <span class="rr-name">Kora</span>
+      <span class="rr-model">${providerMark(acc.provider, 10)}<span>${esc(kora.model.split(' ')[0])}</span></span>
+      <span class="rr-eff">${esc(kora.effort)}</span>
+    </div>
+
+    <span class="rr-sep"></span>
+
+    ${v ? `
+      <div class="rr-live-pill" title="${esc(v.lastLine)}">
+        <div class="wave ${v.muted?'muted':''}"><i></i><i></i><i></i><i></i><i></i></div>
+        <span>${v.muted?'Muted':'Live'}</span>
+      </div>
+      <button type="button" class="rr-btn quiet" data-action="kora-voice-mute" title="${v.muted?'Unmute':'Mute'}">
+        ${ico(v.muted?'mic':'micOff',15)}<span>${v.muted?'Unmute':'Mute'}</span>
+      </button>
+      <button type="button" class="rr-btn danger" data-action="kora-voice-end" title="End live call">
+        <span>End</span>
+      </button>
+    ` : `
+      <button type="button" class="rr-btn voice" data-action="kora-voice-start" title="Start live voice conversation (${esc(acc.voice)})">
+        ${ico('voice',16)}<span>Talk</span>
+      </button>
+    `}
+
+    <button type="button" class="rr-btn chat" data-action="open-kora-sheet" title="Open spacious Kora chat & delegated tasks">
+      ${ico('chat',15)}<span>Chat</span>
+      ${kTasks.length ? `<span class="dock-badge ${kTasks.some(isWaiting)?'attn':''}">${kTasks.length}</span>` : ''}
+    </button>
+
+    <button type="button" class="rr-btn quiet" data-action="delegate-quick" title="Delegate a standalone non-repo lean task">
+      ${ico('split',14)}<span>Task</span>
+    </button>
+
+    <span class="spacer"></span>
+
+    <button type="button" class="rr-btn quiet" data-action="open-identity:kora" title="Kora identity, model & effort">
+      ${ico('compass',14)}<span>Scope</span>
+    </button>
+  </aside>`
+}
+
+function renderFloatingPill(positionClass){
+  const kora = getChat('kora')
+  const acc = getAccount(kora.account)
+  const kTasks = koraTasks()
+  const v = state.koraVoice
+
+  return `<div class="${positionClass} ${v?'live':''}">
+    ${companion(kora, 28, { ring: Boolean(v) || chatIsBusy(kora) })}
+    ${v ? `
+      <div class="wave ${v.muted?'muted':''}"><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="col" style="max-width:230px">
+        <span style="font-size:12.5px;font-weight:600">${v.muted?'Muted':esc(v.phase)}</span>
+        <span class="muted truncate" style="font-size:11.5px">${esc(v.lastLine)}</span>
+      </div>
+      <button type="button" class="icon-btn" style="width:26px;height:26px" data-action="kora-voice-mute" aria-label="Mute">${ico(v.muted?'mic':'micOff',14)}</button>
+      <button type="button" class="btn-xs btn-danger" data-action="kora-voice-end">End</button>
+    ` : `
+      <div class="col" style="padding-right:4px">
+        <span style="font-size:13px;font-weight:600">Kora</span>
+        <span class="row mono muted" style="font-size:10.5px;gap:5px">${providerMark(acc.provider,10)}<span>${esc(kora.model)}</span><span>${esc(kora.effort)}</span></span>
+      </div>
+      <button type="button" class="btn-sm btn-voice" data-action="kora-voice-start">${ico('voice',14)}Talk</button>
+      <button type="button" class="btn-sm btn-secondary" data-action="open-kora-sheet">
+        ${ico('chat',13)}Chat
+        ${kTasks.length ? `<span class="pill-count ${kTasks.some(isWaiting)?'attn':''}" style="padding:2px 5px;font-size:10px">${kTasks.length}</span>` : ''}
+      </button>
+    `}
+  </div>`
+}
+
+/* ---------- SPACIOUS 488px FULL-HEIGHT KORA SHEET ---------- */
+function renderKoraThread(){
   const kora = getChat('kora')
   const k1 = getTask('k1')
   const k2 = getTask('k2')
 
   const extraMsgs = kora.messages.map(m => m.user
-    ? `<div class="msg-user" style="${compact?'margin-bottom:12px':''}"><div class="msg-user-bubble" style="${compact?'font-size:13px;padding:8px 11px':''}">${esc(m.text)}</div></div>`
-    : `<div class="msg-bot" style="${compact?'margin-bottom:14px;gap:8px':''}">${companion(kora, compact?22:26)}<div class="msg-bot-body" style="${compact?'font-size:13px':''}"><div class="msg-bot-head"><span class="msg-bot-name" style="color:${kora.color}">Kora</span><span class="msg-bot-time">Now</span></div><p>${esc(m.text)}</p></div></div>`
+    ? `<div class="msg-user"><div class="msg-user-bubble">${esc(m.text)}</div></div>`
+    : `<div class="msg-bot">${companion(kora,26)}<div class="msg-bot-body"><div class="msg-bot-head"><span class="msg-bot-name" style="color:${kora.color}">Kora</span><span class="msg-bot-time">Now</span></div><p>${esc(m.text)}</p></div></div>`
   ).join('')
 
   return `
-    <div class="msg-user" style="${compact?'margin-bottom:12px':''}">
-      <div class="msg-user-bubble" style="${compact?'font-size:13px;padding:8px 11px':''}">Compare yesterday's cold-start logs from PC and MacBook without pulling raw traces into this chat.</div>
-    </div>
-    <div class="msg-bot" style="${compact?'margin-bottom:14px;gap:8px':''}">
-      ${companion(kora, compact?22:26)}
-      <div class="msg-bot-body" style="${compact?'font-size:13px':''}">
+    <div class="msg-user"><div class="msg-user-bubble">Compare yesterday's cold-start logs from PC and MacBook without pulling raw traces into this chat.</div></div>
+    <div class="msg-bot">
+      ${companion(kora, 26)}
+      <div class="msg-bot-body">
         <div class="msg-bot-head">
           <span class="msg-bot-name" style="color:${kora.color}">Kora</span>
           <span class="chip lean">Delegates execution</span>
@@ -1409,10 +1540,7 @@ function renderKoraThread(compact=false){
         </div>
         <p>Handed it off to a dedicated lean agent so this thread stays clean at <strong>12k tokens</strong>. The report is ready.</p>
         ${k1 ? `<div class="delegate-card">
-          <div class="delegate-top">
-            ${statusBadge(k1)}
-            <span class="chip lean">${esc(k1.runner)}</span>
-          </div>
+          <div class="delegate-top">${statusBadge(k1)}<span class="chip lean">${esc(k1.runner)}</span></div>
           <div class="delegate-title">${esc(k1.title)}</div>
           <div class="delegate-sub">Windows cold start dropped 1.9s to 1.1s, MacBook stayed 0.7s.</div>
           <div class="row" style="margin-top:2px">
@@ -1422,8 +1550,8 @@ function renderKoraThread(compact=false){
         </div>`:''}
         ${k2 && k2.status==='running' ? `<div class="delegate-card" style="background:rgba(255,255,255,.02)">
           <div class="delegate-top">${statusBadge(k2)}<span class="mono muted" style="font-size:10.5px">${esc(k2.updated)}</span></div>
-          <div class="delegate-title" style="font-size:12.5px">${esc(k2.title)}</div>
-          <div class="muted" style="font-size:11.5px">${esc(k2.checksText)}</div>
+          <div class="delegate-title" style="font-size:13px">${esc(k2.title)}</div>
+          <div class="muted" style="font-size:12px">${esc(k2.checksText)}</div>
         </div>`:''}
       </div>
     </div>
@@ -1431,172 +1559,89 @@ function renderKoraThread(compact=false){
   `
 }
 
-function renderKoraTasksList(){
-  const list = koraTasks()
-  return `
-    <div class="row" style="justify-content:space-between;margin-bottom:10px">
-      <span class="muted" style="font-size:12px">Non-repo tasks delegated by Kora</span>
-      <button type="button" class="btn-xs btn-secondary" data-action="delegate-quick">${ico('plus',12)}Delegate</button>
-    </div>
-    ${list.map(t=>`
-      <div class="delegate-card">
-        <div class="delegate-top">${statusBadge(t)}<span class="chip lean">${esc(t.runner)}</span></div>
-        <div class="delegate-title">${esc(t.title)}</div>
-        <div class="delegate-sub">${esc(t.summary)}</div>
-        <div class="row" style="margin-top:2px">
-          <button type="button" class="btn-xs btn-secondary" data-action="inspect:${t.id}">Open report</button>
-        </div>
-      </div>
-    `).join('') || '<p class="muted" style="font-size:12.5px">No standalone tasks open.</p>'}
-  `
-}
-
-function renderKoraVoiceBox(){
-  const kora = getChat('kora')
-  const acc = getAccount(kora.account)
-  const v = state.koraVoice
-  return `<div class="cp-voice-live">
-    <div class="row">
-      <div class="wave ${v.muted?'muted':''}"><i></i><i></i><i></i><i></i><i></i></div>
-      <div class="col grow">
-        <b style="font-size:13px">${v.muted?'Muted':esc(v.phase)}</b>
-        <span class="mono muted" style="font-size:10.5px">${esc(acc.name)} ${esc(acc.voice)} (live conversation)</span>
-      </div>
-    </div>
-    <div style="font-size:12.5px;color:var(--ink-2);line-height:1.45;padding:7px 9px;border-radius:7px;background:rgba(13,14,16,.65);border:1px solid var(--line)">
-      “${esc(v.lastLine)}”
-    </div>
-    <div class="row" style="gap:6px">
-      <button type="button" class="btn-xs btn-secondary" data-action="kora-voice-mute">${ico(v.muted?'mic':'micOff',13)}${v.muted?'Unmute':'Mute'}</button>
-      <button type="button" class="btn-xs btn-secondary" data-action="delegate-quick">${ico('split',12)}Delegate task</button>
-      <span class="spacer"></span>
-      <button type="button" class="btn-xs btn-danger" data-action="kora-voice-end">End</button>
-    </div>
-  </div>`
-}
-
-/* ---------- MODE 1 COMPANION SIDE PANEL ---------- */
-function renderCompanionSidePanel(){
+function renderKoraSheet(){
+  if(!state.koraSheetOpen) return ''
   const kora = getChat('kora')
   const acc = getAccount(kora.account)
   const kTasks = koraTasks()
+  const v = state.koraVoice
   const ctxPct = Math.min(100, Math.round((kora.tokens / kora.maxTokens) * 100))
 
-  return `<aside class="companion-panel" aria-label="Kora companion panel">
-    <div class="companion-aura"></div>
-    <div class="cp-head">
-      <div class="row">
-        ${companion(kora, 26, { ring: Boolean(state.koraVoice) || chatIsBusy(kora) })}
+  return `<div class="kora-sheet-scrim" data-action="close-kora-scrim">
+    <aside class="kora-sheet" role="dialog" aria-label="Kora">
+      <div class="kora-sheet-aura"></div>
+      <div class="ks-head">
+        ${companion(kora, 30, { ring: Boolean(v) || chatIsBusy(kora) })}
         <div class="col grow">
-          <div class="row" style="gap:6px">
-            <b style="font-size:14px">Kora</b>
-            <span class="muted truncate" style="font-size:11.5px">${esc(kora.identity)}</span>
+          <div class="row" style="gap:8px">
+            <b style="font-size:15px">Kora</b>
+            <span class="muted truncate" style="font-size:12.5px">${esc(kora.identity)}</span>
           </div>
-          <div class="row mono muted" style="font-size:10.5px;gap:6px;margin-top:2px;flex-wrap:nowrap">
-            <span style="white-space:nowrap">${esc(kora.model)}</span>
-            ${renderEffortPill(kora)}
+          <div class="chat-header-meta">
+            ${renderModelControl(kora)}
+            <button type="button" class="scope-link" data-action="open-identity:kora">${ico('compass',11)}Identity</button>
           </div>
         </div>
-        <button type="button" class="btn-sm btn-voice ${state.koraVoice?'live':''}" data-action="${state.koraVoice?'kora-voice-end':'kora-voice-start'}">
-          ${ico('voice',14)}${state.koraVoice?'Live':'Talk'}
-        </button>
-        <button type="button" class="icon-btn" style="width:26px;height:26px" data-action="toggle-panel" title="Collapse companion panel" aria-label="Collapse panel">${ico('x',14)}</button>
+        <button type="button" class="btn-sm btn-voice ${v?'live':''}" data-action="${v?'kora-voice-end':'kora-voice-start'}">${ico('voice',14)}${v?'Live':'Talk'}</button>
+        <button type="button" class="icon-btn" data-action="close-kora-sheet" aria-label="Close Kora">${ico('x',16)}</button>
       </div>
-    </div>
 
-    <div class="cp-tabs">
-      <button type="button" class="cp-tab ${state.panelTab==='chat'?'on':''}" data-action="panel-tab:chat">Chat</button>
-      <button type="button" class="cp-tab ${state.panelTab==='tasks'?'on':''}" data-action="panel-tab:tasks">Tasks <span class="mono" style="font-size:10.5px;color:${kTasks.some(isWaiting)?'var(--accent)':'inherit'}">${kTasks.length}</span></button>
-      <button type="button" class="cp-tab" data-action="open-identity:kora">Identity</button>
-      <span class="spacer"></span>
-      <span class="mono muted" style="font-size:10.5px">${kora.tokens}k / ${kora.maxTokens}k</span>
-    </div>
-
-    ${state.koraVoice ? renderKoraVoiceBox() : ''}
-
-    <div class="cp-feed">
-      ${state.panelTab==='tasks' ? renderKoraTasksList() : renderKoraThread(true)}
-    </div>
-
-    <div class="cp-composer">
-      <div class="composer-box">
-        <textarea id="kora-panel-input" rows="2" aria-label="Message Kora" placeholder="Talk or delegate a task to Kora…">${esc(kora.draft)}</textarea>
-        <div class="composer-bar" style="margin-top:4px">
-          <span class="ctx-meter"><span class="ctx-bar"><i style="width:${ctxPct}%"></i></span><span>Clean context</span></span>
-          <span class="spacer"></span>
-          <button type="button" class="icon-btn" style="width:26px;height:26px" data-action="${state.koraVoice?'kora-voice-end':'kora-voice-start'}" title="Live voice (${esc(acc.voice)})" aria-label="Live voice with Kora">${ico('voice',15)}</button>
-          <button type="button" class="send-btn ${kora.draft.trim()?'ready':''}" style="width:26px;height:26px" data-action="send-kora" aria-label="Send to Kora">${ico('send',14)}</button>
-        </div>
-      </div>
-    </div>
-  </aside>`
-}
-
-/* ---------- MODE 2 FLOATING VOICE & COMPANION CAPSULE ---------- */
-function renderFloatingCompanion(){
-  const kora = getChat('kora')
-  const kTasks = koraTasks()
-  const v = state.koraVoice
-
-  return `<div class="float-dock">
-    ${state.floatOpen ? `<div class="float-pop" role="dialog" aria-label="Kora quick chat">
-      <div class="cp-head">
-        <div class="row">
-          ${companion(kora, 24)}
-          <div class="col grow">
-            <div class="row" style="gap:6px"><b style="font-size:13.5px">Kora</b><span class="muted" style="font-size:11.5px">${esc(kora.identity)}</span></div>
-            <div class="row mono muted" style="font-size:10.5px;gap:6px"><span>${esc(kora.model)}</span>${renderEffortPill(kora)}</div>
-          </div>
-          <button type="button" class="btn-xs btn-voice ${v?'live':''}" data-action="${v?'kora-voice-end':'kora-voice-start'}">${ico('voice',13)}${v?'End':'Talk'}</button>
-          <button type="button" class="icon-btn" style="width:24px;height:24px" data-action="toggle-float" aria-label="Close Kora popup">${ico('x',14)}</button>
-        </div>
-      </div>
-      <div class="cp-tabs">
-        <button type="button" class="cp-tab ${state.panelTab==='chat'?'on':''}" data-action="panel-tab:chat">Chat</button>
-        <button type="button" class="cp-tab ${state.panelTab==='tasks'?'on':''}" data-action="panel-tab:tasks">Tasks ${kTasks.length}</button>
+      <div class="ks-tabs">
+        <button type="button" class="ks-tab ${state.koraTab==='chat'?'on':''}" data-action="kora-tab:chat">Chat</button>
+        <button type="button" class="ks-tab ${state.koraTab==='tasks'?'on':''}" data-action="kora-tab:tasks">Delegated tasks <span class="mono" style="font-size:11px;color:${kTasks.some(isWaiting)?'var(--accent)':'inherit'}">${kTasks.length}</span></button>
         <span class="spacer"></span>
-        <button type="button" class="btn-xs btn-quiet" data-action="open-identity:kora">Identity</button>
+        <span class="mono muted" style="font-size:11px">${kora.tokens}k / ${kora.maxTokens}k</span>
       </div>
-      ${v ? renderKoraVoiceBox() : ''}
-      <div class="cp-feed">${state.panelTab==='tasks' ? renderKoraTasksList() : renderKoraThread(true)}</div>
-      <div class="cp-composer">
+
+      ${v ? `<div class="ks-voice-live">
+        <div class="row">
+          <div class="wave ${v.muted?'muted':''}"><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="col grow">
+            <b style="font-size:13px">${v.muted?'Muted':esc(v.phase)}</b>
+            <span class="mono muted" style="font-size:11px">${esc(acc.name)} ${esc(acc.voice)} (live conversation)</span>
+          </div>
+          <button type="button" class="btn-xs btn-secondary" data-action="kora-voice-mute">${v.muted?'Unmute':'Mute'}</button>
+          <button type="button" class="btn-xs btn-danger" data-action="kora-voice-end">End</button>
+        </div>
+        <div style="font-size:13px;color:var(--ink-2);line-height:1.45;padding:7px 10px;border-radius:7px;background:rgba(13,14,16,.65);border:1px solid var(--line)">
+          “${esc(v.lastLine)}”
+        </div>
+      </div>` : ''}
+
+      <div class="ks-feed">
+        ${state.koraTab==='tasks' ? `
+          <div class="row" style="justify-content:space-between;margin-bottom:12px">
+            <span class="muted" style="font-size:12.5px">Standalone non-repo agents delegated by Kora</span>
+            <button type="button" class="btn-xs btn-secondary" data-action="delegate-quick">${ico('plus',12)}Delegate</button>
+          </div>
+          ${kTasks.map(t=>`
+            <div class="delegate-card">
+              <div class="delegate-top">${statusBadge(t)}<span class="chip lean">${esc(t.runner)}</span></div>
+              <div class="delegate-title">${esc(t.title)}</div>
+              <div class="delegate-sub">${esc(t.summary)}</div>
+              <div class="row" style="margin-top:3px"><button type="button" class="btn-xs btn-secondary" data-action="inspect:${t.id}">Open report</button></div>
+            </div>
+          `).join('') || '<p class="muted">No delegated tasks open.</p>'}
+        ` : renderKoraThread()}
+      </div>
+
+      <div class="ks-composer">
         <div class="composer-box">
-          <textarea id="kora-panel-input" rows="1" aria-label="Message Kora" placeholder="Ask Kora or delegate a task…">${esc(kora.draft)}</textarea>
-          <div class="composer-bar" style="margin-top:4px">
-            <span class="mono muted" style="font-size:10.5px">${kora.tokens}k / ${kora.maxTokens}k</span>
+          <textarea id="kora-sheet-input" rows="2" aria-label="Message Kora" placeholder="Talk to Kora or delegate a standalone task…">${esc(kora.draft)}</textarea>
+          <div class="composer-bar">
+            <span class="ctx-meter"><span class="ctx-bar"><i style="width:${ctxPct}%"></i></span><span>Clean context</span></span>
             <span class="spacer"></span>
-            <button type="button" class="send-btn ${kora.draft.trim()?'ready':''}" style="width:25px;height:25px" data-action="send-kora" aria-label="Send to Kora">${ico('send',13)}</button>
+            <button type="button" class="icon-btn" data-action="${v?'kora-voice-end':'kora-voice-start'}" title="Live voice (${esc(acc.voice)})" aria-label="Live voice">${ico('voice',16)}</button>
+            <button type="button" class="send-btn ${kora.draft.trim()?'ready':''}" data-action="send-kora" aria-label="Send to Kora">${ico('send',15)}</button>
           </div>
         </div>
       </div>
-    </div>` : ''}
-
-    <div class="float-capsule ${v?'live':''}">
-      ${companion(kora, 26, { ring: Boolean(v) })}
-      ${v ? `
-        <div class="wave ${v.muted?'muted':''}"><i></i><i></i><i></i><i></i><i></i></div>
-        <div class="col" style="max-width:210px">
-          <span style="font-size:12px;font-weight:600">${v.muted?'Muted':esc(v.phase)}</span>
-          <span class="muted truncate" style="font-size:11px">${esc(v.lastLine)}</span>
-        </div>
-        <button type="button" class="icon-btn" style="width:26px;height:26px" data-action="kora-voice-mute" aria-label="Mute">${ico(v.muted?'mic':'micOff',14)}</button>
-        <button type="button" class="btn-xs btn-danger" data-action="kora-voice-end">End</button>
-      ` : `
-        <div class="col" style="padding-right:4px">
-          <span style="font-size:12.5px;font-weight:600">Kora</span>
-          <span class="mono muted" style="font-size:10px">${esc(kora.model)} ${esc(kora.effort)}</span>
-        </div>
-        <button type="button" class="btn-sm btn-voice" data-action="kora-voice-start">${ico('voice',14)}Talk</button>
-        <button type="button" class="btn-sm btn-secondary" data-action="toggle-float">${ico('chat',13)}Chat</button>
-      `}
-    </div>
+    </aside>
   </div>`
 }
 
 /* ---------- PROJECT CONVERSATION HISTORY ---------- */
 function renderHistory(c){
-  if(c.companion) return renderKoraThread(false)
-
   if(c.history==='kestrel'){
     const buildPlans = [
       { id:'quick-none', label:'Quick, no PR' },
@@ -1679,9 +1724,7 @@ function renderHistory(c){
       <div class="msg-bot-body">
         <div class="msg-bot-head"><span class="msg-bot-name" style="color:${c.color}">Taro</span><span class="msg-bot-time">07:12</span></div>
         <p>PR <strong>#217</strong> is open and all 6 checks passed. Backoff scales <code>1s → 4s → 16s → 64s</code> with jitter, then writes to <code>webhook_dlq</code>.</p>
-        <div class="row wrap" style="margin-top:10px">
-          <button type="button" class="btn-sm btn-primary" data-action="inspect:t3">Inspect PR #217</button>
-        </div>
+        <div class="row wrap" style="margin-top:10px"><button type="button" class="btn-sm btn-primary" data-action="inspect:t3">Inspect PR #217</button></div>
       </div>
     </div>`
   }
@@ -1711,7 +1754,6 @@ function renderHistory(c){
   return ''
 }
 
-/* ---------- TASK ACTIONS ---------- */
 function renderTaskActions(t, emphasizePrimary=false){
   const owner = getChat(t.chatId)
   if(t.status==='review'){
@@ -1734,27 +1776,22 @@ function renderTaskActions(t, emphasizePrimary=false){
 function renderStageHeader(){
   const c = getChat(state.chatId)
   const proj = c.project ? getProject(c.project) : getProject(state.projectId)
-  const acc = getAccount(c.account)
 
   if(state.section !== 'chat'){
-    const isKoraTasks = state.chatId === 'kora' && state.section === 'tasks'
-    const secTitles = { tasks: isKoraTasks ? 'Delegated tasks' : 'Tasks', pulls:'Pull requests', issues:'Issues' }
-    const owner = isKoraTasks ? getChat('kora') : getChat(proj.chatId)
+    const secTitles = { tasks:'Tasks', pulls:'Pull requests', issues:'Issues' }
+    const owner = getChat(proj.chatId)
     return `<div class="chat-header">
       ${companion(owner, 26)}
       <div class="col grow">
         <div class="chat-header-title">
-          <h2 class="truncate">${esc(isKoraTasks ? 'Kora' : proj.id)}</h2>
+          <h2 class="truncate">${esc(proj.id)}</h2>
           <span class="role truncate">${secTitles[state.section]}</span>
         </div>
-        <div class="chat-header-meta">
-          <span>${esc(isKoraTasks ? 'Standalone non-repo lean agents' : proj.repo)}</span>
-        </div>
+        <div class="chat-header-meta mono muted" style="font-size:11.5px">${esc(proj.repo)}</div>
       </div>
       ${state.section==='pulls' || state.section==='issues' ? renderScopePills(proj.id) : ''}
       ${state.section==='issues' ? `<button type="button" class="btn-sm btn-primary" data-action="new-issue">${ico('plus',13)}New issue</button>` : ''}
-      ${isKoraTasks ? `<button type="button" class="btn-sm btn-primary" data-action="delegate-quick">${ico('plus',13)}Delegate task</button>` : ''}
-      <button type="button" class="btn-sm btn-secondary" data-action="${isKoraTasks?'kora-sec:chat':'project-sec:chat'}">Chat with ${esc(owner.name)}</button>
+      <button type="button" class="btn-sm btn-secondary" data-action="project-sec:chat">Chat with ${esc(owner.name)}</button>
     </div>`
   }
 
@@ -1766,16 +1803,12 @@ function renderStageHeader(){
         <span class="role truncate">${c.project ? `${esc(c.name)} (${esc(c.identity)})` : esc(c.identity)}</span>
       </div>
       <div class="chat-header-meta">
-        <span>${esc(acc.name)}</span>
-        <span>${esc(c.model)}</span>
-        ${renderEffortPill(c)}
-        <button type="button" class="scope-chip" data-action="open-identity:${c.id}" title="View and edit identity and working scope">${ico('compass',11)}Identity<span class="scope-long"> & scope</span></button>
+        ${renderModelControl(c)}
+        <button type="button" class="scope-link" data-action="open-identity:${c.id}" title="View and edit identity, working scope, shape and color">${ico('compass',12)}Identity & scope</button>
       </div>
     </div>
 
-    ${c.companion ? `<button type="button" class="btn-sm btn-voice ${state.koraVoice?'live':''}" data-action="${state.koraVoice?'kora-voice-end':'kora-voice-start'}">${ico('voice',14)}${state.koraVoice?'Live call':'Talk'}</button>`:''}
     <button type="button" class="btn-sm btn-quiet" data-action="terminal-handoff" title="Open this session in Terminal view">${ico('terminal',14)}Terminal</button>
-    ${state.mode==='panel' ? `<button type="button" class="icon-btn ${state.panelOpen?'on':''}" data-action="toggle-panel" title="Toggle Kora side panel" aria-label="Toggle Kora side panel">${ico('panel',15)}</button>`:''}
   </div>`
 }
 
@@ -1789,18 +1822,17 @@ function renderScopePills(projId){
 
 /* ---------- MAIN STAGE PAGES ---------- */
 function renderTasksPage(){
-  const isKora = state.chatId === 'kora'
   const proj = getProject(state.projectId)
-  const open = isKora ? koraTasks() : openTasksFor(proj.id)
+  const open = openTasksFor(proj.id)
   const wait = open.filter(isWaiting)
   const auto = open.filter(t=>!isWaiting(t))
-  const merged = isKora ? tasks.filter(t=>t.chatId==='kora' && t.status==='merged') : tasks.filter(t=>t.project===proj.id && t.status==='merged')
+  const merged = tasks.filter(t=>t.project===proj.id && t.status==='merged')
 
   return `<div class="canvas-page"><div class="canvas-inner">
     <div class="page-head">
       <div>
-        <h2>${isKora ? 'Kora delegated tasks' : `${esc(proj.id)} tasks`}</h2>
-        <div class="page-sub">${isKora ? 'Kora never executes heavy work in its own context — each job runs in a dedicated lean agent and reports here.' : `Background tasks run in lean terminals and file reports here without waking ${esc(getChat(proj.chatId).name)}.`}</div>
+        <h2>${esc(proj.id)} tasks</h2>
+        <div class="page-sub">Background tasks run in lean terminals and file reports here without waking ${esc(getChat(proj.chatId).name)}.</div>
       </div>
       <span class="chip lean">Lean terminals by default</span>
     </div>
@@ -1829,22 +1861,18 @@ function renderTasksPage(){
       </div>
     `).join('') : `<p class="muted" style="font-size:13px;padding:6px 0">Nothing waiting on you.</p>`}
 
-    <div class="sec-label"><span>Running (${auto.length})</span></div>
+    <div class="sec-label"><span>Autopilot running (${auto.length})</span></div>
     <div class="list-table">
       ${auto.length ? auto.map(t=>`
         <div class="pr-row">
           <div style="padding-top:2px">${prIcon(t,14)}</div>
           <div class="pr-main" data-action="inspect:${t.id}" role="button" tabindex="0">
             <div class="pr-title"><span class="truncate">${esc(t.title)}</span><span class="chip lean">${esc(t.runner)}</span></div>
-            <div class="pr-sub">
-              <span>${t.pr?'PR #'+t.pr:esc(t.branch)}</span>
-              <span>${esc(t.checksText)}</span>
-              <span>${esc(t.updated)}</span>
-            </div>
+            <div class="pr-sub"><span>${t.pr?'PR #'+t.pr:'No PR yet'}</span><span>${esc(t.checksText)}</span><span>${esc(t.updated)}</span></div>
           </div>
           ${statusBadge(t)}
         </div>
-      `).join('') : `<p class="muted" style="font-size:12.5px;padding:10px 4px">No tasks running.</p>`}
+      `).join('') : `<p class="muted" style="font-size:12.5px;padding:10px 4px">No autopilot tasks running.</p>`}
     </div>
 
     ${merged.length ? `<div class="sec-label"><span>Completed (${merged.length})</span></div>
@@ -1854,7 +1882,7 @@ function renderTasksPage(){
             <div style="padding-top:2px">${prIcon(t,14)}</div>
             <div class="pr-main" data-action="inspect:${t.id}" role="button" tabindex="0">
               <div class="pr-title"><span class="truncate">${esc(t.title)}</span></div>
-              <div class="pr-sub"><span>${t.pr?'PR #'+t.pr:'Completed'}</span><span>${esc(t.checksText)}</span><span>${esc(t.updated)}</span></div>
+              <div class="pr-sub"><span>PR #${t.pr}</span><span>${esc(t.checksText)}</span><span>${esc(t.updated)}</span></div>
             </div>
           </div>
         `).join('')}
@@ -1974,7 +2002,7 @@ function renderChatContent(){
   const wait = c.project ? waitingTasksFor(c.project)[0] : null
   const runningN = c.project ? openTasksFor(c.project).filter(t=>!isWaiting(t)).length : 0
 
-  const userMsgs = c.companion ? '' : c.messages.map(m => m.user
+  const userMsgs = c.messages.map(m => m.user
     ? `<div class="msg-user"><div class="msg-user-bubble">${m.ref?`<div class="msg-ref">${ico('pr',11)}${esc(m.ref)}</div>`:''}${esc(m.text)}</div></div>`
     : `<div class="msg-bot">${companion(c,28)}<div class="msg-bot-body"><div class="msg-bot-head"><span class="msg-bot-name" style="color:${c.color}">${esc(c.name)}</span><span class="msg-bot-time">Now</span></div><p>${esc(m.text)}</p></div></div>`
   ).join('')
@@ -2000,10 +2028,10 @@ function renderChatContent(){
       <div class="measure">
         ${renderHistory(c)}
         ${userMsgs}
-        ${!c.history && !c.companion && !c.messages.length ? `
+        ${!c.history && !c.messages.length ? `
           <div style="text-align:center;padding:56px 16px">
             <div style="display:inline-flex">${companion(c, 54)}</div>
-            <h2 style="font-size:18px;font-weight:600;margin:14px 0 6px">${esc(c.name)} is ready</h2>
+            <h2 style="font-size:18px;font-weight:600;margin:14px 0 6px">${esc(c.project || c.name)}</h2>
             <p class="muted" style="font-size:13.5px">${esc(c.scope)}</p>
           </div>
         `:''}
@@ -2068,11 +2096,12 @@ function renderStage(){
       : state.section==='pulls' ? renderPullsPage()
       : state.section==='issues' ? renderIssuesPage()
       : renderChatContent()}
-    ${state.mode==='float' ? renderFloatingCompanion() : ''}
+    ${state.mode==='bottom' ? renderBottomVoiceBar() : ''}
+    ${state.mode==='corner' ? renderFloatingPill('float-corner') : ''}
   </section>`
 }
 
-/* ---------- SLIDE-OVER DRAWER ---------- */
+/* ---------- INSPECTOR DRAWER ---------- */
 function renderTaskInspectorBody(t){
   const owner = getChat(t.chatId)
   return `
@@ -2132,19 +2161,6 @@ function renderDrawer(){
         <span class="tone-${a.tone}" style="padding-top:2px">${ico('chevR',13)}</span>
       </button>
     `).join('')}</div>`
-  } else if(state.drawer==='kora'){
-    const kora = getChat('kora')
-    title = `Kora (${kora.model} ${kora.effort})`
-    body = `
-      <div class="row" style="justify-content:space-between;margin-bottom:12px">
-        <button type="button" class="scope-chip" data-action="open-identity:kora">${ico('compass',11)}${esc(kora.identity)}</button>
-        <button type="button" class="btn-sm btn-voice ${state.koraVoice?'live':''}" data-action="${state.koraVoice?'kora-voice-end':'kora-voice-start'}">${ico('voice',14)}${state.koraVoice?'End call':'Talk'}</button>
-      </div>
-      ${state.koraVoice ? `<div style="margin-bottom:12px">${renderKoraVoiceBox()}</div>` : ''}
-      ${renderKoraThread(true)}
-      <div class="sec-label" style="margin-top:18px"><span>Kora delegated tasks</span></div>
-      ${renderKoraTasksList()}
-    `
   } else if(state.drawer.kind==='task'){
     const t = getTask(state.drawer.taskId)
     if(!t) return ''
@@ -2163,7 +2179,6 @@ function renderDrawer(){
   </div>`
 }
 
-/* ---------- EMPTY STATE ---------- */
 function renderEmptyState(){
   return `<div class="empty-stage">
     <div class="empty-card">
@@ -2173,15 +2188,10 @@ function renderEmptyState(){
         ${companion({shape:'clover',color:'#f29379'}, 44)}
         ${companion({shape:'capsule',color:'#b89aff'}, 44)}
       </div>
-      <h1>Focus on one project at a time.</h1>
-      <p>Keep 2 or 3 active repos in the dock, give every agent a clear identity and working scope without restricting tools, and talk to your pinned companion by voice anywhere in the app.</p>
-      <div class="empty-steps">
-        <div class="empty-step"><span class="n">01</span><span>Set up your pinned companion (delegates tasks cleanly)</span></div>
-        <div class="empty-step"><span class="n">02</span><span>Attach 2 or 3 active repos with distinct companion shapes</span></div>
-        <div class="empty-step"><span class="n">03</span><span>Manage project PRs, Issues, and lean task reports in one window</span></div>
-      </div>
+      <h1>Pick a folder to start.</h1>
+      <p>Point shellrunner at your projects folder (like <code class="mono">${esc(state.reposDir)}</code>) so opening any repo or standalone chat is a single click.</p>
       <div class="row">
-        <button type="button" class="btn btn-primary" data-action="new-chat">${ico('plus',14)}Create first companion</button>
+        <button type="button" class="btn btn-primary" data-action="open-launcher">${ico('folder',14)}Open from ${esc(state.reposDir)}</button>
         <button type="button" class="btn btn-secondary" data-action="toggle-empty">Restore sample workspace</button>
       </div>
     </div>
@@ -2192,15 +2202,10 @@ function renderEmptyState(){
 function render(scrollFeed=false){
   const activeElId = document.activeElement?.id
   const feedPos = document.querySelector('.feed')?.scrollTop ?? 0
-  const cpFeedPos = document.querySelector('.cp-feed')?.scrollTop ?? 0
+  const ksFeedPos = document.querySelector('.ks-feed')?.scrollTop ?? 0
   const sidePos = document.querySelector('.side-scroll')?.scrollTop ?? 0
   const activeChat = getChat(state.chatId)
-  const kora = getChat('kora')
   const winLabel = state.empty ? 'shellrunner' : (activeChat.project || activeChat.name)
-  const showPersistentVoiceBar = Boolean(state.koraVoice) && (
-    (state.mode === 'panel' && !state.panelOpen) ||
-    state.mode === 'pinned'
-  )
 
   app.className = `mode-${state.mode}`
   app.innerHTML = `
@@ -2215,24 +2220,14 @@ function render(scrollFeed=false){
         </div>
       </div>
 
-      <div class="proto-switch" role="tablist" aria-label="Dock companion layouts">
-        <button type="button" role="tab" aria-selected="${state.mode==='panel'}" class="${state.mode==='panel'?'active':''}" data-action="mode:panel"><span class="idx">1</span>Side Panel</button>
-        <button type="button" role="tab" aria-selected="${state.mode==='float'}" class="${state.mode==='float'?'active':''}" data-action="mode:float"><span class="idx">2</span>Voice Bar</button>
-        <button type="button" role="tab" aria-selected="${state.mode==='pinned'}" class="${state.mode==='pinned'?'active':''}" data-action="mode:pinned"><span class="idx">3</span>Pinned Home</button>
+      <div class="proto-switch" role="tablist" aria-label="Voice bar placement variants">
+        <button type="button" role="tab" aria-selected="${state.mode==='bottom'}" class="${state.mode==='bottom'?'active':''}" data-action="mode:bottom"><span class="idx">1</span>Bottom Bar</button>
+        <button type="button" role="tab" aria-selected="${state.mode==='corner'}" class="${state.mode==='corner'?'active':''}" data-action="mode:corner"><span class="idx">2</span>Corner Pill</button>
+        <button type="button" role="tab" aria-selected="${state.mode==='rail'}" class="${state.mode==='rail'?'active':''}" data-action="mode:rail"><span class="idx">3</span>Right Rail</button>
       </div>
 
       <div class="title-right">
-        ${!state.empty && state.mode !== 'float' ? `
-          <div class="kora-top-pill ${state.koraVoice?'live':''}">
-            <button type="button" class="kora-top-btn" data-action="${state.mode==='panel'?'toggle-panel':'drawer:kora'}" title="Open Kora chat and delegated tasks">
-              ${companion(kora, 16)}<span>Kora</span>
-            </button>
-            <button type="button" class="kora-talk-mini ${state.koraVoice?'live':''}" data-action="${state.koraVoice?'kora-voice-end':'kora-voice-start'}" title="Start live voice conversation with Kora">
-              ${ico('voice',12)}${state.koraVoice?'Live':'Talk'}
-            </button>
-          </div>
-        ` : ''}
-        <button type="button" class="kbd-btn" data-action="open-cmd" title="Search projects, issues, PRs and chats">${ico('search',12)}<span class="kbd">⌘K</span></button>
+        <button type="button" class="kbd-btn" data-action="open-launcher" title="Open repository or new chat (Ctrl+K)">${ico('search',12)}<span>Open</span><span class="kbd">⌘K</span></button>
         <div class="win-tools">
           <button type="button" class="icon-btn ${state.awake?'awake':''}" data-action="toggle-awake" aria-pressed="${state.awake}" title="${state.awake?'Keeping computer awake':'Allow sleep'}" aria-label="Keep computer awake">${ico('coffee',15)}</button>
           <button type="button" class="icon-btn" data-action="open-settings" title="Settings" aria-label="Settings">${ico('settings',15)}</button>
@@ -2246,24 +2241,12 @@ function render(scrollFeed=false){
       </div>
     </header>
 
-    ${showPersistentVoiceBar ? `
-      <div class="live-voice-strip">
-        ${companion(kora, 22, { ring:true })}
-        <div class="wave ${state.koraVoice.muted?'muted':''}"><i></i><i></i><i></i><i></i><i></i></div>
-        <b style="font-size:12.5px">Kora</b>
-        <span class="muted">${state.koraVoice.muted?'Muted':esc(state.koraVoice.phase)}</span>
-        <span class="truncate grow secondary">“${esc(state.koraVoice.lastLine)}”</span>
-        <button type="button" class="btn-xs btn-secondary" data-action="delegate-quick">${ico('split',12)}Delegate task</button>
-        <button type="button" class="btn-xs btn-secondary" data-action="kora-voice-mute">${state.koraVoice.muted?'Unmute':'Mute'}</button>
-        <button type="button" class="btn-xs btn-danger" data-action="kora-voice-end">End call</button>
-      </div>
-    ` : ''}
-
     <main class="workspace">
       ${state.empty ? renderEmptyState() : `
         ${renderDockAndColumn()}
         ${renderStage()}
-        ${state.mode==='panel' && state.panelOpen ? renderCompanionSidePanel() : ''}
+        ${state.mode==='rail' ? renderRightVoiceRail() : ''}
+        ${renderKoraSheet()}
         ${renderDrawer()}
       `}
     </main>
@@ -2272,14 +2255,87 @@ function render(scrollFeed=false){
 
   const feed = document.querySelector('.feed')
   if(feed) feed.scrollTop = scrollFeed==='top' ? 0 : (scrollFeed==='bottom' || scrollFeed===true) ? feed.scrollHeight : feedPos
-  const cpFeed = document.querySelector('.cp-feed')
-  if(cpFeed) cpFeed.scrollTop = scrollFeed==='kora' ? cpFeed.scrollHeight : cpFeedPos
+  const ksFeed = document.querySelector('.ks-feed')
+  if(ksFeed) ksFeed.scrollTop = scrollFeed==='kora' ? ksFeed.scrollHeight : ksFeedPos
   const side = document.querySelector('.side-scroll')
   if(side) side.scrollTop = sidePos
   if(activeElId) document.getElementById(activeElId)?.focus()
 }
 
-/* ---------- MODALS ---------- */
+/* ---------- FRICTIONLESS QUICK LAUNCHER (Zero multi-field form!) ---------- */
+function openQuickLauncher(){
+  state.launchQuery = ''
+  renderQuickLauncher()
+  modalEl.showModal()
+  modalEl.querySelector('#launch-input')?.focus()
+}
+
+function renderQuickLauncher(){
+  const q = state.launchQuery.trim().toLowerCase()
+  const repoHits = projects.filter(p=>`${p.id} ${p.desc} ${getChat(p.chatId).name}`.toLowerCase().includes(q))
+  const prHits = q ? tasks.filter(t=>t.pr && `${t.title} ${t.project} #${t.pr}`.toLowerCase().includes(q)) : []
+  const launchAcc = getAccount(state.launchAccount)
+
+  modalEl.innerHTML = `
+    <div class="launch-search">
+      ${ico('search',16)}
+      <input id="launch-input" value="${esc(state.launchQuery)}" placeholder="Open repo in ${esc(state.reposDir)} or type a topic for a quick chat…" aria-label="Open repository or start chat">
+      <button type="button" class="kbd" data-action="close-modal" aria-label="Close">Esc</button>
+    </div>
+    <div class="launch-body">
+      <div class="launch-quick-chat">
+        <div class="row" style="justify-content:space-between;gap:8px">
+          <div class="row" style="gap:8px">
+            ${providerMark(launchAcc.provider, 14)}
+            <b style="font-size:13px">${q ? `Start chat: “${esc(state.launchQuery.trim())}”` : 'Start standalone chat'}</b>
+          </div>
+          <button type="button" class="btn-xs btn-primary" data-action="quick-start-chat">${ico('plus',12)}Start</button>
+        </div>
+        <div class="launch-inline-opts">
+          <select class="launch-sel" id="launch-account" aria-label="Account">
+            ${ACCOUNTS.map(a=>`<option value="${a.id}" ${a.id===state.launchAccount?'selected':''}>${esc(a.name)}</option>`).join('')}
+          </select>
+          <select class="launch-sel" id="launch-model" aria-label="Model">
+            ${launchAcc.models.map(m=>`<option value="${esc(m)}" ${m===state.launchModel?'selected':''}>${esc(m)}</option>`).join('')}
+          </select>
+          <select class="launch-sel" id="launch-effort" aria-label="Effort">
+            ${EFFORTS.map(ef=>`<option value="${ef}" ${ef===state.launchEffort?'selected':''}>${ef}</option>`).join('')}
+          </select>
+          <span class="muted" style="font-size:11.5px;margin-left:auto">No setup form — customize anytime</span>
+        </div>
+      </div>
+
+      <div class="launch-cat">
+        <span>Repositories in ${esc(state.reposDir)}</span>
+        <span>1 click to open</span>
+      </div>
+      ${repoHits.map(p=>{
+        const c = getChat(p.chatId)
+        const acc = getAccount(c.account)
+        return `<button type="button" class="launch-row" data-action="launch-repo:${p.id}">
+          ${companion(c, 22)}
+          <span class="col grow">
+            <span class="row" style="gap:7px">
+              <b style="font-weight:500;color:var(--ink)">${esc(p.id)}</b>
+              <span class="muted" style="font-size:12px">${esc(p.desc)}</span>
+            </span>
+          </span>
+          <span class="row mono muted" style="font-size:11px;gap:5px">${providerMark(acc.provider,11)}<span>${esc(c.model)}</span><span>${esc(c.effort)}</span></span>
+          ${p.active ? '<span class="chip accent">Active</span>' : ''}
+        </button>`
+      }).join('') || `<p class="muted" style="padding:10px 8px;font-size:12.5px">No matching repositories in ${esc(state.reposDir)}.</p>`}
+
+      ${prHits.length ? `<div class="launch-cat" style="margin-top:6px"><span>Pull requests</span></div>
+        ${prHits.slice(0,4).map(t=>`<button type="button" class="launch-row" data-action="launch-task:${t.id}">${prIcon(t,14)}<span class="grow truncate">${esc(t.title)}</span><span class="mono muted" style="font-size:11px">${esc(t.project)} #${t.pr}</span></button>`).join('')}` : ''}
+    </div>
+    <div class="launch-foot">
+      <span class="row" style="gap:6px">${ico('folder',13)}<span class="mono">${esc(state.reposDir)}</span></span>
+      <button type="button" class="btn-xs btn-quiet" data-action="cycle-repos-dir">Change folder</button>
+    </div>
+  `
+}
+
+/* ---------- IDENTITY & SCOPE DIALOG (Customize shape, color, identity, model, effort anytime!) ---------- */
 function openIdentityDialog(chatId){
   const c = getChat(chatId)
   const acc = getAccount(c.account)
@@ -2288,75 +2344,46 @@ function openIdentityDialog(chatId){
       <div class="row">${companion(c, 24)}<h3>${esc(c.name)} identity & scope</h3></div>
       <button type="button" class="icon-btn" data-action="close-modal" aria-label="Close">${ico('x',16)}</button>
     </div>
-    <form id="identity-form" data-chat="${c.id}">
+    <form id="identity-form" data-chat="${c.id}" data-shape="${c.shape}" data-color="${c.color}">
       <div class="dlg-body">
         <div class="action-card resolved" style="margin:0 0 14px;border-color:rgba(62,207,142,.25);background:rgba(62,207,142,.06);color:var(--ink-2)">
           <span class="tone-ok">${ico('check',15)}</span>
-          <span><b style="color:var(--ink)">Unrestricted tools</b> — shellrunner shapes identity and scope without limiting what the agent can do.</span>
+          <span><b style="color:var(--ink)">Unrestricted tools</b> — shellrunner shapes identity and working scope without limiting what the agent can do.</span>
         </div>
-        <label class="dlg-field"><span>Identity</span><input name="identity" required maxlength="36" value="${esc(c.identity)}"></label>
-        <label class="dlg-field"><span>Working scope</span><textarea name="scope" rows="3" required>${esc(c.scope)}</textarea></label>
+        <div class="row" style="gap:14px;margin-bottom:14px">
+          <span id="id-preview">${companion(c.shape, 44, { color: c.color })}</span>
+          <div class="col grow" style="gap:7px">
+            <div class="picker-grid">
+              ${SHAPES.map(s=>`<button type="button" class="shape-btn ${s.id===c.shape?'chosen':''}" data-action="id-shape:${s.id}" title="${s.label}">${companion(s.id, 20, { color: c.color })}</button>`).join('')}
+            </div>
+            <div class="picker-grid">
+              ${PALETTE.map(p=>`<button type="button" class="swatch ${p.hex===c.color?'chosen':''}" style="--sw:${p.hex}" data-action="id-color:${p.hex}" aria-label="${p.name}"></button>`).join('')}
+            </div>
+          </div>
+        </div>
         <div class="row" style="gap:10px">
-          <label class="dlg-field grow" style="margin-bottom:0"><span>Model (${esc(acc.name)})</span>
-            <select name="model">${acc.models.map(m=>`<option value="${esc(m)}" ${m===c.model?'selected':''}>${esc(m)}</option>`).join('')}</select>
+          <label class="dlg-field grow"><span>Name</span><input name="name" required maxlength="18" value="${esc(c.name)}"></label>
+          <label class="dlg-field grow"><span>Identity</span><input name="identity" required maxlength="36" value="${esc(c.identity)}"></label>
+        </div>
+        <label class="dlg-field"><span>Working scope</span><textarea name="scope" rows="2" required>${esc(c.scope)}</textarea></label>
+        <div class="row" style="gap:10px">
+          <label class="dlg-field grow" style="margin-bottom:0"><span>Account</span>
+            <select name="account" id="id-account">${ACCOUNTS.map(a=>`<option value="${a.id}" ${a.id===c.account?'selected':''}>${esc(a.name)}</option>`).join('')}</select>
           </label>
-          <label class="dlg-field" style="width:140px;margin-bottom:0"><span>Effort</span>
+          <label class="dlg-field grow" style="margin-bottom:0"><span>Model</span>
+            <select name="model" id="id-model">${acc.models.map(m=>`<option value="${esc(m)}" ${m===c.model?'selected':''}>${esc(m)}</option>`).join('')}</select>
+          </label>
+          <label class="dlg-field" style="width:110px;margin-bottom:0"><span>Effort</span>
             <select name="effort">${EFFORTS.map(ef=>`<option value="${ef}" ${ef===c.effort?'selected':''}>${ef}</option>`).join('')}</select>
           </label>
         </div>
       </div>
       <div class="dlg-foot">
         <button type="button" class="btn btn-quiet" data-action="close-modal">Cancel</button>
-        <button type="submit" class="btn btn-primary">Save identity</button>
+        <button type="submit" class="btn btn-primary">Save</button>
       </div>
     </form>
   `
-  modalEl.showModal()
-}
-
-function openNewChatDialog(){
-  const pickedShape = 'cuboid'
-  const pickedColor = PALETTE[1].hex
-  modalEl.innerHTML = `
-    <div class="dlg-head">
-      <h3>New companion</h3>
-      <button type="button" class="icon-btn" data-action="close-modal" aria-label="Close">${ico('x',16)}</button>
-    </div>
-    <form id="new-chat-form" data-shape="${pickedShape}" data-color="${pickedColor}">
-      <div class="dlg-body">
-        <div class="row" style="gap:16px;margin-bottom:14px">
-          <span id="swatch-preview">${companion(pickedShape, 48, { color: pickedColor })}</span>
-          <div class="col grow" style="gap:8px">
-            <div class="picker-grid">
-              ${SHAPES.map(s=>`<button type="button" class="shape-btn ${s.id===pickedShape?'chosen':''}" data-action="pick-shape:${s.id}" title="${s.label}" aria-label="${s.label}">${companion(s.id, 22, { color: pickedColor })}</button>`).join('')}
-            </div>
-            <div class="picker-grid">
-              ${PALETTE.map(p=>`<button type="button" class="swatch ${p.hex===pickedColor?'chosen':''}" style="--sw:${p.hex}" data-action="pick-color:${p.hex}" aria-label="${p.name}"></button>`).join('')}
-            </div>
-          </div>
-        </div>
-        <div class="row" style="gap:10px">
-          <label class="dlg-field grow"><span>Name</span><input name="name" required maxlength="18" placeholder="Ada"></label>
-          <label class="dlg-field grow"><span>Identity</span><input name="identity" maxlength="32" placeholder="Performance specialist"></label>
-        </div>
-        <label class="dlg-field"><span>Working scope (tools stay unrestricted)</span><input name="scope" maxlength="100" placeholder="Benchmarks and profiling, delegates fixes to repo tasks"></label>
-        <div class="row" style="gap:10px">
-          <label class="dlg-field grow" style="margin-bottom:0"><span>Account</span>
-            <select name="account" id="dlg-account">${ACCOUNTS.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select>
-          </label>
-          <label class="dlg-field grow" style="margin-bottom:0"><span>Model</span><select name="model" id="dlg-model"></select></label>
-          <label class="dlg-field" style="width:110px;margin-bottom:0"><span>Effort</span>
-            <select name="effort">${EFFORTS.map(ef=>`<option value="${ef}" ${ef==='medium'?'selected':''}>${ef}</option>`).join('')}</select>
-          </label>
-        </div>
-      </div>
-      <div class="dlg-foot">
-        <button type="button" class="btn btn-quiet" data-action="close-modal">Cancel</button>
-        <button type="submit" class="btn btn-primary">Create companion</button>
-      </div>
-    </form>
-  `
-  syncModelOptions()
   modalEl.showModal()
 }
 
@@ -2396,16 +2423,16 @@ function openSettingsDialog(){
     </div>
     <div class="dlg-body">
       <div class="set-row">
+        <div><div class="set-title">Projects folder</div><div class="set-hint mono">${esc(state.reposDir)}</div></div>
+        <button type="button" class="btn-sm btn-secondary" data-action="cycle-repos-dir-dlg">Change</button>
+      </div>
+      <div class="set-row">
         <div><div class="set-title">Chat view</div><div class="set-hint">Talk to project companions instead of raw terminals</div></div>
         <button type="button" class="switch-pill on" data-action="terminal-handoff" aria-label="Toggle chat view"></button>
       </div>
       <div class="set-row">
         <div><div class="set-title">Lean terminals for tasks</div><div class="set-hint">Delegated tasks run lean by default while main sessions stay full</div></div>
         <button type="button" class="switch-pill on" data-action="noop" aria-label="Lean terminals on"></button>
-      </div>
-      <div class="set-row">
-        <div><div class="set-title">Reports only (no upward wakeups)</div><div class="set-hint">Tasks report into lists without spending tokens in parent chats</div></div>
-        <button type="button" class="switch-pill on" data-action="noop" aria-label="Reports only on"></button>
       </div>
       <div class="set-row">
         <div><div class="set-title">Keep computer awake</div><div class="set-hint">Matches the Caffeinate button in the title bar</div></div>
@@ -2421,47 +2448,6 @@ function openSettingsDialog(){
   modalEl.showModal()
 }
 
-function syncModelOptions(){
-  const sel = modalEl.querySelector('#dlg-account')
-  const mod = modalEl.querySelector('#dlg-model')
-  if(!sel || !mod) return
-  const acc = getAccount(sel.value)
-  mod.innerHTML = acc.models.map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join('')
-}
-
-function openCommandPalette(){
-  state.cmdQuery = ''
-  renderCommandPalette()
-  modalEl.showModal()
-  modalEl.querySelector('#cmd-input')?.focus()
-}
-
-function renderCommandPalette(){
-  const q = state.cmdQuery.trim().toLowerCase()
-  const projHits = projects.filter(p=>`${p.id} ${p.desc} ${getChat(p.chatId).name}`.toLowerCase().includes(q))
-  const prHits = tasks.filter(t=>t.pr && `${t.title} ${t.project} #${t.pr}`.toLowerCase().includes(q))
-  const issueHits = issues.filter(i=>`${i.title} ${i.project} #${i.number}`.toLowerCase().includes(q))
-
-  modalEl.innerHTML = `
-    <div class="cmd-input-wrap">
-      ${ico('search',16)}
-      <input id="cmd-input" value="${esc(state.cmdQuery)}" placeholder="Switch project, open PR, or search issues…" aria-label="Quick jump">
-      <button type="button" class="kbd" data-action="close-modal" aria-label="Close">Esc</button>
-    </div>
-    <div class="cmd-list">
-      ${projHits.length ? `<div class="cmd-cat">Projects (@alex-dev)</div>
-        ${projHits.map(p=>{
-          const c = getChat(p.chatId)
-          return `<button type="button" class="cmd-item" data-action="cmd-proj:${p.id}">${companion(c,20)}<span class="grow" style="text-align:left">${esc(p.id)} <span class="muted" style="margin-left:6px">${esc(c.name)} (${esc(c.model)} ${esc(c.effort)})</span></span>${p.active?'<span class="chip accent">Active</span>':'<span class="chip">Open</span>'}</button>`
-        }).join('')}`:''}
-      ${prHits.length ? `<div class="cmd-cat">Pull requests</div>
-        ${prHits.slice(0,4).map(t=>`<button type="button" class="cmd-item" data-action="cmd-task:${t.id}">${prIcon(t,14)}<span class="grow truncate" style="text-align:left">${esc(t.title)}</span><span class="mono muted" style="font-size:11px">${esc(t.project)} #${t.pr}</span></button>`).join('')}`:''}
-      ${issueHits.length ? `<div class="cmd-cat">Issues</div>
-        ${issueHits.slice(0,4).map(i=>`<button type="button" class="cmd-item" data-action="cmd-issue:${i.id}">${ico('issue',14)}<span class="grow truncate" style="text-align:left">${esc(i.title)}</span><span class="mono muted" style="font-size:11px">${esc(i.project)} #${i.number}</span></button>`).join('')}`:''}
-    </div>
-  `
-}
-
 function openTerminalModal(){
   const c = getChat(state.chatId)
   modalEl.innerHTML = `
@@ -2473,7 +2459,7 @@ function openTerminalModal(){
       <p style="font-size:13.5px;line-height:1.58;color:var(--ink-2)">Switches this window back to shellrunner's terminal view for <b>${esc(c.project||c.name)}</b> (${esc(c.model)} ${esc(c.effort)}) and preserves any unsent draft.</p>
       <div class="diff-card" style="margin-top:14px">
         <div class="diff-head"><span>Session handoff</span><span>${esc(getAccount(c.account).name)}</span></div>
-        <div class="diff-line diff-ctx">PS C:\\code\\${esc(c.project||'workspace')}&gt; claude --resume ${esc(c.id)}-main</div>
+        <div class="diff-line diff-ctx">PS ${esc(state.reposDir)}\\${esc(c.project||'workspace')}&gt; claude --resume ${esc(c.id)}-main</div>
         <div class="diff-line diff-add">Connected, unsent draft preserved, lean tasks untouched</div>
       </div>
     </div>
@@ -2482,7 +2468,7 @@ function openTerminalModal(){
   modalEl.showModal()
 }
 
-/* ---------- STATE & ACTIONS ---------- */
+/* ---------- STATE MUTATIONS ---------- */
 function toast(msg){
   clearTimeout(state.toastTimer)
   state.toast = msg
@@ -2500,23 +2486,18 @@ function startKoraVoice(){
   const kora = getChat('kora')
   const turns = [
     { who:'user', text:'While I check kestrel #184, pull the latest memory numbers from both machines.' },
-    { who:'bot', text:'On it. I am spinning up a dedicated lean agent for that comparison so my context stays clean.' },
-    { who:'user', text:'Nice, drop the summary in your tasks when it finishes.' },
-    { who:'bot', text:'Done. Keep reviewing #184 — I am still listening whenever you want to delegate the next thing.' }
+    { who:'bot', text:'On it. Spinning up a dedicated lean agent so my context stays clean.' },
+    { who:'user', text:'Great, put the report under your tasks when done.' },
+    { who:'bot', text:'Done. Keep reviewing #184 — I am still on the line whenever you want to talk.' }
   ]
   state.koraVoice = {
     phase:'Listening…', muted:false, step:0,
     lastLine:'Listening live via Claude Code /voice call — speak anytime while browsing.',
     timer:null
   }
-  if(state.mode === 'panel') state.panelOpen = true
   state.koraVoice.timer = setInterval(()=>{
     if(!state.koraVoice || state.koraVoice.muted) return
-    if(state.koraVoice.step >= turns.length){
-      state.koraVoice.phase = 'Listening…'
-      render()
-      return
-    }
+    if(state.koraVoice.step >= turns.length){ state.koraVoice.phase = 'Listening…'; render(); return }
     const turn = turns[state.koraVoice.step++]
     kora.messages.push({ user: turn.who==='user', text: turn.text })
     state.koraVoice.lastLine = turn.text
@@ -2568,19 +2549,18 @@ function sendChatMessage(c, text, scrollTarget='bottom'){
   c.tokens = Math.min(c.maxTokens, c.tokens + 1)
 
   const replyText = c.companion
-    ? `Delegated to a dedicated lean agent so this session stays clean. I added the task under Kora's Tasks and will stay quiet until you ask.`
-    : `Got it for ${c.project || c.identity}. I will keep changes inside my scope and ask before spawning lean task terminals.`
+    ? `Delegated to a dedicated lean agent so this thread stays clean. Added under Delegated tasks.`
+    : `Got it for ${c.project || c.identity}. I will keep changes inside my scope and ask before spawning lean tasks.`
 
   if(c.companion){
-    const newTask = {
+    tasks.unshift({
       id:'k' + Date.now(), project:null, chatId:'kora', pr:null, issueNum:null,
       branch:'non-repo task', title: clean.length > 52 ? clean.slice(0,52)+'…' : clean,
       runner:'Dedicated lean agent', status:'running', track:'autopilot', checks:'run',
       checksText:'Running in isolated lean terminal', add:0, del:0, updated:'Just now',
-      preview:'bench', summary:`Delegated by Kora so Kora's main context stays uncluttered.`,
+      preview:'bench', summary:'Delegated by Kora so Kora context stays clean.',
       checksList:[{ name:'executing standalone task', ok:null, dur:'running' }]
-    }
-    tasks.unshift(newTask)
+    })
   }
 
   const words = replyText.split(' ')
@@ -2603,12 +2583,39 @@ function delegateQuickTask(){
     branch:'non-repo task', title:'Audit RAM usage across open terminals',
     runner:'Dedicated lean agent', status:'running', track:'autopilot', checks:'run',
     checksText:'Dedicated lean agent running', add:0, del:0, updated:'Just now',
-    preview:'bench', summary:'Delegated by Kora without cluttering Kora context. Report lands under Tasks when finished.',
+    preview:'bench', summary:'Delegated by Kora without cluttering Kora context.',
     checksList:[{ name:'sample process tree', ok:null, dur:'running' }]
   }
   tasks.unshift(newTask)
-  activity.unshift({ id:'a'+Date.now(), time:'Now', taskId:newTask.id, project:'Kora', pr:null, title:'Kora delegated standalone task', sub:newTask.title, tone:'run' })
-  toast('Delegated to dedicated lean agent (Kora context stays clean)')
+  toast('Delegated to dedicated lean agent')
+}
+
+function quickCreateChat(){
+  const topic = state.launchQuery.trim()
+  const idx = chats.length
+  const names = ['Ada','Vex','Juno','Kip','Nori','Sol']
+  const name = topic ? topic.split(/\s+/)[0].slice(0,14) : names[idx % names.length]
+  const created = {
+    id:'u' + Date.now(),
+    name, identity: topic || 'Standalone chat',
+    scope: topic ? `Focused on ${topic}, tools unrestricted` : 'Standalone session, tools unrestricted',
+    project:null,
+    shape: SHAPES[idx % SHAPES.length].id,
+    color: PALETTE[idx % PALETTE.length].hex,
+    account: state.launchAccount,
+    model: state.launchModel,
+    effort: state.launchEffort,
+    when:'Now', touched:Date.now(), lastTopic: topic || 'New chat',
+    tokens:1, maxTokens:200, messages:[], draft:'', refItem:null
+  }
+  chats.push(created)
+  state.empty = false
+  state.chatId = created.id
+  state.section = 'chat'
+  modalEl.close()
+  render('top')
+  document.getElementById('composer-input')?.focus()
+  toast(`Opened ${created.name} (${created.model} ${created.effort})`)
 }
 
 function selectProject(projId, targetSection='chat'){
@@ -2622,11 +2629,13 @@ function selectProject(projId, targetSection='chat'){
     p.active = true
   }
   stopChatVoice()
+  state.empty = false
   state.projectId = p.id
   state.chatId = p.chatId
   state.section = targetSection
   state.listScope = 'project'
   state.drawer = null
+  state.modelPopFor = null
   state.limitsOpen = false
   const c = getChat(p.chatId)
   c.touched = Date.now()
@@ -2635,39 +2644,28 @@ function selectProject(projId, targetSection='chat'){
 
 function approveTask(t){
   if(!t.pr){
-    t.status = 'merged'
-    t.checksText = 'Reviewed and archived'
-    t.updated = 'Just now'
+    t.status = 'merged'; t.checksText = 'Reviewed and archived'; t.updated = 'Just now'
     if(state.drawer?.kind==='task' && state.drawer.taskId===t.id) state.drawer = null
-    toast('Marked report done')
-    return
+    toast('Marked report done'); return
   }
-  t.status = 'automerging'
-  t.checksText = 'Ready with auto-merge'
-  t.updated = 'Just now'
+  t.status = 'automerging'; t.checksText = 'Ready with auto-merge'; t.updated = 'Just now'
   state.changeFormFor = null
-  activity.unshift({ id:'a'+Date.now(), time:'Now', taskId:t.id, project:t.project, pr:t.pr, title:`Approved ${t.project} #${t.pr}`, sub:`${t.title} moved to auto-merge`, tone:'ok' })
   if(state.drawer?.kind==='task' && state.drawer.taskId===t.id) state.drawer = null
   toast(`PR #${t.pr} marked ready with auto-merge`)
 }
 
 function answerTask(t, idx){
   const choice = t.options?.[idx] || 'Confirmed'
-  t.status = 'running'
-  t.question = null
-  t.checksText = 'Lean agent resumed'
-  t.summary = `Answered “${choice}”. Lean task resumed work.`
-  t.updated = 'Just now'
+  t.status = 'running'; t.question = null; t.checksText = 'Lean agent resumed'
+  t.summary = `Answered “${choice}”. Lean task resumed work.`; t.updated = 'Just now'
   if(state.drawer?.kind==='task' && state.drawer.taskId===t.id) state.drawer = null
   toast(`Sent “${choice}” to lean task`)
 }
 
 function discussTask(t){
   if(!t.project){
-    state.drawer = null
-    if(state.mode==='panel'){ state.panelOpen = true; state.panelTab = 'chat'; render(); document.getElementById('kora-panel-input')?.focus(); return }
-    if(state.mode==='float'){ state.floatOpen = true; state.panelTab = 'chat'; render(); document.getElementById('kora-panel-input')?.focus(); return }
-    state.chatId = 'kora'; state.section = 'chat'; render('bottom'); document.getElementById('composer-input')?.focus(); return
+    state.drawer = null; state.koraSheetOpen = true; state.koraTab = 'chat'; render()
+    document.getElementById('kora-sheet-input')?.focus(); return
   }
   const owner = getChat(t.chatId)
   selectProject(t.project, 'chat')
@@ -2680,82 +2678,64 @@ function discussTask(t){
 document.addEventListener('click', e => {
   const actEl = e.target.closest('[data-action]')
   if(!actEl){
-    if(state.limitsOpen && !e.target.closest('.limits-wrap')){ state.limitsOpen = false; render() }
+    let dirty = false
+    if(state.limitsOpen && !e.target.closest('.limits-wrap')){ state.limitsOpen = false; dirty = true }
+    if(state.modelPopFor && !e.target.closest('.model-trigger-wrap')){ state.modelPopFor = null; dirty = true }
+    if(dirty) render()
     return
   }
   const raw = actEl.dataset.action
-  if(raw==='close-drawer-scrim'){
-    if(e.target === actEl){ state.drawer = null; state.changeFormFor = null; render() }
-    return
-  }
-  const [action, a, b] = raw.split(':')
+  if(raw==='close-drawer-scrim'){ if(e.target===actEl){ state.drawer=null; state.changeFormFor=null; render() } return }
+  if(raw==='close-kora-scrim'){ if(e.target===actEl){ state.koraSheetOpen=false; state.modelPopFor=null; render() } return }
+  const parts = raw.split(':')
+  const [action, a, b, d] = parts
   const c = getChat(state.chatId)
 
   switch(action){
     case 'noop': return
-    case 'mode':
-      state.mode = a
-      state.drawer = null
-      state.limitsOpen = false
-      if(a !== 'pinned' && state.chatId === 'kora'){
-        state.chatId = getProject(state.projectId).chatId
-        state.section = 'chat'
-      }
-      if(a === 'panel') state.panelOpen = true
-      render('top')
-      return
+    case 'mode': state.mode = a; state.drawer = null; state.modelPopFor = null; render('top'); return
     case 'select-project': selectProject(a, 'chat'); return
-    case 'open-kora-home':
-      state.chatId = 'kora'
-      state.section = 'chat'
-      state.drawer = null
-      render('top')
-      return
-    case 'kora-sec':
-      state.chatId = 'kora'
-      state.section = a
-      state.drawer = null
-      render('top')
-      return
     case 'project-sec': {
       const proj = getProject(state.projectId)
-      state.section = a
-      state.chatId = proj.chatId
-      state.drawer = null
-      render('top')
-      return
+      state.section = a; state.chatId = proj.chatId; state.drawer = null; state.modelPopFor = null
+      render('top'); return
     }
     case 'chat':
-      stopChatVoice()
-      state.chatId = a
-      state.section = 'chat'
-      state.drawer = null
+      stopChatVoice(); state.chatId = a; state.section = 'chat'; state.drawer = null; state.modelPopFor = null
       getChat(a).touched = Date.now()
-      render(getChat(a).messages.length > 0 ? 'bottom' : 'top')
-      return
-    case 'toggle-panel':
-      state.panelOpen = !state.panelOpen
-      render()
-      return
-    case 'toggle-float':
-      state.floatOpen = !state.floatOpen
-      render()
-      if(state.floatOpen) document.getElementById('kora-panel-input')?.focus()
-      return
-    case 'panel-tab':
-      state.panelTab = a
-      render()
-      return
-    case 'cycle-effort': {
+      render(getChat(a).messages.length > 0 ? 'bottom' : 'top'); return
+    case 'open-kora-sheet':
+      state.koraSheetOpen = true; state.modelPopFor = null; render()
+      document.getElementById('kora-sheet-input')?.focus(); return
+    case 'close-kora-sheet': state.koraSheetOpen = false; state.modelPopFor = null; render(); return
+    case 'kora-tab': state.koraTab = a; render(); return
+    case 'toggle-model-pop': state.modelPopFor = state.modelPopFor === a ? null : a; render(); return
+    case 'set-model': {
       const target = getChat(a)
-      const next = EFFORTS[(EFFORTS.indexOf(target.effort) + 1) % EFFORTS.length]
-      target.effort = next
-      toast(`${target.name} effort set to ${next}`)
+      target.account = b; target.model = d; state.modelPopFor = null
+      toast(`${target.name} switched to ${d} (${target.effort})`)
       return
     }
-    case 'open-identity':
-      openIdentityDialog(a)
+    case 'set-effort': {
+      const target = getChat(a)
+      target.effort = b; state.modelPopFor = null
+      toast(`${target.name} effort set to ${b}`)
       return
+    }
+    case 'open-identity': state.modelPopFor = null; openIdentityDialog(a); return
+    case 'open-launcher': state.modelPopFor = null; openQuickLauncher(); return
+    case 'quick-start-chat': quickCreateChat(); return
+    case 'launch-repo': modalEl.close(); selectProject(a, 'chat'); return
+    case 'launch-task': modalEl.close(); state.drawer = { kind:'task', taskId:a }; render(); return
+    case 'cycle-repos-dir':
+    case 'cycle-repos-dir-dlg': {
+      const dirs = ['C:\\code','C:\\Users\\alex\\repos','~/src']
+      state.reposDir = dirs[(dirs.indexOf(state.reposDir)+1) % dirs.length]
+      if(action==='cycle-repos-dir') renderQuickLauncher()
+      else openSettingsDialog()
+      render()
+      return
+    }
     case 'kora-voice-start': startKoraVoice(); return
     case 'kora-voice-mute': if(state.koraVoice){ state.koraVoice.muted = !state.koraVoice.muted; render() } return
     case 'kora-voice-end': stopKoraVoice(); render(); return
@@ -2766,39 +2746,22 @@ document.addEventListener('click', e => {
     case 'list-scope': state.listScope = a; render(); return
     case 'pr-filter': state.prFilter = a; render(); return
     case 'issue-filter': state.issueFilter = a; render(); return
-    case 'toggle-issue-start': {
-      const i = getIssue(a); i.start = !i.start
-      toast(i.start ? `Armed #${i.number} with start` : `Removed start from #${i.number}`)
-      return
-    }
-    case 'toggle-issue-auto': {
-      const i = getIssue(a); i.autopilot = !i.autopilot
-      toast(i.autopilot ? `Enabled autopilot on #${i.number}` : `Switched #${i.number} to sight check`)
-      return
-    }
+    case 'toggle-issue-start': { const i = getIssue(a); i.start = !i.start; toast(i.start ? `Armed #${i.number} with start` : `Removed start from #${i.number}`); return }
+    case 'toggle-issue-auto': { const i = getIssue(a); i.autopilot = !i.autopilot; toast(i.autopilot ? `Enabled autopilot on #${i.number}` : `Switched #${i.number} to sight check`); return }
     case 'discuss-issue': {
-      const i = getIssue(a)
-      const owner = getChat(getProject(i.project).chatId)
-      selectProject(i.project, 'chat')
-      owner.refItem = `Issue #${i.number} ${i.title}`
-      render('bottom')
-      document.getElementById('composer-input')?.focus()
-      return
+      const i = getIssue(a); const owner = getChat(getProject(i.project).chatId)
+      selectProject(i.project, 'chat'); owner.refItem = `Issue #${i.number} ${i.title}`
+      render('bottom'); document.getElementById('composer-input')?.focus(); return
     }
     case 'new-issue': openNewIssueDialog(); return
-    case 'drawer':
-      state.limitsOpen = false
-      state.drawer = state.drawer===a ? null : a
-      render()
-      return
+    case 'drawer': state.limitsOpen = false; state.drawer = state.drawer===a ? null : a; render(); return
     case 'close-drawer': state.drawer = null; state.changeFormFor = null; render(); return
     case 'inspect': state.changeFormFor = null; state.drawer = { kind:'task', taskId:a }; render(); return
     case 'approve': approveTask(getTask(a)); return
     case 'answer': answerTask(getTask(a), Number(b)); return
     case 'ask-changes':
       state.changeFormFor = a; state.drawer = { kind:'task', taskId:a }; render()
-      document.querySelector('#inline-change-form textarea')?.focus()
-      return
+      document.querySelector('#inline-change-form textarea')?.focus(); return
     case 'cancel-changes': state.changeFormFor = null; render(); return
     case 'discuss': discussTask(getTask(a)); return
     case 'open-gh': toast(`Opens alex-dev/${getTask(a).project}#${getTask(a).pr} on GitHub`); return
@@ -2806,7 +2769,7 @@ document.addEventListener('click', e => {
     case 'build': {
       const names = { 'quick-none':'Quick, no PR', 'quick-one':'Quick, one PR', 'normal':'Normal (issues & PRs)' }
       c.buildChoice = names[a] || 'Normal'
-      const newTask = {
+      tasks.unshift({
         id:'t'+Date.now(), project:c.project || state.projectId, chatId:c.id,
         pr: a==='quick-none' ? null : 188, issueNum:191,
         branch:'feat/quiet-limit-refresh', runner:'Lean terminal',
@@ -2814,24 +2777,20 @@ document.addEventListener('click', e => {
         status:'running', track:'autopilot', checks:'run',
         checksText:'Lean task started on Claude 2', add:18, del:6, updated:'Just now',
         preview:'limits', summary:`Started via ${c.buildChoice}.`, checksList:[{ name:'typecheck', ok:null, dur:'running' }]
-      }
-      tasks.unshift(newTask)
-      toast(`Started lean task in ${newTask.project}`)
-      return
+      })
+      toast(`Started lean task in ${c.project || state.projectId}`); return
     }
     case 'summarize':
       getChat(a).longNotice = false; getChat(a).tokens = 18
       getChat(a).messages.push({ user:false, text:'Summarized earlier notes into an 18k handoff checkpoint.' })
-      toast('Summarized conversation (18k / 200k)')
-      return
+      toast('Summarized conversation (18k / 200k)'); return
     case 'fresh': {
       const t = getChat(a); stopStream(t); t.history = null; t.longNotice = false; t.messages = []; t.tokens = 1
-      toast(`Started fresh thread with ${t.name}`)
-      return
+      toast(`Started fresh thread with ${t.name}`); return
     }
     case 'clear-ref': c.refItem = null; render(); return
     case 'send': sendChatMessage(c, c.draft, 'bottom'); document.getElementById('composer-input')?.focus(); return
-    case 'send-kora': sendChatMessage(getChat('kora'), getChat('kora').draft, 'kora'); document.getElementById('kora-panel-input')?.focus(); return
+    case 'send-kora': sendChatMessage(getChat('kora'), getChat('kora').draft, 'kora'); document.getElementById('kora-sheet-input')?.focus(); return
     case 'stop': stopStream(c); render(); return
     case 'limits': state.limitsOpen = !state.limitsOpen; render(); return
     case 'toggle-awake': state.awake = !state.awake; toast(state.awake ? 'Caffeinate on' : 'Caffeinate off'); return
@@ -2842,46 +2801,50 @@ document.addEventListener('click', e => {
       else toast(a==='minimize' ? 'Minimizes shellrunner window' : 'Closes window while background tasks stay running')
       return
     case 'terminal-handoff': if(modalEl.open) modalEl.close(); openTerminalModal(); return
-    case 'new-chat': openNewChatDialog(); return
-    case 'open-cmd': openCommandPalette(); return
     case 'close-modal': modalEl.close(); return
-    case 'pick-shape': {
-      const form = modalEl.querySelector('#new-chat-form')
+    case 'id-shape': {
+      const form = modalEl.querySelector('#identity-form')
       form.dataset.shape = a
-      const col = form.dataset.color
       modalEl.querySelectorAll('.shape-btn').forEach(el=>el.classList.remove('chosen'))
       actEl.classList.add('chosen')
-      modalEl.querySelector('#swatch-preview').innerHTML = companion(a, 48, { color: col })
+      modalEl.querySelector('#id-preview').innerHTML = companion(a, 44, { color: form.dataset.color })
       return
     }
-    case 'pick-color': {
-      const form = modalEl.querySelector('#new-chat-form')
+    case 'id-color': {
+      const form = modalEl.querySelector('#identity-form')
       form.dataset.color = a
-      const sh = form.dataset.shape
       modalEl.querySelectorAll('.swatch').forEach(el=>el.classList.remove('chosen'))
       actEl.classList.add('chosen')
-      modalEl.querySelector('#swatch-preview').innerHTML = companion(sh, 48, { color: a })
+      modalEl.querySelector('#id-preview').innerHTML = companion(form.dataset.shape, 44, { color: a })
       modalEl.querySelectorAll('.shape-btn').forEach(el=>{
-        el.innerHTML = companion(el.dataset.action.split(':')[1], 22, { color: a })
+        el.innerHTML = companion(el.dataset.action.split(':')[1], 20, { color: a })
       })
       return
     }
-    case 'cmd-proj': modalEl.close(); selectProject(a, 'chat'); return
-    case 'cmd-task': modalEl.close(); state.drawer = { kind:'task', taskId:a }; render(); return
-    case 'cmd-issue': modalEl.close(); selectProject(getIssue(a).project, 'issues'); return
     case 'toggle-empty':
     case 'toggle-empty-dlg':
       if(modalEl.open) modalEl.close()
       stopKoraVoice(); stopChatVoice()
-      if(state.savedSample){
-        chats = state.savedSample.chats; tasks = state.savedSample.tasks; issues = state.savedSample.issues; activity = state.savedSample.activity
-        state.chatId = state.savedSample.chatId; state.savedSample = null; state.empty = false
-      } else state.empty = !state.empty
-      state.drawer = null; state.limitsOpen = false; render(); return
+      state.empty = !state.empty; state.drawer = null; state.koraSheetOpen = false; state.limitsOpen = false
+      render(); return
   }
 })
 
-document.addEventListener('change', e => { if(e.target.id === 'dlg-account') syncModelOptions() })
+document.addEventListener('change', e => {
+  if(e.target.id === 'launch-account'){
+    state.launchAccount = e.target.value
+    state.launchModel = getAccount(state.launchAccount).models[0]
+    renderQuickLauncher()
+  } else if(e.target.id === 'launch-model'){
+    state.launchModel = e.target.value
+  } else if(e.target.id === 'launch-effort'){
+    state.launchEffort = e.target.value
+  } else if(e.target.id === 'id-account'){
+    const acc = getAccount(e.target.value)
+    const sel = modalEl.querySelector('#id-model')
+    if(sel) sel.innerHTML = acc.models.map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join('')
+  }
+})
 
 document.addEventListener('input', e => {
   if(e.target.id === 'composer-input'){
@@ -2889,16 +2852,16 @@ document.addEventListener('input', e => {
     const had = Boolean(c.draft.trim())
     c.draft = e.target.value
     if(had !== Boolean(c.draft.trim())) document.querySelector('[data-action="send"]')?.classList.toggle('ready', Boolean(c.draft.trim()))
-  } else if(e.target.id === 'kora-panel-input'){
+  } else if(e.target.id === 'kora-sheet-input'){
     const k = getChat('kora')
     const had = Boolean(k.draft.trim())
     k.draft = e.target.value
     if(had !== Boolean(k.draft.trim())) document.querySelector('[data-action="send-kora"]')?.classList.toggle('ready', Boolean(k.draft.trim()))
-  } else if(e.target.id === 'cmd-input'){
-    state.cmdQuery = e.target.value
+  } else if(e.target.id === 'launch-input'){
+    state.launchQuery = e.target.value
     const pos = e.target.selectionStart
-    renderCommandPalette()
-    const inp = modalEl.querySelector('#cmd-input')
+    renderQuickLauncher()
+    const inp = modalEl.querySelector('#launch-input')
     if(inp){ inp.focus(); inp.setSelectionRange(pos, pos) }
   }
 })
@@ -2907,21 +2870,30 @@ document.addEventListener('keydown', e => {
   if(e.target.id === 'composer-input' && e.key === 'Enter' && !e.shiftKey && !e.isComposing){
     e.preventDefault(); sendChatMessage(getChat(state.chatId), getChat(state.chatId).draft, 'bottom'); return
   }
-  if(e.target.id === 'kora-panel-input' && e.key === 'Enter' && !e.shiftKey && !e.isComposing){
+  if(e.target.id === 'kora-sheet-input' && e.key === 'Enter' && !e.shiftKey && !e.isComposing){
     e.preventDefault(); sendChatMessage(getChat('kora'), getChat('kora').draft, 'kora'); return
   }
+  if(e.target.id === 'launch-input' && e.key === 'Enter'){
+    e.preventDefault()
+    const q = state.launchQuery.trim().toLowerCase()
+    const hit = q ? projects.find(p=>`${p.id} ${p.desc} ${getChat(p.chatId).name}`.toLowerCase().includes(q)) : null
+    if(hit){ modalEl.close(); selectProject(hit.id, 'chat') }
+    else quickCreateChat()
+    return
+  }
   if((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k'){
-    e.preventDefault(); if(modalEl.open) modalEl.close(); else openCommandPalette(); return
+    e.preventDefault(); if(modalEl.open) modalEl.close(); else openQuickLauncher(); return
   }
   if(e.key === 'Escape'){
+    if(state.modelPopFor){ state.modelPopFor = null; render(); return }
     if(state.limitsOpen){ state.limitsOpen = false; render(); return }
     if(state.drawer){ state.drawer = null; state.changeFormFor = null; render(); return }
-    if(state.floatOpen){ state.floatOpen = false; render(); return }
+    if(state.koraSheetOpen){ state.koraSheetOpen = false; render(); return }
   }
   if(modalEl.open || ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) return
-  if(e.key === '1'){ state.mode = 'panel'; state.panelOpen = true; state.drawer = null; render('top') }
-  else if(e.key === '2'){ state.mode = 'float'; state.drawer = null; render('top') }
-  else if(e.key === '3'){ state.mode = 'pinned'; state.drawer = null; render('top') }
+  if(e.key === '1'){ state.mode = 'bottom'; render('top') }
+  else if(e.key === '2'){ state.mode = 'corner'; render('top') }
+  else if(e.key === '3'){ state.mode = 'rail'; render('top') }
   else if(e.key.toLowerCase() === 'v'){ if(state.koraVoice) stopKoraVoice(); else startKoraVoice(); render() }
   else if(e.key.toLowerCase() === 'p'){ state.section = 'pulls'; state.listScope = 'project'; render() }
   else if(e.key.toLowerCase() === 'i'){ state.section = 'issues'; state.listScope = 'project'; render() }
@@ -2929,43 +2901,29 @@ document.addEventListener('keydown', e => {
 
 document.addEventListener('submit', e => {
   e.preventDefault()
+  if(e.target.id === 'vb-quick-form'){
+    const val = e.target.querySelector('input').value.trim()
+    if(!val) return
+    e.target.querySelector('input').value = ''
+    state.koraSheetOpen = true
+    state.koraTab = 'chat'
+    sendChatMessage(getChat('kora'), val, 'kora')
+    return
+  }
   if(e.target.id === 'identity-form'){
     const c = getChat(e.target.dataset.chat)
     const fd = new FormData(e.target)
+    c.name = String(fd.get('name')).trim() || c.name
     c.identity = String(fd.get('identity')).trim() || c.identity
     c.scope = String(fd.get('scope')).trim() || c.scope
+    c.account = String(fd.get('account')) || c.account
     c.model = String(fd.get('model')) || c.model
     c.effort = String(fd.get('effort')) || c.effort
+    c.shape = e.target.dataset.shape || c.shape
+    c.color = e.target.dataset.color || c.color
     modalEl.close()
-    toast(`Updated ${c.name} (${c.model} ${c.effort})`)
+    toast(`Saved ${c.name} (${c.model} ${c.effort})`)
     return
-  }
-  if(e.target.id === 'new-chat-form'){
-    const fd = new FormData(e.target)
-    const shape = e.target.dataset.shape || 'cuboid'
-    const color = e.target.dataset.color || PALETTE[1].hex
-    if(state.empty){
-      state.savedSample = { chats, tasks, issues, activity, chatId:state.chatId }
-      chats = []; tasks = []; issues = []; activity = []
-      state.empty = false
-    }
-    const created = {
-      id:'u'+Date.now(), name:String(fd.get('name')).trim(),
-      identity:String(fd.get('identity') || 'Specialist').trim(),
-      scope:String(fd.get('scope') || 'Focused working area, tools stay unrestricted').trim(),
-      project:null, pinned:false, shape, color,
-      account:String(fd.get('account')), model:String(fd.get('model')), effort:String(fd.get('effort') || 'medium'),
-      when:'Now', touched:Date.now(), lastTopic:String(fd.get('identity') || 'New conversation').trim(),
-      tokens:1, maxTokens:200, messages:[], draft:'', refItem:null
-    }
-    chats.push(created)
-    if(!state.savedSample){
-      try{
-        const extras = chats.filter(x=>x.id.startsWith('u')).map(({id,name,identity,scope,account,model,effort,shape,color})=>({id,name,identity,scope,account,model,effort,shape,color}))
-        localStorage.setItem(EXTRA_KEY, JSON.stringify(extras))
-      }catch{}
-    }
-    state.chatId = created.id; state.section = 'chat'; modalEl.close(); toast(`Created ${created.name}`); return
   }
   if(e.target.id === 'new-issue-form'){
     const fd = new FormData(e.target)
