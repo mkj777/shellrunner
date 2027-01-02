@@ -9,6 +9,7 @@ import { NAMES, ProviderIcon } from "../../ui/brand/ProviderIcon";
 import { cn } from "../../ui/cn";
 import { Icon } from "../../ui/Icon";
 import { Popover } from "./Popover";
+import { VoiceToggle } from "./Voice";
 
 function Permissions({ who, runs }: { who: Companion; runs: Runs }) {
   const all = PERMISSIONS[runs.provider] ?? {};
@@ -127,6 +128,7 @@ export function Composer({ who, chat, sheet, input: given }: Props) {
               }}
             />
             <div className="composer-inline-acts">
+              <VoiceToggle who={who} />
               {chat?.busy && (
                 <button type="button" className="send-btn stop" title="Stop" aria-label="Stop" onClick={() => stopAgent(who)}>
                   <Icon node={Square} size={12} stroke={2} />

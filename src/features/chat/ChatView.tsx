@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect } from "react";
 import { chatIn, chats, companions, dock, editIdentity, mainCompanion, needsMain, quickStart, shownChat, showSection, watchChat } from "../../app/chat";
 import { reportFocus } from "../../app/commands";
 import { useApp } from "../../app/store";
+import { talking, voiceIn } from "../../app/voice";
 import { inspect, noteVisit, watchWork, work } from "../../app/work";
 import { folderName, projectsOf, sameFolder, type Companion } from "../../domain/chat";
 import { belongs, isOver, labelOf, pullNumber, waitsForUser } from "../../domain/work";
@@ -79,14 +80,14 @@ function Stage() {
   const project = projectsOf(host!.tabs, companions()).find((p) => sameFolder(p.path, folder));
   if (chats.section !== "chat")
     return (
-      <main className="stage">
+      <main className={cn("stage", talking() && "has-chat-voice")}>
         <WorkPage section={chats.section} place={project} owner={who?.project ? who : project?.chats[0]} />
         <MainDock />
       </main>
     );
   const chat = chatIn(who?.tab);
   return (
-    <main className="stage" style={{ "--chat-color": who?.color } as React.CSSProperties}>
+    <main className={cn("stage", talking() && "has-chat-voice")} style={{ "--chat-color": who?.color } as React.CSSProperties}>
       <div className="stage-aura" />
       {who ? (
         <>
@@ -121,6 +122,7 @@ export function ChatView() {
   const tab = shownChat()?.tab ?? null;
   const main = mainCompanion();
   const mainTab = (chats.sheet && main?.tab) || null;
+  const beside = mainTab ?? (voiceIn(main) ? main : talking())?.tab ?? null;
   useLayoutEffect(() => {
     document.documentElement.dataset.view = "chat";
     disposeTerminals();
@@ -132,7 +134,7 @@ export function ChatView() {
     };
   }, []);
   useEffect(() => void (link === "ready" && watchChat(tab)), [tab, link]);
-  useEffect(() => void (link === "ready" && watchChat(mainTab, true)), [mainTab, link]);
+  useEffect(() => void (link === "ready" && watchChat(beside, true)), [beside, link]);
   useSeen(tab);
   useSeen(mainTab);
   useEffect(() => {

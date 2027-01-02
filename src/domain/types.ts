@@ -1,4 +1,5 @@
 import type { Companion } from "./chat";
+import type { Voice } from "./voice";
 
 export interface UsageWindow {
   utilization: number | null;
@@ -100,6 +101,8 @@ export interface Tab {
   size: [number, number] | null;
   /** Missing where no session says it, and from an older computer. */
   context?: Context | null;
+  /** What its voice conversation does, while there is one. */
+  voice?: { does: Voice; since: number } | null;
   /** The other computer it runs on; none for this one. */
   peer?: string;
 }
@@ -297,6 +300,8 @@ export interface State {
   calls?: HeldCall[];
   /** The names and figures of the user's chats; none while the chat view is off. */
   companions?: Companion[];
+  /** The accounts whose programs said that they have no voice conversations. */
+  voiceless?: string[];
   /** The open pull requests of the user, when GitHub last answered, and why it does not now. */
   mine?: { list: OpenPullRequest[]; at: number | null; error: string | null };
   /** The terminals do not answer; they may still run. */

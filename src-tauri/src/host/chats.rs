@@ -61,7 +61,7 @@ impl Core {
     }
 
     /// What in the terminal stands in the way of a message that the user has to settle first.
-    fn cannot_send(&self, tab: &str) -> Option<&'static str> {
+    pub(super) fn cannot_send(&self, tab: &str) -> Option<&'static str> {
         let term = self.terms.get(tab)?;
         if self.comes_up(tab) || term.switching() || self.outbox.contains_key(tab) {
             return None;
@@ -103,7 +103,7 @@ impl Core {
         }
     }
 
-    fn takes_message(&self, tab: &str) -> bool {
+    pub(super) fn takes_message(&self, tab: &str) -> bool {
         let Some(term) = self.terms.get(tab) else {
             return false;
         };
@@ -117,6 +117,7 @@ impl Core {
             && !self.restarts.contains(tab)
             && !self.mode_wishes.contains_key(tab)
             && term.typed.is_empty()
+            && !term.voice.is_typing()
             && !term.switching()
             && term.enters.is_empty()
             && crate::chat::question(&term.screen.rows_text()).is_none()

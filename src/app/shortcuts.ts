@@ -1,6 +1,7 @@
 import { isMac } from "../infra/platform";
 import { chats, needsMain, quickStart, showProject, showSection } from "./chat";
 import { activate, activeWs, closeTab, cycleTab, cycleWorkspace, focusedTab, inChats, newTabHere, newWorkspace, numberedWorkspaces, openSettings, pickFolder, split, startRename } from "./commands";
+import { toggleMainTalk } from "./voice";
 
 const MOD = isMac ? "⌘" : "Ctrl";
 
@@ -31,6 +32,7 @@ export const CHAT_SHORTCUTS: [string, string][] = [
   ["T", "Tasks"],
   ["P", "Pull requests"],
   ["I", "Issues"],
+  ["V", "Talk to the main companion, or end that"],
   ["Enter", "Send message"],
   ["Shift+Enter", "New line"],
   [`${MOD}+,`, "Settings"],
@@ -41,6 +43,7 @@ export const CHAT_SHORTCUTS: [string, string][] = [
 function pageShortcut(e: KeyboardEvent, k: string): (() => void) | null {
   const at = e.target as HTMLElement;
   if (e.ctrlKey || e.metaKey || e.shiftKey || at.closest?.("input, textarea, select, [role=dialog], [data-dialog]") || document.querySelector("[data-dialog]")) return null;
+  if (k === "v") return toggleMainTalk;
   const to = ({ c: "chat", t: "tasks", p: "pulls", i: "issues" } as const)[k];
   return to ? () => showSection(to) : null;
 }

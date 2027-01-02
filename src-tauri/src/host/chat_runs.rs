@@ -360,7 +360,7 @@ impl Core {
     }
 
     /// Tells the windows something about a chat that the user asked for.
-    fn tell_chat(&self, tab: &str, text: &str) {
+    pub(super) fn tell_chat(&self, tab: &str, text: &str) {
         let data = json!({"tab": tab, "text": text});
         let frame = json!({"event": "chat.note", "data": data});
         for c in self.clients.values().filter(|c| !c.remote && c.greeted) {

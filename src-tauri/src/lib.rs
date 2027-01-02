@@ -55,6 +55,7 @@ mod term;
 mod tray;
 mod trust;
 mod viewer;
+mod voice;
 #[cfg(target_os = "macos")]
 mod window;
 mod worked;

@@ -21,11 +21,12 @@ fn has_pwsh() -> bool {
 }
 
 /// What only the user types, through the window or a paired phone.
-const TYPING: [&str; 6] = [
+const TYPING: [&str; 7] = [
     "chat.fresh",
     "chat.send",
     "chat.set",
     "chat.start",
+    "chat.voice",
     "term.input",
     "term.send",
 ];
@@ -410,6 +411,7 @@ impl Core {
                     "startedBy": t.started_by,
                     "size": term.map(|x| x.screen.size()),
                     "context": self.contexts.of(id, now),
+                    "voice": self.voice_state(id),
                 });
                 (id.clone(), state)
             })
@@ -542,6 +544,7 @@ impl Core {
             "queue": self.queue.shown(),
             "calls": self.calls_state(),
             "companions": self.companions_state(),
+            "voiceless": self.voiceless_accounts(),
             "mine": self.waiting_state(),
             "stuck": self.stuck,
             "home": self.home,
@@ -1137,6 +1140,7 @@ impl Core {
             "chat.fresh" => self.chat_fresh(p),
             "chat.set" => self.chat_set(p),
             "chat.start" => self.chat_start(p),
+            "chat.voice" => self.chat_voice(p),
             "companion.main" => self.set_main(p),
             "companion.set" => self.set_companion(p),
             "companion.rename" => self.rename_companion(client, p),

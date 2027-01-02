@@ -1,8 +1,9 @@
 import { Dialog } from "@base-ui/react/dialog";
-import { Plus, SquareTerminal, X } from "lucide";
+import { AudioLines, Plus, SquareTerminal, X } from "lucide";
 import { useRef } from "react";
 import { chatIn, chats, openMain, openTerminal } from "../../app/chat";
 import { useApp } from "../../app/store";
+import { toggleTalk, voiceIn, voiceOf } from "../../app/voice";
 import { work } from "../../app/work";
 import type { Companion } from "../../domain/chat";
 import { shortTokens } from "../../domain/context";
@@ -16,6 +17,7 @@ import { DelegateCard } from "./DelegateCard";
 import { Figure } from "./Figure";
 import { Inspector } from "./Inspector";
 import { Notices } from "./Notices";
+import { VoiceBlock } from "./Voice";
 
 /** The chat with the main companion and what it handed out, beside whatever else is shown. */
 export function MainSheet({ who }: { who: Companion }) {
@@ -24,6 +26,7 @@ export function MainSheet({ who }: { who: Companion }) {
   const chat = chatIn(who.tab);
   const mine = mainWork(work.items);
   const tokens = who.tab && host!.tabs[who.tab]?.context?.tokens;
+  const voice = voiceIn(who);
   const close = () => openMain("");
   const delegate = () => {
     openMain("chat");
@@ -51,6 +54,12 @@ export function MainSheet({ who }: { who: Companion }) {
                 <ModelControl who={who} runs={chat?.runs} />
               </div>
             </div>
+            {(voice || voiceOf(who)) && (
+              <button type="button" className={cn("btn-sm btn-voice", voice && "live")} title={voice ? "End the voice conversation" : `Talk live with ${who.name}`} aria-pressed={!!voice} onClick={() => toggleTalk(who)}>
+                <Icon node={AudioLines} size={14} stroke={1.9} />
+                {voice ? "Live" : "Talk"}
+              </button>
+            )}
             {who.tab && (
               <button type="button" className="icon-btn" title="Open this session in the terminal view" aria-label="Open terminal" onClick={() => openTerminal(who)}>
                 <Icon node={SquareTerminal} size={15} stroke={1.7} />
@@ -73,6 +82,7 @@ export function MainSheet({ who }: { who: Companion }) {
             <span className="spacer" />
             {!!tokens && <span className="mono muted ks-tokens">{shortTokens(tokens)} tokens</span>}
           </div>
+          <VoiceBlock who={who} />
           {chats.sheet === "chat" ? (
             <Conversation who={who} sheet after={<Notices who={who} />} />
           ) : (

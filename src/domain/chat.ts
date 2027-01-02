@@ -128,7 +128,7 @@ export function modelOf(models: ModelInfo[], provider: string, named: string | n
   return own.find((m) => m.cli === named || plain(m.name) === wanted || (!!m.cli && plain(m.cli) === wanted)) ?? own.find((m) => wanted.startsWith(plain(m.name)));
 }
 
-export type Part = { kind: "text"; text: string } | { kind: "trace"; steps: ChatItem[] } | { kind: "diff"; diff: ChatDiff } | { kind: "task"; title: string };
+export type Part = { kind: "text"; text: string } | { kind: "trace"; steps: ChatItem[] } | { kind: "diff"; diff: ChatDiff } | { kind: "task"; title: string; step: ChatItem };
 
 export type Turn =
   | { kind: "day"; key: string; at: number }
@@ -164,11 +164,11 @@ export function turnsOf(items: ChatItem[]): Turn[] {
     }
     const last = turn.parts.at(-1);
     if (item.role === "agent") turn.parts.push({ kind: "text", text: item.text });
+    else if (item.hands) turn.parts.push({ kind: "task", title: item.hands, step: item });
     else if (last?.kind === "trace") last.steps.push(item);
     else if (last?.kind === "diff" && turn.parts.at(-2)?.kind === "trace") (turn.parts.at(-2) as { steps: ChatItem[] }).steps.push(item);
     else turn.parts.push({ kind: "trace", steps: [item] });
     if (item.diff) turn.parts.push({ kind: "diff", diff: item.diff });
-    if (item.hands) turn.parts.push({ kind: "task", title: item.hands });
   });
   return turns;
 }

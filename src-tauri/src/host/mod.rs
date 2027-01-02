@@ -60,6 +60,7 @@ mod task_steer;
 pub(crate) mod tasks;
 mod title;
 mod usage;
+mod voice;
 mod waiting;
 mod work;
 mod work_github;
@@ -186,6 +187,7 @@ struct Term {
     #[cfg(test)]
     written: std::cell::RefCell<String>,
     still: title::Still,
+    voice: voice::Talk,
 }
 
 impl Term {
@@ -201,6 +203,7 @@ impl Term {
             shown: false,
             shell_at: None,
             still: Default::default(),
+            voice: Default::default(),
             reports: Default::default(),
             status: String::new(),
             status_at: 0.0,
@@ -342,6 +345,8 @@ pub struct Core {
     /// Messages from chats whose agents cannot take them yet, by terminal.
     outbox: HashMap<String, std::collections::VecDeque<chats::Outgoing>>,
     mode_wishes: HashMap<String, chat_runs::ModeWish>,
+    /// The accounts whose programs said that they have no voice conversations, and when.
+    voiceless: HashMap<String, f64>,
     work: work::Work,
     /// The chats whose text is followed while it is being written, and when it last changed.
     writing: HashMap<String, Option<std::time::SystemTime>>,
@@ -430,6 +435,7 @@ impl Core {
             companions: companions::load(),
             outbox: HashMap::new(),
             mode_wishes: HashMap::new(),
+            voiceless: HashMap::new(),
             restarts: HashSet::new(),
             writing: HashMap::new(),
             work: work::Work::default(),
@@ -1058,6 +1064,7 @@ impl Core {
             return;
         };
         let signals = term.screen.feed(data);
+        term.voice.look = true;
         handoff::remember(&mut term.tail, data);
         let replies = term.screen.take_replies();
         if let Some(pty) = term.pty.as_ref().filter(|_| !replies.is_empty()) {
@@ -1335,6 +1342,7 @@ impl Core {
         if self.ticks.is_multiple_of(5) {
             self.keep_companions();
             self.follow_modes();
+            self.follow_voices();
             self.restart_chats();
             self.send_outbox();
             self.push_chats();

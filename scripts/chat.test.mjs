@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { docked, modelOf, onTheirWay, projectsOf, stepLine, traceLine, turnsOf, unwritten } from "../src/domain/chat.ts";
 import { blocks, inline } from "../src/domain/markdown.ts";
+import { lastSaid, phase } from "../src/domain/voice.ts";
 
 const tool = (does, target, more = {}) => ({ role: "tool", text: `Tool ${target}`, detail: null, does, target, ...more });
 const said = (role, text, at) => ({ role, text, detail: null, at });
@@ -22,7 +23,7 @@ test("tool calls fold between the texts of an agent and a new day is marked", ()
 
 test("a task that was handed out stands where it was handed out", () => {
   const [turn] = turnsOf([said("agent", "On it."), tool("other", "", { hands: "Menu" }), said("agent", "Handed out.")]);
-  assert.deepEqual(turn.parts.map((p) => p.title ?? p.kind), ["text", "trace", "Menu", "text"]);
+  assert.deepEqual(turn.parts.map((p) => p.title ?? p.kind), ["text", "Menu", "text"]);
 });
 
 test("one line says what the folded calls did and counts a file once", () => {
@@ -85,4 +86,13 @@ test("a message stands as sent until the conversation has it", () => {
   assert.deepEqual(onTheirWay([user("go on", "2027-01-02T09:00:00Z")], [], sent), ["go\non"]);
   assert.deepEqual(onTheirWay([user("go on", "2027-01-02T10:00:01Z")], [], sent), []);
   assert.deepEqual(onTheirWay([], ["go\non", "then this"], sent), ["go\non", "then this"]);
+});
+
+test("a voice conversation shows what was said last since it began", () => {
+  const items = [said("user", "Before it", "2027-01-01T10:00:00Z"), said("agent", "**Done** with `a.ts`.\nMore.\n\n- one", "2027-01-01T10:05:00Z"), tool("read", "a.ts")];
+  const at = (time) => Date.parse(time) / 1000;
+  assert.equal(lastSaid(items, at("2027-01-01T10:04:00Z")), "Done with a.ts. More.");
+  assert.equal(lastSaid(items, at("2027-01-01T10:06:00Z")), "");
+  assert.equal(lastSaid([said("agent", "x".repeat(300))], 0).length, 160);
+  assert.equal(phase("speaking", "Kora"), "Kora is speaking…");
 });

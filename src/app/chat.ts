@@ -174,9 +174,13 @@ export async function startChat(start: Start) {
   await begin(start).catch((e) => showError(String(e)));
 }
 
-async function begin(start: Start) {
-  const { companion: id } = await call<{ companion: string | null }>("chat.start", start);
-  if (!id || start.main) return;
+/** What a chat whose session ended, or that has none yet, begins its next one with. */
+export const nextStart = (c: Companion): Start => ({ account: freeAccount(), ...chats.starts[c.id], ...(c.main ? { main: true } : { folder: c.project ?? undefined }) });
+
+export async function begin(start: Start): Promise<{ tab: string }> {
+  const begun = await call<{ tab: string; companion: string | null }>("chat.start", start);
+  const id = begun.companion;
+  if (!id || start.main) return begun;
   chats.shown = id;
   chats.section = "chat";
   if (start.folder) {
@@ -185,6 +189,7 @@ async function begin(start: Start) {
   }
   keep();
   changed();
+  return begun;
 }
 
 /** Opens a project: its latest chat, or a new one if it has none. */
@@ -214,12 +219,19 @@ export function setChat(c: Companion, what: { account?: string; model?: string; 
   changed();
 }
 
+/** Something about a chat: shown in it while it is open, otherwise over the page. */
 export function onNote(note: { tab: string; text: string }) {
+  const c = companions().find((c) => c.tab === note.tab);
+  const open = chats.sheet ? chats.sheet === "chat" && !!c?.main : chats.section === "chat" && !!c && c === shownChat();
+  if (c && !open) return showError(`${c.name}: ${note.text}`);
   chats.note = note;
   changed();
 }
 
-export const dropNote = () => onNote({ tab: "", text: "" });
+export function dropNote() {
+  chats.note = null;
+  changed();
+}
 
 export function setDraft(id: string, text: string) {
   if (text) chats.drafts[id] = text;
@@ -300,7 +312,7 @@ export async function sendDraft(c: Companion) {
   setDraft(c.id, "");
   if (topic) dropTopic(c.id);
   try {
-    if (!c.tab) return await begin({ account: freeAccount(), ...chats.starts[c.id], ...(c.main ? { main: true } : { folder: c.project ?? undefined }), text });
+    if (!c.tab) return void (await begin({ ...nextStart(c), text }));
     await call("chat.send", { tab: c.tab, text });
     chats.sent[c.tab] = [...(chats.sent[c.tab] ?? []), { text, at: Date.now() }].slice(-5);
     setTimeout(() => forgetSent(c.tab!, text), SHOWN_AS_SENT);

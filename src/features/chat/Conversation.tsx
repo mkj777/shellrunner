@@ -59,10 +59,11 @@ const Diff = ({ diff, folder }: { diff: ChatDiff; folder: string }) => {
   );
 };
 
-function HandedOut({ title }: { title: string }) {
+/** A task that was handed out: as a card while it is known, otherwise as the call it was. */
+function HandedOut({ title, step, main }: { title: string; step: ChatItem; main: boolean }) {
   useApp();
-  const item = handedOut(work.items, title);
-  return item ? <DelegateCard item={item} /> : null;
+  const item = main && handedOut(work.items, title);
+  return item ? <DelegateCard item={item} /> : <Trace steps={[step]} folder="" />;
 }
 
 /** What the user wrote, with what it is about above it. */
@@ -111,7 +112,7 @@ const TurnView = memo(({ turn, who, folder }: { turn: Turn; who: Companion; fold
                 case "diff":
                   return <Diff key={i} diff={p.diff} folder={folder} />;
                 case "task":
-                  return who.main && <HandedOut key={i} title={p.title} />;
+                  return <HandedOut key={i} title={p.title} step={p.step} main={who.main} />;
               }
             })}
           </div>
