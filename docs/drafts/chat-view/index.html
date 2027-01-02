@@ -67,45 +67,25 @@ svg{flex:none;display:block}
   background:var(--canvas);border:1px solid var(--line-strong);overflow:hidden
 }
 .titlebar{
-  height:38px;flex:none;display:flex;align-items:center;justify-content:space-between;
-  padding-left:12px;background:var(--chrome);border-bottom:1px solid var(--line);user-select:none;gap:12px
+  height:34px;flex:none;display:flex;align-items:center;justify-content:space-between;
+  background:var(--chrome);border-bottom:1px solid var(--line);user-select:none
 }
-.title-left{display:flex;align-items:center;gap:10px;min-width:0}
-.brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;letter-spacing:-.01em;color:var(--ink);white-space:nowrap}
-.win-title{font-size:12.5px;color:var(--ink-2);font-weight:500}
-.vsep{width:1px;height:14px;background:var(--line-strong);flex:none}
+.title-mark{
+  width:58px;height:100%;display:flex;align-items:center;justify-content:center;flex:none;color:var(--ink)
+}
 
-.view-toggle{display:inline-flex;align-items:center;gap:2px;background:rgba(255,255,255,.035);border:1px solid var(--line);border-radius:var(--radius-sm);padding:2px}
-.view-toggle button{height:21px;padding:0 8px;font-size:11.5px;color:var(--ink-3);border-radius:4px;font-weight:500}
-.view-toggle button.on{background:rgba(255,255,255,.1);color:var(--ink)}
+.view-toggle{display:inline-flex;align-items:center;gap:2px;background:var(--field);border:1px solid var(--line-strong);border-radius:var(--radius-sm);padding:2px}
+.view-toggle button{height:23px;padding:0 10px;font-size:12px;color:var(--ink-3);border-radius:4px;font-weight:500}
+.view-toggle button.on{background:rgba(255,255,255,.11);color:var(--ink)}
 .view-toggle button:hover:not(.on){color:var(--ink-2)}
 
-.proto-switch{
-  display:inline-flex;align-items:center;gap:2px;padding:2.5px;
-  background:var(--field);border:1px solid var(--line-strong);border-radius:8px
-}
-.proto-switch button{
-  height:23px;padding:0 10px;font-size:11.5px;font-weight:500;color:var(--ink-3);border-radius:5.5px;gap:6px
-}
-.proto-switch button .idx{font-family:var(--font-mono);font-size:10px;opacity:.65}
-.proto-switch button:hover{color:var(--ink)}
-.proto-switch button.active{background:rgba(198,242,78,.13);color:var(--accent);box-shadow:inset 0 0 0 1px rgba(198,242,78,.24)}
-.proto-switch button.active .idx{opacity:1}
-
-.title-right{display:flex;align-items:center;justify-content:flex-end;align-self:stretch;gap:5px}
-.kbd-btn{
-  height:24px;padding:0 8px;font-size:11.5px;color:var(--ink-3);
-  background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:5px;gap:6px
-}
-.kbd-btn:hover{color:var(--ink);border-color:var(--line-strong);background:var(--hover)}
+.title-right{display:flex;align-items:center;justify-content:flex-end;align-self:stretch}
 .kbd{
   font-family:var(--font-mono);font-size:9.5px;line-height:1;padding:2px 4.5px;border-radius:3px;
   background:rgba(255,255,255,.06);color:var(--ink-2);border:1px solid var(--line)
 }
-.win-tools{display:flex;align-items:center;gap:2px}
-.win-sep{width:1px;height:16px;background:var(--line-strong);margin:0 2px 0 4px}
 .win-btns{display:flex;align-self:stretch}
-.win-btn{width:40px;height:100%;border-radius:0;color:var(--ink-2);padding:0}
+.win-btn{width:42px;height:100%;border-radius:0;color:var(--ink-3);padding:0}
 .win-btn:hover{background:var(--hover);color:var(--ink)}
 .win-btn.close:hover{background:var(--close);color:#fff}
 
@@ -142,13 +122,16 @@ svg{flex:none;display:block}
   position:relative;z-index:10
 }
 .dock-tile{
-  width:42px;height:40px;border-radius:10px;position:relative;padding:0;
+  width:38px;height:36px;border-radius:9px;position:relative;padding:0;color:var(--ink-3);
   background:transparent;border:1px solid transparent
 }
+.dock-tile:hover{background:var(--hover);border-color:var(--line);color:var(--ink)}
+.dock-tile.awake{color:var(--accent)}
+.dock-tile.awake:hover{background:var(--accent-soft);border-color:rgba(198,242,78,.24);color:var(--accent-hover)}
 .dock-tile.repo-tile{
-  width:44px;height:auto;padding:6px 0 5px;flex-direction:column;gap:4px
+  width:44px;height:auto;padding:6px 0 5px;flex-direction:column;gap:4px;color:var(--ink)
 }
-.dock-tile:hover{background:var(--hover);border-color:var(--line)}
+.dock-util-group{display:flex;flex-direction:column;align-items:center;gap:4px}
 .dock-tile.active{background:var(--selected);border-color:var(--line-strong)}
 .dock-tile.active::before{content:"";position:absolute;left:-7px;top:9px;bottom:9px;width:2.5px;border-radius:2px;background:var(--accent)}
 .dock-count{
@@ -465,8 +448,8 @@ svg{flex:none;display:block}
 }
 
 /* Composer (Slim single-line box + external context & per-provider permission mode below) */
-.composer-area{flex:none;padding:6px 24px 74px}
-.stage.has-chat-voice .composer-area{padding-bottom:134px}
+.composer-area{flex:none;padding:6px 24px 86px}
+.stage.has-chat-voice .composer-area{padding-bottom:160px}
 .composer-box{
   background:var(--surface);border:1px solid var(--line-strong);border-radius:12px;
   padding:6px 7px 6px 13px;box-shadow:0 8px 26px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.04);
@@ -535,24 +518,90 @@ svg{flex:none;display:block}
 .wave.muted i{animation:none;height:4px;background:var(--ink-4)}
 @keyframes wave{0%,100%{transform:scaleY(.42)}50%{transform:scaleY(1)}}
 
-/* BOTTOM-RIGHT FLOATING STACK (Popped-out active chat voice above Kora Corner Pill) */
+/* BOTTOM-RIGHT FLOATING STACK (Popped-out active chat voice + Living Primary Companion Kora) */
 .corner-stack{
-  position:absolute;right:20px;bottom:14px;z-index:28;
-  display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none
+  position:absolute;right:22px;bottom:14px;z-index:28;
+  display:flex;flex-direction:column;align-items:flex-end;gap:26px;pointer-events:none
 }
 .corner-stack>*{pointer-events:auto}
-.float-corner,.float-chat-voice{
-  display:flex;align-items:center;gap:10px;padding:8px 10px 8px 12px;border-radius:14px;
-  background:rgba(24,26,30,.95);backdrop-filter:blur(12px);
-  border:1px solid rgba(232,194,106,.32);box-shadow:var(--shadow-pop)
-}
-.float-corner.live{border-color:rgba(198,242,78,.42);background:rgba(21,25,21,.96)}
 .float-chat-voice{
-  border-color:color-mix(in srgb,var(--vc-color,#7cb7ff) 48%,transparent);
+  display:flex;align-items:center;gap:10px;padding:8px 10px 8px 12px;border-radius:14px;
+  backdrop-filter:blur(12px);box-shadow:var(--shadow-pop);
+  border:1px solid color-mix(in srgb,var(--vc-color,#7cb7ff) 48%,transparent);
   background:linear-gradient(135deg,color-mix(in srgb,var(--vc-color,#7cb7ff) 11%,#17191e),rgba(21,23,27,.97));
   animation:fadeIn .14s ease
 }
-.stage.has-chat-voice .canvas-page{padding-bottom:138px}
+.stage.has-chat-voice .canvas-page{padding-bottom:152px}
+
+/* Living Primary Companion Dock (Kora breaks out above the curved translucent capsule!) */
+.kora-dock{
+  position:relative;display:flex;align-items:center;gap:12px;
+  padding:7px 9px 7px 66px;border-radius:999px;
+  background:linear-gradient(135deg,rgba(40,34,22,.92),rgba(22,24,29,.94) 58%);
+  backdrop-filter:blur(16px);
+  border:1px solid rgba(232,194,106,.34);
+  box-shadow:0 18px 46px rgba(0,0,0,.6),0 0 28px rgba(232,194,106,.1),inset 0 1px 0 rgba(255,232,175,.16);
+  transition:border-color .18s ease,box-shadow .18s ease
+}
+.kora-dock:hover{
+  border-color:rgba(232,194,106,.52);
+  box-shadow:0 20px 52px rgba(0,0,0,.66),0 0 36px rgba(232,194,106,.16),inset 0 1px 0 rgba(255,232,175,.22)
+}
+.kora-dock.live{
+  border-color:rgba(198,242,78,.5);
+  background:linear-gradient(135deg,rgba(32,40,22,.95),rgba(20,24,22,.96) 58%);
+  box-shadow:0 18px 48px rgba(0,0,0,.64),0 0 34px rgba(198,242,78,.16),inset 0 1px 0 rgba(212,247,115,.18)
+}
+.kora-hero-btn{
+  position:absolute;left:5px;bottom:4px;width:58px;height:62px;padding:0;border-radius:50%;
+  background:transparent;display:flex;align-items:flex-end;justify-content:center;
+  transition:transform .2s cubic-bezier(.2,.9,.3,1.2)
+}
+.kora-hero-btn:hover{transform:translateY(-3px) scale(1.06)}
+.kora-hero-glow{
+  position:absolute;inset:-6px;border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle at 50% 56%,rgba(232,194,106,.34),rgba(232,194,106,.08) 48%,transparent 72%);
+  animation:koraGlow 3.6s ease-in-out infinite
+}
+.kora-dock.live .kora-hero-glow{
+  background:radial-gradient(circle at 50% 56%,rgba(198,242,78,.36),rgba(232,194,106,.12) 48%,transparent 74%);
+  animation:koraGlowLive 1.8s ease-in-out infinite
+}
+.kora-hero-fig{
+  position:relative;z-index:1;filter:drop-shadow(0 6px 12px rgba(0,0,0,.5));
+  animation:koraFloat 3.8s ease-in-out infinite
+}
+.kora-dock.live .kora-hero-fig{animation:koraFloatLive 1.9s ease-in-out infinite}
+.kora-eyes{transform-origin:18px 19.6px;animation:koraBlink 5.4s ease-in-out infinite}
+.kora-beacon{transform-origin:18px 4.4px;animation:koraBeacon 2.8s ease-in-out infinite}
+@keyframes koraFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-2.8px)}}
+@keyframes koraFloatLive{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-3.5px) scale(1.03)}}
+@keyframes koraGlow{0%,100%{opacity:.72;transform:scale(.95)}50%{opacity:1;transform:scale(1.06)}}
+@keyframes koraGlowLive{0%,100%{opacity:.82;transform:scale(.96)}50%{opacity:1;transform:scale(1.12)}}
+@keyframes koraBlink{0%,92%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
+@keyframes koraBeacon{0%,100%{opacity:.6}50%{opacity:1}}
+
+.kora-copy{display:flex;flex-direction:column;gap:1px;padding-right:4px}
+.kora-name{font-size:13.5px;font-weight:600;color:var(--ink);letter-spacing:-.01em;line-height:1.2}
+.kora-status{font-size:11px;color:var(--ink-3);white-space:nowrap;line-height:1.2}
+.kora-status.attn{color:#e8d38a}
+.kora-talk-btn{
+  height:32px;padding:0 13px;border-radius:999px;font-size:12.5px;font-weight:600;gap:6px;
+  background:linear-gradient(180deg,#f2d180,#d9ae52);color:#181408;
+  box-shadow:0 2px 10px rgba(232,194,106,.24),inset 0 1px 0 rgba(255,255,255,.4)
+}
+.kora-talk-btn:hover{background:linear-gradient(180deg,#f8de9a,#e3ba60);color:#110e04}
+.kora-chat-btn{
+  height:32px;padding:0 11px;border-radius:999px;font-size:12px;font-weight:500;gap:6px;
+  background:rgba(255,255,255,.06);color:var(--ink-2);border:1px solid rgba(255,255,255,.09)
+}
+.kora-chat-btn:hover{background:rgba(255,255,255,.11);color:var(--ink);border-color:rgba(255,255,255,.16)}
+.kora-count-dot{
+  min-width:17px;height:17px;padding:0 4px;border-radius:999px;
+  display:inline-flex;align-items:center;justify-content:center;
+  font-family:var(--font-mono);font-size:10px;font-weight:600;
+  background:var(--accent-soft);color:var(--accent)
+}
 
 /* SPACIOUS FULL-HEIGHT KORA SHEET (488px wide, roomy enough to work comfortably) */
 .kora-sheet-scrim{
@@ -641,6 +690,8 @@ svg{flex:none;display:block}
 .drawer.left{width:min(368px,86vw);border-left:0;border-right:1px solid var(--line-strong);box-shadow:18px 0 52px rgba(0,0,0,.52);animation:slideInLeft .16s ease}
 .drawer-head{height:52px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid var(--line);gap:10px}
 .drawer-body{flex:1;min-height:0;overflow-y:auto;padding:14px 16px 24px}
+.drawer.left .drawer-body{padding:4px 16px 24px}
+.drawer-body .list-table{border-top:0}
 @keyframes fadeIn{from{opacity:0}}
 @keyframes slideIn{from{transform:translateX(18px);opacity:.6}}
 @keyframes slideInLeft{from{transform:translateX(-18px);opacity:.6}}
@@ -734,10 +785,10 @@ dialog::backdrop{background:rgba(6,7,9,.64);backdrop-filter:blur(2px)}
   .sidebar{width:206px}
   .lim-bar-row{grid-template-columns:12px 60px 1fr 28px;gap:5px}
   .feed{padding:16px 18px 12px}
-  .composer-area{padding:6px 18px 74px}
-  .stage.has-chat-voice .composer-area{padding-bottom:134px}
-  .canvas-page{padding:18px 22px 84px}
-  .stage.has-chat-voice .canvas-page{padding-bottom:138px}
+  .composer-area{padding:6px 18px 86px}
+  .stage.has-chat-voice .composer-area{padding-bottom:160px}
+  .canvas-page{padding:18px 22px 92px}
+  .stage.has-chat-voice .canvas-page{padding-bottom:152px}
 }
 @media(max-height:760px){
   .chat-header,.drawer-head{min-height:48px;padding-block:6px}
@@ -1142,16 +1193,20 @@ function companion(cOrShape, size=26, opts={}){
   const shape = typeof cOrShape === 'string' ? cOrShape : (cOrShape?.shape || 'dome')
   const color = typeof cOrShape === 'string' ? (opts.color || '#e8c26a') : (cOrShape?.color || '#e8c26a')
 
+  const alive = Boolean(opts.alive)
   const forms = {
     dome: `
-      <circle cx="18" cy="4.4" r="2.1" fill="${color}"/>
+      ${alive ? `<circle class="kora-beacon" cx="18" cy="4.4" r="4.8" fill="${color}" opacity=".32"/>` : ''}
+      <circle cx="18" cy="4.4" r="2.2" fill="${color}"/>
       <path d="M18 8.2C10.5 8.2 6 13.4 6 20.6c0 4.8 1.9 9.2 5.4 10.6 2.1.8 4.4 1.1 6.6 1.1s4.5-.3 6.6-1.1C28.1 29.8 30 25.4 30 20.6 30 13.4 25.5 8.2 18 8.2Z" fill="${color}"/>
-      <path d="M18 9.2c-5.8 0-9.6 3.7-10.7 9.1 2.7-4.3 6.6-6.3 10.7-6.3s8 2 10.7 6.3C27.6 12.9 23.8 9.2 18 9.2Z" fill="#fff" opacity=".28"/>
-      <path d="M7.2 24.4c1.2 3.4 3 5.7 5.5 6.5 1.8.6 3.5.8 5.3.8s3.5-.2 5.3-.8c2.5-.8 4.3-3.1 5.5-6.5-2.6 2.5-6.3 3.9-10.8 3.9s-8.2-1.4-10.8-3.9Z" fill="#0d0e10" opacity=".18"/>
-      <rect x="12.4" y="17" width="3.3" height="5.2" rx="1.65" fill="#101113"/>
-      <rect x="20.3" y="17" width="3.3" height="5.2" rx="1.65" fill="#101113"/>
-      <circle cx="13.5" cy="18.6" r=".8" fill="#fff" opacity=".84"/>
-      <circle cx="21.4" cy="18.6" r=".8" fill="#fff" opacity=".84"/>
+      <path d="M18 9.2c-5.8 0-9.6 3.7-10.7 9.1 2.7-4.3 6.6-6.3 10.7-6.3s8 2 10.7 6.3C27.6 12.9 23.8 9.2 18 9.2Z" fill="#fff" opacity=".32"/>
+      <path d="M7.2 24.4c1.2 3.4 3 5.7 5.5 6.5 1.8.6 3.5.8 5.3.8s3.5-.2 5.3-.8c2.5-.8 4.3-3.1 5.5-6.5-2.6 2.5-6.3 3.9-10.8 3.9s-8.2-1.4-10.8-3.9Z" fill="#0d0e10" opacity=".2"/>
+      <g class="${alive ? 'kora-eyes' : ''}">
+        <rect x="12.4" y="17" width="3.3" height="5.2" rx="1.65" fill="#101113"/>
+        <rect x="20.3" y="17" width="3.3" height="5.2" rx="1.65" fill="#101113"/>
+        <circle cx="13.5" cy="18.6" r=".85" fill="#fff" opacity=".88"/>
+        <circle cx="21.4" cy="18.6" r=".85" fill="#fff" opacity=".88"/>
+      </g>
     `,
     cuboid: `
       <rect x="10.2" y="5.2" width="5.2" height="3.6" rx="1.8" fill="${color}"/>
@@ -1454,9 +1509,17 @@ function renderDockAndColumn(){
       </button>
 
       <span class="spacer"></span>
-      <button type="button" class="dock-tile ${state.drawer==='activity'?'active':''}" data-action="drawer:activity" title="Since last visit" aria-label="Since last visit">
-        ${ico('clock',16)}
-      </button>
+      <div class="dock-util-group">
+        <button type="button" class="dock-tile ${state.drawer==='activity'?'active':''}" data-action="drawer:activity" title="Since last visit" aria-label="Since last visit">
+          ${ico('clock',16)}
+        </button>
+        <button type="button" class="dock-tile ${state.awake?'awake':''}" data-action="toggle-awake" aria-pressed="${state.awake}" title="${state.awake?'Keeping computer awake':'Allow sleep'}" aria-label="Keep computer awake">
+          ${ico('coffee',16)}
+        </button>
+        <button type="button" class="dock-tile" data-action="open-settings" title="Settings" aria-label="Settings">
+          ${ico('settings',16)}
+        </button>
+      </div>
     </nav>
 
     <aside class="sidebar">
@@ -1568,6 +1631,9 @@ function renderCornerStack(){
   const vc = cv ? getChat(cv.chatId) : null
   const onVoiceChat = Boolean(vc && state.section==='chat' && state.chatId===vc.id)
 
+  const readyReports = kTasks.filter(isWaiting).length
+  const statusLine = readyReports ? `${readyReports} ${readyReports===1?'report':'reports'} ready` : kTasks.length ? `${kTasks.length} ${kTasks.length===1?'task':'tasks'} running` : 'Ready to talk'
+
   return `<div class="corner-stack">
     ${cv && vc ? `
       <div class="float-chat-voice" style="--vc-color:${vc.color}">
@@ -1587,26 +1653,30 @@ function renderCornerStack(){
       </div>
     ` : ''}
 
-    <div class="float-corner ${kv?'live':''}">
-      ${companion(kora, 28, { ring: Boolean(kv) || chatIsBusy(kora) })}
+    <div class="kora-dock ${kv?'live':''}">
+      <button type="button" class="kora-hero-btn" data-action="${kv?'kora-voice-end':'kora-voice-start'}" title="${kv?'End live voice with Kora':'Talk live with Kora ('+esc(acc.voice)+')'}" aria-label="Talk with Kora">
+        <span class="kora-hero-glow"></span>
+        <span class="kora-hero-fig">${companion(kora, 58, { alive: true })}</span>
+      </button>
       ${kv ? `
         <div class="wave ${kv.muted?'muted':''}"><i></i><i></i><i></i><i></i><i></i></div>
         <div class="col" style="max-width:210px">
-          <span style="font-size:12.5px;font-weight:600">${kv.muted?'Muted':esc(kv.phase)}</span>
+          <span style="font-size:13px;font-weight:600">${kv.muted?'Muted':esc(kv.phase)}</span>
           <span class="muted truncate" style="font-size:11.5px">${esc(kv.lastLine)}</span>
         </div>
-        <button type="button" class="btn-xs btn-secondary" data-action="open-kora-sheet">${ico('chat',12)}Chat</button>
-        <button type="button" class="icon-btn" style="width:26px;height:26px" data-action="kora-voice-mute" aria-label="Mute">${ico(kv.muted?'mic':'micOff',14)}</button>
-        <button type="button" class="btn-xs btn-danger" data-action="kora-voice-end">End</button>
+        <button type="button" class="kora-chat-btn" style="height:28px;padding:0 9px" data-action="open-kora-sheet">${ico('chat',12)}Chat</button>
+        <button type="button" class="icon-btn" style="width:28px;height:28px;border-radius:999px" data-action="kora-voice-mute" aria-label="Mute">${ico(kv.muted?'mic':'micOff',14)}</button>
+        <button type="button" class="btn-xs btn-danger" style="height:28px;border-radius:999px;padding:0 10px" data-action="kora-voice-end">End</button>
       ` : `
-        <div class="col" style="padding-right:4px">
-          <span style="font-size:13px;font-weight:600">Kora</span>
-          <span class="row mono muted" style="font-size:10.5px;gap:5px">${providerMark(acc.provider,10)}<span>${esc(kora.model)}</span><span>${esc(kora.effort)}</span></span>
+        <div class="kora-copy">
+          <span class="kora-name">Kora</span>
+          <span class="kora-status ${readyReports?'attn':''}">${esc(statusLine)}</span>
         </div>
-        <button type="button" class="btn-sm btn-voice" data-action="kora-voice-start">${ico('voice',14)}Talk</button>
-        <button type="button" class="btn-sm btn-secondary" data-action="open-kora-sheet">
-          ${ico('chat',13)}Chat
-          ${kTasks.length ? `<span class="pill-count ${kTasks.some(isWaiting)?'attn':''}" style="padding:2px 5px;font-size:10px">${kTasks.length}</span>` : ''}
+        <button type="button" class="kora-talk-btn" data-action="kora-voice-start">${ico('voice',14)}Talk</button>
+        <button type="button" class="kora-chat-btn" data-action="open-kora-sheet" aria-label="Open Kora chat">
+          ${ico('chat',13)}
+          <span>Chat</span>
+          ${kTasks.length ? `<span class="kora-count-dot">${kTasks.length}</span>` : ''}
         </button>
       `}
     </div>
@@ -1673,7 +1743,7 @@ function renderKoraSheet(){
     <aside class="kora-sheet" role="dialog" aria-label="Kora">
       <div class="kora-sheet-aura"></div>
       <div class="ks-head">
-        ${companion(kora, 30, { ring: Boolean(v) || chatIsBusy(kora) })}
+        ${companion(kora, 38, { alive: true, ring: Boolean(v) || chatIsBusy(kora) })}
         <div class="col grow">
           <div class="row" style="gap:8px">
             <b style="font-size:15px">Kora</b>
@@ -2319,25 +2389,12 @@ function render(scrollFeed=false){
   app.className = ''
   app.innerHTML = `
     <header class="titlebar">
-      <div class="title-left">
-        <div class="brand">${brandMark(16)}<span>shellrunner</span></div>
-        <div class="view-toggle" role="group" aria-label="View mode">
-          <button type="button" class="on" data-action="noop">Chat</button>
-          <button type="button" data-action="terminal-handoff">Terminal</button>
-        </div>
-      </div>
-
+      <div class="title-mark" aria-label="shellrunner">${brandMark(16)}</div>
       <div class="title-right">
-        <button type="button" class="kbd-btn" data-action="open-launcher" title="Open repository or new chat (Ctrl+K)">${ico('search',12)}<span>Open</span><span class="kbd">⌘K</span></button>
-        <div class="win-tools">
-          <button type="button" class="icon-btn ${state.awake?'awake':''}" data-action="toggle-awake" aria-pressed="${state.awake}" title="${state.awake?'Keeping computer awake':'Allow sleep'}" aria-label="Keep computer awake">${ico('coffee',15)}</button>
-          <button type="button" class="icon-btn" data-action="open-settings" title="Settings" aria-label="Settings">${ico('settings',15)}</button>
-        </div>
-        <span class="win-sep" aria-hidden="true"></span>
         <div class="win-btns">
-          <button type="button" class="win-btn" data-action="win:minimize" aria-label="Minimize" title="Minimize">${ico('minus',14,1.3)}</button>
-          <button type="button" class="win-btn" data-action="win:maximize" aria-label="${state.maximized?'Restore':'Maximize'}" title="${state.maximized?'Restore':'Maximize'}">${ico(state.maximized?'restore':'square',12,1.3)}</button>
-          <button type="button" class="win-btn close" data-action="win:close" aria-label="Close window" title="Close">${ico('x',14,1.3)}</button>
+          <button type="button" class="win-btn" data-action="win:minimize" aria-label="Minimize" title="Minimize">${ico('minus',13,1.3)}</button>
+          <button type="button" class="win-btn" data-action="win:maximize" aria-label="${state.maximized?'Restore':'Maximize'}" title="${state.maximized?'Restore':'Maximize'}">${ico(state.maximized?'restore':'square',11.5,1.3)}</button>
+          <button type="button" class="win-btn close" data-action="win:close" aria-label="Close window" title="Close">${ico('x',13,1.3)}</button>
         </div>
       </div>
     </header>
@@ -2523,6 +2580,13 @@ function openSettingsDialog(){
     </div>
     <div class="dlg-body">
       <div class="set-row">
+        <div><div class="set-title">View mode</div><div class="set-hint">Switch between the Chat view and classic Terminal view</div></div>
+        <div class="view-toggle" role="group" aria-label="View mode">
+          <button type="button" class="on" data-action="noop">Chat</button>
+          <button type="button" data-action="terminal-handoff">Terminal</button>
+        </div>
+      </div>
+      <div class="set-row">
         <div><div class="set-title">Computer group</div><div class="set-hint row" style="gap:10px;margin-top:3px"><span class="device-tag">${systemMark('Windows',10)}<span>PC (this device)</span></span><span class="device-tag remote">${systemMark('macOS',10)}<span>MacBook (connected)</span></span></div></div>
         <span class="chip ok">2 online</span>
       </div>
@@ -2531,15 +2595,11 @@ function openSettingsDialog(){
         <button type="button" class="btn-sm btn-secondary" data-action="cycle-repos-dir-dlg">Change</button>
       </div>
       <div class="set-row">
-        <div><div class="set-title">Chat view</div><div class="set-hint">Talk to project companions instead of raw terminals</div></div>
-        <button type="button" class="switch-pill on" data-action="terminal-handoff" aria-label="Toggle chat view"></button>
-      </div>
-      <div class="set-row">
         <div><div class="set-title">Lean terminals for tasks</div><div class="set-hint">Delegated tasks run lean by default while main sessions stay full</div></div>
         <button type="button" class="switch-pill on" data-action="noop" aria-label="Lean terminals on"></button>
       </div>
       <div class="set-row">
-        <div><div class="set-title">Keep computer awake</div><div class="set-hint">Matches the Caffeinate button in the title bar</div></div>
+        <div><div class="set-title">Keep computer awake</div><div class="set-hint">Matches the Caffeinate button in the left dock</div></div>
         <button type="button" class="switch-pill ${state.awake?'on':''}" data-action="toggle-awake-dlg" aria-label="Keep computer awake"></button>
       </div>
       <div class="set-row">
