@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>shellrunner — Chat View & Limits Prototypes</title>
+<title>shellrunner — Chat View</title>
 <style>
 *,*::before,*::after{box-sizing:border-box}
 :root{
@@ -67,7 +67,7 @@ svg{flex:none;display:block}
   background:var(--canvas);border:1px solid var(--line-strong);overflow:hidden
 }
 .titlebar{
-  height:38px;flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;
+  height:38px;flex:none;display:flex;align-items:center;justify-content:space-between;
   padding-left:12px;background:var(--chrome);border-bottom:1px solid var(--line);user-select:none;gap:12px
 }
 .title-left{display:flex;align-items:center;gap:10px;min-width:0}
@@ -216,52 +216,24 @@ svg{flex:none;display:block}
 .chat-sub{font-size:11.5px;color:var(--ink-3)}
 .chat-time{font-size:11px;color:var(--ink-4);padding-right:8px;font-family:var(--font-mono);flex:none}
 
-/* Redesigned Limits Band (Remaining-first, hover + click-to-pin flyout beside sidebar) */
-.limits-wrap{position:relative;border-top:1px solid var(--line);padding:8px 10px 10px}
+/* Limits Band (Used % fuel bars, provider icons, hover + click-to-pin flyout) */
+.limits-wrap{position:relative;border-top:1px solid var(--line);padding:7px 8px 9px}
 .limits-trigger{
-  width:100%;display:flex;flex-direction:column;align-items:stretch;gap:6px;
+  width:100%;display:flex;flex-direction:column;align-items:stretch;
   padding:5px 6px;border-radius:8px;text-align:left;transition:background .12s ease
 }
 .limits-trigger:hover,.limits-wrap.pinned .limits-trigger{background:var(--hover)}
-.limits-head{
-  display:flex;align-items:center;justify-content:space-between;
-  font-family:var(--font-mono);font-size:9.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-4)
-}
-.limits-head .pin-dot{
-  display:inline-flex;align-items:center;gap:4px;color:var(--accent);font-size:9px
-}
-.limits-head .pin-dot::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--accent)}
 .tone-ok{color:var(--ok)}.tone-warn{color:var(--warn)}.tone-danger{color:var(--danger)}.tone-run{color:var(--run)}.tone-accent{color:var(--accent)}.tone-merged{color:var(--merged)}
 .tone-calm{color:var(--ink)}
 
-/* Limits Variant 1: Fuel Bars (4 clean dual-gauge rows) */
 .lim-bars-list{display:flex;flex-direction:column;gap:7px}
-.lim-bar-row{display:grid;grid-template-columns:68px 1fr 30px;align-items:center;gap:8px}
+.lim-bar-row{display:grid;grid-template-columns:12px 66px 1fr 28px;align-items:center;gap:6px}
 .lim-bar-name{font-size:11.5px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lim-dual-track{display:flex;flex-direction:column;gap:2.5px}
 .lim-track{height:4px;border-radius:4px;background:rgba(255,255,255,.075);overflow:hidden;position:relative}
 .lim-track.sub{height:2px;background:rgba(255,255,255,.05)}
 .lim-track>i{display:block;height:100%;border-radius:4px;transition:width .2s ease}
 .lim-bar-pct{font-family:var(--font-mono);font-size:11px;font-weight:500;text-align:right;font-variant-numeric:tabular-nums}
-
-/* Limits Variant 2: Fuel Grid (2x2 compact tank cards) */
-.lim-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.lim-tile{
-  padding:6px 7px;border-radius:7px;background:rgba(255,255,255,.028);border:1px solid var(--line);
-  display:flex;flex-direction:column;gap:4px
-}
-.lim-tile.low{border-color:rgba(242,169,59,.28);background:rgba(242,169,59,.04)}
-.lim-tile.crit{border-color:rgba(244,102,92,.32);background:rgba(244,102,92,.05)}
-.lim-tile-top{display:flex;align-items:baseline;justify-content:space-between;gap:4px}
-.lim-tile-name{font-size:10.5px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}
-.lim-tile-pct{font-family:var(--font-mono);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
-.lim-tile-foot{display:flex;align-items:center;justify-content:space-between;font-family:var(--font-mono);font-size:9.5px;color:var(--ink-4)}
-
-/* Limits Variant 3: Compact Strip (ultra-slim 4-column horizontal mini-meters) */
-.lim-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding-top:1px}
-.lim-strip-col{display:flex;flex-direction:column;gap:3px;min-width:0}
-.lim-strip-lbl{font-size:10px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.lim-strip-pct{font-family:var(--font-mono);font-size:12px;font-weight:600;line-height:1.1;font-variant-numeric:tabular-nums}
 
 /* Hover + Click-to-Pin Spacious Flyout beside the Sidebar */
 .limits-flyout{
@@ -293,20 +265,9 @@ svg{flex:none;display:block}
 .lf-win-row:first-of-type{margin-top:0}
 .lf-win-lbl{font-family:var(--font-mono);font-size:10px;color:var(--ink-3);text-transform:uppercase}
 .lf-bar{height:5px;border-radius:5px;background:rgba(255,255,255,.08);overflow:hidden;position:relative}
-.lf-bar.ticked{
-  height:6px;
-  background-image:linear-gradient(90deg,transparent calc(25% - .5px),rgba(16,17,19,.55) 25%,transparent calc(25% + .5px),transparent calc(50% - .5px),rgba(16,17,19,.55) 50%,transparent calc(50% + .5px),transparent calc(75% - .5px),rgba(16,17,19,.55) 75%,transparent calc(75% + .5px));
-  background-color:rgba(255,255,255,.085)
-}
 .lf-bar>i{display:block;height:100%;border-radius:5px}
 .lf-pct{font-family:var(--font-mono);font-size:11.5px;font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
 .lf-reset{font-family:var(--font-mono);font-size:10.5px;color:var(--ink-3);text-align:right;white-space:nowrap}
-
-/* Variant 2 Flyout: 2-Column 5h vs 7d Comparison Matrix */
-.lf-split{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.lf-split-box{display:flex;flex-direction:column;gap:4px;padding:7px 8px;border-radius:7px;background:rgba(255,255,255,.025);border:1px solid var(--line)}
-.lf-split-top{display:flex;align-items:baseline;justify-content:space-between;gap:4px}
-.lf-split-meta{font-family:var(--font-mono);font-size:10px;color:var(--ink-4)}
 
 .lf-foot{
   display:flex;align-items:center;justify-content:space-between;padding-top:9px;margin-top:4px;
@@ -725,7 +686,7 @@ dialog::backdrop{background:rgba(6,7,9,.64);backdrop-filter:blur(2px)}
 
 @media(max-width:1220px){
   .sidebar{width:206px}
-  .lim-tile{padding:5px 6px}
+  .lim-bar-row{grid-template-columns:12px 60px 1fr 28px;gap:5px}
   .feed{padding:16px 18px 12px}
   .composer-area{padding:6px 18px 74px}
   .canvas-page{padding:18px 22px 84px}
@@ -767,10 +728,10 @@ const SHAPES = [
 const EFFORTS = ['low','medium','high','xhigh']
 
 const ACCOUNTS = [
-  { id:'c2', provider:'claude', name:'Claude 2', short:'C2', role:'Work', models:['Opus 5.6','Sonnet 5.6'], rem5h:62, rem7d:56, reset5h:'2h 14m', resetShort:'2h', reset7d:'Thu 14:00', age:'1m ago', next:true, voice:'/voice call' },
-  { id:'c3', provider:'claude', name:'Claude 3', short:'C3', role:'Work', models:['Opus 5.6','Sonnet 5.6'], rem5h:86, rem7d:78, reset5h:'4h 02m', resetShort:'4h', reset7d:'Sat 09:00', age:'1m ago', next:false, voice:'/voice call' },
-  { id:'cx', provider:'codex', name:'Codex', short:'Codex', role:'Plus', models:['GPT-6.3','GPT-6 mini'], rem5h:24, rem7d:69, reset5h:'1h 18m', resetShort:'1h', reset7d:'Fri 18:00', age:'2m ago', next:false, voice:'/voice' },
-  { id:'ag', provider:'antigravity', name:'Antigravity', short:'Agy', role:'Pro', models:['Gemini Pro','Gemini Flash'], rem5h:71, rem7d:82, reset5h:'3h 18m', resetShort:'3h', reset7d:'Sun 12:00', age:'2m ago', next:false, voice:'/voice live' }
+  { id:'c2', provider:'claude', name:'Claude 2', role:'Work', models:['Opus 5.6','Sonnet 5.6'], used5h:38, used7d:44, reset5h:'2h 14m', reset7d:'Thu 14:00', age:'1m ago', next:true, voice:'/voice call' },
+  { id:'c3', provider:'claude', name:'Claude 3', role:'Work', models:['Opus 5.6','Sonnet 5.6'], used5h:14, used7d:22, reset5h:'4h 02m', reset7d:'Sat 09:00', age:'1m ago', next:false, voice:'/voice call' },
+  { id:'cx', provider:'codex', name:'Codex', role:'Plus', models:['GPT-6.3','GPT-6 mini'], used5h:76, used7d:31, reset5h:'1h 18m', reset7d:'Fri 18:00', age:'2m ago', next:false, voice:'/voice' },
+  { id:'ag', provider:'antigravity', name:'Antigravity', role:'Pro', models:['Gemini Pro','Gemini Flash'], used5h:29, used7d:18, reset5h:'3h 18m', reset7d:'Sun 12:00', age:'2m ago', next:false, voice:'/voice live' }
 ]
 
 const PROJECTS = [
@@ -982,7 +943,6 @@ let issues = structuredClone(INITIAL_ISSUES)
 let activity = structuredClone(INITIAL_ACTIVITY)
 
 let state = {
-  limitsMode: 'bars',     // 'bars' (1 Fuel Bars) | 'grid' (2 Fuel Grid) | 'strip' (3 Compact Strip)
   projectId: 'kestrel',
   chatId: 'finn',
   section: 'chat',        // 'chat' | 'tasks' | 'pulls' | 'issues'
@@ -1240,13 +1200,12 @@ function previewArt(kind, compact=false){
   </svg>`
 }
 
-function remTone(rem){ return rem<20 ? 'tone-danger' : rem<40 ? 'tone-warn' : 'tone-calm' }
-function remBarColor(rem, sub=false){
-  if(rem<20) return sub ? 'rgba(244,102,92,.58)' : 'var(--danger)'
-  if(rem<40) return sub ? 'rgba(242,169,59,.58)' : 'var(--warn)'
+function usedTone(u){ return u>=85 ? 'tone-danger' : u>=55 ? 'tone-warn' : 'tone-calm' }
+function usedBarColor(u, sub=false){
+  if(u>=85) return sub ? 'rgba(244,102,92,.58)' : 'var(--danger)'
+  if(u>=55) return sub ? 'rgba(242,169,59,.58)' : 'var(--warn)'
   return sub ? 'rgba(62,207,142,.44)' : 'var(--ok)'
 }
-function tileState(rem){ return rem<20 ? 'crit' : rem<40 ? 'low' : '' }
 
 function prIcon(t, size=14){
   if(!t.pr) return `<span class="${t.status==='review'?'tone-accent':'tone-run'}">${ico('tasks',size)}</span>`
@@ -1296,68 +1255,38 @@ function renderModelControl(c){
 }
 
 function renderLimitsFlyout(){
-  const mode = state.limitsMode
-  const isSplit = mode === 'grid'
-  const isTicked = mode === 'strip'
-
-  return `<div class="limits-flyout" role="dialog" aria-label="Remaining account limits">
+  return `<div class="limits-flyout" role="dialog" aria-label="Account limits">
     <div class="lf-head">
       <div>
-        <div class="lf-title">Remaining limits</div>
-        <div class="lf-sub">${isSplit ? 'Short-term 5h vs weekly 7d left per account' : 'Available capacity left per account (5h and 7d)'}</div>
+        <div class="lf-title">Account limits</div>
+        <div class="lf-sub">5h session and 7d weekly usage</div>
       </div>
       ${state.limitsPinned ? `<button type="button" class="icon-btn" style="width:24px;height:24px" data-action="unpin-limits" aria-label="Unpin limits">${ico('x',13)}</button>` : ''}
     </div>
 
     <div class="lf-list">
-      ${ACCOUNTS.map(a=>{
-        if(isSplit){
-          return `<div class="lf-acc">
-            <div class="lf-acc-head">
-              <span class="lf-acc-name">${esc(a.name)}</span>
-              <span class="lf-acc-role">${esc(a.role)}</span>
-              ${a.next ? '<span class="lf-next">Next</span>' : ''}
-            </div>
-            <div class="lf-split">
-              <div class="lf-split-box">
-                <div class="lf-split-top">
-                  <span class="lf-win-lbl">5h left</span>
-                  <span class="lf-pct ${remTone(a.rem5h)}">${a.rem5h}%</span>
-                </div>
-                <div class="lf-bar"><i style="width:${a.rem5h}%;background:${remBarColor(a.rem5h)}"></i></div>
-                <span class="lf-split-meta">Resets ${esc(a.reset5h)}</span>
-              </div>
-              <div class="lf-split-box">
-                <div class="lf-split-top">
-                  <span class="lf-win-lbl">7d left</span>
-                  <span class="lf-pct ${remTone(a.rem7d)}">${a.rem7d}%</span>
-                </div>
-                <div class="lf-bar"><i style="width:${a.rem7d}%;background:${remBarColor(a.rem7d, true)}"></i></div>
-                <span class="lf-split-meta">Resets ${esc(a.reset7d)}</span>
-              </div>
-            </div>
-          </div>`
-        }
-        return `<div class="lf-acc">
+      ${ACCOUNTS.map(a=>`
+        <div class="lf-acc">
           <div class="lf-acc-head">
+            ${providerMark(a.provider, 13)}
             <span class="lf-acc-name">${esc(a.name)}</span>
             <span class="lf-acc-role">${esc(a.role)}</span>
             ${a.next ? '<span class="lf-next">Next</span>' : ''}
           </div>
           <div class="lf-win-row">
             <span class="lf-win-lbl">5h</span>
-            <div class="lf-bar ${isTicked?'ticked':''}"><i style="width:${a.rem5h}%;background:${remBarColor(a.rem5h)}"></i></div>
-            <span class="lf-pct ${remTone(a.rem5h)}">${a.rem5h}%</span>
+            <div class="lf-bar"><i style="width:${a.used5h}%;background:${usedBarColor(a.used5h)}"></i></div>
+            <span class="lf-pct ${usedTone(a.used5h)}">${a.used5h}%</span>
             <span class="lf-reset">${esc(a.reset5h)}</span>
           </div>
           <div class="lf-win-row">
             <span class="lf-win-lbl">7d</span>
-            <div class="lf-bar ${isTicked?'ticked':''}"><i style="width:${a.rem7d}%;background:${remBarColor(a.rem7d, true)}"></i></div>
-            <span class="lf-pct muted">${a.rem7d}%</span>
+            <div class="lf-bar"><i style="width:${a.used7d}%;background:${usedBarColor(a.used7d, true)}"></i></div>
+            <span class="lf-pct muted">${a.used7d}%</span>
             <span class="lf-reset">${esc(a.reset7d)}</span>
           </div>
-        </div>`
-      }).join('')}
+        </div>
+      `).join('')}
     </div>
 
     <div class="lf-foot">
@@ -1368,58 +1297,22 @@ function renderLimitsFlyout(){
 }
 
 function renderLimitsBand(){
-  const mode = state.limitsMode
-  let body = ''
-
-  if(mode === 'bars'){
-    body = `<div class="lim-bars-list">
-      ${ACCOUNTS.map(a=>`
-        <div class="lim-bar-row">
-          <span class="lim-bar-name">${esc(a.name)}</span>
-          <span class="lim-dual-track">
-            <span class="lim-track"><i style="width:${a.rem5h}%;background:${remBarColor(a.rem5h)}"></i></span>
-            <span class="lim-track sub"><i style="width:${a.rem7d}%;background:${remBarColor(a.rem7d, true)}"></i></span>
-          </span>
-          <span class="lim-bar-pct ${remTone(a.rem5h)}">${a.rem5h}%</span>
-        </div>
-      `).join('')}
-    </div>`
-  } else if(mode === 'grid'){
-    body = `<div class="lim-grid">
-      ${ACCOUNTS.map(a=>`
-        <div class="lim-tile ${tileState(a.rem5h)}">
-          <div class="lim-tile-top">
-            <span class="lim-tile-name">${esc(a.name)}</span>
-            <span class="lim-tile-pct ${remTone(a.rem5h)}">${a.rem5h}%</span>
-          </div>
-          <span class="lim-dual-track">
-            <span class="lim-track"><i style="width:${a.rem5h}%;background:${remBarColor(a.rem5h)}"></i></span>
-            <span class="lim-track sub"><i style="width:${a.rem7d}%;background:${remBarColor(a.rem7d, true)}"></i></span>
-          </span>
-          <div class="lim-tile-foot"><span>7d ${a.rem7d}%</span><span>${esc(a.resetShort)}</span></div>
-        </div>
-      `).join('')}
-    </div>`
-  } else {
-    body = `<div class="lim-strip">
-      ${ACCOUNTS.map(a=>`
-        <div class="lim-strip-col">
-          <span class="lim-strip-lbl">${esc(a.short)}</span>
-          <span class="lim-strip-pct ${remTone(a.rem5h)}">${a.rem5h}%</span>
-          <span class="lim-track"><i style="width:${a.rem5h}%;background:${remBarColor(a.rem5h)}"></i></span>
-        </div>
-      `).join('')}
-    </div>`
-  }
-
   return `<div class="limits-wrap ${state.limitsPinned?'pinned':''}">
     ${renderLimitsFlyout()}
-    <button type="button" class="limits-trigger" data-action="limits" aria-expanded="${state.limitsPinned}">
-      <span class="limits-head">
-        <span>Limits</span>
-        ${state.limitsPinned ? '<span class="pin-dot">Pinned</span>' : '<span>Left</span>'}
-      </span>
-      ${body}
+    <button type="button" class="limits-trigger" data-action="limits" aria-label="Account limits" aria-expanded="${state.limitsPinned}">
+      <div class="lim-bars-list">
+        ${ACCOUNTS.map(a=>`
+          <div class="lim-bar-row">
+            ${providerMark(a.provider, 12)}
+            <span class="lim-bar-name">${esc(a.name)}</span>
+            <span class="lim-dual-track">
+              <span class="lim-track"><i style="width:${a.used5h}%;background:${usedBarColor(a.used5h)}"></i></span>
+              <span class="lim-track sub"><i style="width:${a.used7d}%;background:${usedBarColor(a.used7d, true)}"></i></span>
+            </span>
+            <span class="lim-bar-pct ${usedTone(a.used5h)}">${a.used5h}%</span>
+          </div>
+        `).join('')}
+      </div>
     </button>
   </div>`
 }
@@ -2249,12 +2142,6 @@ function render(scrollFeed=false){
         </div>
       </div>
 
-      <div class="proto-switch" role="tablist" aria-label="Limits design variants">
-        <button type="button" role="tab" aria-selected="${state.limitsMode==='bars'}" class="${state.limitsMode==='bars'?'active':''}" data-action="lim-mode:bars"><span class="idx">1</span>Fuel Bars</button>
-        <button type="button" role="tab" aria-selected="${state.limitsMode==='grid'}" class="${state.limitsMode==='grid'?'active':''}" data-action="lim-mode:grid"><span class="idx">2</span>Fuel Grid</button>
-        <button type="button" role="tab" aria-selected="${state.limitsMode==='strip'}" class="${state.limitsMode==='strip'?'active':''}" data-action="lim-mode:strip"><span class="idx">3</span>Compact Strip</button>
-      </div>
-
       <div class="title-right">
         <button type="button" class="kbd-btn" data-action="open-launcher" title="Open repository or new chat (Ctrl+K)">${ico('search',12)}<span>Open</span><span class="kbd">⌘K</span></button>
         <div class="win-tools">
@@ -2721,7 +2608,6 @@ document.addEventListener('click', e => {
 
   switch(action){
     case 'noop': return
-    case 'lim-mode': state.limitsMode = a; state.drawer = null; state.modelPopFor = null; render(); return
     case 'select-project': selectProject(a, 'chat'); return
     case 'project-sec': {
       const proj = getProject(state.projectId)
@@ -2920,10 +2806,7 @@ document.addEventListener('keydown', e => {
     if(state.koraSheetOpen){ state.koraSheetOpen = false; render(); return }
   }
   if(modalEl.open || ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) return
-  if(e.key === '1'){ state.limitsMode = 'bars'; render() }
-  else if(e.key === '2'){ state.limitsMode = 'grid'; render() }
-  else if(e.key === '3'){ state.limitsMode = 'strip'; render() }
-  else if(e.key.toLowerCase() === 'v'){ if(state.koraVoice) stopKoraVoice(); else startKoraVoice(); render() }
+  if(e.key.toLowerCase() === 'v'){ if(state.koraVoice) stopKoraVoice(); else startKoraVoice(); render() }
   else if(e.key.toLowerCase() === 'p'){ state.section = 'pulls'; state.listScope = 'project'; render() }
   else if(e.key.toLowerCase() === 'i'){ state.section = 'issues'; state.listScope = 'project'; render() }
 })
