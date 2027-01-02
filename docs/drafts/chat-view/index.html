@@ -786,6 +786,8 @@ svg{flex:none;display:block}
 
 /* Dialogs & Frictionless Quick Launcher */
 dialog{background:var(--surface);color:var(--ink);border:1px solid var(--line-strong);border-radius:14px;padding:0;width:min(540px,92vw);box-shadow:var(--shadow-pop);overflow:hidden}
+dialog.wide-settings{width:min(848px,92vw);height:min(640px,86vh)}
+dialog.wide-settings[open]{display:flex;flex-direction:column}
 dialog::backdrop{background:rgba(6,7,9,.64);backdrop-filter:blur(2px)}
 .dlg-head{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--line)}
 .dlg-head h3{font-size:14.5px;font-weight:600}
@@ -836,11 +838,99 @@ dialog::backdrop{background:rgba(6,7,9,.64);backdrop-filter:blur(2px)}
 .set-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:11px 0;border-bottom:1px solid var(--line)}
 .set-row:last-child{border-bottom:0}
 .set-title{font-size:13px;font-weight:500;color:var(--ink)}
-.set-hint{font-size:11.5px;color:var(--ink-3);margin-top:2px}
+.set-hint{font-size:11.5px;color:var(--ink-3);margin-top:2px;line-height:1.45}
+.set-val{font-size:11.5px;color:var(--ink-3);margin-top:3px;font-family:var(--font-mono);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .switch-pill{width:34px;height:19px;border-radius:12px;background:rgba(255,255,255,.12);position:relative;padding:0;flex:none}
 .switch-pill::after{content:"";position:absolute;top:2.5px;left:2.5px;width:14px;height:14px;border-radius:50%;background:var(--ink-2);transition:transform .14s ease,background .14s ease}
 .switch-pill.on{background:var(--accent)}
 .switch-pill.on::after{transform:translateX(15px);background:var(--accent-ink)}
+
+/* Full 7-Tab Settings Layout (matches shellrunner SideTabs) */
+.set-shell{display:flex;flex:1;min-height:0;overflow:hidden}
+.set-nav{
+  width:206px;flex:none;border-right:1px solid var(--line);background:rgba(0,0,0,.14);
+  padding:10px 8px;display:flex;flex-direction:column;gap:2px;overflow-y:auto
+}
+.set-tab{
+  height:33px;width:100%;justify-content:flex-start;padding:0 10px;border-radius:7px;gap:9px;
+  font-size:12.5px;font-weight:500;color:var(--ink-3);position:relative
+}
+.set-tab:hover{background:var(--hover);color:var(--ink)}
+.set-tab.on{background:var(--selected);color:var(--ink)}
+.set-tab.on::before{content:"";position:absolute;left:0;top:7px;bottom:7px;width:2.5px;border-radius:2px;background:var(--accent)}
+.set-panel{flex:1;min-width:0;overflow-y:auto;padding:12px 22px 20px}
+.set-sec-lbl{
+  font-family:var(--font-mono);font-size:10px;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--ink-4);margin:16px 0 6px;display:flex;align-items:center;justify-content:space-between
+}
+.set-sec-lbl:first-child{margin-top:2px}
+.set-select{
+  height:28px;padding:0 9px;border-radius:6px;background:var(--field);border:1px solid var(--line-strong);
+  color:var(--ink);font-size:12px;cursor:pointer
+}
+.set-select option{background:var(--surface);color:var(--ink)}
+.set-input{
+  height:28px;padding:0 9px;border-radius:6px;background:var(--field);border:1px solid var(--line-strong);
+  color:var(--ink);font-size:12.5px;min-width:0
+}
+.set-input:focus,.set-select:focus{border-color:var(--line-focus);outline:none}
+.set-queue-list{margin:0 0 10px;padding:2px 0 2px 12px;border-left:2px solid var(--line-strong);list-style:none;display:flex;flex-direction:column;gap:7px}
+.set-queue-item{font-size:12px}
+.set-queue-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;color:var(--ink-2)}
+.set-queue-why{font-size:11.5px;color:var(--ink-4);margin-top:1px}
+.acc-grid{display:grid;grid-template-columns:1fr 58px 86px;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)}
+.acc-grid.head{padding:4px 0 7px;font-family:var(--font-mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-4)}
+.acc-grid .c{display:flex;justify-content:center}
+.cli-row{display:flex;align-items:center;gap:10px;min-height:30px;font-size:12.5px;color:var(--ink-2)}
+.status-dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.status-dot.ok{background:var(--ok)}
+.status-dot.off{background:var(--ink-4)}
+.status-dot.warn{background:var(--warn)}
+
+/* Models Tab */
+.mdl-row{border-bottom:1px solid var(--line)}
+.mdl-hit{width:100%;min-height:38px;padding:6px 4px;justify-content:flex-start;gap:8px;border-radius:6px;text-align:left}
+.mdl-hit:hover{background:var(--hover)}
+.mdl-chev{color:var(--ink-4);transition:transform .14s ease;flex:none}
+.mdl-row.open .mdl-chev{transform:rotate(90deg);color:var(--ink-2)}
+.mdl-name{flex:1;min-width:0;display:flex;align-items:center;gap:7px;font-size:13px;color:var(--ink)}
+.mdl-side{width:196px;flex:none;display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--ink-2)}
+.mdl-body{padding:4px 8px 12px 24px;display:flex;flex-direction:column;gap:8px}
+.mdl-pick{display:flex;align-items:center;gap:10px;font-size:12px;min-height:24px}
+.mdl-pick-main{width:198px;flex:none;display:flex;align-items:center;gap:7px;color:var(--ink-2)}
+.mdl-tag{font-family:var(--font-mono);font-size:9.5px;padding:1px 5px;border-radius:4px;border:1px solid var(--line-strong);color:var(--ink-3);white-space:nowrap}
+.mdl-tag.accent{border-color:rgba(198,242,78,.36);color:var(--accent);background:var(--accent-soft)}
+.mdl-form{display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:8px;background:rgba(255,255,255,.025);border:1px solid var(--line);margin-top:4px}
+
+/* Keyboard Shortcuts Tab */
+.kbd-list{margin:0;padding:0}
+.kbd-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:33px;padding:4px 0;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--ink-2)}
+.kbd-row:last-child{border-bottom:0}
+.kbd-row .kbd{font-size:11px;padding:3px 7px;border-radius:5px;background:var(--field);border:1px solid var(--line-strong);color:var(--ink)}
+
+/* Workflow Tab (mirrors WorkflowGraph.tsx) */
+.wf-legend{
+  display:grid;grid-template-columns:1fr 1fr;gap:5px 16px;padding:9px 0;margin:8px 0 12px;
+  border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:12px;color:var(--ink-2)
+}
+.wf-legend-item{display:flex;align-items:center;gap:8px}
+.wf-dot{width:8px;height:8px;border-radius:50%;flex:none}
+.wf-you{background:var(--accent)}.wf-agents{background:var(--run)}.wf-shellrunner{background:var(--ok)}.wf-github{background:var(--merged)}
+.wf-txt-you{color:var(--accent)}.wf-txt-agents{color:var(--run)}.wf-txt-shellrunner{color:var(--ok)}.wf-txt-github{color:var(--merged)}
+.wf-graph{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.wf-step{display:grid;grid-template-columns:96px 1fr;gap:10px}
+.wf-lanes{position:relative;min-height:46px}
+.wf-lane-line{position:absolute;top:0;bottom:0;width:1px;background:rgba(255,255,255,.06)}
+.wf-node{
+  position:absolute;top:12px;width:10px;height:10px;border-radius:50%;transform:translate(-50%,-50%);
+  box-shadow:0 0 0 3px var(--surface)
+}
+.wf-step-body{padding:2px 0 12px;min-width:0}
+.wf-step-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:12.5px;font-weight:500}
+.wf-step-txt{font-size:12px;color:var(--ink-3);margin-top:2px;line-height:1.45}
+.wf-back{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--ink-4);margin-top:3px}
+.wf-along{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:6px 0;font-size:12px;color:var(--ink-3);border-bottom:1px solid var(--line)}
+.wf-along:last-child{border-bottom:0}
 
 /* First-Run / Post-Update Main Companion Onboarding */
 .onb-stage{
@@ -972,12 +1062,137 @@ const COMPUTER_LOAD = {
   ]
 }
 
-const ACCOUNTS = [
-  { id:'c2', provider:'claude', name:'Claude 2', role:'Work', models:['Opus 5.6','Sonnet 5.6'], used5h:38, used7d:44, reset5h:'2h 14m', reset7d:'Thu 14:00', age:'1m ago', next:true, voice:'/voice call' },
-  { id:'c3', provider:'claude', name:'Claude 3', role:'Work', models:['Opus 5.6','Sonnet 5.6'], used5h:14, used7d:22, reset5h:'4h 02m', reset7d:'Sat 09:00', age:'1m ago', next:false, voice:'/voice call' },
-  { id:'cx', provider:'codex', name:'Codex', role:'Plus', models:['GPT-6.3','GPT-6 mini'], used5h:76, used7d:31, reset5h:'1h 18m', reset7d:'Fri 18:00', age:'2m ago', next:false, voice:'/voice' },
-  { id:'ag', provider:'antigravity', name:'Antigravity', role:'Pro', models:['Gemini Pro','Gemini Flash'], used5h:29, used7d:18, reset5h:'3h 18m', reset7d:'Sun 12:00', age:'2m ago', next:false, voice:'/voice live' }
+const INITIAL_ACCOUNTS = [
+  { id:'c1', provider:'claude', name:'Claude 1', role:'Main', models:['Opus 5.6','Sonnet 5.6'], used5h:8, used7d:12, reset5h:'4h 40m', reset7d:'Mon 09:00', age:'1m ago', next:false, hidden:true, takesOver:false, voice:'/voice call' },
+  { id:'c2', provider:'claude', name:'Claude 2', role:'Work', models:['Opus 5.6','Sonnet 5.6'], used5h:38, used7d:44, reset5h:'2h 14m', reset7d:'Thu 14:00', age:'1m ago', next:true, hidden:false, takesOver:true, voice:'/voice call' },
+  { id:'c3', provider:'claude', name:'Claude 3', role:'Work', models:['Opus 5.6','Sonnet 5.6'], used5h:14, used7d:22, reset5h:'4h 02m', reset7d:'Sat 09:00', age:'1m ago', next:false, hidden:false, takesOver:true, voice:'/voice call' },
+  { id:'cx', provider:'codex', name:'Codex', role:'Plus', models:['GPT-6.3','GPT-6 mini'], used5h:76, used7d:31, reset5h:'1h 18m', reset7d:'Fri 18:00', age:'2m ago', next:false, hidden:false, takesOver:true, voice:'/voice' },
+  { id:'ag', provider:'antigravity', name:'Antigravity', role:'Pro', models:['Gemini Pro','Gemini Flash'], used5h:29, used7d:18, reset5h:'3h 18m', reset7d:'Sun 12:00', age:'2m ago', next:false, hidden:false, takesOver:false, voice:'/voice live' }
 ]
+
+const INSTALLED_CLIS = [
+  { provider:'claude', name:'Claude Code', version:'2.1.240' },
+  { provider:'codex', name:'Codex', version:'0.168.0' },
+  { provider:'antigravity', name:'Antigravity', version:'1.14.2' }
+]
+
+const SHORTCUTS_LIST = [
+  ['Ctrl+Shift+N', 'New workspace'],
+  ['Ctrl+Shift+O', 'Workspace from folder'],
+  ['Ctrl+Shift+T', 'New terminal tab'],
+  ['Ctrl+Shift+G', 'New browser tab'],
+  ['Ctrl+Shift+D / E', 'Split right / down'],
+  ['Ctrl+Shift+W', 'Close tab'],
+  ['Ctrl+Tab', 'Next tab'],
+  ['Ctrl+1 ... 9', 'Switch workspace'],
+  ['Ctrl+Shift+Up / Down', 'Previous / next workspace'],
+  ['Ctrl+Shift+R', 'Rename workspace'],
+  ['Ctrl+,', 'Settings'],
+  ['Ctrl+Shift+C / V', 'Copy / paste'],
+  ['Ctrl+click on link', 'Open in default browser'],
+  ['Shift+Enter', 'New line in chat / Claude'],
+  ['Ctrl+K', 'Quick launcher (open repo or chat)'],
+  ['V', 'Toggle live voice with main companion'],
+  ['P / I', 'Project pull requests / issues']
+]
+
+const WORKFLOW_WHO = {
+  you: { name:'You', about:'you are needed' },
+  agents: { name:'Agents', about:'a way of working' },
+  shellrunner: { name:'shellrunner', about:'happens by itself' },
+  github: { name:'GitHub', about:'needs a set-up CI' }
+}
+
+const WORKFLOW_STEPS = [
+  { id:'base', who:'agents', title:'Prepare the project once', text:'PRD, CLAUDE.md, architecture, UI basis, one check script, a CI that runs it, and a guide to trying the app.' },
+  { id:'idea', who:'you', title:'Bring an idea', text:'An idea, a bug or a wish goes to the main session.' },
+  { id:'issues', who:'agents', title:'Turn it into issues', text:'The main session writes down the goal and gives what belongs together to one agent.' },
+  { id:'open', who:'shellrunner', title:'Open a workspace per task', text:'Each agent gets a worktree and a branch of its own.' },
+  { id:'build', who:'agents', title:'Build and try it', text:'Many agents work at once. The pull request stays a draft, and whoever is stuck asks you.' },
+  { id:'report', who:'agents', title:'Say what is finished', text:'The main session names what can pass and where a look pays off.' },
+  { id:'look', who:'you', title:'Look at the result', text:'If it fits, mark the pull request as ready for review. Only you do that.', back:'Does not fit: back to "Build and try it"' },
+  { id:'review', who:'github', title:'Review once', text:'Checks and one review run. If the review finds something, a fixer goes over it once.' },
+  { id:'merge', who:'you', title:'Merge', text:'When the checks are green and nothing is open.', back:'Something is open: back to "Build and try it"' },
+  { id:'tidy', who:'shellrunner', title:'Clean up', text:'The agent slept until now. Its workspace closes, and its worktree goes if nothing in it gets lost.' },
+  { id:'release', who:'you', title:'Release and use it', text:'Small and often.', back:'You notice something: back to "Bring an idea"' }
+]
+
+const WORKFLOW_ALONGSIDE = [
+  { who:'shellrunner', text:'When an account is full, its session goes on with another one that takes over.' },
+  { who:'you', text:'When an agent needs an approval, you are asked in the window or on the iPhone.' },
+  { who:'agents', text:'What held an agent up stands in its pull request, and the workflow gets better from it.' }
+]
+
+const INITIAL_MODEL_GUIDE = {
+  updated: '2 Jan 2027',
+  models: [
+    { id:'opus-56', provider:'claude', name:'Opus 5.6', cli:'claude-opus-5-6', efforts:['low','medium','high','xhigh'], good:'everyday building, planning, architecture, and hard bugs', bad:'trivial bulk edits where speed beats depth', effort:'medium default, high for deep work', usage:'Highest weekly usage weight' },
+    { id:'sonnet-56', provider:'claude', name:'Sonnet 5.6', cli:'claude-sonnet-5-6', efforts:['low','medium','high'], good:'fast review fixes, small targeted edits, and summaries', bad:'multi-file architecture redesigns', effort:'medium default', usage:'Lighter usage weight than Opus' },
+    { id:'gpt-63', provider:'codex', name:'GPT-6.3', cli:'gpt-6.3', efforts:['low','medium','high','xhigh'], good:'tests, backend logic, and tight focused debugging', bad:'open-ended product exploration', effort:'medium or high', usage:'Uses Codex Plus 5h and 7d pools' },
+    { id:'gpt-6-mini', provider:'codex', name:'GPT-6 mini', cli:'gpt-6-mini', efforts:['low','medium'], good:'quick scripts and small refactors', bad:'complex cross-crate changes', effort:'low or medium', usage:'Very fast and low quota cost' },
+    { id:'gemini-pro', provider:'antigravity', name:'Gemini Pro', cli:'gemini-pro', efforts:['low','medium','high'], good:'web UI, visual iteration, and 3D prototyping', bad:'long unattended Rust refactors', effort:'medium default', usage:'Uses Antigravity Pro quota' },
+    { id:'gemini-flash', provider:'antigravity', name:'Gemini Flash', cli:'gemini-flash', efforts:['low','medium'], good:'fast search, summaries, and lightweight checks', bad:'deep debugging', effort:'low default', usage:'Minimal quota impact' }
+  ],
+  providers: [
+    { id:'claude', name:'Claude', best:'Strongest default for end-to-end engineering, code reviews, and long-horizon tasks.', plans:[{ name:'Pro / Max', has:'Opus 5.6 and Sonnet 5.6 with /voice call' }] },
+    { id:'codex', name:'Codex', best:'Fast, focused execution for tests, backend fixes, and isolated small tasks.', plans:[{ name:'Plus', has:'GPT-6.3 and GPT-6 mini with /voice' }] },
+    { id:'antigravity', name:'Antigravity', best:'Ideal for web interfaces, visual iteration, and 3D prototypes.', plans:[{ name:'Pro', has:'Gemini Pro and Gemini Flash with /voice live' }] }
+  ],
+  tasks: [
+    {
+      id:'build', name:'Everyday building', why:'Opus 5.6 at medium effort balances speed and strong multi-file reasoning across desktop and backend changes.',
+      own:null, added:false,
+      picks:[
+        { model:'opus-56', provider:'claude', name:'Opus 5.6', effort:'medium', place:'Claude 2, Claude 3' },
+        { model:'gpt-63', provider:'codex', name:'GPT-6.3', effort:'high', place:'Codex' }
+      ],
+      sources:[{ kind:'Vendor', name:'Anthropic model guide', date:'9 Nov 2026' }, { kind:'Experience', name:'Workstation benchmarks', date:'24 Dec 2026' }]
+    },
+    {
+      id:'arch', name:'Architecture & large refactors', why:'Higher thinking budget catches edge cases before worktrees diverge.',
+      own:null, added:false,
+      picks:[
+        { model:'opus-56', provider:'claude', name:'Opus 5.6', effort:'high', place:'Claude 2, Claude 3' },
+        { model:'gpt-63', provider:'codex', name:'GPT-6.3', effort:'xhigh', place:'Codex' }
+      ],
+      sources:[{ kind:'Independent', name:'Long-context coding evals', date:'18 Dec 2026' }]
+    },
+    {
+      id:'review', name:'Code review', why:'Runs on the dedicated main review account so PR checks stay consistent.',
+      own:null, added:false,
+      picks:[
+        { model:'opus-56', provider:'claude', name:'Opus 5.6', effort:'medium', place:'Claude 1' }
+      ],
+      sources:[{ kind:'Experience', name:'CI review calibration', date:'25 Dec 2026' }]
+    },
+    {
+      id:'fixer', name:'Review fixes', why:'Targeted single-pass fixes after review comments need fast turnaround.',
+      own:null, added:false,
+      picks:[
+        { model:'sonnet-56', provider:'claude', name:'Sonnet 5.6', effort:'medium', place:'Claude 1, Claude 2' }
+      ],
+      sources:[{ kind:'Experience', name:'PR fixer pass rate', date:'28 Dec 2026' }]
+    },
+    {
+      id:'webui', name:'Web UI & visual prototypes', why:'Fast visual iteration and clean CSS/HTML craft on Antigravity Pro.',
+      own:null, added:false,
+      picks:[
+        { model:'gemini-pro', provider:'antigravity', name:'Gemini Pro', effort:'medium', place:'Antigravity' },
+        { model:'opus-56', provider:'claude', name:'Opus 5.6', effort:'medium', place:'Claude 2, Claude 3' }
+      ],
+      sources:[{ kind:'Experience', name:'UI draft sprints', date:'1 Jan 2027' }]
+    },
+    {
+      id:'tests', name:'Tests & flaky debugging', why:'Strong root-cause analysis without falling back to sleep waits.',
+      own:null, added:false,
+      picks:[
+        { model:'opus-56', provider:'claude', name:'Opus 5.6', effort:'high', place:'Claude 2, Claude 3' },
+        { model:'gpt-63', provider:'codex', name:'GPT-6.3', effort:'high', place:'Codex' }
+      ],
+      sources:[{ kind:'Experience', name:'Flaky suite cleanup', date:'28 Dec 2026' }]
+    }
+  ]
+}
 
 const PROJECTS = [
   { id:'kestrel', repo:'alex-dev/kestrel', desc:'Rust / React desktop', active:true, chatId:'finn', branch:'main' },
@@ -1194,6 +1409,8 @@ const INITIAL_ACTIVITY = [
   { id:'a4', time:'07:54', taskId:'t4', project:'kestrel', pr:186, title:'Started lean task #186', sub:'Prevent duplicate tray icon after sleep', tone:'run' }
 ]
 
+let accounts = structuredClone(INITIAL_ACCOUNTS)
+let modelGuide = structuredClone(INITIAL_MODEL_GUIDE)
 let projects = structuredClone(PROJECTS)
 let chats = structuredClone(INITIAL_CHATS)
 let tasks = structuredClone(INITIAL_TASKS)
@@ -1225,6 +1442,32 @@ let state = {
   onbShape: 'dome',
   onbColor: '#e8c26a',
   onbName: 'Kora',
+  settingsTab: 'general',
+  settings: {
+    fontSize: 14,
+    autostart: true,
+    cpuLimit: 8,
+    cpuAll: 16,
+    notifications: true,
+    checkWatch: true,
+    startIssues: 3,
+    version: '0.8.2',
+    mainAccount: 'c1',
+    setupConsented: true,
+    desktopConnected: true,
+    remoteEnabled: true,
+    syncAuto: true,
+    agentsFromOthers: true,
+    leanMcp: true,
+    sharedMcp: ['github-mcp', 'docs-index'],
+    mcpServers: ['github-mcp', 'postgres-local', 'docs-index'],
+    modelOpen: '',
+    modelEditing: '',
+    devices: [
+      { id:'d1', name:'MacBook', kind:'computer', system:'macOS', online:true, lastSeen:'Now', hasScreens:true },
+      { id:'d2', name:'iPhone', kind:'phone', system:'iOS', online:true, lastSeen:'Now', hasScreens:false }
+    ]
+  },
   changeFormFor: null,
   koraVoice: null,
   chatVoice: null,
@@ -1236,7 +1479,7 @@ const esc = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').
 const getProject = id => projects.find(p=>p.id===id) || projects[0]
 const activeProjects = () => projects.filter(p=>p.active)
 const getChat = id => chats.find(c=>c.id===id) || chats[0]
-const getAccount = id => ACCOUNTS.find(a=>a.id===id) || ACCOUNTS[0]
+const getAccount = id => accounts.find(a=>a.id===id) || accounts[0]
 const getTask = id => tasks.find(t=>t.id===id)
 const getIssue = id => issues.find(i=>i.id===id)
 const isWaiting = t => t.status==='review' || t.status==='question'
@@ -1288,7 +1531,17 @@ const ICONS = {
   lock:'M7 11V7a5 5 0 0 1 10 0v4M5 11h14v10H5z',
   shield:'M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z',
   compass:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zm3.5-13.5-2.1 5.6-5.6 2.1 2.1-5.6z',
-  split:'M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5'
+  split:'M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5',
+  sliders:'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
+  users:'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
+  devices:'M18 8V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h8M10 19v-4M7 19h5M16 12h4a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z',
+  keyboard:'M3 6h18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zm4 4h.01M11 10h.01M15 10h.01M19 10h.01M7 14h10',
+  waypoints:'M12 7a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM5 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM19 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM12 22a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM10.2 6.3 6.8 10.2M7.5 12h9M17.2 13.8l-3.4 3.9',
+  wrench:'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z',
+  refresh:'M21 12a9 9 0 1 1-2.64-6.36L21 8M21 3v5h-5',
+  edit:'M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z',
+  undo:'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
+  cornerUp:'M9 14 4 9l5-5M20 20v-7a4 4 0 0 0-4-4H4'
 }
 
 function ico(name, size=15, sw=1.7){
@@ -1540,7 +1793,7 @@ function renderModelControl(c){
     ${open ? `<div class="model-pop" role="dialog" aria-label="Model and effort for ${esc(c.name)}">
       <div class="model-pop-head">Model</div>
       <div class="col" style="gap:2px">
-        ${ACCOUNTS.flatMap(a => a.models.map(m => {
+        ${accounts.flatMap(a => a.models.map(m => {
           const isCur = c.account === a.id && c.model === m
           return `<button type="button" class="model-opt ${isCur?'on':''}" data-action="set-model:${c.id}:${a.id}:${m}">
             ${providerMark(a.provider, 13)}
@@ -1568,7 +1821,7 @@ function renderLimitsFlyout(){
     </div>
 
     <div class="lf-list">
-      ${ACCOUNTS.map(a=>`
+      ${accounts.filter(a=>!a.hidden).map(a=>`
         <div class="lf-acc">
           <div class="lf-acc-head">
             ${providerMark(a.provider, 13)}
@@ -1604,7 +1857,7 @@ function renderLimitsBand(){
     ${renderLimitsFlyout()}
     <button type="button" class="limits-trigger" data-action="limits" aria-label="Account limits" aria-expanded="${state.limitsPinned}">
       <div class="lim-bars-list">
-        ${ACCOUNTS.map(a=>`
+        ${accounts.filter(a=>!a.hidden).map(a=>`
           <div class="lim-bar-row">
             ${providerMark(a.provider, 12)}
             <span class="lim-bar-name">${esc(a.name)}</span>
@@ -2617,6 +2870,7 @@ function render(scrollFeed=false){
 
 /* ---------- FRICTIONLESS QUICK LAUNCHER (Zero multi-field form!) ---------- */
 function openQuickLauncher(){
+  modalEl.className = ''
   state.launchQuery = ''
   renderQuickLauncher()
   if(!modalEl.open) modalEl.showModal()
@@ -2646,7 +2900,7 @@ function renderQuickLauncher(){
         </div>
         <div class="launch-inline-opts">
           <select class="launch-sel" id="launch-account" aria-label="Account">
-            ${ACCOUNTS.map(a=>`<option value="${a.id}" ${a.id===state.launchAccount?'selected':''}>${esc(a.name)}</option>`).join('')}
+            ${accounts.map(a=>`<option value="${a.id}" ${a.id===state.launchAccount?'selected':''}>${esc(a.name)}</option>`).join('')}
           </select>
           <select class="launch-sel" id="launch-model" aria-label="Model">
             ${launchAcc.models.map(m=>`<option value="${esc(m)}" ${m===state.launchModel?'selected':''}>${esc(m)}</option>`).join('')}
@@ -2690,6 +2944,7 @@ function renderQuickLauncher(){
 
 /* ---------- IDENTITY & SCOPE DIALOG (Customize shape, color, identity, model, effort anytime!) ---------- */
 function openIdentityDialog(chatId){
+  modalEl.className = ''
   const c = getChat(chatId)
   const acc = getAccount(c.account)
   modalEl.innerHTML = `
@@ -2723,7 +2978,7 @@ function openIdentityDialog(chatId){
         <label class="dlg-field"><span>Working scope</span><textarea name="scope" rows="2" required>${esc(c.scope)}</textarea></label>
         <div class="row" style="gap:10px">
           <label class="dlg-field grow" style="margin-bottom:0"><span>Account</span>
-            <select name="account" id="id-account">${ACCOUNTS.map(a=>`<option value="${a.id}" ${a.id===c.account?'selected':''}>${esc(a.name)}</option>`).join('')}</select>
+            <select name="account" id="id-account">${accounts.map(a=>`<option value="${a.id}" ${a.id===c.account?'selected':''}>${esc(a.name)}</option>`).join('')}</select>
           </label>
           <label class="dlg-field grow" style="margin-bottom:0"><span>Model</span>
             <select name="model" id="id-model">${acc.models.map(m=>`<option value="${esc(m)}" ${m===c.model?'selected':''}>${esc(m)}</option>`).join('')}</select>
@@ -2745,6 +3000,7 @@ function openIdentityDialog(chatId){
 }
 
 function openNewIssueDialog(){
+  modalEl.className = ''
   const proj = getProject(state.projectId)
   modalEl.innerHTML = `
     <div class="dlg-head">
@@ -2772,56 +3028,453 @@ function openNewIssueDialog(){
   modalEl.querySelector('input[name="title"]')?.focus()
 }
 
-function openSettingsDialog(){
+function renderSettingsGeneral(){
+  const s = state.settings
   const kora = getChat('kora')
-  const shapeLabel = SHAPES.find(s=>s.id===kora.shape)?.label || 'Beacon'
+  const shapeLabel = SHAPES.find(sh=>sh.id===kora.shape)?.label || 'Beacon'
+  const queued = issues.filter(i=>i.start && i.state==='open')
+  const fontOpts = [12,13,14,15,16,17,18,20]
+  const cpuOpts = [0, 4, 8, 12]
+  const issueOpts = [0, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20]
+  return `
+    <div class="set-row">
+      <div><div class="set-title">View mode</div><div class="set-hint">Switch between the Chat view and classic Terminal view.</div></div>
+      <div class="view-toggle" role="group" aria-label="View mode">
+        <button type="button" class="on" data-action="noop">Chat</button>
+        <button type="button" data-action="terminal-handoff">Terminal</button>
+      </div>
+    </div>
+    <div class="set-row">
+      <div class="row" style="gap:10px">
+        ${companion(kora, 28, { alive: true })}
+        <div><div class="set-title">Main companion</div><div class="set-hint">${esc(kora.name)} (${esc(shapeLabel)})</div></div>
+      </div>
+      <div class="row" style="gap:6px">
+        <button type="button" class="btn-sm btn-quiet" data-action="open-onboarding">Preview setup</button>
+        <button type="button" class="btn-sm btn-secondary" data-action="open-identity:kora">Customize</button>
+      </div>
+    </div>
+    <div class="set-row">
+      <div><div class="set-title">Terminal font size</div></div>
+      <select class="set-select" id="set-font-size" aria-label="Terminal font size">
+        ${fontOpts.map(n=>`<option value="${n}" ${n===s.fontSize?'selected':''}>${n} px</option>`).join('')}
+      </select>
+    </div>
+    <div class="set-row">
+      <div><div class="set-title">Start folder</div><div class="set-hint">Default folder for new workspaces and Quick Launcher repositories.</div></div>
+      <div class="row" style="gap:6px">
+        <input class="set-input mono" id="set-start-dir" style="width:190px" value="${esc(state.reposDir)}" aria-label="Start folder">
+        <button type="button" class="icon-btn" data-action="cycle-repos-dir-dlg" title="Choose folder" aria-label="Choose folder">${ico('folder',14)}</button>
+      </div>
+    </div>
+    <div class="set-row">
+      <div><div class="set-title">Start at login</div><div class="set-hint">Also resumes the agent sessions.</div></div>
+      <button type="button" class="switch-pill ${s.autostart?'on':''}" data-action="set-toggle:autostart" aria-label="Start at login"></button>
+    </div>
+    <div class="set-row">
+      <div><div class="set-title">CPU limit</div><div class="set-hint">All terminals share these threads, and other programs go first.</div></div>
+      <select class="set-select" id="set-cpu-limit" aria-label="CPU limit">
+        ${cpuOpts.map(n=>`<option value="${n}" ${n===s.cpuLimit?'selected':''}>${n===0 ? 'Off' : `${n} of ${s.cpuAll} threads`}</option>`).join('')}
+      </select>
+    </div>
+    <div class="set-row">
+      <div><div class="set-title">Notifications</div><div class="set-hint">When a terminal is done or asks.</div></div>
+      <button type="button" class="switch-pill ${s.notifications?'on':''}" data-action="set-toggle:notifications" aria-label="Notifications"></button>
+    </div>
+    <div class="set-row">
+      <div><div class="set-title">Fix failed checks</div><div class="set-hint">Tells the agent when its pull request has a red check, or a conflict once it is ready.</div></div>
+      <button type="button" class="switch-pill ${s.checkWatch?'on':''}" data-action="set-toggle:checkWatch" aria-label="Fix failed checks"></button>
+    </div>
+    <div style="border-bottom:1px solid var(--line)">
+      <div class="set-row" style="border-bottom:0">
+        <div>
+          <div class="set-title">Start issues</div>
+          <div class="set-hint">Issues of yours on GitHub with the label start get an agent each, the oldest first.</div>
+          ${s.startIssues > 0 ? `<div class="set-val">${queued.length ? `${queued.length} waiting` : 'None waiting'}</div>` : ''}
+        </div>
+        <select class="set-select" id="set-start-issues" aria-label="Start issues">
+          ${issueOpts.map(n=>`<option value="${n}" ${n===s.startIssues?'selected':''}>${n===0 ? 'Off' : n===1 ? '1 task at a time' : `${n} tasks at a time`}</option>`).join('')}
+        </select>
+      </div>
+      ${s.startIssues > 0 && queued.length ? `
+        <ul class="set-queue-list">
+          ${queued.map(i=>`
+            <li class="set-queue-item">
+              <div class="set-queue-top">
+                <span class="truncate">#${i.number} ${esc(i.title)}</span>
+                <span class="mono muted" style="font-size:10.5px;flex:none">${esc(i.project)}</span>
+              </div>
+              <div class="set-queue-why">${i.blockedBy ? `Waiting on #${i.blockedBy}` : 'Waiting for free slot'}</div>
+            </li>
+          `).join('')}
+        </ul>
+      ` : ''}
+    </div>
+    <div class="set-row">
+      <div><div class="set-title">Version</div><div class="set-val">${esc(s.version)}</div></div>
+      <button type="button" class="btn-sm btn-secondary" data-action="set-check-updates">Check for updates</button>
+    </div>
+    <div class="set-row">
+      <div>
+        <div class="set-title">shellrunner UI</div>
+        <div class="set-hint">Restart window starts the app again. Every terminal and agent keeps running.</div>
+        <div class="set-val"><span>${esc(s.version)}</span><span>pid 18420</span><span>since 07:42</span></div>
+      </div>
+      <button type="button" class="btn-sm btn-secondary" data-action="set-restart-window">Restart window</button>
+    </div>
+    <div class="set-row">
+      <div>
+        <div class="set-title">Terminal keeper</div>
+        <div class="set-hint">Holds your terminals and can be older than the app. Restart everything replaces it: terminals end, agents continue their sessions.</div>
+        <div class="set-val"><span>${esc(s.version)}</span><span>pid 18394</span><span>6 terminals, 4 agents</span></div>
+      </div>
+      <button type="button" class="btn-sm btn-secondary" data-action="set-restart-all">Restart everything</button>
+    </div>
+  `
+}
+
+function renderSettingsAccounts(){
+  const s = state.settings
+  const claudeAccs = accounts.filter(a=>a.provider==='claude')
+  return `
+    <div class="acc-grid head">
+      <span>Accounts</span>
+      <span class="c">Sidebar</span>
+      <span class="c" title="Continues a session when another account hits its limit.">Takes over</span>
+    </div>
+    ${accounts.map(a=>`
+      <div class="acc-grid">
+        <div class="row" style="gap:9px;min-width:0">
+          ${providerMark(a.provider, 15)}
+          <input class="set-input grow" data-acc-name="${a.id}" value="${esc(a.name)}" aria-label="Name of ${esc(a.id)}">
+        </div>
+        <span class="c"><button type="button" class="switch-pill ${!a.hidden?'on':''}" data-action="set-acc-vis:${a.id}" aria-label="Show ${esc(a.name)} in sidebar"></button></span>
+        <span class="c"><button type="button" class="switch-pill ${a.takesOver?'on':''}" data-action="set-acc-take:${a.id}" aria-label="${esc(a.name)} takes over"></button></span>
+      </div>
+    `).join('')}
+    <div class="row" style="justify-content:flex-end;padding:10px 0;border-bottom:1px solid var(--line)">
+      <button type="button" class="btn-sm btn-secondary" data-action="set-add-account">Add account</button>
+    </div>
+    <div class="set-row">
+      <div><div class="set-title">Main account</div><div class="set-hint">For your own sessions: tasks go to the other accounts, unless you name this one.</div></div>
+      <select class="set-select" id="set-main-account" aria-label="Main account">
+        <option value="" ${!s.mainAccount?'selected':''}>None</option>
+        ${claudeAccs.map(a=>`<option value="${a.id}" ${a.id===s.mainAccount?'selected':''}>${esc(a.name)}</option>`).join('')}
+      </select>
+    </div>
+
+    <div class="set-sec-lbl"><span>Agents</span></div>
+    <div class="set-row">
+      <div>
+        <div class="set-title">Agent setup</div>
+        <div class="set-hint">Hooks and tools in your agent accounts, with which agents report, hand over and talk to each other.</div>
+        ${!s.setupConsented ? `<div class="set-val tone-warn">Agents cannot report yet</div>` : ''}
+      </div>
+      <button type="button" class="btn-sm ${s.setupConsented?'btn-secondary':'btn-primary'}" data-action="set-toggle:setupConsented">${s.setupConsented?'Remove':'Set up'}</button>
+    </div>
+    <div class="set-row">
+      <div>
+        <div class="set-title">Claude desktop app</div>
+        <div class="set-hint">It sees your agents and hands out tasks.</div>
+        <div class="set-val"><span class="status-dot ${s.desktopConnected?'ok':'off'}"></span><span>${s.desktopConnected?'Connected':'Disconnected'}</span></div>
+      </div>
+      <button type="button" class="btn-sm ${s.desktopConnected?'btn-secondary':'btn-primary'}" data-action="set-toggle:desktopConnected">${s.desktopConnected?'Disconnect':'Connect'}</button>
+    </div>
+    <div style="padding:10px 0">
+      <div class="set-title" style="margin-bottom:6px">Installed</div>
+      ${INSTALLED_CLIS.map(cli=>`
+        <div class="cli-row">
+          ${providerMark(cli.provider, 15)}
+          <span class="grow">${esc(cli.name)}</span>
+          <span class="mono muted" style="font-size:11.5px">${esc(cli.version)}</span>
+        </div>
+      `).join('')}
+    </div>
+  `
+}
+
+function renderModelEditForm(task){
+  const curModelId = task?.own?.model || task?.picks?.[0]?.model || modelGuide.models[0].id
+  const curModel = modelGuide.models.find(m=>m.id===curModelId) || modelGuide.models[0]
+  const curEffort = task?.own?.effort || task?.picks?.[0]?.effort || curModel.efforts[0]
+  const named = !task || task.added
+  return `<form id="mdl-edit-form" class="mdl-form" data-task="${task ? task.id : ''}">
+    ${named ? `<input class="set-input" name="name" required maxlength="40" placeholder="Task, e.g. Release notes" value="${esc(task?.name || '')}" aria-label="Task name">` : ''}
+    <div class="row" style="gap:8px">
+      <select class="set-select grow" name="model" id="mdl-edit-model" aria-label="Model">
+        ${modelGuide.models.map(m=>`<option value="${m.id}" ${m.id===curModel.id?'selected':''}>${esc(m.name)}</option>`).join('')}
+      </select>
+      <select class="set-select" name="effort" id="mdl-edit-effort" style="width:110px" aria-label="Effort">
+        ${curModel.efforts.map(ef=>`<option value="${ef}" ${ef===curEffort?'selected':''}>${esc(ef)}</option>`).join('')}
+      </select>
+    </div>
+    <input class="set-input" name="note" maxlength="200" placeholder="Note, optional" value="${esc(task?.own?.note || '')}" aria-label="Optional note">
+    <div class="row" style="gap:6px">
+      <button type="submit" class="btn-xs btn-primary">Save</button>
+      <button type="button" class="btn-xs btn-secondary" data-action="set-mdl-cancel">Cancel</button>
+    </div>
+  </form>`
+}
+
+function renderSettingsModels(){
+  const s = state.settings
+  return `
+    <div class="row" style="justify-content:space-between;gap:12px;padding:4px 0 10px;border-bottom:1px solid var(--line)">
+      <span class="muted" style="font-size:12.5px">What suits which task, on your accounts.</span>
+      <span class="row muted" style="gap:6px;font-size:12px;white-space:nowrap">
+        <span>As of ${esc(modelGuide.updated)}</span>
+        <button type="button" class="icon-btn" style="width:24px;height:24px" data-action="set-mdl-refresh" title="Refresh models and accounts" aria-label="Refresh models">${ico('refresh',13)}</button>
+      </span>
+    </div>
+    <div>
+      ${modelGuide.tasks.map(t=>{
+        const isOpen = s.modelOpen === t.id
+        const isEditing = s.modelEditing === t.id
+        const best = t.own
+          ? (() => { const m = modelGuide.models.find(x=>x.id===t.own.model) || modelGuide.models[0]; return { provider:m.provider, name:m.name, effort:t.own.effort } })()
+          : t.picks[0]
+        return `<div class="mdl-row ${isOpen?'open':''}">
+          <button type="button" class="mdl-hit" data-action="set-mdl-toggle:${t.id}" aria-expanded="${isOpen}">
+            <span class="mdl-chev">${ico('chevR',13)}</span>
+            <span class="mdl-name"><span class="truncate">${esc(t.name)}</span>${t.own ? '<span class="mdl-tag accent">Yours</span>' : ''}</span>
+            <span class="mdl-side">${providerMark(best.provider, 13)}<span>${esc(best.name)}</span><span class="mono muted" style="font-size:11px">${esc(best.effort)}</span></span>
+          </button>
+          ${isOpen ? `<div class="mdl-body">
+            ${t.own?.note ? `<p style="font-size:12.5px;color:var(--ink)">${esc(t.own.note)}</p>` : ''}
+            ${t.why ? `<p style="font-size:12px;color:var(--ink-2);line-height:1.48">${esc(t.why)}</p>` : ''}
+            ${t.picks.map(p=>`
+              <div class="mdl-pick">
+                <span class="mdl-pick-main">${providerMark(p.provider,13)}<span>${esc(p.name)}</span><span class="mono muted" style="font-size:11px">${esc(p.effort)}</span></span>
+                <span class="muted truncate grow">${esc(p.place)}</span>
+              </div>
+            `).join('')}
+            ${isEditing ? renderModelEditForm(t) : `
+              <div class="col" style="gap:6px;margin-top:2px">
+                ${t.sources.map(src=>`<div class="row" style="gap:7px;font-size:11.5px;color:var(--ink-3)"><span class="mdl-tag">${esc(src.kind)}</span><span class="truncate">${esc(src.name)}</span><span style="margin-left:auto">${esc(src.date)}</span></div>`).join('')}
+                <div class="row" style="justify-content:flex-end;gap:6px;margin-top:2px">
+                  ${t.own ? `<button type="button" class="btn-xs btn-quiet" data-action="set-mdl-undo:${t.id}">${ico('undo',12)}${t.added?'Remove':'Undo my change'}</button>` : ''}
+                  <button type="button" class="btn-xs btn-quiet" data-action="set-mdl-edit:${t.id}">${ico('edit',12)}Change for me</button>
+                </div>
+              </div>
+            `}
+          </div>` : ''}
+        </div>`
+      }).join('')}
+    </div>
+    <div style="padding:10px 0 4px">
+      ${s.modelEditing === 'new' ? renderModelEditForm(null) : `<button type="button" class="btn-xs btn-quiet" data-action="set-mdl-edit:new">${ico('plus',13)}Add a task</button>`}
+    </div>
+
+    <div class="set-sec-lbl"><span>Providers and their models</span></div>
+    <div style="border-top:1px solid var(--line)">
+      ${modelGuide.providers.map(p=>{
+        const isOpen = s.modelOpen === 'prov:' + p.id
+        const pModels = modelGuide.models.filter(m=>m.provider===p.id)
+        return `<div class="mdl-row ${isOpen?'open':''}">
+          <button type="button" class="mdl-hit" data-action="set-mdl-toggle:prov:${p.id}" aria-expanded="${isOpen}">
+            <span class="mdl-chev">${ico('chevR',13)}</span>
+            <span class="mdl-name">${providerMark(p.id, 14)}<span>${esc(p.name)}</span></span>
+            <span class="mono muted" style="font-size:11px">${pModels.length} models</span>
+          </button>
+          ${isOpen ? `<div class="mdl-body">
+            <p style="font-size:12px;color:var(--ink-2);line-height:1.48">${esc(p.best)}</p>
+            ${pModels.map(m=>`
+              <div style="padding:6px 0;border-top:1px solid var(--line)">
+                <div class="row" style="gap:8px;margin-bottom:2px"><b style="font-size:12.5px">${esc(m.name)}</b><span class="mono muted" style="font-size:11px">${esc(m.cli)}</span></div>
+                <div style="font-size:12px;color:var(--ink-2)">Good for: ${esc(m.good)}.</div>
+                <div style="font-size:12px;color:var(--ink-3)">Not for: ${esc(m.bad)}.</div>
+                <div style="font-size:11.5px;color:var(--ink-4);margin-top:2px">${esc(m.effort)} (${esc(m.usage)})</div>
+              </div>
+            `).join('')}
+            ${p.plans.map(pl=>`<div style="font-size:12px;color:var(--ink-3)"><b style="color:var(--ink-2);font-weight:500">${esc(pl.name)}:</b> ${esc(pl.has)}</div>`).join('')}
+          </div>` : ''}
+        </div>`
+      }).join('')}
+    </div>
+  `
+}
+
+function renderSettingsDevices(){
+  const s = state.settings
+  return `
+    <div class="set-row">
+      <div>
+        <div class="set-title">Tailscale</div>
+        <div class="set-hint">Every other device needs Tailscale too, the iPhone app included, signed in to the same Tailscale account.</div>
+        <div class="set-val"><span class="status-dot ok"></span><span>Ready</span></div>
+      </div>
+    </div>
+    <div class="set-row">
+      <div>
+        <div class="set-title">Remote control</div>
+        <div class="set-hint">Your other devices use the terminals here, over Tailscale.</div>
+        ${s.remoteEnabled ? `<div class="set-val">Listening on 100.64.0.14:7420</div>` : ''}
+      </div>
+      <button type="button" class="switch-pill ${s.remoteEnabled?'on':''}" data-action="set-toggle:remoteEnabled" aria-label="Remote control"></button>
+    </div>
+
+    <div class="set-sec-lbl">
+      <span>Your group</span>
+      <button type="button" class="btn-xs btn-secondary" data-action="set-add-device">Add a device</button>
+    </div>
+    <div style="border-top:1px solid var(--line)">
+      <div class="set-row">
+        <div>
+          <div class="set-title row" style="gap:7px">${systemMark('Windows',11)}<span>PC</span></div>
+          <div class="set-hint">This computer</div>
+        </div>
+        ${s.devices.length ? `<button type="button" class="btn-sm btn-secondary" data-action="set-toast:Leaves the current computer group">Leave</button>` : ''}
+      </div>
+      ${s.devices.map(d=>`
+        <div class="set-row">
+          <div>
+            <div class="set-title row" style="gap:7px">${systemMark(d.system==='Windows'?'Windows':'macOS',11)}<span>${esc(d.name)}</span></div>
+            <div class="set-val"><span class="status-dot ${d.online?'ok':'off'}"></span><span>${d.online?'online':'offline'}</span></div>
+          </div>
+          <div class="row" style="gap:6px">
+            ${d.hasScreens ? `<button type="button" class="btn-sm btn-secondary" data-action="set-toast:Opens live screens on ${esc(d.name)}">Show screens</button>` : ''}
+            <button type="button" class="btn-sm btn-secondary" data-action="set-rm-device:${d.id}">Remove</button>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+
+    <div class="set-sec-lbl"><span>Sharing</span></div>
+    <div style="border-top:1px solid var(--line)">
+      <div class="set-row">
+        <div><div class="set-title">Setups</div><div class="set-hint">Compare instructions, skills, plugins and MCP servers with another computer.</div></div>
+        <button type="button" class="btn-sm btn-secondary" data-action="set-toast:Opens setup diff against MacBook">Compare…</button>
+      </div>
+      <div class="set-row">
+        <div>
+          <div class="set-title">Sync automatically</div>
+          ${s.syncAuto ? `<div class="set-val">Last synced 4m ago</div>` : ''}
+        </div>
+        <button type="button" class="switch-pill ${s.syncAuto?'on':''}" data-action="set-toggle:syncAuto" aria-label="Sync automatically"></button>
+      </div>
+      <div class="set-row">
+        <div><div class="set-title">Agents of other computers</div><div class="set-hint">They may message and read the agents here.</div></div>
+        <button type="button" class="switch-pill ${s.agentsFromOthers?'on':''}" data-action="set-toggle:agentsFromOthers" aria-label="Agents of other computers"></button>
+      </div>
+    </div>
+  `
+}
+
+function renderSettingsShortcuts(){
+  return `<dl class="kbd-list">
+    ${SHORTCUTS_LIST.map(([keys, what])=>`
+      <div class="kbd-row"><dt>${esc(what)}</dt><dd><span class="kbd">${esc(keys)}</span></dd></div>
+    `).join('')}
+  </dl>`
+}
+
+function renderSettingsWorkflow(){
+  const laneX = { you: 18, agents: 40, shellrunner: 62, github: 84 }
+  return `
+    <p class="muted" style="font-size:12.5px">A recommendation. shellrunner works just as well in other ways.</p>
+    <div class="wf-legend">
+      ${Object.entries(WORKFLOW_WHO).map(([k,v])=>`
+        <div class="wf-legend-item">
+          <span class="wf-dot wf-${k}"></span>
+          <span><b style="font-weight:500;color:var(--ink)">${esc(v.name)}:</b> <span class="muted">${esc(v.about)}</span></span>
+        </div>
+      `).join('')}
+    </div>
+    <ol class="wf-graph">
+      ${WORKFLOW_STEPS.map(st=>`
+        <li class="wf-step">
+          <div class="wf-lanes" aria-hidden="true">
+            ${Object.values(laneX).map(x=>`<span class="wf-lane-line" style="left:${x}px"></span>`).join('')}
+            <span class="wf-node wf-${st.who}" style="left:${laneX[st.who]}px"></span>
+          </div>
+          <div class="wf-step-body">
+            <div class="wf-step-top">
+              <span class="${st.who==='you'?'wf-txt-you':''}">${esc(st.title)}</span>
+              <span class="mono wf-txt-${st.who}" style="font-size:10.5px">${esc(WORKFLOW_WHO[st.who].name)}</span>
+            </div>
+            <div class="wf-step-txt">${esc(st.text)}</div>
+            ${st.back ? `<div class="wf-back">${ico('cornerUp',11)}<span>${esc(st.back)}</span></div>` : ''}
+          </div>
+        </li>
+      `).join('')}
+    </ol>
+    <div class="set-sec-lbl" style="margin-top:14px"><span>At any time</span></div>
+    <div style="border-top:1px solid var(--line)">
+      ${WORKFLOW_ALONGSIDE.map(a=>`
+        <div class="wf-along">
+          <span>${esc(a.text)}</span>
+          <span class="mono wf-txt-${a.who}" style="font-size:10.5px;flex:none">${esc(WORKFLOW_WHO[a.who].name)}</span>
+        </div>
+      `).join('')}
+    </div>
+  `
+}
+
+function renderSettingsAdvanced(){
+  const s = state.settings
+  return `
+    <div class="set-row">
+      <div><div class="set-title">Lean terminals</div><div class="set-hint">Claude in a terminal starts with the shellrunner MCP server and the shared ones only. Applies to terminals opened from now on.</div></div>
+      <button type="button" class="switch-pill ${s.leanMcp?'on':''}" data-action="set-toggle:leanMcp" aria-label="Lean terminals"></button>
+    </div>
+    ${s.mcpServers.map(name=>{
+      const on = s.sharedMcp.includes(name)
+      return `<div class="set-row">
+        <div><div class="set-title">Share ${esc(name)}</div><div class="set-hint">This MCP server runs once for all sessions that use the lean config instead of once per session.</div></div>
+        <button type="button" class="switch-pill ${on?'on':''}" data-action="set-mcp-share:${esc(name)}" aria-label="Share ${esc(name)}"></button>
+      </div>`
+    }).join('')}
+  `
+}
+
+function openSettingsDialog(tab){
+  if(tab) state.settingsTab = tab
+  const prevScroll = modalEl.querySelector('.set-panel')?.scrollTop ?? 0
+  const tabs = [
+    { id:'general', name:'General', icon:'sliders' },
+    { id:'accounts', name:'Accounts & agents', icon:'users' },
+    { id:'models', name:'Models', icon:'compass' },
+    { id:'devices', name:'Devices', icon:'devices' },
+    { id:'shortcuts', name:'Keyboard shortcuts', icon:'keyboard' },
+    { id:'workflow', name:'Workflow', icon:'waypoints' },
+    { id:'advanced', name:'Advanced', icon:'wrench' }
+  ]
+  const body = state.settingsTab === 'accounts' ? renderSettingsAccounts()
+    : state.settingsTab === 'models' ? renderSettingsModels()
+    : state.settingsTab === 'devices' ? renderSettingsDevices()
+    : state.settingsTab === 'shortcuts' ? renderSettingsShortcuts()
+    : state.settingsTab === 'workflow' ? renderSettingsWorkflow()
+    : state.settingsTab === 'advanced' ? renderSettingsAdvanced()
+    : renderSettingsGeneral()
+
+  modalEl.className = 'wide-settings'
   modalEl.innerHTML = `
     <div class="dlg-head">
       <h3>Settings</h3>
       <button type="button" class="icon-btn" data-action="close-modal" aria-label="Close">${ico('x',16)}</button>
     </div>
-    <div class="dlg-body">
-      <div class="set-row">
-        <div><div class="set-title">View mode</div><div class="set-hint">Switch between the Chat view and classic Terminal view</div></div>
-        <div class="view-toggle" role="group" aria-label="View mode">
-          <button type="button" class="on" data-action="noop">Chat</button>
-          <button type="button" data-action="terminal-handoff">Terminal</button>
-        </div>
-      </div>
-      <div class="set-row">
-        <div class="row" style="gap:10px">
-          ${companion(kora, 28, { alive: true })}
-          <div><div class="set-title">Main companion</div><div class="set-hint">${esc(kora.name)} (${esc(shapeLabel)})</div></div>
-        </div>
-        <button type="button" class="btn-sm btn-secondary" data-action="open-identity:kora">Customize</button>
-      </div>
-      <div class="set-row">
-        <div><div class="set-title">Computer group</div><div class="set-hint row" style="gap:10px;margin-top:3px"><span class="device-tag">${systemMark('Windows',10)}<span>PC (this device)</span></span><span class="device-tag remote">${systemMark('macOS',10)}<span>MacBook (connected)</span></span></div></div>
-        <span class="chip ok">2 online</span>
-      </div>
-      <div class="set-row">
-        <div><div class="set-title">Projects folder</div><div class="set-hint mono">${esc(state.reposDir)}</div></div>
-        <button type="button" class="btn-sm btn-secondary" data-action="cycle-repos-dir-dlg">Change</button>
-      </div>
-      <div class="set-row">
-        <div><div class="set-title">Lean terminals for tasks</div><div class="set-hint">Delegated tasks run lean by default while main sessions stay full</div></div>
-        <button type="button" class="switch-pill on" data-action="noop" aria-label="Lean terminals on"></button>
-      </div>
-      <div class="set-row">
-        <div><div class="set-title">Keep computer awake</div><div class="set-hint">Matches the Caffeinate button in the left dock</div></div>
-        <button type="button" class="switch-pill ${state.awake?'on':''}" data-action="toggle-awake-dlg" aria-label="Keep computer awake"></button>
-      </div>
-      <div class="set-row">
-        <div><div class="set-title">First-run setup</div><div class="set-hint">Preview choosing your main companion on first start or Chat view update</div></div>
-        <button type="button" class="btn-sm btn-secondary" data-action="open-onboarding">Preview setup</button>
-      </div>
+    <div class="set-shell">
+      <nav class="set-nav" role="tablist" aria-label="Settings sections">
+        ${tabs.map(t=>`
+          <button type="button" role="tab" aria-selected="${t.id===state.settingsTab}" class="set-tab ${t.id===state.settingsTab?'on':''}" data-action="set-tab:${t.id}">
+            ${ico(t.icon, 14)}<span>${esc(t.name)}</span>
+          </button>
+        `).join('')}
+      </nav>
+      <div class="set-panel" role="tabpanel">${body}</div>
     </div>
-    <div class="dlg-foot"><button type="button" class="btn btn-primary" data-action="close-modal">Done</button></div>
   `
-  if(!modalEl.open) modalEl.showModal()
+  const wasOpen = modalEl.open
+  if(!wasOpen){
+    modalEl.showModal()
+    modalEl.querySelector('.set-tab.on')?.focus({ preventScroll: true })
+  }
+  const panel = modalEl.querySelector('.set-panel')
+  if(panel) panel.scrollTop = tab ? 0 : prevScroll
 }
 
 function openTerminalModal(){
+  modalEl.className = ''
   const c = getChat(state.chatId)
   modalEl.innerHTML = `
     <div class="dlg-head">
@@ -3215,6 +3868,59 @@ document.addEventListener('click', e => {
     case 'toggle-awake': state.awake = !state.awake; toast(state.awake ? 'Caffeinate on' : 'Caffeinate off'); return
     case 'toggle-awake-dlg': state.awake = !state.awake; render(); openSettingsDialog(); return
     case 'open-settings': openSettingsDialog(); return
+    case 'set-tab': openSettingsDialog(a); return
+    case 'set-toggle': state.settings[a] = !state.settings[a]; openSettingsDialog(); return
+    case 'set-acc-vis': {
+      const acc = getAccount(a)
+      if(acc){ acc.hidden = !acc.hidden; render(); openSettingsDialog() }
+      return
+    }
+    case 'set-acc-take': {
+      const acc = getAccount(a)
+      if(acc){ acc.takesOver = !acc.takesOver; openSettingsDialog() }
+      return
+    }
+    case 'set-add-account': toast('Opens account login flow (Claude, Codex, or Antigravity)'); return
+    case 'set-check-updates': toast('shellrunner 0.8.2 is up to date'); return
+    case 'set-restart-window': toast('Restarts window while terminals and agents stay running'); return
+    case 'set-restart-all': toast('Restarts terminal keeper and resumes agent sessions'); return
+    case 'set-mdl-toggle': {
+      const key = b ? `${a}:${b}` : a
+      state.settings.modelEditing = ''
+      state.settings.modelOpen = state.settings.modelOpen === key ? '' : key
+      openSettingsDialog()
+      return
+    }
+    case 'set-mdl-edit':
+      state.settings.modelEditing = a
+      if(a !== 'new') state.settings.modelOpen = a
+      openSettingsDialog()
+      return
+    case 'set-mdl-cancel': state.settings.modelEditing = ''; openSettingsDialog(); return
+    case 'set-mdl-undo': {
+      const idx = modelGuide.tasks.findIndex(x=>x.id===a)
+      if(idx >= 0){
+        if(modelGuide.tasks[idx].added) modelGuide.tasks.splice(idx, 1)
+        else modelGuide.tasks[idx].own = null
+      }
+      openSettingsDialog()
+      return
+    }
+    case 'set-mdl-refresh': toast('Refreshed model guide and account availability'); return
+    case 'set-add-device': toast('Generates 6-digit pairing code and QR over Tailscale'); return
+    case 'set-rm-device':
+      state.settings.devices = state.settings.devices.filter(x=>x.id!==a)
+      openSettingsDialog()
+      return
+    case 'set-mcp-share': {
+      const list = state.settings.sharedMcp
+      const idx = list.indexOf(a)
+      if(idx >= 0) list.splice(idx, 1)
+      else list.push(a)
+      openSettingsDialog()
+      return
+    }
+    case 'set-toast': toast(parts.slice(1).join(':')); return
     case 'win':
       if(a==='maximize'){ state.maximized = !state.maximized; render() }
       else toast(a==='minimize' ? 'Minimizes shellrunner window' : 'Closes window while background tasks stay running')
@@ -3274,6 +3980,29 @@ document.addEventListener('change', e => {
     const acc = getAccount(e.target.value)
     const sel = modalEl.querySelector('#id-model')
     if(sel) sel.innerHTML = acc.models.map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join('')
+  } else if(e.target.id === 'set-font-size'){
+    state.settings.fontSize = Number(e.target.value)
+    openSettingsDialog()
+  } else if(e.target.id === 'set-cpu-limit'){
+    state.settings.cpuLimit = Number(e.target.value)
+    openSettingsDialog()
+  } else if(e.target.id === 'set-start-issues'){
+    state.settings.startIssues = Number(e.target.value)
+    openSettingsDialog()
+  } else if(e.target.id === 'set-main-account'){
+    state.settings.mainAccount = e.target.value
+    openSettingsDialog()
+  } else if(e.target.id === 'set-start-dir'){
+    const v = e.target.value.trim()
+    if(v){ state.reposDir = v; render(); openSettingsDialog() }
+  } else if(e.target.dataset.accName){
+    const acc = getAccount(e.target.dataset.accName)
+    const v = e.target.value.trim()
+    if(acc && v){ acc.name = v; render(); openSettingsDialog() }
+  } else if(e.target.id === 'mdl-edit-model'){
+    const m = modelGuide.models.find(x=>x.id===e.target.value)
+    const effSel = modalEl.querySelector('#mdl-edit-effort')
+    if(m && effSel) effSel.innerHTML = m.efforts.map(ef=>`<option value="${esc(ef)}">${esc(ef)}</option>`).join('')
   }
 })
 
@@ -3321,6 +4050,10 @@ document.addEventListener('keydown', e => {
   if((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k'){
     if(state.onboarding) return
     e.preventDefault(); if(modalEl.open) modalEl.close(); else openQuickLauncher(); return
+  }
+  if((e.metaKey || e.ctrlKey) && e.key === ','){
+    if(state.onboarding) return
+    e.preventDefault(); openSettingsDialog(); return
   }
   if(e.key === 'Escape'){
     if(state.modelPopFor){ state.modelPopFor = null; render(); return }
@@ -3371,6 +4104,33 @@ document.addEventListener('submit', e => {
     state.onboarding = false
     render('top')
     toast(`${kora.name} is ready. You can change your companion anytime in Settings.`)
+    return
+  }
+  if(e.target.id === 'mdl-edit-form'){
+    const fd = new FormData(e.target)
+    const tid = e.target.dataset.task
+    const model = String(fd.get('model') || modelGuide.models[0].id)
+    const effort = String(fd.get('effort') || 'medium')
+    const note = String(fd.get('note') || '').trim()
+    const m = modelGuide.models.find(x=>x.id===model) || modelGuide.models[0]
+    if(tid){
+      const t = modelGuide.tasks.find(x=>x.id===tid)
+      if(t) t.own = { model, effort, note }
+    } else {
+      const name = String(fd.get('name') || '').trim()
+      if(name){
+        const newId = 'own-' + Date.now()
+        modelGuide.tasks.push({
+          id:newId, name, why:'', added:true,
+          own:{ model, effort, note },
+          picks:[{ model:m.id, provider:m.provider, name:m.name, effort, place:'Your choice' }],
+          sources:[]
+        })
+        state.settings.modelOpen = newId
+      }
+    }
+    state.settings.modelEditing = ''
+    openSettingsDialog()
     return
   }
   if(e.target.id === 'new-issue-form'){
