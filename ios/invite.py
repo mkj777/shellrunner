@@ -47,6 +47,8 @@ def computer(endpoint):
 
 host, studio = computer(first), computer(second)
 if not again:
+    multiple = work.endswith("/a/work")
+    host("settings.set", {"startDir": work, "chatView": multiple})
     tab = host("workspace.create", {"name": "api"})["tab"]
     host(
         "calls.blocked",
@@ -59,6 +61,7 @@ if not again:
             "reason": "[Git Destructive]",
         },
     )
+if not again and multiple:
     studio("group.join", {"code": host("group.invite", {})["code"]})
     deadline = time.monotonic() + PATIENCE
     while not host("state", {})["members"]:

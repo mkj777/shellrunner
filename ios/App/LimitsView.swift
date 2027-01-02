@@ -4,52 +4,58 @@ import SwiftUI
 extension LimitLevel {
     var color: Color {
         switch self {
-        case .ok: Theme.ok
+        case .ok: Theme.brand
         case .warn: Theme.warn
         case .danger: Theme.danger
         }
     }
 }
 
-/// The limits of all accounts as the desktop shows them: closed only what is nearly used up.
-struct LimitsBand: View {
-    var lines: [AccountLine]
-    @State private var open = false
+struct LimitsView: View {
+    @Environment(Phone.self) private var phone
+    @State private var problem: String?
+    @State private var refreshing = false
+
+    private var online: [Computer] { phone.computers.filter(\.online) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Button {
-                open.toggle()
-            } label: {
-                HStack(spacing: Theme.Space.s2) {
-                    Text("Limits").font(Theme.Text.micro).textCase(.uppercase).tracking(0.9)
+        let lines = AccountLine.merged(online.compactMap { host in host.snapshot.map { (host.id, $0) } })
+        ScrollView {
+            VStack(spacing: 14) {
+                HStack {
+                    Text("Usage across computers").foregroundStyle(Theme.muted)
                     Spacer()
-                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 11))
+                    Button {
+                        refreshing = true
+                        problem = nil
+                        Task {
+                            for host in online {
+                                do { try await phone.refresh(host.id) }
+                                catch { problem = error.localizedDescription }
+                            }
+                            refreshing = false
+                        }
+                    } label: {
+                        Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Refresh limits")
+                    .disabled(online.isEmpty || refreshing)
                 }
-                .foregroundStyle(Theme.muted)
-                .padding(.horizontal, Theme.Space.s4)
-                .frame(minHeight: Theme.touch)
-                .contentShape(Rectangle())
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("limits")
-            .accessibilityValue(open ? "open" : "closed")
-            ForEach(lines.filter { open || !$0.near.isEmpty || $0.tight != nil }) { line in
-                AccountLimits(line: line, open: open)
-                    .padding(.horizontal, Theme.Space.s4)
-                    .padding(.bottom, Theme.Space.s3)
-            }
-            Hairline()
+                if let problem { Notice(text: problem) }
+                if lines.isEmpty { Text(phone.unreachableHint ?? "No visible accounts").foregroundStyle(Theme.muted) }
+                ForEach(lines) { line in
+                    AccountLimits(line: line)
+                        .padding(16).background(Theme.field, in: .rect(cornerRadius: 12))
+                        .overlay { RoundedRectangle(cornerRadius: 12).stroke(Theme.lineStrong) }
+                }
+            }.padding(.horizontal)
         }
-        .background(Theme.chrome)
     }
 }
 
 /// One account and the readings it has received.
 private struct AccountLimits: View {
     var line: AccountLine
-    var open: Bool
 
     private var usage: Usage? { line.usage }
 
@@ -59,23 +65,20 @@ private struct AccountLimits: View {
 
     private var stale: String {
         if usage?.loading == true && usage?.fetchedAt == nil { return "loading…" }
-        guard let fetched = usage?.fetchedAt, Date().timeIntervalSince1970 - fetched / 1000 > 600 else { return "" }
+        guard let fetched = usage?.fetchedAt else { return "No data" }
         return LimitText.ago(fetched)
     }
 
     private var title: some View {
         HStack(spacing: Theme.Space.s2) {
             ProviderIcon(provider: line.account.kind)
-            Text(line.account.name).font(Theme.Text.sm.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+            Text(line.account.name).font(Theme.Text.lg.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
         }
     }
 
     private var state: some View {
         HStack(spacing: Theme.Space.s2) {
-            if open && !stale.isEmpty { Text(stale).foregroundStyle(Theme.faint) }
-            if !open && !line.near.isEmpty {
-                Text(line.near.joined(separator: " · ")).fontWeight(.bold).foregroundStyle(Theme.danger)
-            }
+            Text(stale).foregroundStyle(Theme.faint)
             if let tight = line.tight {
                 Text(LimitText.forecast(tight)).foregroundStyle(tight.level == "red" ? Theme.danger : Theme.warn)
             }
@@ -84,12 +87,15 @@ private struct AccountLimits: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 12) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Theme.Space.s2) { title; Spacer(); state }
                 VStack(alignment: .leading, spacing: 2) { title; state }
             }
-            if open {
+            if let plan = usage?.plan ?? line.account.subscription {
+                Text(plan).font(.footnote).foregroundStyle(Theme.muted)
+            }
+            Group {
                 if !monthlyOnly {
                     limit("5h", usage?.fiveHour)
                     limit("7d", usage?.sevenDay)
@@ -108,7 +114,8 @@ private struct AccountLimits: View {
         let value = Text(percent.map { "\($0)%" } ?? "–").fontWeight(.bold).fixedSize()
             .foregroundStyle(percent == nil ? Theme.muted : level == .ok ? Theme.ink : level.color)
             .frame(minWidth: 36, alignment: .trailing)
-        let resets = Text(percent == nil ? "" : LimitText.resetIn(window?.resetsAt)).foregroundStyle(Theme.faint)
+        let reset = LimitText.resetIn(window?.resetsAt)
+        let resets = Text(percent == nil ? "" : reset.isEmpty ? "unused" : reset == "soon" ? "expired" : reset).foregroundStyle(Theme.faint)
             .fixedSize().frame(minWidth: 52, alignment: .trailing)
         let runway = Runway(filled: LimitText.segments(percent: percent ?? 0), color: level.color)
             .accessibilityHidden(true)
@@ -124,7 +131,7 @@ private struct AccountLimits: View {
     }
 }
 
-/// How much of a limit is used, in twenty steps.
+/// How much of a limit is used, in ten steps.
 private struct Runway: View {
     var filled: Int
     var color: Color
@@ -132,7 +139,7 @@ private struct Runway: View {
     var body: some View {
         HStack(spacing: 2) {
             ForEach(0..<LimitText.segmentCount, id: \.self) { step in
-                Rectangle().fill(step < filled ? color : Theme.track).frame(height: 4).clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xs))
+                Rectangle().fill(step < filled ? color : Theme.track).frame(height: 10).clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xs))
             }
         }
     }

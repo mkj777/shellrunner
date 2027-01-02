@@ -9,8 +9,8 @@ struct CallsBanner: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: Theme.Space.s3) {
-                StatusDot(tone: .warn)
-                Text(count == 1 ? "1 call waits for you" : "\(count) calls wait for you")
+                Image(systemName: "checkmark.shield").foregroundStyle(Theme.warn)
+                Text(count == 1 ? "1 held call" : "\(count) held calls")
                     .font(Theme.Text.base.weight(.semibold))
                     .foregroundStyle(Theme.ink)
                     .multilineTextAlignment(.leading)
@@ -20,8 +20,8 @@ struct CallsBanner: View {
             .padding(.horizontal, Theme.Space.s4)
             .padding(.vertical, Theme.Space.s3)
             .frame(minHeight: Theme.touch)
-            .background(Theme.warn.opacity(0.14))
-            .overlay(alignment: .leading) { Rectangle().fill(Theme.warn).frame(width: 2) }
+            .background(Theme.warn.opacity(0.09), in: .rect(cornerRadius: 10))
+            .padding(.horizontal, 16)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -72,8 +72,8 @@ struct CallsView: View {
 
     private func card(_ computer: Computer, _ held: HeldCall) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.s3) {
-            Text([computer.name, held.workspace].filter { !$0.isEmpty }.joined(separator: " · "))
-                .font(Theme.Text.micro).textCase(.uppercase).tracking(0.9).foregroundStyle(Theme.muted)
+            Text([computer.name, held.workspace].filter { !$0.isEmpty }.joined(separator: " / "))
+                .font(Theme.Text.micro).foregroundStyle(Theme.muted)
             Text("\(held.isPrompt ? "Permission prompt" : "Blocked by auto mode"): \(held.tool)")
                 .font(Theme.Text.lg.weight(.semibold)).foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)

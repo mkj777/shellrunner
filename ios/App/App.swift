@@ -23,6 +23,13 @@ struct ShellrunnerApp: App {
     @State private var opened = Opened()
     @Environment(\.scenePhase) private var phase
 
+    init() {
+        let defaults = UserDefaults.standard
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("folder.") {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()

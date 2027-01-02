@@ -41,7 +41,8 @@ final class PhoneTests: XCTestCase {
 
     private func newShell(_ phone: Phone) async throws -> (computer: String, tab: String) {
         let computer = try XCTUnwrap(phone.computers.first).id
-        let tab = try await phone.newWorkspace(on: computer, folder: hosts[0].work.path, account: nil)
+        _ = try hosts[0].local("settings.set", ["startDir": hosts[0].work.path])
+        let tab = try await phone.newWorkspace(on: computer)
         try await eventually("the tab") { phone.computers[0].snapshot?.tabs[tab] != nil }
         return (computer, tab)
     }

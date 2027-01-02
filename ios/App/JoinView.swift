@@ -40,12 +40,11 @@ struct JoinView: View {
         VStack(alignment: .leading, spacing: 0) {
             Spacer()
             Wordmark(large: true).padding(.horizontal, Theme.Space.s4)
-            Text("Your terminals and agents, on every computer you own.")
+            Text("Your projects, chats and terminals in one place.")
                 .font(Theme.Text.lg).foregroundStyle(Theme.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, Theme.Space.s4).padding(.top, Theme.Space.s3)
             Spacer()
-            Hairline()
-            SectionLabel("Join your group")
+            Text("Connect a computer").font(.title.bold()).padding()
             VStack(alignment: .leading, spacing: Theme.Space.s3) {
                 step("1", "Turn on Tailscale on this iPhone and sign in to the same Tailscale account as your computers.")
                 step("2", "Then show a code on a computer (Settings, Devices, Add a device) and scan it.")
@@ -74,7 +73,7 @@ struct JoinView: View {
 
     private func step(_ number: String, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s3) {
-            Text(number).font(Theme.Text.xs).foregroundStyle(Theme.brand)
+            Text(number).font(.headline).foregroundStyle(Theme.brand).frame(width: 32, height: 32).background(Theme.field, in: Circle())
             Text(text).font(Theme.Text.base).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
         }
     }

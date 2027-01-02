@@ -1,5 +1,32 @@
 import Foundation
 
+public struct Companion: Decodable, Equatable, Sendable, Identifiable {
+    public var id, name, role, scope, shape, color: String
+    public var main: Bool
+    public var project, tab: String?
+
+    public var title: String {
+        if main { return "Main companion" }
+        return project?.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? role
+    }
+}
+
+public struct PullRequest: Decodable, Equatable, Sendable {
+    public var number: Int
+    public var url: String
+    public var draft: Bool
+    public var over: String?
+
+    public var status: String { over?.capitalized ?? (draft ? "Draft" : "Ready") }
+}
+
+public struct ChatRun: Decodable, Equatable, Sendable {
+    public var provider: String
+    public var model, effort, mode: String?
+    public var modes: [String]
+    public var waits: Bool
+}
+
 public struct Workspace: Decodable, Equatable, Sendable, Identifiable {
     public var id: String
     public var name: String
@@ -9,6 +36,9 @@ public struct Workspace: Decodable, Equatable, Sendable, Identifiable {
     public var repos: [String]?
     /// When it was last worked in, in seconds.
     public var used: Double?
+    public var pinned, task, opened: Bool?
+    public var parent, startedBy: String?
+    public var pullRequest: PullRequest?
     var root: Node
 
     /// Its tabs in the order the computer shows them.
@@ -121,7 +151,13 @@ public struct Snapshot: Decodable, Equatable, Sendable {
     public var tabs: [String: Tab]
     public var accounts: [Account]
     public var usage: [String: Usage]
+    public var companions: [Companion]?
+    public var phoneChat: Bool?
     var calls: HeldCalls?
+
+    public func companion(for tab: String) -> Companion? {
+        companions?.first { $0.tab == tab }
+    }
 
     /// The tool calls that wait for the user's yes or no.
     public var held: [HeldCall] { calls?.list ?? [] }
@@ -160,6 +196,7 @@ public struct Question: Decodable, Equatable, Sendable {
 
 struct ChatPayload: Decodable {
     var tab: String
+    var runs: ChatRun?
     var items: [ChatItem]
     var question: Question?
     var busy: Bool

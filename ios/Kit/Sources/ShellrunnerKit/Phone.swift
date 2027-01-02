@@ -33,6 +33,8 @@ public final class Chat {
     public private(set) var items: [ChatItem] = []
     public private(set) var question: Question?
     public private(set) var busy = false
+    public private(set) var runs: ChatRun?
+    public private(set) var note: String?
     private weak var phone: Phone?
 
     init(_ phone: Phone, computer: String, tab: String) {
@@ -42,6 +44,7 @@ public final class Chat {
     }
 
     func take(_ payload: ChatPayload) {
+        runs = payload.runs
         items = payload.items
         question = payload.question
         busy = payload.busy
@@ -52,7 +55,20 @@ public final class Chat {
         try await phone.request(computer, method, params.merging(["tab": tab]) { $1 })
     }
 
-    public func send(_ text: String) async throws { try await request("term.send", ["text": text]) }
+    public func send(_ text: String, asChat: Bool = false) async throws {
+        note = nil
+        try await request(asChat ? "chat.send" : "term.send", ["text": text])
+    }
+
+    public func set(_ options: [String: String]) async throws {
+        try await request("chat.set", options)
+    }
+
+    public func fresh(_ id: String) async throws {
+        try await request("chat.fresh", ["id": id])
+    }
+
+    func report(_ message: String) { note = message }
     public func press(_ key: Key) async throws { try await request("term.input", ["data": key.rawValue]) }
     public func choose(_ choice: Choice) async throws { try await request("term.input", ["data": choice.key]) }
 }
@@ -279,6 +295,10 @@ public final class Phone {
                 let state = push["data"], let data = try? JSONSerialization.data(withJSONObject: state)
             else { return }
             take(state: data, from: computer)
+        case "chat.note":
+            struct Note: Decodable { let tab, text: String }
+            if let note = try? JSONDecoder().decode(Push<Note>.self, from: message).data,
+                chats[computer]?.tab == note.tab { chats[computer]?.report(note.text) }
         case "chat":
             guard let push = try? JSONDecoder().decode(Push<ChatPayload>.self, from: message) else { return }
             if chats[computer]?.tab == push.data.tab { chats[computer]?.take(push.data) }
@@ -341,11 +361,30 @@ public final class Phone {
         return try JSONDecoder().decode(Placed.self, from: answer).tab
     }
 
-    public func newWorkspace(on computer: String, folder: String?, account: String?) async throws -> String {
-        var params: [String: Any] = [:]
-        params["cwd"] = folder
-        params["account"] = account
-        let answer = try await request(computer, "workspace.create", params)
+    public func refresh(_ computer: String) async throws {
+        _ = try await request(computer, "usage.refresh", [:])
+    }
+
+    public func pin(_ computer: String, _ workspace: String, pinned: Bool) async throws {
+        _ = try await request(computer, "workspace.pin", ["workspace": workspace, "pinned": pinned])
+    }
+
+    public func update(_ computer: String, companion: Companion) async throws {
+        _ = try await request(computer, "companion.set", [
+            "id": companion.id, "name": companion.name, "role": companion.role,
+            "scope": companion.scope, "shape": companion.shape, "color": companion.color,
+        ])
+    }
+
+    public func startChat(on computer: String, account: String, folder: String?) async throws -> String {
+        var params = ["account": account]
+        params["folder"] = folder
+        let answer = try await request(computer, "chat.start", params)
+        return try JSONDecoder().decode(Placed.self, from: answer).tab
+    }
+
+    public func newWorkspace(on computer: String) async throws -> String {
+        let answer = try await request(computer, "workspace.create", [:])
         return try JSONDecoder().decode(Placed.self, from: answer).tab
     }
 

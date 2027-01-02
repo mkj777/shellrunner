@@ -103,7 +103,7 @@ final class LimitTests: XCTestCase {
     }
 
     func testSegments() {
-        XCTAssertEqual([-3, 0, 12, 57, 100, 140].map(LimitText.segments(percent:)), [0, 0, 2, 11, 20, 20])
+        XCTAssertEqual([-3, 0, 12, 57, 100, 140].map(LimitText.segments(percent:)), [0, 0, 1, 6, 10, 10])
     }
 
     func testWhenALimitResets() {

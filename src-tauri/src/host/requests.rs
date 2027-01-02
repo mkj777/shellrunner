@@ -40,7 +40,7 @@ const USER: [&str; 5] = [
 ];
 
 /// What a paired phone may do.
-const REMOTE: [&str; 43] = [
+const REMOTE: [&str; 48] = [
     "hello",
     "state",
     "term.attach",
@@ -51,6 +51,11 @@ const REMOTE: [&str; 43] = [
     "term.text",
     "term.seen",
     "chat.get",
+    "chat.send",
+    "chat.start",
+    "chat.set",
+    "chat.fresh",
+    "companion.set",
     "usage.refresh",
     "workspace.create",
     "workspace.rename",
@@ -525,6 +530,7 @@ impl Core {
             },
             "queue": self.queue.shown(),
             "calls": self.calls_state(),
+            "phoneChat": self.settings.chat_view,
             "companions": self.companions_state(),
             "mine": self.waiting_state(),
             "stuck": self.stuck,
@@ -1115,7 +1121,12 @@ impl Core {
             "companion.rename" => self.rename_companion(client, p),
             "account.add" => self.add_account(p),
             "account.set" => self.set_account(p),
-            "usage.refresh" => ok,
+            "usage.refresh" => {
+                if self.clients.get(&client).is_some_and(|c| c.remote) {
+                    self.refresh_limits();
+                }
+                ok
+            }
             "settings.set" => {
                 if let Some(dir) = p["startDir"].as_str() {
                     self.settings.start_dir = dir.trim().into();

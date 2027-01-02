@@ -21,7 +21,7 @@ final class FlowTests: XCTestCase {
         see(app.buttons["Join"])
         app.buttons["Join"].tap()
         see(text("online"))
-        see(text("api"))
+        see(app.buttons["tab-api"])
     }
 
     private func leave() {
@@ -43,11 +43,10 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: seconds), "missing \(element) at line \(line)\n\(app.debugDescription)", line: line)
     }
 
-    /// Scrolls until the element is built and clear of the tab bar, which would take its tap.
+    /// Scrolls until the control is visible.
     private func reach(_ element: XCUIElement, line: UInt = #line) {
-        let bar = app.buttons["bar-new"]
         var tries = 0
-        while (!element.exists || element.frame.maxY > bar.frame.minY) && tries < 8 {
+        while (!element.exists || !element.isHittable) && tries < 8 {
             app.swipeUp()
             tries += 1
         }
@@ -109,52 +108,43 @@ final class FlowTests: XCTestCase {
         app.buttons["calls-done"].tap()
         XCTAssertTrue(app.buttons["calls-banner"].waitForNonExistence(timeout: 20))
 
-        // Closed, the limits show only what is nearly used up.
-        see(app.buttons["limits"])
-        XCTAssertFalse(text("62%").exists)
-        app.buttons["limits"].tap()
+        see(app.buttons["companion-kora"])
+        XCTAssertTrue(app.buttons["companion-kora"].label.contains("Main companion"))
+        XCTAssertFalse(app.buttons["companion-finn"].label.contains("Main companion"))
+        keep("projects")
+        app.buttons["companion-kora"].tap()
+        see(text("Windows opens"))
+        keep("main")
+        app.buttons["companion-finn"].tap()
+        see(text("last good reading"))
+        keep("project-chat")
+        app.buttons["Back"].tap()
+        app.buttons["bar-work"].tap()
+        app.buttons["Pull requests"].tap()
+        see(app.buttons["tab-kestrel"])
+        keep("work")
+        app.buttons["bar-workspaces"].tap()
+        app.buttons["bar-limits"].tap()
         see(text("62%"))
-        for bar in ["workspaces", "new", "settings"] { see(app.buttons["bar-\(bar)"]) }
-        reach(app.images["Claude"].firstMatch)
-        reach(app.images["Codex"].firstMatch)
+        see(app.images["Claude"].firstMatch)
+        see(app.images["Codex"].firstMatch)
         keep("limits")
-        var down = 0
-        while (!app.buttons["limits"].isHittable) && down < 8 {
-            app.swipeDown()
-            down += 1
-        }
-        app.buttons["limits"].tap()
-        keep("computers")
+        app.buttons["bar-workspaces"].tap()
 
-        // A folded computer hides its workspaces.
-        let line = app.buttons.matching(
-            NSPredicate(format: "identifier BEGINSWITH 'fold-' AND identifier != 'fold-studio'")
-        ).firstMatch
-        reach(line)
-        line.tap()
-        XCTAssertTrue(app.buttons["tab-api"].waitForNonExistence(timeout: 20))
-        line.tap()
-        see(app.buttons["tab-api"])
-
-        // Two computers and none chosen: the app asks which one.
-        let studio = app.buttons["computer-studio"]
-        var up = 0
-        while (!studio.exists || studio.frame.minY < 100) && up < 8 {
-            app.swipeDown()
-            up += 1
-        }
-        see(studio, 40)
+        reach(app.buttons["bar-new"])
         app.buttons["bar-new"].tap()
         see(text("Open a terminal on"))
         app.buttons["studio"].tap()
         see(app.descendants(matching: .any)["input"].firstMatch)
         app.buttons["Back"].tap()
 
-        studio.tap()
-        XCTAssertTrue(app.buttons["tab-api"].waitForNonExistence(timeout: 20), "only the chosen computer")
-        studio.tap()
+        app.buttons["computers"].tap()
+        app.buttons["studio"].tap()
+        XCTAssertTrue(app.buttons["tab-api"].waitForNonExistence(timeout: 20))
+        app.buttons["computers"].tap()
+        app.buttons["Atlas"].tap()
         see(app.buttons["tab-api"])
-
+        reach(app.buttons["tab-api"])
         app.buttons["tab-api"].tap()
 
         send("echo sum-$((40+2))")
@@ -165,34 +155,21 @@ final class FlowTests: XCTestCase {
         app.buttons["2. No"].tap()
         see(text("chose-2"))
         keep("chat")
-        XCTAssertFalse(app.buttons["bar-workspaces"].isHittable, "the chat covers the tab bar")
         app.buttons["Back"].tap()
         for _ in 0..<3 {
             app.buttons["tab-api"].tap()
             see(app.descendants(matching: .any)["input"].firstMatch)
             app.buttons["Back"].tap()
-            see(app.buttons["bar-workspaces"])
+            see(app.buttons["bar-settings"])
         }
-        XCTAssertTrue(app.buttons["bar-workspaces"].isSelected)
-
         app.buttons["bar-settings"].tap()
-        let folder = app.textFields.matching(
-            NSPredicate(format: "identifier BEGINSWITH 'folder-' AND identifier != 'folder-studio'")
-        ).firstMatch
-        see(folder)
+        see(text("Your group"))
+        XCTAssertFalse(text("Default folder").exists)
+        XCTAssertEqual(app.textFields.count, 0)
         keep("settings")
-        let work = try environment("WORK")
-        fill(folder, work)
-        XCTAssertEqual(folder.value as? String, work, "the folder is typed into its field")
-        folder.typeText("\n")
         app.buttons["bar-workspaces"].tap()
 
-        let computer = app.buttons.matching(
-            NSPredicate(format: "identifier BEGINSWITH 'computer-' AND identifier != 'computer-studio'")
-        ).firstMatch
-        computer.tap()
-        XCTAssertTrue(computer.isSelected, "new terminals open on the chosen computer")
-
+        reach(app.buttons["bar-new"])
         app.buttons["bar-new"].tap()
         see(app.descendants(matching: .any)["input"].firstMatch)
         app.buttons["Back"].tap()
@@ -220,12 +197,11 @@ final class FlowTests: XCTestCase {
         start(textSize: "UICTContentSizeCategoryAccessibilityXXXL")
         try join()
 
-        see(app.buttons["limits"])
-        app.buttons["limits"].tap()
+        see(text("1 of 1 online"))
+        app.buttons["bar-limits"].tap()
         see(text("62%"))
         keep("limits")
-        app.buttons["limits"].tap()
-        for bar in ["workspaces", "new", "settings"] { XCTAssertTrue(app.buttons["bar-\(bar)"].isHittable, "bar-\(bar)") }
+        app.buttons["bar-workspaces"].tap()
         keep("computers")
 
         reach(app.buttons["tab-api"])

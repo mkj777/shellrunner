@@ -10,7 +10,7 @@ public enum LimitLevel: Sendable {
 
 /// How a limit is written, as in the desktop sidebar.
 public enum LimitText {
-    public static let segmentCount = 20
+    public static let segmentCount = 10
 
     public static func segments(percent: Int) -> Int {
         Int((Double(min(100, max(0, percent))) / 100 * Double(segmentCount)).rounded())

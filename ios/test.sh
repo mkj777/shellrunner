@@ -35,7 +35,6 @@ mkdir -p "$root/data" "$root/home/.claude" "$root/home/.codex" "$root/work"
 echo '{"tokens":{"access_token":"codex-token","account_id":"a"}}' >"$root/home/.codex/auth.json"
 printf '{"claudeAiOauth":{"accessToken":"test-token","expiresAt":9999999999999,"subscriptionType":"max"}}' >"$root/home/.claude/.credentials.json"
 echo '{}' >"$root/home/.claude/.claude.json"
-printf '{"at":%s,"rate_limits":{"five_hour":{"used_percentage":62,"resets_at":4102444800},"seven_day":{"used_percentage":17,"resets_at":4102444800}}}' "$(date +%s)" >"$root/home/.claude/shellrunner-limits.json"
 
 step "building the app"
 xcodegen generate --quiet
@@ -54,6 +53,7 @@ as() {
   role=$2
   shift 2
   (
+    export COMPUTERNAME=Atlas
     [ "$role" != studio ] || export COMPUTERNAME=studio
     export SHELLRUNNER_DATA="$folder/data" SHELLRUNNER_HOME="$folder/home"
     export SHELLRUNNER_REMOTE_BIND=127.0.0.1:$mine SHELLRUNNER_PEERS=127.0.0.1:$theirs
@@ -64,6 +64,8 @@ pids=
 start_group() {
   mkdir -p "$root/$1/data" "$root/$1/work" "$root/$1/studio/data" "$root/$1/studio/home"
   cp -R "$root/home" "$root/$1/home"
+  printf '{"at":%s,"rate_limits":{"five_hour":{"used_percentage":62,"resets_at":4102444800},"seven_day":{"used_percentage":17,"resets_at":4102444800}}}' "$(date +%s)" >"$root/$1/home/.claude/shellrunner-limits.json"
+  if [ "$1" = a ]; then python3 -I UITests/fixtures.py "$root/$1"; fi
   as "$1" host host >"$out/host-$1.log" 2>&1 &
   pids="$pids $!"
   as "$1" studio host >"$out/studio-$1.log" 2>&1 &
@@ -140,7 +142,7 @@ for test in testFromTheFirstStartToLeaving testTheLargestTextSize; do
   limit=$(($(left) - 30))
   [ $limit -gt 60 ] || { echo "ios/test.sh: no time left for $test" >&2; exit 1; }
   step "running $test, at most $limit s"
-  TEST_RUNNER_PAIR_URL="$invite" TEST_RUNNER_WORK="$root/$group/work" \
+  TEST_RUNNER_PAIR_URL="$invite" \
     xcodebuild test-without-building $target -only-testing "ShellrunnerUITests/FlowTests/$test" \
       -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 480 \
       -maximum-test-execution-time-allowance 480 -resultBundlePath "$result" >"$log" 2>&1 &
