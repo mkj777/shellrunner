@@ -631,6 +631,22 @@ pub(super) fn graphql(query: &str) -> Result<Value, Trouble> {
     })
 }
 
+/// A change over the REST interface; the fields go in a file.
+pub(super) fn rest(method: &str, path: &str, fields: &Value) -> Result<String, Trouble> {
+    let mut cmd = gh();
+    cmd.args(["api", "--hostname", "github.com", "-X", method, path]);
+    if fields.is_null() {
+        return output(cmd, ANSWERS_WITHIN);
+    }
+    let file = std::env::temp_dir().join(format!("shellrunner-{}.json", crate::bus::unique()));
+    std::fs::write(&file, fields.to_string())
+        .map_err(|e| Trouble::passing(format!("The change could not be written down: {e}")))?;
+    cmd.arg("--input").arg(&file);
+    let said = output(cmd, ANSWERS_WITHIN);
+    let _ = std::fs::remove_file(&file);
+    said
+}
+
 /// The pull requests of all `branches`, asked together, and all open ones of the repositories in
 /// `lines`.
 pub(super) fn pull_requests_of(
@@ -668,9 +684,17 @@ pub(super) struct Mine {
     pub pushed: Option<f64>,
     /// Why mkj777/claude-review will not merge it, and since when.
     pub stopped: Option<(String, f64)>,
+    /// Its newest commit.
+    pub head: String,
+    pub branch: String,
+    /// It comes from a copy of the repository.
+    pub fork: bool,
+    pub added: u64,
+    pub removed: u64,
+    pub updated: Option<f64>,
 }
 
-const MINE: &str = "query{rateLimit{limit remaining resetAt} search(query:\"is:pr is:open author:@me archived:false sort:updated-desc\",type:ISSUE,first:100){nodes{...on PullRequest{number url title isDraft mergeable repository{nameWithOwner viewerPermission} labels(first:20){nodes{name}} comments(last:10){nodes{createdAt body author{login}}} commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}}}}}}";
+const MINE: &str = "query{rateLimit{limit remaining resetAt} search(query:\"is:pr is:open author:@me archived:false sort:updated-desc\",type:ISSUE,first:100){nodes{...on PullRequest{number url title isDraft mergeable headRefOid headRefName isCrossRepository additions deletions updatedAt repository{nameWithOwner viewerPermission} labels(first:20){nodes{name}} comments(last:10){nodes{createdAt body author{login}}} commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}}}}}}";
 /// How the line for programs starts in a comment of mkj777/claude-review.
 const MERGE_STATE: &str = "<!-- claude-review-merge ";
 
@@ -706,6 +730,12 @@ fn mine_of(pr: &Value) -> Option<Mine> {
         red: matches!(state, Some("FAILURE" | "ERROR")),
         pushed: time(&commit["committedDate"]),
         stopped,
+        head: pr["headRefOid"].as_str().unwrap_or("").to_string(),
+        branch: pr["headRefName"].as_str().unwrap_or("").to_string(),
+        fork: pr["isCrossRepository"] == true,
+        added: pr["additions"].as_u64().unwrap_or(0),
+        removed: pr["deletions"].as_u64().unwrap_or(0),
+        updated: time(&pr["updatedAt"]),
     })
 }
 

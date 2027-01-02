@@ -31,16 +31,24 @@ const TYPING: [&str; 6] = [
 ];
 
 /// What only the user does, as whoever pairs a device can say yes with it.
-const USER: [&str; 5] = [
+const USER: [&str; 13] = [
     "calls.decide",
     "companion.set",
     "group.invite",
     "group.join",
     "models.own",
+    "work.answer",
+    "work.approve",
+    "work.change",
+    "work.done",
+    "work.get",
+    "work.issue",
+    "work.label",
+    "work.look",
 ];
 
 /// What a paired phone may do.
-const REMOTE: [&str; 43] = [
+const REMOTE: [&str; 44] = [
     "hello",
     "state",
     "term.attach",
@@ -83,6 +91,7 @@ const REMOTE: [&str; 43] = [
     "peer.helper",
     "peer.helper_result",
     "peer.queue",
+    "peer.work",
     "calls.decide",
 ];
 
@@ -197,6 +206,12 @@ impl Core {
         }
         if !remote && method == "recent.list" {
             return self.recent_list(client, message);
+        }
+        if method == "peer.work" {
+            return self.work_from_peer(client, message);
+        }
+        if !remote && method.starts_with("work.") {
+            return self.work_request(client, message);
         }
         if !remote && method == "load.get" {
             return self.load(client, message);

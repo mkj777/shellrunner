@@ -61,6 +61,8 @@ pub(crate) mod tasks;
 mod title;
 mod usage;
 mod waiting;
+mod work;
+mod work_github;
 
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -118,6 +120,8 @@ struct Client {
     attached: HashSet<String>,
     focus: Option<String>,
     chat: Option<Watched>,
+    /// The list of the work it last got, while it shows that.
+    work: Option<String>,
     /// Whether a local connection is shellrunner's own window, once asked.
     app: Option<bool>,
     /// The screens it watches. Such a connection gets nothing else.
@@ -336,6 +340,7 @@ pub struct Core {
     /// Messages from chats whose agents cannot take them yet, by terminal.
     outbox: HashMap<String, std::collections::VecDeque<chats::Outgoing>>,
     mode_wishes: HashMap<String, chat_runs::ModeWish>,
+    work: work::Work,
     /// The chats whose text is followed while it is being written, and when it last changed.
     writing: HashMap<String, Option<std::time::SystemTime>>,
     /// Chats that are started anew with what the user chose, once they rest.
@@ -425,6 +430,7 @@ impl Core {
             mode_wishes: HashMap::new(),
             restarts: HashSet::new(),
             writing: HashMap::new(),
+            work: work::Work::default(),
         }
     }
 
@@ -1288,6 +1294,7 @@ impl Core {
             self.watch_queue(now);
             self.watch_rework(now);
             self.watch_waiting(now);
+            self.watch_work(now);
         }
         if self.ticks % context::EVERY == 3 {
             self.watch_contexts();
@@ -1381,6 +1388,7 @@ impl Core {
                         attached: HashSet::new(),
                         focus: None,
                         chat: None,
+                        work: None,
                         app: None,
                         feed: None,
                     },

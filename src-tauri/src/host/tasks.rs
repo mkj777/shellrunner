@@ -131,6 +131,8 @@ pub struct Task {
     pub tidy: u32,
     /// The Claude desktop app heard that it is over.
     pub told: bool,
+    /// The user read its report.
+    pub looked: bool,
     /// The helper this task's agent started on another computer.
     pub helper: Option<Sent>,
     /// Set when this task is the part of a task of another computer that its agent handed here.

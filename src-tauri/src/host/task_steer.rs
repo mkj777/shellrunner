@@ -133,7 +133,7 @@ impl Core {
         Some(tab.clone())
     }
 
-    fn answer_task(&mut self, args: &Value) -> Result<String, String> {
+    pub(super) fn answer_task(&mut self, args: &Value) -> Result<String, String> {
         let (i, waits) = self.named(args, wants_answer)?;
         let t = &self.tasks.list[i];
         let title = t.title.clone();
@@ -167,7 +167,7 @@ impl Core {
         ))
     }
 
-    fn add_note(&mut self, args: &Value) -> Result<String, String> {
+    pub(super) fn add_note(&mut self, args: &Value) -> Result<String, String> {
         let (i, works) = self.named(args, |t| t.state == WORKING || t.waits_for_merge())?;
         let t = &self.tasks.list[i];
         let title = t.title.clone();

@@ -168,7 +168,8 @@ impl Core {
         let began = self.bus.pane(tab).is_some_and(|p| {
             p.session_id.is_some()
                 && p.session_id != agent.session
-                && p.transcript.is_some_and(|t| !std::path::Path::new(&t).is_file())
+                && p.transcript
+                    .is_some_and(|t| !std::path::Path::new(&t).is_file())
         });
         let path = agent.transcript.as_ref().filter(|_| !began)?;
         Some(PathBuf::from(path))
