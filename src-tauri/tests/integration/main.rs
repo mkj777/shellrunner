@@ -30,6 +30,7 @@ mod issue251_checks;
 mod issue275_issues;
 mod issue276_waiting;
 mod issue277_rework;
+mod issue278_work;
 mod issue279_queue;
 mod issue308_limits;
 mod us002_003_terminal;

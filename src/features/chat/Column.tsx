@@ -81,7 +81,7 @@ function ProjectWork({ project }: { project: Project }) {
       <div className="side-section">
         <div className="side-head">
           <span>Lean tasks</span>
-          <button type="button" className={cn("side-head-btn", chats.section === "tasks" && "on")} aria-current={chats.section === "tasks"} onClick={() => showSection("tasks")}>
+          <button type="button" className={cn("side-head-btn", chats.section === "tasks" && "on")} aria-current={chats.section === "tasks"} aria-label={`All tasks (${open.length})`} onClick={() => showSection("tasks")}>
             All ({open.length})
           </button>
         </div>

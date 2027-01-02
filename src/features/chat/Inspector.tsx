@@ -70,11 +70,13 @@ interface Writing {
   placeholder: string;
   ok: string;
   send: (item: Item, text: string) => Promise<unknown>;
+  /** Another action beside it is the main one. */
+  soft?: boolean;
   cancel?: () => void;
 }
 
 /** A text for the agent of a piece of work. It is sent with the button or Ctrl+Enter. */
-function Write({ item, label, placeholder, ok, send, cancel }: Writing) {
+function Write({ item, label, placeholder, ok, send, soft, cancel }: Writing) {
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
   const busy = !!work.busy[item.key];
@@ -107,7 +109,7 @@ function Write({ item, label, placeholder, ok, send, cancel }: Writing) {
             Cancel
           </button>
         )}
-        <button type="submit" className="btn-sm btn-primary" disabled={!text.trim() || busy}>
+        <button type="submit" className={cn("btn-sm", soft ? "btn-secondary" : "btn-primary")} disabled={!text.trim() || busy}>
           {busy ? "Sending…" : ok}
         </button>
       </div>
@@ -136,7 +138,7 @@ function Question({ item }: { item: Item }) {
               ))}
             </div>
           )}
-          <Write item={item} label="Your answer" placeholder={options.length ? "Or answer in your own words…" : "Your answer…"} ok="Send answer" send={answer} />
+          <Write item={item} label="Your answer" placeholder={options.length ? "Or answer in your own words…" : "Your answer…"} ok="Send answer" send={answer} soft={options.length > 0} />
         </>
       )}
       {question?.comment && (
@@ -208,7 +210,7 @@ function Body({ item }: { item: Item }) {
       {now && now.checks.length > 0 && <Checks checks={now.checks} />}
       {pull && !now && <p className="muted">{look?.error ? `GitHub could not be asked: ${look.error}` : "Reading the pull request…"}</p>}
       <div className="row wrap inspector-acts">
-        <Actions item={item} main />
+        <Actions item={item} main={!work.asks} />
         {tab && !tab.startsWith("@") && (
           <button type="button" className="btn-sm btn-quiet" title="Open the terminal of its agent" onClick={() => showTerminal(tab)}>
             <Icon node={SquareTerminal} size={13} stroke={1.7} />

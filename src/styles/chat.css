@@ -928,7 +928,7 @@ svg{flex:none;display:block}
 .cv .inspector-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--ink-muted); font-size: 12px; }
 .cv .inspector-foot b { color: var(--ink-secondary); font-weight: 500; }
 .cv .action-card.asks { margin: 12px 0; border-color: rgb(242 169 59 / 0.28); }
-.cv .action-card.asks .action-card-title { font: 500 11.5px var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; }
+.cv .action-card.asks .action-card-title { color: var(--warn); font: 500 11.5px var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; }
 .cv .asked { margin: 5px 0 11px; color: var(--ink); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
 .cv .asks .change-form { margin-top: 10px; padding-top: 0; border-top: 0; }
 .cv .dlg-checks { gap: 16px; }
