@@ -15,7 +15,7 @@ flowchart LR
 
 ## Features
 
-- Workspaces in the sidebar with split panes, tabs and an embedded browser; links from a terminal open right next to it
+- Workspaces in the sidebar with split panes, tabs and an embedded browser; links from a terminal open right next to it. If you prefer to talk, a chat view (Settings > General) shows the same sessions as chats with a companion for each project, next to its tasks, pull requests and issues
 - Terminals run in a background process: they keep running when the window closes or updates, and after a restart every agent session is resumed in its place
 - The limits of all your Claude Code and Codex accounts and of Antigravity with their subscription (5-hour and 7-day, or monthly on a free plan) and a forecast for the week, and [which model suits which task](docs/models.md) on them, for you and for the agents that start others
 - Every Claude Code conversation can be resumed on every account; at a usage limit a session continues on another account you allowed to take over, also between Claude Code, Codex and Antigravity
