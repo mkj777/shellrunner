@@ -1,4 +1,4 @@
-"""Groups the two computers, makes the workspace the UI tests open with a blocked call that
+"""Groups one or two computers, makes the workspace the UI tests open with a blocked call that
 waits in it, and prints the link of an invitation's QR code. With "again" it only makes a new invitation."""
 
 import json
@@ -45,10 +45,9 @@ def computer(endpoint):
     return request
 
 
-host, studio = computer(first), computer(second)
+host = computer(first)
 if not again:
-    multiple = work.endswith("/a/work")
-    host("settings.set", {"startDir": work, "chatView": multiple})
+    host("settings.set", {"startDir": work, "chatView": bool(second)})
     tab = host("workspace.create", {"name": "api"})["tab"]
     host(
         "calls.blocked",
@@ -61,7 +60,8 @@ if not again:
             "reason": "[Git Destructive]",
         },
     )
-if not again and multiple:
+if not again and second:
+    studio = computer(second)
     studio("group.join", {"code": host("group.invite", {})["code"]})
     deadline = time.monotonic() + PATIENCE
     while not host("state", {})["members"]:

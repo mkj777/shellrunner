@@ -41,6 +41,13 @@ chat("Finn", "kestrel", "cuboid", "#7cb7ff", "Can we keep the last reading when 
      "Yes. I kept the last good reading and let its age tell you when it went stale.")
 chat("Nora", "verve-web", "clover", "#f29379", "How is sign-in looking?",
      "The form fits on a small phone now. I also checked it with larger text.")
-layout["tabs"]["finn"]["pull_request"] = {"number": 48, "url": "https://example.org/kestrel/pull/48", "draft": True}
+(state / "tasks.json").write_text(json.dumps({"list": [
+    {"id": "t1", "title": "Quiet limit refresh", "project": "kestrel", "folder": str(root / "kestrel"),
+     "state": "done", "changed": time.time() - 180,
+     "result": {"summary": "Kept the last reading visible after a failed refresh.", "verified": "Both tests passed."}},
+    {"id": "t2", "title": "Simplify the sign-in form", "project": "verve-web", "folder": str(root / "verve-web"),
+     "state": "done", "changed": time.time() - 60,
+     "result": {"summary": "The form fits on small screens.", "verified": "Checked with large text."}},
+]}))
 (state / "layout.json").write_text(json.dumps(layout))
 (state / "companions.json").write_text(json.dumps({"list": companions}))

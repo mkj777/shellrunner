@@ -33,6 +33,7 @@ public final class Chat {
     public private(set) var items: [ChatItem] = []
     public private(set) var question: Question?
     public private(set) var busy = false
+    public private(set) var pending: [String] = []
     public private(set) var runs: ChatRun?
     public private(set) var note: String?
     private weak var phone: Phone?
@@ -44,6 +45,7 @@ public final class Chat {
     }
 
     func take(_ payload: ChatPayload) {
+        pending = payload.sending ?? []
         runs = payload.runs
         items = payload.items
         question = payload.question
@@ -76,6 +78,7 @@ public final class Chat {
 /// The phone as a member of the group: one link to every computer.
 @MainActor @Observable
 public final class Phone {
+    public internal(set) var work: [String: Work] = [:]
     public private(set) var computers: [Computer] = []
     /// Why the phone is out of its group, until the next join.
     public private(set) var notice: String?
@@ -155,6 +158,7 @@ public final class Phone {
         saved = nil
         store.clear()
         chats = [:]
+        work = [:]
         computers = []
         notice = why?.errorDescription
     }
@@ -290,15 +294,21 @@ public final class Phone {
 
     private func take(_ computer: String, _ event: String, _ message: Data) {
         switch event {
+        case "work":
+            if let push = try? JSONDecoder().decode(Push<Work>.self, from: message) {
+                work[computer] = push.data
+            }
         case "state":
             guard let push = try? JSONSerialization.jsonObject(with: message) as? [String: Any],
                 let state = push["data"], let data = try? JSONSerialization.data(withJSONObject: state)
             else { return }
             take(state: data, from: computer)
-        case "chat.note":
+        case "chat.note", "chat.unsent":
             struct Note: Decodable { let tab, text: String }
             if let note = try? JSONDecoder().decode(Push<Note>.self, from: message).data,
-                chats[computer]?.tab == note.tab { chats[computer]?.report(note.text) }
+                chats[computer]?.tab == note.tab {
+                chats[computer]?.report(event == "chat.unsent" ? "Not sent: \(note.text)" : note.text)
+            }
         case "chat":
             guard let push = try? JSONDecoder().decode(Push<ChatPayload>.self, from: message) else { return }
             if chats[computer]?.tab == push.data.tab { chats[computer]?.take(push.data) }
@@ -359,6 +369,12 @@ public final class Phone {
     public func newTab(on computer: String, workspace: String) async throws -> String {
         let answer = try await request(computer, "tab.new", ["workspace": workspace])
         return try JSONDecoder().decode(Placed.self, from: answer).tab
+    }
+
+    public func chatModels(_ computer: String) async throws -> [ChatModel] {
+        struct Guide: Decodable { let models: [ChatModel] }
+        let data = try await request(computer, "models.get", [:])
+        return try JSONDecoder().decode(Guide.self, from: data).models.filter { $0.cli != nil && $0.blocked == nil }
     }
 
     public func refresh(_ computer: String) async throws {

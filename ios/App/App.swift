@@ -24,10 +24,7 @@ struct ShellrunnerApp: App {
     @Environment(\.scenePhase) private var phase
 
     init() {
-        let defaults = UserDefaults.standard
-        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("folder.") {
-            defaults.removeObject(forKey: key)
-        }
+        NewTerminal.removeOldFolders()
     }
 
     var body: some Scene {

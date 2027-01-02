@@ -139,7 +139,9 @@ struct ComputersView: View {
             }
             .buttonStyle(.shell(.secondary))
             .accessibilityIdentifier("bar-new")
-            let hosts = shown.filter { $0.online && $0.snapshot?.phoneChat == true }
+            let hosts = shown.filter {
+                $0.online && $0.snapshot?.phoneChat == true && $0.snapshot?.accounts.contains(where: { !$0.hidden }) == true
+            }
             if !hosts.isEmpty {
                 Menu {
                     ForEach(hosts) { host in
@@ -167,7 +169,7 @@ struct ComputersView: View {
 
     private func project(_ host: Computer, _ workspace: Workspace) -> some View {
         let tabs = workspace.tabIds.filter { host.snapshot?.tabs[$0]?.kind == "term" }
-        let person = tabs.compactMap { host.snapshot?.companion(for: $0) }.first
+        let person = tabs.compactMap { host.snapshot?.companion(for: $0) }.first { !$0.main }
         return VStack(spacing: 0) {
             Hairline()
             HStack(spacing: 6) {
@@ -206,6 +208,7 @@ struct ComputersView: View {
                 menu(host, workspace)
             }
             .padding(.leading, 14)
+            .opacity(workspace.used.map { Date().timeIntervalSince1970 - $0 > 604800 } == true && !workspace.busy && workspace.waiting == 0 ? 0.8 : 1)
             if let pr = workspace.pullRequest, let url = URL(string: pr.url), url.scheme == "https" {
                 Link(destination: url) {
                     Label("#\(pr.number)  \(pr.status)", systemImage: "arrow.triangle.pull")
@@ -231,7 +234,8 @@ struct ComputersView: View {
     private func menu(_ host: Computer, _ workspace: Workspace) -> some View {
         let computer = host.id
         return Menu {
-            if host.snapshot?.phoneChat == true, let id = workspace.tabIds.first,
+            if host.snapshot?.phoneChat == true, host.snapshot?.accounts.contains(where: { !$0.hidden }) == true,
+                let id = workspace.tabIds.first,
                 let folder = host.snapshot?.tabs[id]?.cwd, !folder.isEmpty {
                 Menu("New chat") { accounts(host, folder) }
             }

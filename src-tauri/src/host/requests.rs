@@ -48,7 +48,7 @@ const USER: [&str; 13] = [
 ];
 
 /// What a paired phone may do.
-const REMOTE: [&str; 49] = [
+const REMOTE: [&str; 50] = [
     "hello",
     "state",
     "term.attach",
@@ -64,6 +64,7 @@ const REMOTE: [&str; 49] = [
     "chat.set",
     "chat.fresh",
     "companion.set",
+    "models.get",
     "usage.refresh",
     "workspace.create",
     "workspace.rename",
@@ -226,6 +227,7 @@ impl Core {
                         | "work.change"
                         | "work.done"
                         | "work.look"
+                        | "work.approve"
                 )
         {
             return self.work_request(client, message);

@@ -149,7 +149,7 @@ final class PhoneTests: XCTestCase {
         let phone = try await joined(to: hosts[0])
         let (computer, tab) = try await newShell(phone)
         let chat = try await phone.chat(computer, tab)
-        try await chat.send("printf 'Pick one\\n❯ 1. Yes\\n  2. No\\n'; read -k1 k; echo \"\\nchose-$k\"")
+        try await chat.send("printf '\\nPick one\\n❯ 1. Yes\\n  2. No\\n'; read -k1 k; echo \"\\nchose-$k\"")
         try await eventually("the question") { chat.question?.choices.map(\.label) == ["Yes", "No"] }
         XCTAssertEqual(chat.question?.text, "Pick one")
         try await chat.choose(XCTUnwrap(chat.question?.choices[1]))
@@ -174,6 +174,7 @@ final class PhoneTests: XCTestCase {
         let host = try host()
         let phone = try await joined(to: host)
         let (computer, tab) = try await newShell(phone)
+        _ = try host.local("settings.set", ["chatView": true])
         let transcript = host.root.appending(path: "session.jsonl")
         let lines = [
             #"{"type":"user","message":{"content":"fix the build"}}"#,
@@ -193,6 +194,12 @@ final class PhoneTests: XCTestCase {
         XCTAssertEqual(chat.items.map(\.role), [.user, .agent, .tool])
         XCTAssertEqual(chat.items[2].text, "Bash cargo build")
         XCTAssertTrue(chat.items[2].detail?.contains("cargo build") == true)
+        try await eventually("the companion") { phone.computers[0].snapshot?.companion(for: tab) != nil }
+        var person = try XCTUnwrap(phone.computers[0].snapshot?.companion(for: tab))
+        person.name = "Rio"
+        person.shape = "ears"
+        try await phone.update(computer, companion: person)
+        try await eventually("the new identity") { phone.computers[0].snapshot?.companion(for: tab) == person }
         let handle = try FileHandle(forWritingTo: transcript)
         try handle.seekToEnd()
         try handle.write(contentsOf: Data((#"{"type":"assistant","message":{"content":"Fixed."}}"# + "\n").utf8))

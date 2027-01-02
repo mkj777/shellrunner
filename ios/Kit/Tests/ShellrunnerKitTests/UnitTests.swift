@@ -171,6 +171,19 @@ final class AccountLineTests: XCTestCase {
 }
 
 final class NewTerminalTests: XCTestCase {
+    func testOldFolderOverridesAreRemovedEvenForOfflineComputers() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("/old", forKey: "folder.atlas")
+        defaults.set("/other", forKey: "folder.studio")
+        defaults.set(true, forKey: "unrelated")
+        NewTerminal.removeOldFolders(from: defaults)
+        XCTAssertNil(defaults.string(forKey: "folder.atlas"))
+        XCTAssertNil(defaults.string(forKey: "folder.studio"))
+        XCTAssertTrue(defaults.bool(forKey: "unrelated"))
+    }
+
     func testWhereANewTerminalOpens() {
         XCTAssertEqual(NewTerminal(chosen: nil, online: []), .unreachable)
         XCTAssertEqual(NewTerminal(chosen: nil, online: ["a"]), .open("a"))
@@ -181,6 +194,18 @@ final class NewTerminalTests: XCTestCase {
 }
 
 final class FormerStateDecodingTests: XCTestCase {
+    func testMainIsARoleAndNotAName() throws {
+        let data = #"""
+            {"workspaces":[],"tabs":{},"accounts":[],"usage":{},"companions":[
+              {"id":"m","name":"Rio","main":true,"color":"#66d9b3","shape":"ears","role":"","scope":"","tab":"a"},
+              {"id":"p","name":"Kora","main":false,"color":"#e8c26a","shape":"dome","role":"","scope":"","project":"C:\\code\\api","tab":"b"}]}
+            """#
+        let snapshot = try JSONDecoder().decode(Snapshot.self, from: Data(data.utf8))
+        XCTAssertEqual(snapshot.companion(for: "a")?.title, "Main companion")
+        XCTAssertEqual(snapshot.companion(for: "b")?.title, "api")
+        XCTAssertNil(snapshot.companion(for: "c"))
+    }
+
     func testAComputerWithAnEarlierVersionStillDecodes() throws {
         let sent = #"""
             {"workspaces": [], "tabs": {}, "accounts": [], "usage": {},

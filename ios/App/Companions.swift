@@ -91,6 +91,7 @@ struct CompanionStrip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(selected)
         .accessibilityLabel([person.name, person.title, entry.host].joined(separator: ", "))
         .accessibilityIdentifier("companion-\(person.id)")
         .accessibilityAddTraits(selected ? .isSelected : [])

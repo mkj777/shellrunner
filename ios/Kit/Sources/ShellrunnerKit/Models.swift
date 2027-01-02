@@ -20,6 +20,12 @@ public struct PullRequest: Decodable, Equatable, Sendable {
     public var status: String { over?.capitalized ?? (draft ? "Draft" : "Ready") }
 }
 
+public struct ChatModel: Decodable, Sendable, Identifiable {
+    public var id, name, provider: String
+    public var cli, blocked: String?
+    public var efforts: [String]
+}
+
 public struct ChatRun: Decodable, Equatable, Sendable {
     public var provider: String
     public var model, effort, mode: String?
@@ -152,7 +158,7 @@ public struct Snapshot: Decodable, Equatable, Sendable {
     public var accounts: [Account]
     public var usage: [String: Usage]
     public var companions: [Companion]?
-    public var phoneChat: Bool?
+    public var phoneChat, phoneWork: Bool?
     var calls: HeldCalls?
 
     public func companion(for tab: String) -> Companion? {
@@ -196,6 +202,7 @@ public struct Question: Decodable, Equatable, Sendable {
 
 struct ChatPayload: Decodable {
     var tab: String
+    var sending: [String]?
     var runs: ChatRun?
     var items: [ChatItem]
     var question: Question?

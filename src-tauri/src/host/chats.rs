@@ -155,7 +155,9 @@ impl Core {
         };
         let text: Vec<String> = queue.into_iter().map(|m| m.text).collect();
         let data = json!({"tab": tab, "text": text.join("\n\n")});
-        for c in self.clients.values().filter(|c| !c.remote && c.greeted) {
+        for c in self.clients.values().filter(|c| {
+            c.greeted && (!c.remote || c.chat.as_ref().is_some_and(|watch| watch.tab == tab))
+        }) {
             let _ = c
                 .out
                 .send(Frame::Json(json!({"event": "chat.unsent", "data": data})));

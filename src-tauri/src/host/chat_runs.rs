@@ -349,7 +349,9 @@ impl Core {
     fn tell_chat(&self, tab: &str, text: &str) {
         let data = json!({"tab": tab, "text": text});
         let frame = json!({"event": "chat.note", "data": data});
-        for c in self.clients.values().filter(|c| !c.remote && c.greeted) {
+        for c in self.clients.values().filter(|c| {
+            c.greeted && (!c.remote || c.chat.as_ref().is_some_and(|watch| watch.tab == tab))
+        }) {
             let _ = c.out.send(crate::proto::Frame::Json(frame.clone()));
         }
     }

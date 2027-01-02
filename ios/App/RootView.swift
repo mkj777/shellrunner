@@ -5,6 +5,7 @@ struct RootView: View {
     @Environment(Phone.self) private var phone
     @Environment(Opened.self) private var opened
     @State private var path: [ChatRoute] = []
+    @State private var drafts: [ChatRoute: String] = [:]
     @State private var link: PairingLink?
     @State private var tab = Page.projects
 
@@ -20,24 +21,11 @@ struct RootView: View {
     var body: some View {
         if phone.isJoined {
             NavigationStack(path: $path) {
-                VStack(spacing: 0) {
-                    header
-                    if tab == .projects {
-                        CompanionStrip(computers: phone.computers.filter { computer == nil || computer == $0.id }, open: show)
-                    }
-                    if !phone.heldCalls.isEmpty && (tab == .projects || tab == .work) {
-                        CallsBanner(count: phone.heldCalls.count) { answering = true }
-                    }
-                    switch tab {
-                    case .settings: SettingsView()
-                    case .limits: LimitsView()
-                    case .projects, .work:
-                        ComputersView(path: $path, chosen: $computer, work: tab == .work, create: newWorkspace)
-                    }
-                }
-                .background(Theme.canvas)
+                home
                 .toolbar(.hidden, for: .navigationBar)
-                .navigationDestination(for: ChatRoute.self) { ChatView(route: $0, open: show).id($0) }
+                .navigationDestination(for: ChatRoute.self) { route in
+                    conversation(route)
+                }
             }
             .onChange(of: opened.chat, initial: true) {
                 guard let chat = opened.chat else { return }
@@ -62,8 +50,47 @@ struct RootView: View {
             }
         } else {
             JoinView(link: $link)
+                .onAppear {
+                    drafts = [:]
+                    path = []
+                    computer = nil
+                    tab = .projects
+                }
                 .onOpenURL { link = PairingLink(url: $0.absoluteString) }
         }
+    }
+
+    private func conversation(_ route: ChatRoute) -> some View {
+        let draft = Binding<String>(
+            get: { drafts[route] ?? "" },
+            set: { drafts[route] = $0.isEmpty ? nil : $0 }
+        )
+        return ChatView(route: route, open: show, draft: draft).id(route)
+    }
+
+    private var home: some View {
+        VStack(spacing: 0) {
+            header
+            if tab == .projects {
+                CompanionStrip(computers: phone.computers.filter { computer == nil || computer == $0.id }, open: show)
+            }
+            if !phone.heldCalls.isEmpty && (tab == .projects || tab == .work) {
+                CallsBanner(count: phone.heldCalls.count) { answering = true }
+            }
+            switch tab {
+            case .settings: SettingsView()
+            case .limits: LimitsView()
+            case .work:
+                if online.contains(where: { $0.snapshot?.phoneWork == true }) {
+                    WorkView(preferred: computer)
+                } else {
+                    ComputersView(path: $path, chosen: $computer, work: true, create: newWorkspace)
+                }
+            case .projects:
+                ComputersView(path: $path, chosen: $computer, work: false, create: newWorkspace)
+            }
+        }
+        .background(Theme.canvas)
     }
 
     private var header: some View {

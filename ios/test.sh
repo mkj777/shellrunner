@@ -43,6 +43,8 @@ project="-project Shellrunner.xcodeproj -scheme Shellrunner"
 xcodebuild build-for-testing $project -destination 'generic/platform=iOS Simulator' -quiet
 
 unset SHELLRUNNER_PANE SHELLRUNNER_BUS CLAUDE_CONFIG_DIR CODEX_HOME SHELLRUNNER_DATA SHELLRUNNER_HOME
+unset GH_TOKEN GITHUB_TOKEN
+export SHELLRUNNER_GH=/usr/bin/false
 export SHELLRUNNER_NO_PROFILE=1 SHELLRUNNER_TRUST_CLAIMED=1
 export SHELLRUNNER_USAGE_URL=http://127.0.0.1:1/ SHELLRUNNER_CODEX_USAGE_URL=http://127.0.0.1:1/
 # Runs the host program for one test's group: its own computer, or studio, the second computer the app can choose.
@@ -64,17 +66,22 @@ pids=
 start_group() {
   mkdir -p "$root/$1/data" "$root/$1/work" "$root/$1/studio/data" "$root/$1/studio/home"
   cp -R "$root/home" "$root/$1/home"
-  printf '{"at":%s,"rate_limits":{"five_hour":{"used_percentage":62,"resets_at":4102444800},"seven_day":{"used_percentage":17,"resets_at":4102444800}}}' "$(date +%s)" >"$root/$1/home/.claude/shellrunner-limits.json"
+  now=$(date +%s)
+  printf '{"at":%s,"rate_limits":{"five_hour":{"used_percentage":62,"resets_at":%s},"seven_day":{"used_percentage":17,"resets_at":%s}}}' "$now" "$((now + 7200))" "$((now + 345600))" >"$root/$1/home/.claude/shellrunner-limits.json"
   if [ "$1" = a ]; then python3 -I UITests/fixtures.py "$root/$1"; fi
   as "$1" host host >"$out/host-$1.log" 2>&1 &
   pids="$pids $!"
-  as "$1" studio host >"$out/studio-$1.log" 2>&1 &
-  pids="$pids $!"
+  if [ "$1" = a ]; then
+    as "$1" studio host >"$out/studio-$1.log" 2>&1 &
+    pids="$pids $!"
+  fi
   invite "$1"
 }
 # Prints the link of a new invitation into the group; with "again" the group already exists.
 invite() {
-  python3 -I invite.py "$(as "$1" host endpoint)" "$(as "$1" studio endpoint)" "$root/$1/work" ${2:+"$2"} || {
+  second=
+  if [ "$1" = a ]; then second=$(as "$1" studio endpoint); fi
+  python3 -I invite.py "$(as "$1" host endpoint)" "$second" "$root/$1/work" ${2:+"$2"} || {
     ps -Ao pid,stat,etime,command | grep "[s]hellrunner" >&2
     ls -l "$(as "$1" host endpoint)" "$(as "$1" studio endpoint)" >&2 || true
     exit 1
@@ -83,7 +90,7 @@ invite() {
 stop_hosts() {
   for group in a b; do
     as $group host quit
-    as $group studio quit
+    if [ "$group" = a ]; then as $group studio quit; fi
   done >/dev/null 2>&1 || true
   [ -z "$pids" ] || kill $pids 2>/dev/null || true
 }
@@ -160,7 +167,8 @@ for test in testFromTheFirstStartToLeaving testTheLargestTextSize; do
     xcrun xcresulttool get test-results summary --path "$result" || tail -n 40 "$log"
     xcrun simctl spawn "$device" log show --last 5m --predicate 'process == "Shellrunner"' --style compact \
       >"$out/app.log" 2>&1 || true
-    tail -n 30 "$out/host-$group.log" "$out/studio-$group.log"
+    tail -n 30 "$out/host-$group.log"
+    if [ "$group" = a ]; then tail -n 30 "$out/studio-a.log"; fi
     exit 1
   fi
   if [ -n "${KEEP_SHOTS:-}" ]; then

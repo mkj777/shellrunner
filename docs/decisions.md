@@ -149,11 +149,11 @@ This file is the archive of the decisions up to 2026-12-21 and takes no new line
 - 2026-12-12 Notification content is AES-256-GCM with a key the iPhone makes.
 - [superseded 2027-01-01] 2026-12-12 The iOS checks and the TestFlight upload have workflows of their own, so they never hold back a desktop release.
 - 2026-12-12 A pairing link that opens the iPhone app joins only after a confirmation, so a stray link never does it by itself.
-- 2026-12-12 On the iPhone New workspace opens a terminal at once, on the computer chosen or else asked for, without an account choice and in the folder set in Settings.
-- 2026-12-12 The iPhone has a tab bar for Workspaces, New workspace and Settings, and a workspace is a card without a heading.
+- [superseded 2027-01-02] 2026-12-12 On the iPhone New workspace opens a terminal at once, on the computer chosen or else asked for, without an account choice and in the folder set in Settings.
+- [superseded 2027-01-02] 2026-12-12 The iPhone has a tab bar for Workspaces, New workspace and Settings, and a workspace is a card without a heading.
 - 2026-12-12 The device settings no longer repeat the Tailscale account sentence; setup and Add a device still say it.
-- 2026-12-12 The iPhone's chat lies over the tab view, so the tab bar never fades in and out.
-- 2026-12-13 The iPhone app has its own look: custom tab bar, full-width rows without cards, mono labels, the BrandMark in code and its own tokens in Theme.swift; only alerts and dialogs stay the system's.
+- [superseded 2027-01-02] 2026-12-12 The iPhone's chat lies over the tab view, so the tab bar never fades in and out.
+- [superseded 2027-01-02] 2026-12-13 The iPhone app has its own look: custom tab bar, full-width rows without cards, mono labels, the BrandMark in code and its own tokens in Theme.swift; only alerts and dialogs stay the system's.
 - 2026-12-13 The macOS app may ask for the microphone, so programs in its terminals such as Claude Code's voice mode can record; macOS names shellrunner in the question.
 - 2026-12-13 Recent folders are what this computer's terminals worked in, kept by the host and asked for only when the launcher opens; repositories that exist only on GitHub are not listed.
 - 2026-12-13 On macOS the sidebar switch is the only thing that keeps the Mac awake: on holds the lid, the screen and the idle system, off holds nothing, and remote control no longer holds a `caffeinate -i` of its own.
@@ -167,7 +167,7 @@ This file is the archive of the decisions up to 2026-12-21 and takes no new line
 - 2026-12-14 The sidebar forecasts each account by itself instead of all together, so it says which one runs out when; the iPhone still shows the joint forecast.
 - 2026-12-14 A workspace counts as worked in when the user types there or an agent works, not when it is only looked at; tabs from before take their agent's transcript time.
 - 2026-12-14 The iOS workflows run on the xcode-27 runner, so the app is built with the iOS 27 SDK; it still runs on iOS 17.
-- 2026-12-14 The iPhone lists the limits once for all computers (same kind and name is one account) and shows each workspace as a block with its terminals under it.
+- [superseded 2027-01-02] 2026-12-14 The iPhone lists the limits once for all computers (same kind and name is one account) and shows each workspace as a block with its terminals under it.
 - 2026-12-14 The buttons in the sidebar bar are `md` on macOS too; `xs` is only for the bar of the window buttons, at the bottom they sat squeezed into the corner.
 - [superseded 2026-12-21] 2026-12-16 With no other account to take over, a prompt typed at a reached limit is held back by keeping its Enter, not by buffering the text, so the agent keeps showing what the user wrote; it goes out 15 seconds after the reset, once for each limit that is still full.
 - 2026-12-16 The Claude desktop app is reached through the same MCP helper, started with `SHELLRUNNER_DESKTOP=1` so it needs no terminal; it cannot be messaged back and reads transcripts instead, and cannot hand over.
