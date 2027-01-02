@@ -34,6 +34,41 @@ pub(super) struct All {
     error: Option<String>,
 }
 
+impl All {
+    /// The open ones, those that changed last first.
+    pub(super) fn pulls(&self) -> impl Iterator<Item = &Mine> {
+        let mut list: Vec<&Mine> = self.list.values().collect();
+        let at = |m: &Mine| m.updated.or(m.pushed).unwrap_or(0.0);
+        list.sort_by(|a, b| at(b).total_cmp(&at(a)).then(a.url.cmp(&b.url)));
+        list.into_iter()
+    }
+
+    pub(super) fn pull(&self, url: &str) -> Option<&Mine> {
+        self.list.get(url)
+    }
+
+    #[cfg(test)]
+    pub(super) fn keep(&mut self, mine: Mine) {
+        self.list.insert(mine.url.clone(), mine);
+    }
+
+    pub(super) fn answered(&self) -> (Option<f64>, Option<&str>) {
+        (self.answered, self.error.as_deref())
+    }
+
+    /// The user approved one: it is ready, and merges by itself where there is a label for that.
+    pub(super) fn approved(&mut self, url: &str, merges: bool) {
+        if let Some(m) = self.list.get_mut(url) {
+            m.draft = false;
+            m.auto_merge = merges;
+        }
+    }
+
+    pub(super) fn ask_soon(&mut self) {
+        self.at = 0.0;
+    }
+}
+
 /// What the user has to do.
 #[derive(Debug, Clone, PartialEq)]
 struct Need {
@@ -156,6 +191,11 @@ impl Core {
             })
             .collect();
         json!({"list": list, "at": self.all.answered, "error": self.all.error})
+    }
+
+    pub(super) fn left(&self, mine: &Mine) -> Value {
+        let ready = self.all.ready.get(&mine.url).copied();
+        json!(self.left_alone(mine, ready, bus::now()).map(Need::value))
     }
 
     /// What a pull request without an agent here needs, unless a fresh one goes on with it.

@@ -402,6 +402,30 @@ pub fn again(folder: &str, path: &str, branch: &str) -> Result<(), String> {
     }
 }
 
+/// Where a fresh agent goes on with `branch`: in the worktree that has it, else in a new one. Not in
+/// the user's own checkout.
+pub fn place(folder: &str, branch: &str) -> Result<String, String> {
+    let git = Git { folder };
+    let all = git.ask(&["worktree", "list", "--porcelain"]);
+    let all = all.ok_or_else(|| format!("{folder:?} is not in a git repository"))?;
+    let wanted = format!("branch refs/heads/{branch}");
+    for (i, tree) in all.replace('\r', "").split("\n\n").enumerate() {
+        let path = tree.lines().find_map(|l| l.strip_prefix("worktree "));
+        let (Some(path), true) = (path, tree.lines().any(|l| l == wanted)) else {
+            continue;
+        };
+        return match i {
+            0 => Err(format!(
+                "Its branch {branch} is checked out in your own folder {path}. Switch that to another branch first."
+            )),
+            _ => Ok(path.to_string()),
+        };
+    }
+    let top = main_checkout(&git, folder);
+    let path = worktree_path(std::path::Path::new(&top), branch);
+    Ok(path.to_string_lossy().into_owned())
+}
+
 /// Adds a git worktree on a new branch next to the repository of `folder`; never touches an
 /// existing one. Waits for `origin`, so it does not belong on the host's loop.
 pub fn add(folder: &str, branch: &str) -> Result<Made, String> {
@@ -661,6 +685,25 @@ mod tests {
         assert_eq!(git(&r.local, &["rev-parse", "main"]), old);
         let tracking = git(&r.local, &["config", "--get-regexp", "branch.*"]);
         assert!(!tracking.contains("feat/x"), "{tracking}");
+    }
+
+    #[test]
+    fn a_fresh_agent_goes_on_where_the_branch_is_but_not_in_the_checkout_of_the_user() {
+        let r = repos();
+        let local = r.local.to_string_lossy().into_owned();
+        let made = added(&r, "feat/x");
+        let same = |a: &str, b: &str| {
+            std::fs::canonicalize(a).unwrap() == std::fs::canonicalize(b).unwrap()
+        };
+        assert!(same(&place(&local, "feat/x").unwrap(), &made.path));
+        assert!(place(&local, "main")
+            .unwrap_err()
+            .contains("your own folder"));
+        let new = place(&local, "feat/y").unwrap();
+        assert!(
+            new.ends_with("feat-y") && !Path::new(&new).exists(),
+            "{new}"
+        );
     }
 
     #[test]

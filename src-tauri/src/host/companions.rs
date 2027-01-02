@@ -81,7 +81,14 @@ impl Core {
 
     pub(super) fn companions_state(&self) -> Value {
         match self.settings.chat_view {
-            true => json!(self.companions.list),
+            true => {
+                let shown = self.companions.list.iter().map(|c| {
+                    let mut shown = json!(c);
+                    shown["repo"] = json!(c.project.as_deref().and_then(|p| self.repo_of(p)));
+                    shown
+                });
+                json!(shown.collect::<Vec<Value>>())
+            }
             false => json!([]),
         }
     }

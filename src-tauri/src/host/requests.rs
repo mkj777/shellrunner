@@ -31,16 +31,24 @@ const TYPING: [&str; 6] = [
 ];
 
 /// What only the user does, as whoever pairs a device can say yes with it.
-const USER: [&str; 5] = [
+const USER: [&str; 13] = [
     "calls.decide",
     "companion.set",
     "group.invite",
     "group.join",
     "models.own",
+    "work.answer",
+    "work.approve",
+    "work.change",
+    "work.done",
+    "work.get",
+    "work.issue",
+    "work.label",
+    "work.look",
 ];
 
 /// What a paired phone may do.
-const REMOTE: [&str; 48] = [
+const REMOTE: [&str; 49] = [
     "hello",
     "state",
     "term.attach",
@@ -88,6 +96,7 @@ const REMOTE: [&str; 48] = [
     "peer.helper",
     "peer.helper_result",
     "peer.queue",
+    "peer.work",
     "calls.decide",
 ];
 
@@ -203,6 +212,24 @@ impl Core {
         if !remote && method == "recent.list" {
             return self.recent_list(client, message);
         }
+        if method == "peer.work" {
+            return self.work_from_peer(client, message);
+        }
+        if !remote && method.starts_with("work.")
+            || remote
+                && greeted
+                && matches!(
+                    method.as_str(),
+                    "work.get"
+                        | "work.leave"
+                        | "work.answer"
+                        | "work.change"
+                        | "work.done"
+                        | "work.look"
+                )
+        {
+            return self.work_request(client, message);
+        }
         if !remote && method == "load.get" {
             return self.load(client, message);
         }
@@ -231,7 +258,8 @@ impl Core {
             Err("This device is not paired".into())
         } else if remote
             && (!REMOTE.contains(&method.as_str())
-                || method == "term.resize" && !self.is_computer(client))
+                || method == "term.resize" && !self.is_computer(client)
+                || method.starts_with("chat.") && method != "chat.get" && !self.decides(client))
         {
             Err(super::providers::UNKNOWN_THERE.into())
         } else {
@@ -530,7 +558,6 @@ impl Core {
             },
             "queue": self.queue.shown(),
             "calls": self.calls_state(),
-            "phoneChat": self.settings.chat_view,
             "companions": self.companions_state(),
             "mine": self.waiting_state(),
             "stuck": self.stuck,

@@ -69,7 +69,7 @@ pub(super) fn key(repo: &str, number: u64) -> String {
 
 /// The label that starts an issue. A test on real repositories names its own, so that it never takes
 /// the user's issues.
-fn label() -> String {
+pub(super) fn label() -> String {
     let own = cfg!(debug_assertions).then(|| std::env::var("SHELLRUNNER_START_LABEL").ok());
     own.flatten().unwrap_or_else(|| "start".into())
 }
@@ -557,7 +557,7 @@ impl Core {
     }
 
     /// The folder of a repository, if it is known here.
-    fn folder_of(&self, repo: &str) -> Option<String> {
+    pub(super) fn folder_of(&self, repo: &str) -> Option<String> {
         let same = |r: &String| r.eq_ignore_ascii_case(repo);
         let mut known = self
             .recent
@@ -639,6 +639,23 @@ impl Core {
                     .into(),
             ),
         }
+    }
+
+    /// The program, model and effort the model overview recommends for building, if they can run.
+    pub(super) fn for_building(&self) -> (String, String, Option<String>) {
+        let own: Option<&Own> = self.settings.own_models.get(BUILD);
+        let here = self.accounts_for_agents();
+        let choice = self.guide.catalog().first(BUILD, own, &here);
+        let choice = choice.filter(|c| c.blocked.is_none());
+        let found = choice.and_then(|c| {
+            let provider = Some(c.provider.as_str().to_string()).filter(|p| p != "claude");
+            Some((
+                provider.unwrap_or_default(),
+                c.cli.clone()?,
+                Some(c.effort.clone()),
+            ))
+        });
+        found.unwrap_or_else(|| (String::new(), "sonnet".into(), Some("medium".into())))
     }
 
     /// The arguments of `start_task` that say who works on an issue: what its labels name, else what
