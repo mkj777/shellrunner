@@ -27,7 +27,7 @@ export function BackgroundRows({ status }: { status: BackgroundStatus }) {
       <SettingRow
         title="shellrunner UI"
         info="Restart window starts the app again. Every terminal and agent keeps running."
-        value={`${host.version} \u00b7 pid ${host.pid} \u00b7 since ${when(host.since)}`}
+        value={`${host.version}, pid ${host.pid}, since ${when(host.since)}`}
       >
         {!isOutdated(status) && (
           <Button size="sm" disabled={busy} onClick={ready ? installNow : restart}>
@@ -38,7 +38,7 @@ export function BackgroundRows({ status }: { status: BackgroundStatus }) {
       <SettingRow
         title="Terminal keeper"
         info="Holds your terminals and can be older than the app. Restart everything replaces it: terminals end, agents continue their sessions."
-        value={!problem && `${keeper?.version} \u00b7 pid ${keeper?.pid} \u00b7 ${count(keeper?.terminals?.length ?? 0, "terminal")}, ${count(host.agents, "agent")}`}
+        value={!problem && `${keeper?.version}, pid ${keeper?.pid}, ${count(keeper?.terminals?.length ?? 0, "terminal")}, ${count(host.agents, "agent")}`}
         warning={problem}
       >
         <Button size="sm" disabled={busy} onClick={restartEverything}>

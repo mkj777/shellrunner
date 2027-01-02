@@ -59,7 +59,7 @@ export function TitleBar() {
   const { host, maximized } = useApp();
   const ws = activeWs();
   const computer = peerOf(ws?.peer)?.name;
-  const title = ws ? (computer ? `${ws.name} · ${computer}` : ws.name) : "";
+  const title = ws ? (computer ? `${ws.name} (${computer})` : ws.name) : "";
   return (
     <header data-tauri-drag-region className="flex h-titlebar shrink-0 items-center border-b border-line bg-chrome pl-1.5">
       <div data-tauri-drag-region className="flex max-w-[60%] min-w-0 items-center gap-1.5 pl-2">
