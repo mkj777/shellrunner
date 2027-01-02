@@ -421,9 +421,9 @@ svg{flex:none;display:block}
   color:var(--ink-3);margin-bottom:5px;padding-bottom:4px;border-bottom:1px solid var(--line)
 }
 
-.msg-bot{display:flex;gap:11px;align-items:flex-start;margin:0 0 22px}
-.msg-bot-body{flex:1;min-width:0;font-size:14px;line-height:1.62;color:#dce0e6}
-.msg-bot-head{display:flex;align-items:center;gap:9px;margin-bottom:5px;line-height:1.2}
+.msg-bot{margin:0 0 22px}
+.msg-bot-body{min-width:0;font-size:14px;line-height:1.62;color:#dce0e6}
+.msg-bot-head{display:flex;align-items:center;gap:9px;margin-bottom:6px;line-height:1.2}
 .msg-bot-name{font-size:13px;font-weight:600}
 .msg-bot-time{font-size:11px;color:var(--ink-4);font-family:var(--font-mono)}
 .msg-bot-body p{margin:0 0 10px}
@@ -1702,7 +1702,7 @@ function renderDockAndColumn(){
             <span class="mono" style="font-size:10px;color:var(--ink-4)">${esc(proj.branch)}</span>
           </div>
           <button type="button" class="nav-item ${state.chatId===owner.id && state.section==='chat'?'active':''}" data-action="project-sec:chat">
-            ${companion(owner, 18)}<span class="truncate">${esc(owner.name)}</span>
+            ${ico('chat',14)}<span class="truncate">${esc(owner.name)}</span>
           </button>
           <button type="button" class="nav-item ${state.section==='pulls'?'active':''}" data-action="project-sec:pulls">
             ${ico('pr',14)}<span>Pull requests</span>
@@ -1864,13 +1864,12 @@ function renderKoraThread(){
 
   const extraMsgs = kora.messages.map(m => m.user
     ? `<div class="msg-user"><div class="msg-user-bubble">${esc(m.text)}</div></div>`
-    : `<div class="msg-bot">${companion(kora,26)}<div class="msg-bot-body"><div class="msg-bot-head"><span class="msg-bot-name" style="color:${kora.color}">Kora</span><span class="msg-bot-time">Now</span></div><p>${esc(m.text)}</p></div></div>`
+    : `<div class="msg-bot"><div class="msg-bot-body"><div class="msg-bot-head"><span class="msg-bot-name" style="color:${kora.color}">Kora</span><span class="msg-bot-time">Now</span></div><p>${esc(m.text)}</p></div></div>`
   ).join('')
 
   return `
     <div class="msg-user"><div class="msg-user-bubble">Compare yesterday's cold-start logs from PC and MacBook without pulling raw traces into this chat.</div></div>
     <div class="msg-bot">
-      ${companion(kora, 26)}
       <div class="msg-bot-body">
         <div class="msg-bot-head">
           <span class="msg-bot-name" style="color:${kora.color}">Kora</span>
@@ -1995,7 +1994,6 @@ function renderHistory(c){
     return `<div class="day-divider">Today in kestrel</div>
     <div class="msg-user"><div class="msg-user-bubble">Keep the limit meter quiet when a provider fails to refresh. Just age the last reading instead of throwing an error banner.</div></div>
     <div class="msg-bot">
-      ${companion(c, 28)}
       <div class="msg-bot-body">
         <div class="msg-bot-head"><span class="msg-bot-name" style="color:${c.color}">Finn</span><span class="msg-bot-time">08:26</span></div>
         <details class="trace">
@@ -2031,7 +2029,6 @@ function renderHistory(c){
     return `<div class="day-divider">Today in verve-web</div>
     <div class="msg-user"><div class="msg-user-bubble">Clean up keyboard navigation in the command palette so Tab and arrow keys never escape to the page behind it.</div></div>
     <div class="msg-bot">
-      ${companion(c, 28)}
       <div class="msg-bot-body">
         <div class="msg-bot-head"><span class="msg-bot-name" style="color:${c.color}">Nora</span><span class="msg-bot-time">08:04</span></div>
         <details class="trace">
@@ -2050,7 +2047,6 @@ function renderHistory(c){
     return `<div class="day-divider">Today in signal-api</div>
     <div class="msg-user"><div class="msg-user-bubble">Dropped webhooks are retrying in tight bursts during downstream outages. Add jittered backoff and a dead-letter hook.</div></div>
     <div class="msg-bot">
-      ${companion(c, 28)}
       <div class="msg-bot-body">
         <div class="msg-bot-head"><span class="msg-bot-name" style="color:${c.color}">Taro</span><span class="msg-bot-time">07:12</span></div>
         <p>PR <strong>#217</strong> is open and all 6 checks passed. Backoff scales <code>1s → 4s → 16s → 64s</code> with jitter, then writes to <code>webhook_dlq</code>.</p>
@@ -2063,7 +2059,6 @@ function renderHistory(c){
     return `<div class="day-divider">Yesterday in Release prep</div>
     <div class="msg-user"><div class="msg-user-bubble">Draft the v0.9 changelog from everything merged since v0.8.2, grouped by user impact.</div></div>
     <div class="msg-bot">
-      ${companion(c, 28)}
       <div class="msg-bot-body">
         <div class="msg-bot-head"><span class="msg-bot-name" style="color:${c.color}">Moss</span><span class="msg-bot-time">Yesterday</span></div>
         <p>Grouped 14 merged PRs into three short sections: <strong>Quiet Limits</strong>, <strong>Faster Sharded CI</strong>, and <strong>Draft Auto-Merge Flow</strong>.</p>
@@ -2074,7 +2069,6 @@ function renderHistory(c){
   if(c.history==='docs'){
     return `<div class="day-divider">2 days ago in docs-kit</div>
     <div class="msg-bot">
-      ${companion(c, 28)}
       <div class="msg-bot-body">
         <div class="msg-bot-head"><span class="msg-bot-name" style="color:${c.color}">Sora</span><span class="msg-bot-time">2d ago</span></div>
         <p>All lean tasks in <strong>docs-kit</strong> are clear. Let me know when you want to pick up issue #34.</p>
@@ -2090,16 +2084,16 @@ function renderTaskActions(t, emphasizePrimary=false){
     return `
       <button type="button" class="btn-sm ${emphasizePrimary?'btn-primary':'btn-approve-soft'}" data-action="approve:${t.id}">${ico('check',13)}${t.pr?'Looks good':'Mark done'}</button>
       ${t.pr ? `<button type="button" class="btn-sm btn-secondary" data-action="ask-changes:${t.id}">Ask for changes</button>`:''}
-      <button type="button" class="btn-sm btn-quiet" data-action="discuss:${t.id}">${companion(owner,15)}Talk to ${esc(owner.name)}</button>
+      <button type="button" class="btn-sm btn-quiet" data-action="discuss:${t.id}">${ico('chat',13)}Talk to ${esc(owner.name)}</button>
     `
   }
   if(t.status==='question'){
     return `
       ${(t.options||[]).map((opt,i)=>`<button type="button" class="btn-sm ${i===0&&emphasizePrimary?'btn-primary':'btn-secondary'}" data-action="answer:${t.id}:${i}">${esc(opt)}</button>`).join('')}
-      <button type="button" class="btn-sm btn-quiet" data-action="discuss:${t.id}">${companion(owner,15)}Discuss</button>
+      <button type="button" class="btn-sm btn-quiet" data-action="discuss:${t.id}">${ico('chat',13)}Discuss</button>
     `
   }
-  return `<button type="button" class="btn-sm btn-quiet" data-action="discuss:${t.id}">${companion(owner,15)}Talk to ${esc(owner.name)}</button>`
+  return `<button type="button" class="btn-sm btn-quiet" data-action="discuss:${t.id}">${ico('chat',13)}Talk to ${esc(owner.name)}</button>`
 }
 
 /* ---------- STAGE HEADER ---------- */
@@ -2109,9 +2103,10 @@ function renderStageHeader(){
 
   if(state.section !== 'chat'){
     const secTitles = { tasks:'Tasks', pulls:'Pull requests', issues:'Issues' }
+    const secIcons = { tasks:'tasks', pulls:'pr', issues:'issue' }
     const owner = getChat(proj.chatId)
     return `<div class="chat-header">
-      ${companion(owner, 26)}
+      <span class="muted" style="width:28px;height:28px;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;flex:none">${ico(secIcons[state.section], 15)}</span>
       <div class="col grow">
         <div class="chat-header-title">
           <h2 class="truncate">${esc(proj.id)}</h2>
@@ -2121,12 +2116,12 @@ function renderStageHeader(){
       </div>
       ${state.section==='pulls' || state.section==='issues' ? renderScopePills(proj.id) : ''}
       ${state.section==='issues' ? `<button type="button" class="btn-sm btn-primary" data-action="new-issue">${ico('plus',13)}New issue</button>` : ''}
-      <button type="button" class="btn-sm btn-secondary" data-action="project-sec:chat">Chat with ${esc(owner.name)}</button>
+      <button type="button" class="btn-sm btn-secondary" data-action="project-sec:chat">${ico('chat',13)}Chat with ${esc(owner.name)}</button>
     </div>`
   }
 
   return `<div class="chat-header">
-    ${companion(c, 28, { ring: chatIsBusy(c) || (state.chatVoice && state.chatVoice.chatId===c.id) })}
+    ${companion(c, 32, { ring: chatIsBusy(c) || (state.chatVoice && state.chatVoice.chatId===c.id) })}
     <div class="col grow">
       <div class="chat-header-title">
         <h2 class="truncate">${esc(c.name)}</h2>
@@ -2271,7 +2266,7 @@ function renderPullsPage(){
           <div class="pr-quick">
             ${t.status==='review' ? `<button type="button" class="btn-xs btn-approve-soft" data-action="approve:${t.id}">Looks good</button>`:''}
             ${t.status==='question' ? `<button type="button" class="btn-xs btn-secondary" data-action="inspect:${t.id}">Answer</button>`:''}
-            <button type="button" class="icon-btn" style="width:24px;height:24px" data-action="discuss:${t.id}" title="Talk to ${esc(getChat(t.chatId).name)}">${companion(getChat(t.chatId), 16)}</button>
+            <button type="button" class="icon-btn" style="width:24px;height:24px" data-action="discuss:${t.id}" title="Talk to ${esc(getChat(t.chatId).name)}" aria-label="Talk to ${esc(getChat(t.chatId).name)}">${ico('chat', 13)}</button>
           </div>
         </div>
       `).join('') : `<p class="muted" style="font-size:13px;padding:16px 4px">No pull requests match this filter.</p>`}
@@ -2325,7 +2320,7 @@ function renderIssuesPage(){
           <div class="row" style="gap:5px;flex:none">
             <button type="button" class="lbl-toggle ${i.start?'start-on':''}" data-action="toggle-issue-start:${i.id}" title="Toggle start label">start</button>
             <button type="button" class="lbl-toggle ${i.autopilot?'auto-on':''}" data-action="toggle-issue-auto:${i.id}" title="Toggle autopilot label">autopilot</button>
-            <button type="button" class="icon-btn" style="width:24px;height:24px" data-action="discuss-issue:${i.id}" title="Discuss #${i.number} with ${esc(owner.name)}">${companion(owner, 16)}</button>
+            <button type="button" class="icon-btn" style="width:24px;height:24px" data-action="discuss-issue:${i.id}" title="Discuss #${i.number} with ${esc(owner.name)}" aria-label="Discuss #${i.number} with ${esc(owner.name)}">${ico('chat', 13)}</button>
           </div>
         </div>`
       }).join('') : `<p class="muted" style="font-size:13px;padding:16px 4px">No issues in this filter.</p>`}
@@ -2341,7 +2336,7 @@ function renderChatContent(){
 
   const userMsgs = c.messages.map(m => m.user
     ? `<div class="msg-user"><div class="msg-user-bubble">${m.ref?`<div class="msg-ref">${ico('pr',11)}${esc(m.ref)}</div>`:''}${esc(m.text)}</div></div>`
-    : `<div class="msg-bot">${companion(c,28)}<div class="msg-bot-body"><div class="msg-bot-head"><span class="msg-bot-name" style="color:${c.color}">${esc(c.name)}</span><span class="msg-bot-time">Now</span></div><p>${esc(m.text)}</p></div></div>`
+    : `<div class="msg-bot"><div class="msg-bot-body"><div class="msg-bot-head"><span class="msg-bot-name" style="color:${c.color}">${esc(c.name)}</span><span class="msg-bot-time">Now</span></div><p>${esc(m.text)}</p></div></div>`
   ).join('')
 
   const ctxPct = Math.min(100, Math.round((c.tokens / c.maxTokens) * 100))
