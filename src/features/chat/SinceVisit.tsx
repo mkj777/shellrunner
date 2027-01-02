@@ -30,7 +30,7 @@ export function SinceVisit() {
               <span className="grow">
                 <span className="act-title">{item.title}</span>
                 <span className="act-sub">
-                  {what} in {shortName(item.repository)}
+                  {what}{item.repository && ` in ${shortName(item.repository)}`}
                   {number ? ` #${number}` : ""}
                 </span>
               </span>

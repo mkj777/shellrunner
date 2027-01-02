@@ -23,6 +23,9 @@ pub struct Item {
     pub target: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub diff: Option<Diff>,
+    /// The title of the task a call hands out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hands: Option<String>,
 }
 
 #[derive(Serialize, Debug, PartialEq, Clone, Default)]
@@ -64,7 +67,11 @@ fn item(role: &'static str, text: &str) -> Option<Item> {
 
 /// What kind of work a tool of Claude Code, Codex or Antigravity does.
 fn does(name: &str) -> &'static str {
-    let name = name.to_ascii_lowercase();
+    let name = name
+        .rsplit("__")
+        .next()
+        .unwrap_or(name)
+        .to_ascii_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
     if has(&["edit", "write_to", "replace", "apply_patch"]) || name == "write" {
         "edit"
@@ -206,6 +213,10 @@ fn tool(name: &str, input: &Value) -> Item {
         does: Some(does(name)),
         target,
         diff: Diff::of(input),
+        hands: name
+            .ends_with("start_task")
+            .then(|| input["title"].as_str().map(|t| t.trim().to_string()))
+            .flatten(),
         ..Default::default()
     }
 }
@@ -528,6 +539,7 @@ mod tests {
             &[
                 r#"{"type":"assistant","timestamp":"2027-01-02T08:26:00Z","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"src/a.ts","old_string":"one\ntwo\nend","new_string":"one\n2\nzwei\nend"}}]}}"#,
                 r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"src/b.ts"}}]}}"#,
+                r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__shellrunner__start_task","input":{"title":"Menu","task":"Fix it"}}]}}"#,
                 r#"{"type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch","input":"*** Begin Patch\n*** Update File: x.rs\n@@\n-old\n+new\n*** Add File: y.rs\n+more\n*** End Patch"}}"#,
             ]
             .join("\n"),
@@ -537,8 +549,12 @@ mod tests {
         assert_eq!((diff.added, diff.removed), (2, 1));
         assert_eq!(diff.lines, [" one", "-two", "+2", "+zwei", " end"]);
         assert_eq!((items[1].does, &items[1].diff), (Some("read"), &None));
+        assert_eq!(
+            (items[2].hands.as_deref(), items[2].does),
+            (Some("Menu"), Some("other"))
+        );
         assert_eq!(items[1].target.as_deref(), Some("src/b.ts"));
-        let patch = items[2].diff.as_ref().unwrap();
+        let patch = items[3].diff.as_ref().unwrap();
         assert_eq!(patch.file, "x.rs and 1 more");
         assert_eq!((patch.added, patch.removed), (2, 1));
     }

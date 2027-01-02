@@ -4,19 +4,19 @@ use crate::common::tasks::*;
 use crate::common::*;
 use serde_json::{json, Value};
 use shellrunner_lib::proto::Client;
-use std::time::Duration;
 
 const URL: &str = "https://github.com/o/app/pull/7";
 
 /// Waits until the work list has a task with this title that passes the check.
 async fn listed(c: &mut Client, title: &str, check: impl Fn(&Value) -> bool) -> Value {
-    for _ in 0..150 {
+    let end = std::time::Instant::now() + PATIENCE;
+    while std::time::Instant::now() < end {
         let work = c.request("work.get", json!({})).await.unwrap();
         let mut all = work["tasks"].as_array().unwrap().iter();
         if let Some(t) = all.find(|t| t["title"] == title && check(t)) {
             return t.clone();
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        pause().await;
     }
     panic!("{title} is not in the list");
 }

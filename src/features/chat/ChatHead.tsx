@@ -1,6 +1,6 @@
 import { ChevronDown, Compass, SquareTerminal } from "lucide";
 import { useEffect } from "react";
-import { chats, editIdentity, loadModels, openTerminal, setChat } from "../../app/chat";
+import { chats, editIdentity, freeAccount, loadModels, openTerminal, setChat } from "../../app/chat";
 import { useApp } from "../../app/store";
 import { folderName, modelOf, type Companion, type Runs } from "../../domain/chat";
 import { effortFor, type ModelInfo } from "../../domain/models";
@@ -73,10 +73,19 @@ function ModelMenuBody({ who, account, runs, model, close }: ModelMenu) {
   );
 }
 
-function ModelControl({ who, runs }: { who: Companion; runs: Runs }) {
+/** What the next session of a chat without one runs with. */
+function runsNext(who: Companion, account: string, accounts: Account[]): Runs | null {
+  const start = chats.starts[who.id];
+  const provider = accounts.find((a) => a.id === account)?.kind;
+  return provider ? { provider, model: start?.model ?? null, effort: start?.effort ?? null, mode: null, modes: [], waits: false } : null;
+}
+
+export function ModelControl({ who, runs: now }: { who: Companion; runs?: Runs | null }) {
   const { host } = useApp();
   useEffect(() => void loadModels(), []);
-  const account = who.tab ? (host!.tabs[who.tab]?.account ?? "") : "";
+  const account = (who.tab ? host!.tabs[who.tab]?.account : (chats.starts[who.id]?.account ?? freeAccount())) ?? "";
+  const runs = who.tab ? now : runsNext(who, account, host!.accounts);
+  if (!runs) return null;
   const model = modelOf(chats.models, runs.provider, runs.model);
   const name = model?.name ?? runs.model;
   return (
@@ -89,7 +98,7 @@ function ModelControl({ who, runs }: { who: Companion; runs: Runs }) {
       trigger={
         <>
           <ProviderIcon provider={runs.provider as CliKind} size={12} />
-          <span>{name ?? "Model"}</span>
+          <span>{name ?? (who.tab ? "Model" : "Default model")}</span>
           {runs.effort && <span className="eff-text">{runs.effort}</span>}
           {runs.waits && <span className="eff-text">next turn</span>}
           <Icon node={ChevronDown} size={11} className="muted" />
@@ -112,7 +121,7 @@ export function ChatHead({ who, runs }: { who: Companion; runs?: Runs | null }) 
           <span className="role truncate">{who.role}</span>
         </div>
         <div className="chat-header-meta">
-          {runs && <ModelControl who={who} runs={runs} />}
+          <ModelControl who={who} runs={runs} />
           <button type="button" className="scope-link" title="View and edit name, role, area and figure" onClick={() => editIdentity(who.id)}>
             <Icon node={Compass} size={12} stroke={1.7} />
             Identity & scope

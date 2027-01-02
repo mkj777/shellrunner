@@ -1,6 +1,6 @@
 import { Check, X } from "lucide";
 import { useRef, useState } from "react";
-import { companion, editIdentity } from "../../app/chat";
+import { companion } from "../../app/chat";
 import { showError } from "../../app/store";
 import { PALETTE, SHAPES, type Companion } from "../../domain/chat";
 import { call } from "../../infra/host";
@@ -30,12 +30,11 @@ export function LookPicker({ look, onChange, size = 20 }: { look: Look; onChange
   );
 }
 
-export function IdentityDialog({ id }: { id: string }) {
+export function IdentityDialog({ id, onClose: close }: { id: string; onClose: () => void }) {
   const who = companion(id);
   const [look, setLook] = useState<Look>({ shape: who?.shape ?? "dome", color: who?.color ?? PALETTE[0]!.hex });
   const name = useRef<HTMLInputElement>(null);
   if (!who) return null;
-  const close = () => editIdentity("");
   const save = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);

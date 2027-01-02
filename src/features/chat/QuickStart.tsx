@@ -1,7 +1,7 @@
 import { open as pickPath } from "@tauri-apps/plugin-dialog";
 import { Folder, Plus, Search } from "lucide";
 import { useEffect, useRef, useState } from "react";
-import { chats, companions, dock, loadModels, openProject, places, quickStart, startChat, type Places } from "../../app/chat";
+import { chats, companions, dock, freeAccount, loadModels, openProject, places, quickStart, startChat, type Places } from "../../app/chat";
 import { request } from "../../app/commands";
 import { useApp } from "../../app/store";
 import { folderName, sameFolder as same } from "../../domain/chat";
@@ -42,7 +42,7 @@ export function QuickStart() {
   useEffect(() => void loadModels(), []);
 
   const accounts = host!.accounts.filter((a) => !a.hidden && ["claude", "codex", "antigravity"].includes(a.kind));
-  const account = accounts.find((a) => a.id === picked.account) ?? accounts.find((a) => a.id !== host!.settings.mainAccount) ?? accounts[0];
+  const account = accounts.find((a) => a.id === picked.account) ?? accounts.find((a) => a.id === freeAccount());
   const models = chats.models.filter((m) => m.provider === account?.kind && !m.blocked);
   const model = models.find((m) => m.id === picked.model);
   const effort = model && picked.effort ? effortFor(model.efforts, picked.effort) : "";

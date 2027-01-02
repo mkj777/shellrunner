@@ -56,6 +56,8 @@ export interface ChatItem {
   does?: "read" | "edit" | "run" | "search" | "web" | "other";
   target?: string;
   diff?: ChatDiff;
+  /** The title of the task a call hands out. */
+  hands?: string;
 }
 
 export interface ChatQuestion {
@@ -126,7 +128,7 @@ export function modelOf(models: ModelInfo[], provider: string, named: string | n
   return own.find((m) => m.cli === named || plain(m.name) === wanted || (!!m.cli && plain(m.cli) === wanted)) ?? own.find((m) => wanted.startsWith(plain(m.name)));
 }
 
-export type Part = { kind: "text"; text: string } | { kind: "trace"; steps: ChatItem[] } | { kind: "diff"; diff: ChatDiff };
+export type Part = { kind: "text"; text: string } | { kind: "trace"; steps: ChatItem[] } | { kind: "diff"; diff: ChatDiff } | { kind: "task"; title: string };
 
 export type Turn =
   | { kind: "day"; key: string; at: number }
@@ -166,6 +168,7 @@ export function turnsOf(items: ChatItem[]): Turn[] {
     else if (last?.kind === "diff" && turn.parts.at(-2)?.kind === "trace") (turn.parts.at(-2) as { steps: ChatItem[] }).steps.push(item);
     else turn.parts.push({ kind: "trace", steps: [item] });
     if (item.diff) turn.parts.push({ kind: "diff", diff: item.diff });
+    if (item.hands) turn.parts.push({ kind: "task", title: item.hands });
   });
   return turns;
 }

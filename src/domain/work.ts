@@ -5,7 +5,7 @@ import type { Need, System } from "./types";
 export interface WorkTask {
   key: string;
   title: string;
-  /** `owner/repo`, or a folder that is not on GitHub. */
+  /** `owner/repo`, a folder that is not on GitHub, or nothing for work outside of any project. */
   repository: string;
   state: "working" | "needs you" | "done" | "stopped";
   model: string | null;
@@ -26,6 +26,8 @@ export interface WorkTask {
   text?: string;
   /** The terminal of its agent on this computer. */
   tab?: string | null;
+  /** The main companion of this computer handed it out. */
+  main?: boolean;
   /** A change waits for its agent. */
   due?: boolean;
   /** The computer it runs on, if that is another one. */
@@ -150,7 +152,7 @@ export const isAutopilot = (i: Item) => !!i.task?.autopilot || !!i.pull?.autoMer
 export const labelOf = (i: Item) => (i.status === "running" && isAutopilot(i) ? "Autopilot" : LABELS[i.status]);
 
 /** The name of a project, without its owner or the folders above it. */
-export const shortName = (repository: string) => folderName(repository);
+export const shortName = (repository: string) => (repository ? folderName(repository) : "No project");
 
 const numberIn = (url?: string | null) => Number(url?.match(/\/pull\/(\d+)/)?.[1]) || null;
 export const pullNumber = (i: Item) => i.pull?.number ?? i.merged?.number ?? numberIn(i.task?.link);
@@ -195,6 +197,24 @@ export function itemsOf(work: Work): Item[] {
   return items.sort((a, b) => b.at - a.at);
 }
 
+/** What the main companion handed out and is not over, what waits for the user first. */
+export const mainWork = (items: Item[]) => items.filter((i) => i.task?.main && !isOver(i)).sort((a, b) => Number(waitsForUser(b)) - Number(waitsForUser(a)));
+
+/** The task of the main companion that a call in its conversation handed out. */
+export const handedOut = (items: Item[], title: string) => items.find((i) => i.task?.main && i.title === title);
+
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** What the main companion says about itself in a few words. */
+export function mainStatus(mine: Item[], tab?: { status: string | null; busy: boolean }): { text: string; attention: boolean } {
+  const asks = mine.filter((i) => i.status === "question").length;
+  const reports = mine.filter(waitsForUser).length;
+  if (tab?.status === "asking") return { text: "Waits for your answer", attention: true };
+  if (asks) return { text: `${count(asks, "question")} for you`, attention: true };
+  if (reports) return { text: `${count(reports, "report")} ready`, attention: true };
+  return { text: mine.length ? `${count(mine.length, "task")} running` : tab?.busy ? "Working" : "Ready to talk", attention: false };
+}
+
 const sameRepo = (a?: string | null, b?: string | null) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
 /** Whether a piece of work belongs to a project: by its repository, or by its folder outside GitHub. */
@@ -232,9 +252,9 @@ export function issuesFor(issues: WorkIssue[], items: Item[], filter: IssueFilte
   return filter === "backlog" ? issues.filter((i) => !isArmed(i)) : issues;
 }
 
-/** The chat that answers for a piece of work: the one used last in its project. */
+/** The chat that answers for a piece of work: the one used last in its project, and the main companion for what belongs to none. */
 export const ownerOf = (companions: Companion[], repository: string, folder?: string) =>
-  companions.filter((c) => !c.main && !!c.project && (sameRepo(c.repo, repository) || (!!folder && sameFolder(c.project, folder)) || sameFolder(c.project, repository))).sort((a, b) => b.used - a.used)[0];
+  !repository ? companions.find((c) => c.main) : companions.filter((c) => !c.main && !!c.project && (sameRepo(c.repo, repository) || (!!folder && sameFolder(c.project, folder)) || sameFolder(c.project, repository))).sort((a, b) => b.used - a.used)[0];
 
 const AWAY = 30 * 60;
 
@@ -267,7 +287,7 @@ const plain = (s: string) => s.replace(/[[\]\s]+/g, " ").trim();
 export function topic(i: Item): string {
   const number = pullNumber(i);
   const url = pullUrl(i);
-  return [plain(`${shortName(i.repository)}${number ? ` #${number}` : i.task && !i.task.computer ? ` task ${i.task.key}` : ""} ${i.title}`), url].filter(Boolean).join(" ");
+  return [plain(`${i.repository && shortName(i.repository)}${number ? ` #${number}` : i.task && !i.task.computer ? ` task ${i.task.key}` : ""} ${i.title}`), url].filter(Boolean).join(" ");
 }
 
 export const issueTopic = (i: WorkIssue) => `${plain(`${shortName(i.repo)} #${i.number} ${i.title}`)} ${i.url}`;

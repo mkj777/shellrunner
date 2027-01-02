@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { belongs, happenedSince, issuesFor, itemsOf, labelOf, ownerOf, pullsFor, topic, topicOf, took, visited, waitsForUser, withTopic } from "../src/domain/work.ts";
+import { belongs, happenedSince, issuesFor, itemsOf, labelOf, mainStatus, mainWork, ownerOf, pullsFor, topic, topicOf, took, visited, waitsForUser, withTopic } from "../src/domain/work.ts";
 
 const url = (n, repo = "me/app") => `https://github.com/${repo}/pull/${n}`;
 const task = (key, state, more = {}) => ({ key, title: `Task ${key}`, repository: "me/app", state, issues: [], waits: false, autopilot: false, changed: 10, ...more });
@@ -44,6 +44,20 @@ test("work belongs to a project by its repository or its folder", () => {
   const all = [who("a", 1, { project: "C:/code/app", repo: "me/app" }), who("b", 2, { project: "C:/code/app", repo: "me/app" }), who("m", 9, { main: true, project: "C:/code/app", repo: "me/app" })];
   assert.equal(ownerOf(all, "me/app").id, "b");
   assert.equal(ownerOf(all, "me/other"), undefined);
+  assert.equal(ownerOf(all, "").id, "m", "what belongs to no project is the main companion's");
+});
+
+test("the main companion says first what waits for the user", () => {
+  const loose = (key, state, more) => task(key, state, { repository: "", main: true, ...more });
+  const says = (tasks, tab) => mainStatus(mainWork(list({ tasks })), tab).text;
+  const [runs, report, asks] = [loose("T1", "working"), loose("T2", "done", { unread: true }), loose("T3", "needs you")];
+  assert.equal(says([task("T9", "working"), loose("T8", "done")]), "Ready to talk");
+  assert.equal(says([runs]), "1 task running");
+  assert.equal(says([runs, report, loose("T4", "done", { unread: true })]), "2 reports ready");
+  assert.equal(says([runs, report, asks]), "1 question for you");
+  assert.equal(says([asks], { status: "asking", busy: false }), "Waits for your answer");
+  assert.equal(says([], { status: "working", busy: true }), "Working");
+  assert.equal(mainWork(list({ tasks: [runs, asks] }))[0].key, "T3");
 });
 
 test("the filters keep what merges by itself apart from what needs the user", () => {

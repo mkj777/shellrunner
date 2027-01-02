@@ -1,5 +1,5 @@
 import { ArrowUp, Check, ChevronDown, GitPullRequest, Shield, Square, X } from "lucide";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { chats, dropTopic, sendDraft, setChat, setDraft, stopAgent } from "../../app/chat";
 import { useApp } from "../../app/store";
 import { folderName, LONG_CHAT, PERMISSIONS, type Chat, type Companion, type Runs } from "../../domain/chat";
@@ -69,14 +69,27 @@ const Meter = ({ tokens }: { tokens: number }) => (
   </span>
 );
 
-export function Composer({ who, chat }: { who: Companion; chat: Chat | null }) {
+interface Props {
+  who: Companion;
+  chat: Chat | null;
+  /** In the sheet of the main companion. */
+  sheet?: boolean;
+  input?: RefObject<HTMLTextAreaElement | null>;
+}
+
+export function Composer({ who, chat, sheet, input: given }: Props) {
   const { host } = useApp();
-  const input = useRef<HTMLTextAreaElement>(null);
+  const own = useRef<HTMLTextAreaElement>(null);
+  const input = given ?? own;
   const draft = chats.drafts[who.id] ?? "";
   const topic = chats.topics[who.id];
   const begun = chat?.items.some((i) => i.role !== "output");
   const tokens = who.tab && begun ? host!.tabs[who.tab]?.context?.tokens : undefined;
-  useEffect(() => input.current?.focus(), [who.id, topic]);
+  const shown = useRef(!sheet);
+  useEffect(() => {
+    if (shown.current) input.current?.focus();
+    shown.current = true;
+  }, [who.id, topic]);
   useLayoutEffect(() => {
     const box = input.current;
     if (!box) return;
@@ -85,7 +98,7 @@ export function Composer({ who, chat }: { who: Companion; chat: Chat | null }) {
   }, [draft, who.id]);
   const send = () => void sendDraft(who);
   return (
-    <div className="composer-area">
+    <div className={sheet ? "ks-composer" : "composer-area"}>
       <div className="measure">
         <div className="composer-box">
           {topic && (
@@ -105,7 +118,7 @@ export function Composer({ who, chat }: { who: Companion; chat: Chat | null }) {
               rows={1}
               value={draft}
               aria-label={`Message ${who.name}`}
-              placeholder={`Message ${who.name}${who.project ? ` about ${folderName(who.project)}` : ""}…`}
+              placeholder={sheet ? `Talk to ${who.name} or delegate a standalone task…` : `Message ${who.name}${who.project ? ` about ${folderName(who.project)}` : ""}…`}
               onChange={(e) => setDraft(who.id, e.currentTarget.value)}
               onKeyDown={(e) => {
                 if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;

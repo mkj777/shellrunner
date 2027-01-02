@@ -1,12 +1,14 @@
 import { ChevronRight, Code, GitPullRequest, LoaderCircle, Shield } from "lucide";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
-import { answerQuestion, chats, decideCall } from "../../app/chat";
+import { answerQuestion, chatIn, chats, decideCall, liveIn } from "../../app/chat";
 import { useApp } from "../../app/store";
+import { work } from "../../app/work";
 import { onTheirWay, stepLine, traceLine, turnsOf, unwritten, type ChatDiff, type ChatItem, type ChatQuestion, type Companion, type Turn } from "../../domain/chat";
 import type { HeldCall } from "../../domain/types";
-import { topicOf } from "../../domain/work";
+import { handedOut, topicOf } from "../../domain/work";
 import { cn } from "../../ui/cn";
 import { Icon } from "../../ui/Icon";
+import { DelegateCard } from "./DelegateCard";
 import { Figure } from "./Figure";
 import { Markdown } from "./Markdown";
 
@@ -57,6 +59,12 @@ const Diff = ({ diff, folder }: { diff: ChatDiff; folder: string }) => {
   );
 };
 
+function HandedOut({ title }: { title: string }) {
+  useApp();
+  const item = handedOut(work.items, title);
+  return item ? <DelegateCard item={item} /> : null;
+}
+
 /** What the user wrote, with what it is about above it. */
 function UserText({ text, pending }: { text: string; pending?: boolean }) {
   const about = topicOf(text);
@@ -91,9 +99,21 @@ const TurnView = memo(({ turn, who, folder }: { turn: Turn; who: Companion; fold
               <span className="msg-bot-name" style={{ color: who.color }}>
                 {who.name}
               </span>
+              {who.main && turn.parts.some((p) => p.kind === "task") && <span className="chip lean">Delegates execution</span>}
               {turn.at && <span className="msg-bot-time">{clock(turn.at)}</span>}
             </div>
-            {turn.parts.map((p, i) => (p.kind === "text" ? <Markdown key={i} text={p.text} /> : p.kind === "trace" ? <Trace key={i} steps={p.steps} folder={folder} /> : <Diff key={i} diff={p.diff} folder={folder} />))}
+            {turn.parts.map((p, i) => {
+              switch (p.kind) {
+                case "text":
+                  return <Markdown key={i} text={p.text} />;
+                case "trace":
+                  return <Trace key={i} steps={p.steps} folder={folder} />;
+                case "diff":
+                  return <Diff key={i} diff={p.diff} folder={folder} />;
+                case "task":
+                  return who.main && <HandedOut key={i} title={p.title} />;
+              }
+            })}
           </div>
         </div>
       );
@@ -147,14 +167,14 @@ function Question({ who, question }: { who: Companion; question: ChatQuestion })
   );
 }
 
-export function Conversation({ who, after }: { who: Companion; after?: ReactNode }) {
+export function Conversation({ who, after, sheet }: { who: Companion; after?: ReactNode; sheet?: boolean }) {
   const { host } = useApp();
-  const chat = chats.open?.tab === who.tab ? chats.open : null;
+  const chat = chatIn(who.tab);
   const tab = who.tab ? host!.tabs[who.tab] : undefined;
   const calls = (host!.calls ?? []).filter((c) => c.tab === who.tab);
   const folder = who.project ?? tab?.cwd ?? "";
   const items = chat?.items;
-  const writing = chat?.busy ? unwritten(items ?? [], chats.live) : "";
+  const writing = chat?.busy ? unwritten(items ?? [], liveIn(who.tab)) : "";
   const turns = useMemo(() => turnsOf(writing ? [...(items ?? []), { role: "agent", text: writing, detail: null }] : (items ?? [])), [items, writing]);
   const feed = useRef<HTMLDivElement>(null);
   const stays = useRef(true);
@@ -168,7 +188,7 @@ export function Conversation({ who, after }: { who: Companion; after?: ReactNode
   return (
     <div
       ref={feed}
-      className="feed"
+      className={sheet ? "ks-feed" : "feed"}
       tabIndex={-1}
       onScroll={(e) => {
         const { scrollHeight, scrollTop, clientHeight } = e.currentTarget;
@@ -180,8 +200,8 @@ export function Conversation({ who, after }: { who: Companion; after?: ReactNode
           <div className="chat-empty">
             <Figure shape={who.shape} color={who.color} size={54} />
             <h2>{who.name}</h2>
-            <p className="muted">{who.scope}</p>
-            {!who.tab && <p className="muted">The last session has ended. Your next message starts a new one.</p>}
+            <p className="muted">{who.main ? "Ask about anything or hand it over. Each piece of work goes to an agent of its own, and its report waits here." : who.scope}</p>
+            {!who.tab && <p className="muted">{who.main ? "Your next message starts its session." : "The last session has ended. Your next message starts a new one."}</p>}
           </div>
         )}
         {turns.map((t) => (

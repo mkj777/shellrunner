@@ -1,11 +1,10 @@
-import { ChevronRight, TriangleAlert, X } from "lucide";
-import { useEffect, useLayoutEffect, useState } from "react";
-import { chats, companions, dock, dropNote, openTerminal, quickStart, sendText, shownChat, showSection, startAgain, watchChat } from "../../app/chat";
+import { ChevronRight } from "lucide";
+import { useEffect, useLayoutEffect } from "react";
+import { chatIn, chats, companions, dock, editIdentity, mainCompanion, needsMain, quickStart, shownChat, showSection, watchChat } from "../../app/chat";
 import { reportFocus } from "../../app/commands";
-import { ask, useApp } from "../../app/store";
+import { useApp } from "../../app/store";
 import { inspect, noteVisit, watchWork, work } from "../../app/work";
-import { folderName, LONG_CHAT, projectsOf, sameFolder, SUMMARIZE, type Companion } from "../../domain/chat";
-import { shortTokens } from "../../domain/context";
+import { folderName, projectsOf, sameFolder, type Companion } from "../../domain/chat";
 import { belongs, isOver, labelOf, pullNumber, waitsForUser } from "../../domain/work";
 import { call } from "../../infra/host";
 import { cn } from "../../ui/cn";
@@ -19,72 +18,14 @@ import { Conversation } from "./Conversation";
 import { Dock } from "./Dock";
 import { IdentityDialog } from "./IdentityDialog";
 import { Inspector } from "./Inspector";
+import { MainDock } from "./MainDock";
+import { MainSheet } from "./MainSheet";
 import { NewIssue } from "./NewIssue";
+import { Notices } from "./Notices";
+import { Onboarding } from "./Onboarding";
 import { QuickStart } from "./QuickStart";
 import { SinceVisit } from "./SinceVisit";
 import { WorkPage } from "./WorkPages";
-
-/** Whether something has been true for a while, so that what passes at once is not shown. */
-function useLasting(now: boolean, ms: number): boolean {
-  const [lasts, setLasts] = useState(false);
-  useEffect(() => {
-    if (!now) return setLasts(false);
-    const timer = setTimeout(() => setLasts(true), ms);
-    return () => clearTimeout(timer);
-  }, [now, ms]);
-  return now && lasts;
-}
-
-function Notices({ who }: { who: Companion }) {
-  const { host } = useApp();
-  const chat = chats.open;
-  const tokens = (who.tab && host!.tabs[who.tab]?.context?.tokens) || 0;
-  const tab = who.tab ? host!.tabs[who.tab] : undefined;
-  const unread = useLasting(tab?.status === "asking" && !chat?.question && !host!.calls?.some((c) => c.tab === who.tab), 3000);
-  const hangs = chat?.hangs ?? (chat && unread ? `${who.name} waits for an answer that only the terminal shows.` : "");
-  const note = chats.note?.tab === who.tab ? chats.note.text : "";
-  const fresh = async () => {
-    if (await ask("Start fresh?", `${who.name} begins a new, empty session in the same place. This conversation stays on disk, and its terminal is closed.`, "Start fresh")) startAgain(who);
-  };
-  return (
-    <>
-      {hangs && (
-        <div className="notice-bar">
-          <span>{hangs}</span>
-          <button type="button" className="btn-xs btn-secondary" onClick={() => openTerminal(who)}>
-            Open terminal
-          </button>
-        </div>
-      )}
-      {note && (
-        <div className="notice-bar">
-          <span>{note}</span>
-          <button type="button" className="icon-btn" aria-label="Dismiss" onClick={dropNote}>
-            <Icon node={X} size={13} />
-          </button>
-        </div>
-      )}
-      {tokens >= LONG_CHAT && !chat?.busy && (
-        <div className="notice-bar">
-          <span className="row">
-            <Icon node={TriangleAlert} size={15} className="tone-warn" />
-            <span>
-              <b>{shortTokens(tokens)} tokens used.</b> Keep talking or wrap up, nothing resets by itself.
-            </span>
-          </span>
-          <span className="row">
-            <button type="button" className="btn-xs btn-secondary" onClick={() => sendText(who, SUMMARIZE[host!.tabs[who.tab!]?.agent ?? ""] ?? "/compact")}>
-              Summarize
-            </button>
-            <button type="button" className="btn-xs btn-quiet" onClick={fresh}>
-              Start fresh
-            </button>
-          </span>
-        </div>
-      )}
-    </>
-  );
-}
 
 const Nobody = () => (
   <div className="feed">
@@ -140,9 +81,10 @@ function Stage() {
     return (
       <main className="stage">
         <WorkPage section={chats.section} place={project} owner={who?.project ? who : project?.chats[0]} />
+        <MainDock />
       </main>
     );
-  const chat = chats.open?.tab === who?.tab ? chats.open : null;
+  const chat = chatIn(who?.tab);
   return (
     <main className="stage" style={{ "--chat-color": who?.color } as React.CSSProperties}>
       <div className="stage-aura" />
@@ -156,16 +98,29 @@ function Stage() {
       ) : (
         <Nobody />
       )}
+      <MainDock />
     </main>
   );
+}
+
+/** A chat on the screen of a focused window waits for nobody to notice it. */
+function useSeen(tab: string | null) {
+  const { host } = useApp();
+  const waits = !!tab && !!host?.tabs[tab]?.waiting;
+  useEffect(() => {
+    const seen = () => waits && document.hasFocus() && call("term.seen", { tab }).catch(() => {});
+    seen();
+    window.addEventListener("focus", seen);
+    return () => window.removeEventListener("focus", seen);
+  }, [tab, waits]);
 }
 
 /** The window as chats instead of terminals. It reads the sessions and wakes none of them. */
 export function ChatView() {
   const { host, link } = useApp();
-  const shown = shownChat();
-  const tab = shown?.tab ?? null;
-  const waits = !!tab && !!host?.tabs[tab]?.waiting;
+  const tab = shownChat()?.tab ?? null;
+  const main = mainCompanion();
+  const mainTab = (chats.sheet && main?.tab) || null;
   useLayoutEffect(() => {
     document.documentElement.dataset.view = "chat";
     disposeTerminals();
@@ -173,9 +128,13 @@ export function ChatView() {
     return () => {
       delete document.documentElement.dataset.view;
       watchChat(null);
+      watchChat(null, true);
     };
   }, []);
   useEffect(() => void (link === "ready" && watchChat(tab)), [tab, link]);
+  useEffect(() => void (link === "ready" && watchChat(mainTab, true)), [mainTab, link]);
+  useSeen(tab);
+  useSeen(mainTab);
   useEffect(() => {
     if (link !== "ready") return;
     void watchWork(true);
@@ -191,13 +150,14 @@ export function ChatView() {
       window.removeEventListener("focus", here);
     };
   }, []);
-  useEffect(() => {
-    const seen = () => waits && document.hasFocus() && call("term.seen", { tab }).catch(() => {});
-    seen();
-    window.addEventListener("focus", seen);
-    return () => window.removeEventListener("focus", seen);
-  }, [tab, waits]);
   if (!host) return null;
+  if (needsMain())
+    return (
+      <div className="cv">
+        <ChatBar />
+        <Onboarding />
+      </div>
+    );
   return (
     <div className="cv">
       <ChatBar />
@@ -206,12 +166,13 @@ export function ChatView() {
         <Column />
         <Stage />
       </div>
-      {work.open && <Inspector />}
+      {chats.sheet && main && <MainSheet who={main} />}
+      {work.open && !chats.sheet && <Inspector />}
       {work.since && <SinceVisit />}
       {work.writes && <NewIssue key={work.writes} />}
       <div role="status">{work.toast && <div className="toast">{work.toast}</div>}</div>
       {chats.quickStart && <QuickStart />}
-      {chats.identity && <IdentityDialog key={chats.identity} id={chats.identity} />}
+      {chats.identity && <IdentityDialog key={chats.identity} id={chats.identity} onClose={() => editIdentity("")} />}
     </div>
   );
 }

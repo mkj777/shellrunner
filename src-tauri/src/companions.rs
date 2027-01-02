@@ -73,7 +73,8 @@ For work that belongs to no project, leave project out. Its report goes into the
 not wake you. Only answer, plan and look up with tasks what is running.";
 
 const MAIN_ROLE: &str = "Personal coordinator";
-const MAIN_SCOPE: &str = "Everything the user wants done, in their projects and outside of them";
+const MAIN_SCOPE: &str =
+    "General and cross-project planning, hands every piece of work to a task agent of its own";
 
 impl Identity {
     /// The few sentences with which an agent learns who it is.

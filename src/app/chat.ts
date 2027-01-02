@@ -32,13 +32,25 @@ function load(): Saved {
   }
 }
 
+/** A conversation the host keeps sending. */
+interface Followed {
+  tab: string;
+  chat: Chat | null;
+  /** What its model is writing right now. */
+  live: string[];
+}
+
+const nothing = (): Followed => ({ tab: "", chat: null, live: [] });
+
 export const chats = {
   ...load(),
   section: "chat" as Section,
-  /** The conversation that is shown, as the host last sent it. */
-  open: null as Chat | null,
-  /** What the model of the shown chat is writing right now. */
-  live: [] as string[],
+  /** The conversation on the stage, and the one of the main companion beside it. */
+  followed: { shown: nothing(), beside: nothing() },
+  /** What of the main companion is open. */
+  sheet: "" as "" | "chat" | "tasks",
+  /** What the next session of a chat without one starts with, where that was chosen. */
+  starts: {} as Record<string, Pick<Start, "account" | "model" | "effort">>,
   /** The last messages sent from here, until the conversation has them. */
   sent: {} as Record<string, Sent[]>,
   quickStart: false,
@@ -53,6 +65,9 @@ export const chats = {
 const keep = () => localStorage.setItem(KEY, JSON.stringify({ dock: chats.dock, shown: chats.shown, project: chats.project, drafts: chats.drafts, topics: chats.topics }));
 
 export const companions = (): Companion[] => app.host?.companions ?? [];
+export const mainCompanion = () => companions().find((c) => c.main);
+/** Whether the user still has to choose their main companion. */
+export const needsMain = () => !!app.host?.companions && !mainCompanion();
 export const companion = (id: string) => companions().find((c) => c.id === id);
 /** The chat that is shown; the one used last where nothing was chosen or it is gone. */
 export const shownChat = (): Companion | undefined => companion(chats.shown) ?? [...companions()].filter((c) => !c.main).sort((a, b) => b.used - a.used)[0];
@@ -64,7 +79,14 @@ export function dock(): string[] {
   return latest.reduce<string[]>((open, c) => docked(open, c.project!), []);
 }
 
+export function openMain(sheet: typeof chats.sheet) {
+  chats.sheet = sheet;
+  changed();
+}
+
 export function showChat(c: Companion) {
+  if (c.main) return openMain("chat");
+  chats.sheet = "";
   chats.shown = c.id;
   chats.section = "chat";
   chats.quickStart = false;
@@ -107,6 +129,7 @@ export const openTerminal = (c: Companion) => c.tab && showTerminal(c.tab);
 
 export function showTerminal(tab: string) {
   app.terminals = true;
+  chats.sheet = "";
   watchChat(null);
   reveal({ tab });
 }
@@ -136,6 +159,8 @@ export interface Places {
 export const places = () => call<Places>("recent.list").catch((): Places => ({ entries: [], nearby: [] }));
 
 export interface Start {
+  /** For the main companion, which is in no project. */
+  main?: boolean;
   folder?: string;
   account?: string;
   model?: string;
@@ -151,7 +176,7 @@ export async function startChat(start: Start) {
 
 async function begin(start: Start) {
   const { companion: id } = await call<{ companion: string | null }>("chat.start", start);
-  if (!id) return;
+  if (!id || start.main) return;
   chats.shown = id;
   chats.section = "chat";
   if (start.folder) {
@@ -175,7 +200,19 @@ export function leaveDock(path: string) {
   changed();
 }
 
-export const setChat = (c: Companion, what: { account?: string; model?: string; effort?: string; mode?: string }) => c.tab && call("chat.set", { tab: c.tab, ...what }).catch((e) => showError(String(e)));
+/** The account a chat gets where none was chosen: not the one that is kept for the user. */
+export function freeAccount(): string | undefined {
+  const { accounts, settings } = app.host!;
+  const all = accounts.filter((a) => !a.hidden && ["claude", "codex", "antigravity"].includes(a.kind));
+  return (all.find((a) => a.id !== settings.mainAccount) ?? all[0])?.id;
+}
+
+/** Changes what a chat runs with; without a session it counts for the next one. */
+export function setChat(c: Companion, what: { account?: string; model?: string; effort?: string; mode?: string }) {
+  if (c.tab) return void call("chat.set", { tab: c.tab, ...what }).catch((e) => showError(String(e)));
+  chats.starts[c.id] = { ...chats.starts[c.id], ...what };
+  changed();
+}
 
 export function onNote(note: { tab: string; text: string }) {
   chats.note = note;
@@ -203,34 +240,38 @@ export function dropTopic(id: string) {
   changed();
 }
 
-let watched = "";
-/** Follows the conversation of a terminal. Reading it wakes no sleeping agent. */
-export async function watchChat(tab: string | null) {
-  if (watched === (tab ?? "")) return;
-  watched = tab ?? "";
-  chats.open = null;
-  chats.live = [];
+/** The conversation of a terminal as the host last sent it, if it is followed. */
+export const chatIn = (tab?: string | null) => (tab ? (followersOf(tab)[0]?.chat ?? null) : null);
+export const liveIn = (tab?: string | null) => (tab ? (followersOf(tab)[0]?.live ?? []) : []);
+
+const followersOf = (tab: string) => Object.values(chats.followed).filter((f) => f.tab === tab);
+
+/** Follows the conversation of a terminal, on the stage or beside it. Reading it wakes no sleeping agent. */
+export async function watchChat(tab: string | null, beside = false) {
+  const place = beside ? "beside" : "shown";
+  if (chats.followed[place].tab === (tab ?? "")) return;
+  const now = (chats.followed[place] = { ...nothing(), tab: tab ?? "" });
   changed();
-  if (!tab) return;
+  if (!tab) return void call("chat.leave", { beside }).catch(() => {});
   try {
-    onChat(await call<Chat>("chat.get", { tab, quiet: true, live: true }));
+    onChat(await call<Chat>("chat.get", { tab, quiet: true, live: true, beside }));
   } catch {
-    if (watched === tab) watched = "";
+    now.tab = "";
   }
 }
 
-/** The conversation has to be asked for again after a new connection to the host. */
-export const forgetWatched = () => (watched = "");
+/** The conversations have to be asked for again after a new connection to the host. */
+export function forgetWatched() {
+  for (const f of Object.values(chats.followed)) f.tab = "";
+}
 
 export function onChat(chat: Chat) {
-  if (chat.tab !== watched) return;
-  chats.open = chat;
+  for (const f of followersOf(chat.tab)) f.chat = chat;
   changedSoon();
 }
 
 export function onLive({ tab, texts }: { tab: string; texts: string[] }) {
-  if (tab !== watched) return;
-  chats.live = texts;
+  for (const f of followersOf(tab)) f.live = texts;
   changedSoon();
 }
 
@@ -259,7 +300,7 @@ export async function sendDraft(c: Companion) {
   setDraft(c.id, "");
   if (topic) dropTopic(c.id);
   try {
-    if (!c.tab) return await begin({ folder: c.project ?? undefined, text });
+    if (!c.tab) return await begin({ account: freeAccount(), ...chats.starts[c.id], ...(c.main ? { main: true } : { folder: c.project ?? undefined }), text });
     await call("chat.send", { tab: c.tab, text });
     chats.sent[c.tab] = [...(chats.sent[c.tab] ?? []), { text, at: Date.now() }].slice(-5);
     setTimeout(() => forgetSent(c.tab!, text), SHOWN_AS_SENT);

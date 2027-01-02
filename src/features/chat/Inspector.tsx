@@ -248,7 +248,7 @@ export function Inspector() {
   if (!item) return null;
   const number = pullNumber(item);
   return (
-    <Drawer title={`${shortName(item.repository)} ${number ? `#${number}` : "task report"}`} onClose={() => inspect("")}>
+    <Drawer title={number ? `${shortName(item.repository)} #${number}` : item.repository ? `${shortName(item.repository)} task report` : "Task report"} onClose={() => inspect("")}>
       <Body key={item.key} item={item} />
     </Drawer>
   );

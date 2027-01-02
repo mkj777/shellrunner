@@ -1,5 +1,5 @@
 import { isMac } from "../infra/platform";
-import { chats, quickStart, showProject, showSection } from "./chat";
+import { chats, needsMain, quickStart, showProject, showSection } from "./chat";
 import { activate, activeWs, closeTab, cycleTab, cycleWorkspace, focusedTab, inChats, newTabHere, newWorkspace, numberedWorkspaces, openSettings, pickFolder, split, startRename } from "./commands";
 
 const MOD = isMac ? "⌘" : "Ctrl";
@@ -46,6 +46,7 @@ function pageShortcut(e: KeyboardEvent, k: string): (() => void) | null {
 }
 
 function chatShortcut(e: KeyboardEvent, k: string): (() => void) | null {
+  if (needsMain()) return null;
   const page = pageShortcut(e, k);
   if (page) return page;
   if (k === "tab" && e.ctrlKey && !e.metaKey) return () => showProject({ d: e.shiftKey ? -1 : 1 });

@@ -20,6 +20,11 @@ test("tool calls fold between the texts of an agent and a new day is marked", ()
   assert.deepEqual(turns[2].parts.map((p) => (p.kind === "trace" ? p.steps.length : p.kind)), [3, "diff", "text"]);
 });
 
+test("a task that was handed out stands where it was handed out", () => {
+  const [turn] = turnsOf([said("agent", "On it."), tool("other", "", { hands: "Menu" }), said("agent", "Handed out.")]);
+  assert.deepEqual(turn.parts.map((p) => p.title ?? p.kind), ["text", "trace", "Menu", "text"]);
+});
+
 test("one line says what the folded calls did and counts a file once", () => {
   assert.equal(traceLine([tool("read", "a"), tool("read", "a"), tool("read", "b"), tool("run", "x")]), "Read 2 files, ran 1 command");
   assert.equal(stepLine(tool("read", "C:\\code\\app\\src\\a.ts"), "C:/code/app"), "read src/a.ts");

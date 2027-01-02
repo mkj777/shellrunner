@@ -1,10 +1,12 @@
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { open as pickPath } from "@tauri-apps/plugin-dialog";
 import { Copy, FolderOpen } from "lucide";
-import { backToChats } from "../../app/chat";
+import { useState } from "react";
+import { backToChats, mainCompanion } from "../../app/chat";
 import { setPreferences } from "../../app/commands";
 import { showError, useApp } from "../../app/store";
 import { checkNow, installNow } from "../../app/updates";
+import { SHAPES } from "../../domain/chat";
 import { threadChoices } from "../../domain/cpu";
 import { missingPowerShell, type SettingsStatus } from "../../domain/settings";
 import { call } from "../../infra/host";
@@ -15,6 +17,8 @@ import { Select } from "../../ui/Select";
 import { Switch } from "../../ui/Switch";
 import { TextField } from "../../ui/TextField";
 import { Toggle } from "../../ui/Toggle";
+import { Figure } from "../chat/Figure";
+import { IdentityDialog } from "../chat/IdentityDialog";
 import { BackgroundRows } from "./BackgroundRows";
 import { IssueQueue } from "./IssueQueue";
 
@@ -42,6 +46,27 @@ function CpuLimit({ limit, all }: { limit: number | null; all: number }) {
         options={[{ value: 0, text: "Off" }, ...options]}
         onChange={(threads) => set(threads ? { cpuLimit: true, cpuThreads: threads } : { cpuLimit: false })}
       />
+    </SettingRow>
+  );
+}
+
+/** The only place where the main companion is renamed or restyled. */
+function MainCompanion() {
+  const [open, setOpen] = useState(false);
+  const who = mainCompanion();
+  if (!who) return null;
+  return (
+    <SettingRow
+      title={
+        <span className="flex items-center gap-2.5">
+          <Figure shape={who.shape} color={who.color} size={28} alive />
+          Main companion
+        </span>
+      }
+      value={`${who.name} (${SHAPES.find((s) => s.id === who.shape)?.name})`}
+    >
+      <Button onClick={() => setOpen(true)}>Customize</Button>
+      {open && <IdentityDialog id={who.id} onClose={() => setOpen(false)} />}
     </SettingRow>
   );
 }
@@ -82,6 +107,7 @@ export function GeneralSettings({ status }: { status: SettingsStatus }) {
         <SettingRow title="View mode" info="Chat shows your sessions as conversations, Terminal shows them as they are. Both show the same sessions, and switching stops none of them.">
           <Toggle label="View mode" value={chatView ? "chat" : "terminal"} options={VIEWS} onChange={setView} />
         </SettingRow>
+        <MainCompanion />
         <SettingRow title="Terminal font size">
           <Select label="Font size" value={preferences.fontSize} options={FONT_SIZES} onChange={(fontSize) => setPreferences({ fontSize })} />
         </SettingRow>

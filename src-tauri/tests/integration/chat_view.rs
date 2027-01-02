@@ -37,7 +37,7 @@ async fn the_main_companion_hands_work_out_and_its_session_can_end() {
     assert_eq!(again["tab"], tab.as_str(), "it has only one session");
     idle(&mut c, &tab).await;
     let who = context_with(&h, &["Your name is Kora", "start_task"]).await;
-    assert!(!who.contains("rename_self"), "{who}");
+    assert!(who.contains("Your name is Kora") && !who.contains("rename_self"));
 
     let task = json!({"title": "Compare the offers", "task": "Say which is best."});
     let said = h.tool(&tab, "start_task", task);
@@ -47,6 +47,8 @@ async fn the_main_companion_hands_work_out_and_its_session_can_end() {
     assert!(t["main"] == true && t["repository"] == "" && t["branch"].is_null());
     let folder = std::path::PathBuf::from(t["folder"].as_str().unwrap());
     assert!(folder.is_dir() && folder.parent().unwrap().ends_with("chats"));
+    let started = |c: &Value| c.to_string().contains("New task from Kora.");
+    assert!(eventually(|| h.claude_calls().iter().any(started)).await);
 
     let closed = json!({"tab": tab, "force": true});
     c.request("tab.close", closed).await.unwrap();
@@ -56,8 +58,6 @@ async fn the_main_companion_hands_work_out_and_its_session_can_end() {
     .await;
     assert_eq!(companion(&s, "main")["name"], "Kora");
 }
-
-const TOLD: Duration = Duration::from_secs(15);
 
 /// Writes into a chat and tells whether the client gets to hear of its conversation in time.
 async fn said_in(c: &mut Client, tab: &str, time: Duration) -> bool {
@@ -84,14 +84,14 @@ async fn a_client_follows_one_conversation_beside_another() {
         c.request("chat.get", read).await.unwrap();
     }
     for tab in [&tabs[0], &tabs[1]] {
-        assert!(said_in(&mut c, tab, TOLD).await, "{tab} was not sent");
+        assert!(said_in(&mut c, tab, PATIENCE).await, "{tab} was not sent");
     }
     c.request("chat.leave", json!({"beside": true}))
         .await
         .unwrap();
     let left = said_in(&mut c, &tabs[1], Duration::from_secs(2));
     assert!(!left.await, "it was followed on");
-    assert!(said_in(&mut c, &tabs[0], TOLD).await);
+    assert!(said_in(&mut c, &tabs[0], PATIENCE).await);
     let s = state(&mut c).await;
     let list = s["companions"].as_array().unwrap();
     let projects: Vec<bool> = list.iter().map(|c| c["project"].is_string()).collect();

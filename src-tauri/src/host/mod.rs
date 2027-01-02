@@ -939,7 +939,15 @@ impl Core {
             .any(|c| c.focus.as_deref() == Some(tab))
     }
 
+    /// What the user calls the session in `tab`: its workspace, or its companion in the chat view.
     fn workspace_name_of(&self, tab: &str) -> Option<String> {
+        if let Some(c) = self
+            .companions
+            .of_tab(tab)
+            .filter(|_| self.settings.chat_view)
+        {
+            return Some(c.name.clone());
+        }
         let (ws, _) = self.layout.place_of(tab)?;
         let w = self.layout.workspace(&ws)?;
         Some(self.layout.workspace_name(w, &self.home))

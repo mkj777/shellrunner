@@ -483,6 +483,7 @@ impl Core {
         let pane = self
             .caller(client, claimed)
             .ok_or("shellrunner could not tell who asks, so nothing was done.")?;
+        let main = self.companions.of_tab(&pane).is_some_and(|c| c.main);
         let name = self
             .workspace_name_of(&pane)
             .unwrap_or_else(|| pane.clone());
@@ -496,7 +497,6 @@ impl Core {
         } else {
             format!("session {name}")
         };
-        let main = self.companions.of_tab(&pane).is_some_and(|c| c.main);
         Ok(Asker {
             from: pane,
             by,

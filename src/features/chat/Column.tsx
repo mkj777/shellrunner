@@ -1,5 +1,5 @@
 import { CircleDot, GitPullRequest, ListTodo, MessageSquare, Plus } from "lucide";
-import { chats, companions, dock, quickStart, showChat, shownChat, showSection, type Section } from "../../app/chat";
+import { chatIn, chats, companions, dock, quickStart, showChat, shownChat, showSection, type Section } from "../../app/chat";
 import { useApp } from "../../app/store";
 import { inspect, work } from "../../app/work";
 import { folderName, projectsOf, sameFolder, type Companion, type Project } from "../../domain/chat";
@@ -105,7 +105,7 @@ export function Column() {
   const others = project?.chats.filter((c) => c !== owner) ?? [];
   const loose = companions().filter((c) => !c.project && !c.main).sort((a, b) => b.used - a.used);
   const list = [...others, ...loose];
-  const branch = chats.open && chats.open.tab === owner?.tab ? chats.open.branch : null;
+  const branch = chatIn(owner?.tab)?.branch;
   return (
     <aside className="sidebar" aria-label="Project">
       <div className="side-scroll">
