@@ -67,11 +67,11 @@ svg{flex:none;display:block}
   background:var(--canvas);border:1px solid var(--line-strong);overflow:hidden
 }
 .titlebar{
-  height:34px;flex:none;display:flex;align-items:center;justify-content:space-between;
-  background:var(--chrome);border-bottom:1px solid var(--line);user-select:none
+  height:28px;flex:none;display:flex;align-items:center;justify-content:space-between;
+  background:var(--rail);border-bottom:1px solid rgba(255,255,255,.045);user-select:none
 }
 .title-mark{
-  width:58px;height:100%;display:flex;align-items:center;justify-content:center;flex:none;color:var(--ink)
+  width:58px;height:100%;display:flex;align-items:center;justify-content:center;flex:none;color:var(--ink-2)
 }
 
 .view-toggle{display:inline-flex;align-items:center;gap:2px;background:var(--field);border:1px solid var(--line-strong);border-radius:var(--radius-sm);padding:2px}
@@ -85,7 +85,7 @@ svg{flex:none;display:block}
   background:rgba(255,255,255,.06);color:var(--ink-2);border:1px solid var(--line)
 }
 .win-btns{display:flex;align-self:stretch}
-.win-btn{width:42px;height:100%;border-radius:0;color:var(--ink-3);padding:0}
+.win-btn{width:38px;height:100%;border-radius:0;color:var(--ink-4);padding:0}
 .win-btn:hover{background:var(--hover);color:var(--ink)}
 .win-btn.close:hover{background:var(--close);color:#fff}
 
@@ -261,6 +261,47 @@ svg{flex:none;display:block}
   border-top:1px solid var(--line);font-family:var(--font-mono);font-size:10px;color:var(--ink-4)
 }
 
+/* Computer Load Strip (CPU, GPU, Memory, Disk with spike alerts + hover/click flyout) */
+.load-wrap{position:relative;border-top:1px solid var(--line);padding:6px 8px 8px}
+.load-trigger{
+  width:100%;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;
+  padding:4px 6px;border-radius:7px;text-align:left;transition:background .12s ease
+}
+.load-trigger:hover,.load-wrap.pinned .load-trigger{background:var(--hover)}
+.load-cell{display:flex;flex-direction:column;gap:2.5px;min-width:0}
+.load-lbl{font-family:var(--font-mono);font-size:8.5px;letter-spacing:.06em;color:var(--ink-4);line-height:1}
+.load-val{font-family:var(--font-mono);font-size:10.5px;font-weight:500;color:var(--ink-2);line-height:1.15;font-variant-numeric:tabular-nums;white-space:nowrap}
+.load-val.warn{color:var(--warn);font-weight:600}
+.load-val.danger{color:var(--danger);font-weight:700}
+.load-bar{height:2px;border-radius:2px;background:rgba(255,255,255,.07);overflow:hidden}
+.load-bar>i{display:block;height:100%;border-radius:2px;background:rgba(255,255,255,.26)}
+.load-bar.warn>i{background:var(--warn)}
+.load-bar.danger>i{background:var(--danger)}
+
+.load-flyout{
+  position:absolute;left:calc(100% + 10px);bottom:8px;z-index:48;width:326px;
+  background:rgba(24,26,30,.98);backdrop-filter:blur(14px);
+  border:1px solid var(--line-strong);border-radius:12px;box-shadow:var(--shadow-pop);
+  padding:13px 15px 12px;
+  opacity:0;visibility:hidden;transform:translateX(-6px);pointer-events:none;
+  transition:opacity .14s ease,transform .14s ease,visibility .14s ease
+}
+.load-flyout::before{content:"";position:absolute;left:-14px;top:0;bottom:0;width:14px}
+.load-wrap:hover .load-flyout,.load-wrap.pinned .load-flyout{
+  opacity:1;visibility:visible;transform:translateX(0);pointer-events:auto
+}
+.ld-row{display:grid;grid-template-columns:54px 1fr 78px;align-items:center;gap:10px;margin-top:8px}
+.ld-row:first-child{margin-top:0}
+.ld-name{font-size:12px;color:var(--ink-2)}
+.ld-num{font-family:var(--font-mono);font-size:11px;text-align:right;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ld-num.warn{color:var(--warn);font-weight:600}
+.ld-num.danger{color:var(--danger);font-weight:700}
+.ld-procs{margin-top:11px;padding-top:9px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:5px}
+.ld-proc-row{display:grid;grid-template-columns:1fr 38px 54px;align-items:baseline;gap:8px;font-size:11.5px;color:var(--ink-3)}
+.ld-proc-row.head{font-family:var(--font-mono);font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-4);margin-bottom:1px}
+.ld-proc-row.total{color:var(--ink-2);font-weight:500}
+.ld-proc-row .r{text-align:right;font-family:var(--font-mono);font-size:11px;font-variant-numeric:tabular-nums}
+
 /* Avatar Ring */
 .avatar-wrap{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none}
 .avatar-ring{
@@ -408,17 +449,30 @@ svg{flex:none;display:block}
 }
 
 .diff-card{
-  margin:11px 0;border-radius:9px;background:var(--field);border:1px solid var(--line-strong);overflow:hidden;
+  margin:12px 0;border-radius:9px;background:rgba(13,14,16,.72);border:1px solid rgba(255,255,255,.075);overflow:hidden;
   font-family:var(--font-mono);font-size:11.5px;line-height:1.6
 }
 .diff-head{
   display:flex;align-items:center;justify-content:space-between;padding:6px 12px;
-  background:rgba(255,255,255,.025);border-bottom:1px solid var(--line);color:var(--ink-3);font-size:11px
+  background:rgba(255,255,255,.02);border-bottom:1px solid rgba(255,255,255,.055);color:var(--ink-3);font-size:11px
 }
 .diff-line{padding:1px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .diff-ctx{color:var(--ink-3)}
 .diff-del{background:rgba(244,102,92,.11);color:#ffaaa3}
 .diff-add{background:rgba(62,207,142,.11);color:#8be4b7}
+
+/* Open, airy inline decision row (avoids heavy stacked cards inside chats) */
+.inline-prompt{
+  margin-top:16px;padding-top:14px;border-top:1px solid var(--line);
+  display:flex;flex-direction:column;gap:9px
+}
+.inline-prompt-head{font-size:13px;color:var(--ink-2)}
+.inline-prompt-head b{color:var(--ink);font-weight:600}
+.inline-prompt-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.inline-resolved{
+  margin-top:14px;padding-top:12px;border-top:1px solid var(--line);
+  display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-3)
+}
 
 .action-card{
   margin:11px 0;padding:11px 14px;border-radius:10px;
@@ -533,11 +587,11 @@ svg{flex:none;display:block}
 }
 .stage.has-chat-voice .canvas-page{padding-bottom:152px}
 
-/* Living Primary Companion Dock (Kora breaks out above the curved translucent capsule!) */
+/* Living Primary Companion Dock (Kora pinned on RIGHT edge so Kora NEVER shifts sideways!) */
 .kora-dock{
-  position:relative;display:flex;align-items:center;gap:12px;
-  padding:7px 9px 7px 66px;border-radius:999px;
-  background:linear-gradient(135deg,rgba(40,34,22,.92),rgba(22,24,29,.94) 58%);
+  position:relative;display:flex;align-items:center;gap:11px;
+  padding:7px 68px 7px 14px;border-radius:999px;
+  background:linear-gradient(225deg,rgba(44,37,23,.94),rgba(21,23,28,.95) 58%);
   backdrop-filter:blur(16px);
   border:1px solid rgba(232,194,106,.34);
   box-shadow:0 18px 46px rgba(0,0,0,.6),0 0 28px rgba(232,194,106,.1),inset 0 1px 0 rgba(255,232,175,.16);
@@ -549,11 +603,11 @@ svg{flex:none;display:block}
 }
 .kora-dock.live{
   border-color:rgba(198,242,78,.5);
-  background:linear-gradient(135deg,rgba(32,40,22,.95),rgba(20,24,22,.96) 58%);
+  background:linear-gradient(225deg,rgba(32,42,22,.96),rgba(20,24,22,.96) 58%);
   box-shadow:0 18px 48px rgba(0,0,0,.64),0 0 34px rgba(198,242,78,.16),inset 0 1px 0 rgba(212,247,115,.18)
 }
 .kora-hero-btn{
-  position:absolute;left:5px;bottom:4px;width:58px;height:62px;padding:0;border-radius:50%;
+  position:absolute;right:4px;bottom:4px;width:58px;height:62px;padding:0;border-radius:50%;
   background:transparent;display:flex;align-items:flex-end;justify-content:center;
   transition:transform .2s cubic-bezier(.2,.9,.3,1.2)
 }
@@ -572,16 +626,38 @@ svg{flex:none;display:block}
   animation:koraFloat 3.8s ease-in-out infinite
 }
 .kora-dock.live .kora-hero-fig{animation:koraFloatLive 1.9s ease-in-out infinite}
-.kora-eyes{transform-origin:18px 19.6px;animation:koraBlink 5.4s ease-in-out infinite}
+
+/* Subtle Living Idle Animations for ALL Companion Figures */
+.comp-svg{overflow:visible}
+.comp-body{transform-origin:18px 28px}
+.comp-dome .comp-body{animation:idleFloat 4.2s ease-in-out infinite}
+.comp-cuboid .comp-body{animation:idleNod 5.8s ease-in-out .6s infinite}
+.comp-clover .comp-body{animation:idleBreath 4.8s ease-in-out 1.1s infinite}
+.comp-capsule .comp-body{animation:idleBob 4.4s ease-in-out .3s infinite}
+.comp-droplet .comp-body{animation:idleSway 5.4s ease-in-out 1.5s infinite}
+.comp-ears .comp-body{animation:idleCushion 5.0s ease-in-out .9s infinite}
+.comp-eyes{transform-origin:18px 19.2px;animation:idleBlink 5.8s ease-in-out infinite}
+.comp-cuboid .comp-eyes{animation-duration:6.6s;animation-delay:1.4s}
+.comp-clover .comp-eyes{animation-duration:5.3s;animation-delay:2.6s}
+.comp-capsule .comp-eyes{animation-duration:7.1s;animation-delay:.8s}
+.comp-droplet .comp-eyes{animation-duration:6.2s;animation-delay:3.1s}
+.comp-ears .comp-eyes{animation-duration:6.8s;animation-delay:2.1s}
 .kora-beacon{transform-origin:18px 4.4px;animation:koraBeacon 2.8s ease-in-out infinite}
+@keyframes idleFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-1.4px)}}
+@keyframes idleNod{0%,100%{transform:rotate(0deg) translateY(0)}35%{transform:rotate(-1.8deg) translateY(-.7px)}70%{transform:rotate(1.6deg) translateY(-.4px)}}
+@keyframes idleBreath{0%,100%{transform:scale(1,1)}50%{transform:scale(1.035,.975) translateY(.4px)}}
+@keyframes idleBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-1.6px)}}
+@keyframes idleSway{0%,100%{transform:rotate(0deg)}35%{transform:rotate(-2.2deg)}70%{transform:rotate(2deg)}}
+@keyframes idleCushion{0%,100%{transform:scale(1,1)}50%{transform:scale(1.03,.97) translateY(-.5px)}}
+@keyframes idleBlink{0%,92%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
 @keyframes koraFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-2.8px)}}
 @keyframes koraFloatLive{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-3.5px) scale(1.03)}}
 @keyframes koraGlow{0%,100%{opacity:.72;transform:scale(.95)}50%{opacity:1;transform:scale(1.06)}}
 @keyframes koraGlowLive{0%,100%{opacity:.82;transform:scale(.96)}50%{opacity:1;transform:scale(1.12)}}
-@keyframes koraBlink{0%,92%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
-@keyframes koraBeacon{0%,100%{opacity:.6}50%{opacity:1}}
+@keyframes koraBeacon{0%,100%{opacity:.55}50%{opacity:1}}
+@media(prefers-reduced-motion:reduce){.comp-body,.comp-eyes,.kora-hero-fig,.kora-hero-glow,.kora-beacon{animation:none!important}}
 
-.kora-copy{display:flex;flex-direction:column;gap:1px;padding-right:4px}
+.kora-copy{display:flex;flex-direction:column;align-items:flex-end;gap:1px;padding-left:2px;text-align:right}
 .kora-name{font-size:13.5px;font-weight:600;color:var(--ink);letter-spacing:-.01em;line-height:1.2}
 .kora-status{font-size:11px;color:var(--ink-3);white-space:nowrap;line-height:1.2}
 .kora-status.attn{color:#e8d38a}
@@ -845,6 +921,19 @@ const PERM_MODES = {
   ]
 }
 
+const COMPUTER_LOAD = {
+  cpu: { pct: 24, label: '24%', level: 'ok' },
+  gpu: { pct: 14, label: '14%', level: 'ok' },
+  mem: { pct: 78, label: '78%', detail: '49.9 / 64 GB', level: 'warn' },
+  disk: { pct: 72, free: '142G', detail: '142 GB free', drive: 'Drive C:', level: 'ok' },
+  terminals: { cpu: '16%', mem: '14.2 GB' },
+  workspaces: [
+    { name: 'kestrel', cpu: '9%', mem: '8.4 GB' },
+    { name: 'verve-web', cpu: '5%', mem: '4.1 GB' },
+    { name: 'signal-api', cpu: '2%', mem: '1.7 GB' }
+  ]
+}
+
 const ACCOUNTS = [
   { id:'c2', provider:'claude', name:'Claude 2', role:'Work', models:['Opus 5.6','Sonnet 5.6'], used5h:38, used7d:44, reset5h:'2h 14m', reset7d:'Thu 14:00', age:'1m ago', next:true, voice:'/voice call' },
   { id:'c3', provider:'claude', name:'Claude 3', role:'Work', models:['Opus 5.6','Sonnet 5.6'], used5h:14, used7d:22, reset5h:'4h 02m', reset7d:'Sat 09:00', age:'1m ago', next:false, voice:'/voice call' },
@@ -1091,6 +1180,7 @@ let state = {
   launchQuery: '',
   drawer: null,           // null | { kind:'task', taskId } | 'activity'
   limitsPinned: false,
+  loadPinned: false,
   awake: true,
   maximized: false,
   empty: false,
@@ -1192,8 +1282,9 @@ function providerMark(provider, size=12){
 function companion(cOrShape, size=26, opts={}){
   const shape = typeof cOrShape === 'string' ? cOrShape : (cOrShape?.shape || 'dome')
   const color = typeof cOrShape === 'string' ? (opts.color || '#e8c26a') : (cOrShape?.color || '#e8c26a')
-
+  const animate = opts.animate !== false && size >= 18
   const alive = Boolean(opts.alive)
+  const eyeCls = animate ? 'comp-eyes' : ''
   const forms = {
     dome: `
       ${alive ? `<circle class="kora-beacon" cx="18" cy="4.4" r="4.8" fill="${color}" opacity=".32"/>` : ''}
@@ -1201,7 +1292,7 @@ function companion(cOrShape, size=26, opts={}){
       <path d="M18 8.2C10.5 8.2 6 13.4 6 20.6c0 4.8 1.9 9.2 5.4 10.6 2.1.8 4.4 1.1 6.6 1.1s4.5-.3 6.6-1.1C28.1 29.8 30 25.4 30 20.6 30 13.4 25.5 8.2 18 8.2Z" fill="${color}"/>
       <path d="M18 9.2c-5.8 0-9.6 3.7-10.7 9.1 2.7-4.3 6.6-6.3 10.7-6.3s8 2 10.7 6.3C27.6 12.9 23.8 9.2 18 9.2Z" fill="#fff" opacity=".32"/>
       <path d="M7.2 24.4c1.2 3.4 3 5.7 5.5 6.5 1.8.6 3.5.8 5.3.8s3.5-.2 5.3-.8c2.5-.8 4.3-3.1 5.5-6.5-2.6 2.5-6.3 3.9-10.8 3.9s-8.2-1.4-10.8-3.9Z" fill="#0d0e10" opacity=".2"/>
-      <g class="${alive ? 'kora-eyes' : ''}">
+      <g class="${eyeCls}">
         <rect x="12.4" y="17" width="3.3" height="5.2" rx="1.65" fill="#101113"/>
         <rect x="20.3" y="17" width="3.3" height="5.2" rx="1.65" fill="#101113"/>
         <circle cx="13.5" cy="18.6" r=".85" fill="#fff" opacity=".88"/>
@@ -1214,19 +1305,23 @@ function companion(cOrShape, size=26, opts={}){
       <rect x="5.5" y="7.5" width="25" height="23.5" rx="7.5" fill="${color}"/>
       <path d="M13 8.5h10c3.6 0 6.2 2.4 6.5 6.1-2.6-2.4-6.4-3.7-11.5-3.7S9.1 12.2 6.5 14.6C6.8 10.9 9.4 8.5 13 8.5Z" fill="#fff" opacity=".28"/>
       <path d="M6.3 23.6c.7 4 3.3 6.5 7 6.5h9.4c3.7 0 6.3-2.5 7-6.5-2.7 2.5-6.6 3.7-11.7 3.7s-9-1.2-11.7-3.7Z" fill="#0d0e10" opacity=".18"/>
-      <rect x="11.6" y="16" width="3.6" height="5" rx="1.4" fill="#101113"/>
-      <rect x="20.8" y="16" width="3.6" height="5" rx="1.4" fill="#101113"/>
-      <circle cx="12.7" cy="17.5" r=".8" fill="#fff" opacity=".84"/>
-      <circle cx="21.9" cy="17.5" r=".8" fill="#fff" opacity=".84"/>
+      <g class="${eyeCls}">
+        <rect x="11.6" y="16" width="3.6" height="5" rx="1.4" fill="#101113"/>
+        <rect x="20.8" y="16" width="3.6" height="5" rx="1.4" fill="#101113"/>
+        <circle cx="12.7" cy="17.5" r=".8" fill="#fff" opacity=".84"/>
+        <circle cx="21.9" cy="17.5" r=".8" fill="#fff" opacity=".84"/>
+      </g>
     `,
     clover: `
       <path d="M18 4.8c3.6 0 6.1 2.2 6.8 5.2 3.3.3 6.4 3 6.4 7.1 0 3.2-1.9 5.5-4.1 6.7-.1 4.4-3.7 7.6-9.1 7.6s-9-3.2-9.1-7.6C6.7 22.6 4.8 20.3 4.8 17.1c0-4.1 3.1-6.8 6.4-7.1.7-3 3.2-5.2 6.8-5.2Z" fill="${color}"/>
       <path d="M18 5.9c-2.8 0-4.8 1.6-5.6 4.2 1.8-.9 3.7-1.4 5.6-1.4s3.8.5 5.6 1.4c-.8-2.6-2.8-4.2-5.6-4.2Z" fill="#fff" opacity=".28"/>
       <path d="M9.7 23.6c.5 4.2 3.6 6.8 8.3 6.8s7.8-2.6 8.3-6.8c-2.3 2.1-5.1 3.2-8.3 3.2s-6-1.1-8.3-3.2Z" fill="#0d0e10" opacity=".17"/>
-      <circle cx="13.8" cy="18.2" r="2.1" fill="#101113"/>
-      <circle cx="22.2" cy="18.2" r="2.1" fill="#101113"/>
-      <circle cx="13.1" cy="17.4" r=".75" fill="#fff" opacity=".85"/>
-      <circle cx="21.5" cy="17.4" r=".75" fill="#fff" opacity=".85"/>
+      <g class="${eyeCls}">
+        <circle cx="13.8" cy="18.2" r="2.1" fill="#101113"/>
+        <circle cx="22.2" cy="18.2" r="2.1" fill="#101113"/>
+        <circle cx="13.1" cy="17.4" r=".75" fill="#fff" opacity=".85"/>
+        <circle cx="21.5" cy="17.4" r=".75" fill="#fff" opacity=".85"/>
+      </g>
     `,
     capsule: `
       <rect x="17" y="4.2" width="2" height="5.4" rx="1" fill="${color}"/>
@@ -1234,32 +1329,39 @@ function companion(cOrShape, size=26, opts={}){
       <rect x="8.2" y="8.4" width="19.6" height="23.4" rx="9.8" fill="${color}"/>
       <path d="M18 9.3c-4.7 0-8.1 3.1-8.8 7.5 2.4-3.1 5.3-4.6 8.8-4.6s6.4 1.5 8.8 4.6c-.7-4.4-4.1-7.5-8.8-7.5Z" fill="#fff" opacity=".28"/>
       <path d="M9.1 23.5c1.1 4.5 4.5 7.4 8.9 7.4s7.8-2.9 8.9-7.4c-2.3 2.4-5.3 3.7-8.9 3.7s-6.6-1.3-8.9-3.7Z" fill="#0d0e10" opacity=".18"/>
-      <rect x="12.2" y="16.8" width="4.2" height="3.2" rx="1.6" fill="#101113"/>
-      <rect x="19.6" y="16.8" width="4.2" height="3.2" rx="1.6" fill="#101113"/>
-      <circle cx="13.4" cy="17.9" r=".7" fill="#fff" opacity=".85"/>
-      <circle cx="20.8" cy="17.9" r=".7" fill="#fff" opacity=".85"/>
+      <g class="${eyeCls}">
+        <rect x="12.2" y="16.8" width="4.2" height="3.2" rx="1.6" fill="#101113"/>
+        <rect x="19.6" y="16.8" width="4.2" height="3.2" rx="1.6" fill="#101113"/>
+        <circle cx="13.4" cy="17.9" r=".7" fill="#fff" opacity=".85"/>
+        <circle cx="20.8" cy="17.9" r=".7" fill="#fff" opacity=".85"/>
+      </g>
     `,
     droplet: `
       <path d="M18 4.4C24.4 9.6 29.8 15 29.8 21.4c0 6.2-5 10.4-11.8 10.4S6.2 27.6 6.2 21.4C6.2 15 11.6 9.6 18 4.4Z" fill="${color}"/>
       <path d="M18 5.8c-4.5 3.8-8.7 8-10.3 12.8 2.8-3.7 6.3-5.8 10.3-5.8s7.5 2.1 10.3 5.8C26.7 13.8 22.5 9.6 18 5.8Z" fill="#fff" opacity=".26"/>
       <path d="M7.3 23.8c1.5 4.4 5.5 7.1 10.7 7.1s9.2-2.7 10.7-7.1c-2.7 2.4-6.3 3.7-10.7 3.7s-8-1.3-10.7-3.7Z" fill="#0d0e10" opacity=".18"/>
-      <rect x="12.8" y="18.2" width="3" height="4.8" rx="1.5" fill="#101113"/>
-      <rect x="20.2" y="18.2" width="3" height="4.8" rx="1.5" fill="#101113"/>
-      <circle cx="13.8" cy="19.6" r=".75" fill="#fff" opacity=".84"/>
-      <circle cx="21.2" cy="19.6" r=".75" fill="#fff" opacity=".84"/>
+      <g class="${eyeCls}">
+        <rect x="12.8" y="18.2" width="3" height="4.8" rx="1.5" fill="#101113"/>
+        <rect x="20.2" y="18.2" width="3" height="4.8" rx="1.5" fill="#101113"/>
+        <circle cx="13.8" cy="19.6" r=".75" fill="#fff" opacity=".84"/>
+        <circle cx="21.2" cy="19.6" r=".75" fill="#fff" opacity=".84"/>
+      </g>
     `,
     ears: `
       <path d="M7.6 14.5 9.8 6.4c.4-1.3 1.9-1.6 2.9-.7l4.2 3.8h2.2l4.2-3.8c1-.9 2.5-.6 2.9.7l2.2 8.1c1.3 2 2 4.3 2 6.8 0 6.1-4.8 10.3-12.4 10.3S5.6 27.4 5.6 21.3c0-2.5.7-4.8 2-6.8Z" fill="${color}"/>
       <path d="M10.4 7.8 9.2 13.2c2.5-1.9 5.5-2.8 8.8-2.8s6.3.9 8.8 2.8l-1.2-5.4-3.7 3.3c-.7.6-1.6.9-2.5.9h-2.8c-.9 0-1.8-.3-2.5-.9l-3.7-3.3Z" fill="#fff" opacity=".24"/>
       <path d="M6.8 23.8c1.5 4.3 5.4 6.9 11.2 6.9s9.7-2.6 11.2-6.9c-2.7 2.4-6.4 3.7-11.2 3.7s-8.5-1.3-11.2-3.7Z" fill="#0d0e10" opacity=".18"/>
-      <ellipse cx="13.6" cy="19.8" rx="1.8" ry="2.5" fill="#101113"/>
-      <ellipse cx="22.4" cy="19.8" rx="1.8" ry="2.5" fill="#101113"/>
-      <circle cx="13" cy="18.9" r=".7" fill="#fff" opacity=".84"/>
-      <circle cx="21.8" cy="18.9" r=".7" fill="#fff" opacity=".84"/>
+      <g class="${eyeCls}">
+        <ellipse cx="13.6" cy="19.8" rx="1.8" ry="2.5" fill="#101113"/>
+        <ellipse cx="22.4" cy="19.8" rx="1.8" ry="2.5" fill="#101113"/>
+        <circle cx="13" cy="18.9" r=".7" fill="#fff" opacity=".84"/>
+        <circle cx="21.8" cy="18.9" r=".7" fill="#fff" opacity=".84"/>
+      </g>
     `
   }
 
-  const svg = `<svg width="${size}" height="${size}" viewBox="0 0 36 36" fill="none" aria-hidden="true">${forms[shape] || forms.dome}</svg>`
+  const body = animate ? `<g class="comp-body">${forms[shape] || forms.dome}</g>` : (forms[shape] || forms.dome)
+  const svg = `<svg class="comp-svg ${animate ? 'comp-' + shape : ''}" width="${size}" height="${size}" viewBox="0 0 36 36" fill="none" aria-hidden="true">${body}</svg>`
   if(!opts.ring) return svg
   return `<span class="avatar-wrap" style="width:${size}px;height:${size}px"><span class="avatar-ring"></span>${svg}</span>`
 }
@@ -1478,6 +1580,76 @@ function renderLimitsBand(){
   </div>`
 }
 
+function renderLoadStrip(){
+  const l = COMPUTER_LOAD
+  const barColor = lvl => lvl==='danger' ? 'var(--danger)' : lvl==='warn' ? 'var(--warn)' : 'var(--ok)'
+  return `<div class="load-wrap ${state.loadPinned?'pinned':''}">
+    <div class="load-flyout" role="dialog" aria-label="Computer load">
+      <div class="lf-head">
+        <div>
+          <div class="lf-title">Computer load</div>
+          <div class="lf-sub row" style="gap:6px;margin-top:2px">${systemMark('Windows',10)}<span>PC (this device)</span></div>
+        </div>
+        ${state.loadPinned ? `<button type="button" class="icon-btn" style="width:24px;height:24px" data-action="unpin-load" aria-label="Unpin load">${ico('x',13)}</button>` : ''}
+      </div>
+      <div style="padding-top:10px">
+        <div class="ld-row">
+          <span class="ld-name">CPU</span>
+          <div class="lf-bar"><i style="width:${l.cpu.pct}%;background:${barColor(l.cpu.level)}"></i></div>
+          <span class="ld-num ${l.cpu.level}">${l.cpu.label}</span>
+        </div>
+        <div class="ld-row">
+          <span class="ld-name">GPU</span>
+          <div class="lf-bar"><i style="width:${l.gpu.pct}%;background:${barColor(l.gpu.level)}"></i></div>
+          <span class="ld-num ${l.gpu.level}">${l.gpu.label}</span>
+        </div>
+        <div class="ld-row">
+          <span class="ld-name">Memory</span>
+          <div class="lf-bar"><i style="width:${l.mem.pct}%;background:${barColor(l.mem.level)}"></i></div>
+          <span class="ld-num ${l.mem.level}">${l.mem.detail}</span>
+        </div>
+        <div class="ld-row">
+          <span class="ld-name">${esc(l.disk.drive)}</span>
+          <div class="lf-bar"><i style="width:${l.disk.pct}%;background:${barColor(l.disk.level)}"></i></div>
+          <span class="ld-num ${l.disk.level}">${l.disk.detail}</span>
+        </div>
+      </div>
+      <div class="ld-procs">
+        <div class="ld-proc-row head"><span>Workspaces</span><span class="r">CPU</span><span class="r">Mem</span></div>
+        <div class="ld-proc-row total"><span>All terminals</span><span class="r">${l.terminals.cpu}</span><span class="r">${l.terminals.mem}</span></div>
+        ${l.workspaces.map(w=>`<div class="ld-proc-row"><span class="truncate">${esc(w.name)}</span><span class="r">${w.cpu}</span><span class="r">${w.mem}</span></div>`).join('')}
+      </div>
+      <div class="lf-foot">
+        <span>Updated every 2s</span>
+        <span>${state.loadPinned ? 'Pinned' : 'Click to pin'}</span>
+      </div>
+    </div>
+
+    <button type="button" class="load-trigger" data-action="load" aria-label="Computer load: CPU ${l.cpu.label}, GPU ${l.gpu.label}, Memory ${l.mem.label}, Disk ${l.disk.free} free" aria-expanded="${state.loadPinned}">
+      <span class="load-cell">
+        <span class="load-lbl">CPU</span>
+        <span class="load-val ${l.cpu.level}">${l.cpu.label}</span>
+        <span class="load-bar ${l.cpu.level}"><i style="width:${l.cpu.pct}%"></i></span>
+      </span>
+      <span class="load-cell">
+        <span class="load-lbl">GPU</span>
+        <span class="load-val ${l.gpu.level}">${l.gpu.label}</span>
+        <span class="load-bar ${l.gpu.level}"><i style="width:${l.gpu.pct}%"></i></span>
+      </span>
+      <span class="load-cell">
+        <span class="load-lbl">MEM</span>
+        <span class="load-val ${l.mem.level}">${l.mem.label}</span>
+        <span class="load-bar ${l.mem.level}"><i style="width:${l.mem.pct}%"></i></span>
+      </span>
+      <span class="load-cell">
+        <span class="load-lbl">DISK</span>
+        <span class="load-val ${l.disk.level}">${l.disk.free}</span>
+        <span class="load-bar ${l.disk.level}"><i style="width:${l.disk.pct}%"></i></span>
+      </span>
+    </button>
+  </div>`
+}
+
 /* ---------- LEFT DOCK RAIL + FOCUSED SINGLE-PROJECT COLUMN ---------- */
 function renderDockAndColumn(){
   const proj = getProject(state.projectId)
@@ -1581,6 +1753,7 @@ function renderDockAndColumn(){
       </div>
 
       ${renderLimitsBand()}
+      ${renderLoadStrip()}
     </aside>
   `
 }
@@ -1654,31 +1827,31 @@ function renderCornerStack(){
     ` : ''}
 
     <div class="kora-dock ${kv?'live':''}">
-      <button type="button" class="kora-hero-btn" data-action="${kv?'kora-voice-end':'kora-voice-start'}" title="${kv?'End live voice with Kora':'Talk live with Kora ('+esc(acc.voice)+')'}" aria-label="Talk with Kora">
-        <span class="kora-hero-glow"></span>
-        <span class="kora-hero-fig">${companion(kora, 58, { alive: true })}</span>
-      </button>
       ${kv ? `
-        <div class="wave ${kv.muted?'muted':''}"><i></i><i></i><i></i><i></i><i></i></div>
-        <div class="col" style="max-width:210px">
-          <span style="font-size:13px;font-weight:600">${kv.muted?'Muted':esc(kv.phase)}</span>
-          <span class="muted truncate" style="font-size:11.5px">${esc(kv.lastLine)}</span>
-        </div>
-        <button type="button" class="kora-chat-btn" style="height:28px;padding:0 9px" data-action="open-kora-sheet">${ico('chat',12)}Chat</button>
-        <button type="button" class="icon-btn" style="width:28px;height:28px;border-radius:999px" data-action="kora-voice-mute" aria-label="Mute">${ico(kv.muted?'mic':'micOff',14)}</button>
         <button type="button" class="btn-xs btn-danger" style="height:28px;border-radius:999px;padding:0 10px" data-action="kora-voice-end">End</button>
-      ` : `
-        <div class="kora-copy">
-          <span class="kora-name">Kora</span>
-          <span class="kora-status ${readyReports?'attn':''}">${esc(statusLine)}</span>
+        <button type="button" class="icon-btn" style="width:28px;height:28px;border-radius:999px" data-action="kora-voice-mute" aria-label="Mute">${ico(kv.muted?'mic':'micOff',14)}</button>
+        <button type="button" class="kora-chat-btn" style="height:28px;padding:0 9px" data-action="open-kora-sheet">${ico('chat',12)}Chat</button>
+        <div class="col" style="max-width:205px;align-items:flex-end;text-align:right">
+          <span style="font-size:13px;font-weight:600">${kv.muted?'Muted':esc(kv.phase)}</span>
+          <span class="muted truncate" style="font-size:11.5px;max-width:205px">${esc(kv.lastLine)}</span>
         </div>
-        <button type="button" class="kora-talk-btn" data-action="kora-voice-start">${ico('voice',14)}Talk</button>
+        <div class="wave ${kv.muted?'muted':''}"><i></i><i></i><i></i><i></i><i></i></div>
+      ` : `
         <button type="button" class="kora-chat-btn" data-action="open-kora-sheet" aria-label="Open Kora chat">
           ${ico('chat',13)}
           <span>Chat</span>
           ${kTasks.length ? `<span class="kora-count-dot">${kTasks.length}</span>` : ''}
         </button>
+        <button type="button" class="kora-talk-btn" data-action="kora-voice-start">${ico('voice',14)}Talk</button>
+        <div class="kora-copy">
+          <span class="kora-name">Kora</span>
+          <span class="kora-status ${readyReports?'attn':''}">${esc(statusLine)}</span>
+        </div>
       `}
+      <button type="button" class="kora-hero-btn" data-action="${kv?'kora-voice-end':'kora-voice-start'}" title="${kv?'End live voice with Kora':'Talk live with Kora ('+esc(acc.voice)+')'}" aria-label="Talk with Kora">
+        <span class="kora-hero-glow"></span>
+        <span class="kora-hero-fig">${companion(kora, 58, { alive: true })}</span>
+      </button>
     </div>
   </div>`
 }
@@ -1713,17 +1886,6 @@ function renderKoraThread(){
             <button type="button" class="btn-xs btn-secondary" data-action="inspect:k1">Read report</button>
             <button type="button" class="btn-xs btn-quiet" data-action="delegate-quick">Delegate new task</button>
           </div>
-        </div>`:''}
-        ${k2 && k2.status==='running' ? `<div class="delegate-card" style="background:rgba(255,255,255,.02)">
-          <div class="delegate-top">
-            ${statusBadge(k2)}
-            <span class="row" style="gap:8px">
-              <span class="device-tag ${k2.system!=='Windows'?'remote':''}">${systemMark(k2.system||'Windows',10)}<span>${esc(k2.device||'PC')}</span></span>
-              <span class="mono muted" style="font-size:10.5px">${esc(k2.updated)}</span>
-            </span>
-          </div>
-          <div class="delegate-title" style="font-size:13px">${esc(k2.title)}</div>
-          <div class="muted" style="font-size:12px">${esc(k2.checksText)}</div>
         </div>`:''}
       </div>
     </div>
@@ -1837,11 +1999,12 @@ function renderHistory(c){
       <div class="msg-bot-body">
         <div class="msg-bot-head"><span class="msg-bot-name" style="color:${c.color}">Finn</span><span class="msg-bot-time">08:26</span></div>
         <details class="trace">
-          <summary>${ico('code',12)}Inspected 4 files (3.1s) <span class="chev">${ico('chevR',12)}</span></summary>
+          <summary>${ico('code',12)}Inspected 4 files, typecheck passed (1.4s) <span class="chev">${ico('chevR',12)}</span></summary>
           <div class="trace-body">
             <span>read src/domain/limits.ts</span>
             <span>read src/features/sidebar/AccountLimits.tsx</span>
             <span>read src-tauri/src/host/limits.rs</span>
+            <span>run pnpm typecheck (passed in 1.4s)</span>
           </div>
         </details>
         <p>Keep the last known <code>5h</code> and <code>7d</code> readings until their reset timestamp passes, and surface only the reading age inside the popover. That removes all <code>429</code> and expired-login banners from the sidebar.</p>
@@ -1852,26 +2015,11 @@ function renderHistory(c){
           <div class="diff-line diff-add">+   return null; // keep last value and grow reading age only</div>
           <div class="diff-line diff-ctx">  }</div>
         </div>
-        ${c.permission
-          ? `<div class="action-card resolved">${ico('check',14)}<span>${esc(c.permission)}: <code>pnpm typecheck</code> passed in 1.4s</span></div>`
-          : `<div class="action-card">
-              <div class="row" style="justify-content:space-between;gap:12px;flex-wrap:wrap">
-                <div>
-                  <div class="action-card-title">Run typecheck before drafting tasks?</div>
-                  <div class="action-card-sub">Executes <code>pnpm typecheck</code> in <code>kestrel</code> once.</div>
-                </div>
-                <div class="row">
-                  <button type="button" class="btn-sm btn-secondary" data-action="perm:allow">Allow once</button>
-                  <button type="button" class="btn-sm btn-quiet" data-action="perm:deny">Deny</button>
-                </div>
-              </div>
-            </div>`}
         ${c.buildChoice
-          ? `<div class="action-card resolved">${ico('spark',14)}<span>Spawned lean task in kestrel (${esc(c.buildChoice)}). Reports appear in Tasks and PRs.</span></div>`
-          : `<div class="action-card">
-              <div class="action-card-title">How should shellrunner build this?</div>
-              <div class="action-card-sub">Recommended: Normal, creating tracked GitHub issues and dedicated lean task agents without waking this session.</div>
-              <div class="action-card-foot">
+          ? `<div class="inline-resolved">${ico('spark',14)}<span>Spawned lean task in kestrel (${esc(c.buildChoice)}). Reports appear in Tasks and PRs.</span></div>`
+          : `<div class="inline-prompt">
+              <div class="inline-prompt-head"><b>How should shellrunner build this?</b> Recommended: Normal (tracked issues & lean task agents).</div>
+              <div class="inline-prompt-acts">
                 ${buildPlans.map(p=>`<button type="button" class="btn-sm ${p.rec?'btn-primary':'btn-secondary'}" data-action="build:${p.id}">${esc(p.label)}</button>`).join('')}
               </div>
             </div>`}
@@ -2389,12 +2537,12 @@ function render(scrollFeed=false){
   app.className = ''
   app.innerHTML = `
     <header class="titlebar">
-      <div class="title-mark" aria-label="shellrunner">${brandMark(16)}</div>
+      <div class="title-mark" aria-label="shellrunner">${brandMark(13)}</div>
       <div class="title-right">
         <div class="win-btns">
-          <button type="button" class="win-btn" data-action="win:minimize" aria-label="Minimize" title="Minimize">${ico('minus',13,1.3)}</button>
-          <button type="button" class="win-btn" data-action="win:maximize" aria-label="${state.maximized?'Restore':'Maximize'}" title="${state.maximized?'Restore':'Maximize'}">${ico(state.maximized?'restore':'square',11.5,1.3)}</button>
-          <button type="button" class="win-btn close" data-action="win:close" aria-label="Close window" title="Close">${ico('x',13,1.3)}</button>
+          <button type="button" class="win-btn" data-action="win:minimize" aria-label="Minimize" title="Minimize">${ico('minus',11,1.3)}</button>
+          <button type="button" class="win-btn" data-action="win:maximize" aria-label="${state.maximized?'Restore':'Maximize'}" title="${state.maximized?'Restore':'Maximize'}">${ico(state.maximized?'restore':'square',10,1.3)}</button>
+          <button type="button" class="win-btn close" data-action="win:close" aria-label="Close window" title="Close">${ico('x',11,1.3)}</button>
         </div>
       </div>
     </header>
@@ -2808,6 +2956,7 @@ function selectProject(projId, targetSection='chat'){
   state.modelPopFor = null
   state.permPopFor = null
   state.limitsPinned = false
+  state.loadPinned = false
   const c = getChat(p.chatId)
   c.touched = Date.now()
   render(c.messages.length > 0 ? 'bottom' : 'top')
@@ -2851,6 +3000,7 @@ document.addEventListener('click', e => {
   if(!actEl){
     let dirty = false
     if(state.limitsPinned && !e.target.closest('.limits-wrap')){ state.limitsPinned = false; dirty = true }
+    if(state.loadPinned && !e.target.closest('.load-wrap')){ state.loadPinned = false; dirty = true }
     if(state.modelPopFor && !e.target.closest('.model-trigger-wrap')){ state.modelPopFor = null; dirty = true }
     if(state.permPopFor && !e.target.closest('.perm-wrap')){ state.permPopFor = null; dirty = true }
     if(dirty) render()
@@ -2941,7 +3091,7 @@ document.addEventListener('click', e => {
       render('bottom'); document.getElementById('composer-input')?.focus(); return
     }
     case 'new-issue': openNewIssueDialog(); return
-    case 'drawer': state.limitsPinned = false; state.drawer = state.drawer===a ? null : a; render(); return
+    case 'drawer': state.limitsPinned = false; state.loadPinned = false; state.drawer = state.drawer===a ? null : a; render(); return
     case 'close-drawer': state.drawer = null; state.changeFormFor = null; render(); return
     case 'inspect': state.changeFormFor = null; state.drawer = { kind:'task', taskId:a }; render(); return
     case 'approve': approveTask(getTask(a)); return
@@ -2979,8 +3129,10 @@ document.addEventListener('click', e => {
     case 'send': sendChatMessage(c, c.draft, 'bottom'); document.getElementById('composer-input')?.focus(); return
     case 'send-kora': sendChatMessage(getChat('kora'), getChat('kora').draft, 'kora'); document.getElementById('kora-sheet-input')?.focus(); return
     case 'stop': stopStream(c); render(); return
-    case 'limits': state.limitsPinned = !state.limitsPinned; render(); return
+    case 'limits': state.loadPinned = false; state.limitsPinned = !state.limitsPinned; render(); return
     case 'unpin-limits': state.limitsPinned = false; render(); return
+    case 'load': state.limitsPinned = false; state.loadPinned = !state.loadPinned; render(); return
+    case 'unpin-load': state.loadPinned = false; render(); return
     case 'toggle-awake': state.awake = !state.awake; toast(state.awake ? 'Caffeinate on' : 'Caffeinate off'); return
     case 'toggle-awake-dlg': state.awake = !state.awake; render(); openSettingsDialog(); return
     case 'open-settings': openSettingsDialog(); return
@@ -3080,6 +3232,7 @@ document.addEventListener('keydown', e => {
     if(state.modelPopFor){ state.modelPopFor = null; render(); return }
     if(state.permPopFor){ state.permPopFor = null; render(); return }
     if(state.limitsPinned){ state.limitsPinned = false; render(); return }
+    if(state.loadPinned){ state.loadPinned = false; render(); return }
     if(state.drawer){ state.drawer = null; state.changeFormFor = null; render(); return }
     if(state.koraSheetOpen){ state.koraSheetOpen = false; render(); return }
   }
