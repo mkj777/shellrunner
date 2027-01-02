@@ -21,13 +21,34 @@ fn has_pwsh() -> bool {
 }
 
 /// What only the user types, through the window or a paired phone.
-const TYPING: [&str; 2] = ["term.input", "term.send"];
+const TYPING: [&str; 6] = [
+    "chat.fresh",
+    "chat.send",
+    "chat.set",
+    "chat.start",
+    "term.input",
+    "term.send",
+];
 
 /// What only the user does, as whoever pairs a device can say yes with it.
-const USER: [&str; 4] = ["calls.decide", "group.invite", "group.join", "models.own"];
+const USER: [&str; 13] = [
+    "calls.decide",
+    "companion.set",
+    "group.invite",
+    "group.join",
+    "models.own",
+    "work.answer",
+    "work.approve",
+    "work.change",
+    "work.done",
+    "work.get",
+    "work.issue",
+    "work.label",
+    "work.look",
+];
 
 /// What a paired phone may do.
-const REMOTE: [&str; 43] = [
+const REMOTE: [&str; 50] = [
     "hello",
     "state",
     "term.attach",
@@ -38,6 +59,12 @@ const REMOTE: [&str; 43] = [
     "term.text",
     "term.seen",
     "chat.get",
+    "chat.send",
+    "chat.start",
+    "chat.set",
+    "chat.fresh",
+    "companion.set",
+    "models.get",
     "usage.refresh",
     "workspace.create",
     "workspace.rename",
@@ -70,6 +97,7 @@ const REMOTE: [&str; 43] = [
     "peer.helper",
     "peer.helper_result",
     "peer.queue",
+    "peer.work",
     "calls.decide",
 ];
 
@@ -185,6 +213,25 @@ impl Core {
         if !remote && method == "recent.list" {
             return self.recent_list(client, message);
         }
+        if method == "peer.work" {
+            return self.work_from_peer(client, message);
+        }
+        if !remote && method.starts_with("work.")
+            || remote
+                && greeted
+                && matches!(
+                    method.as_str(),
+                    "work.get"
+                        | "work.leave"
+                        | "work.answer"
+                        | "work.change"
+                        | "work.done"
+                        | "work.look"
+                        | "work.approve"
+                )
+        {
+            return self.work_request(client, message);
+        }
         if !remote && method == "load.get" {
             return self.load(client, message);
         }
@@ -213,7 +260,8 @@ impl Core {
             Err("This device is not paired".into())
         } else if remote
             && (!REMOTE.contains(&method.as_str())
-                || method == "term.resize" && !self.is_computer(client))
+                || method == "term.resize" && !self.is_computer(client)
+                || method.starts_with("chat.") && method != "chat.get" && !self.decides(client))
         {
             Err(super::providers::UNKNOWN_THERE.into())
         } else {
@@ -248,8 +296,12 @@ impl Core {
             return;
         };
         let recent = self.recent.clone();
+        let (folder, home) = (self.settings.start_dir.clone(), self.home.clone());
         self.runtime.spawn_blocking(move || {
-            let found = json!({"entries": crate::recent::existing(&recent)});
+            let found = json!({
+                "entries": crate::recent::existing(&recent),
+                "nearby": crate::recent::repositories_in(&folder, &home),
+            });
             let _ = out.send(Frame::Json(json!({"id": request["id"], "ok": found})));
         });
     }
@@ -500,6 +552,7 @@ impl Core {
                 "leanMcp": self.settings.lean_mcp,
                 "checkWatch": self.settings.check_watch,
                 "startIssues": self.settings.start_issues,
+                "chatView": self.settings.chat_view,
                 "sharedMcp": self.settings.shared_mcp,
                 "mainAccount": self.settings.main_account,
                 "cpuLimit": self.cpu_limit(),
@@ -507,6 +560,7 @@ impl Core {
             },
             "queue": self.queue.shown(),
             "calls": self.calls_state(),
+            "companions": self.companions_state(),
             "mine": self.waiting_state(),
             "stuck": self.stuck,
             "home": self.home,
@@ -734,7 +788,8 @@ impl Core {
         if matches!(
             method,
             "focus" | "term.attach" | "term.input" | "term.send" | "chat.get"
-        ) {
+        ) && !(method == "chat.get" && flag(p, "quiet"))
+        {
             if let Some(tab) = p["tab"].as_str() {
                 self.wake_sleeper(tab);
             }
@@ -1082,13 +1137,25 @@ impl Core {
                     c.chat = Some(Watched {
                         tab: tab.to_string(),
                         seen,
+                        live: flag(p, "live"),
                     });
                 }
                 Ok(chat)
             }
+            "chat.send" => self.chat_send(text(p, "tab")?, text(p, "text")?),
+            "chat.fresh" => self.chat_fresh(p),
+            "chat.set" => self.chat_set(p),
+            "chat.start" => self.chat_start(p),
+            "companion.set" => self.set_companion(p),
+            "companion.rename" => self.rename_companion(client, p),
             "account.add" => self.add_account(p),
             "account.set" => self.set_account(p),
-            "usage.refresh" => ok,
+            "usage.refresh" => {
+                if self.clients.get(&client).is_some_and(|c| c.remote) {
+                    self.refresh_limits();
+                }
+                ok
+            }
             "settings.set" => {
                 if let Some(dir) = p["startDir"].as_str() {
                     self.settings.start_dir = dir.trim().into();
@@ -1113,6 +1180,11 @@ impl Core {
                 }
                 if let Some(most) = p["startIssues"].as_u64() {
                     self.settings.start_issues = most.min(super::queue::MOST) as usize;
+                }
+                if let Some(on) = p["chatView"].as_bool() {
+                    self.settings.chat_view = on;
+                    self.keep_companions();
+                    self.tell_identities();
                 }
                 let before = self.cpu_limit();
                 if let Some(on) = p["cpuLimit"].as_bool() {

@@ -131,6 +131,8 @@ pub struct Task {
     pub tidy: u32,
     /// The Claude desktop app heard that it is over.
     pub told: bool,
+    /// It ended with a report instead of a pull request, and the user has not marked it done.
+    pub unread: bool,
     /// The helper this task's agent started on another computer.
     pub helper: Option<Sent>,
     /// Set when this task is the part of a task of another computer that its agent handed here.
@@ -994,6 +996,7 @@ impl Core {
             .filter(|t| matches!(t.state.as_str(), WORKING | NEEDS_YOU))
             .ok_or("This task is no longer open.")?;
         t.state = DONE.into();
+        t.unread = pr.is_none() && t.helping.is_none();
         t.pull_request = pr;
         t.waits = waits;
         t.result = Some(outcome);

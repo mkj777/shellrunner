@@ -58,6 +58,8 @@ pub struct Settings {
     pub start_issues: usize,
     /// What the user changed in the model overview, by task.
     pub own_models: BTreeMap<String, crate::guide::Own>,
+    /// Whether the window shows the sessions as chats instead of terminals.
+    pub chat_view: bool,
 }
 
 impl Default for Settings {
@@ -85,6 +87,7 @@ impl Default for Settings {
             check_watch: true,
             start_issues: 0,
             own_models: BTreeMap::new(),
+            chat_view: false,
         }
     }
 }

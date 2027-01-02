@@ -11,6 +11,7 @@ mod cli;
 mod clis;
 mod codex;
 mod codex_config;
+mod companions;
 mod cpu;
 mod ending;
 #[cfg(windows)]
@@ -40,6 +41,7 @@ mod pty;
 mod recent;
 mod renew;
 mod repo;
+mod runs;
 mod screen;
 #[cfg(windows)]
 mod screens;

@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "./tokens.css";
 @import "./views.css";
+@import "./chat.css";
 
 @layer base {
   html,

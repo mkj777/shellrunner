@@ -103,7 +103,7 @@ final class LimitTests: XCTestCase {
     }
 
     func testSegments() {
-        XCTAssertEqual([-3, 0, 12, 57, 100, 140].map(LimitText.segments(percent:)), [0, 0, 2, 11, 20, 20])
+        XCTAssertEqual([-3, 0, 12, 57, 100, 140].map(LimitText.segments(percent:)), [0, 0, 1, 6, 10, 10])
     }
 
     func testWhenALimitResets() {
@@ -171,6 +171,19 @@ final class AccountLineTests: XCTestCase {
 }
 
 final class NewTerminalTests: XCTestCase {
+    func testOldFolderOverridesAreRemovedEvenForOfflineComputers() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("/old", forKey: "folder.atlas")
+        defaults.set("/other", forKey: "folder.studio")
+        defaults.set(true, forKey: "unrelated")
+        NewTerminal.removeOldFolders(from: defaults)
+        XCTAssertNil(defaults.string(forKey: "folder.atlas"))
+        XCTAssertNil(defaults.string(forKey: "folder.studio"))
+        XCTAssertTrue(defaults.bool(forKey: "unrelated"))
+    }
+
     func testWhereANewTerminalOpens() {
         XCTAssertEqual(NewTerminal(chosen: nil, online: []), .unreachable)
         XCTAssertEqual(NewTerminal(chosen: nil, online: ["a"]), .open("a"))
@@ -181,6 +194,18 @@ final class NewTerminalTests: XCTestCase {
 }
 
 final class FormerStateDecodingTests: XCTestCase {
+    func testMainIsARoleAndNotAName() throws {
+        let data = #"""
+            {"workspaces":[],"tabs":{},"accounts":[],"usage":{},"companions":[
+              {"id":"m","name":"Rio","main":true,"color":"#66d9b3","shape":"ears","role":"","scope":"","tab":"a"},
+              {"id":"p","name":"Kora","main":false,"color":"#e8c26a","shape":"dome","role":"","scope":"","project":"C:\\code\\api","tab":"b"}]}
+            """#
+        let snapshot = try JSONDecoder().decode(Snapshot.self, from: Data(data.utf8))
+        XCTAssertEqual(snapshot.companion(for: "a")?.title, "Main companion")
+        XCTAssertEqual(snapshot.companion(for: "b")?.title, "api")
+        XCTAssertNil(snapshot.companion(for: "c"))
+    }
+
     func testAComputerWithAnEarlierVersionStillDecodes() throws {
         let sent = #"""
             {"workspaces": [], "tabs": {}, "accounts": [], "usage": {},
@@ -202,5 +227,28 @@ final class FormerStateDecodingTests: XCTestCase {
         let snapshot = try JSONDecoder().decode(Snapshot.self, from: Data(sent.utf8))
         XCTAssertEqual(snapshot.held.map(\.id), ["a"])
         XCTAssertTrue(snapshot.held[0].isPrompt)
+    }
+}
+
+final class WorkTests: XCTestCase {
+    func testDelegationIsScopedToTheComputerAndProjectWorkUsesRepositoryIdentity() throws {
+        let data = #"""
+            {"tasks":[
+              {"key":"t1","title":"Startup","state":"done","from":"main","unread":true},
+              {"key":"@b/t1","title":"Other","state":"working","computer":"Studio","from":"main","repository":"Demo/API"},
+              {"key":"t3","title":"Reply","state":"needs you","folder":"/code/api","question":{"text":"Continue?"}}],
+             "pulls":[{"number":1,"title":"Fix","repository":"Demo/API","url":"https://example.org/pull/1","status":"fix"}],
+             "issues":[{"number":2,"title":"Question","repo":"demo/api","url":"https://example.org/issues/2","blockedBy":["#3"]}],
+             "merged":[]}
+            """#
+        let work = try JSONDecoder().decode(Work.self, from: Data(data.utf8))
+        let main = Companion(id: "a", name: "Rio", role: "", scope: "", shape: "dome", color: "#e8c26a", main: true, tab: "main")
+        let project = Companion(id: "b", name: "Finn", role: "", scope: "", shape: "cuboid", color: "#7cb7ff",
+            main: false, project: "/code/api", repo: "demo/api", tab: "other")
+        XCTAssertEqual(work.tasks.filter { $0.belongs(to: main) }.map(\.key), ["t1"])
+        XCTAssertEqual(work.tasks.filter { $0.belongs(to: project) }.map(\.key), ["@b/t1", "t3"])
+        XCTAssertEqual(work.tasks.map(\.status), ["Ready for look", "Running", "Needs answer"])
+        XCTAssertEqual(work.pulls.first?.label, "Needs a fix")
+        XCTAssertEqual(work.issues.first?.blockedBy, ["#3"])
     }
 }

@@ -65,7 +65,7 @@ fn there(id: &str) -> Result<(String, String), String> {
         .ok_or_else(|| format!("No agent {id:?}. See list_agents."))
 }
 
-fn valid_effort(e: &str) -> bool {
+pub(super) fn valid_effort(e: &str) -> bool {
     ["low", "medium", "high", "xhigh", "max"].contains(&e)
 }
 

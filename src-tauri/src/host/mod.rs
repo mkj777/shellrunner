@@ -4,12 +4,14 @@ mod antigravity_flow;
 mod asleep;
 mod brief;
 mod calls;
+mod chat_runs;
 mod chats;
 mod checks;
 mod clis;
 mod close;
 #[cfg(test)]
 mod codex_flow;
+mod companions;
 mod conflicts;
 #[cfg(test)]
 mod conflicts_flow;
@@ -59,6 +61,8 @@ pub(crate) mod tasks;
 mod title;
 mod usage;
 mod waiting;
+mod work;
+mod work_github;
 
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -116,6 +120,8 @@ struct Client {
     attached: HashSet<String>,
     focus: Option<String>,
     chat: Option<Watched>,
+    /// The list of the work it last got, while it shows that.
+    work: Option<String>,
     /// Whether a local connection is shellrunner's own window, once asked.
     app: Option<bool>,
     /// The screens it watches. Such a connection gets nothing else.
@@ -126,6 +132,8 @@ struct Client {
 struct Watched {
     tab: String,
     seen: String,
+    /// Whether the client shows text while it is being written.
+    live: bool,
 }
 
 /// Tells a client the size of a terminal it shows, in order with its output.
@@ -328,6 +336,15 @@ pub struct Core {
     switch_asked: HashMap<String, String>,
     /// Tool calls Claude Code holds until the user answers.
     calls: Vec<calls::Call>,
+    companions: crate::companions::Companions,
+    /// Messages from chats whose agents cannot take them yet, by terminal.
+    outbox: HashMap<String, std::collections::VecDeque<chats::Outgoing>>,
+    mode_wishes: HashMap<String, chat_runs::ModeWish>,
+    work: work::Work,
+    /// The chats whose text is followed while it is being written, and when it last changed.
+    writing: HashMap<String, Option<std::time::SystemTime>>,
+    /// Chats that are started anew with what the user chose, once they rest.
+    restarts: HashSet<String>,
 }
 
 fn state_file(name: &str) -> PathBuf {
@@ -408,6 +425,12 @@ impl Core {
             close_asked: HashMap::new(),
             switch_asked: HashMap::new(),
             calls: Vec::new(),
+            companions: companions::load(),
+            outbox: HashMap::new(),
+            mode_wishes: HashMap::new(),
+            restarts: HashSet::new(),
+            writing: HashMap::new(),
+            work: work::Work::default(),
         }
     }
 
@@ -864,6 +887,8 @@ impl Core {
     fn state_for(&self, remote: bool) -> Value {
         let mut state = self.snapshot();
         if remote {
+            state["phoneChat"] = json!(self.settings.chat_view);
+            state["phoneWork"] = json!(true);
             state["group"] = self.devices.group.roster();
         } else {
             state["members"] = self.members();
@@ -1271,6 +1296,7 @@ impl Core {
             self.watch_queue(now);
             self.watch_rework(now);
             self.watch_waiting(now);
+            self.watch_work(now);
         }
         if self.ticks % context::EVERY == 3 {
             self.watch_contexts();
@@ -1295,7 +1321,14 @@ impl Core {
                 self.worked(&tab, now);
             }
         }
+        if self.ticks.is_multiple_of(3) {
+            self.push_live();
+        }
         if self.ticks.is_multiple_of(5) {
+            self.keep_companions();
+            self.follow_modes();
+            self.restart_chats();
+            self.send_outbox();
             self.push_chats();
         }
         if self.ticks.is_multiple_of(20) {
@@ -1357,6 +1390,7 @@ impl Core {
                         attached: HashSet::new(),
                         focus: None,
                         chat: None,
+                        work: None,
                         app: None,
                         feed: None,
                     },

@@ -12,7 +12,6 @@ struct Hairline: View {
     }
 }
 
-/// A section's name: mono, uppercase, spaced, muted.
 struct SectionLabel: View {
     var text: String
     var trailing: String?
@@ -24,7 +23,7 @@ struct SectionLabel: View {
 
     var body: some View {
         HStack {
-            Text(text).textCase(.uppercase).tracking(0.9)
+            Text(text).font(.subheadline.weight(.semibold))
             Spacer()
             if let trailing { Text(trailing).textCase(nil).tracking(0) }
         }
@@ -41,6 +40,7 @@ struct SectionLabel: View {
 struct StatusDot: View {
     enum Tone { case ok, off, unread, busy, warn }
     var tone: Tone
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dim = false
 
     private var color: Color {
@@ -48,36 +48,21 @@ struct StatusDot: View {
         case .ok: Theme.ok
         case .off: Theme.faint
         case .unread: Theme.brand
-        case .busy: Theme.claude
+        case .busy: Color(hex: 0x7ab8ff)
         case .warn: Theme.warn
         }
     }
 
     var body: some View {
         Circle().fill(color).frame(width: 7, height: 7)
-            .opacity(tone == .busy && dim ? 0.35 : 1)
-            .animation(tone == .busy ? .easeInOut(duration: 0.9).repeatForever() : nil, value: dim)
+            .opacity(tone == .busy && !reduceMotion && dim ? 0.35 : 1)
+            .animation(tone == .busy && !reduceMotion ? .easeInOut(duration: 0.9).repeatForever() : nil, value: dim)
             .onAppear { dim = true }
             .accessibilityHidden(true)
     }
 }
 
-/// A 2-pixel lime bar marks the selected row, never a filled colour.
-struct CursorBar: ViewModifier {
-    var on: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .background(on ? Theme.selected : .clear)
-            .overlay(alignment: .leading) {
-                if on { Rectangle().fill(Theme.brand).frame(width: 2).padding(.vertical, 6) }
-            }
-    }
-}
-
 extension View {
-    func cursorBar(_ on: Bool) -> some View { modifier(CursorBar(on: on)) }
-
     /// A list row that spans the whole width with a line below it.
     func rowStyle() -> some View {
         listRowInsets(EdgeInsets())
@@ -141,7 +126,7 @@ struct KeyCap: View {
                 .font(Theme.Text.xs)
                 .foregroundStyle(Theme.ink)
                 .padding(.horizontal, Theme.Space.s3)
-                .frame(minHeight: Theme.touch - 8)
+                .frame(minWidth: Theme.touch, minHeight: Theme.touch - 8)
                 .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.xs))
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.xs).stroke(Theme.lineStrong))
                 .frame(minHeight: Theme.touch)
@@ -186,64 +171,5 @@ struct Notice: View {
             .overlay(alignment: .leading) { Rectangle().fill(tone).frame(width: 2) }
         .padding(.horizontal, Theme.Space.s4)
         .padding(.vertical, Theme.Space.s3)
-    }
-}
-
-/// The bar at the bottom: Workspaces, a primary action for a new workspace, Settings.
-struct ShellTabBar<Page: Hashable>: View {
-    struct Item: Identifiable {
-        var id: String
-        var label: String
-        var icon: String
-        var page: Page?
-    }
-
-    var items: [Item]
-    var selection: Page
-    var select: (Item) -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Hairline(strong: true)
-            HStack(spacing: 0) {
-                ForEach(items) { item in
-                    Button { select(item) } label: { cell(item) }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("bar-\(item.id)")
-                        .accessibilityLabel(item.label)
-                        .accessibilityAddTraits(item.page == selection ? [.isSelected] : [])
-                }
-            }
-            .frame(height: Theme.barHeight)
-        }
-        .background(Theme.chrome.ignoresSafeArea(edges: .bottom))
-    }
-
-    @ViewBuilder
-    private func cell(_ item: Item) -> some View {
-        let active = item.page == selection
-        VStack(spacing: 4) {
-            if item.page == nil {
-                Image(systemName: item.icon)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(Theme.brandInk)
-                    .frame(width: 52, height: 32)
-                    .background(Theme.brand, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
-            } else {
-                Image(systemName: item.icon)
-                    .font(.system(size: 18, weight: .regular))
-                    .frame(height: 20)
-                    .foregroundStyle(active ? Theme.brand : Theme.muted)
-                Text(item.label).textCase(.uppercase).tracking(0.7)
-                    .font(Theme.Text.micro).foregroundStyle(active ? Theme.ink : Theme.muted)
-                    .lineLimit(1).minimumScaleFactor(0.7)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .top) {
-            if active { Rectangle().fill(Theme.brand).frame(width: 28, height: 2) }
-        }
-        .contentShape(Rectangle())
     }
 }

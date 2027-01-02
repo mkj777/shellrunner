@@ -5,31 +5,45 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(Phone.self) private var phone
     @State private var invite: Invite?
+    @State private var editing: Computer?
     @State private var leaving = false
     @State private var problem: String?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                SectionLabel("Default folder").padding(.top, Theme.Space.s4)
-                VStack(alignment: .leading, spacing: Theme.Space.s4) {
-                    ForEach(phone.computers) { DefaultFolder(computer: $0) }
-                    Text("New workspaces start here; empty means the home folder.")
-                        .font(Theme.Text.sm).foregroundStyle(Theme.muted)
+                ForEach(phone.computers) { computer in
+                    if computer.online, computer.snapshot?.phoneChat == true,
+                        let main = computer.snapshot?.companions?.first(where: \.main) {
+                        SectionLabel("Main companion", trailing: computer.name)
+                        Button { editing = computer } label: {
+                            HStack {
+                                Figure(person: main, size: 46)
+                                Text(main.name).font(.headline).foregroundStyle(Theme.ink)
+                                Spacer()
+                                Text("Customize")
+                            }.padding(.horizontal)
+                        }
+                    }
                 }
-                .padding(.horizontal, Theme.Space.s4)
-
-                Hairline().padding(.top, Theme.Space.s5)
                 SectionLabel("Your group")
                 VStack(alignment: .leading, spacing: Theme.Space.s3) {
-                    HStack(spacing: Theme.Space.s2) {
-                        Button("Invite a device") {
-                            run { invite = try await phone.invite() }
-                        }
-                        .buttonStyle(.shell(.secondary))
-                        Button("Leave group") { leaving = true }
-                            .buttonStyle(.shell(.danger))
+                    ForEach(phone.computers) { computer in
+                        HStack {
+                            Image(systemName: "desktopcomputer")
+                            Text(computer.name)
+                            Spacer()
+                            StatusDot(tone: computer.online ? .ok : .off)
+                            Text(computer.online ? "Online" : "Offline").foregroundStyle(Theme.muted)
+                        }.frame(minHeight: 44)
+                        Hairline()
                     }
+                    Button {
+                        run { invite = try await phone.invite() }
+                    } label: {
+                        Label("Invite a device", systemImage: "plus").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.shell(.secondary))
                     if let invite {
                         if let image = qr(invite.url) {
                             Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
@@ -41,6 +55,8 @@ struct SettingsView: View {
                             .frame(maxWidth: .infinity)
                             .accessibilityIdentifier("invite-code")
                     }
+                    Button("Leave group") { leaving = true }
+                        .buttonStyle(.shell(.danger)).frame(maxWidth: .infinity)
                 }
                 .padding(.horizontal, Theme.Space.s4)
                 if let problem { Notice(text: problem) }
@@ -48,6 +64,11 @@ struct SettingsView: View {
         }
         .background(Theme.canvas)
         .scrollDismissesKeyboard(.interactively)
+        .sheet(item: $editing) { computer in
+            if let main = computer.snapshot?.companions?.first(where: \.main) {
+                IdentityEditor(computer: computer.id, person: main)
+            }
+        }
         .alert("Leave the group?", isPresented: $leaving) {
             Button("Leave", role: .destructive) { run { try await phone.leave() } }
             Button("Cancel", role: .cancel) {}
@@ -67,30 +88,6 @@ struct SettingsView: View {
         problem = nil
         Task {
             do { try await action() } catch { problem = error.localizedDescription }
-        }
-    }
-}
-
-/// The folder a computer's new workspaces start in.
-struct DefaultFolder: View {
-    static func key(_ computer: String) -> String { "folder.\(computer)" }
-
-    var computer: Computer
-    @AppStorage private var folder: String
-
-    init(computer: Computer) {
-        self.computer = computer
-        _folder = AppStorage(wrappedValue: "", Self.key(computer.id))
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s2) {
-            HStack(spacing: Theme.Space.s2) {
-                StatusDot(tone: computer.online ? .ok : .off)
-                Text(computer.name).font(Theme.Text.xs).foregroundStyle(Theme.muted)
-            }
-            ShellField(placeholder: "Path on the computer", text: $folder, id: "folder-\(computer.name)")
-                .submitLabel(.done)
         }
     }
 }

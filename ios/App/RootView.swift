@@ -5,54 +5,35 @@ struct RootView: View {
     @Environment(Phone.self) private var phone
     @Environment(Opened.self) private var opened
     @State private var path: [ChatRoute] = []
+    @State private var drafts: [ChatRoute: String] = [:]
     @State private var link: PairingLink?
-    @State private var tab = Page.workspaces
+    @State private var tab = Page.projects
 
     @State private var computer: String?
     @State private var asking = false
     @State private var problem: String?
     @State private var answering = false
 
-    private enum Page { case workspaces, settings }
+    private enum Page: String { case projects = "Projects", work = "Work", limits = "Limits", settings = "Settings" }
 
     private var online: [Computer] { phone.computers.filter(\.online) }
-
-    private var items: [ShellTabBar<Page>.Item] {
-        [
-            .init(id: "workspaces", label: "Workspaces", icon: "square.stack.3d.up", page: .workspaces),
-            .init(id: "new", label: "New workspace", icon: "plus", page: nil),
-            .init(id: "settings", label: "Settings", icon: "slider.horizontal.3", page: .settings),
-        ]
-    }
 
     var body: some View {
         if phone.isJoined {
             NavigationStack(path: $path) {
-                VStack(spacing: 0) {
-                    header
-                    if !phone.heldCalls.isEmpty {
-                        CallsBanner(count: phone.heldCalls.count) { answering = true }
-                        Hairline()
+                home
+                    .toolbar(.hidden, for: .navigationBar)
+                    .navigationDestination(for: ChatRoute.self) { route in
+                        conversation(route)
                     }
-                    switch tab {
-                    case .settings: SettingsView()
-                    default: ComputersView(path: $path, chosen: $computer)
-                    }
-                }
-                .background(Theme.canvas)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    ShellTabBar(items: items, selection: tab) { item in
-                        if let page = item.page { tab = page } else { newWorkspace() }
-                    }
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                }
-                .toolbar(.hidden, for: .navigationBar)
-                .navigationDestination(for: ChatRoute.self) { ChatView(route: $0) }
             }
-            .onChange(of: opened.chat) {
+            .onChange(of: opened.chat, initial: true) {
                 guard let chat = opened.chat else { return }
                 show(chat)
                 opened.chat = nil
+            }
+            .onChange(of: phone.computers.filter(\.online).map(\.id)) {
+                if let computer, !online.contains(where: { $0.id == computer }) { self.computer = nil }
             }
             .sheet(isPresented: $answering) {
                 CallsView().presentationBackground(Theme.canvas)
@@ -69,24 +50,74 @@ struct RootView: View {
             }
         } else {
             JoinView(link: $link)
+                .onAppear {
+                    drafts = [:]
+                    path = []
+                    computer = nil
+                    tab = .projects
+                }
                 .onOpenURL { link = PairingLink(url: $0.absoluteString) }
         }
     }
 
-    private var header: some View {
+    private func conversation(_ route: ChatRoute) -> some View {
+        let draft = Binding<String>(
+            get: { drafts[route] ?? "" },
+            set: { drafts[route] = $0.isEmpty ? nil : $0 }
+        )
+        return ChatView(route: route, open: show, draft: draft).id(route)
+    }
+
+    private var home: some View {
         VStack(spacing: 0) {
-            HStack {
-                Wordmark()
-                Spacer()
-                Text(tab == .settings ? "Settings" : "\(online.count) of \(phone.computers.count) online")
-                    .font(Theme.Text.micro).textCase(.uppercase).tracking(0.9).foregroundStyle(Theme.muted)
+            header
+            if tab == .projects {
+                CompanionStrip(computers: phone.computers.filter { computer == nil || computer == $0.id }, open: show)
             }
-            .padding(.horizontal, Theme.Space.s4)
-            .frame(height: Theme.touch)
-            Hairline()
+            if !phone.heldCalls.isEmpty && (tab == .projects || tab == .work) {
+                CallsBanner(count: phone.heldCalls.count) { answering = true }
+            }
+            switch tab {
+            case .settings: SettingsView()
+            case .limits: LimitsView()
+            case .work:
+                if online.contains(where: { $0.snapshot?.phoneWork == true }) {
+                    WorkView(preferred: computer)
+                } else {
+                    ComputersView(path: $path, chosen: $computer, work: true, create: newWorkspace)
+                }
+            case .projects:
+                ComputersView(path: $path, chosen: $computer, work: false, create: newWorkspace)
+            }
         }
-        .background(Theme.chrome)
+        .background(Theme.canvas)
+    }
+
+    private var header: some View {
+        HStack(spacing: 0) {
+            if tab != .projects { page(.projects, "chevron.left", "workspaces") }
+            Text(tab.rawValue).font(.largeTitle.bold()).foregroundStyle(Theme.ink)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            if tab == .projects {
+                page(.work, "checklist", "work")
+                page(.limits, "slider.horizontal.3", "limits")
+                page(.settings, "gearshape", "settings")
+            }
+        }
+        .padding(.leading, tab == .projects ? 18 : 4).padding(.trailing, 8)
+        .frame(minHeight: 60)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    private func page(_ destination: Page, _ icon: String, _ id: String) -> some View {
+        Button { tab = destination } label: {
+            Image(systemName: icon).font(.system(size: 19))
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .foregroundStyle(Theme.inkSecondary)
+        .accessibilityLabel(destination.rawValue)
+        .accessibilityIdentifier("bar-\(id)")
     }
 
     private func newWorkspace() {
@@ -98,10 +129,9 @@ struct RootView: View {
     }
 
     private func open(on id: String) {
-        let folder = UserDefaults.standard.string(forKey: DefaultFolder.key(id)) ?? ""
         Task {
             do {
-                let tab = try await phone.newWorkspace(on: id, folder: folder.isEmpty ? nil : folder, account: nil)
+                let tab = try await phone.newWorkspace(on: id)
                 show(ChatRoute(computer: id, tab: tab))
             } catch {
                 problem = error.localizedDescription
@@ -110,7 +140,7 @@ struct RootView: View {
     }
 
     private func show(_ chat: ChatRoute) {
-        tab = .workspaces
+        tab = .projects
         path = [chat]
     }
 }

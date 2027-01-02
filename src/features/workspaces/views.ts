@@ -93,6 +93,15 @@ export function pruneViews() {
   }
 }
 
+/** Lets go of the terminals and keeps the browsers, whose pages would be gone. */
+export function disposeTerminals() {
+  for (const [tab, view] of views)
+    if (view.kind !== "browser") {
+      view.dispose();
+      views.delete(tab);
+    }
+}
+
 export function disposeViews() {
   for (const view of views.values()) view.dispose();
   views.clear();

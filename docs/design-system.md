@@ -123,63 +123,37 @@ Antigravity stand in their own colors everywhere but in the rows of the sidebar 
 
 ## iPhone
 
-The iPhone app is the same console on a smaller screen: graphite, thin lines, one lime signal, mono
-for everything that is a name, a state or a number. It uses no system list, form or tab bar look;
-only alerts, confirmation dialogs, the keyboard and the camera are the system's. Dark only.
+Projects opens on recent work across computers. The three buttons at the top open Work, Limits
+and Settings. The computer menu filters projects and chooses the destination for New workspace.
+With several computers online and none selected, the phone asks where to open it. The computer
+uses its own Start folder.
 
-Held calls: a `warn` banner under the header opens a sheet with one card per call, the same content and
-words as in the window, and `Approve once` above `Deny` over the whole width.
-Tokens are `ios/App/Theme.swift` (the semantic layer of `tokens.css`), the marks `Brand.swift`,
-the parts `Components.swift`.
+### Companion strip
 
-### Brand
+The main companion has a tinted place at the leading edge and the visible label “Main companion”.
+A divider separates it from the scrolling project figures. With several main companions each has
+its computer name in the strip. The host supplies the role, name, shape and color. The selected
+chat has an outline. Main companion customization lives in Settings. A project chat has Identity
+& scope in its menu. Without companion data, the project list and terminal controls still work.
 
-| Element | Rule |
+### Surfaces and type
+
+Use the desktop chat canvas (#101113), chrome (#151619), fields (#1a1c20), light text
+(#eceef1) and lime (#c6f24e) for actions and selection. Use system sans for messages and labels,
+mono for terminal output, code and tables. Use Dynamic Type, spoken labels and selection states,
+and touch targets of at least 44 pt. The first screen keeps the shellrunner mark and the two
+steps for connecting through Tailscale and scanning the invitation.
+
+### Screens
+
+| Screen | Behavior |
 | --- | --- |
-| Mark | Chevron and lime cursor bar, drawn in code (`BrandMark`), the same as `BrandMark.tsx` |
-| Wordmark | Mark and "shellrunner" in mono: top of every page, large on the first screen |
-| Signal | Lime means yours, selected, waiting for you: primary button, cursor bar, `❯`, waiting dot |
-| Fonts | System sans and system mono, as the desktop uses the system's; mono for names, states, numbers |
-
-### Scale
-
-| Token | Value |
-| --- | --- |
-| Type | micro `caption2`, xs `caption`, sm `footnote`, base `subheadline`, lg `body`, title `title3` (mono); all scale with Dynamic Type |
-| Radii | xs 2, sm 4, md 6 |
-| Space | 4, 8, 12, 16, 24 |
-| Touch | 44 pt is the least a tappable thing measures, also when it looks smaller |
-| Bar | 56 pt tab bar, 1 px lines |
-
-### Parts
-
-| Part | Rule |
-| --- | --- |
-| Tab bar | Thin line on top, mono uppercase labels, a 2 pt lime bar over the selected item; New workspace is the one lime button in it and acts, it is no page |
-| Header | Wordmark left, a muted mono count or the page name right, line below |
-| Section label | Mono, uppercase, spaced, muted |
-| Row | Full width, 44 pt or more, no card; a waiting row has the cursor bar |
-| Computer chip | Dot, name, state; the chips share the width; lime outline when one filters the list |
-| Limits band | On top of the computers, on `chrome`, once for all of them: closed only accounts at 85 % or more or running out, open one line per limit |
-| Computer line | With two or more computers: chevron, dot, name; folds its workspaces and then shows waiting and busy |
-| Workspace block | A head on `field` (name, terminals and repository, age, badge, menu), its terminals under it on a guide line, space between blocks |
-| Status dot | `ok`, `off`, `unread` (lime), `busy` (clay, pulses), `warn` |
-| Button | `primary` (one per view), `secondary` outlined, `quiet`, `danger` outlined in red |
-| Key cap | Mono, outlined, on `field`: Esc, Shift+Tab, Ctrl+C, arrows, Enter |
-| Field | `field` well, thin line, lime line when focused |
-| Notice | A 2 pt bar in the colour of what it says, then one sentence |
-
-### Screens and their stories
-
-| Story | Where it is seen |
-| --- | --- |
-| US-030 computers | Chips under the header: online, not reachable, update needed; the unreachable and Tailscale sentences are notices; a waiting agent is a lime dot with "waiting" and the cursor bar; limits band, computer lines and workspace blocks |
-| US-030 join | First screen: large wordmark, the two steps (Tailscale, then scan), one primary button |
-| US-031 chat | Monospaced text on `canvas`; `❯` for the user; tool calls one muted line that opens; code and tables scroll sideways on `field`; working is a pulsing dot; a question is outlined buttons; Esc, Shift+Tab and Ctrl+C are key caps above the input |
-| US-032 open and close | New workspace in the bar opens a terminal, on the chosen computer or the one asked for; the workspace menu opens or closes; closing a running agent asks first |
-| Settings | Default folder per computer as fields; the group with invite and leave (red) in one row, QR and code under it |
-
-The chat lies over the page with its bar, so the bar slides with the page and never fades.
+| Projects | Pinned first, then recent. Show child sessions with their parent. A row opens a chat. A PR link opens the pull request. The menu manages terminals and the workspace. Closing a running agent asks first. |
+| Chat | The user’s messages align right. Agent replies show the figure and name. Code and tables scroll sideways. The keyboard button reveals terminal keys, which plain shells show by default. The strip gives way to typing. |
+| Work | Tasks and reports, pull requests and issues from a connected host. Project chats filter tasks by folder. The main companion shows delegated tasks. Older hosts use workspace and pull request data. |
+| Held calls | The amber banner opens the full call, its reason and the decision buttons. |
+| Limits | Combine shared accounts across computers. Show usage, age, forecast and reset times with ten segments per window. |
+| Settings | Main companion, computers in the group, Invite a device with QR and code, and Leave group with confirmation. |
 
 ## Rules for new features
 

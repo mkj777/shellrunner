@@ -53,7 +53,7 @@ function checkout(ref, temp) {
 }
 
 /** Runs in the page before the app: answers what the app asks Tauri and the session host. */
-function fakeTauri({ state, screens, answers }) {
+function fakeTauri({ state, screens, answers, chats }) {
   const getContext = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
     return kind.startsWith("webgl") ? null : getContext.call(this, kind, ...rest);
@@ -69,6 +69,7 @@ function fakeTauri({ state, screens, answers }) {
   const host = {
     hello: () => ({ version: "0.0.0" }),
     state: () => state,
+    "chat.get": ({ tab }) => chats[tab] ?? null,
     "term.attach": ({ tab }) => void setTimeout(() => output(tab, screens[tab] ?? screens["*"] ?? "")),
     "term.resize": ({ tab, cols, rows }) => void setTimeout(() => send({ event: "resized", data: { tab, cols, rows } })),
   };
@@ -112,14 +113,16 @@ async function shoot(browser, url, name) {
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   try {
-    await page.addInitScript(fakeTauri, { state: data.state, screens: data.screens, answers: data.answers });
+    await page.addInitScript(fakeTauri, { state: data.state, screens: data.screens, answers: data.answers, chats: data.chats ?? {} });
     await page.addInitScript((place) => localStorage.setItem("shellrunner.ui.v1", JSON.stringify(place)), data.place);
+    await page.addInitScript((place) => place && localStorage.setItem("shellrunner.chat.v1", JSON.stringify(place)), data.chatPlace);
     const broken = page.waitForEvent("pageerror", { timeout: 0 }).then(() => Promise.reject(new Error("the app did not start")));
     broken.catch(() => {});
     await page.goto(url, { waitUntil: "commit", timeout: 60_000 });
     const empty = !data.state.workspaces.length && !data.state.peers.some((p) => p.workspaces.length);
-    await Promise.race([page.locator(empty ? "[data-ws-list]" : "[data-ws]").first().waitFor({ timeout: 60_000 }), broken]);
-    if (!empty) await page.locator(".term.visible .xterm-screen").waitFor();
+    const chats = data.state.settings.chatView;
+    await Promise.race([page.locator(chats ? ".cv" : empty ? "[data-ws-list]" : "[data-ws]").first().waitFor({ timeout: 60_000 }), broken]);
+    if (!empty && !chats) await page.locator(".term.visible .xterm-screen").waitFor();
     await page.waitForTimeout(600);
     await data.shots[name]?.(page);
     await page.waitForTimeout(400);

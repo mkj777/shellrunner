@@ -1,3 +1,5 @@
+import Foundation
+
 /// Where "New workspace" opens its terminal.
 public enum NewTerminal: Equatable, Sendable {
     case open(String)
@@ -13,6 +15,14 @@ public enum NewTerminal: Equatable, Sendable {
             self = .open(only)
         } else {
             self = .unreachable
+        }
+    }
+}
+
+extension NewTerminal {
+    public static func removeOldFolders(from defaults: UserDefaults = .standard) {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("folder.") {
+            defaults.removeObject(forKey: key)
         }
     }
 }

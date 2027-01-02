@@ -5,7 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { listen } from "@tauri-apps/api/event";
-import { closeTab, focusedTab, reportFocus } from "./app/commands";
+import { closeTab, focusedTab, inChats, reportFocus } from "./app/commands";
 import { hideWindow, noteHidden, quitShellrunner, startSession } from "./app/session";
 import { shortcutFor } from "./app/shortcuts";
 import { app, changed, closeMenu } from "./app/store";
@@ -20,7 +20,7 @@ const root = document.getElementById("app")!;
 window.addEventListener(
   "keydown",
   (e) => {
-    if (app.dialog || (e.target as HTMLElement).matches?.("input")) return;
+    if (app.dialog || (!inChats() && (e.target as HTMLElement).matches?.("input"))) return;
     const run = shortcutFor(e);
     if (!run) return;
     e.preventDefault();
@@ -31,7 +31,7 @@ window.addEventListener(
   true,
 );
 document.addEventListener("contextmenu", (e) => {
-  if (!(e.target as HTMLElement).closest("input")) e.preventDefault();
+  if (!(e.target as HTMLElement).closest("input, textarea, .feed")) e.preventDefault();
 });
 window.addEventListener("focus", reportFocus);
 window.addEventListener("blur", () => {
@@ -61,7 +61,7 @@ win.onResized(syncMaximized);
 syncMaximized();
 
 listen("close-tab", () => {
-  const tab = focusedTab();
+  const tab = inChats() ? null : focusedTab();
   if (app.dialog) return;
   if (tab) closeTab(tab);
   else win.close();

@@ -23,6 +23,10 @@ struct ShellrunnerApp: App {
     @State private var opened = Opened()
     @Environment(\.scenePhase) private var phase
 
+    init() {
+        NewTerminal.removeOldFolders()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
